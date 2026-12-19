@@ -218,6 +218,8 @@ impl Forks<'_> {
         &mut self, name: &str, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms,
     ) -> Result<rtdb_value::coord::TimedCut> {
         self.database.refresh().await?;
+        // An arming whose fence the folded witnessed lower bound has reached would arm nothing (`PinFenceSettlement`).
+        rtdb_history::history_pin::check_arm(terms.settling, self.database.head().meta.index().witnessed_lo())?;
         let existing = self.database.head().meta.pin(name);
         let held = match existing {
             Some(held) => {

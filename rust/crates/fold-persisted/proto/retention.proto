@@ -14,11 +14,14 @@ message HistoryPin {
   // Required. R45: the register class the pin is counted in, numbered by rtdb_history::history_pin::PinClass::number.
   optional int32 pin_class = 7;
   // The request whose receipt settles the pin: rtdb_history::history_pin::settling_key of its transaction key. Present
-  // with settles_on, or not at all.
+  // with settles_on and settling_fence, or none of them.
   optional bytes settling_request = 8;
   // Which receipt of the settling request frees the pin, numbered by rtdb_history::history_pin::SettlesOn::number:
   // 1 its refusal (a placement its append records), 2 its commit (a recorded pin that append releases).
   optional int32 settles_on = 9;
+  // The instant by which the settling request is ordered or never (rtdb_history::history_pin::PinSettling::fence): once
+  // the folded keeper-witnessed lower bound reaches it, the register settles the request as refused (PinFenceSettlement).
+  optional sint64 settling_fence = 12;
   // The quota account the pin is charged to (rtdb_history::history_pin::PinAccount): its 32-byte id and installed quota,
   // present together or not at all.
   optional bytes account = 10;

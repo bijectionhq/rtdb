@@ -599,10 +599,16 @@ message PinAccount {
   uint32 quota = 2;
 }
 
-// The submission a pin is settled by: its retry identity, scoped to the authenticated principal as its receipt is.
+// The submission a pin is settled by: its retry identity, scoped to the authenticated principal as its receipt is, and
+// its fence. Required: fence_micros, the instant by which the submission is ordered or never. A fresh attempt under the
+// key whose window `before` is absent or later than the fence is refused OutOfWindow, so once the folded
+// keeper-witnessed lower bound reaches the fence no grant orders it, and the register settles a submission that was
+// never answered as refused (frees a placement armed on its refusal, keeps a pin armed on its commit). An armed pin is
+// never left to its own expiry. A fence the witnessed lower bound has already reached is refused OutOfWindow.
 message PinSettlement {
   RetryKey retry_key = 1;
   PinSettlesOn settles_on = 2;
+  optional sint64 fence_micros = 3;
 }
 
 enum PinSettlesOn {

@@ -34,6 +34,11 @@ pub const RECOVERY_WRITER_EPOCH: Code =
 /// A fresh attempt under a key a definite refusal fenced while the placements it freed would still hold: never applied,
 /// so no freed placement is recorded by a later retry (RTDB.Core.PinSettlement `freed_placement_never_recorded`).
 pub const PIN_REQUEST_REFUSED: Code = Code::new("rtdb.writer/pin-request-refused", Kind::Conflict(ConflictKind::KeyConflict));
+/// A fresh attempt under a key a history pin is armed on, whose window does not end by the arm's fence: it could be
+/// granted after the register settled the key at that fence (`spec/history.allium` `PinFenceSettlement`), so it is
+/// refused, definitely, and its pins settle as that refusal does.
+pub const PIN_REQUEST_OUTSIDE_FENCE: Code =
+    Code::new("rtdb.writer/pin-request-outside-fence", Kind::Incorrect(IncorrectKind::OutOfWindow));
 pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::StagingExhausted));
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));

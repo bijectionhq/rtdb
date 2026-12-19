@@ -15,11 +15,13 @@
 //! that folds no receipt (an answered refusal, or an error the adapter fixed as not applied) logs
 //! `HistoryPinRequestRefused`: it settles the pins as the refusal does and fences the request until the placements it
 //! freed would have expired, so no later attempt under that key applies and records a freed pin. No release the holder
-//! sends is needed.
+//! sends is needed. A request that is never answered at all settles by its arm's fence: once the folded keeper-witnessed
+//! lower bound reaches it, the register settles the request as that definite refusal would ([`Retention::expire_pins`],
+//! `PinFenceSettlement`). So an armed pin waits for its request's evidence and is decided kept or released by it; only an
+//! unarmed pin ends by its own expiry.
 
 use rtdb_history::history_pin::{
-    HistoryPinState, PinLimits, PinOccupancy, PinRegister, PinSettling, SettlesOn, check_window, fold_cursor_pin, fold_pin, settle_pin,
-    settling_key,
+    HistoryPinState, PinLimits, PinOccupancy, PinRegister, check_window, fold_cursor_pin, fold_pin, past_fence, settle_pin, settling_key,
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
@@ -75,8 +77,17 @@ impl DbHead {
     /// Whether a live placement is armed on the refusal of the transaction keyed `transaction_key`: what its definite
     /// refusal would free and fence.
     pub fn arms_placements(&self, transaction_key: &[u8]) -> bool {
-        let armed = PinSettling { request: settling_key(transaction_key), on: SettlesOn::Refusal };
-        self.pins().any(|(_, pin)| pin.settling == Some(armed))
+        let request = settling_key(transaction_key);
+        self.pins().any(|(_, pin)| pin.settling.is_some_and(|settling| settling.places_for(&request)))
+    }
+
+    /// The earliest fence among the pins armed on the transaction keyed `transaction_key`: a fresh attempt under that key
+    /// is ordered only within it (`WriterCore::require_within_arm_fence`), so no grant orders it once the folded
+    /// witnessed lower bound reaches it and the register settles it (`PinFenceSettlement`).
+    pub fn arm_fence(&self, transaction_key: &[u8]) -> Option<rtdb_history::history_pin::PinSettling> {
+        let request = settling_key(transaction_key);
+        self.index.retention.pins.values().filter_map(|pin| pin.settling).filter(|settling| settling.names(&request))
+            .min_by_key(|settling| settling.fence)
     }
 
     /// Whether a definite refusal fenced the transaction keyed `transaction_key` and the fence still holds at the folded
@@ -112,6 +123,9 @@ impl Retention {
         self.expire_pins(witnessed_lo);
         let pin = fold_pin(&name, pin, self.pins.iter(), limit, witnessed_lo)?;
         self.pins.insert(name, pin);
+        // The writer refuses an arming whose fence has passed (`check_arm`); a replay folds one that passed by its own
+        // header's witness as settled at once, so the fold stays total and agrees with the writer's.
+        self.settle_past_fence(witnessed_lo);
         Ok(())
     }
 
@@ -133,10 +147,16 @@ impl Retention {
     /// the placements it freed (RTDB.Core.PinSettlement `step` on `refuse`).
     pub(crate) fn refuse_request(&mut self, request: &[u8; 32], witnessed_lo: Option<Timestamp>) {
         self.expire_pins(witnessed_lo);
+        self.settle_refused(request, witnessed_lo);
+    }
+
+    /// Settles `request` as definitely refused: frees its placements, keeps (disarmed) the recorded pins it would have
+    /// released, and fences its key until the latest expiry among the placements it freed.
+    fn settle_refused(&mut self, request: &[u8; 32], witnessed_lo: Option<Timestamp>) {
         self.refused = self.refused.iter().filter(|(_, until)| !rtdb_value::lapse::lapsed(**until, witnessed_lo))
             .map(|(request, until)| (*request, *until)).collect();
         let freed = self.pins.values()
-            .filter(|pin| pin.settling == Some(PinSettling { request: *request, on: SettlesOn::Refusal }))
+            .filter(|pin| pin.settling.is_some_and(|settling| settling.places_for(request)))
             .map(|pin| pin.expires).max();
         self.settle_pins(request, false);
         if let Some(until) = freed {
@@ -145,17 +165,33 @@ impl Retention {
         }
     }
 
+    /// `PinFenceSettlement`: every request an armed pin names whose fence the folded keeper-witnessed lower bound has
+    /// reached was never ordered and never will be (its window ends at the fence, and every grant at or after this fold
+    /// is at or past the bound), and every earlier grant's receipt is already folded and disarmed the pin. So the
+    /// register settles it as a definite refusal from that evidence: decided released, never left to the pin's expiry.
+    /// Judged only at the folded bound, never at one a caller fetched.
+    fn settle_past_fence(&mut self, witnessed_lo: Option<Timestamp>) {
+        let past: std::collections::BTreeSet<[u8; 32]> = self.pins.values().filter_map(|pin| pin.settling)
+            .filter(|settling| past_fence(*settling, witnessed_lo)).map(|settling| settling.request).collect();
+        for request in past {
+            self.settle_refused(&request, witnessed_lo);
+        }
+    }
+
     pub(crate) fn release_pin(&mut self, name: &str, witnessed_lo: Option<Timestamp>) {
         self.pins.remove(name);
         self.expire_pins(witnessed_lo);
     }
 
+    /// Folds the witnessed lower bound into the register: unarmed pins past their expiry end, and every armed request
+    /// past its fence settles ([`Self::settle_past_fence`]).
     pub(crate) fn expire_pins(&mut self, witnessed_lo: Option<Timestamp>) {
         let expired: Vec<_> = self.pins.iter().filter(|(_, held)| !held.holds(witnessed_lo))
             .map(|(name, _)| name.clone()).collect();
         for name in expired {
             self.pins.remove(&name);
         }
+        self.settle_past_fence(witnessed_lo);
     }
 }
 
@@ -195,7 +231,7 @@ mod tests {
         use rtdb_history::history_pin::{PinClass, PinSettling, SettlesOn, settling_key};
         let armed = |meta: &DbHead, name: &str, on| meta.fold_control(&control_section(&HistoryPin {
             name: name.into(), time: 5, expires: 100, after: None, original_at: None, cursor_started: None, class: PinClass::Durable,
-            settling: Some(PinSettling { request: settling_key(b"append"), on }), account: None,
+            settling: Some(PinSettling { request: settling_key(b"append"), on, fence: Timestamp(500) }), account: None,
         }), 1);
         let placed = armed(&DbHead::genesis([1; 16]), "placement", SettlesOn::Refusal)?;
         let both = armed(&placed, "released", SettlesOn::Commit)?;
@@ -225,7 +261,7 @@ mod tests {
         use crate::sections::HistoryPinRequestRefused;
         let armed = |meta: &DbHead, name: &str, expires, on| meta.fold_control(&control_section(&HistoryPin {
             name: name.into(), time: 5, expires, after: None, original_at: None, cursor_started: None, class: PinClass::Durable,
-            settling: Some(PinSettling { request: settling_key(b"append"), on }), account: None,
+            settling: Some(PinSettling { request: settling_key(b"append"), on, fence: Timestamp(500) }), account: None,
         }), 1);
         let placed = armed(&armed(&DbHead::genesis([1; 16]), "early", 50, SettlesOn::Refusal)?, "late", 100, SettlesOn::Refusal)?;
         let released = armed(&placed, "released", 100, SettlesOn::Commit)?;
@@ -239,6 +275,31 @@ mod tests {
         assert!(!refused.pin_request_refused(b"another append", None));
         let unarmed = refuse(&DbHead::genesis([1; 16]))?;
         assert!(!unarmed.pin_request_refused(b"append", None), "a refusal that frees nothing fences nothing");
+        Ok(())
+    }
+
+    #[test]
+    fn an_unanswered_request_settles_at_its_fence_and_never_waits_for_the_pins_expiry() -> Result<()> {
+        use rtdb_history::history_pin::{PinClass, PinSettling, SettlesOn, settling_key};
+        let armed = |meta: &DbHead, name: &str, key: &[u8], fence, on| meta.fold_control(&control_section(&HistoryPin {
+            name: name.into(), time: 5, expires: 100, after: None, original_at: None, cursor_started: None, class: PinClass::Durable,
+            settling: Some(PinSettling { request: settling_key(key), on, fence: Timestamp(fence) }), account: None,
+        }), 1);
+        let placed = armed(&DbHead::genesis([1; 16]), "placement", b"append", 40, SettlesOn::Refusal)?;
+        let both = armed(&placed, "released", b"append", 40, SettlesOn::Commit)?;
+        let other = armed(&both, "other", b"another append", 60, SettlesOn::Refusal)?;
+        assert_eq!(other.arm_fence(b"append").map(|settling| settling.fence), Some(Timestamp(40)));
+
+        let waiting = other.witnessed(Timestamp(39));
+        assert!(waiting.pin("placement").is_some_and(|pin| pin.settling.is_some()), "below its fence the request may still be ordered");
+
+        let settled = other.witnessed(Timestamp(40));
+        assert!(settled.pin("placement").is_none(), "past its fence the unanswered request is refused: its placement is freed");
+        assert!(settled.pin("released").is_some_and(|pin| pin.settling.is_none()), "the pin it would have released stays held, disarmed");
+        assert!(settled.pin_request_refused(b"append", None), "its key is fenced");
+        assert!(settled.pin_request_refused(b"append", Some(Timestamp(99))), "until the freed placement would have expired");
+        assert!(settled.pin("other").is_some_and(|pin| pin.settling.is_some()), "another request's arming waits for its own fence");
+        assert!(settled.arm_fence(b"append").is_none());
         Ok(())
     }
 

@@ -1471,7 +1471,9 @@ impl WriteCall {
         let terms = rtdb_history::history_pin::PinTerms {
             settling: terms.settlement.map(|settlement| {
                 let key = rtdb_typed::submit::receipt_key(&principal, &settlement.retry_key);
-                rtdb_history::history_pin::PinSettling { request: rtdb_history::history_pin::settling_key(key.as_bytes()), on: settlement.on }
+                rtdb_history::history_pin::PinSettling {
+                    request: rtdb_history::history_pin::settling_key(key.as_bytes()), on: settlement.on, fence: settlement.fence,
+                }
             }),
             account: terms.account.map(|account| {
                 rtdb_history::history_pin::PinAccount::of(&[principal.as_slice(), &account.holder].concat(), account.quota)

@@ -8364,13 +8364,21 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     let after = db.cut().basis.version();
     let armed = |time: u8| PinTerms { settling: Some(PinSettling {
         request: settling_key(rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(time)).as_bytes()), on: SettlesOn::Refusal,
+        fence: Timestamp(50),
     }), account: None };
     let id = db.id;
     let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable };
     db.pin_feed(hold(1), b"holder", armed(2), Timestamp(1)).unwrap();
     db.pin_feed(hold(2), b"holder", armed(3), Timestamp(1)).unwrap();
 
-    apply(&mut db, 2, vec![put(1, "ada", b"unit/ada")]);
+    let unbounded = Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
+        guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "ada", b"unit/ada")],
+    };
+    let bounded = Submit { within: Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(50))), ..unbounded.clone() };
+    assert!(db.within_arm_fence(&[4; 32], &perpetual_key(2), Some(Timestamp(50))));
+    assert!(!db.within_arm_fence(&[4; 32], &perpetual_key(2), None), "an armed key is ordered only within its arm's fence");
+    db.submit(&bounded, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2)).unwrap();
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_none()),
         "the application records its placement");
 
@@ -8382,4 +8390,31 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     };
     assert_eq!(db.submit(&retry, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)), Err(Refusal::KeyConflict),
         "no later attempt under the fenced key applies");
+}
+
+#[test]
+fn an_embedded_pin_whose_submission_never_answers_settles_at_its_fence_not_its_expiry() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name, settling_key};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let after = db.cut().basis.version();
+    let armed = |time: u8, fence| PinTerms { settling: Some(PinSettling {
+        request: settling_key(rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(time)).as_bytes()), on: SettlesOn::Refusal,
+        fence: Timestamp(fence),
+    }), account: None };
+    let id = db.id;
+    let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable };
+    db.pin_feed(hold(1), b"holder", armed(2, 40), Timestamp(1)).unwrap();
+    db.pin_feed(hold(2), b"holder", armed(3, 60), Timestamp(1)).unwrap();
+
+    db.witness_time(Timestamp(39));
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_some()), "it waits below its fence");
+    db.witness_time(Timestamp(40));
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_none(),
+        "the unanswered submission is refused at its fence: its placement is freed, not left to expire at 100");
+    assert!(db.pin_request_refused(&[4; 32], &perpetual_key(2)), "and its key is fenced, so no late attempt records the freed pin");
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 2)).is_some_and(|pin| pin.settling.is_some()),
+        "another submission waits for its own fence");
+    assert!(db.pin_feed(hold(3), b"holder", armed(4, 40), Timestamp(41)).is_err(), "an arming on a passed fence is refused");
 }

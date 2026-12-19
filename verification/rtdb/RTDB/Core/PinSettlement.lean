@@ -4,7 +4,8 @@ import Logkeeper.Settlement
 set_option autoImplicit false
 
 /-!
-History pin settlement, refusal fence included (`spec/history.allium` `PinReceiptSettlement`, `PinRefusalFence`).
+History pin settlement, refusal fence and arm fence included (`spec/history.allium` `PinReceiptSettlement`,
+`PinRefusalFence`, `PinFenceSettlement`).
 
 A history pin may name the request whose answer settles it (`rtdb_history::history_pin::PinSettling`). Armed on
 refusal, a placement is freed when its request is refused and recorded (disarmed) when it applies; armed on commit, a
@@ -25,6 +26,23 @@ is gone. `freed_placement_never_recorded` shows the fence rules this out on ever
 bound, no later attempt of its request applies. Past that bound the pin would have left by its expiry anyway.
 `unfenced_release_loses_a_placement` is the control: the same schedule with a release that does not fence (the answered
 refusal's `HistoryPinReleased` of RTDB 6122922a5e) applies the retry and the holder's placement is gone.
+
+A third settlement covers a request that is never answered at all (the holder's process exited, every send was lost, or
+the holder abandoned it). Each arming names its request's fence (`PinSettling::fence`). `clock t` folds a keeper-witnessed
+lower bound, and every request an armed pin names whose fence the folded bound has reached is settled as `refuse` settles
+it (`Retention::expire_pins`, `settle_past_fence`). An arming whose fence has already passed is refused at `place`
+(`check_arm`). `armed_waits_only_until_its_fence`: after any witness fold, no armed pin is past its fence. So an armed
+pin is a `Logkeeper.Settlement` waiting record, decided kept or released by its request's evidence and never left to its
+own expiry. `fence_settled_never_recorded`: once the fence settled `r`, no attempt of `r` applies while the freed
+placement would still hold. `unfenced_arm_lapses` is the control: without the fence settlement, an unanswered placement
+stays armed past its fence until its expiry (Native 12 N12-01d).
+
+Premise G, stated and not modelled: the model's events are atomic folds. In RTDB a decision is staged after it is made,
+so a witness fold can land between the two. The writer orders a fresh attempt under an armed key only if its window's
+`before` is at or below the arm's fence (`require_within_arm_fence`), and a grant is at or past every keeper-witnessed
+lower bound folded before it (`writer.allium` `TimeWindowFilledAtGrant`). So a request granted after the fold that passed
+its fence is refused by its window. That makes RTDB's order of folds the atomic order this model takes. Premise A,
+Bijection's: a pin is armed before its request is first sent (`Bijection.Laws.Attempt`, `AttemptKey::arm`).
 -/
 
 namespace RTDB.Core.PinSettlement
@@ -42,6 +60,8 @@ structure Pin where
   name : Name
   settling : Option (Req × SettlesOn)
   expires : Time
+  /-- The armed request's fence (`PinSettling::fence`); read only while the pin is armed. -/
+  fence : Time
   deriving DecidableEq, Repr
 
 structure State where
@@ -79,6 +99,23 @@ def fenced (s : State) (r : Req) : Bool := s.fences.any fun f => f.1 == r && dec
 /-- The latest expiry among `ps`, from `t`. -/
 def latest (t : Time) (ps : List Pin) : Time := ps.foldl (fun u p => max u p.expires) t
 
+/-- A definite refusal of `r` with no receipt (`Retention::settle_refused`): frees its placements, disarms the pins it
+would have released, and fences `r` until the latest expiry among the placements it freed. -/
+def refuseState (s : State) (r : Req) : State :=
+  match placements s r with
+  | [] => { s with pins := settleAll r false s.pins }
+  | p :: ps => { s with pins := settleAll r false s.pins, fences := (r, latest p.expires ps) :: s.fences }
+
+/-- The requests an armed pin names whose fence the folded bound has reached. -/
+def armedPast (s : State) : List Req :=
+  s.pins.filterMap fun p =>
+    match p.settling with
+    | some (r, _) => if p.fence ≤ s.lo then some r else none
+    | none => none
+
+/-- `PinFenceSettlement`: every request past its fence settles as a definite refusal. -/
+def settleFenced (s : State) : State := (armedPast s).foldl refuseState s
+
 inductive Event where
   | place (p : Pin)
   | decide (r : Req) (apply : Bool)
@@ -96,7 +133,9 @@ inductive Answer where
   deriving DecidableEq, Repr
 
 def step (s : State) : Event → State × Answer
-  | .place p => ({ s with pins := p :: s.pins.filter (·.name ≠ p.name) }, .none)
+  | .place p =>
+    if p.settling.isSome && decide (p.fence ≤ s.lo) then (s, .refused)
+    else ({ s with pins := p :: s.pins.filter (·.name ≠ p.name) }, .none)
   | .decide r apply =>
     match s.receipts.lookup r with
     | some b => (s, .replayed b)
@@ -104,35 +143,61 @@ def step (s : State) : Event → State × Answer
       if apply && !fenced s r then ({ s with pins := settleAll r true s.pins, receipts := (r, true) :: s.receipts }, .applied)
       else if apply then (s, .refused)
       else ({ s with pins := settleAll r false s.pins, receipts := (r, false) :: s.receipts }, .refused)
-  | .refuse r =>
-    match placements s r with
-    | [] => ({ s with pins := settleAll r false s.pins }, .refused)
-    | p :: ps => ({ s with pins := settleAll r false s.pins, fences := (r, latest p.expires ps) :: s.fences }, .refused)
-  | .clock t => ({ s with lo := max s.lo t }, .none)
+  | .refuse r => (refuseState s r, .refused)
+  | .clock t => (settleFenced { s with lo := max s.lo t }, .none)
 
 def run (s : State) : List Event → State
   | [] => s
   | e :: es => run (step s e).1 es
 
-/-! ## The fence persists, and the clock only rises -/
-
 /-! ## The fence and the receipts persist, and the clock only rises -/
+
+theorem refuseState_lo (s : State) (r : Req) : (refuseState s r).lo = s.lo := by
+  unfold refuseState; split <;> rfl
+
+theorem refuseState_receipts (s : State) (r : Req) : (refuseState s r).receipts = s.receipts := by
+  unfold refuseState; split <;> rfl
+
+theorem refuseState_fences (s : State) (r : Req) (f : Req × Time) (h : f ∈ s.fences) : f ∈ (refuseState s r).fences := by
+  unfold refuseState
+  split
+  · exact h
+  · exact List.mem_cons_of_mem _ h
+
+theorem foldl_lo (rs : List Req) (s : State) : (rs.foldl refuseState s).lo = s.lo := by
+  induction rs generalizing s with
+  | nil => rfl
+  | cons r rs ih => exact (ih (refuseState s r)).trans (refuseState_lo s r)
+
+theorem foldl_receipts (rs : List Req) (s : State) : (rs.foldl refuseState s).receipts = s.receipts := by
+  induction rs generalizing s with
+  | nil => rfl
+  | cons r rs ih => exact (ih (refuseState s r)).trans (refuseState_receipts s r)
+
+theorem foldl_fences (rs : List Req) (s : State) (f : Req × Time) (h : f ∈ s.fences) :
+    f ∈ (rs.foldl refuseState s).fences := by
+  induction rs generalizing s with
+  | nil => exact h
+  | cons r rs ih => exact ih (refuseState s r) (refuseState_fences s r f h)
+
+theorem clock_lo (s : State) (t : Time) : (step s (.clock t)).1.lo = max s.lo t :=
+  foldl_lo (armedPast { s with lo := max s.lo t }) { s with lo := max s.lo t }
 
 theorem step_lo (s : State) (e : Event) : s.lo ≤ (step s e).1.lo := by
   cases e with
-  | clock t => exact Int.le_max_left _ _
-  | _ => simp only [step]; repeat' split
-         all_goals exact Int.le_refl _
+  | clock t => rw [clock_lo]; exact Int.le_max_left _ _
+  | refuse r => show s.lo ≤ (refuseState s r).lo; rw [refuseState_lo]; exact Int.le_refl _
+  | place p => simp only [step]; split <;> exact Int.le_refl _
+  | decide r apply => simp only [step]; repeat' split
+                      all_goals exact Int.le_refl _
 
 theorem step_fences (s : State) (e : Event) (f : Req × Time) (h : f ∈ s.fences) : f ∈ (step s e).1.fences := by
   cases e with
-  | refuse r =>
-    simp only [step]
-    split
-    · exact h
-    · exact List.mem_cons_of_mem _ h
-  | _ => simp only [step]; repeat' split
-         all_goals exact h
+  | refuse r => exact refuseState_fences s r f h
+  | clock t => exact foldl_fences _ _ f h
+  | place p => simp only [step]; split <;> exact h
+  | decide r apply => simp only [step]; repeat' split
+                      all_goals exact h
 
 /-- A recorded answer is never rewritten: a request is decided fresh only while it has no receipt. -/
 theorem step_receipt (s : State) (e : Event) (r : Req) (b : Bool) (h : s.receipts.lookup r = some b) :
@@ -149,8 +214,11 @@ theorem step_receipt (s : State) (e : Event) (r : Req) (b : Bool) (h : s.receipt
       · split
         · exact h
         · simp [List.lookup, beq_false_of_ne (Ne.symm ne), h]
-  | refuse q => simp only [step]; split <;> exact h
-  | _ => exact h
+  | refuse q => show (refuseState s q).receipts.lookup r = some b; rw [refuseState_receipts]; exact h
+  | clock t =>
+    show ((armedPast { s with lo := max s.lo t }).foldl refuseState { s with lo := max s.lo t }).receipts.lookup r = some b
+    rw [foldl_receipts]; exact h
+  | place p => simp only [step]; split <;> exact h
 
 theorem run_fences (s : State) (es : List Event) (f : Req × Time) (h : f ∈ s.fences) : f ∈ (run s es).fences := by
   induction es generalizing s with
@@ -201,8 +269,8 @@ theorem latest_ge (t : Time) (ps : List Pin) (p : Pin) (h : p ∈ ps) : p.expire
 
 /-- A refusal that frees a placement fences its request at least until that placement's own expiry. -/
 theorem refuse_fences {s : State} {r : Req} {p : Pin} (freed : p ∈ placements s r) :
-    ∃ u, p.expires ≤ u ∧ (r, u) ∈ (step s (.refuse r)).1.fences := by
-  simp only [step]
+    ∃ u, p.expires ≤ u ∧ (r, u) ∈ (refuseState s r).fences := by
+  unfold refuseState
   split
   · next none => rw [none] at freed; cases freed
   · next q qs eq =>
@@ -248,7 +316,8 @@ theorem refused_receipt_never_recorded (s : State) (r : Req) (fresh : s.receipts
 /-- A definite refusal frees every placement armed on it. -/
 theorem refuse_frees (s : State) (r : Req) (p : Pin) (armed : p.settling = some (r, .refusal)) :
     p ∉ (step s (.refuse r)).1.pins := by
-  simp only [step]
+  show p ∉ (refuseState s r).pins
+  unfold refuseState
   split <;> exact settleAll_frees r s.pins p armed
 
 /-- A fresh application records every placement armed on it: the holder's pin is held, disarmed. -/
@@ -275,7 +344,132 @@ theorem unfenced_applies {s : State} {r : Req} (hr : s.receipts.lookup r = none)
 
 theorem refuse_without_placement_fences_nothing (s : State) (r : Req) (none : placements s r = []) :
     (step s (.refuse r)).1.fences = s.fences := by
-  simp [step, none]
+  simp [step, refuseState, none]
+
+/-! ## An armed pin waits only until its fence (`PinFenceSettlement`) -/
+
+/-- A settlement of `r` keeps an armed pin only if it was there and is armed on another request. -/
+theorem mem_settleAll_armed {r : Req} {b : Bool} {ps : List Pin} {q : Pin} (h : q ∈ settleAll r b ps)
+    (armed : q.settling ≠ none) : q ∈ ps ∧ ∀ on, q.settling ≠ some (r, on) := by
+  obtain ⟨p, hp, hq⟩ := List.mem_filterMap.mp h
+  simp only [settlePin] at hq
+  split at hq
+  · next r' on' hs =>
+    split at hq
+    · split at hq
+      · cases hq
+      · cases hq
+      · cases hq; exact (armed rfl).elim
+    · next ne =>
+      cases hq
+      refine ⟨hp, fun on e => ?_⟩
+      rw [hs] at e
+      cases e
+      exact ne rfl
+  · next hs => cases hq; exact (armed hs).elim
+
+/-- A settlement of `r` keeps every pin armed on another request, unchanged. -/
+theorem settleAll_keeps {r : Req} {b : Bool} {ps : List Pin} {p : Pin} (hp : p ∈ ps)
+    (other : ∀ on, p.settling ≠ some (r, on)) : p ∈ settleAll r b ps := by
+  refine List.mem_filterMap.mpr ⟨p, hp, ?_⟩
+  simp only [settlePin]
+  split
+  · next q on hs =>
+    split
+    · next eq => subst eq; exact absurd hs (other on)
+    · rfl
+  · rfl
+
+theorem mem_refuseState_armed {s : State} {r : Req} {q : Pin} (h : q ∈ (refuseState s r).pins)
+    (armed : q.settling ≠ none) : q ∈ s.pins ∧ ∀ on, q.settling ≠ some (r, on) := by
+  unfold refuseState at h
+  split at h <;> exact mem_settleAll_armed h armed
+
+theorem refuseState_keeps {s : State} {r : Req} {p : Pin} (hp : p ∈ s.pins) (other : ∀ on, p.settling ≠ some (r, on)) :
+    p ∈ (refuseState s r).pins := by
+  unfold refuseState
+  split <;> exact settleAll_keeps hp other
+
+theorem mem_foldl_armed (rs : List Req) (s : State) (q : Pin) (h : q ∈ (rs.foldl refuseState s).pins)
+    (armed : q.settling ≠ none) : q ∈ s.pins ∧ ∀ r ∈ rs, ∀ on, q.settling ≠ some (r, on) := by
+  induction rs generalizing s with
+  | nil => exact ⟨h, fun r hr => by cases hr⟩
+  | cons r rs ih =>
+    obtain ⟨h1, h2⟩ := ih (refuseState s r) h
+    obtain ⟨h3, h4⟩ := mem_refuseState_armed h1 armed
+    refine ⟨h3, fun r' hr' => ?_⟩
+    rcases List.mem_cons.mp hr' with rfl | hr'
+    · exact h4
+    · exact h2 r' hr'
+
+theorem mem_armedPast {s : State} {q : Pin} {r : Req} {on : SettlesOn} (hq : q ∈ s.pins)
+    (hs : q.settling = some (r, on)) (past : q.fence ≤ s.lo) : r ∈ armedPast s := by
+  unfold armedPast
+  exact List.mem_filterMap.mpr ⟨q, hq, by simp [hs, past]⟩
+
+/-- After any witness fold, no pin is armed past its fence: an armed pin is a waiting record only until its request's
+fence, never until its own expiry. -/
+theorem armed_waits_only_until_its_fence (s : State) (t : Time) (q : Pin) (hq : q ∈ (step s (.clock t)).1.pins)
+    (armed : q.settling ≠ none) : (step s (.clock t)).1.lo < q.fence := by
+  rw [clock_lo]
+  obtain ⟨mem, unarmed⟩ := mem_foldl_armed (armedPast { s with lo := max s.lo t }) { s with lo := max s.lo t } q hq armed
+  cases hs : q.settling with
+  | none => exact (armed hs).elim
+  | some ro =>
+    obtain ⟨r, on⟩ := ro
+    apply Int.not_le.mp
+    intro past
+    exact unarmed r (mem_armedPast (s := { s with lo := max s.lo t }) mem hs past) on hs
+
+/-- A placement whose request's fence the folded bound reaches is freed: decided released, not lapsed. -/
+theorem fence_settles_released (s : State) (t : Time) (p : Pin) (r : Req) (hp : p ∈ s.pins)
+    (armed : p.settling = some (r, .refusal)) (past : p.fence ≤ max s.lo t) :
+    p ∉ (step s (.clock t)).1.pins := by
+  intro h
+  obtain ⟨_, unarmed⟩ := mem_foldl_armed (armedPast { s with lo := max s.lo t }) { s with lo := max s.lo t } p h
+    (by rw [armed]; exact Option.some_ne_none _)
+  exact unarmed r (mem_armedPast (s := { s with lo := max s.lo t }) hp armed past) .refusal armed
+
+theorem foldl_fences_placement (rs : List Req) (s : State) (r : Req) (p : Pin) (hp : p ∈ s.pins)
+    (armed : p.settling = some (r, .refusal)) (live : s.lo < p.expires) (hr : r ∈ rs) :
+    ∃ u, p.expires ≤ u ∧ (r, u) ∈ (rs.foldl refuseState s).fences := by
+  induction rs generalizing s with
+  | nil => cases hr
+  | cons r0 rs ih =>
+    by_cases eq : r0 = r
+    · subst eq
+      have freed : p ∈ placements s r0 := List.mem_filter.mpr ⟨hp, by simp [armed, Pin.holds, live]⟩
+      obtain ⟨u, le, mem⟩ := refuse_fences freed
+      exact ⟨u, le, foldl_fences rs _ _ mem⟩
+    · have keep : p ∈ (refuseState s r0).pins :=
+        refuseState_keeps hp (fun on e => by rw [armed] at e; cases e; exact eq rfl)
+      have hr' : r ∈ rs := by
+        rcases List.mem_cons.mp hr with h | h
+        · exact absurd h.symm eq
+        · exact h
+      exact ih (refuseState s r0) keep (by rw [refuseState_lo]; exact live) hr'
+
+/-- Once its fence settled `r`, no attempt of `r` applies fresh while the freed placement would still hold: the fence
+settlement is final, as a definite refusal is (`freed_placement_never_recorded`). -/
+theorem fence_settled_never_recorded (s : State) (t : Time) (r : Req) (p : Pin) (hp : p ∈ s.pins)
+    (armed : p.settling = some (r, .refusal)) (past : p.fence ≤ max s.lo t)
+    (post : List Event) (apply : Bool) (within : (run (step s (.clock t)).1 post).lo < p.expires) :
+    (step (run (step s (.clock t)).1 post) (.decide r apply)).2 ≠ .applied := by
+  have rises := run_lo (step s (.clock t)).1 post
+  rw [clock_lo] at rises
+  obtain ⟨u, le, mem⟩ := foldl_fences_placement (armedPast { s with lo := max s.lo t }) { s with lo := max s.lo t } r p hp
+    armed (Int.lt_of_le_of_lt rises within) (mem_armedPast (s := { s with lo := max s.lo t }) hp armed past)
+  exact fenced_never_applies (fenced_of_mem (run_fences (step s (.clock t)).1 post _ mem) (Int.lt_of_lt_of_le within le))
+
+/-- Completeness: a witness fold that passes no fence settles nothing. -/
+theorem clock_before_every_fence (s : State) (t : Time) (none : armedPast { s with lo := max s.lo t } = []) :
+    (step s (.clock t)).1.pins = s.pins := by
+  simp [step, settleFenced, none]
+
+/-- An arming whose fence has already passed is refused: nothing is armed on a request that can no longer be ordered. -/
+theorem place_past_fence_refused (s : State) (p : Pin) (armed : p.settling.isSome) (past : p.fence ≤ s.lo) :
+    (step s (.place p)).2 = .refused := by
+  simp [step, armed, past]
 
 /-! ## The request's settlement is a `Logkeeper.Settlement` verdict
 
@@ -322,7 +516,7 @@ def runUnfenced (s : State) : List Event → State × Answer
   | [e] => stepUnfenced s e
   | e :: es => runUnfenced (stepUnfenced s e).1 es
 
-def placement : Pin := ⟨7, some (1, .refusal), 10⟩
+def placement : Pin := ⟨7, some (1, .refusal), 10, 5⟩
 def start : State := ⟨[], [], 0, []⟩
 def lossy : List Event := [.place placement, .refuse 1, .decide 1 true]
 
@@ -333,7 +527,29 @@ theorem unfenced_release_loses_a_placement :
 /-- Fenced: the same schedule refuses the retry. -/
 theorem fenced_release_refuses_the_retry : (step (run start (lossy.take 2)) (.decide 1 true)).2 = .refused := by decide
 
+/-! ## Control: without the fence settlement an unanswered placement lapses -/
+
+/-- The register before `PinFenceSettlement`: a witness fold only raises the bound. -/
+def stepNoFence (s : State) : Event → State × Answer
+  | .clock t => ({ s with lo := max s.lo t }, .none)
+  | e => step s e
+
+def runNoFence (s : State) : List Event → State
+  | [] => s
+  | e :: es => runNoFence (stepNoFence s e).1 es
+
+/-- The request of `placement` is never answered; the bound passes its fence (5) but not its expiry (10). -/
+def unanswered : List Event := [.place placement, .clock 7]
+
+/-- Without it, the placement is still armed past its fence, held until its own expiry: Native 12 N12-01d. -/
+theorem unfenced_arm_lapses : placement ∈ (runNoFence start unanswered).pins := by decide
+
+/-- With it, the same schedule frees the placement at the fence and fences its request. -/
+theorem fence_settles_the_unanswered : (run start unanswered).pins = [] ∧ fenced (run start unanswered) 1 = true := by decide
+
 #print axioms freed_placement_never_recorded
 #print axioms applied_records
+#print axioms armed_waits_only_until_its_fence
+#print axioms fence_settled_never_recorded
 
 end RTDB.Core.PinSettlement

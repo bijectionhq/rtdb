@@ -332,6 +332,7 @@ impl Schema for Retention {
                 pin_class: Some(pin.class.number()),
                 settling_request: pin.settling.map(|settling| settling.request.to_vec()),
                 settles_on: pin.settling.map(|settling| settling.on.number()),
+                settling_fence: pin.settling.map(|settling| settling.fence.0),
                 account: pin.account.map(|account| account.id.to_vec()),
                 account_quota: pin.account.map(|account| account.quota),
             }).collect(),
@@ -376,7 +377,7 @@ impl Schema for Retention {
                 after: pin.after,
                 cursor_started: pin.cursor_started_at_micros.map(Timestamp),
                 class: rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?,
-                settling: crate::sections::settling_of(pin.settling_request, pin.settles_on)?,
+                settling: crate::sections::settling_of(pin.settling_request, pin.settles_on, pin.settling_fence)?,
                 account: crate::sections::account_of(pin.account, pin.account_quota)?,
             };
             if pins.insert(name, held).is_some() {

@@ -32,6 +32,8 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
 pub struct FeedPinSettlement {
     pub retry_key: rtdb_value::retry_identity::RetryIdentity,
     pub on: SettlesOn,
+    /// The instant by which the submission is ordered or never ([`rtdb_history::history_pin::PinSettling::fence`]).
+    pub fence: Timestamp,
 }
 
 /// A feed pin's quota account, before scoping it to the authenticated principal: the holder's name for it and its quota.
@@ -57,7 +59,9 @@ pub fn feed_pin_terms(request: &PinFeedRequest) -> Result<FeedPinTerms, Status> 
             let retry_key = super::submit::retry_key_from_wire(settlement.retry_key.as_ref())?;
             let on = SettlesOn::from_number(settlement.settles_on)
                 .map_err(|_| invalid_request_status("adapter feed pin settlement must name the receipt that frees it"))?;
-            Some(FeedPinSettlement { retry_key, on })
+            let fence = settlement.fence_micros
+                .ok_or_else(|| invalid_request_status("adapter feed pin settlement must name its submission's fence"))?;
+            Some(FeedPinSettlement { retry_key, on, fence: Timestamp(fence) })
         }
     };
     let account = match &request.account {

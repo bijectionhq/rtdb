@@ -19,6 +19,7 @@ use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, Result},
+    timestamp::Timestamp,
 };
 
 use crate::{
@@ -63,6 +64,7 @@ impl Schema for HistoryPin {
             pin_class: Some(self.class.number()),
             settling_request: self.settling.map(|settling| settling.request.to_vec()),
             settles_on: self.settling.map(|settling| settling.on.number()),
+            settling_fence: self.settling.map(|settling| settling.fence.0),
             account: self.account.map(|account| account.id.to_vec()),
             account_quota: self.account.map(|account| account.quota),
         }.encode_to_vec())
@@ -81,7 +83,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
         let time = pin.time.ok_or_else(|| invalid("A history pin requires its time"))?;
         let expires = pin.expires.ok_or_else(|| invalid("A history pin requires its expiry"))?;
         let class = rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?;
-        let settling = settling_of(pin.settling_request, pin.settles_on)?;
+        let settling = settling_of(pin.settling_request, pin.settles_on, pin.settling_fence)?;
         let account = account_of(pin.account, pin.account_quota)?;
         Ok(Self {
             name,
@@ -97,15 +99,18 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
     }
 }
 
-/// A pin's settlement from its record: both fields or neither.
-pub(crate) fn settling_of(request: Option<Vec<u8>>, on: Option<i32>) -> Result<Option<rtdb_history::history_pin::PinSettling>> {
-    match (request, on) {
-        (None, None) => Ok(None),
-        (Some(request), Some(on)) => Ok(Some(rtdb_history::history_pin::PinSettling {
+/// A pin's settlement from its record: all three fields or none.
+pub(crate) fn settling_of(
+    request: Option<Vec<u8>>, on: Option<i32>, fence: Option<i64>,
+) -> Result<Option<rtdb_history::history_pin::PinSettling>> {
+    match (request, on, fence) {
+        (None, None, None) => Ok(None),
+        (Some(request), Some(on), Some(fence)) => Ok(Some(rtdb_history::history_pin::PinSettling {
             request: request.try_into().map_err(|_| invalid("A pin's settling request is a 32-byte digest"))?,
             on: rtdb_history::history_pin::SettlesOn::from_number(on)?,
+            fence: Timestamp(fence),
         })),
-        _ => Err(invalid("A pin names its settling request and the receipt that frees it together")),
+        _ => Err(invalid("A pin names its settling request, the receipt that frees it and its fence together")),
     }
 }
 
@@ -481,11 +486,11 @@ mod tests {
             settling: None, account: None,
         };
         assert_eq!(HistoryPin::try_decode(&pin.encode().unwrap()).unwrap(), pin);
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, account: None, account_quota: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, account: None, account_quota: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, account: None, account_quota: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
 
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None, settling_request: None, settles_on: None, account: None, account_quota: None }.encode_to_vec()).is_err(),
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None, settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err(),
             "a pin names its register class");
 
         let released = HistoryPinReleased { name: "nightly".into() };
@@ -540,7 +545,7 @@ mod tests {
         use std::collections::BTreeMap;
         use rtdb_index::{projection::VersionId, section::SectionKey};
         use rtdb_text_epochs::epochs::{CorpusDelta, PartitionDelta, SourceErase};
-        use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, timestamp::Timestamp};
+        use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef};
 
         let cut = TimedCut { basis: Cut::new([1; 16], 12), system_time: Timestamp(120) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };

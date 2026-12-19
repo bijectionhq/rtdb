@@ -139,6 +139,11 @@ impl MemoryDatabase {
         if fresh && self.pin_request_refused(&principal, &request.retry_key) {
             return Err(Refusal::KeyConflict);
         }
+        if fresh && !self.within_arm_fence(&principal, &request.retry_key, request.within.and_then(|window| window.before())) {
+            // `PinFenceSettlement`: a definite refusal, so the pins armed on it settle as refused.
+            self.refuse_pin_request(&principal, &request.retry_key);
+            return Err(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Late));
+        }
         let decided = self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
         if fresh {
             match &decided {

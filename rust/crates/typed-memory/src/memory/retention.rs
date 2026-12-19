@@ -3,8 +3,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
-    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, PinRegister, PinSettling, PinTerms, SettlesOn,
-    check_window, feed_pin_name, feed_renewal, fold_pin, settle_pin, settling_key,
+    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, PinRegister, PinSettling, PinTerms,
+    check_arm, check_window, feed_pin_name, feed_renewal, fold_pin, past_fence, settle_pin, settling_key,
 };
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{
@@ -92,8 +92,40 @@ impl Retention {
         child.witnessed_lo = self.witnessed_lo;
     }
 
+    /// Folds the witnessed lower bound into the register as the durable fold does: unarmed pins past their expiry end,
+    /// and every armed request past its fence settles as refused (`PinFenceSettlement`).
     fn expire(&mut self) {
         self.holds.retain(|_, pin| pin.holds(self.witnessed_lo));
+        let past: BTreeSet<[u8; 32]> = self.holds.values().filter_map(|pin| pin.settling)
+            .filter(|settling| past_fence(*settling, self.witnessed_lo)).map(|settling| settling.request).collect();
+        for request in past {
+            self.settle_refused(&request);
+        }
+    }
+
+    /// Settles every pin armed on `request` from its receipt (`rtdb_history::history_pin::settle_pin`).
+    fn settle_request(&mut self, request: &[u8; 32], committed: bool) {
+        let holds = std::mem::take(&mut self.holds);
+        self.holds = holds.into_iter().filter_map(|(name, pin)| settle_pin(pin, request, committed).map(|pin| (name, pin))).collect();
+    }
+
+    /// Settles `request` as definitely refused: frees its live placements, keeps the pins it would have released, and
+    /// fences its key until the latest expiry among the placements it freed (`HistoryPinRequestRefused`).
+    fn settle_refused(&mut self, request: &[u8; 32]) {
+        let lo = self.witnessed_lo;
+        let freed = self.holds.values()
+            .filter(|pin| pin.holds(lo) && pin.settling.is_some_and(|settling| settling.places_for(request)))
+            .map(|pin| pin.expires).max();
+        self.settle_request(request, false);
+        if let Some(until) = freed {
+            let fence = self.refused.entry(*request).or_insert(until);
+            *fence = (*fence).max(until);
+        }
+    }
+
+    /// The earliest fence among the pins armed on `request`.
+    fn arm_fence(&self, request: &[u8; 32]) -> Option<PinSettling> {
+        self.holds.values().filter_map(|pin| pin.settling).filter(|settling| settling.names(request)).min_by_key(|settling| settling.fence)
     }
 
     pub(super) fn witnessed_time(&self) -> Timestamp {
@@ -319,6 +351,7 @@ impl MemoryDatabase {
                 self.timed_cut(after, state).system_time
             }
         };
+        check_arm(terms.settling, self.retention.witnessed_lo)?;
         let at = self.next_cut(time)?;
         let pin = HistoryPinState {
             time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
@@ -339,25 +372,22 @@ impl MemoryDatabase {
 
     /// Settles the pins armed on the submission from its receipt (`rtdb_history::history_pin::settle_pin`).
     pub(super) fn settle_pins(&mut self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity, committed: bool) {
-        let request = Self::settling_request(principal, retry_key);
-        let holds = std::mem::take(&mut self.retention.holds);
-        self.retention.holds = holds.into_iter()
-            .filter_map(|(name, pin)| settle_pin(pin, &request, committed).map(|pin| (name, pin))).collect();
+        self.retention.settle_request(&Self::settling_request(principal, retry_key), committed);
     }
 
     /// A definite refusal of the submission with no receipt: its pins settle as its refusal settles them, and the key is
     /// fenced until the latest expiry among the live placements this frees (`HistoryPinRequestRefused`).
     pub(super) fn refuse_pin_request(&mut self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) {
-        let request = Self::settling_request(principal, retry_key);
-        let lo = self.retention.witnessed_lo;
-        let freed = self.retention.holds.values()
-            .filter(|pin| pin.holds(lo) && pin.settling == Some(PinSettling { request, on: SettlesOn::Refusal }))
-            .map(|pin| pin.expires).max();
-        self.settle_pins(principal, retry_key, false);
-        if let Some(until) = freed {
-            let fence = self.retention.refused.entry(request).or_insert(until);
-            *fence = (*fence).max(until);
-        }
+        self.retention.settle_refused(&Self::settling_request(principal, retry_key));
+    }
+
+    /// Whether a fresh attempt of the submission ends its window by the fence of every pin armed on it
+    /// (`PinFenceSettlement`): otherwise it could be granted after the register settled it.
+    pub(super) fn within_arm_fence(
+        &self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity, before: Option<Timestamp>,
+    ) -> bool {
+        self.retention.arm_fence(&Self::settling_request(principal, retry_key))
+            .is_none_or(|armed| rtdb_history::history_pin::within_arm_fence(before, armed))
     }
 
     /// Whether a definite refusal fenced the submission's key and the fence still holds.

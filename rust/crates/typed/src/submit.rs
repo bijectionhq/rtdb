@@ -843,6 +843,14 @@ impl HistoryWindow {
         }
     }
 
+    /// The window's exclusive upper bound, when it has one.
+    pub fn before(self) -> Option<Timestamp> {
+        match self {
+            Self::NotBefore(_) => None,
+            Self::Before(before) | Self::Between { before, .. } => Some(before),
+        }
+    }
+
     pub fn judge(self, assigned: Timestamp) -> Result<(), WindowSide> {
         crate::judge::judge_step::judge_window(self.bounds(), assigned.0)
             .map_err(WindowSide::from)

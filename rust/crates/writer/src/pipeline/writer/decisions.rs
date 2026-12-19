@@ -7,6 +7,21 @@
 use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
+/// `PinFenceSettlement`: a fresh attempt under a key a history pin is armed on is ordered only if its window ends by the
+/// earliest fence armed on it, so no grant orders it once the folded keeper-witnessed lower bound reaches that fence
+/// (`TimeWindowFilledAtGrant`) and the register's settlement of the key there is final. An unbounded window is refused.
+fn require_within_arm_fence(
+    armed: Option<rtdb_history::history_pin::PinSettling>, before: Option<Timestamp>,
+) -> Result<()> {
+    match armed {
+        Some(armed) if !rtdb_history::history_pin::within_arm_fence(before, armed) => Err(Anomaly::from_code(
+            crate::errors::PIN_REQUEST_OUTSIDE_FENCE,
+            "A submission a history pin is armed on must end its window by the pin's fence",
+        ).with_context("fence", armed.fence.0.into())),
+        _ => Ok(()),
+    }
+}
+
 fn needs_erasure_admit(request: &GuardedWrite) -> bool {
     request.uses_erasure()
         || request.adapter_submit().is_some_and(|(_, submit)| {
@@ -1254,13 +1269,15 @@ impl WriterCore {
         }
     }
 
-    /// A key a definite refusal fenced is never applied while the placements it freed would hold (`PinRefusalFence`).
+    /// A key a definite refusal fenced is never applied while the placements it freed would hold (`PinRefusalFence`),
+    /// and a key a pin is armed on is ordered only within the arm's fence (`PinFenceSettlement`).
     fn require_unfenced(&self, request: &GuardedWrite) -> Result<()> {
-        if self.state().transactions.head().meta.pin_request_refused(request.key.as_bytes(), None) {
+        let meta = &self.state().transactions.head().meta;
+        if meta.pin_request_refused(request.key.as_bytes(), None) {
             return Err(Anomaly::from_code(crate::errors::PIN_REQUEST_REFUSED,
                 "A definite refusal of this key settled the pins it armed; it is not run again under that key"));
         }
-        Ok(())
+        require_within_arm_fence(meta.arm_fence(request.key.as_bytes()), request.window.before)
     }
 
     async fn require_fresh_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
@@ -2313,5 +2330,17 @@ mod tests {
         let writer = db.seat.phase.serving_mut().unwrap();
         let acked = writer.pipeline.acknowledge_applied(through, transactions, folded, receipts).unwrap();
         assert_eq!(acked.len(), 8);
+    }
+
+    #[test]
+    fn an_armed_key_is_ordered_only_within_its_arms_fence() {
+        use rtdb_history::history_pin::{PinSettling, SettlesOn, settling_key};
+        let armed = PinSettling { request: settling_key(b"append"), on: SettlesOn::Refusal, fence: Timestamp(50) };
+        assert!(super::require_within_arm_fence(None, None).is_ok(), "an unarmed key keeps its own window");
+        assert!(super::require_within_arm_fence(Some(armed), Some(Timestamp(50))).is_ok());
+        let late = super::require_within_arm_fence(Some(armed), Some(Timestamp(51))).unwrap_err();
+        assert_eq!(late.code, crate::errors::PIN_REQUEST_OUTSIDE_FENCE);
+        assert_eq!(super::require_within_arm_fence(Some(armed), None).unwrap_err().code, crate::errors::PIN_REQUEST_OUTSIDE_FENCE,
+            "an unbounded window could be granted after the register settled the key");
     }
 }

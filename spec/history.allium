@@ -632,7 +632,8 @@ rule PinLeaseSettlement {
     -- A receipt settles the append as committed, and a refusal the Store recorded under the key settles it as refused.
     -- Any other refusal of the resend (unavailable, busy, moved, deposed, not the seat, a fence refusal) answers only the resend, so the append stays unknown and keeps its placements; an expired or unverifiable key leaves it unknown for good.
     -- The resend's timing is pacing only: an early resend may order the batch once, under its one key, and a late one cannot order it.
-    -- Witnessed expiry frees a key only as the register's safety net: when the caller's process ends before settlement, or when the key is no longer answerable (KeyExpired, RetryUnverifiable).
+    -- A placement armed on its append's settling submission is never left to witnessed expiry: the register decides it from that submission's recorded evidence, its receipt (PinReceiptSettlement), a definite refusal (PinRefusalFence) or its fence passing unanswered (PinFenceSettlement), whether or not the caller's process still lives.
+    -- Witnessed expiry ends only an unarmed key: a read hold, or a pin whose holder armed no submission.
     -- So every live record names exactly one live key, and a record that ends gives its slot back by its own commit, never by lapse, whatever its holder (version pin, reaction hold, deployment pin, pre-copy hold or fork reservation).
     -- The register settles an armed pin itself (PinReceiptSettlement), so the settlement above needs no release the holder sends after the receipt.
     -- A read hold has no record: its last owner releases it, with no append.
@@ -654,12 +655,29 @@ rule PinReceiptSettlement {
     -- A submission applied when it took its then effects and its adapter outcome, if any, is applied; every other folded receipt refused it.
     -- Every staging of a record settles the pins it arms (rtdb_history::history_pin::settle_pin), so the writer, its followers and every replay settle alike.
     -- A definite refusal that folds no receipt settles by PinRefusalFence: an answered refusal, or an error refusal the adapter fixes as not applied.
-    -- An ambiguous error (MayHaveApplied) settles nothing: the pins wait for a definite answer to a retry under the same key, or their expiry.
+    -- An ambiguous error (MayHaveApplied) settles nothing: the pins wait for a definite answer to a retry under the same key, or the arm's fence (PinFenceSettlement), never their expiry.
     -- A renewal that arms nothing keeps the arming; a pin is never disarmed by a request. Unarmed pins settle only as before.
     -- Lean Bijection.Laws.Lease: no_token_outlives_its_refusal, the register settling by receipt over every schedule.
     when: PinReceiptFolded(pin, settles_on, applied)
     ensures:
         pin.freed == ((settles_on == refusal and not applied) or (settles_on == commit and applied))
+}
+
+rule PinFenceSettlement {
+    -- An arming names its submission's fence: the instant by which that submission is ordered or never.
+    -- A fresh attempt under an armed key is ordered only if its window's before is at or below the earliest fence armed on it; an absent before or a later one is refused rtdb.writer/pin-request-outside-fence (OutOfWindow, embedded OutsideWindow Late), definitely, so the pins armed on it settle as that refusal does (PinRefusalFence).
+    -- So once the folded keeper-witnessed lower bound reaches the fence, no grant orders the submission: every grant at or after that fold is at or past the bound (TimeWindowFilledAtGrant: the floor of every timed ask covers both witnessed bounds), and every earlier grant's receipt is folded first and has already disarmed its pins.
+    -- Folding that bound settles every submission still armed past its fence as a definite refusal with no receipt: it frees the placements armed on its refusal, keeps the pins armed on its commit, disarmed, and fences the key until the latest expiry among the placements it freed.
+    -- The settlement is judged only at the folded bound, on the writer, its followers and every replay alike, never at a bound a caller fetched: a fresh bound may pass the fence while a grant below it is still unfolded.
+    -- An arming whose fence the folded bound has already reached is refused OutOfWindow; a replay that folds one settles it at once.
+    -- An armed pin is therefore a Logkeeper.Settlement waiting record on its submission: pending until a receipt, a definite refusal or the fence decides it kept or released, never lapsed at its own expiry.
+    -- A crash of the holder's process, a lost release and an abandoned holder are the same case: the holder never sends again, and the register decides from what it recorded.
+    -- A receipt that applies a submission the fence already settled would be revoked; the outside-fence refusal and the key fence rule it out (RTDB.Core.PinSettlement armed_waits_only_until_its_fence, fence_settled_never_recorded; control unfenced_arm_lapses).
+    when: PinWitnessFolded(pin, witnessed_lo)
+    requires: pin.armed and witnessed_lo >= pin.fence
+    ensures:
+        pin.settled
+        pin.freed == (pin.settles_on == refusal)
 }
 
 rule PinAccountQuota {

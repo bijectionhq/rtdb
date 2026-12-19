@@ -2179,7 +2179,7 @@ async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
 async fn a_hold_arming_an_invalid_settlement_is_refused_before_dispatch() {
     let hold = DecodedPinFeed::from(&proto::PinFeedRequest {
         database_id: Bytes::from_static(&DATABASE), until_micros: Some(23), pin_class: rtdb_history::history_pin::PinClass::Durable.number(),
-        settlement: Some(proto::PinSettlement { retry_key: None, settles_on: proto::PinSettlesOn::Refusal as i32 }),
+        settlement: Some(proto::PinSettlement { retry_key: None, settles_on: proto::PinSettlesOn::Refusal as i32, fence_micros: Some(20) }),
         ..Default::default()
     });
     let held = verbs::pin_feed(BOUND, hold, |_, _| async { panic!("dispatched a hold with no settling identity") }).await.unwrap();

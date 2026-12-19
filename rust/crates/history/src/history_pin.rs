@@ -188,13 +188,57 @@ impl SettlesOn {
     }
 }
 
-/// The request a pin is settled by: the digest of its transaction key ([`settling_key`]) and the receipt that frees
-/// the pin. The register settles the pin from that receipt itself, so a holder's lost release (a failed call, a dropped
-/// cleanup, a process exit) never leaves the pin to lapse (Bijection.Laws.Lease `no_token_outlives_its_refusal`).
+/// The request a pin is settled by: the digest of its transaction key ([`settling_key`]), the receipt that frees the
+/// pin, and the fence by which that request is ordered or never. The register settles the pin from that receipt itself,
+/// so a holder's lost release (a failed call, a dropped cleanup, a process exit) never leaves the pin to lapse
+/// (Bijection.Laws.Lease `no_token_outlives_its_refusal`). A request that is never answered at all settles by its fence:
+/// once the folded keeper-witnessed lower bound reaches it, no grant can order the request (`TimeWindowFilledAtGrant`,
+/// with the writer refusing an armed request whose window outlasts the fence), so the register settles it as a definite
+/// refusal ([`past_fence`], `spec/history.allium` `PinFenceSettlement`). An armed pin is a waiting record, never a lapse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PinSettling {
     pub request: [u8; 32],
     pub on: SettlesOn,
+    /// The instant by which the request is ordered or never: its window's `before` is at or below it.
+    pub fence: Timestamp,
+}
+
+impl PinSettling {
+    /// Whether this arming frees its pin on the refusal of `request`: a placement that request would record.
+    pub fn places_for(self, request: &[u8; 32]) -> bool {
+        self.request == *request && self.on == SettlesOn::Refusal
+    }
+
+    /// Whether this arming names `request`, on either receipt.
+    pub fn names(self, request: &[u8; 32]) -> bool {
+        self.request == *request
+    }
+}
+
+/// Whether an armed request is past its fence at the folded keeper-witnessed lower bound `witnessed_lo`: no grant orders
+/// it any more, so the register settles it as refused (`PinFenceSettlement`). Judged only at a folded bound: a bound a
+/// caller fetched may pass the fence while a grant below it is still unfolded.
+pub fn past_fence(settling: PinSettling, witnessed_lo: Option<Timestamp>) -> bool {
+    rtdb_value::lapse::lapsed(settling.fence, witnessed_lo)
+}
+
+/// Whether a fresh attempt of a request may be ordered against the fence of an arming on it: its window must end at or
+/// before the fence, so its grant is bounded by it (`require_within_arm_fence`). A request with no `before` is unbounded
+/// and refused.
+pub fn within_arm_fence(before: Option<Timestamp>, settling: PinSettling) -> bool {
+    before.is_some_and(|before| before <= settling.fence)
+}
+
+/// Refuses an arming whose fence the folded keeper-witnessed lower bound has already reached: its request could never be
+/// ordered, so the pin would be armed on nothing.
+pub fn check_arm(settling: Option<PinSettling>, witnessed_lo: Option<Timestamp>) -> Result<()> {
+    if let Some(settling) = settling
+        && past_fence(settling, witnessed_lo)
+    {
+        return Err(Anomaly::from_code(OUT_OF_WINDOW, "A pin is armed on a request whose fence has already passed")
+            .with_context("fence", settling.fence.0.into()));
+    }
+    Ok(())
 }
 
 /// The quota account a pin is charged to: its holder's account (for Bijection, the table that holds the pin) and the
@@ -372,7 +416,7 @@ fn account_charge<'a>(
     witnessed: Option<Timestamp>,
 ) -> usize {
     let handed_over = |pin: &HistoryPinState| settling.is_some_and(|asking| {
-        pin.settling == Some(PinSettling { request: asking.request, on: SettlesOn::Commit })
+        pin.settling.is_some_and(|held| held.names(&asking.request) && held.on == SettlesOn::Commit)
     });
     pins.into_iter()
         .filter(|(_, pin)| pin.holds(witnessed) && pin.account.is_some_and(|held| held.id == account.id) && !handed_over(pin))
@@ -549,7 +593,7 @@ mod tests {
         let other = settling_key(b"another append");
         let pin = |on| HistoryPinState {
             time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
-            settling: Some(PinSettling { request, on }), account: None,
+            settling: Some(PinSettling { request, on, fence: Timestamp(50) }), account: None,
         };
         let placement = pin(SettlesOn::Refusal);
         assert_eq!(settle_pin(placement, &request, false), None, "a refused append frees the placement it carried");
@@ -569,6 +613,24 @@ mod tests {
     }
 
     #[test]
+    fn an_armed_pin_waits_only_until_its_requests_fence() {
+        let armed = PinSettling { request: settling_key(b"append"), on: SettlesOn::Refusal, fence: Timestamp(50) };
+        assert!(!past_fence(armed, None));
+        assert!(!past_fence(armed, Some(Timestamp(49))), "below the fence the request may still be ordered");
+        assert!(past_fence(armed, Some(Timestamp(50))), "at the fence no grant orders it");
+        assert!(within_arm_fence(Some(Timestamp(50)), armed));
+        assert!(!within_arm_fence(Some(Timestamp(51)), armed), "a window past the fence could be granted after it");
+        assert!(!within_arm_fence(None, armed), "an unbounded request is never within a fence");
+        let pin = HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
+            settling: Some(armed), account: None,
+        };
+        assert!(check_arm(pin.settling, Some(Timestamp(49))).is_ok());
+        assert_eq!(check_arm(pin.settling, Some(Timestamp(50))).unwrap_err().code, OUT_OF_WINDOW, "an arming on a passed fence is refused");
+        assert!(check_arm(None, Some(Timestamp(99))).is_ok());
+    }
+
+    #[test]
     fn an_account_holds_at_most_its_quota_and_a_replacement_in_one_request_takes_its_slot_over() {
         let table = PinAccount::of(b"orders", 1);
         let request = settling_key(b"append");
@@ -583,11 +645,11 @@ mod tests {
         let other = HistoryPinState { account: Some(PinAccount::of(b"invoices", 1)), ..pin(None) };
         assert!(fold_pin("new", other, &held, PinLimits { read: 8, durable: 8, system: 8 }, None).is_ok(), "accounts never share a quota");
 
-        let released = BTreeMap::from([(String::from("old"), pin(Some(PinSettling { request, on: SettlesOn::Commit })))]);
-        let placement = pin(Some(PinSettling { request, on: SettlesOn::Refusal }));
+        let released = BTreeMap::from([(String::from("old"), pin(Some(PinSettling { request, on: SettlesOn::Commit, fence: Timestamp(50) })))]);
+        let placement = pin(Some(PinSettling { request, on: SettlesOn::Refusal, fence: Timestamp(50) }));
         assert!(fold_pin("new", placement, &released, PinLimits { read: 8, durable: 8, system: 8 }, None).is_ok(),
             "the request that releases the account's pin may place its replacement");
-        let elsewhere = pin(Some(PinSettling { request: settling_key(b"other"), on: SettlesOn::Refusal }));
+        let elsewhere = pin(Some(PinSettling { request: settling_key(b"other"), on: SettlesOn::Refusal, fence: Timestamp(50) }));
         assert!(fold_pin("new", elsewhere, &released, PinLimits { read: 8, durable: 8, system: 8 }, None).is_err());
         let expired = BTreeMap::from([(String::from("old"), HistoryPinState { expires: Timestamp(20), ..pin(None) })]);
         assert!(fold_pin("new", pin(None), &expired, PinLimits { read: 8, durable: 8, system: 8 }, Some(Timestamp(20))).is_ok(),
