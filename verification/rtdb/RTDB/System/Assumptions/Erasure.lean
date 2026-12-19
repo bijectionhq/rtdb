@@ -9,10 +9,10 @@ namespace RTDB.System
 
 namespace Assumptions
 
-variable {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+variable {params : Params} {env : Environment}
 
 theorem erasure_wall_deadline_is_visible
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) (writer reader : env.Process)
+    (shared : Assumptions params env) (writer reader : env.Process)
     {sampled now : Nat} {deadline : Int}
     (anchored : env.wallReading writer sampled + (params.erasureDeadline.microseconds : Int) ≤ deadline)
     (late : deadline + (params.uncertainty.microseconds : Int) ≤ (now : Int)) :
@@ -23,7 +23,7 @@ theorem erasure_wall_deadline_is_visible
 
 /-- An earlier cached deadline is sufficient to enforce the confirmed deadline. -/
 theorem late_erasure_gate_exact
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) (writer reader : env.Process)
+    (shared : Assumptions params env) (writer reader : env.Process)
     {sampled committed requested now cut applied eraseAt : Nat} {deadline : Int}
     {cachedDeadline : Option Int} {touches inherited : Bool}
     (anchored : env.wallReading writer sampled + (params.erasureDeadline.microseconds : Int) ≤ deadline)
@@ -47,7 +47,7 @@ theorem late_erasure_gate_exact
 
 /-- Later pulls of the same erasure keep its cached deadline at or before the confirmed deadline. -/
 theorem late_inherited_erasure_gate_exact
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) (writer reader : env.Process)
+    (shared : Assumptions params env) (writer reader : env.Process)
     {sampled committed requested now cut applied eraseAt : Nat} {deadline : Int}
     {firstObserved : Int} (laterObservations : List Int) {touches inherited : Bool}
     (anchored : env.wallReading writer sampled + (params.erasureDeadline.microseconds : Int) ≤ deadline)
@@ -73,7 +73,7 @@ theorem later_pulls_keep_a_due_inherited_read_withheld :
   decide
 
 theorem settled_erasure_receipt_precludes_recovery
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) (observedAt : Nat)
+    (shared : Assumptions params env) (observedAt : Nat)
     {Material : Type} {inventory : Erase.Physical.Inventory Material env.DataKey}
     {tainted : Material → Prop} {settled : env.DataKey → Bool} {plan issued : Erase.Receipts.ErasureReceipt env.DataKey}
     (receipt : Erase.Receipts.issue_receipt plan settled = some issued)

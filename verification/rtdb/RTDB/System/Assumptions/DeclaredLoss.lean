@@ -5,7 +5,7 @@ set_option autoImplicit false
 
 namespace RTDB.System.Assumptions
 
-variable {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+variable {params : Params} {env : Environment}
 
 /-- Permanently terminated members cannot participate in any quorum of the displaced ensemble. -/
 theorem no_quorum_after_declared_loss {role : StreamRole} {Keeper Zone : Type} [DecidableEq Zone]
@@ -32,7 +32,7 @@ theorem a_partition_can_lose_then_recover_a_majority :
 
 /-- A predecessor lease requested before closure expires before the drained successor is published. -/
 theorem predecessor_lease_precedes_successor
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (shared : Assumptions params env)
     (predecessor declarer : env.Process) {request closure observed published now : Nat}
     (requestedBeforeClosure : request ≤ closure) (observedAfterClosure : closure ≤ observed)
     (observedBeforePublish : observed ≤ published) (requestBeforeUse : request ≤ now)

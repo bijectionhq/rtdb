@@ -15,8 +15,8 @@ private def authorRequest {env : Environment} (encode : env.Principal → Digest
 
 /-- Two author sessions provisioned with the database principal use one retry receipt key. -/
 theorem provisioned_retry_keeps_first_outcome
-    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
     (databasePrincipal : env.Principal) (encode : env.Principal → Digest)
     {first retry : env.Request} {firstCap retryCap : env.Capability}
     (firstAccepted : env.authorization.accepts firstCap first = true)

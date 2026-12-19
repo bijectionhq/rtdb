@@ -10,8 +10,7 @@ open Core.Temporal (Basis Event Window answer inCut project rows)
 
 /-- The held view keeps the answer selected by its physical cut while the reader's clock is before the deadline. -/
 theorem held_erasure_answer_exact_before_deadline {params : Params} {env : Environment}
-    {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) (reader : env.Process)
+    (shared : Assumptions params env) (reader : env.Process)
     {Value : Type} (view : Log.View (Compose.Database.Slot Value)) {cut : Pos} {cap : Time} {basis : Basis}
     (captured : Execution.physicalReadBasis view cut cut cap = some basis)
     (history held : List (Event Iid Value)) (meets : Iid → Bool) (window : Window)

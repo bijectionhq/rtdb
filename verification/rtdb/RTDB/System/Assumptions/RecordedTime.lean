@@ -9,8 +9,8 @@ open Core.History.Time
 
 /-- An observed assignment is within the shared clock band exactly when the predecessor leaves room. -/
 theorem observed_assignment_within_clock_band
-    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
     (process : env.Process) (atTime : Nat) {lead : Option Nat} {previous : Option Int} {assigned : Int}
     (accepted : assign lead previous (.observed (env.wallReading process atTime)) = .ok assigned) :
     let skew := (params.uncertainty.microseconds : Int)
@@ -42,8 +42,8 @@ theorem a_predecessor_at_the_clock_ceiling_forces_the_next_time_above_it :
 
 /-- A keeper sample inside the call bounds the invocation and receipt after accounting for clock uncertainty. -/
 theorem keeper_witness_bounds_call_time
-    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
     (keeper : env.Process) {invoked sampled returned : Nat} {lo hi : Int}
     (insideCall : invoked ≤ sampled ∧ sampled ≤ returned)
     (included : lo ≤ env.wallReading keeper sampled ∧ env.wallReading keeper sampled ≤ hi) :
@@ -55,8 +55,8 @@ theorem keeper_witness_bounds_call_time
 
 /-- A retained witness floor preserves the call bounds when it was qualified at an earlier time. -/
 theorem keeper_witness_with_retained_floor_bounds_call_time
-    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
     (keeper : env.Process) {prior invoked sampled returned : Nat} {remembered lo hi : Int}
     (insideCall : invoked ≤ sampled ∧ sampled ≤ returned) (earlier : prior ≤ sampled)
     (qualifiedFloor : remembered ≤ (prior : Int) + params.uncertainty.microseconds)

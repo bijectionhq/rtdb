@@ -6,7 +6,7 @@ namespace RTDB.System.Assumptions
 
 open Units
 
-variable {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+variable {params : Params} {env : Environment}
 
 /-- A keeper's configured quiet floor covers a serving lease after whole-millisecond rounding. -/
 abbrev KeeperQuietCoversLease (lease : Duration) (rateErrorPpm quietMs : Nat) : Prop :=
@@ -21,7 +21,7 @@ theorem genesis_quiet_covers_lease {lease : Duration} {rateErrorPpm cellQuietMs 
 
 /-- The keeper rounds its local samples while the shared event instants retain microsecond precision. -/
 theorem keeper_quiet_samples_expire_the_predecessor
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (shared : Assumptions params env)
     (predecessor keeper : env.Process) {request quietSince grant now quietMs : Nat}
     (requestBeforeQuiet : request ≤ quietSince) (quietBeforeGrant : quietSince ≤ grant)
     (requestBeforeUse : request ≤ now)
@@ -41,7 +41,7 @@ theorem keeper_quiet_samples_expire_the_predecessor
 
 /-- The measured keeper quiet interval covers the prior serving lease after endpoint rounding. -/
 theorem keeper_quiet_claim_expires_the_predecessor
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (shared : Assumptions params env)
     (predecessor keeper : env.Process) {request now quietSinceMs grantMs quietMs : Nat}
     (requestBeforeQuiet : request ≤ (ofMillis quietSinceMs).microseconds)
     (quietBeforeGrant : quietSinceMs ≤ grantMs) (requestBeforeUse : request ≤ now)

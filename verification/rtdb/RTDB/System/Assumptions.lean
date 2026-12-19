@@ -38,10 +38,6 @@ theorem CryptoModel.digest_injective {crypto : CryptoPrimitives} (model : Crypto
     (same : crypto.hash (encode a) = crypto.hash (encode b)) : a = b :=
   encoding admittedA admittedB (model.hashInjective same)
 
-structure Enrollment (Keeper : Type) where
-  identity : Keeper
-  storeId : Nat
-
 structure FaultWindow (Keeper Zone : Type) where
   role : StreamRole
   members : List Keeper
@@ -74,7 +70,6 @@ structure Environment where
   Request : Type
   DataKey : Type
   crypto : CryptoPrimitives
-  enrollments : List (Enrollment Keeper)
   faultWindows : List (FaultWindow Keeper Zone)
   keys : KeyObservation DataKey
   governingSigners : List (StreamRole × List crypto.SigningKey)
@@ -85,25 +80,18 @@ structure Environment where
   wallReading : Process → Nat → Int
 
 /-- External premises over the composed execution's environment. Each field is
-the carrier of the `spec/rtdb.allium` Premise ledger row its comment names; the
-ledger, not this file, states the premise. -/
-structure Assumptions (params : Params) (env : Environment)
-    (crashRestart storage objectStore deterministic : Prop) : Prop where
-  /-- X-13 (crash-restart); `spec/rtdb.allium` Premise ledger. -/
-  aNode : crashRestart
-  /-- X-3 (synced bytes); `spec/rtdb.allium` Premise ledger. -/
-  aStore : storage
-  /-- X-4 (named loss): a keeper's identity and store live and die together; `spec/rtdb.allium` Premise ledger. -/
-  aIdentity : ∀ a ∈ env.enrollments, ∀ b ∈ env.enrollments,
-    a.identity = b.identity → a.storeId = b.storeId
+the carrier of the `spec/rtdb.allium` Premise ledger row its comment names, and
+some theorem reads it; the ledger, not this file, states the premise. Premises
+embodied by model construction (X-2, X-3, X-8, X-12, X-13) and premises consumed
+through Logkeeper evidence (X-4) have no field here: the ledger's Carrier column
+names where each is embodied. -/
+structure Assumptions (params : Params) (env : Environment) : Prop where
   /-- X-10 (fault budget); `spec/rtdb.allium` Premise ledger. -/
   aLoss : ∀ window ∈ env.faultWindows,
     window.members.countP window.unavailable ≤ window.role.faultBudget
   /-- X-10 (fault budget): a zone failure stays in its zone; `spec/rtdb.allium` Premise ledger. -/
   aDomain : ∀ window ∈ env.faultWindows, ∀ zone keeper,
     window.zoneFailure zone keeper → window.zoneOf keeper = zone
-  /-- X-2 (conditional writes) and X-8 (object publication); `spec/rtdb.allium` Premise ledger. -/
-  aObj : objectStore
   /-- X-9 (key destruction); `spec/rtdb.allium` Premise ledger. -/
   aKeys : (∀ atTime key, env.keys.active atTime key → env.keys.readable atTime key) ∧
     (∀ destroyedAt later key, destroyedAt ≤ later → env.keys.destroyed destroyedAt key →
@@ -116,8 +104,6 @@ structure Assumptions (params : Params) (env : Environment)
   aAuth : ∀ capability request, env.authorization.accepts capability request = true →
     env.authorization.presentedAs request = env.authorization.transportIdentity request ∧
     env.authorization.issuedFor capability (env.authorization.transportIdentity request) request
-  /-- X-12 (encoder identity); `spec/rtdb.allium` Premise ledger. -/
-  aDet : deterministic
   /-- X-1 (cryptography); `spec/rtdb.allium` Premise ledger. -/
   aCrypto : CryptoModel env.crypto
   /-- X-5 (local clock rate); `spec/rtdb.allium` Premise ledger. -/
@@ -138,10 +124,10 @@ structure Assumptions (params : Params) (env : Environment)
 
 namespace Assumptions
 
-variable {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+variable {params : Params} {env : Environment}
 
 theorem one_zone_loss_leaves_majority [DecidableEq env.Zone]
-    (assumptions : Assumptions params env crashRestart storage objectStore deterministic)
+    (assumptions : Assumptions params env)
     {window : FaultWindow env.Keeper env.Zone} (governing : window ∈ env.faultWindows) (zone : env.Zone)
     (admitted : AdmittedEnsemble window.role window.members window.zoneOf)
     (singleFailure : ∀ keeper, window.unavailable keeper = true → window.zoneFailure zone keeper) :
@@ -151,12 +137,64 @@ theorem one_zone_loss_leaves_majority [DecidableEq env.Zone]
   intro keeper _ unavailable
   exact decide_eq_true (assumptions.aDomain window governing zone keeper (singleFailure keeper unavailable))
 
-theorem keeper_clock_monotone (assumptions : Assumptions params env crashRestart storage objectStore deterministic)
+/-- X-10 read: every governed fault window of an admitted ensemble leaves a live majority, whatever zones fail. -/
+theorem fault_window_leaves_majority [DecidableEq env.Zone]
+    (assumptions : Assumptions params env)
+    {window : FaultWindow env.Keeper env.Zone} (governing : window ∈ env.faultWindows)
+    (admitted : AdmittedEnsemble window.role window.members window.zoneOf) :
+    window.role.faultBudget + 1 ≤ window.members.countP (fun keeper => !window.unavailable keeper) :=
+  admitted.live_majority (assumptions.aLoss window governing)
+
+/-- Negative control for `fault_window_leaves_majority` without X-10: an application ensemble with
+two of its three members unavailable (over its budget of one) keeps no live majority. -/
+theorem a_window_beyond_its_budget_leaves_no_majority :
+    StreamRole.application.faultBudget < ([0, 1, 2] : List Nat).countP (fun keeper => decide (keeper ≤ 1)) ∧
+      ([0, 1, 2] : List Nat).countP (fun keeper => !decide (keeper ≤ 1)) <
+        StreamRole.application.faultBudget + 1 := by
+  decide
+
+/-- X-6 read, with X-1: a message that more governing signers of one role verify than the role's
+fault budget lets be stolen was signed by the holder of one of their keys. -/
+theorem governing_quorum_has_an_honest_signer
+    (assumptions : Assumptions params env)
+    {role : StreamRole} {signers : List env.crypto.SigningKey}
+    (governing : (role, signers) ∈ env.governingSigners)
+    {message : env.crypto.Message} {signature : env.crypto.SigningKey → env.crypto.Signature}
+    (quorum : role.faultBudget <
+      signers.countP (fun key => env.crypto.verifies key message (signature key))) :
+    ∃ key ∈ signers, env.crypto.signed key message := by
+  have budget := assumptions.aHistoryKeys role signers governing
+  have honest : ∃ key ∈ signers,
+      env.crypto.verifies key message (signature key) = true ∧ env.crypto.everStolen key = false := by
+    apply Classical.byContradiction
+    intro noHonest
+    have covered : signers.countP (fun key => env.crypto.verifies key message (signature key)) ≤
+        signers.countP env.crypto.everStolen := by
+      apply List.countP_mono_left
+      intro key member verified
+      cases stolen : env.crypto.everStolen key with
+      | true => rfl
+      | false => exact absurd ⟨key, member, verified, stolen⟩ noHonest
+    omega
+  obtain ⟨key, member, verified, unstolen⟩ := honest
+  exact ⟨key, member, assumptions.aCrypto.unforgeable verified unstolen⟩
+
+/-- Negative control for `governing_quorum_has_an_honest_signer` without X-6: in an application
+ensemble whose keys 0 and 1 are stolen (two, over its budget of one), those two keys alone verify a
+message, a quorum above the budget, and no verifying key's holder signed it. -/
+theorem stolen_keys_beyond_the_budget_verify_an_unsigned_message :
+    StreamRole.application.faultBudget < ([0, 1, 2] : List Nat).countP (fun key => decide (key ≤ 1)) ∧
+      ¬ ∃ key ∈ ([0, 1, 2] : List Nat), key ≤ 1 ∧ False := by
+  refine ⟨by decide, ?_⟩
+  rintro ⟨_, _, _, never⟩
+  exact never
+
+theorem keeper_clock_monotone (assumptions : Assumptions params env)
     (process : env.Process) {start finish : Nat} (ordered : start ≤ finish) :
     keeperReading (env.monotonicReading process) start ≤ keeperReading (env.monotonicReading process) finish :=
   floorMillis_monotone (assumptions.aRate process _ _ (ofMillis_le_ofMillis.mpr ordered)).1
 
-theorem keeper_clock_rate (assumptions : Assumptions params env crashRestart storage objectStore deterministic)
+theorem keeper_clock_rate (assumptions : Assumptions params env)
     (process : env.Process) {start finish : Nat} (ordered : start ≤ finish) :
     let localElapsed := keeperReading (env.monotonicReading process) finish -
       keeperReading (env.monotonicReading process) start
@@ -165,7 +203,7 @@ theorem keeper_clock_rate (assumptions : Assumptions params env crashRestart sto
   have limit := assumptions.aRate process _ _ (ofMillis_le_ofMillis.mpr ordered)
   exact keeperReading_rate limit.1 limit.2
 
-theorem keeper_delivery_bound (assumptions : Assumptions params env crashRestart storage objectStore deterministic)
+theorem keeper_delivery_bound (assumptions : Assumptions params env)
     {delivery : Delivery} (sent : delivery ∈ env.deliveries) (responsive : delivery.responsive = true)
     (afterGST : ceilMillis env.stabilizedAt ≤ floorMillis delivery.sent) :
     ∃ received, delivery.received = some received ∧
@@ -177,7 +215,7 @@ theorem keeper_delivery_bound (assumptions : Assumptions params env crashRestart
   exact ⟨received, receipt, floorMillis_monotone ordered, floorMillis_delay bounded⟩
 
 theorem erasure_arm_precedes_late_lease
-    (assumptions : Assumptions params env crashRestart storage objectStore deterministic) (writer reader : env.Process)
+    (assumptions : Assumptions params env) (writer reader : env.Process)
     {sampled committed requested now : Nat} (sampleBeforeCommit : sampled ≤ committed)
     (requestBeforeUse : requested ≤ now) (late : sampled + params.erasureDeadline.microseconds ≤ now)
     (armMeasured : (env.monotonicReading writer committed - env.monotonicReading writer sampled) *

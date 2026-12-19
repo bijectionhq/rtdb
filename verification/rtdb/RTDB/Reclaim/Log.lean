@@ -407,8 +407,8 @@ keeper lower bound. A lease is charged from its request, even if the
 ciphertext or key reply is delayed. -/
 theorem image_release_safe {runs : Address → Run} {home : Nat} {registered current : List Target}
     {barrier observed previous upper lower now requested startNanos useNanos rate : Nat}
-    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
     (reader : env.Process) (lease : Units.Duration)
     (confirmed : Confirmed runs home registered barrier observed)
     (sample : observed ≤ upper) (witness : lower ≤ now)

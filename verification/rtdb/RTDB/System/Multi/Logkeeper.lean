@@ -17,8 +17,7 @@ def logkeeperChainStep (crypto : CryptoPrimitives) {Record : Type}
 
 /-- The shared hash premise determines both fields of an injectively encoded Logkeeper chain step. -/
 theorem logkeeper_chain_injective {params : Params} {env : Environment}
-    {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) {Record : Type}
+    (shared : Assumptions params env) {Record : Type}
     {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
     (encoding : Function.Injective encode) :
     ChainInjective (logkeeperChainStep env.crypto encode) := by
@@ -27,8 +26,7 @@ theorem logkeeper_chain_injective {params : Params} {env : Environment}
 
 /-- Instantiate the log port with shared keeper identities and hashing, given reachability and ordered reads for the same state. -/
 def logkeeperPort {params : Params} {env : Environment} [DecidableEq env.Keeper]
-    {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) {Writer Record Key : Type}
+    (shared : Assumptions params env) {Writer Record Key : Type}
     {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
     (encoding : Function.Injective encode) {initial : env.crypto.Digest} {state : Sys env.Keeper Writer Record Key}
     (execution : Reachable (logkeeperChainStep env.crypto encode) initial state)
@@ -37,8 +35,7 @@ def logkeeperPort {params : Params} {env : Environment} [DecidableEq env.Keeper]
 
 /-- Numbering a verified page from its first physical slot recovers the exact authenticated history on that interval. -/
 theorem logkeeper_replay_page_matches_history {params : Params} {env : Environment} [DecidableEq env.Keeper]
-    {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic) {Writer Record Key : Type}
+    (shared : Assumptions params env) {Writer Record Key : Type}
     {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
     (encoding : Function.Injective encode) {initial : env.crypto.Digest} {state : Sys env.Keeper Writer Record Key}
     (execution : Reachable (logkeeperChainStep env.crypto encode) initial state)

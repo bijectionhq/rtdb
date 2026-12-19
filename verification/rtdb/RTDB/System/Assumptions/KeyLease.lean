@@ -6,11 +6,11 @@ namespace RTDB.System.Assumptions
 
 open Units
 
-variable {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+variable {params : Params} {env : Environment}
 
 /-- The rate-adjusted interval after a successful forget expires leases started at or before its return. -/
 theorem epoch_key_lease_expires_after_forget
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (shared : Assumptions params env)
     (keeper : env.Process) (lease : Duration) {requested forgetReturned now startNanos useNanos : Nat}
     (requestBeforeForget : requested ≤ forgetReturned) (forgetBeforeUse : forgetReturned ≤ now)
     (requestSample : env.monotonicReading keeper requested = startNanos / 1000)
@@ -65,7 +65,7 @@ private theorem key_lease_wait_covers_rounding (lease : Duration) {rate : Nat}
 later decryption once the stored deadline is past. The effective rate covers
 the reader's clock under X-5. The upper and lower bounds come from X-7. -/
 theorem regional_reader_expired
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (shared : Assumptions params env)
     (reader : env.Process) (lease : Duration) {requested settled upper lower now startNanos useNanos rate : Nat}
     (before : requested ≤ settled) (postSettlement : settled ≤ upper)
     (past : upper + keyLeaseWait lease rate ≤ lower) (witnessed : lower ≤ now)
@@ -91,7 +91,7 @@ example : RateBound 5000 30_000_000 29_850_000 ∧
 
 /-- After the rate-adjusted interval, the key lease has expired at decryption given the original authorization and clock samples. -/
 theorem destroyed_segment_key_lease_cannot_authorize_decryption
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (shared : Assumptions params env)
     (process : env.Process) (lease : Duration) (segmentKey : env.DataKey)
     {requested authorized destroyedAt now startNanos decryptNanos : Nat}
     (requestBeforeAuthorization : requested ≤ authorized)

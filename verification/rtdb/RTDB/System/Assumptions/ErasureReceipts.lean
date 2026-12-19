@@ -8,8 +8,8 @@ namespace RTDB.System.Assumptions
 
 /-- A receipt for every predecessor key precludes recovering the erased material. -/
 theorem predecessor_receipt_precludes_recovery
-    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
     (registeredKey : Core.KeyName → env.DataKey) (observed : Nat)
     {Material : Type} {inventory : Erase.Physical.Inventory Material Core.KeyName}
     {tainted : Material → Prop} {settled : Core.KeyName → Bool}
@@ -36,8 +36,8 @@ theorem predecessor_receipt_precludes_recovery
     the material, pre-arm generations precede the successor, and later publications pass admission.
     Recorded key destruction and plaintext drainage then rule out recovery at the observed time. -/
 theorem published_predecessor_receipt_precludes_recovery
-    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
     (registeredKey : Core.KeyName → env.DataKey) (observed : Nat)
     {Material Table Iid : Type} {inventory : Erase.Physical.Inventory Material Core.KeyName}
     {settled : Core.KeyName → Bool} {plan issued : Erase.Receipts.ErasureReceipt Core.KeyName}
@@ -71,8 +71,8 @@ open Compose Erase.Receipts
 
 /-- Committed settlements with physical destruction evidence and plaintext drainage rule out recovery at the observed time. -/
 theorem terminal_disposal_precludes_replica_recovery
-    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
     (registeredKey : Core.KeyName → env.DataKey) (observed : Nat)
     {Value : Type} {backend : Backend Value} (run : Run (machine backend))
     (ledgerName : String) (through : Nat) (arm : TerminalMarker)

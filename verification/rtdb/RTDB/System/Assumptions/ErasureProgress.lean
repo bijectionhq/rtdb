@@ -111,8 +111,7 @@ theorem archive_refuses_stale_work {runs : Address → Run} {home barrier observ
 
 /-- Bounded completion and evidenced settlement make covered material unrecoverable. -/
 theorem erasure_unrecoverable_by_physical_bound {params : Params} {env : Environment}
-    {crashRestart storage objectStore deterministic : Prop}
-    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (shared : Assumptions params env)
     (phase : Nat → Phase) (time : Nat → Nat) (stepBudget : Nat)
     (steps : ∀ step, tick (phase step) (phase (step + 1)))
     (offers : ∀ step, phase step ≠ .complete → ∃ next, step < next ∧
