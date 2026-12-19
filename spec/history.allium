@@ -588,7 +588,7 @@ entity PinRegister {
 
 rule PinRegisterBudget {
     -- R45. The one capacity law of the pin register.
-    -- A new key is admitted only while its own class has a free slot, counted at the keeper-witnessed lower bound after expiring lapsed pins.
+    -- A new key is admitted only while its own class has a slot for it, counted at the keeper-witnessed lower bound after expiring lapsed pins and as PinAccountQuota counts slots.
     -- Its admission never reads, consumes or frees a slot of another class, so durable or system pins never refuse a read hold, read holds never refuse a durable or system pin, and system holds never refuse a durable pin.
     -- A renewal, acknowledgement or superseding cursor enrollment of a live key keeps that key's slot and class and is never refused for capacity.
     -- A request naming another class than its live key's is refused PinConflict.
@@ -688,16 +688,18 @@ rule PinFenceSettlement {
 
 rule PinAccountQuota {
     -- A PinFeed request may name the quota account its pin is charged to: the holder's name for it, scoped to the principal, and its installed quota.
-    -- The account's charge is the count of its live pins (rtdb_history::history_pin::PinAccount): there is no separate counter that could drift from the register.
+    -- The account's charge is the slots its live pins take (rtdb_history::history_pin::PinAccount): there is no separate counter that could drift from the register.
     -- A new pin that would take the account past its quota is refused CapacityExceeded naming the account (pin-account, pin-quota), before its class is judged.
-    -- A live pin the asking pin's own settling submission releases (armed on its commit) is not charged against it: a replacement within one submission takes the slot over.
-    -- Until that submission settles, the account holds both, so its live pins exceed its quota by at most its pending replacements.
+    -- Live pins take the slots of as many as can still hold once every armed submission settles, in their account as in their class.
+    -- An unarmed pin takes one, and an armed submission takes the larger of the pins it places and the pins it releases: a replacement within one submission takes the released pin's slot over.
+    -- So arming or settling a pin never takes another slot, and no schedule of answers leaves an account or a class past its limit.
+    -- Until those submissions settle both pins of each replacement hold, so at most twice the slots are live.
     -- A renewal that names another account than the pin's, or the first one of an uncharged pin, is refused PinConflict.
     -- A renewal that names no account keeps the pin's account, and so does a settlement: a recorded pin stays charged until it ends.
     -- Lean Bijection.Laws.Lease: Register.charged, installed_admits_within_quota, acquire_refused_names_account.
-    when: PinAccountAsked(account, pin, handed_over)
+    when: PinAccountAsked(account, pin)
     ensures:
-        pin.admitted == (account.live - handed_over < account.quota)
+        pin.admitted == (account.slots_with(pin) <= account.quota)
 }
 
 rule PinRefusalFence {

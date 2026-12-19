@@ -217,6 +217,8 @@ The default budget (`DEFAULT_PIN_LIMITS`) is 64 `read`, 192 `durable` and 64 `sy
 The data verb `ReadPinRegister` exports it per database through the serving writer (`AdapterLifecyclePort::pin_register`, at a fresh keeper witness); it changes nothing and names no holder.
 A holder never counts the register itself: the one occupancy figure is the register's.
 A renewal of the same pin uses its existing slot.
+A submission that places one pin and releases another takes one slot for both until its receipt settles them, so a full class or account can still replace a pin.
+Both pins hold until then, so at most twice the slots are live.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
 It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the 35-day maximum history window after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
 An embedded cursor enrollment shares that register's `read` class and collection floor.

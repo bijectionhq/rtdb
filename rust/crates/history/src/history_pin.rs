@@ -97,16 +97,11 @@ pub struct PinOccupancy {
 }
 
 impl PinOccupancy {
-    /// Counts the pins that still hold at `witnessed`, each in the class that admitted it.
+    /// The slots taken by the pins that still hold at `witnessed`, each in the class that admitted it.
     pub fn of<'a>(pins: impl IntoIterator<Item = &'a HistoryPinState>, witnessed: Option<Timestamp>) -> Self {
-        pins.into_iter().filter(|pin| pin.holds(witnessed)).fold(Self::default(), |mut occupancy, pin| {
-            match pin.class {
-                PinClass::Read => occupancy.read += 1,
-                PinClass::Durable => occupancy.durable += 1,
-                PinClass::System => occupancy.system += 1,
-            }
-            occupancy
-        })
+        let live: Vec<_> = pins.into_iter().filter(|pin| pin.holds(witnessed)).collect();
+        let slots = |class| slots(live.iter().filter(|pin| pin.class == class).map(|pin| pin.settling));
+        Self { read: slots(PinClass::Read), durable: slots(PinClass::Durable), system: slots(PinClass::System) }
     }
 
     pub const fn of_class(self, class: PinClass) -> usize {
@@ -244,9 +239,8 @@ pub fn check_arm(settling: Option<PinSettling>, witnessed_lo: Option<Timestamp>)
 /// The quota account a pin is charged to: its holder's account (for Bijection, the table that holds the pin) and the
 /// quota installed for it. The register refuses a new pin that would take the account past its quota, naming the
 /// account, before it judges the class (Bijection.Laws.Lease `Register.step`, `.overQuota`). The account's charge is a
-/// projection of the live pins (`Register.charged`): no separate counter, and nothing that can drift from the register.
-/// A pin armed to be released by the very request the new pin is armed on is not charged against it: a replacement
-/// within one request takes the account's slot over rather than a second one.
+/// projection of the live pins ([`slots`], as a class's is): no separate counter, and nothing that can drift from the
+/// register.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PinAccount {
     pub id: [u8; 32],
@@ -396,8 +390,8 @@ pub fn fold_pin<'a>(
     name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
     limits: PinLimits, witnessed: Option<Timestamp>,
 ) -> Result<HistoryPinState> {
-    let pins: Vec<_> = pins.into_iter().collect();
-    let (held, count) = live_membership(name, pin.class, pins.iter().copied(), witnessed);
+    let live: Vec<_> = pins.into_iter().filter(|(_, pin)| pin.holds(witnessed)).collect();
+    let held = live.iter().find(|(key, _)| key.as_str() == name).map(|(_, pin)| **pin);
     match held {
         Some(held) if held.time == pin.time && held.after == pin.after && held.class == pin.class
             && held.cursor_started.is_none() && pin.cursor_started.is_none() =>
@@ -417,28 +411,37 @@ pub fn fold_pin<'a>(
         Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
             .with_context("pin", name.into())),
         None => {
-            if let Some(account) = pin.account
-                && account_charge(account, pin.settling, pins.iter().copied(), witnessed) >= account.quota as usize
-            {
-                return Err(account_refusal(account, name));
+            if let Some(account) = pin.account {
+                let charged = live.iter().filter(|(_, held)| held.account.is_some_and(|charged| charged.id == account.id));
+                if slots(charged.map(|(_, held)| held.settling).chain([pin.settling])) > account.quota as usize {
+                    return Err(account_refusal(account, name));
+                }
             }
-            admit_new_pin(name, pin, count, limits, witnessed)
+            admit_new_pin(name, pin, live.iter().map(|(_, held)| *held), limits, witnessed)
         }
     }
 }
 
-/// The live pins charged to `account` against a new pin armed with `settling`: every live pin of the account except
-/// those the new pin's own request releases (armed on its commit), which that request hands over.
-fn account_charge<'a>(
-    account: PinAccount, settling: Option<PinSettling>, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
-    witnessed: Option<Timestamp>,
-) -> usize {
-    let handed_over = |pin: &HistoryPinState| settling.is_some_and(|asking| {
-        pin.settling.is_some_and(|held| held.names(&asking.request) && held.on == SettlesOn::Commit)
-    });
-    pins.into_iter()
-        .filter(|(_, pin)| pin.holds(witnessed) && pin.account.is_some_and(|held| held.id == account.id) && !handed_over(pin))
-        .count()
+/// The slots that live pins with these settlements take, of their class or of their account: the most of them that can
+/// still hold once every armed request settles (Bijection.Laws.Lease `worstCharge`). A request's commit keeps its
+/// placements and its refusal keeps the pins it would have released, so each request takes the larger of the two, and
+/// a replacement takes over the slot of the pin it releases. Arming or settling a pin never takes another slot. Until
+/// those requests settle both pins of each replacement hold, so at most twice the slots are live.
+fn slots(pins: impl IntoIterator<Item = Option<PinSettling>>) -> usize {
+    let mut unarmed = 0;
+    let mut requests = std::collections::BTreeMap::<[u8; 32], (usize, usize)>::new();
+    for settling in pins {
+        let Some(PinSettling { request, on, .. }) = settling else {
+            unarmed += 1;
+            continue;
+        };
+        let (placed, released) = requests.entry(request).or_default();
+        match on {
+            SettlesOn::Refusal => *placed += 1,
+            SettlesOn::Commit => *released += 1,
+        }
+    }
+    unarmed + requests.into_values().map(|(placed, released)| placed.max(released)).sum::<usize>()
 }
 
 /// The refusal of a pin that would take its account past its quota, naming the account and the refused pin.
@@ -471,7 +474,8 @@ pub fn fold_cursor_pin<'a>(
     if pin.class != PinClass::Read || after >= position || enrolled > position || !pin.holds(witnessed) {
         return Err(conflict());
     }
-    let (held, count) = live_membership(name, pin.class, pins, witnessed);
+    let live: Vec<_> = pins.into_iter().filter(|(_, pin)| pin.holds(witnessed)).collect();
+    let held = live.iter().find(|(key, _)| key.as_str() == name).map(|(_, pin)| **pin);
     match (enrolled == position, held) {
         (true, held) => {
             let window = CursorPinWindow::starting(started, (after != 0).then_some(pin.time))?;
@@ -479,7 +483,7 @@ pub fn fold_cursor_pin<'a>(
                 return Err(conflict());
             }
             match held {
-                None => admit_new_pin(name, pin, count, limits, witnessed),
+                None => admit_new_pin(name, pin, live.iter().map(|(_, held)| *held), limits, witnessed),
                 // SHARD-v2 R62: a consumer near its pin's lapse enrolls a fresh hold at its current cursor, which supersedes the old one
                 // in the same slot. The new hold starts above the old one's cut, so the floor never moves down and no gap opens, and it
                 // is a new enrollment with its own fixed window: the old hold's deadline is dropped with it, never extended.
@@ -494,30 +498,17 @@ pub fn fold_cursor_pin<'a>(
     }
 }
 
-/// The live pin under `name`, in any class, and the live membership of `class`.
-fn live_membership<'a>(
-    name: &str, class: PinClass, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, witnessed: Option<Timestamp>,
-) -> (Option<HistoryPinState>, usize) {
-    let mut held = None;
-    let mut count = 0;
-    for (key, pin) in pins {
-        if pin.holds(witnessed) {
-            if pin.class == class { count += 1; }
-            if key.as_str() == name { held = Some(*pin); }
-        }
-    }
-    (held, count)
-}
-
 /// Admits a key new to the register against its own class's budget. A full class refuses `CapacityExceeded` naming
 /// the class and the requesting holder's own key, never another holder or a count.
-fn admit_new_pin(
-    name: &str, pin: HistoryPinState, count: usize, limits: PinLimits, witnessed: Option<Timestamp>,
+fn admit_new_pin<'a>(
+    name: &str, pin: HistoryPinState, live: impl IntoIterator<Item = &'a HistoryPinState>, limits: PinLimits,
+    witnessed: Option<Timestamp>,
 ) -> Result<HistoryPinState> {
     if !pin.holds(witnessed) {
         return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
     }
-    if count >= limits.of(pin.class) {
+    let class = live.into_iter().filter(|held| held.class == pin.class).map(|held| held.settling);
+    if slots(class.chain([pin.settling])) > limits.of(pin.class) {
         return Err(capacity_refusal(pin.class, name));
     }
     Ok(pin)
@@ -662,6 +653,45 @@ mod tests {
         let invoices = Some(PinAccount::of(b"invoices", 8));
         assert_eq!(renew(held, pin(None, invoices)).map_err(|error| error.code), Err(CONFLICT), "a pin never moves between accounts");
         assert_eq!(renew(pin(None, None), pin(None, table)).map_err(|error| error.code), Err(CONFLICT), "nor joins one uncharged");
+    }
+
+    /// Each request replaces a pin within full quotas, so the class holds both pins until it settles. Whatever the
+    /// requests' answers are, and in whatever order they come, the class and every account stay within their limits.
+    #[test]
+    fn a_handover_takes_one_slot_of_its_class_and_never_passes_a_limit_however_it_settles() {
+        let limits = PinLimits { read: 1, durable: 2, system: 1 };
+        let requests = [settling_key(b"orders"), settling_key(b"invoices")];
+        let accounts = [PinAccount::of(b"orders", 1), PinAccount::of(b"invoices", 1)];
+        let pin = |table: usize, on: Option<SettlesOn>| HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
+            settling: on.map(|on| PinSettling { request: requests[table], on, fence: Timestamp(50) }), account: Some(accounts[table]),
+        };
+        let take = |pins: &mut BTreeMap<String, HistoryPinState>, name: &str, pin| {
+            let folded = fold_pin(name, pin, &*pins, limits, None);
+            folded.map(|pin| pins.insert(name.into(), pin)).map(drop)
+        };
+        let mut pins = BTreeMap::new();
+        take(&mut pins, "old-0", pin(0, Some(SettlesOn::Commit))).unwrap();
+        take(&mut pins, "new-0", pin(0, Some(SettlesOn::Refusal))).unwrap();
+        take(&mut pins, "old-1", pin(1, Some(SettlesOn::Commit))).expect("the pending replacement of another table takes no slot");
+        take(&mut pins, "new-1", pin(1, Some(SettlesOn::Refusal))).unwrap();
+        assert_eq!(PinOccupancy::of(pins.values(), None), PinOccupancy { read: 0, durable: 2, system: 0 });
+        let third = HistoryPinState { account: None, ..pin(0, None) };
+        assert_eq!(refused_class(&take(&mut pins, "third", third).unwrap_err()), Some(PinClass::Durable));
+        for order in [[0, 1], [1, 0]] {
+            for answers in [[false, false], [false, true], [true, false], [true, true]] {
+                let mut pins = pins.clone();
+                for table in order {
+                    pins = pins.into_iter()
+                        .filter_map(|(name, pin)| settle_pin(pin, &requests[table], answers[table]).map(|pin| (name, pin))).collect();
+                }
+                let names: Vec<_> = pins.keys().map(String::as_str).collect();
+                assert_eq!(names.len(), 2, "each table keeps one pin: {names:?}");
+                for (table, applied) in answers.into_iter().enumerate() {
+                    assert!(pins.contains_key(&format!("{}-{table}", if applied { "new" } else { "old" })));
+                }
+            }
+        }
     }
 
     #[test]
