@@ -1278,22 +1278,6 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
     }
 }
 
-struct AnalyticalPoolNodes {
-    cell: rtdb_store::register::Cell,
-    pool: rtdb_store::register::Pool,
-    records: rtdb_cell_records::records::ControlRecords,
-    wall: Arc<dyn rtdb_effects::WallClock>,
-}
-
-#[async_trait::async_trait]
-impl rtdb_cell::peer::node::PoolNodes for AnalyticalPoolNodes {
-    async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
-        rtdb_cell_membership::membership::Membership::admits_data_peer(
-            &self.records, &self.cell, &self.pool, self.wall.as_ref(), peer,
-        ).await
-    }
-}
-
 /// Assembles a disaggregated stateless analytical reader node (`analytical.mode = stateless_reader`):
 /// opens the node in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `StatelessReader` mode
 /// under an isolated analytical `MemoryBudget` + `rtdb-read-tiers` cache, and starts zero writer tenures,
@@ -1337,7 +1321,7 @@ async fn stateless_analytical_node(
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, Arc::clone(&settings.memory), session_state,
             effects.clone(), settings.network.clone(),
-            crate::metric_export::Process::placed(crate::metric_export::Role::Follower, &settings.identity),
+            crate::metric_export::Process::placed(crate::metric_export::Role::AnalyticalReader, &settings.identity),
             |configuration, cache, metrics| {
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;
@@ -1397,7 +1381,7 @@ async fn stateless_analytical_node(
         )).await?;
     let max_followed = settings.agent.admission.max_open.max(1);
     let _ = adapter.reads.set(rtdb_cell::pool_reads::PoolReads::new(rtdb_cell::pool_reads::PoolReadsParts {
-        cell: cell.clone(),
+        cell,
         pool: pool.clone(),
         registers: settings.registers.clone(),
         log: settings.own_log.clone(),
@@ -1448,7 +1432,7 @@ async fn stateless_analytical_node(
             pool: pool.as_str().to_owned(),
             tls: settings.client_tls,
             pgwire: None,
-            grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>),
+            grpc: grpc.map(|grpc| grpc as Arc<dyn GrpcIngress>),
         });
         driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     }
@@ -1487,7 +1471,7 @@ async fn stateless_analytical_node(
         pool.clone(),
         node_id,
         settings.agent.zone,
-        rtdb_cell_records::records::MemberRole::Follower {
+        rtdb_cell_records::records::MemberRole::AnalyticalReader {
             addr: advertised_addr,
             cache,
             schemas: settings.runtime.schemas()?.advertised(),
@@ -1500,14 +1484,11 @@ async fn stateless_analytical_node(
         settings.registers.control_records(),
         Arc::new(rtdb_cell_membership::membership::agent::StatelessDrain),
     )?);
-    let relays = rtdb_cell::peer::node::FollowerRelays::new();
     {
-        let (relays, member) = (Arc::clone(&relays), Arc::clone(&member));
+        let member = Arc::clone(&member);
         driver.drain_with(settings.drain_within, Box::pin(async move {
-            relays.close();
             member.set_draining(true);
             let _ = member.renew_once().await;
-            relays.drained().await;
         }));
     }
     {
@@ -1517,24 +1498,9 @@ async fn stateless_analytical_node(
             Ok(())
         });
     }
-    let roots_rotated = {
-        let heads = Arc::clone(&heads);
-        Arc::new(move |version| heads.roots_rotated(version)) as Arc<dyn Fn(u64) + Send + Sync>
-    };
-    let pool_nodes = Arc::new(AnalyticalPoolNodes {
-        cell,
-        pool: pool.clone(),
-        records: settings.registers.control_records(),
-        wall: Arc::clone(effects.wall()),
-    });
-    let handler = Arc::new(rtdb_cell::peer::node::FollowerHandler {
-        pool_nodes,
-        grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>),
-        roots_rotated,
-        relays,
-    });
     driver.spawn(rtdb_cell::peer::serve(
-        peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation,
+        peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()),
+        Arc::new(rtdb_cell::peer::node::AnalyticalReaderHandler), cancellation,
     ));
     {
         let server = server.clone();

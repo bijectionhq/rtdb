@@ -15,10 +15,15 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 use crate::config::ModuleSettings;
 
-pub(crate) enum Role { Node, Follower, Worker }
+pub(crate) enum Role { Node, Follower, AnalyticalReader, Worker }
 impl Role {
     fn name(&self) -> &'static str {
-        match self { Self::Node => "node", Self::Follower => "follower", Self::Worker => "worker" }
+        match self {
+            Self::Node => "node",
+            Self::Follower => "follower",
+            Self::AnalyticalReader => "analytical_reader",
+            Self::Worker => "worker",
+        }
     }
 }
 

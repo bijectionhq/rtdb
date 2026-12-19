@@ -188,7 +188,8 @@ impl MembershipAgent {
         match &mut *self.role.lock() {
             MemberRole::Node { draining, .. }
             | MemberRole::Worker { draining, .. }
-            | MemberRole::Follower { draining, .. } => *draining = value,
+            | MemberRole::Follower { draining, .. }
+            | MemberRole::AnalyticalReader { draining, .. } => *draining = value,
             MemberRole::Control { .. } => {}
         }
     }

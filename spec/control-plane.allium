@@ -847,6 +847,69 @@ entity ReadFollowerPlacement {
     }
 }
 
+entity AnalyticalReaderRole {
+    -- A pool's stateless analytical readers: processes assembled in `analytical.mode = stateless_reader` that advertise the AnalyticalReader member role, never the Follower role.
+    -- A reader runs under a pool Member certificate, writes no database, holds no writer key, writer tenure or Logkeeper write seat, and runs no compaction, cold-tier or reclaim job.
+    -- A reader is not a read follower: no node relays a bounded or certified read to it, no read placement, follower count or follower scaling counts it, and it takes no ring position, home, handoff or cache-zone duty.
+    -- A reader's peer end admits no adapter relay and refuses every peer request; its reads arrive only as Flight SQL tickets on its client listener.
+    -- A read-write node's analytical reader directory lists exactly the pool's live AnalyticalReader advertisements, and plans a Flight slice only on an undrained one; a read follower is never an analytical endpoint.
+    -- A reader's advertised schemas count toward schema eligibility like every other member that decodes the pool's storage, so a schema is admitted only once every live reader reads it.
+    -- A reader that drains advertises its member record draining, so new plans stop placing slices on it, and keeps serving the tickets it already admitted until it stops.
+    relayed_to_reader: Boolean
+    reader_counted_as_follower: Boolean
+    follower_listed_as_analytical_endpoint: Boolean
+    slice_planned_on_drained_reader: Boolean
+    reader_wrote: Boolean
+
+    invariant ReaderIsNeverAFollower {
+        not relayed_to_reader and not reader_counted_as_follower
+    }
+
+    invariant AnalyticalEndpointsAreReaders {
+        not follower_listed_as_analytical_endpoint and not slice_planned_on_drained_reader
+    }
+
+    invariant ReadersOnlyRead {
+        not reader_wrote
+    }
+}
+
+entity HostedAnalyticalExactCut {
+    -- How a stateless analytical reader serves one Flight SQL ticket: at the exact cut the ticket pins, under the authority current at open, over hot, warm and cold runs alike.
+    -- A ticket pins its database, an exact cut of that database or the latest coalesced head, the caller's reader scope, and the erasure mask digest committed at that cut.
+    -- At every open the reader resolves the name through the pool's binding, revalidates the principal, admits the tenant's provisioned access or the capability's coverage, and narrows the reader scope to any requested member labels; a binding, access or capability refusal answers as an unadmitted catalog entry.
+    -- A cut of another database refuses `rtdb/foreign-basis`, a cut inside an undone restore interval refuses, and a cut below the history floor in force refuses `rtdb.adapter/cut-retired`.
+    -- The reader opens a read-only view of the database for that one read from the pool's sealed storage, reaches the pinned cut within the opener's bounded catch-up window or refuses `rtdb/basis-ahead`, and drops the view when the read ends; it retains no view across reads and subscribes to no push tail.
+    -- The read is answered at exactly the pinned cut, never at a later or an earlier one, and never below the cut the ticket names.
+    -- Offloaded cold runs reach the reader through the cut's head: its cold archive index names each table's offloaded manifests, and the reader resolves them through the same read admission, isolated analytical cache and memory budget as hot and warm runs.
+    -- The cell-wide `domainStorage.coldTier` policy decides only which runs nodes and workers graduate and offload; a reader needs no cold-tier setting of its own, and a run offloaded before or after the ticket was issued is read at the pinned cut the same way.
+    -- A cold archive attached to a retained root is never dropped while the root is retained, so every cut above the history floor in force stays readable from the reader.
+    -- An indexed or index-sectioned table never offloads, and an index read over unsectioned cold runs refuses `rtdb.index/section-missing`; the reader adds no rehydration of its own.
+    -- Erasure masks are pinned with the ticket: a read whose live head's erasure fingerprint advanced since the ticket refuses `rtdb/erased-since-basis`, and physical rows that survive in cold Parquet are masked before any batch leaves the reader.
+    -- Raw sealed object URIs, cold or hot, never leave the reader.
+    answered_at_other_cut: Boolean
+    answered_below_floor: Boolean
+    view_retained_across_reads: Boolean
+    cold_run_skipped_at_retained_cut: Boolean
+    unmasked_row_served: Boolean
+
+    invariant ExactCutOnly {
+        not answered_at_other_cut and not answered_below_floor
+    }
+
+    invariant NoResidency {
+        not view_retained_across_reads
+    }
+
+    invariant ColdRunsReadAtEveryRetainedCut {
+        not cold_run_skipped_at_retained_cut
+    }
+
+    invariant MaskedBeforeServing {
+        not unmasked_row_served
+    }
+}
+
 entity ReplicaPushTail {
     -- A bounded, non-blocking push-tail channel notifies subscribed follower replicas when a committed batch lands on Logkeeper.
     -- Publishing never blocks or backpressures the primary writer even when subscribers are slow, stalled or disconnected.
@@ -2940,8 +3003,8 @@ entity ScopeDueAdvance {
 
 -- Host engine configuration accepts optional `domainStorage.coldTier` settings (`enabled`, `warmWindowDays`, `indexedRowGroupRows`, `archiveRowGroupRows`, `maxPatchRatioBps`) validated at startup to reject zero Row Group sizes and patch ratios above 10,000 bps.
 -- Host engine configuration accepts optional `analytical` Flight SQL reader settings (`mode: read_write | stateless_reader`, `analyticalMemoryBytes`, `parallelSlices`, `analyticalEndpoints`) validated at startup to reject zero analytical memory budgets, zero slice counts, malformed endpoint URIs, and `stateless_reader` without Flight SQL.
--- A node assembled in `analytical.mode = stateless_reader` opens its session node in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `AnalyticalMode::StatelessReader` under an isolated analytical `MemoryBudget` and `rtdb-read-tiers` cache, holds no writer tenure, Logkeeper write seat, or writer compaction and reclaim loops, refuses writable attachment and write calls, and advertises itself as a stateless `MemberRole::Follower` in pool membership.
--- A node assembled in `analytical.mode = read_write` maintains an `AnalyticalReaderDirectory` Monitor Object synced from live `PoolView` membership updates and wires eligible live endpoints together with statically configured `analyticalEndpoints` and `parallelSlices` into `FlightTransport` for parallel `PartitionSlice` `GetFlightInfo` emission.
+-- A node assembled in `analytical.mode = stateless_reader` opens its session node in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `AnalyticalMode::StatelessReader` under an isolated analytical `MemoryBudget` and `rtdb-read-tiers` cache, holds no writer tenure, Logkeeper write seat, or writer compaction and reclaim loops, refuses writable attachment and write calls, advertises itself as `MemberRole::AnalyticalReader` in pool membership (entity AnalyticalReaderRole), and serves tickets as entity HostedAnalyticalExactCut states.
+-- A node assembled in `analytical.mode = read_write` maintains an `AnalyticalReaderDirectory` Monitor Object synced from the live `MemberRole::AnalyticalReader` advertisements of `PoolView` membership updates and wires eligible live endpoints together with statically configured `analyticalEndpoints` and `parallelSlices` into `FlightTransport` for parallel `PartitionSlice` `GetFlightInfo` emission.
 
 -- ForkTime production rejects offline keeper evidence before serializing the interval.
 -- Transport validation checks interval and bounds consistency and relies on a faithful authenticated same-cell producer for online provenance.

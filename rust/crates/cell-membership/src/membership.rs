@@ -395,6 +395,9 @@ pub struct PoolView {
     workers: Vec<MemberRecord>,
     /// The pool's read followers, every one the summary leases, sorted by ring key.
     followers: Vec<Candidate>,
+    /// The pool's stateless analytical readers. No read is relayed to them and they hold no ring position; they are
+    /// held only so that a schema is admitted once every member that decodes the pool's storage reads it.
+    analytical_readers: Vec<MemberRecord>,
     cache_zones: BTreeMap<String, CachePeers>,
 }
 
@@ -494,11 +497,13 @@ impl PoolView {
         let mut nodes = Vec::new();
         let mut workers = Vec::new();
         let mut followers = Vec::new();
+        let mut analytical_readers = Vec::new();
         for record in &records {
             match record.role {
                 rtdb_cell_records::records::MemberRole::Node { .. } => nodes.push(Candidate::of(record.clone())),
                 rtdb_cell_records::records::MemberRole::Worker { .. } => workers.push(record.clone()),
                 rtdb_cell_records::records::MemberRole::Follower { .. } => followers.push(Candidate::of(record.clone())),
+                rtdb_cell_records::records::MemberRole::AnalyticalReader { .. } => analytical_readers.push(record.clone()),
                 rtdb_cell_records::records::MemberRole::Control { .. } => {}
             }
         }
@@ -508,7 +513,7 @@ impl PoolView {
         let repair_expiry = RingExpiry::new(&nodes);
         Ok(Self {
             version: summary.version, tag, summary: Arc::new(summary), adverts, log, records, nodes, node_positions,
-            repair_expiry, workers, followers, cache_zones,
+            repair_expiry, workers, followers, analytical_readers, cache_zones,
         })
     }
 
@@ -701,6 +706,11 @@ impl PoolView {
                 self.followers.iter()
                     .filter(|follower| follower.record.expires_at_millis > now)
                     .filter_map(|follower| follower.record.schemas()),
+            )
+            .chain(
+                self.analytical_readers.iter()
+                    .filter(|reader| reader.expires_at_millis > now)
+                    .filter_map(MemberRecord::schemas),
             );
         admitted.eligible_advertised(candidate, unexpired)
     }
@@ -1486,6 +1496,27 @@ mod tests {
                 assert!(!selected.authenticates(&different, cutoff - 1));
             }
         }
+    }
+
+    #[test]
+    fn an_analytical_reader_takes_no_relayed_read_and_counts_as_no_follower() {
+        let scope = rtdb_identity::PoolAddress::new("cell-a", "pool-a").unwrap();
+        let pool = Pool::new(scope.pool());
+        let reader = MemberRecord {
+            role: MemberRole::AnalyticalReader {
+                addr: "reader:1".into(), cache: None, schemas: Default::default(), draining: false,
+            },
+            ..follower("reader", false, 100, 0.0)
+        };
+        assert!(!reader.is_follower(10, None));
+        let only_reader = view(1_000, vec![reader.clone()]);
+        assert!(only_reader.followers("db", 10, None).is_empty(), "with only a reader the node serves the read");
+        assert_eq!(only_reader.live_follower_count(10), 0);
+        assert_eq!(only_reader.live_nodes(10).count(), 0);
+        let membership = Membership::default();
+        membership.replace(&pool, None, Some(view(1_000, vec![reader, follower("f1", false, 100, 0.0)])));
+        let relayed = membership.resolve_followers(&scope, "orders", 10, 2, 0);
+        assert_eq!(relayed.iter().map(|peer| peer.node().as_str()).collect::<Vec<_>>(), ["f1"]);
     }
 
     #[test]

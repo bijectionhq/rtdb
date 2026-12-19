@@ -330,6 +330,33 @@ impl Handler for FollowerHandler {
     }
 }
 
+/// A stateless analytical reader's end of the peer protocol. It is not a read follower: no node relays a read to it, so
+/// it admits no adapter session, and it writes, holds and moves no database, so it refuses every peer request. Its
+/// reads arrive as Flight SQL tickets on its client listener.
+pub struct AnalyticalReaderHandler;
+
+#[async_trait::async_trait]
+impl Handler for AnalyticalReaderHandler {
+    async fn handle(&self, request: Request, mut channel: CellChannel) {
+        let answer = match request {
+            Request::SealHandoff { .. } | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
+            | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
+            | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. } => {
+                Answer::refused(&Anomaly::from_code(
+                    rtdb_cell_records::errors::FOLLOWER_READS,
+                    "A stateless analytical reader serves only Flight SQL reads at pinned cuts",
+                ))
+            }
+            Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
+            | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
+            | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
+            | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
+                Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
+            }
+        };
+        let _ = peer::write_frame(&mut channel, &answer).await;
+    }
+}
 
 #[cfg(test)]
 mod tests {

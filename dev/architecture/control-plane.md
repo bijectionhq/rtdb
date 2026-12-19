@@ -275,7 +275,11 @@ Coordinate the upgrade of membership participants before enabling the signal bec
 
 ## Read followers
 
-A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell-records::records::MemberRole`).
+A member advertises one of `Node`, `Worker`, `Follower`, `AnalyticalReader` or `Control` (`rtdb-cell-records::records::MemberRole`).
+A read follower and a stateless analytical reader are two roles, not one.
+A follower runs under a `PoolRole::Follower` certificate and serves the reads its pool's nodes relay to it.
+A reader runs under a `PoolRole::Member` certificate, and only Flight SQL tickets planned by a read-write node reach it (see [Stateless analytical readers](#stateless-analytical-readers)).
+`PoolView` holds readers apart from its followers, so no relay ranking, follower count, read placement or scaling ever sees a reader.
 `PoolView` keeps the pool's followers beside its nodes, and `PoolView::followers` ranks the live, undrained ones for a database by headroom-weighted rendezvous (`rank::follower_order`), as `placement_order` ranks nodes, so every node relays one database's reads to the same followers.
 Followers serve caller-bounded reads and writer-certified head reads after they apply the required cut.
 A certified read uses the database's first k eligible rendezvous ranks.
@@ -1049,5 +1053,28 @@ An omitted horizon never retires.
 Host engine configuration (`rtdb-host::config`) accepts optional `domainStorage.coldTier` settings (`enabled`, `warmWindowDays`, `indexedRowGroupRows`, `archiveRowGroupRows`, `maxPatchRatioBps`) and validates them at startup, refusing zero Row Group counts or patch ratios above 10,000 bps with `rtdb.host/invalid-node-config`.
 `rtdb-host::maintenance` constructs `rtdb_maintenance::ColdTierPolicy` and `rtdb_maintenance::MergeConfig` from that configuration for `DomainJobs` on nodes and workers.
 Host engine configuration also accepts optional `analytical` Flight SQL reader settings (`mode: read_write | stateless_reader`, `analyticalMemoryBytes`, `parallelSlices`, `analyticalEndpoints`), refusing zero analytical memory budgets, zero slice counts, invalid endpoint URIs, or `stateless_reader` mode when Flight SQL is disabled.
-When `analytical.mode` is `stateless_reader`, `rtdb-host` opens `rtdb_session::Node` in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `AnalyticalMode::StatelessReader` over an isolated analytical `MemoryBudget` and `rtdb-read-tiers` `DiskCache`, opens storage read-only through `StatelessAnalyticalOpener` without writer tenures, Logkeeper write seats, or compaction and reclaim loops, refuses writable database attachment and writes, and advertises `MemberRole::Follower` through `MembershipAgent` with `StatelessDrain`.
-When `analytical.mode` is `read_write`, `rtdb-host` instantiates the `rtdb_cell::analytical_pool::AnalyticalReaderDirectory` Monitor Object, keeps it synchronized from live `PoolView` membership updates, and wires eligible live reader endpoints together with statically configured `analyticalEndpoints` and `parallelSlices` into `FlightTransport` so `GetFlightInfo` emits parallel `PartitionSlice` `FlightEndpoint` tickets across the live stateless reader pool.
+When `analytical.mode` is `stateless_reader`, `rtdb-host` opens `rtdb_session::Node` in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `AnalyticalMode::StatelessReader` over an isolated analytical `MemoryBudget` and `rtdb-read-tiers` `DiskCache`, opens storage read-only through `StatelessAnalyticalOpener` without writer tenures, Logkeeper write seats, or compaction and reclaim loops, refuses writable database attachment and writes, and advertises `MemberRole::AnalyticalReader` through `MembershipAgent` with `StatelessDrain`.
+When `analytical.mode` is `read_write`, `rtdb-host` instantiates the `rtdb_cell::analytical_pool::AnalyticalReaderDirectory` Monitor Object, keeps it synchronized from the live `MemberRole::AnalyticalReader` advertisements of `PoolView` membership updates, and wires eligible live reader endpoints together with statically configured `analyticalEndpoints` and `parallelSlices` into `FlightTransport` so `GetFlightInfo` emits parallel `PartitionSlice` `FlightEndpoint` tickets across the live stateless reader pool.
+
+### Stateless analytical readers
+
+A stateless analytical reader is a pool member, not a read follower (`spec/control-plane.allium` `AnalyticalReaderRole`).
+It is assembled from a node section, so `rtdb-host::assemble::certified_as` requires a `PoolRole::Member` certificate, and it advertises `MemberRole::AnalyticalReader`.
+Before the split, a reader advertised `Follower` under its `Member` certificate.
+Nodes then ranked it among relay followers (`PoolView::followers`, `Membership::resolve_followers`, `Mover::has_read_followers`), and every relay to it failed `FollowerPeer::authenticates`.
+The directory also published real followers as Flight endpoints.
+Now `PoolView` keeps readers only in `analytical_readers`, which serves schema eligibility, because a reader decodes the pool's storage.
+They have no ring position, relay rank, cache zone or follower count.
+`AnalyticalReaderDirectory::sync_from_pool_view` projects only `AnalyticalReader` records.
+The reader's peer end is `rtdb_cell::peer::node::AnalyticalReaderHandler`, which admits no adapter relay and refuses every peer request.
+It publishes metrics under the `analytical_reader` role, and its drain only advertises its record draining.
+
+A reader serves each Flight SQL ticket at the exact cut the ticket pins (`spec/control-plane.allium` `HostedAnalyticalExactCut`).
+`PoolStatelessAnalyticalPort::open_read` admits the database under the current binding, principal and capability.
+`StatelessAnalyticalOpener::open_at_basis` then opens a read-only view from the pool's sealed storage for that one read.
+The view reaches the pinned cut within `catch_up_timeout` or refuses `rtdb/basis-ahead`.
+The opener masks the head with the live erasure admission, admits the exact cut over the reader's isolated `rtdb-read-tiers` files, and drops the view when the read ends.
+Cold runs need nothing reader-specific.
+The cut's head carries each table's cold archive index, which `attach_cold_archives` installs on the snapshot's `TrieCatalog`, and the reader resolves the offloaded manifests through the same admission, cache and analytical memory budget as hot and warm runs.
+The cell-wide `domainStorage.coldTier` decides only what nodes and workers graduate and offload.
+A reader runs no cold-tier job and carries no cold-tier setting of its own.

@@ -243,8 +243,9 @@ impl AnalyticalReaderDirectory {
         self.publish_locked(&mut state)
     }
 
-    /// Projects live, undrained `MemberRole::Follower` advertisements from a published [`PoolView`]
-    /// into analytical reader endpoints under `uri_scheme` (for example `"grpc+tls"`).
+    /// Projects live `MemberRole::AnalyticalReader` advertisements from a published [`PoolView`] into analytical
+    /// reader endpoints under `uri_scheme` (for example `"grpc+tls"`); a draining reader stays listed but ineligible.
+    /// A read follower is never an analytical endpoint: it serves the reads its pool's nodes relay to it.
     pub fn sync_from_pool_view(
         &self,
         view: &PoolView,
@@ -255,7 +256,7 @@ impl AnalyticalReaderDirectory {
         state.endpoints.clear();
         if view.is_fresh(now_millis) {
             for record in view.records() {
-                if let MemberRole::Follower { addr, draining, .. } = &record.role
+                if let MemberRole::AnalyticalReader { addr, draining, .. } = &record.role
                     && record.expires_at_millis > now_millis
                 {
                     let uri = if addr.contains("://") {
@@ -542,14 +543,14 @@ mod tests {
     }
 
     #[test]
-    fn directory_syncs_only_live_followers_from_pool_view() {
+    fn directory_syncs_only_analytical_readers_from_pool_view() {
         let now = 1_000i64;
         let members = vec![
             MemberRecord {
                 node: rtdb_store::register::NodeId::new(node(10).to_string()),
                 instance: Uuid::from_u128(10),
                 zone: "az-a".into(),
-                role: MemberRole::Follower {
+                role: MemberRole::AnalyticalReader {
                     addr: "reader-1.internal:50051".into(),
                     cache: None,
                     schemas: Default::default(),
@@ -564,7 +565,7 @@ mod tests {
                 node: rtdb_store::register::NodeId::new(node(11).to_string()),
                 instance: Uuid::from_u128(11),
                 zone: "az-b".into(),
-                role: MemberRole::Follower {
+                role: MemberRole::AnalyticalReader {
                     addr: "reader-2.internal:50051".into(),
                     cache: None,
                     schemas: Default::default(),
@@ -593,12 +594,28 @@ mod tests {
                 writer_append_capacity: None,
                 placement_load: None,
             },
+            MemberRecord {
+                node: rtdb_store::register::NodeId::new(node(13).to_string()),
+                instance: Uuid::from_u128(13),
+                zone: "az-a".into(),
+                role: MemberRole::Follower {
+                    addr: "follower-1.internal:50051".into(),
+                    cache: None,
+                    schemas: Default::default(),
+                    draining: false,
+                },
+                expires_at_millis: now + 5_000,
+                utilization: 0.0,
+                writer_append_capacity: None,
+                placement_load: None,
+            },
         ];
         let view = PoolView::published(1, now, now + 10_000, members);
         let dir = AnalyticalReaderDirectory::new(Pool::new("p1"));
         let snap = dir.sync_from_pool_view(&view, now, "grpc+tls");
 
-        // Both followers appear in snapshot, writer node is excluded, and only undrained follower is eligible.
+        // Both readers appear in the snapshot, the writer node and the read follower are excluded, and only the
+        // undrained reader is eligible.
         assert_eq!(snap.endpoints.len(), 2);
         let eligible = snap.select_endpoints(DatabaseId::from(Uuid::from_u128(99)), 4);
         assert_eq!(eligible.len(), 1);

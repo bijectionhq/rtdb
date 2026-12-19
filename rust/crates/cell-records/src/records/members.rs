@@ -49,13 +49,25 @@ pub enum MemberRole {
         schemas: rtdb_history::admission::AdvertisedSchemas,
         draining: bool,
     },
+    /// A stateless analytical reader: it writes no database, holds no writer key and is certified a pool `Member`. It
+    /// serves Flight SQL reads at the exact cut each ticket pins, at `addr`, to the read-write nodes that plan slices
+    /// over it (`AnalyticalReaderDirectory`). It is never a read follower: no node relays a read to it, no read placement
+    /// or follower scaling counts it, and it takes no ring position.
+    AnalyticalReader {
+        addr: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache: Option<String>,
+        #[serde(default)]
+        schemas: rtdb_history::admission::AdvertisedSchemas,
+        draining: bool,
+    },
 }
 
 impl MemberRole {
     pub fn require_data_advertisement(&self) -> Result<()> {
         let (addr, client) = match self {
             Self::Node { addr, client, .. } => (addr, client.as_ref()),
-            Self::Worker { addr, .. } | Self::Follower { addr, .. } => (addr, None),
+            Self::Worker { addr, .. } | Self::Follower { addr, .. } | Self::AnalyticalReader { addr, .. } => (addr, None),
             Self::Control { .. } => return Err(Anomaly::from_code(
                 crate::errors::CONTROL_POOL, "A control advertisement must use the control roster",
             )),
@@ -130,18 +142,20 @@ pub struct WriterSubmitGrouping {
 impl MemberRecord {
     pub fn rank_id(&self) -> &str {
         match &self.role {
-            MemberRole::Node { cache, .. } | MemberRole::Worker { cache, .. } | MemberRole::Follower { cache, .. } => {
-                cache.as_deref().unwrap_or(self.node.as_str())
-            }
+            MemberRole::Node { cache, .. }
+            | MemberRole::Worker { cache, .. }
+            | MemberRole::Follower { cache, .. }
+            | MemberRole::AnalyticalReader { cache, .. } => cache.as_deref().unwrap_or(self.node.as_str()),
             MemberRole::Control { .. } => self.node.as_str(),
         }
     }
 
     pub fn schemas(&self) -> Option<&rtdb_history::admission::AdvertisedSchemas> {
         match &self.role {
-            MemberRole::Node { schemas, .. } | MemberRole::Worker { schemas, .. } | MemberRole::Follower { schemas, .. } => {
-                Some(schemas)
-            }
+            MemberRole::Node { schemas, .. }
+            | MemberRole::Worker { schemas, .. }
+            | MemberRole::Follower { schemas, .. }
+            | MemberRole::AnalyticalReader { schemas, .. } => Some(schemas),
             MemberRole::Control { .. } => None,
         }
     }
@@ -189,6 +203,7 @@ impl MemberRecord {
             MemberRole::Node { addr, .. }
             | MemberRole::Worker { addr, .. }
             | MemberRole::Follower { addr, .. }
+            | MemberRole::AnalyticalReader { addr, .. }
             | MemberRole::Control { addr } => addr,
         }
     }
@@ -198,24 +213,29 @@ impl MemberRecord {
     pub fn client(&self) -> Option<&str> {
         match &self.role {
             MemberRole::Node { client, .. } => client.as_deref(),
-            MemberRole::Worker { .. } | MemberRole::Follower { .. } | MemberRole::Control { .. } => None,
+            MemberRole::Worker { .. }
+            | MemberRole::Follower { .. }
+            | MemberRole::AnalyticalReader { .. }
+            | MemberRole::Control { .. } => None,
         }
     }
 
     pub fn draining(&self) -> bool {
         match &self.role {
-            MemberRole::Node { draining, .. } | MemberRole::Worker { draining, .. } | MemberRole::Follower { draining, .. } => {
-                *draining
-            }
+            MemberRole::Node { draining, .. }
+            | MemberRole::Worker { draining, .. }
+            | MemberRole::Follower { draining, .. }
+            | MemberRole::AnalyticalReader { draining, .. } => *draining,
             MemberRole::Control { .. } => false,
         }
     }
 
-    /// The load placement weighs: a node's or a follower's advertised utilization; a worker or control member takes no
-    /// placement.
+    /// The load placement weighs: a node's, a follower's or an analytical reader's advertised utilization; a worker or
+    /// control member takes no placement. An analytical reader's load weighs only Flight slice planning, never a
+    /// database's placement or a relay.
     pub fn utilization(&self) -> f64 {
         match &self.role {
-            MemberRole::Node { .. } | MemberRole::Follower { .. } => self.utilization,
+            MemberRole::Node { .. } | MemberRole::Follower { .. } | MemberRole::AnalyticalReader { .. } => self.utilization,
             MemberRole::Worker { .. } | MemberRole::Control { .. } => 0.0,
         }
     }
@@ -224,7 +244,7 @@ impl MemberRecord {
     pub fn serves_cache(&self) -> bool {
         match &self.role {
             MemberRole::Node { serves_cache, .. } | MemberRole::Worker { serves_cache, .. } => *serves_cache,
-            MemberRole::Control { .. } | MemberRole::Follower { .. } => false,
+            MemberRole::Control { .. } | MemberRole::Follower { .. } | MemberRole::AnalyticalReader { .. } => false,
         }
     }
 
