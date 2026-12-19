@@ -1,0 +1,35 @@
+{
+  "summary": "The pin register's admission is the Budget shape's: one slot fits beside the charged count exactly while it is below the class limit or the account quota (Logkeeper.Budget.slots, classes).",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::production::slot_admits": "rust/crates/history/src/pin_budget.rs",
+    "proof::laws::one_slot_fits_exactly_below_the_limit": "verification/verus/pin_budget/laws.rs",
+    "proof::laws::holding_more_never_admits_more": "verification/verus/pin_budget/laws.rs",
+    "proof::laws::a_full_class_refuses_and_a_freed_slot_admits": "verification/verus/pin_budget/laws.rs"
+  },
+  "controls": {
+    "a_full_class_admits_one_more": {
+      "defect": "The class admits a new key when its charged count already equals its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_budget.rs",
+          "find": "pub fn slot_admits(held: u64, limit: u64) -> bool {\n    held < limit",
+          "replace": "pub fn slot_admits(held: u64, limit: u64) -> bool {\n    held <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_budget.rs",
+          "function": "slot_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

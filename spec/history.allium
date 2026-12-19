@@ -614,6 +614,7 @@ rule PinRegisterBudget {
     -- One charge rule counts the class, the account quota and the register read (history_pin::charged): a live key charges unless the new key is a placement settled on its request's refusal and the held key is released by that same request's commit (a handover).
     -- A handover takes the held key's slot over, so a full class admits it and holds budget + 1 live keys until the request settles; its receipt frees the held key and its fence frees the placement, so exactly one of the two survives (settle_pin).
     -- So the budget bounds the charged keys at every admission and the live keys once no handover is unsettled; it is not a bound on live keys while one is.
+    -- The register is the catalog's Budget shape (Logkeeper.Budget): each class is `slots`, the classes together are `classes`, and an account's quota is `slots`, each holding the charged count; the one admission decision is rtdb_history::pin_budget::slot_admits, Verus-bound to `(slots limit).admit held 1` and Link-bound through Budget.slots_admit_one and Budget.classes_admit_one (a class admits by its own count beside a register whose every class fits).
     when: PinRequested(register, class, is_new_key)
     requires: is_new_key implies (
         (class == read and register.read_charged < register.read_budget)

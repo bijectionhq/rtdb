@@ -1989,6 +1989,7 @@ verification/rtdb/shells/xact-void-reader.json	-	shell	retire	s3e	GONE-WITH-MECH
 verification/rtdb/selftest-stale.allow	-	shell	keep	r-w0-infra	Negative controls clear their stale exceptions when they bind again [RTDB shell gate]	design	active
 rust/crates/value/src/cut_selection.rs	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
 rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs	witness_selection	verus	keep	r-w11-adapter	Logkeeper.WitnessedTime.Witness.passed	design	active
+rust/crates/history/src/pin_budget.rs	pin_budget	verus	keep	r-w4-query	Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	active
 rust/crates/fold-persisted/src/index/section_status.rs	section_status	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
 verification/verus/cut_view/area.json	-	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
 verification/verus/cut_view/area.json	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
@@ -1996,6 +1997,12 @@ verification/verus/cut_view/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.CutView	de
 verification/verus/cut_view/laws.rs	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
 verification/verus/cut_view/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
 verification/verus/cut_view/proof.rs	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
+verification/verus/pin_budget/area.json	-	verus	keep	r-w4-query	Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	active
+verification/verus/pin_budget/area.json	pin_budget	verus	keep	r-w4-query	Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	active
+verification/verus/pin_budget/laws.rs	-	verus	keep	r-w4-query	Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	active
+verification/verus/pin_budget/laws.rs	pin_budget	verus	keep	r-w4-query	Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	active
+verification/verus/pin_budget/proof.rs	-	verus	keep	r-w4-query	Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	active
+verification/verus/pin_budget/proof.rs	pin_budget	verus	keep	r-w4-query	Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	active
 verification/verus/section_status/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
 verification/verus/section_status/area.json	section_status	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
 verification/verus/section_status/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active

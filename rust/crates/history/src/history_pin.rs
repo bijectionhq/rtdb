@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::pin_budget::slot_admits;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
@@ -416,7 +417,7 @@ pub fn fold_pin<'a>(
             .with_context("pin", name.into())),
         None => {
             if let Some(account) = pin.account
-                && account_charge(account, pin.settling, pins.iter().copied(), witnessed) >= account.quota as usize
+                && !admits_one(account_charge(account, pin.settling, pins.iter().copied(), witnessed), account.quota as usize)
             {
                 return Err(account_refusal(account, name));
             }
@@ -519,18 +520,24 @@ fn live_membership<'a>(
 }
 
 /// Admits a key new to the register against its own class's budget, `count` the class's pins [`charged`] against it (so a
-/// replacement within one request takes its slot over, as for the account). A full class refuses `CapacityExceeded`
-/// naming the class and the requesting holder's own key, never another holder or a count.
+/// replacement within one request takes its slot over, as for the account). The decision is the Budget shape's
+/// ([`crate::pin_budget::slot_admits`], `Budget.classes_admit_one`): the class's own count against its own limit. A full
+/// class refuses `CapacityExceeded` naming the class and the requesting holder's own key, never another holder or a count.
 fn admit_new_pin(
     name: &str, pin: HistoryPinState, count: usize, limits: PinLimits, witnessed: Option<Timestamp>,
 ) -> Result<HistoryPinState> {
     if !pin.holds(witnessed) {
         return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
     }
-    if count >= limits.of(pin.class) {
+    if !admits_one(count, limits.of(pin.class)) {
         return Err(capacity_refusal(pin.class, name));
     }
     Ok(pin)
+}
+
+/// [`slot_admits`] over the register's `usize` counts: a count is a `u64` on every supported target.
+fn admits_one(held: usize, limit: usize) -> bool {
+    slot_admits(held as u64, limit as u64)
 }
 
 /// The refusal of a full register class, naming the class and the holder whose new pin it refuses.

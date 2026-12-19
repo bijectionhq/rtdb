@@ -206,5 +206,10 @@
     "rust/crates/fold-persisted/src/index/section_status.rs": {
       "section_status_spec": "RTDB.Read.SectionStatus.status"
     }
+  },
+  "pin_budget": {
+    "rust/crates/history/src/pin_budget.rs": {
+      "slot_admits_spec": "Logkeeper.Budget.slots"
+    }
   }
 }
