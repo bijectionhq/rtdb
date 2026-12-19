@@ -334,7 +334,11 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
         rtdb_value::coord::SpaceId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
         crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
     );
-    let root = HeadState::new(snapshot, Arc::new(catalog), Arc::new(DbHead::genesis([0; 16])));
+    let mut meta = DbHead::genesis([0; 16]);
+    for (table, archive) in snapshot.trie_catalog().cold_archives() {
+        meta = meta.with_cold_archive(table.clone(), archive.clone()).expect("snapshot cold archive is valid");
+    }
+    let root = HeadState::new(snapshot, Arc::new(catalog), Arc::new(meta));
     read(&root, None, root.cut()).expect("a bare snapshot has no floor to refuse")
 }
 

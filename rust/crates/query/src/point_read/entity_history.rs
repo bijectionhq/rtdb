@@ -39,6 +39,19 @@ pub(crate) async fn table_point_rows_with_pages(
         || !request.bounds.system_time.is_point() || !request.bounds.valid_time.is_point() {
         return Ok(None);
     }
+    let projects_temporal = request.scan.columns.iter().any(|field| {
+        matches!(field.name.as_str(), "_valid_from" | "_valid_to" | "_system_from" | "_system_to")
+    });
+    if rtdb_query_scan::cold_archive_overlaps_scan(
+        request.snapshot,
+        table,
+        request.bounds,
+        projects_temporal,
+        request.scan.clamp_valid_time,
+        false,
+    ) {
+        return Ok(None);
+    }
     // Entity-history sidecars carry headers only. Resolve through the primary scan when it needs attachments.
     if !rtdb_fold_persisted::erasure::unit_mask_columns(request.snapshot.lineage_erasures(), table).is_empty() {
         return Ok(None);

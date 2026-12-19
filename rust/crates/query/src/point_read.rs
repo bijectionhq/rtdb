@@ -110,6 +110,11 @@ impl PointRead<'_> {
     pub(crate) async fn read(&self, bounds: TemporalBounds, iids: &BTreeSet<Iid>) -> Result<PointOutcome> {
         let scan = self.gatherer.scan;
         let execution = self.gatherer.execution;
+        if execution.context.options.bypass_temporal_pruning
+            && self.gatherer.partition.cold_archive(&scan.table.name.table).is_some_and(|archive| !archive.is_empty())
+        {
+            return Ok(PointOutcome::Declined);
+        }
         let request = ScanRequest {
             scan,
             snapshot: self.gatherer.partition,

@@ -521,18 +521,38 @@ impl ParquetEventFile {
         put_columns: &[String],
         memory: &Arc<MemoryBudget>,
     ) -> Result<(RecordBatch, Arc<MemoryReservation>)> {
+        self.read_row_group_reserved(row_group_index, Some(put_columns), false, memory)
+    }
+
+    /// Reads Row Group `row_group_index` with optional `put_columns` projection pushed down to
+    /// [`ProjectionMask::leaves`], reserving its decode allocation from `memory`.
+    pub fn read_row_group_reserved(
+        &self,
+        row_group_index: usize,
+        put_columns: Option<&[String]>,
+        include_id: bool,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(RecordBatch, Arc<MemoryReservation>)> {
         if row_group_index >= self.page_count() {
             return Err(invalid("Parquet page exceeds its file"));
         }
         let mask = self.layout.plan.projection_mask(
             self.layout.metadata.file_metadata().schema_descr(),
-            Some(put_columns),
-            false,
+            put_columns,
+            include_id,
         );
         let bound = row_group_decode_bound(self.layout.metadata.row_group(row_group_index), &mask)?;
         let reservation = memory.reserve(bound)?;
-        let batch = self.read_row_group_inner(row_group_index, Some(put_columns), false)?;
+        let batch = self.read_row_group_inner(row_group_index, put_columns, include_id)?;
         Ok((batch, reservation))
+    }
+
+    /// Number of rows stored in Row Group `row_group_index`.
+    pub fn page_rows(&self, row_group_index: usize) -> Result<usize> {
+        if row_group_index >= self.page_count() {
+            return Err(invalid("Parquet page exceeds its file"));
+        }
+        usize::try_from(self.layout.metadata.row_group(row_group_index).num_rows()).map_err(invalid)
     }
 
     fn read_row_group_inner(

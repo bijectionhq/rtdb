@@ -17,6 +17,7 @@ impl RangeFile for PrimaryRangeFile {
         &mut self, pages: &[usize], memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>> {
         if pages.len() < 2 { return Ok(None); }
+        if self.0.ensure_parquet(memory).await?.is_some() { return Ok(None); }
         self.0.open(memory).await?;
         let opened = self.0.opened().expect("the data file is open");
         let mut ranges = Vec::with_capacity(pages.len());

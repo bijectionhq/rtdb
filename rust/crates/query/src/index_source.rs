@@ -86,9 +86,16 @@ impl ScanSource for IndexScanSource {
                 check_cancelled()?;
                 if rows > remaining { return Ok(None); }
             }
-            file.storage().record_batch_requested();
-            file.open(memory).await?;
-            let (batch, charge) = decode_point_page(&file, page, put_columns, memory).await?;
+            let (batch, charge) = if file.ensure_parquet(memory).await?.is_some() {
+                let (record, charge) = file
+                    .decode_event_page(page, memory, DataProjection::PutColumns(put_columns), true)
+                    .await?;
+                (EventBatch::new(record)?, charge)
+            } else {
+                file.storage().record_batch_requested();
+                file.open(memory).await?;
+                decode_point_page(&file, page, put_columns, memory).await?
+            };
             let rows = batch.len();
             match preflight_rows {
                 Some(expected) if rows != expected => {
@@ -114,7 +121,8 @@ impl ScanSource for IndexScanSource {
             Some((point, charge)) => file.with_point_directory(&point, charge)?,
             None => {
                 let metadata = read_metadata(&self.storage, metadata_key, Some(trie), memory).await?;
-                file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?
+                let require_directory = trie.metadata_file_size.is_some() && !file.is_parquet_data(memory).await?;
+                file.with_metadata(&metadata, require_directory, memory)?
             }
         };
         if pages.len() > 1 && memory.snapshot_budget().is_some()
@@ -154,8 +162,9 @@ impl ScanSource for IndexScanSource {
         let metadata = read_metadata(&self.storage, trie.metadata_key(), Some(trie), memory).await?;
         // The scan admits the full file descriptor.
         admit(std::mem::size_of::<PageReader>())?;
-        let file = PageReader::for_trie(&self.storage, trie)?
-            .with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
+        let mut file = PageReader::for_trie(&self.storage, trie)?;
+        let require_directory = trie.metadata_file_size.is_some() && !file.is_parquet_data(memory).await?;
+        file = file.with_metadata(&metadata, require_directory, memory)?;
         let (metadata, point, reservation) = metadata.into_parts();
         let metadata = RangeMetadata::new(metadata, point, reservation);
         Ok(OpenedRange { metadata, file: Box::new(range_scan::PrimaryRangeFile(file)) })

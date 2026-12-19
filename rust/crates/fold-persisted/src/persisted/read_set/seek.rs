@@ -408,7 +408,8 @@ pub async fn seek_iid_window<T: Send>(
     let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
     let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
     let selection = EventSelection::Span(lo, hi);
-    let tries: Vec<_> = reader.history_files(table).into_iter().filter(|trie| {
+    let cold_tries = reader.resolve_cold_files(table, None).await?;
+    let tries: Vec<_> = reader.history_files(table).into_iter().chain(cold_tries.iter()).filter(|trie| {
         trie.iids.is_none_or(|iids| {
             let (lo, hi) = iids.bounds();
             selection.meets(lo, hi)

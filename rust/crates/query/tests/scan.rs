@@ -1376,3 +1376,182 @@ async fn future_system_time_ranges_see_versions_live_at_the_basis() {
         }
     }
 }
+
+#[tokio::test]
+async fn sql_scans_and_point_reads_serve_offloaded_cold_parquet_manifests_and_prune_at_head() {
+    use rtdb_catalog::{ColdArchiveRoot, ColdManifest, ColdRunEntry, put_cold_manifest};
+    use rtdb_format::parquet::{PARQUET_FILE, ParquetWriteOptions, write_parquet_pages};
+    use rtdb_value::calendar::CivilDate;
+
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let budget = MemoryBudget::new(1 << 27);
+    let store = rtdb_unit_store::memory::writer();
+
+    // 1) Open hot row for id=3 with ancient valid_from=0 (later partially overridden on [0, 1_000_000) in the cold manifest).
+    let mut t0 = tx(&state, &budget, 0, 50);
+    t0.put(table(), document(3, Value::I64(300)), Interval::from_micros(0, Timestamp::MAX.0).unwrap()).unwrap();
+    state.apply(&t0.stage().unwrap()).unwrap();
+    persist(&state, &store).await;
+
+    // 2) Historical bounded-valid-time rows (ids 1, 2, plus trimming override for id 3 on [0, 1_000_000)) written as a
+    //    real cold Parquet run (PAR1, no Arrow IPC PageDirectory) and offloaded into a ColdManifest!
+    let mut t1 = tx(&state, &budget, 1, 100);
+    let bounded = Interval::from_micros(0, 1_000_000).unwrap();
+    t1.put(table(), document(1, Value::I64(10)), bounded).unwrap();
+    t1.put(table(), document(2, Value::I64(20)), bounded).unwrap();
+    t1.put(table(), document(3, Value::I64(301)), bounded).unwrap();
+    state.apply(&t1.stage().unwrap()).unwrap();
+
+    let frozen = state.freeze().unwrap();
+    let hi = frozen.hi();
+    let seed = state.snapshot().stats_seed();
+    let (_, live) = frozen.tables().find(|(name, _)| **name == table()).unwrap();
+    let events = live.ordered_events().unwrap().iter().map(|event| event.source.event()).collect::<Result<Vec<_>>>().unwrap();
+    let batch = build_event_batch(&events, Some(live.column_types().clone()), None).unwrap();
+    let mut metadata_builder = MetadataBuilder::new(false, false, seed);
+    metadata_builder.write_leaf(&batch).unwrap();
+    let (metadata_file, _statistics) = metadata_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+    let parquet_bytes = write_parquet_pages(batch.schema().as_ref(), &[batch], ParquetWriteOptions::indexed_cold()).unwrap();
+    // Cold Parquet metadata intentionally carries NO Arrow IPC PageDirectory.
+    let metadata_bytes: bytes::Bytes = metadata_file.write().unwrap().into();
+
+    let data_key = ObjectKey::new("~objects/00000000000040008000000000000001/100").unwrap();
+    let meta_key = ObjectKey::new("~objects/00000000000040008000000000000001/101").unwrap();
+    let stored_data = rtdb_unit_store::memory::put(&store, &data_key, &PARQUET_FILE, parquet_bytes.into()).await.unwrap();
+    let stored_meta = rtdb_unit_store::memory::put(&store, &meta_key, &ARROW_FILE, metadata_bytes).await.unwrap();
+
+    let cold_key = TrieKey::new(1, Some(CivilDate::from_epoch_day(4).unwrap()), Vec::new(), Version(2)).unwrap();
+    let ceiling = Timestamp(4 * 86_400_000_000);
+    let cold_entry = ColdRunEntry {
+        source: None,
+        trie_key: cold_key,
+        data_key,
+        meta_key,
+        min_system_from: Timestamp(100),
+        max_system_from: Timestamp(100),
+        min_recency: Timestamp(100),
+        max_recency: ceiling,
+        byte_len: stored_data.length,
+        meta_byte_len: Some(stored_meta.length),
+        data_sha256: Some(stored_data.sha256),
+        meta_sha256: Some(stored_meta.sha256),
+        first: Some(Version(1)),
+        compartment_unit: None,
+        page_view: None,
+        erase_settled_through: Version(0),
+        iids: None,
+    };
+    let manifest_key = ObjectKey::new("~objects/00000000000040008000000000000001/102").unwrap();
+    let manifest = ColdManifest::new(vec![cold_entry]).unwrap();
+    let manifest_summary = put_cold_manifest(&store, manifest_key.clone(), &manifest).await.unwrap();
+
+    // Also install an UNWRITTEN older manifest (max_recency = 100_000): any BufferPool load of it would fail!
+    let unwritten_key = TrieKey::new(1, Some(CivilDate::from_epoch_day(0).unwrap()), Vec::new(), Version(1)).unwrap();
+    let unwritten_entry = ColdRunEntry {
+        source: None,
+        trie_key: unwritten_key,
+        data_key: ObjectKey::new("~objects/00000000000040008000000000000001/200").unwrap(),
+        meta_key: ObjectKey::new("~objects/00000000000040008000000000000001/201").unwrap(),
+        min_system_from: Timestamp(10),
+        max_system_from: Timestamp(10),
+        min_recency: Timestamp(10),
+        max_recency: Timestamp(100_000),
+        byte_len: 1024,
+        meta_byte_len: Some(512),
+        data_sha256: Some([7; 32]),
+        meta_sha256: Some([8; 32]),
+        first: Some(Version(0)),
+        compartment_unit: None,
+        page_view: None,
+        erase_settled_through: Version(0),
+        iids: None,
+    };
+    let unwritten_summary = ColdManifest::new(vec![unwritten_entry])
+        .unwrap()
+        .summary(ObjectKey::new("~objects/00000000000040008000000000000001/202").unwrap())
+        .unwrap();
+
+    let mut archive = ColdArchiveRoot::default();
+    archive.push_summary(unwritten_summary).unwrap();
+    archive.push_summary(manifest_summary).unwrap();
+
+    let meta = rtdb_fold_persisted::history::DbHead::genesis([1; 16])
+        .with_cold_archive(table(), archive.clone())
+        .unwrap();
+    // Retire the frozen live batch without adding it to hot `TrieCatalog`, installing ONLY `ColdArchiveRoot`!
+    let mut trie_catalog = state.snapshot().trie_catalog().clone();
+    trie_catalog = trie_catalog.with_cold_archive(table(), archive).unwrap();
+    let mut table_stats = BTreeMap::new();
+    table_stats.insert(table(), live.block_metadata(seed).unwrap().0);
+    let schema = state.snapshot().table_catalog().fold(&table_stats).unwrap();
+    let catalog = rtdb_fold_persisted::catalog::BoundedCatalog::empty(
+        rtdb_value::coord::SpaceId([1; 32]),
+        schema,
+        Arc::clone(&store),
+        state.snapshot().lineage_keys().object_names().clone(),
+        rtdb_fold_persisted::catalog::PageCache::new(MemoryBudget::new(1 << 20)),
+    );
+    state.install_head(
+        Arc::new(catalog),
+        Arc::new(meta),
+        Arc::new(trie_catalog),
+    );
+    state.absorb(hi).unwrap();
+
+    // 3) Present-time OLTP write at day 10 (after all cold manifests' max_recency).
+    let day10 = 10 * 86_400_000_000i64;
+    let mut t2 = tx(&state, &budget, 2, day10);
+    t2.put(table(), document(4, Value::I64(40)), Interval::from_micros(day10, Timestamp::MAX.0).unwrap()).unwrap();
+    state.apply(&t2.stage().unwrap()).unwrap();
+
+    let snapshot = state.value().snapshot();
+    let context = query_context(snapshot, Arc::clone(&store), false);
+
+    // (a) Present-time OLTP scan & point read prune ALL cold manifests in memory with ZERO BufferPool I/O!
+    let mut head_rows = collect(scan(&context, &["_id", "v"], at(day10), at(day10), None), Arc::clone(&context)).await.unwrap();
+    head_rows.sort_by_key(|row| match row[0] { Value::I64(id) => id, _ => 0 });
+    assert_eq!(head_rows, vec![
+        vec![Value::I64(3), Value::I64(300)],
+        vec![Value::I64(4), Value::I64(40)],
+    ]);
+    let head_point = collect(
+        scan(&context, &["_id", "v"], at(day10), at(day10), Some(BTreeSet::from([iid(&EntityId::Integer(4))]))),
+        Arc::clone(&context),
+    ).await.unwrap();
+    assert_eq!(head_point, vec![vec![Value::I64(4), Value::I64(40)]]);
+
+    // (b) Historical SQL full scan over offloaded cold Parquet manifest (still skipping the unwritten 100_000 manifest!).
+    let mut hist_rows = collect(scan(&context, &["_id", "v"], at(500_000), at(day10), None), Arc::clone(&context)).await.unwrap();
+    hist_rows.sort_by_key(|row| match row[0] { Value::I64(id) => id, _ => 0 });
+    assert_eq!(hist_rows, vec![
+        vec![Value::I64(1), Value::I64(10)],
+        vec![Value::I64(2), Value::I64(20)],
+        vec![Value::I64(3), Value::I64(301)],
+    ]);
+
+    // (c) Historical SQL point read over offloaded cold Parquet manifest (falls back cleanly from hot entity_history!).
+    let hist_point = collect(
+        scan(&context, &["_id", "v"], at(500_000), at(day10), Some(BTreeSet::from([iid(&EntityId::Integer(1))]))),
+        Arc::clone(&context),
+    ).await.unwrap();
+    assert_eq!(hist_point, vec![vec![Value::I64(1), Value::I64(10)]]);
+
+    // (d) Unclamped temporal-column projection at head loads the dependent cold manifest whose [0, 1_000_000) override
+    //     trims open hot row id=3's `_valid_from` from 0 to 1_000_000!
+    let mut trimmed_archive = ColdArchiveRoot::default();
+    trimmed_archive.push_summary(manifest.summary(manifest_key).unwrap()).unwrap();
+    let trimmed_tries = state.snapshot().trie_catalog().clone().with_cold_archive(table(), trimmed_archive).unwrap();
+    let base_snapshot = state.value().snapshot();
+    let trimmed_snapshot = rtdb_fold_persisted::snapshot::Snapshot::new(
+        Arc::new(trimmed_tries),
+        Arc::new(base_snapshot.table_catalog().clone()),
+        Arc::new(base_snapshot.live().clone()),
+        base_snapshot.lineage_keys().clone(),
+    );
+    let trimmed_context = query_context(trimmed_snapshot, Arc::clone(&store), false);
+    let trimmed_row3 = collect(
+        scan(&trimmed_context, &["_id", "_valid_from", "v"], at(day10), at(day10), Some(BTreeSet::from([iid(&EntityId::Integer(3))]))),
+        Arc::clone(&trimmed_context),
+    ).await.unwrap();
+    assert_eq!(trimmed_row3, vec![vec![Value::I64(3), timestamp(1_000_000), Value::I64(300)]]);
+}
