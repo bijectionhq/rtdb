@@ -16,9 +16,11 @@
 //! [`Revocations::settle`]): a head that records the served segment's end decides it at once; a head that has moved on
 //! sends a lineage walk back, segment by segment, to the record that names that end ([`TailEnd::of_predecessor`]),
 //! since a loss rewinds positions and a later segment's base is no end of an earlier one. What a settlement decides is a
-//! record to append: [`ServedRecord::Kept`] or [`ServedRecord::Revoked`]. The settler ([`Revocations::settle_owed`]) appends
-//! them and applies each to the ledger once it is in the log; a `Revoked` record raises the incident, here and nowhere
-//! else.
+//! record to append: [`ServedRecord::Kept`] with the position it keeps through, or [`ServedRecord::Revoked`] with the
+//! loss's frontier, whatever claim stands. The settler ([`Revocations::settle_owed`]) appends them and applies each to the
+//! ledger once it is in the log, so the Fold judges the claim standing then, including one served after the settlement
+//! was decided (Phase 21 09 H11a). An incident is raised only by applying a record that is in the log: a `Revoked` over a
+//! claim above its frontier, or a `Claim` above a loss frontier already recorded (`claim_above_loss_once`).
 //!
 //! **Restart.** The ledger is the Fold of the served log ([`ServedLedger`]). A restarted process replays its log
 //! ([`Revocations::open`]), which gives back the incidents it raised before it died and every claim still open, and
@@ -122,7 +124,9 @@ impl Revocations {
         let log = self.log().await?;
         let Some(record) = self.ledger.lock().claim(db, segment, base, claim.position) else { return Ok(()) };
         log.append(&[record]).await.map_err(served_log_error)?;
-        self.ledger.lock().apply(&record);
+        if let Some(incident) = self.ledger.lock().apply(&record) {
+            raise(&incident);
+        }
         Ok(())
     }
 
@@ -225,7 +229,7 @@ impl Revocations {
     }
 }
 
-/// The one place an incident is reported: once, when its `Revoked` record is in the served log.
+/// The one place an incident is reported: once, when the record that raises it is in the served log.
 fn raise(incident: &RevocationIncident) {
     tracing::error!(
         db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
