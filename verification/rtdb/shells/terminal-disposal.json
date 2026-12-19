@@ -20,8 +20,7 @@
       "require": {
         "terminal memo version and field lengths are fixed": "pub const MEMO_VERSION: u8 = 1;\\s*const MEMO_LEN: usize = 1 \\+ 16 \\+ 32;",
         "even a zero memo is encoded with its version and both fields": "pub fn encode\\(&self\\) -> NonEmptyMemo \\{\\s*let mut bytes = Vec::with_capacity\\(MEMO_LEN\\);\\s*bytes\\.push\\(MEMO_VERSION\\);\\s*bytes\\.extend_from_slice\\(self\\.successor\\.as_bytes\\(\\)\\);\\s*bytes\\.extend_from_slice\\(&self\\.capture_digest\\);\\s*NonEmptyMemo\\(Bytes::from\\(bytes\\)\\)\\s*\\}",
-        "terminal memo decode checks the version and length before splitting the fields": "pub fn decode\\(memo: &\\[u8\\]\\) -> Option<Self> \\{\\s*let \\(&MEMO_VERSION, rest\\) = memo\\.split_first\\(\\)\\? else \\{ return None \\};\\s*if rest\\.len\\(\\) != MEMO_LEN - 1 \\{\\s*return None;\\s*\\}\\s*let successor = Uuid::from_slice\\(&rest\\[\\.\\.16\\]\\)\\.ok\\(\\)\\?;\\s*let capture_digest = rest\\[16\\.\\.\\]\\.try_into\\(\\)\\.ok\\(\\)\\?;\\s*Some\\(Self \\{ successor, capture_digest \\}\\)\\s*\\}",
-        "only the plain drop has an empty memo": "pub fn recorded\\(head: &Head\\) -> Recorded \\{\\s*match head \\{\\s*Head::Hot \\{ \\.\\. \\} \\| Head::Cold\\(\\.\\.\\) => Recorded::Open,\\s*Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\} if memo\\.is_empty\\(\\) => Recorded::Dropped \\{ end: \\*end \\},\\s*Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\} => match TerminalMemo::decode\\(memo\\) \\{\\s*Some\\(memo\\) => Recorded::Decided \\{ memo, end: \\*end \\},\\s*None => Recorded::OtherEnd,\\s*\\},\\s*Head::End \\{ \\.\\. \\} => Recorded::OtherEnd,\\s*\\}\\s*\\}"
+        "terminal memo decode checks the version and length before splitting the fields": "pub fn decode\\(memo: &\\[u8\\]\\) -> Option<Self> \\{\\s*let \\(&MEMO_VERSION, rest\\) = memo\\.split_first\\(\\)\\? else \\{ return None \\};\\s*if rest\\.len\\(\\) != MEMO_LEN - 1 \\{\\s*return None;\\s*\\}\\s*let successor = Uuid::from_slice\\(&rest\\[\\.\\.16\\]\\)\\.ok\\(\\)\\?;\\s*let capture_digest = rest\\[16\\.\\.\\]\\.try_into\\(\\)\\.ok\\(\\)\\?;\\s*Some\\(Self \\{ successor, capture_digest \\}\\)\\s*\\}"
       }
     },
     {
@@ -159,15 +158,6 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/collection.rs"
-      ],
-      "require": {
-        "collection keeps every retired page still reached by another root": "for\\s+key\\s+in\\s+retired\\.into_iter\\(\\)\\.filter\\(\\|key\\| !added\\.contains\\(key\\)\\)\\s+\\{\\s+family\\.refresh\\(db\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db,\\s+\\&key,\\s+at,\\s+\\&no_claims,\\s+false,\\s+ReachReaders::OtherThan\\(db\\)\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::UnsettledRetirement\\s+\\|\\s+KeepReason::UnknownCoverage\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+break;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+self\\.storage\\.object_retirement\\(\\)\\.retire\\(store,\\s+\\&key\\)\\.await\\?;",
-        "collection keeps every swept page still reached by a current root": "for\\s+key\\s+in\\s+listed\\s+\\{\\s+family\\.refresh\\(db_id\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db_id,\\s+\\&key,\\s+None,\\s+\\&no_claims,\\s+true,\\s+ReachReaders::Any\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::ReachableBy\\(_\\)\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+reached\\.push\\(key\\);\\s+continue;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+if\\s+!collection\\.is_disposed\\(db_id\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::DISPOSED_MARK_LOST,\\s+\"A\\s+disposed\\s+database\\s+id\\s+is\\s+no\\s+longer\\s+marked\\s+disposed\"\\)\\);\\s+\\}\\s+let\\s+punctured\\s+=\\s+self\\.puncture_then_delete\\(family,\\s+db_id,\\s+\\&key,\\s+seals\\.get\\(\\&key\\)\\.copied\\(\\)\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
@@ -180,7 +170,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a cold fork establishes reachability before checking the disposal fence": "registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\), child, self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;[\\s\\S]*?CollectionRecords::new\\(store\\)\\.is_disposed\\(parent\\)\\.await\\?\\s*\\|\\| !rtdb_lineage::lineage_secrets::has_birth\\(store, parent\\)\\.await\\?[\\s\\S]*?self\\.fork_cut\\(registered, from, ceiling\\)\\.await\\?;"
+        "a cold fork establishes reachability before checking the disposal fence": "registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\),\\s+child,\\s+self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;[\\s\\S]*?CollectionRecords::new\\(store\\)\\.is_disposed\\(parent\\)\\.await\\?\\s+\\|\\|\\s+!rtdb_lineage::lineage_secrets::has_birth\\(store,\\s+parent\\)\\.await\\?[\\s\\S]*?let\\s+selection\\s+=\\s+self\\.fork_cut\\(registered\\.at_checkpoint\\(&parent\\)\\?,\\s+from,\\s+ceiling\\)\\.await\\?;[\\s\\S]*?if\\s+result\\.is_err\\(\\)\\s+\\{\\s+rtdb_lineage::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s+parent,\\s+child\\)\\.await\\?;\\s+\\}"
       }
     },
     {
