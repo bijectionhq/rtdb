@@ -477,10 +477,15 @@ def W.reopen (fx : Fixes) (w : W) (r : Root) (o : RS) (rolling : Bool) : W :=
   { w with base := o, rs := o, log := [], phase := .serving, rolling := rolling, armed := false,
     fenced := false, opening := r, parked := none, withheld := w.claimWithheld fx r }
 
-/-- A wake opens the parked root; the parked segment owes no boundary cut. -/
+/-- A wake opens the parked root; the parked segment owes no boundary cut. The
+    Cold head it woke from is the root's publication evidence: `start_writer`
+    registers it (`RootAddition::Woken`) and `withhold_unpublished_root` withholds
+    nothing for it. -/
 def W.onWake (fx : Fixes) (w : W) (wall : Nat) : W :=
   match w.parked with
-  | some p => if w.phase = .parked then w.reopen fx p (opened p wall false) false else w
+  | some p =>
+    if w.phase = .parked then ({ w with register := p :: w.register }).reopen fx p (opened p wall false) false
+    else w
   | none => w
 
 /-- A claim (or takeover) opens any root object at a wall clock and owes its
@@ -997,10 +1002,12 @@ theorem inv_wake {w : W} (I : Inv w) (wall : Nat) : Inv (w.onWake fixed wall) :=
   cases hp : w.parked with
   | none => exact I
   | some p =>
-    show Inv (if w.phase = .parked then w.reopen fixed p (opened p wall false) false else w)
+    show Inv (if w.phase = .parked then
+      ({ w with register := p :: w.register }).reopen fixed p (opened p wall false) false else w)
     by_cases k : w.phase = .parked
     · rw [if_pos k]
-      exact ⟨rfl, good_opened p wall false, fun _ => rfl, cover_claim (w := w) (r := p),
+      exact ⟨rfl, good_opened p wall false, fun _ => rfl,
+        cover_claim (w := { w with register := p :: w.register }) (r := p),
         fun h => nomatch h, fun h => nomatch h⟩
     · rw [if_neg k]
       exact I
@@ -1190,15 +1197,16 @@ theorem newest_only :
         x ∈ (exec fixed init threePending).register ∨ x ∈ (exec fixed init threePending).withheld) := by
   decide
 
-/-- History 3: a parked root whose registration failed, then a wake. Idle at
-    `e5513a6add`. -/
-def coldWake : List Event := [.tx, .flush, .publish false, .park false, .wake 0]
+/-- History 3: a failover claim from a root object the register does not
+    publish, whose boundary root publication faulted, so no RootPublish follows
+    the opening. Idle at `e5513a6add`. -/
+def coldClaim : List Event := [.claim opening 0, .boundaryCut, .fault]
 
 theorem cold_idle :
-    (exec beforeDff60 init coldWake).opening ∉ (exec beforeDff60 init coldWake).register ∧
-      (exec beforeDff60 init coldWake).rs.stored = some (exec beforeDff60 init coldWake).opening ∧
-      (exec beforeDff60 init coldWake).catalogDue beforeDff60 = false ∧
-      (exec fixed init coldWake).catalogDue fixed = true := by
+    (exec beforeDff60 init coldClaim).opening ∉ (exec beforeDff60 init coldClaim).register ∧
+      (exec beforeDff60 init coldClaim).rs.stored = some (exec beforeDff60 init coldClaim).opening ∧
+      (exec beforeDff60 init coldClaim).catalogDue beforeDff60 = false ∧
+      (exec fixed init coldClaim).catalogDue fixed = true := by
   decide
 
 /-- History 4: an interrupted append on an idle writer. Unarmed at `5a7d4a81c4`. -/
