@@ -964,7 +964,9 @@ the frame header of the entry at the fold state before it (`RS.frame`), and the 
 is the writer's own entry fold `absorb` with that header appended. The writer's emission is defined through it
 (`W.emit`), so its record is a view of the writer (`recorderView`, `Logkeeper.Fold.Morphism.machineView`), and a
 recorded history is a run of the writer (`NativeHistory.frames`). Frames are recorded at positions: a stream imported
-at an offset places them by `Frame.shift`. -/
+at an offset places them by `Frame.shift`. The record is a view of `W.emit`: under `fixed` every log entry is appended
+by `W.emit` and records one frame (genesis excepted); only the `blind` pre-fix control appends a lost publication to
+its log without `W.emit`, and that entry records no frame. -/
 
 /-- The frame of an entry appended at fold state `rs` in `segment`, travelling in a Logkeeper packet that ends at
     `packet` (an entry past a declared packet travels alone). `genesis` occupies no position and records no frame. A
