@@ -135,7 +135,7 @@ pub fn lapsed_deadline(deadline: IrreversibleDeadline, witnessed_lo: Option<Witn
 /// (`logkeeper_law::Lease::expire`, Lean `Logkeeper.Lease.expire`, laws `expire_none`, `expire_true_at_decision`),
 /// "past" at the floor. The end never retracts (`line_mono_expire`), and silence never ends a lease.
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
-    let armed = Lease { fence: deadline.0, end: Verdict::Pending };
+    let armed = Lease::<()>::pending_at(deadline.0);
     armed.expire(witnessed_lo.map(|lo| lo.0), ()).end != Verdict::Pending
 }
 
@@ -172,10 +172,10 @@ pub fn stamp(ceiling: Option<Timestamp>, floor: Timestamp) -> Option<Stamp> {
 /// `Logkeeper.WitnessedTime.Witness.before`, law `BeforeSound`). The verdict is true only at its witness: drift
 /// retracts it (`before_forget_false`), so a caller judges a fresh witness each time it admits on it.
 ///
-/// It is the holder's half of the lease armed at `deadline` (`logkeeper_law::Lease::usable` on a pending end, law
+/// It is the holder's half of the lease armed at `deadline` (`logkeeper_law::Lease::usable` on `Lease::pending_at`, law
 /// `use_precedes_end`): every use it admits precedes every end [`lapsed`] decides.
 pub fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
-    Lease::<()> { fence: deadline.0, end: Verdict::Pending }.usable(Some(witnessed_upper.0))
+    Lease::<()>::pending_at(deadline.0).usable(Some(witnessed_upper.0))
 }
 
 /// The true-time wait covering a local monotonic/boot clock duration `duration` (rounded up to whole microseconds):
