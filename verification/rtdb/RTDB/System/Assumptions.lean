@@ -65,7 +65,9 @@ structure Authorization (Principal Capability Request : Type) where
 /-- One keeper time round the execution verified through `rtdb_log::Witnessed` (Logkeeper `DurableTime`): its selected
 answers under one nonce and fault budget, the policy floor and measured duration it was derived under, and the witnessed
 interval derived from them. `signedAt`, `bad`, `origin` and `finished` are the ghost truth the X-7 premise speaks of:
-each answer's true signing instant, which members are faulty, and the true span of the caller's round. -/
+each answer's true signing instant, which members are faulty, and the true span of the caller's round. `members` are the
+keepers that answered the round, not the cell's whole membership: X-7 bounds faults among answering keepers, so reading
+`BoundedRound` over them is no stronger than the premise. -/
 structure KeeperRound where
   members : List Nat
   answers : List Logkeeper.DurableTime.Answer
