@@ -122,24 +122,30 @@ impl Revocations {
     /// Keeps `claim`, about to be served by a reader of `db`'s unended `segment` (first position `base`): returns once
     /// the claim is in the served log, or refuses, and then the position must not be served. A claim the one kept
     /// implies appends nothing.
-    /// A claim above a loss frontier the log already records raises its incident and is refused
-    /// (`claim_above_loss_once`).
+    /// A claim above a loss frontier the log already records is refused: the first raises its incident
+    /// (`claim_above_loss_once`); on a tail that loss already revoked it appends and raises nothing
+    /// (`ServedLedger::above_loss`, `loss_bounds_claim`).
     pub async fn serve(&self, db: Uuid, segment: SegmentId, base: Lsn, claim: ServedClaim) -> Result<()> {
         let db = DbId(db.as_u128());
         let log = self.log().await?;
-        let Some(record) = self.ledger.lock().claim(db, segment, base, claim.position) else { return Ok(()) };
+        let (owed, above_loss) = {
+            let ledger = self.ledger.lock();
+            (ledger.claim(db, segment, base, claim.position), ledger.above_loss(db, segment, claim.position))
+        };
+        let Some(record) = owed else {
+            // Implied by the standing claim, or the tail is revoked: then a position above its loss is refused
+            // without a record or a second incident (09 H11c).
+            return match above_loss {
+                Some(frontier) => Err(not_served(claim.position, segment, frontier)),
+                None => Ok(()),
+            };
+        };
         log.append(&[record]).await.map_err(served_log_error)?;
         if let Some(incident) = self.ledger.lock().apply(&record) {
             // The claim is above a loss frontier already in the log: its store is revoked, so the position is not
             // served (09 H11c). The claim's record stays, an over-approximation like any write-ahead claim.
             raise(&incident);
-            return Err(Anomaly::from_code(
-                crate::errors::REFUSED_FORBIDDEN,
-                format!(
-                    "Position {} of segment {} is above its declared loss's frontier {}: not served",
-                    incident.claim.position.0, incident.segment, incident.frontier.0,
-                ),
-            ));
+            return Err(not_served(incident.claim.position, incident.segment, incident.frontier));
         }
         Ok(())
     }
@@ -242,6 +248,14 @@ impl Revocations {
         let ledger = self.ledger.lock();
         ledger.open_databases().into_iter().map(|db| ledger.open(db).count()).sum()
     }
+}
+
+/// The refusal of a position above a recorded loss frontier: its store was revoked, so it is not served.
+fn not_served(position: Lsn, segment: SegmentId, frontier: Lsn) -> Anomaly {
+    Anomaly::from_code(
+        crate::errors::REFUSED_FORBIDDEN,
+        format!("Position {} of segment {} is above its declared loss's frontier {}: not served", position.0, segment, frontier.0),
+    )
 }
 
 /// The one place an incident is reported: once, when the record that raises it is in the served log.
@@ -350,10 +364,14 @@ mod tests {
         );
         revocations.settle(&database(DB), &lost_on_five());
         revocations.settle_owed(segments.as_ref()).await.unwrap();
-        revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap();
+        revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
         revocations.settle(&database(DB), &lost_on_five());
         revocations.settle_owed(segments.as_ref()).await.unwrap();
-        assert_eq!(revocations.raised().len(), 1, "a second settlement, or a serve after the revocation, raises nothing");
+        assert_eq!(
+            revocations.raised().len(),
+            1,
+            "a second settlement raises nothing, and a serve above the loss after the revocation is refused and raises nothing",
+        );
         assert_eq!(revocations.open_count(), 1, "another database's tail stays open");
     }
 
