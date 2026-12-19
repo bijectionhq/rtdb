@@ -137,8 +137,12 @@ impl GenerationLease {
         Some(Self { database, position, before, generations: Arc::new(generations) })
     }
 
-    pub fn at(&self, now: Timestamp) -> Option<LiveGenerations<'_>> {
-        (now < self.before).then_some(LiveGenerations(&self.generations))
+    /// The lease's generations at the decision time `decided`, which the writer assigns at or after its round's
+    /// keeper-witnessed upper bound (`tx::time::assign`): live only while Logkeeper's "not yet" judgement holds there
+    /// (`rtdb_value::lapse::before`, `logkeeper_law::witness_before`). The issuer arms `before` at a witnessed floor, so
+    /// an admitted decision truly comes within one window of the issue on X-7 alone; no host clock reaches it.
+    pub fn at(&self, decided: Timestamp) -> Option<LiveGenerations<'_>> {
+        rtdb_value::lapse::before(self.before, decided).then_some(LiveGenerations(&self.generations))
     }
 
     /// Fixed receipt, exclusive Unix microseconds, then strictly ordered

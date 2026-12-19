@@ -72,6 +72,8 @@ entity WrappingGenerationFloor {
 -- Each owner's generation floor starts at zero and takes the maximum of all admitted raises for that protection.
 -- Checkpoints carry every non-initial floor, and restore and compaction preserve the current floor.
 -- A fork inherits the floor at its birth root even when it selects an older row cut.
+-- A Submit's generation lease admits its units only at a decision time strictly before the lease's exclusive end, judged by Logkeeper's "not yet" rule at that decision time (rtdb_value::lapse::before), which the writer assigns at or after its round's witnessed upper bound.
+-- The issuer arms the end at a keeper-witnessed lower bound taken before it read the generations (Bijection timebase::arm_within over ReadPage.witnessed_lo), so an admitted write truly lands within one lease window of the issue under X-7 alone; no host wall clock issues or judges it, and no X-19 skew enters the bound.
 
 entity WrappingGenerationWrite {
     generation: Integer
