@@ -564,7 +564,7 @@ invariant EncoderIdentity {
 
 -- Bijection reaches RTDB through one Store port, and its owner page is Bijection llm-wiki/wiki/kernel/boundary.md ("The Store boundary").
 -- That page names the seven primitives Bijection holds across the port, with their state, operations, laws and composition; this section names each one's RTDB owner and restates no law.
--- Lease: one live key of a database's pin register (history.allium FeedPin, EmbeddedCursorPin, DurableCursorPin); its one lapse law is the claim end in reclamation.allium.
+-- Lease: one live key of a database's pin register (history.allium FeedPin, EmbeddedCursorPin, DurableCursorPin), settled by the append that records or ends it (history.allium PinLeaseSettlement); its one lapse law is the claim end in reclamation.allium.
 -- Budget: the register's read, durable and system classes and their occupancy (history.allium PinRegister, PinRegisterBudget, ReadPinRegister).
 -- Cut view: a taskless read at a fixed cut under the floor in force and a bounded permit (read.allium CutView).
 -- Section: one descriptor rule for hot and cold runs (index.allium ReadAtCut and its section coverage; catalog.allium cold section publications, which replace a cold manifest by its successor).
