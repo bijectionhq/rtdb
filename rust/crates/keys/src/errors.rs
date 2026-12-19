@@ -21,6 +21,10 @@ pub const KEY_SERVICE_ACK_LOST: Code =
     Code::new("rtdb.crypt/key-service-ack-lost", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const KEY_SERVICE_UNQUALIFIED: Code =
     Code::new("rtdb/key-service-unqualified", Kind::Incorrect(IncorrectKind::Invalid));
+/// A keeper round straddled a deadline (`DeadlineVerdict::Undetermined`): it admits nothing, and it is no evidence that
+/// the deadline passed; a fresh round decides.
+pub const ROUND_UNDETERMINED: Code =
+    Code::new("rtdb.clock/round-undetermined", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const RANDOMNESS: Code = Code::new("rtdb.crypt/randomness", Kind::Fault(FaultKind::Internal));
 pub const STORAGE_DOMAIN: Code = Code::new("rtdb.crypt/storage-domain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TOKEN_KEY: Code = Code::new("rtdb.crypt/token-key", Kind::Fault(FaultKind::Internal));

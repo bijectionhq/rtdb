@@ -37,6 +37,7 @@
 -- The Cell recovery view names the serving writer generation, with its admitted loss, or the settled fence, from the same observation as the latest manifest.
 -- Witness time is the local clock after the strongly consistent read plus the declared clock-error bound, never below the newest time the read item committed.
 -- Witness time admits no reader: the partner reader is admitted only on a fresh keeper round of the reading node's pool, judged by Logkeeper's judge_witness at the grant's expiry, and only a round whose ceiling lies strictly before the expiry admits it (Phase 20 G20).
+-- A round that reaches the expiry refuses KeyExpired; a round that straddles it (undetermined) refuses `rtdb.clock/round-undetermined`, which is no evidence the grant ended, and a fresh round decides.
 -- Every remaining use of witness time refuses or delays and admits nothing past a keeper-judged grant: a loss decision or fence whose grant it reads as expired is refused, and a fast or slow local clock changes only when that refusal happens.
 -- Retry recovers the exact candidate revision even after a later advance.
 -- The live family transition and its provider wiring arrive in a separate activation.

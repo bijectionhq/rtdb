@@ -492,8 +492,9 @@ impl WriterFence {
 /// three-valued judgement ([`IrreversibleDeadline::judge`], `logkeeper_law::judge_witness` on the round's floor
 /// `earliest_end_us` and ceiling `latest_begin_us`; Lean `Logkeeper.WitnessedTime.Ops.judge`). Only `NotYet` admits:
 /// every span the round admits began strictly before the expiry (`BeforeSound`), so under X-7 the read is admitted in
-/// a round that truly began before the grant ended, whatever any host clock reads. `Past` and `Undetermined` refuse
-/// `KeyExpired`: a round that straddles the expiry admits nothing. The verdict is true only at its own round
+/// a round that truly began before the grant ended, whatever any host clock reads. `Past` refuses `KeyExpired`.
+/// `Undetermined` (a round that straddles the expiry) admits nothing either, but it is not evidence that the grant
+/// ended: it refuses [`ROUND_UNDETERMINED`](crate::errors::ROUND_UNDETERMINED), and a fresh round decides. The verdict is true only at its own round
 /// (`before_forget_false`), so every admission takes a fresh one ([`KeeperClock::round`]); this is the holder's half of
 /// the grant as a Logkeeper `Lease` (`Lease.usable`, `use_precedes_end`). That law covers an act at or before the start
 /// of the admitting round (`Lease.Independence.use_after_round_serves_late`), so each act is admitted on a round begun
@@ -502,9 +503,13 @@ impl WriterFence {
 pub fn reader_live(expires_at: Timestamp, now: OnlineBounds) -> Result<()> {
     match IrreversibleDeadline::at(expires_at.0).judge(now.into_bounded_interval()) {
         DeadlineVerdict::NotYet => Ok(()),
-        DeadlineVerdict::Past | DeadlineVerdict::Undetermined => Err(Anomaly::from_code(
+        DeadlineVerdict::Past => Err(Anomaly::from_code(
             Kind::NotFound(NotFoundKind::KeyExpired).code(),
             "The scoped recovery reader has expired",
+        )),
+        DeadlineVerdict::Undetermined => Err(Anomaly::from_code(
+            crate::errors::ROUND_UNDETERMINED,
+            "The keeper round straddles the recovery reader's expiry; a fresh round decides",
         )),
     }
 }
@@ -796,7 +801,8 @@ mod tests {
 
     /// G20, tied to `Logkeeper.WitnessedTime.Ops.judge` through `judge_witness`: a reader is admitted only on `NotYet`,
     /// a round whose ceiling lies strictly before the expiry (`BeforeSound`). A round that reaches the expiry is
-    /// `Past`, and a round that straddles it (floor before, ceiling at or past) is `Undetermined`: both refuse. The
+    /// `Past`, and a round that straddles it (floor before, ceiling at or past) is `Undetermined`: both refuse, but only
+    /// `Past` says the grant ended (06's DeadlineVerdict rule: `undetermined` is never `Expired`). The
     /// straddling round is the host-clock countermodel: a node whose own clock reads below the expiry, as a slow wall
     /// clock plus its error bound did, is admitted by no keeper round that may have begun after it.
     #[test]
@@ -811,7 +817,9 @@ mod tests {
             &[500], 0, 0, logkeeper_contract::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
         ).unwrap();
         assert!(straddling.earliest_end_us() < expiry.0 && straddling.latest_begin_us() >= expiry.0);
-        assert!(reader_live(expiry, straddling).unwrap_err().is(&expired), "a round that straddles the expiry admits nothing");
+        let undetermined = reader_live(expiry, straddling).unwrap_err();
+        assert_eq!(undetermined.code, crate::errors::ROUND_UNDETERMINED, "a round that straddles the expiry admits nothing");
+        assert!(!undetermined.is(&expired), "and is no evidence the grant ended");
     }
 
     #[tokio::test]
