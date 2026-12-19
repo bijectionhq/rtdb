@@ -1272,12 +1272,12 @@ impl WriterCore {
     /// A key a definite refusal fenced is never applied while the placements it freed would hold (`PinRefusalFence`),
     /// and a key a pin is armed on is ordered only within the arm's fence (`PinFenceSettlement`).
     fn require_unfenced(&self, request: &GuardedWrite) -> Result<()> {
-        let meta = &self.state().transactions.head().meta;
-        if meta.pin_request_refused(request.key.as_bytes(), None) {
+        if self.state().transactions.head().meta.pin_request_refused(request.key.as_bytes(), None) {
             return Err(Anomaly::from_code(crate::errors::PIN_REQUEST_REFUSED,
                 "A definite refusal of this key settled the pins it armed; it is not run again under that key"));
         }
-        require_within_arm_fence(meta.arm_fence(request.key.as_bytes()), request.window.before)
+        let armed = self.state().transactions.head().meta.arm_fence(request.key.as_bytes());
+        require_within_arm_fence(armed, request.window.before)
     }
 
     async fn require_fresh_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
