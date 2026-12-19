@@ -33,6 +33,7 @@ import RTDB.Writer.Controls
 import RTDB.Writer.Handoff
 import RTDB.Writer.Outcome
 import RTDB.Writer.Window
+import RTDB.Writer.RootLife
 import RTDB.Writer.AdapterWindow
 import RTDB.Multi.Activation
 import RTDB.Multi.IdleCover
