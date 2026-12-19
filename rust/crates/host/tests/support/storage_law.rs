@@ -1063,6 +1063,19 @@ mod controls {
         assert_eq!(law_of(revocations(&served, &[raised(1, 5, 5)], true)), Some(Law::Settlement));
     }
 
+    /// 09 H11a: the end of a tail is decided `Lost { 7 }` while it holds claim 6 (kept, enqueued unpositioned), a claim 8
+    /// is served on the same tail before the record is appended, and the record keeps the whole tail. The served history
+    /// names claim 8 above the frontier, so the loss owes one incident at claim 8: none, or one at the kept claim 6, is
+    /// rejected; the oracle catches it only through the highest served position, never through the record's own word.
+    #[test]
+    fn a_claim_served_above_the_frontier_after_the_end_was_decided_owes_its_incident() {
+        let served = [ServedTailObservation { db: 4, served_through: 8, frontier: Some(7) }];
+        let raised = |claim| RaisedIncident { db: 4, claim, frontier: 7 };
+        assert_eq!(law_of(revocations(&served, &[raised(8)], true)), None);
+        assert_eq!(law_of(revocations(&served, &[], true)), Some(Law::Settlement));
+        assert_eq!(law_of(revocations(&served, &[raised(6)], true)), Some(Law::Settlement));
+    }
+
     /// The Rust image of `split_disagreement_rejected`.
     #[test]
     fn a_read_that_changes_with_its_split_rejected() {
