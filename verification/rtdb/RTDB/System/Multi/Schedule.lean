@@ -229,19 +229,19 @@ theorem replay_opens : ∀ (log : List Entry) (rs r : RS), replay verify rs log 
       show opens false es = true
       exact ih
     | tx =>
-      have o := owed_false_of_verify ok ⟨fun h => nomatch h, fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
       simp [ih']
     | cut =>
-      have o := owed_false_of_verify ok ⟨fun h => nomatch h, fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
       simp [ih']
     | publish _ =>
-      have o := owed_false_of_verify ok ⟨fun h => nomatch h, fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
@@ -903,7 +903,7 @@ theorem inv_roll {w : W} (I : Inv w) : Inv (w.onRoll fixed) := by
   · rw [ite_eq_left a]
     have sv := appends a.1
     exact ⟨replay_snoc (e := Entry.genesis) I.replays rfl, good_genesis I.good,
-      fun f => absurd f (rolling_not_free sv.1 rfl), I.withheld, fun h => nomatch sv.1.symm.trans h,
+      fun f => absurd f (rolling_not_free sv.1 rfl), I.withheld, fun h => (nomatch sv.1.symm.trans h),
       fun h => nomatch sv.1.symm.trans (I.fenced h)⟩
   · rw [ite_eq_right a]
     exact I
@@ -923,7 +923,7 @@ theorem inv_boundaryFails {w : W} (I : Inv w) : Inv (w.onBoundaryFails fixed) :=
   · rw [ite_eq_left a]
     show Inv { w with phase := .withdrawn, armed := false, rolling := false }
     exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
-      fun h => nomatch h, fun _ => rfl⟩
+      fun h => (nomatch h), fun _ => rfl⟩
   · rw [ite_eq_right a]
     exact I
 
@@ -942,7 +942,7 @@ theorem inv_retry {w : W} (I : Inv w) : ∀ o, Inv (w.onRetry fixed o)
     show Inv (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w)
     by_cases a : w.phase = .recovering ∧ w.armed = true
     · rw [ite_eq_left a]
-      exact ⟨I.replays, I.good, fun _ => I.seated (Or.inr a.1), I.withheld, fun h => nomatch h,
+      exact ⟨I.replays, I.good, fun _ => I.seated (Or.inr a.1), I.withheld, fun h => (nomatch h),
         fun h => nomatch a.1.symm.trans (I.fenced h)⟩
     · rw [ite_eq_right a]
       exact I
@@ -961,7 +961,7 @@ theorem inv_retry {w : W} (I : Inv w) : ∀ o, Inv (w.onRetry fixed o)
     · rw [ite_eq_left a]
       show Inv { w with phase := .withdrawn, armed := false, fenced := true }
       exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
-        fun h => nomatch h, fun _ => rfl⟩
+        fun h => (nomatch h), fun _ => rfl⟩
     · rw [ite_eq_right a]
       exact I
 
@@ -970,7 +970,7 @@ theorem inv_withdraw {w : W} (I : Inv w) : Inv w.onWithdraw := by
   by_cases a : w.phase = .serving ∨ w.phase = .recovering
   · rw [ite_eq_left a]
     exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
-      fun h => nomatch h, fun _ => rfl⟩
+      fun h => (nomatch h), fun _ => rfl⟩
   · rw [ite_eq_right a]
     exact I
 
@@ -982,11 +982,11 @@ theorem inv_parkOn {w : W} (I : Inv w) (s : w.phase = .serving) (r : Root) (reg 
     show Inv { w.promoteOn r with phase := .parked, parked := some r }
     have P := inv_promoteOn I r
     exact ⟨P.replays, P.good, fun f => absurd f (not_free (Or.inr rfl)), P.withheld,
-      fun h => nomatch h, fun h => nomatch s.symm.trans (I.fenced h)⟩
+      fun h => (nomatch h), fun h => nomatch s.symm.trans (I.fenced h)⟩
   | false =>
     show Inv { w with phase := .parked, parked := some r }
     exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inr rfl)), I.withheld,
-      fun h => nomatch h, fun h => nomatch s.symm.trans (I.fenced h)⟩
+      fun h => (nomatch h), fun h => nomatch s.symm.trans (I.fenced h)⟩
 
 theorem inv_park {w : W} (I : Inv w) (reg : Bool) : Inv (w.onPark fixed reg) := by
   unfold W.onPark
@@ -1009,13 +1009,13 @@ theorem inv_wake {w : W} (I : Inv w) (wall : Nat) : Inv (w.onWake fixed wall) :=
     · rw [ite_eq_left k]
       exact ⟨rfl, good_opened p wall false, fun _ => rfl,
         cover_claim (w := { w with register := p :: w.register }) (r := p),
-        fun h => nomatch h, fun h => nomatch h⟩
+        fun h => (nomatch h), fun h => nomatch h⟩
     · rw [ite_eq_right k]
       exact I
 
 theorem inv_claim {w : W} (r : Root) (wall : Nat) : Inv (w.onClaim fixed r wall) :=
   ⟨rfl, good_opened r wall true, fun f => absurd f (rolling_not_free rfl rfl), cover_claim (w := w) (r := r),
-    fun h => nomatch h, fun h => nomatch h⟩
+    fun h => (nomatch h), fun h => nomatch h⟩
 
 theorem inv_step {w : W} (I : Inv w) : ∀ e, Inv (step fixed w e)
   | .tx => inv_tx I
