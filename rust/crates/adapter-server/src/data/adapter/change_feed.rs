@@ -181,9 +181,20 @@ impl FeedPort {
         if let Some(head) = head {
             let cut = head.cut();
             advances.observed = Some(cut.basis.position());
-            let now = Timestamp(self.opened.wall.now().as_micros()).max(cut.system_time);
+            let wall = self.opened.wall.now();
+            // A clock premise lapses only at a fresh keeper witness's lower bound, never at this node's clock (X-7):
+            // the round is taken when a stable witness's recheck instant is due, and its lead converts the next one.
+            let clock = if interests.next_witness_expiry().is_some_and(|due| due <= wall) {
+                match self.opened.attachment().adapter_witnessed_lower().await {
+                    Ok(lower) => WitnessClock::Witnessed { lower, wall },
+                    Err(_) => WitnessClock::Unwitnessed { wall },
+                }
+            } else {
+                WitnessClock::Unasked
+            };
+            let now = clock.stamp(cut.system_time);
             let activity = self.opened.attachment().adapter_witness_activity(head, after).await;
-            for (id, witness, scope) in interests.witness_candidates(&activity, WallTime::from_micros(now.0)) {
+            for (id, witness, scope) in interests.witness_candidates(&activity, wall) {
                 let report = ReadReport::default();
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
                     Ok((LiveWitness::Invalidated { at }, dependency)) => {
@@ -202,7 +213,7 @@ impl FeedPort {
                         }
                     }
                     Ok((LiveWitness::Stable { expiry }, _)) => {
-                        advances.stable.push((id, expiry.map(|expiry| WallTime::from_micros(expiry.0))));
+                        advances.stable.push((id, expiry.map(|expiry| clock.wake_at(expiry))));
                     }
                     Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
                 }
@@ -212,6 +223,40 @@ impl FeedPort {
     }
 
 
+}
+
+/// The time a feed judges its live witnesses at, and how the node clock it sleeps on waits for the next recheck.
+#[derive(Clone, Copy)]
+enum WitnessClock {
+    /// No witness was due: judge at the cut, and wake on the node clock at the premise itself.
+    Unasked,
+    /// A fresh keeper witness: judge at its lower bound, and wake when the node clock, which leads that bound by
+    /// `wall - lower`, reads the premise plus that lead (strictly after `wall` for a stable witness).
+    Witnessed { lower: Timestamp, wall: WallTime },
+    /// No keeper answered: silence lapses nothing, so judge at the cut and ask again after a pause.
+    Unwitnessed { wall: WallTime },
+}
+
+/// How long a feed waits before asking the keepers again for a premise that no witness could judge.
+const UNWITNESSED_RECHECK: Duration = Duration::from_secs(1);
+
+impl WitnessClock {
+    fn stamp(self, cut: Timestamp) -> Timestamp {
+        match self {
+            Self::Witnessed { lower, .. } => lower.max(cut),
+            Self::Unasked | Self::Unwitnessed { .. } => cut,
+        }
+    }
+
+    fn wake_at(self, recheck: Timestamp) -> WallTime {
+        WallTime::from_micros(match self {
+            Self::Unasked => recheck.0,
+            Self::Witnessed { lower, wall } => recheck.0.saturating_add(wall.as_micros().saturating_sub(lower.0)),
+            Self::Unwitnessed { wall } => recheck.0.max(wall.as_micros().saturating_add(
+                i64::try_from(UNWITNESSED_RECHECK.as_micros()).unwrap_or(i64::MAX),
+            )),
+        })
+    }
 }
 
 /// Check each live handle at the pre-read or post-snapshot authorization boundary.
@@ -547,6 +592,28 @@ mod tenant_admission_tests {
         fn configured_position(&self, _: &str, digest: &[u8; 32]) -> rtdb_value::error::Result<rtdb_domain::admission::AuthorityPosition> {
             self.0.observed()?.configured_position(digest)
         }
+    }
+
+    #[test]
+    fn a_clock_premise_is_judged_at_the_keeper_lower_bound_and_rewoken_on_the_node_clock_after_it() {
+        use super::{UNWITNESSED_RECHECK, WitnessClock};
+
+        let cut = Timestamp(50);
+        let leading = WitnessClock::Witnessed { lower: Timestamp(100), wall: WallTime::from_micros(1_600) };
+        assert_eq!(leading.stamp(cut), Timestamp(100), "a node clock ahead of the keepers never lapses a premise early");
+        assert_eq!(leading.wake_at(Timestamp(200)), WallTime::from_micros(1_700));
+        let trailing = WitnessClock::Witnessed { lower: Timestamp(1_000), wall: WallTime::from_micros(900) };
+        assert_eq!(trailing.stamp(cut), Timestamp(1_000));
+        assert_eq!(trailing.wake_at(Timestamp(1_200)), WallTime::from_micros(1_100), "a trailing node clock wakes before it reads the premise");
+
+        let silent = WitnessClock::Unwitnessed { wall: WallTime::from_micros(1_000) };
+        assert_eq!(silent.stamp(cut), cut, "silence lapses nothing");
+        let pause = i64::try_from(UNWITNESSED_RECHECK.as_micros()).unwrap();
+        assert_eq!(silent.wake_at(Timestamp(500)), WallTime::from_micros(1_000 + pause));
+        assert_eq!(silent.wake_at(Timestamp(5_000_000)), WallTime::from_micros(5_000_000));
+
+        assert_eq!(WitnessClock::Unasked.stamp(cut), cut);
+        assert_eq!(WitnessClock::Unasked.wake_at(Timestamp(500)), WallTime::from_micros(500));
     }
 
     #[tokio::test]

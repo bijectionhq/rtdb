@@ -1727,6 +1727,13 @@ impl HostedDatabase {
     }
 
 
+    /// A fresh keeper witness's true-time lower bound (X-7): the only time a live feed lapses a clock premise at.
+    pub async fn adapter_witnessed_lower(&self) -> Result<Timestamp> {
+        self.serve(async {
+            Ok(self.handle.writes.keeper_time().await?.witness().await?.lower())
+        }).await
+    }
+
     pub async fn live_feed_hold(&self, name: &str, after: u64) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
         self.serve(async {
             let time = self.handle.writes.keeper_time().await?.witness().await?;
