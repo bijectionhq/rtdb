@@ -469,7 +469,7 @@ rule DurablePrefixCuts {
     -- An unknown outcome or an observed fence ends the lease, and the read takes a fresh round instead.
     -- Recovered: a fence or reseal ends the segment at or above every committed position (Logkeeper T1c), so it keeps every acknowledged and every follower-visible position until a declared loss ends the database identity.
     -- It can also keep accepted positions no one acknowledged, whose callers hold an unknown outcome.
-    -- Premise KeeperSectorWrite, the production condition of rtdb.allium Provider contract LK-4: a keeper's WAL rewrites the partial tail sector with the same bytes before the new ones, and a power loss leaves each physical sector with its old or its new contents, so a torn write loses only the unacknowledged sync group.
+    -- Premise KeeperSectorWrite, the production condition of rtdb.allium Provider contract LK-4 and the keeper case of Premise ledger X-3: a keeper's WAL rewrites the partial tail sector with the same bytes before the new ones, and a power loss leaves each physical sector with its old or its new contents, so a torn write loses only the unacknowledged sync group.
     when: DurableCutsObserved(writer_applied, committed, evidence, follower_applied, recovered_end)
     ensures:
         writer_applied <= committed
