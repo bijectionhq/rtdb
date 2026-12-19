@@ -1501,6 +1501,13 @@ impl Table {
         }).collect()
     }
 
+    /// How many of `events` a whole-history read examines, the same count [`Self::visible_history`] keeps for it.
+    pub(crate) fn history_len(&self, events: &[Event]) -> usize {
+        rtdb_typed::changes::visible_history_len(
+            events.iter().rev().map(|event| event.valid), rtdb_typed::changes::HistoryWindow::always(), usize::MAX,
+        )
+    }
+
     fn visible_history<'e>(&self, events: &'e [Event], window: rtdb_typed::changes::HistoryWindow, max_edits: usize) -> &'e [Event] {
         let len = rtdb_typed::changes::visible_history_len(
             events.iter().rev().map(|event| event.valid),

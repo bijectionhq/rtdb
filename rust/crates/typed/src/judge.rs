@@ -632,12 +632,41 @@ struct Overlay<'v, V> {
     put: BTreeSet<TableName>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
     reaction_keys: BTreeMap<(TableName, Vec<u8>), Vec<Vec<u8>>>,
+    /// The history length of each row of a table with valid time this batch writes, its own versions included.
+    histories: BTreeMap<(TableName, Vec<u8>), usize>,
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
     fn new(view: &'v AtCommit<'v, V>) -> Self {
         Self { view, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(),
-            rows: BTreeMap::new(), reaction_keys: BTreeMap::new() }
+            rows: BTreeMap::new(), reaction_keys: BTreeMap::new(), histories: BTreeMap::new() }
+    }
+
+    /// Refuses `write`, of operation `mutation`, when it would take a row of a table with valid time past
+    /// [`crate::changes::MAX_ROW_HISTORY`] versions.
+    fn admit_history(&mut self, write: &Write, mutation: usize) -> Result<(), Refusal> {
+        let (table, key, settles) = match write {
+            Write::Put { table, row } => (table, row.key(), row.valid == ValidTime::ALWAYS),
+            Write::Delete { table, key, .. } => (table, key.clone(), false),
+            _ => return Ok(()),
+        };
+        if !self.definition(table)?.is_some_and(|def| def.valid_time) { return Ok(()); }
+        // A version over all of valid time is the last a whole-history read examines.
+        let len = if settles { 1 } else {
+            let recorded = match self.histories.get(&(table.clone(), key.clone())) {
+                Some(len) => *len,
+                None if self.fresh.contains(table) => 0,
+                None => self.view.view.history_len(table, &key)?,
+            };
+            recorded.saturating_add(1)
+        };
+        if len > crate::changes::MAX_ROW_HISTORY {
+            return Err(Refusal::HistoryFull {
+                mutation, table: table.clone(), limit: crate::changes::MAX_ROW_HISTORY as u32,
+            });
+        }
+        self.histories.insert((table.clone(), key), len);
+        Ok(())
     }
 
     fn guard_reaction_keys(&mut self, write: &Write) -> Result<(), Refusal> {
@@ -1215,6 +1244,9 @@ fn materialize<'v, V: Predecessor>(
             condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });
         }
         bound_changes.record(&write);
+        overlay.admit_history(&write, mutation).map_err(|cause| {
+            if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }
+        })?;
         append(&mut overlay, &mut writes, write)?;
     }
     let initial_writes = writes.len();
@@ -1520,6 +1552,7 @@ fn materialize<'v, V: Predecessor>(
             unerased(view, &closing, &write, mutation)?;
             cancellations.removes(view, ordinal, &write)?;
             bound_changes.record(&write);
+            overlay.admit_history(&write, mutation)?;
             append(&mut overlay, &mut writes, write)?;
         }
         mutation_ends.push(writes.len());

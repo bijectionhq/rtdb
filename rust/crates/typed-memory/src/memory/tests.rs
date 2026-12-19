@@ -7852,10 +7852,10 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
 }
 
 #[test]
-fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_settling_overwrite() {
+fn a_write_past_the_row_history_limit_is_refused_and_a_settling_overwrite_is_admitted() {
     let timeline = TableName::new("app", "timeline").unwrap();
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let submit_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| {
+    let try_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| {
         let mut payload = [0u8; 16];
         payload[0] = 1;
         payload[8..].copy_from_slice(&step.to_be_bytes());
@@ -7868,8 +7868,9 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
             within: None,
             ops,
         };
-        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(step as i64)).unwrap()
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(step as i64))
     };
+    let submit_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| try_step(db, step, ops).unwrap();
 
     submit_step(&mut db, 1, vec![Mutation::Define(TableDef {
         table: timeline.clone(),
@@ -7926,17 +7927,23 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         None,
     )).is_ok());
 
-    // The 514th unsettled temporal slice costs 1027 > 1025 and must refuse with ROW_PAGE_UNBOUNDED.
-    submit_step(&mut db, step, vec![slice_put(513)]);
-    let refused = complete(db.read(
+    // The 514th unsettled temporal slice would cost 1027 > 1025: the write is refused, naming the table and the limit,
+    // so the row stays readable.
+    let refused = try_step(&mut db, step, vec![slice_put(513)]).expect_err("a 514th unsettled slice must be refused");
+    let (_, cause) = refused.site_and_cause();
+    assert_eq!(*cause, Refusal::HistoryFull {
+        mutation: 0, table: timeline.clone(), limit: rtdb_typed::changes::MAX_ROW_HISTORY as u32,
+    });
+    assert!(complete(db.read(
         &[query.clone()],
         None,
         &ReaderScope::Unrestricted,
         1 << 20,
         Timestamp(50_000),
         None,
-    )).err().expect("514 unsettled valid-time slices must refuse");
-    assert_eq!(refused.reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    )).is_ok());
+
+    // A put over all of valid time settles the history, so it is admitted at the limit.
 
     submit_step(&mut db, 2_000, vec![Mutation::Put {
         table: timeline.clone(),

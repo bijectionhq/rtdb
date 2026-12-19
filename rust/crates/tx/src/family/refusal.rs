@@ -30,7 +30,7 @@ fn submit_site_of(site: i32) -> Result<SubmitSite> {
 }
 
 pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
-    use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
+    use proto::adapter_refusal::{CapacityExceeded, GuardVersion, HistoryFull, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
     use typed::table;
     let guard_version = |guard: usize, version: LogVersion| GuardVersion { guard: Some(guard as u64), version: Some(version.0) };
     let (site, cause) = refusal.site_and_cause();
@@ -60,6 +60,9 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         Refusal::InvalidMutation { mutation } => Kind::InvalidMutation(mutation as u64),
         Refusal::IncompatibleDefinition { mutation, table: ref name } => Kind::IncompatibleDefinition(IncompatibleDefinition {
             mutation: Some(mutation as u64), table: Some(table(name)),
+        }),
+        Refusal::HistoryFull { mutation, table: ref name, limit } => Kind::HistoryFull(HistoryFull {
+            mutation: Some(mutation as u64), table: Some(table(name)), limit: Some(limit),
         }),
         Refusal::RetryUnverifiable { position } => Kind::RetryUnverifiable(position.0),
         Refusal::KeyConflict => Kind::KeyConflict(proto::Empty {}),
@@ -158,6 +161,11 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
         Kind::IncompatibleDefinition(incompatible) => Refusal::IncompatibleDefinition {
             mutation: index(required(incompatible.mutation, "an incompatible definition's mutation")?, "refused mutation")?,
             table: table_name_of(incompatible.table)?,
+        },
+        Kind::HistoryFull(full) => Refusal::HistoryFull {
+            mutation: index(required(full.mutation, "a full history's mutation")?, "refused mutation")?,
+            table: table_name_of(full.table)?,
+            limit: required(full.limit, "a full history's limit")?,
         },
         Kind::RetryUnverifiable(position) => Refusal::RetryUnverifiable { position: LogVersion(position) },
         Kind::KeyConflict(_) => Refusal::KeyConflict,

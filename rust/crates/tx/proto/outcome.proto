@@ -539,6 +539,12 @@ message AdapterRefusal {
     optional uint64 mutation = 1;
     optional TypedTable table = 2;
   }
+  // Operation `mutation` would take one row of `table` past `limit` versions in a whole-history read.
+  message HistoryFull {
+    optional uint64 mutation = 1;
+    optional TypedTable table = 2;
+    optional uint32 limit = 3;
+  }
   message IndexBuilding {
     optional uint64 mutation = 1;
     optional uint64 held = 2;
@@ -601,6 +607,7 @@ message AdapterRefusal {
     Duplicate duplicate = 26;
     GenerationBelowFloor generation_below_floor = 27;
     FenceRefusal fence = 28;
+    HistoryFull history_full = 29;
   }
   optional SubmitSite site = 23;
 }
