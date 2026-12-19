@@ -1316,9 +1316,12 @@ def observe (s : State A) (q : Query) (duration : Nat) (available caughtUp : Boo
     | none => .unverifiable row.pos
     | some tx => compareBody q tx
 
+/-- `project` is the run of `Logkeeper.Fold.machine step`: its checkpoint
+    law is `machine_checkpoint`, stated here at `project`'s root so callers
+    can rewrite `project`. -/
 theorem checkpoint (xs ys : List (Event A)) :
-    project (xs ++ ys) = ys.foldl step (project xs) := by
-  simp [project, List.foldl_append]
+    project (xs ++ ys) = ys.foldl step (project xs) :=
+  Logkeeper.Fold.machine_checkpoint step _ xs ys
 
 theorem recovered (xs ys : List (Event A)) (q : Query) (duration : Nat) (available caughtUp : Bool) :
     observe (ys.foldl step (project xs)) q duration available caughtUp =
@@ -1394,23 +1397,32 @@ theorem erased (s : State A) (tx : Tx A) (u : Digest) (duration : Nat)
   simp [observe, Query.slot, step, fresh, fresh.1, redact, Option.filter_some,
     List.contains_iff_mem.mp touches, live]
 
-/-- A fixed owner decoder lowers each authenticated frame once. Unopened
-    evidence fails the entire recovery. A decoded non-owner contributes []. -/
-def installed {V : Type} (root : State A) (decode : Framed V → Option (List (Event A)))
-    : List (Framed V) → Option (State A)
-  | [] => some root
-  | f :: fs =>
-    match decode f with
-    | none => none
-    | some es => installed (es.foldl step root) decode fs
+/-- One authenticated frame: the owner decoder lowers it once and its
+    events fold onto the state, or it does not open and the frame refuses. -/
+def installFrame {V : Type} (decode : Framed V → Option (List (Event A))) (root : State A)
+    (f : Framed V) : Option (State A) :=
+  (decode f).map fun es => es.foldl step root
 
-theorem installed_append {V : Type} (root : State A) (decode : Framed V → Option (List (Event A)))
-    (xs ys : List (Framed V)) :
-    installed root decode (xs ++ ys) =
-      (installed root decode xs).bind (fun s => installed s decode ys) := by
-  induction xs generalizing root with
-  | nil => simp [installed]
-  | cons f fs ih => cases h : decode f <;> simp [installed, h, ih]
+/-- A fixed owner decoder lowers each authenticated frame once. Unopened
+    evidence fails the entire recovery. A decoded non-owner contributes [].
+    This is the run of `Logkeeper.Fold.machineM (installFrame decode)`: its
+    checkpoint law, a refused prefix refusing every extension, is
+    `Logkeeper.Fold.machineM_checkpoint`. -/
+def installed {V : Type} (root : State A) (decode : Framed V → Option (List (Event A)))
+    (frames : List (Framed V)) : Option (State A) :=
+  frames.foldlM (installFrame decode) root
+
+theorem installed_nil {V : Type} (root : State A) (decode : Framed V → Option (List (Event A))) :
+    installed root decode [] = some root := rfl
+
+theorem installed_cons {V : Type} (root : State A) (decode : Framed V → Option (List (Event A)))
+    (f : Framed V) (fs : List (Framed V)) :
+    installed root decode (f :: fs) =
+      match decode f with
+      | none => none
+      | some es => installed (es.foldl step root) decode fs := by
+  rw [installed, List.foldlM_cons, installFrame]
+  cases decode f <;> rfl
 
 theorem installed_checkpoint {V : Type} (xs : List (Event A))
     (decode : Framed V → Option (List (Event A))) (frames : List (Framed V))
@@ -1420,7 +1432,7 @@ theorem installed_checkpoint {V : Type} (xs : List (Event A))
   | nil =>
     simp at opened
     subst groups
-    simp [installed]
+    simp [installed_nil]
   | cons f fs ih =>
     cases h : decode f with
     | none => simp [List.mapM_cons, h] at opened
@@ -1430,7 +1442,7 @@ theorem installed_checkpoint {V : Type} (xs : List (Event A))
       | some tail =>
         simp [List.mapM_cons, h, rest] at opened
         subst groups
-        simpa [installed, h, checkpoint, List.foldl_append] using ih (xs ++ es) tail rest
+        simpa [installed_cons, h, checkpoint, List.foldl_append] using ih (xs ++ es) tail rest
 
 theorem missing_intent (tx : Tx A) (intent : Digest) (missing : tx.request.intent = none) :
     compareBody (.publish tx.request.slot intent) tx = .unverifiable tx.pos := by
@@ -1770,10 +1782,6 @@ theorem mutations_at {E : Type} (writes : A → List E) (k : Slot) (es : List (E
         simp [List.filter_append, ih, localOps, same]
     | erase _ | restore _ _ | floor _ => exact ih
 
-theorem mutations_checkpoint {E : Type} (writes : A → List E) (xs ys : List (Event A)) :
-    replayMutations writes (xs ++ ys) = replayMutations writes xs ++ replayMutations writes ys := by
-  simp [replayMutations]
-
 section WriterControls
 
 private def ticket : Request :=
@@ -1905,12 +1913,6 @@ theorem owner_run (root : State A) (m : Machine S (Tx A × E)) (writes : A → L
       (es.foldl step root, m.run (replayMutations writes es)) := by
   rw [ownerMachine, product_fold]
   exact Prod.ext rfl (arms_in_order m writes m.init es)
-
-theorem owner_checkpoint (root : State A) (m : Machine S (Tx A × E)) (writes : A → List E)
-    (xs ys : List (Event A)) :
-    let machine := ownerMachine root m writes
-    ys.foldl machine.apply (machine.run xs) = machine.run (xs ++ ys) := by
-  simp [Machine.run, List.foldl_append]
 
 /-- A duplicate would change the actual accumulator even though the
     receipt projection ignores it. The refusal contributes no increment. -/

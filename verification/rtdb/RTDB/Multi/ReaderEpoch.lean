@@ -1,3 +1,4 @@
+import Logkeeper.Fold
 import Std
 
 set_option linter.unusedSimpArgs false
@@ -104,7 +105,7 @@ theorem between_the_fence_and_the_hold_a_round_is_refused (e : Nat) (evs : List 
     answered (run (init e) (evs ++ [.fence])) (readerNames (run (init e) (evs ++ [.fence]))) = false := by
   have h := (the_progress_names_the_writer_s_epoch e evs).2
   apply a_round_under_a_fenced_epoch_is_refused
-  simp only [run, List.foldl_append, List.foldl_cons, List.foldl_nil, step, readerNames] at h ⊢
+  simp only [run, Logkeeper.Fold.machine_checkpoint, List.foldl_cons, List.foldl_nil, step, readerNames] at h ⊢
   omega
 
 /-- Home's epoch never falls, so a writer fenced by a failover (a fence it never holds) stays refused for good. -/
@@ -127,7 +128,7 @@ theorem a_writer_fenced_by_a_failover_stays_refused (e : Nat) (pre post : List E
         exact ⟨this.1, Nat.le_trans (Nat.le_succ _) this.2⟩
       · exact absurd rfl hev
   have hk := keep post (step (run (init e) pre) .fence) quiet
-  simp only [run, List.foldl_append, List.foldl_cons] at hk hpre ⊢
+  simp only [run, Logkeeper.Fold.machine_checkpoint, List.foldl_cons] at hk hpre ⊢
   simp only [step] at hk ⊢
   simp only [readerNames]
   omega

@@ -504,8 +504,8 @@ theorem serialized_install {S E : Type} {orders : Retained.Orders A}
         (fun pair => decide (pair.1.request.slot = tx.request.slot)) = Retained.mutations writes tx := by
   obtain ⟨_, _, _, _, selected⟩ := serialized_mutations run writes
   refine ⟨?_, selected⟩
-  rw [Retained.owner_run, Retained.mutations_checkpoint]
-  simp [Core.Machine.run, List.foldl_append, Retained.replayMutations]
+  rw [Retained.owner_run]
+  simp [Core.Machine.run, List.foldl_append, Retained.replayMutations, List.flatMap_append]
 
 def openSlot (basis : StreamBasis) (openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V))
     (slot : B × Nat) : Option (Core.Framed V) :=

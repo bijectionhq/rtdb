@@ -54,10 +54,6 @@ def eventsFor (history : List (Entry Value)) (table : TableRef) :
 theorem genesis_has_no_batch_time (history : List (Entry Value)) : cutTime history 0 = none := by
   simp [cutTime, batches]
 
-private theorem batches_append (prior later : List (Entry Value)) :
-    batches (prior ++ later) = batches prior ++ batches later := by
-  simp [batches, List.filterMap_append]
-
 private theorem batch_in_entries {entries : List (Entry Value)} {batch : Batch Value}
     (present : Entry.batch batch ∈ entries) : batch ∈ batches entries := by
   exact List.mem_filterMap.mpr ⟨.batch batch, present, rfl⟩
@@ -77,7 +73,7 @@ theorem membership_at_a_raw_cut_is_membership_at_its_batch_time
   let throughCut := batches (history.take cut)
   let laterBatches := batches (history.drop cut)
   have allOrdered : (throughCut ++ laterBatches).Pairwise (fun prior next => prior.t_c < next.t_c) := by
-    simpa only [throughCut, laterBatches, ← batches_append, List.take_append_drop] using formed.1
+    simpa only [throughCut, laterBatches, batches, ← List.filterMap_append, List.take_append_drop] using formed.1
   constructor
   · intro retained
     have batchIn : batch ∈ throughCut := batch_in_entries <|

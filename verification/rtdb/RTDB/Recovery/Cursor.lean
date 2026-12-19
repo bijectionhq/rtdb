@@ -1,3 +1,4 @@
+import Logkeeper.Fold
 import RTDB.Core.History
 
 namespace RTDB.Recovery.Cursor
@@ -162,7 +163,7 @@ theorem step_exact (applyEntry : S → E → S) (init : S) (source : List E)
     cases result
     unfold Agrees
     simp only
-    rw [nextCut, List.take_add_one, current, Option.toList_some, List.foldl_append]
+    rw [nextCut, List.take_add_one, current, Option.toList_some, Logkeeper.Fold.machine_checkpoint]
     exact ⟨by omega, by simp [before.2]⟩
   · cases result
     exact before

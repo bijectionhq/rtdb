@@ -1,3 +1,4 @@
+import Logkeeper.Fold
 import Std
 import RTDB.Serve.Terminal
 
@@ -108,7 +109,7 @@ theorem a_linked_path_extends_the_starting_history {link : Digest → Leaf → D
       obtain ⟨same, monotone, «prefix», digest⟩ := ih
       obtain ⟨batch, extension⟩ := honest
       exact ⟨sameSegment.trans same, Nat.le_trans monotone (Nat.le_of_lt advances), «prefix» ++ batch,
-        by rw [List.foldl_append, digest, ← extension]⟩
+        by rw [Logkeeper.Fold.machine_checkpoint, digest, ← extension]⟩
 
 theorem a_linked_path_extends_a_genesis_history {link : Digest → Leaf → Digest}
     {«from» target : BatchEnd Digest} (path : Traversal link «from» target)
@@ -117,7 +118,7 @@ theorem a_linked_path_extends_a_genesis_history {link : Digest → Leaf → Dige
     ∃ suffix : List Leaf,
       (history ++ suffix).foldl link (chainBase target.segment) = target.chain := by
   obtain ⟨segment, _, suffix, finalDigest⟩ := a_linked_path_extends_the_starting_history path
-  exact ⟨suffix, by rw [segment, List.foldl_append, known, finalDigest]⟩
+  exact ⟨suffix, by rw [segment, Logkeeper.Fold.machine_checkpoint, known, finalDigest]⟩
 
 def equivocation [DecidableEq Digest] (a b : SignedSpan Digest) : Prop :=
   a.after.segment = b.after.segment ∧

@@ -562,7 +562,7 @@ The historical `lastTx` bound and sample are unnecessary for receipt lookup at a
 `System.Multi.serialized_ordered` yields receipt order and `serialized_mutations` identifies the entire tagged application trace for that slot.
 `System.Assumptions.provisioned_retry_keeps_first_outcome` uses that same serialized history and the authenticated principal.
 `Retained.owner_run` uses Core.Machine.product to fold receipts and application changes together.
-`serialized_install` places the selected mutations between the actual earlier and later changes, and `owner_checkpoint` carries both projections across a cut.
+`serialized_install` places the selected mutations between the actual earlier and later changes, and, `ownerMachine` being a `Logkeeper.Fold.machine`, `machine_checkpoint` carries both projections across a cut.
 `non_idempotent_application` demonstrates that an illegal second record would double the accumulator.
 `System.Multi.Record` uses one partial owner codec on the authenticated frame.
 `transaction` binds the batch time, mapped version and actual operations, and `decoded` gives the event projection used by the journal.

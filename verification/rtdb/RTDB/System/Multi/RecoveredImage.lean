@@ -1,3 +1,4 @@
+import Logkeeper.Fold
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Record
 import RTDB.Repr.Catalog
@@ -338,7 +339,7 @@ theorem directory_suffix (r : Retained.State A) (h : Coherent r) (es : List (Ret
 theorem directory_restart (past warm delta : List (Retained.Event A)) :
     delta.foldl Directory.step (warm.foldl Directory.step (directory (Retained.project past))) =
       directory (Retained.project (past ++ warm ++ delta)) := by
-  rw [← List.foldl_append, List.append_assoc, Retained.checkpoint past,
+  rw [← Logkeeper.Fold.machine_checkpoint, List.append_assoc, Retained.checkpoint past,
     directory_suffix _ (coherent past)]
 
 theorem observe_restart (past warm delta : List (Retained.Event A))
@@ -643,7 +644,7 @@ theorem Placement.sound (p : Placement line src store i n xs s) (binding : Bindi
     obtain ⟨run, mat, rows⟩ := ih
     refine ⟨.next run page, ?_, ?_⟩
     · unfold materialize at mat ⊢
-      rw [List.foldl_append, mat]
+      rw [Logkeeper.Fold.machine_checkpoint, mat]
       exact applied
     · simp [rows, events, List.flatten_append, Retained.project, List.foldl_append]
 
@@ -701,7 +702,7 @@ theorem Published.resume {m : Material}
   change (suffix.foldl Directory.step (directory (Retained.project (events xs)))).observe _ _ _ _ = _
   rw [directory_suffix _ (coherent _)]
   have split : suffix.foldl Retained.step (Retained.project (events xs)) =
-      Retained.project (events xs ++ suffix) := by simp [Retained.project, List.foldl_append]
+      Retained.project (events xs ++ suffix) := (Retained.checkpoint _ _).symm
   rw [split]
   exact observe_directory _ (coherent _) _ _ _ _
 
@@ -742,7 +743,7 @@ private theorem replay_eq {m : Material}
   rw [pub.opened binding read]
   unfold full replay
   unfold materialize at folded
-  simp only [List.foldl_append, folded]
+  simp only [Logkeeper.Fold.machine_checkpoint, folded]
   rw [directory_suffix _ (coherent (events xs)), directory_suffix _ (coherent [])]
   simp [events, List.flatten_append, Retained.project, List.foldl_append]
 

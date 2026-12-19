@@ -1,3 +1,4 @@
+import Logkeeper.Fold
 import RTDB.Core.Temporal.Ref
 import RTDB.Core.Temporal.Ceiling
 
@@ -29,7 +30,7 @@ theorem ceiling_step_matches_later_events (later : List (Event Key Value)) (even
   rw [overwrite]
   have appended : sysTo (later ++ [event]) point =
       if span.mem point then min (sysTo later point) event.time else sysTo later point := by
-    simp only [sysTo, List.foldl_append, List.foldl_cons, List.foldl_nil, Event.covers,
+    simp only [sysTo, Logkeeper.Fold.machine_checkpoint, List.foldl_cons, List.foldl_nil, Event.covers,
       validSpan, Option.any_some, decide_eq_true_eq]
   rw [appended]
   by_cases covers : span.mem point

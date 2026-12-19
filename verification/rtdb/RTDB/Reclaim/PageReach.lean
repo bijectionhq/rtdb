@@ -61,13 +61,4 @@ theorem retained_references_survive_sweep (generation : Page → Nat)
   exact ⟨complete page reach, fun remove =>
     stale_mark_preserves_current generation marked current history page remove reach⟩
 
-/-- A replay transition derives its page generation from the source block.
-Resuming from an exact prefix and rebuilding from empty use identical
-transitions, regardless of the requested final frontier. -/
-theorem rebuilt_layout_matches (writeBlock : Layout Page → Block → Layout Page)
-    (empty : Layout Page) (older tail : List Block) :
-    tail.foldl writeBlock (older.foldl writeBlock empty) =
-      (older ++ tail).foldl writeBlock empty := by
-  rw [List.foldl_append]
-
 end RTDB.Reclaim.PageReach

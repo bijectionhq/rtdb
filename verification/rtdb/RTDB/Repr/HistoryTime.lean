@@ -17,9 +17,6 @@ def AtBatch (history : List (Entry V)) (position : Nat) (batch : Batch V) : Prop
 def CarriesCommitTimes (history : List (Entry V)) (pieces : List (Piece Image)) : Prop :=
   ∀ piece ∈ pieces, ∃ batch, AtBatch history piece.event.pos batch ∧ piece.event.prec.system = batch.t_c
 
-private theorem batches_append (earlier later : List (Entry V)) :
-    batches (earlier ++ later) = batches earlier ++ batches later := List.filterMap_append ..
-
 private theorem belongs_if_entry {entries : List (Entry V)} {batch : Batch V}
     (member : Entry.batch batch ∈ entries) : batch ∈ batches entries :=
   List.mem_filterMap.mpr ⟨.batch batch, member, rfl⟩
@@ -59,7 +56,7 @@ theorem batch_time_at_or_before_cut_iff (history : List (Entry V)) (cut position
       rw [List.getElem?_drop, show cut + (position - 1 - cut) = position - 1 by omega, lookup]
     have inSuffix := belongs_if_entry (List.mem_of_getElem? indexed)
     have sorted := valid.1
-    rw [← List.take_append_drop cut history, batches_append, List.pairwise_append] at sorted
+    rw [← List.take_append_drop cut history, batches, List.filterMap_append, List.pairwise_append] at sorted
     have before : through history cut < batch.t_c := latest_is_earlier genesis
       (fun earlier member => sorted.2.2 earlier member batch inSuffix)
     exact Int.not_lt.mpr included before

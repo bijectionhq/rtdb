@@ -16,22 +16,16 @@ def recordedBatches {V : Type} (slots : List (StoredSlot V)) : List (Core.Batch 
 def OrderedTime {V : Type} (slots : List (StoredSlot V)) : Prop :=
   (recordedBatches slots).Pairwise (fun earlier later => earlier.t_c < later.t_c)
 
-theorem recordedBatch_append {V : Type} (history : List (StoredSlot V)) (slot : StoredSlot V) :
-    recordedBatches (history ++ [slot]) = recordedBatches history ++ recordedBatches [slot] := by
-  simp [recordedBatches, Core.batches]
-
 theorem inert_slot_preserves_time_order {V : Type} (history : List (StoredSlot V))
     (digest : Core.Digest) :
     OrderedTime (history ++ [⟨digest, none⟩]) ↔ OrderedTime history := by
-  rw [OrderedTime, recordedBatch_append]
-  simp [recordedBatches, Core.batches, OrderedTime]
+  simp [OrderedTime, recordedBatches, Core.batches, List.filterMap_append]
 
 theorem applied_batch_advances_recorded_time {V : Type} (history : List (StoredSlot V))
     (digest : Core.Digest) (batch : Core.Batch V) :
     OrderedTime (history ++ [⟨digest, some (.batch batch)⟩]) ↔
       OrderedTime history ∧ ∀ earlier ∈ recordedBatches history, earlier.t_c < batch.t_c := by
   unfold OrderedTime
-  rw [recordedBatch_append]
-  simp [recordedBatches, Core.batches, List.pairwise_append]
+  simp [recordedBatches, Core.batches, List.filterMap_append, List.pairwise_append]
 
 end RTDB.Log

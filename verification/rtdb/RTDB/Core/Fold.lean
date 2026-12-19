@@ -16,11 +16,9 @@ def applyEntry (m : Machine S (Batch V)) (s : S) : Entry V → S
   | .batch b => m.apply s b
   | _ => s
 
+/-- The replay of a database log: `Logkeeper.Fold.machine (applyEntry m)` run from `m.init`.
+    Its checkpoint law is `Logkeeper.Fold.machine_checkpoint`. -/
 def fold (m : Machine S (Batch V)) (h : List (Entry V)) : S := h.foldl (applyEntry m) m.init
-
-theorem fold_append (m : Machine S (Batch V)) (p q : List (Entry V)) :
-    fold m (p ++ q) = q.foldl (applyEntry m) (fold m p) :=
-  Logkeeper.Fold.machine_checkpoint _ m.init p q
 
 theorem fold_congr (m n : Machine S (Batch V)) (h : List (Entry V))
     (init : m.init = n.init) (step : ∀ s b, m.apply s b = n.apply s b) :
@@ -173,8 +171,8 @@ theorem foldl_extends (logical : Machine S (Batch V)) (state : S × Watermarks) 
 
 theorem intake_monotone (logical : Machine S (Batch V)) (p q : List (Entry V)) :
     Extends (watermarks logical p) (watermarks logical (p ++ q)) := by
-  rw [watermarks, watermarks, fold_append]
-  exact foldl_extends logical (fold (machine logical) p) q
+  rw [watermarks, watermarks, fold, fold, Logkeeper.Fold.machine_checkpoint]
+  exact foldl_extends logical _ q
 
 theorem accepts_above (hw : Watermarks) (entries : List (Intake × Pos)) (i : Intake) (p : Pos)
     (member : (i, p) ∈ accepts hw entries) (old : hw i.src = some prev) : prev < i.coord := by
