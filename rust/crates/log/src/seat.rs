@@ -1464,16 +1464,50 @@ pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis:
 /// the settlement of the earliest unknown claim `stand` retained, read by its request identity from the installed
 /// successor or, on a live head, the segment's members (`AppendExpectation::settle`, `logkeeper_law::settle_append`):
 /// the claim's own packet when the end covers it, exactly that end before it otherwise.
-/// A position alone is not the packet. A settlement the reads cannot reach, or one over a successor that is not the
-/// immediate one (a capability-less recovery that sealed several segments onward), checks nothing and leaves the
-/// fenced end standing.
+/// A position alone is not the packet. A declared loss whose durable point holds every position of the claim
+/// (`LostClaim::covered`) still requires the end to cover the claim: the restart image holds those positions, so an end
+/// before them contradicts it. A loss that does not cover the claim, a settlement the reads cannot reach, or one over a
+/// successor that is not the immediate one (a capability-less recovery that sealed several segments onward), checks
+/// nothing and leaves the fenced end standing.
 async fn settlement_agrees(log: &DatabaseLog, stand: &Stand, end: Lsn) -> bool {
     let Some(claim) = stand.unknown_claim() else { return true };
-    match claim.settle(log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref()).await {
-        Ok(AppendSettlement::Admitted(_)) => end >= claim.last(),
-        Ok(AppendSettlement::Excluded { through }) => through == end && end < claim.at(),
-        Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => false,
-        Ok(AppendSettlement::Undecided | AppendSettlement::Lost(_)) | Err(_) => true,
+    let settled = claim.settle(log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref()).await;
+    end_agrees(ClaimSettled::of(&settled), claim.at(), claim.last(), end)
+}
+
+/// What [`end_agrees`] reads of one claim's settlement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClaimSettled {
+    Admitted,
+    Excluded { through: Lsn },
+    /// A declared loss; `covered` when its durable point holds every position of the claim.
+    Lost { covered: bool },
+    /// The evidence contradicts the claim.
+    Contradicted,
+    /// Undecided, or the evidence is unreachable.
+    Open,
+}
+
+impl ClaimSettled {
+    fn of(settled: &ReadResult<AppendSettlement>) -> Self {
+        match settled {
+            Ok(AppendSettlement::Admitted(_)) => Self::Admitted,
+            Ok(AppendSettlement::Excluded { through }) => Self::Excluded { through: *through },
+            Ok(AppendSettlement::Lost(lost)) => Self::Lost { covered: lost.covered },
+            Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Self::Contradicted,
+            Ok(AppendSettlement::Undecided) | Err(_) => Self::Open,
+        }
+    }
+}
+
+/// Whether a recovered `end` agrees with the claim `[at, last]` as `settled` decides it.
+fn end_agrees(settled: ClaimSettled, at: Lsn, last: Lsn, end: Lsn) -> bool {
+    match settled {
+        ClaimSettled::Admitted => end >= last,
+        ClaimSettled::Excluded { through } => through == end && end < at,
+        ClaimSettled::Lost { covered } => !covered || end >= last,
+        ClaimSettled::Contradicted => false,
+        ClaimSettled::Open => true,
     }
 }
 
@@ -1639,6 +1673,20 @@ mod tests {
     const Q: Duration = Duration::from_millis(100);
     /// The lease clock's rate bound the head-lease tests judge with.
     const RATE: u32 = logkeeper_contract::DEFAULT_MAX_RATE_PPM;
+
+    #[test]
+    fn a_loss_that_covers_the_claim_requires_the_end_to_cover_it() {
+        let (at, last) = (Lsn(5), Lsn(7));
+        assert!(!end_agrees(ClaimSettled::Lost { covered: true }, at, last, Lsn(6)));
+        assert!(end_agrees(ClaimSettled::Lost { covered: true }, at, last, Lsn(7)));
+        // A loss whose durable point ends before the claim checks nothing.
+        assert!(end_agrees(ClaimSettled::Lost { covered: false }, at, last, Lsn(4)));
+        assert!(!end_agrees(ClaimSettled::Admitted, at, last, Lsn(6)));
+        assert!(end_agrees(ClaimSettled::Excluded { through: Lsn(4) }, at, last, Lsn(4)));
+        assert!(!end_agrees(ClaimSettled::Excluded { through: Lsn(4) }, at, last, Lsn(5)));
+        assert!(!end_agrees(ClaimSettled::Contradicted, at, last, Lsn(7)));
+        assert!(end_agrees(ClaimSettled::Open, at, last, Lsn(0)));
+    }
 
     fn identities(world: &Arc<std::sync::Mutex<MemoryLogWorld>>) -> Arc<dyn IdentityVerifier> {
         world.lock().unwrap().identities()

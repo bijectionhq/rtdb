@@ -29,7 +29,7 @@ premise ledger of `spec/rtdb.allium`). Catalog mutations, sketch pages, time and
 lease floors, and Logkeeper packets are not modelled here; `NativeHistory` binds
 them. A lost reply leaves the writer recovering, and recovery settles the
 interrupted claim from the log (`Seat::recover_append`, `Seat::install_settled`,
-Logkeeper `AckBinding.settle`), so the writer goes on from what the log holds.
+Logkeeper `Settlement.Append.settle`), so the writer goes on from what the log holds.
 -/
 
 namespace RTDB.System.Multi.Schedule
