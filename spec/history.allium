@@ -653,13 +653,30 @@ rule PinReceiptSettlement {
     -- Armed on commit (a recorded pin its submission releases): an applied submission frees the pin; a refused one leaves it held, disarmed.
     -- A submission applied when it took its then effects and its adapter outcome, if any, is applied; every other folded receipt refused it.
     -- Every staging of a record settles the pins it arms (rtdb_history::history_pin::settle_pin), so the writer, its followers and every replay settle alike.
-    -- An answered refusal folds no receipt: before the answer goes out the writer logs HistoryPinReleased for every pin it frees.
-    -- A refusal returned as an error carries no receipt and settles nothing; its pin waits for its holder or its expiry.
+    -- A definite refusal that folds no receipt settles by PinRefusalFence: an answered refusal, or an error refusal the adapter fixes as not applied.
+    -- An ambiguous error (MayHaveApplied) settles nothing: the pins wait for a definite answer to a retry under the same key, or their expiry.
     -- A renewal that arms nothing keeps the arming; a pin is never disarmed by a request. Unarmed pins settle only as before.
     -- Lean Bijection.Laws.Lease: no_token_outlives_its_refusal, the register settling by receipt over every schedule.
     when: PinReceiptFolded(pin, settles_on, applied)
     ensures:
         pin.freed == ((settles_on == refusal and not applied) or (settles_on == commit and applied))
+}
+
+rule PinRefusalFence {
+    -- A refusal answer is about one attempt: a later retry under the same key may still apply.
+    -- So a definite refusal with no receipt frees what its refusal frees only together with a fence on its key.
+    -- It is fixed at one point per verb: the writer's answered refusal, and the adapter's Submit error refusal whose effect is NotApplied (effect_for).
+    -- The writer logs HistoryPinRequestRefused for the key's settling digest when a pin is armed on it.
+    -- Its fold settles the pins as a refusal does and fences the key until the latest expiry among the live placements it freed.
+    -- A fresh attempt under a fenced key is refused (rtdb.writer/pin-request-refused) and never applied.
+    -- If a receipt of the key recorded its placements before the refusal folded, the key applied after all: the adapter answers MayHaveApplied.
+    -- If the writer cannot be reached the refusal stands and the pins wait, armed.
+    -- Past the fence the freed placements would have expired anyway; the fence lapses with them and leaves the retention snapshot.
+    -- Lean RTDB.Core.PinSettlement: freed_placement_never_recorded, refused_receipt_never_recorded, applied_records; control unfenced_release_loses_a_placement.
+    when: PinRequestRefusedFolded(request, placements, attempt)
+    ensures:
+        placements.all_freed
+        attempt.applied implies attempt.witnessed_lo >= placements.latest_expiry
 }
 
 rule SelectRecoveryBase {

@@ -1050,10 +1050,45 @@ impl WriteCall {
         Ok(())
     }
 
+    /// A submission's answer, with its definite error refusals settled in the pin register. This is where the adapter
+    /// fixes an error refusal of a Submit as definitely not applied ([`crate::protocol::status::effect_for`]), so it is
+    /// where the pins armed on the submission settle as its refusal settles them, and its key is fenced
+    /// ([`Self::settle_refusal`]). An ambiguous error (`MayHaveApplied`) settles nothing: the pins wait for a definite
+    /// answer to a retry under the same key.
+    async fn submit_bound(
+        &self, writer: WriterBinding, order: SubmitOrder,
+        decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
+        work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
+    ) -> Outcome<SubmitResult> {
+        let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
+        match (self.submit_decided(writer, order, decided, work, fence_actor).await, retry_key) {
+            (Err(reason), Some(retry_key))
+                if crate::protocol::status::effect_for(crate::protocol::Verb::Submit, &reason, true) == crate::protocol::status::RefusalEffect::NotApplied =>
+            {
+                self.settle_refusal(&retry_key, reason).await
+            }
+            (outcome, _) => outcome,
+        }
+    }
+
+    /// Settles a definite error refusal in the pin register (RTDB.Core.PinSettlement `refuse`): the writer logs
+    /// `HistoryPinRequestRefused` for the submission's receipt key when a pin is armed on it, which frees the placements,
+    /// keeps the recorded pins it would have released and fences the key, so no later retry under it applies and
+    /// records a freed placement. If a receipt of the key recorded its placements first, the key applied after all and
+    /// the answer becomes `MayHaveApplied`, which a retry under the key settles. If the writer cannot be reached the
+    /// refusal stays as it was and the pins wait, armed, for a definite answer or their expiry.
+    async fn settle_refusal(&self, retry_key: &rtdb_value::retry_identity::RetryIdentity, reason: Reason) -> Outcome<SubmitResult> {
+        let key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), retry_key);
+        match self.lifecycle().refuse_pin_request(key.as_bytes().to_vec(), &self.cancellation).await {
+            Ok(false) => Ok(SubmitResult::Refused { recorded_at: None, reason, site: None, effect: crate::protocol::status::RefusalEffect::MayHaveApplied }),
+            Ok(true) | Err(_) => Err(reason),
+        }
+    }
+
     /// One submission, resolved as one adapter operation in the database's ordered transaction pipeline under the
     /// authenticated principal, refused `Fenced` once `writer`'s epoch no longer holds the writer epoch. A typed submit
     /// carries erases by unit, so only a catalog write call submits.
-    async fn submit_bound(
+    async fn submit_decided(
         &self, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,

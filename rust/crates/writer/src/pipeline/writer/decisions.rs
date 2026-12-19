@@ -1246,11 +1246,21 @@ impl WriterCore {
             Some(RetryVerdict::Replay(receipt)) => Ok(Some(receipt)),
             Some(RetryVerdict::KeyConflict(receipt)) => Err(view.retry_conflict(receipt, order.authority(), request).await),
             None => {
+                self.require_unfenced(request)?;
                 self.require_fresh_premises(premises)?;
                 self.require_fresh_transaction_order(request, order).await?;
                 Ok(None)
             }
         }
+    }
+
+    /// A key a definite refusal fenced is never applied while the placements it freed would hold (`PinRefusalFence`).
+    fn require_unfenced(&self, request: &GuardedWrite) -> Result<()> {
+        if self.state().transactions.head().meta.pin_request_refused(request.key.as_bytes(), None) {
+            return Err(Anomaly::from_code(crate::errors::PIN_REQUEST_REFUSED,
+                "A definite refusal of this key settled the pins it armed; it is not run again under that key"));
+        }
+        Ok(())
     }
 
     async fn require_fresh_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
@@ -1328,22 +1338,6 @@ impl WriterCore {
         self.resolve_admitted_serial_transaction(request, order, premises, None, None).await
     }
 
-    /// An answered (unrecorded) refusal folds no receipt, so the history pins armed to be freed by its refusal are
-    /// released by a logged `HistoryPinReleased` before the answer goes out: no pin outlives its settling request,
-    /// whatever its holder does next (Bijection.Laws.Lease `no_token_outlives_its_refusal`).
-    async fn release_refusal_armed_pins(&mut self, request: &GuardedWrite) -> Result<()> {
-        let armed = self.state().transactions.head().meta.refusal_armed_pins(request.key.as_bytes());
-        if armed.is_empty() {
-            return Ok(());
-        }
-        let writer = self.authority()?;
-        let sections = armed.into_iter()
-            .map(|name| rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name })
-                .map(|section| section.into_untyped()))
-            .collect::<Result<Vec<_>>>()?;
-        self.writes().append_sections(writer, rtdb_history::Entry::new(sections)?).await
-    }
-
     async fn resolve_admitted_serial_transaction(
         &mut self,
         request: &GuardedWrite,
@@ -1390,8 +1384,10 @@ impl WriterCore {
                 Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
             });
         }
+        // An answered refusal folds no receipt: the pins it arms settle by a logged refusal, which also fences its key
+        // (Forks::refuse_pin_request). A validation arms nothing.
         if matches!(planned, Planned::Answer(_)) {
-            self.release_refusal_armed_pins(request).await?;
+            self.forks().refuse_pin_request(request.key.as_bytes()).await?;
         }
         let write = match planned {
             Planned::Answer(receipt) => {

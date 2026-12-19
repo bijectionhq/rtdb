@@ -103,6 +103,7 @@ pub(super) enum WriterControl {
     SettledHead(Reply<Option<(u64, [u8; 32], Option<WriterSeal>)>>),
     PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HistoryPinState> },
     ReleasePin { name: String, reply: Reply<()> },
+    RefusePinRequest { transaction_key: Vec<u8>, reply: Reply<bool> },
     OpenWriter { won: Box<Won>, reply: Reply<Version> },
     OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
     SeatGrant(Reply<SeatGrant>),
@@ -491,6 +492,10 @@ impl WriterControl {
             }
             Self::ReleasePin { name, reply } => {
                 let result = db.forks().release_pin(&name).await;
+                finish(db, status, reply, result);
+            }
+            Self::RefusePinRequest { transaction_key, reply } => {
+                let result = db.forks().refuse_pin_request(&transaction_key).await;
                 finish(db, status, reply, result);
             }
             Self::OpenWriter { won, reply } => {
@@ -1120,6 +1125,13 @@ impl WriterHandle {
     pub async fn release_pin(&self, name: &str) -> Result<()> {
         let name = name.to_owned();
         self.call_control(|reply| WriterControl::ReleasePin { name, reply }).await
+    }
+
+    /// Settles the pins armed on the transaction keyed `transaction_key` as its definite refusal does, and fences the key
+    /// ([`crate::pipeline::Forks::refuse_pin_request`]). `false` when a receipt of the key recorded them first.
+    pub async fn refuse_pin_request(&self, transaction_key: &[u8]) -> Result<bool> {
+        let transaction_key = transaction_key.to_vec();
+        self.call_control(|reply| WriterControl::RefusePinRequest { transaction_key, reply }).await
     }
 
     pub async fn restore_to(&self, time: Timestamp) -> Result<Restored> {

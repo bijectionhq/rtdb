@@ -26,6 +26,7 @@ use crate::{
     schemas::{
         CENSUS_REGISTER_EDIT_ID, CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
         HISTORY_PIN_ID, HISTORY_PIN_NAME, HISTORY_PIN_RELEASED_ID, HISTORY_PIN_RELEASED_NAME,
+        HISTORY_PIN_REQUEST_REFUSED_ID, HISTORY_PIN_REQUEST_REFUSED_NAME,
         HISTORY_FLOOR_RAISED_ID, HISTORY_FLOOR_RAISED_NAME, HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME,
         PUNCTURED_ID, PUNCTURED_NAME,
     },
@@ -128,6 +129,29 @@ impl TryFrom<proto::HistoryPinReleased> for HistoryPinReleased {
     fn try_from(released: proto::HistoryPinReleased) -> Result<Self> {
         let name = released.name.ok_or_else(|| invalid("A history pin release requires its name"))?;
         Ok(Self { name })
+    }
+}
+
+/// A request refused definitely with no receipt: the pins it arms settle as its refusal settles them, and the request is
+/// fenced until the latest expiry among the placements this frees ([`crate::history::DbHead::pin_request_refused`]).
+/// `request` is the settling digest of its transaction key ([`rtdb_history::history_pin::settling_key`]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryPinRequestRefused {
+    pub request: [u8; 32],
+}
+
+impl Schema for HistoryPinRequestRefused {
+    const NAME: &'static str = HISTORY_PIN_REQUEST_REFUSED_NAME;
+    const ID: SchemaId = HISTORY_PIN_REQUEST_REFUSED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::HistoryPinRequestRefused { request: Some(self.request.to_vec()) }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let refused = proto::HistoryPinRequestRefused::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let request = refused.request.ok_or_else(|| invalid("A refused pin request names its request"))?;
+        Ok(Self { request: request.try_into().map_err(|_| invalid("A refused pin request is a 32-byte digest"))? })
     }
 }
 
@@ -451,6 +475,9 @@ mod tests {
         let released = HistoryPinReleased { name: "nightly".into() };
         assert_eq!(HistoryPinReleased::try_decode(&released.encode().unwrap()).unwrap(), released);
         assert!(HistoryPinReleased::try_decode(&proto::HistoryPinReleased { name: None }.encode_to_vec()).is_err());
+        let refused = HistoryPinRequestRefused { request: [3; 32] };
+        assert_eq!(HistoryPinRequestRefused::try_decode(&refused.encode().unwrap()).unwrap(), refused);
+        assert!(HistoryPinRequestRefused::try_decode(&proto::HistoryPinRequestRefused { request: Some(vec![3; 31]) }.encode_to_vec()).is_err());
 
         let window = HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 };
         assert_eq!(HistoryWindow::try_decode(&window.encode().unwrap()).unwrap(), window);

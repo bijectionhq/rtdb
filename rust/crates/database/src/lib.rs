@@ -351,6 +351,11 @@ impl DatabaseHandle {
         self.writes.release_pin(name).await
     }
 
+    /// Settles the pins armed on the transaction keyed `transaction_key` as its definite refusal does, and fences the key.
+    pub async fn refuse_pin_request(&self, transaction_key: &[u8]) -> Result<bool> {
+        self.writes.refuse_pin_request(transaction_key).await
+    }
+
     pub async fn is_writer(&self) -> bool {
         matches!(self.writes.status().role, Role::Writer(_))
     }

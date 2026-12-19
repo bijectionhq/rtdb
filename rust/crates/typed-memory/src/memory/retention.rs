@@ -2,7 +2,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
-use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, PinRegister, check_window, feed_pin_name, feed_renewal, fold_pin};
+use rtdb_history::history_pin::{
+    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, PinRegister, PinSettling, SettlesOn,
+    check_window, feed_pin_name, feed_renewal, fold_pin, settle_pin, settling_key,
+};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
@@ -66,6 +69,8 @@ pub(super) struct Retention {
     pub(super) floor: u64,
     holds: BTreeMap<String, HistoryPinState>,
     witnessed_lo: Option<Timestamp>,
+    /// Requests a definite refusal fenced, by settling digest, until the latest expiry among the placements it freed.
+    refused: BTreeMap<[u8; 32], Timestamp>,
     forks: Mutex<Vec<(u64, Weak<()>)>>,
     parent_link: Option<Arc<()>>,
 }
@@ -279,7 +284,11 @@ impl MemoryDatabase {
 
     /// Records a named hold under the caller's stable principal identity.
     /// A repeat returns the original hold's cut, including when it extends the expiry.
-    pub fn pin_feed(&mut self, request: FeedPinRequest, principal: &[u8], time: Timestamp) -> Result<TimedCut> {
+    /// `settling` arms the submission whose answer settles the hold, as the hosted register arms it: a repeat that arms
+    /// another settlement records it whatever its expiry, and one that arms nothing keeps the arming.
+    pub fn pin_feed(
+        &mut self, request: FeedPinRequest, principal: &[u8], settling: Option<PinSettling>, time: Timestamp,
+    ) -> Result<TimedCut> {
         self.require_live()?;
         if request.database != DatabaseId(self.id) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -290,7 +299,8 @@ impl MemoryDatabase {
         let held = self.retention.holds.get(&name).copied();
         let basis_time = match held {
             Some(held) => {
-                if feed_renewal(&name, held, after, request.until, request.class)?.is_none() {
+                let arms = settling.is_some() && settling != held.settling;
+                if feed_renewal(&name, held, after, request.until, request.class)?.is_none() && !arms {
                     let at = held.at.expect("a logged hold has a position");
                     return Ok(self.timed_cut(at, &self.history[&at].state));
                 }
@@ -310,7 +320,7 @@ impl MemoryDatabase {
         let at = self.next_cut(time)?;
         let pin = HistoryPinState {
             time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
-            settling: None,
+            settling,
         };
         check_window(pin)?;
         let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
@@ -318,6 +328,40 @@ impl MemoryDatabase {
         self.publish_control(at, time);
         let original = pin.at.expect("a logged hold has a position");
         Ok(self.timed_cut(original, &self.history[&original].state))
+    }
+
+    /// The settling digest of a submission's pins: its receipt key, scoped to the principal as the adapter scopes it.
+    fn settling_request(principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) -> [u8; 32] {
+        settling_key(rtdb_typed::submit::receipt_key(principal, retry_key).as_bytes())
+    }
+
+    /// Settles the pins armed on the submission from its receipt (`rtdb_history::history_pin::settle_pin`).
+    pub(super) fn settle_pins(&mut self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity, committed: bool) {
+        let request = Self::settling_request(principal, retry_key);
+        let holds = std::mem::take(&mut self.retention.holds);
+        self.retention.holds = holds.into_iter()
+            .filter_map(|(name, pin)| settle_pin(pin, &request, committed).map(|pin| (name, pin))).collect();
+    }
+
+    /// A definite refusal of the submission with no receipt: its pins settle as its refusal settles them, and the key is
+    /// fenced until the latest expiry among the live placements this frees (`HistoryPinRequestRefused`).
+    pub(super) fn refuse_pin_request(&mut self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) {
+        let request = Self::settling_request(principal, retry_key);
+        let lo = self.retention.witnessed_lo;
+        let freed = self.retention.holds.values()
+            .filter(|pin| pin.holds(lo) && pin.settling == Some(PinSettling { request, on: SettlesOn::Refusal }))
+            .map(|pin| pin.expires).max();
+        self.settle_pins(principal, retry_key, false);
+        if let Some(until) = freed {
+            let fence = self.retention.refused.entry(request).or_insert(until);
+            *fence = (*fence).max(until);
+        }
+    }
+
+    /// Whether a definite refusal fenced the submission's key and the fence still holds.
+    pub(super) fn pin_request_refused(&self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) -> bool {
+        self.retention.refused.get(&Self::settling_request(principal, retry_key))
+            .is_some_and(|until| !rtdb_value::lapse::lapsed(*until, self.retention.witnessed_lo))
     }
 
     /// Releases the named hold. An absent hold succeeds without recording anything.

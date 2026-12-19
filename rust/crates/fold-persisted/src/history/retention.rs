@@ -20,6 +20,9 @@ pub(crate) struct Retention {
     pub(crate) window_micros: u64,
     /// The history floor the last `HistoryFloorRaised` raised this database's history to, if any.
     pub(crate) raised: Option<RaisedFloor>,
+    /// Requests a definite refusal fenced (`HistoryPinRequestRefused`), by settling digest, each until the latest expiry
+    /// among the placements that refusal freed: no attempt under the request's key applies before then.
+    pub(crate) refused: Map<[u8; 32], Timestamp>,
 }
 
 /// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.

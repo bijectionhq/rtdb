@@ -170,6 +170,7 @@ impl DbHead {
                 pins: _, // (2)
                 window_micros: history_window_micros, // (1)
                 raised, // (1): the inherited version line keeps the parent's raised floor
+                refused: _, // (2): a fence guards the parent's own pins, which the child does not hold
             },
             admitted, // (1)
             text_epochs: _, // (2): a fork can cap or filter the corpus

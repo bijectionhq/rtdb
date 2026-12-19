@@ -336,6 +336,9 @@ impl Schema for Retention {
             window_micros: Some(self.window_micros),
             raised_position: self.raised.map(|raised| raised.position),
             raised_time: self.raised.map(|raised| raised.time.0),
+            refused_pin_requests: self.refused.iter().map(|(request, until)| proto::RefusedPinRequest {
+                request: Some(request.to_vec()), until: Some(until.0),
+            }).collect(),
         }.encode_to_vec())
     }
 
@@ -382,7 +385,14 @@ impl Schema for Retention {
             (Some(position), Some(time)) => Some(super::retention::RaisedFloor { position, time: Timestamp(time) }),
             _ => return Err(invalid("A retention snapshot's raised floor needs both its position and its time")),
         };
-        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised })
+        let mut refused = Map::new();
+        for fence in snapshot.refused_pin_requests {
+            let request = id32(fence.request, "a refused pin request")?;
+            if refused.insert(request, Timestamp(required(fence.until, "a refused pin request's fence")?)).is_some() {
+                return Err(invalid("A retention snapshot names a refused pin request twice"));
+            }
+        }
+        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised, refused })
     }
 }
 
@@ -1188,6 +1198,7 @@ mod tests {
     fn retention_erasure_witness_and_catalog_round_trip() -> Result<()> {
         let mut retention = Retention::default();
         retention.set_window(60_000_000)?;
+        retention.refused.insert([4; 32], Timestamp(90));
         retention.apply_pin("nightly".into(), HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable, settling: None }, None, rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
         let window = rtdb_history::history_pin::CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?;
         retention.apply_cursor_pin("cursor".into(), HistoryPinState {
@@ -1201,6 +1212,7 @@ mod tests {
         retention.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor: Timestamp(1) });
         let decoded = Retention::try_decode(&retention.encode()?)?;
         assert_eq!((decoded.scoped, decoded.pins, decoded.window_micros), (retention.scoped.clone(), retention.pins.clone(), retention.window_micros));
+        assert_eq!(decoded.refused, retention.refused);
 
         let mut erasure = Erasure::default();
         erasure.deadlines.insert(4, crate::history::erasure::Due { deadline: Timestamp(400), admitted: Timestamp(100) });

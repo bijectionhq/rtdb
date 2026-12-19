@@ -103,7 +103,7 @@ use rtdb_history::{
 use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
-        CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryWindow, Punctured, Removed,
+        CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryPinRequestRefused, HistoryWindow, Punctured, Removed,
         KeyedRowAddress, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
@@ -173,6 +173,7 @@ enum IndexFamily {
     Restored(Restored),
     HistoryPin(HistoryPin),
     HistoryPinReleased(HistoryPinReleased),
+    HistoryPinRequestRefused(HistoryPinRequestRefused),
     HistoryWindow(HistoryWindow),
     HistoryFloorRaised(HistoryFloorRaised),
     Punctured(Punctured),
@@ -207,6 +208,7 @@ impl IndexFamily {
             Restored::NAME => Ok(Some(Self::Restored(section.decode()?))),
             HistoryPin::NAME => Ok(Some(Self::HistoryPin(section.decode()?))),
             HistoryPinReleased::NAME => Ok(Some(Self::HistoryPinReleased(section.decode()?))),
+            HistoryPinRequestRefused::NAME => Ok(Some(Self::HistoryPinRequestRefused(section.decode()?))),
             HistoryWindow::NAME => Ok(Some(Self::HistoryWindow(section.decode()?))),
             HistoryFloorRaised::NAME => Ok(Some(Self::HistoryFloorRaised(section.decode()?))),
             Punctured::NAME => Ok(Some(Self::Punctured(section.decode()?))),
@@ -246,6 +248,7 @@ impl IndexHead {
         Restored::NAME,
         HistoryPin::NAME,
         HistoryPinReleased::NAME,
+        HistoryPinRequestRefused::NAME,
         HistoryWindow::NAME,
         HistoryFloorRaised::NAME,
         Punctured::NAME,
@@ -272,13 +275,15 @@ impl IndexHead {
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
 
     /// The control families a log entry carries outside any transaction: fork pins, their release and
-    /// materialization, history pins and their release, the history window and a raise of the history floor.
+    /// materialization, history pins, their release and a definite refusal of the request they arm, the history window
+    /// and a raise of the history floor.
     const CONTROL: &[&str] = &[
         ForkPinned::NAME,
         ForkReleased::NAME,
         ForkMaterialized::NAME,
         HistoryPin::NAME,
         HistoryPinReleased::NAME,
+        HistoryPinRequestRefused::NAME,
         HistoryWindow::NAME,
         HistoryFloorRaised::NAME,
         StagingRootEdit::NAME,
@@ -606,6 +611,7 @@ impl IndexHead {
                 }
             }
             IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witness.0),
+            IndexFamily::HistoryPinRequestRefused(record) => self.retention.refuse_request(&record.request, self.witness.0),
             IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
             IndexFamily::HistoryFloorRaised(record) => {
                 self.retention.raise_floor(retention::RaisedFloor {

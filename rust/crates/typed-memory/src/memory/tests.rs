@@ -771,7 +771,7 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     apply(&mut db, 2, vec![census_put(b"b", 1, b"fixture/x"), census_put(b"z", 2, b"fixture/y")]);
     let after = db.cut().basis.version();
     let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read };
-    db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
+    db.pin_feed(hold, b"reader", None, Timestamp(3)).unwrap();
     let page = |db: &MemoryDatabase, start, limit: usize| complete(db.place_census(Request {
         table: table(), start, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
     }, &ReaderScope::Unrestricted)).map(|observed| observed.page);
@@ -792,10 +792,10 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     assert!(matches!(census_guard(&mut db, 8, prefix), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     assert!(matches!(census_guard(&mut db, 9, tail.clone()), Ok(Evidence::Validated { .. })));
 
-    db.pin_feed(FeedPinRequest { until: Timestamp(200), ..hold }, b"reader", Timestamp(10)).unwrap();
+    db.pin_feed(FeedPinRequest { until: Timestamp(200), ..hold }, b"reader", None, Timestamp(10)).unwrap();
     assert!(page(&db, Start::Resume(cursor.clone()), 2).is_ok());
     db.release_feed_pin(7, b"reader", Timestamp(11)).unwrap();
-    db.pin_feed(hold, b"reader", Timestamp(12)).unwrap();
+    db.pin_feed(hold, b"reader", None, Timestamp(12)).unwrap();
     assert!(page(&db, Start::Resume(cursor), 2).is_err());
     assert_eq!(census_guard(&mut db, 13, tail), Err(Refusal::InvalidReadWitness));
 }
@@ -811,7 +811,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![census_put(b"b", 1, b"unit/base"), census_put(b"z", 2, b"unit/tail")]);
     let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read };
-    db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
+    db.pin_feed(hold, b"reader", None, Timestamp(3)).unwrap();
     let page = |db: &MemoryDatabase, limit: usize| complete(db.place_census(Request {
         table: table(), start: Start::Head, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
     }, &ReaderScope::Unrestricted)).unwrap().page;
@@ -5705,10 +5705,10 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
     apply(&mut db, 3, vec![put(1, "second fox", b"unit/one")]);
 
     let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10), class: rtdb_history::history_pin::PinClass::Read };
-    let recorded = db.pin_feed(hold, b"reader", Timestamp(4)).unwrap();
+    let recorded = db.pin_feed(hold, b"reader", None, Timestamp(4)).unwrap();
     assert!(recorded.basis.position() > held.basis.position());
-    assert_eq!(db.pin_feed(FeedPinRequest { until: Timestamp(15), ..hold }, b"reader", Timestamp(5)).unwrap(), recorded);
-    assert_eq!(db.pin_feed(hold, b"reader", Timestamp(6)).unwrap(), recorded);
+    assert_eq!(db.pin_feed(FeedPinRequest { until: Timestamp(15), ..hold }, b"reader", None, Timestamp(5)).unwrap(), recorded);
+    assert_eq!(db.pin_feed(hold, b"reader", None, Timestamp(6)).unwrap(), recorded);
     assert_eq!(db.cut().system_time, Timestamp(5));
 
     apply(&mut db, 20, vec![put(2, "third fox", b"unit/two")]);
@@ -5839,7 +5839,7 @@ fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
     let birth = db.cut();
     let child = db.fork([2; 16], birth.basis.position(), [8; 32], None).unwrap();
     db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4), class: rtdb_history::history_pin::PinClass::Read },
-        b"reader", Timestamp(3)).unwrap();
+        b"reader", None, Timestamp(3)).unwrap();
     let head = db.cut();
 
     assert_eq!(db.reclaim(Version(head.basis.position())).unwrap(), after);
@@ -8353,4 +8353,33 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
         let guard = if absent { Guard::Absent { predicate: later } } else { Guard::Unchanged { predicate: later, since } };
         assert!(!judged(&mut db, guard), "a commit before the read's present cannot be judged, absent {absent}");
     }
+}
+
+#[test]
+fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fences_the_key() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, SettlesOn, feed_pin_name, settling_key};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let after = db.cut().basis.version();
+    let armed = |time: u8| Some(PinSettling {
+        request: settling_key(rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(time)).as_bytes()), on: SettlesOn::Refusal,
+    });
+    let id = db.id;
+    let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable };
+    db.pin_feed(hold(1), b"holder", armed(2), Timestamp(1)).unwrap();
+    db.pin_feed(hold(2), b"holder", armed(3), Timestamp(1)).unwrap();
+
+    apply(&mut db, 2, vec![put(1, "ada", b"unit/ada")]);
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_none()),
+        "the application records its placement");
+
+    db.refuse_pin_request(&[4; 32], &perpetual_key(3));
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 2)).is_none(), "a definite refusal frees its placement");
+    let retry = Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
+        guards: Vec::new(), alternative: None, within: None, ops: vec![put(2, "bob", b"unit/bob")],
+    };
+    assert_eq!(db.submit(&retry, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)), Err(Refusal::KeyConflict),
+        "no later attempt under the fenced key applies");
 }

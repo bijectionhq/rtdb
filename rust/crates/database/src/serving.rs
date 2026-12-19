@@ -749,6 +749,12 @@ impl AdapterLifecyclePort<'_> {
         self.0.release_pin(name, cancellation).await
     }
 
+    /// A submission's definite refusal with no receipt settles the pins armed on it and fences its key
+    /// (`HistoryPinRequestRefused`). `false` when a receipt of the key recorded them first: the key applied after all.
+    pub async fn refuse_pin_request(&self, transaction_key: Vec<u8>, _cancellation: &CancellationToken) -> Result<bool> {
+        self.0.serve(async { self.0.handle.refuse_pin_request(&transaction_key).await }).await
+    }
+
     /// The database's pin register at a fresh keeper witness: each class's budget and its live members (`ReadPinRegister`).
     pub async fn pin_register(&self, cancellation: &CancellationToken) -> Result<rtdb_history::history_pin::PinRegister> {
         self.0.pin_register(cancellation).await

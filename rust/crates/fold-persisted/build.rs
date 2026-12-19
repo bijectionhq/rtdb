@@ -23,6 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let families = [
         ("HISTORY_PIN", "retention.proto", "HistoryPin"),
         ("HISTORY_PIN_RELEASED", "retention.proto", "HistoryPinReleased"),
+        ("HISTORY_PIN_REQUEST_REFUSED", "retention.proto", "HistoryPinRequestRefused"),
         ("HISTORY_WINDOW", "retention.proto", "HistoryWindow"),
         ("HISTORY_FLOOR_RAISED", "retention.proto", "HistoryFloorRaised"),
         ("PUNCTURED", "erasure.proto", "Punctured"),

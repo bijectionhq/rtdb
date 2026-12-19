@@ -118,6 +118,13 @@ message RetentionSnapshot {
   // The history floor raised by the last `HistoryFloorRaised`, both or neither.
   optional uint64 raised_position = 4;
   optional sint64 raised_time = 5;
+  // The requests a definite refusal fenced (HistoryPinRequestRefused), each until the instant its fence holds to.
+  repeated RefusedPinRequest refused_pin_requests = 6;
+}
+
+message RefusedPinRequest {
+  optional bytes request = 1;
+  optional sint64 until = 2;
 }
 
 message EraseDeadlineEntry {

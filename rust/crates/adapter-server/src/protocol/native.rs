@@ -317,6 +317,9 @@ pub struct SubmitTransaction {
 }
 
 impl SubmitTransaction {
+    /// The client's retry key, which scopes the submission's receipt and the pins armed on it.
+    pub fn retry_key(&self) -> &rtdb_value::retry_identity::RetryIdentity { &self.retry_key }
+
     pub fn required_rights(&self) -> RightSet {
         let mut rights = if tx::erases_only(&self.ops, self.alternative.as_ref()) {
             RightSet::only(Right::Erase)

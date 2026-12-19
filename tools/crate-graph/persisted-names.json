@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
+   "schema_id": "proto:226fa1145b9a6f6549de9ef7f1f882584db62a73e2ee745823c556d10e911c9b",
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
@@ -56,7 +56,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
+   "schema_id": "proto:226fa1145b9a6f6549de9ef7f1f882584db62a73e2ee745823c556d10e911c9b",
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.EdepHeadRestore": {
@@ -68,7 +68,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
+   "schema_id": "proto:226fa1145b9a6f6549de9ef7f1f882584db62a73e2ee745823c556d10e911c9b",
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FenceEdits": {
@@ -116,37 +116,43 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
+   "schema_id": "proto:226fa1145b9a6f6549de9ef7f1f882584db62a73e2ee745823c556d10e911c9b",
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
+   "schema_id": "proto:226fa1145b9a6f6549de9ef7f1f882584db62a73e2ee745823c556d10e911c9b",
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryFloorRaised",
-   "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
+   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
    "proto_scope": "rtdb.fold.HistoryFloorRaised"
   },
   "rtdb.fold.HistoryPin": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPin",
-   "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
+   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
    "proto_scope": "rtdb.fold.HistoryPin"
   },
   "rtdb.fold.HistoryPinReleased": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPinReleased",
-   "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
+   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
    "proto_scope": "rtdb.fold.HistoryPinReleased"
+  },
+  "rtdb.fold.HistoryPinRequestRefused": {
+   "crate": "rtdb-fold-persisted",
+   "type": "HistoryPinRequestRefused",
+   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
+   "proto_scope": "rtdb.fold.HistoryPinRequestRefused"
   },
   "rtdb.fold.HistoryWindow": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryWindow",
-   "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
+   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
    "proto_scope": "rtdb.fold.HistoryWindow"
   },
   "rtdb.fold.LineageMask": {
@@ -158,7 +164,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
+   "schema_id": "proto:226fa1145b9a6f6549de9ef7f1f882584db62a73e2ee745823c556d10e911c9b",
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
@@ -206,7 +212,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
+   "schema_id": "proto:226fa1145b9a6f6549de9ef7f1f882584db62a73e2ee745823c556d10e911c9b",
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {
@@ -1733,6 +1739,7 @@
    "rtdb.writer/fork-cap-uncut",
    "rtdb.writer/ingestion-interrupted",
    "rtdb.writer/parked-root-unapplied",
+   "rtdb.writer/pin-request-refused",
    "rtdb.writer/recovery-cut-unreachable",
    "rtdb.writer/recovery-uncommitted",
    "rtdb.writer/recovery-unrooted",
@@ -5190,6 +5197,7 @@
    "rtdb.fold.HistoryPin.settling_request=8",
    "rtdb.fold.HistoryPin.time=2",
    "rtdb.fold.HistoryPinReleased.name=1",
+   "rtdb.fold.HistoryPinRequestRefused.request=1",
    "rtdb.fold.HistoryWindow.micros=1",
    "rtdb.fold.HoldPublicationRow.id=3",
    "rtdb.fold.HoldPublicationRow.table_name=2",
@@ -5336,6 +5344,8 @@
    "rtdb.fold.ReactionRetirements.Source.version=1",
    "rtdb.fold.ReactionRetirements.observation=2",
    "rtdb.fold.ReactionRetirements.retirements=1",
+   "rtdb.fold.RefusedPinRequest.request=1",
+   "rtdb.fold.RefusedPinRequest.until=2",
    "rtdb.fold.Removed.names=1",
    "rtdb.fold.RemovedObject.database_id=1",
    "rtdb.fold.RemovedObject.sequence=2",
@@ -5359,6 +5369,7 @@
    "rtdb.fold.RetentionSnapshot.pins=2",
    "rtdb.fold.RetentionSnapshot.raised_position=4",
    "rtdb.fold.RetentionSnapshot.raised_time=5",
+   "rtdb.fold.RetentionSnapshot.refused_pin_requests=6",
    "rtdb.fold.RetentionSnapshot.scoped=1",
    "rtdb.fold.RetentionSnapshot.window_micros=3",
    "rtdb.fold.RootPublish.chain=4",
@@ -7749,6 +7760,7 @@
    "rtdb.fold.HistoryFloorRaised",
    "rtdb.fold.HistoryPin",
    "rtdb.fold.HistoryPinReleased",
+   "rtdb.fold.HistoryPinRequestRefused",
    "rtdb.fold.HistoryWindow",
    "rtdb.fold.HoldPublicationRow",
    "rtdb.fold.IndexDefinitionEntry",
@@ -7788,6 +7800,7 @@
    "rtdb.fold.ReactionRetirements.Observation",
    "rtdb.fold.ReactionRetirements.Retirement",
    "rtdb.fold.ReactionRetirements.Source",
+   "rtdb.fold.RefusedPinRequest",
    "rtdb.fold.Removed",
    "rtdb.fold.RemovedObject",
    "rtdb.fold.ReservationEntry",

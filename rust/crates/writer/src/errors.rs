@@ -31,6 +31,9 @@ pub const RECOVERY_CUT_UNREACHABLE: Code =
 /// The record at a recovery cut was written under another writer tenure than the cut names.
 pub const RECOVERY_WRITER_EPOCH: Code =
     Code::new("rtdb.writer/recovery-writer-epoch", Kind::Conflict(ConflictKind::Fenced));
+/// A fresh attempt under a key a definite refusal fenced while the placements it freed would still hold: never applied,
+/// so no freed placement is recorded by a later retry (RTDB.Core.PinSettlement `freed_placement_never_recorded`).
+pub const PIN_REQUEST_REFUSED: Code = Code::new("rtdb.writer/pin-request-refused", Kind::Conflict(ConflictKind::KeyConflict));
 pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::StagingExhausted));
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));

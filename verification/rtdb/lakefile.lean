@@ -33,6 +33,7 @@ lean_lib RTDB.Core where
     .one `RTDB.Core.Resolve,
     .one `RTDB.Core.Values,
     .one `RTDB.Core.Controls,
+    .one `RTDB.Core.PinSettlement,
   ]
 
 lean_lib RTDB.Recovery where

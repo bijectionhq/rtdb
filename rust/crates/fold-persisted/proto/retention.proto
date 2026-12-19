@@ -26,6 +26,14 @@ message HistoryPinReleased {
   optional string name = 1;
 }
 
+// A request refused definitely with no receipt (an error refusal the adapter fixed as not applied, or a refusal the
+// writer answered): the pins it arms settle as its refusal settles them, and the request is fenced until the latest
+// expiry among the placements this frees, so no later attempt under its key applies while one of them would still hold.
+// `request` is rtdb_history::history_pin::settling_key of its transaction key.
+message HistoryPinRequestRefused {
+  optional bytes request = 1;
+}
+
 // Sets the database's history retention window in microseconds.
 message HistoryWindow {
   optional uint64 micros = 1;

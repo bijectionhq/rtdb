@@ -181,6 +181,27 @@ impl Forks<'_> {
         }).await
     }
 
+    /// Settles the pins armed on the transaction keyed `transaction_key` as its definite refusal does, for a refusal that
+    /// folds no receipt: logs `HistoryPinRequestRefused`, which frees its placements, keeps the recorded pins it would
+    /// have released, and fences the key until the freed placements would have expired.
+    /// Returns whether the refusal is definite for the pins: `false` when a receipt of the key recorded its placements
+    /// before the refusal folded, so the key applied after all and its answer is unknown to the caller.
+    pub async fn refuse_pin_request(&mut self, transaction_key: &[u8]) -> Result<bool> {
+        Box::pin(async move {
+            let meta = self.database.state().transactions.head().meta.clone();
+            if !meta.arms_pins(transaction_key) {
+                return Ok(true);
+            }
+            let placed = meta.arms_placements(transaction_key);
+            let writer_epoch = self.database.authority()?;
+            let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinRequestRefused {
+                request: rtdb_history::history_pin::settling_key(transaction_key),
+            })?.into_untyped();
+            self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
+            Ok(!placed || self.database.state().transactions.head().meta.pin_request_refused(transaction_key, None))
+        }).await
+    }
+
     /// Holds this database's history from the batch at `after` until `until`, for a change-feed consumer: a pin named
     /// `name`, which expires as any pin does once the folded keeper-witnessed lower bound reaches `until`.
     /// Returns the cut of the first hold record, after `after`.
