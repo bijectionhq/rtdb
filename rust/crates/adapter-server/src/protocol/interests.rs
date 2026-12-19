@@ -12,7 +12,7 @@ mod witnesses;
 
 use place::{PlaceInterests, Shape};
 use witnesses::Witnesses;
-pub use witnesses::WatchedWitness;
+pub use witnesses::{Recheck, WatchedWitness};
 
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::{ValidSelect, WitnessSelection};
@@ -400,20 +400,24 @@ impl<A> InterestIndex<A> {
 
     pub fn require_witness_judgment(&mut self) { self.witnesses.require_judgment(); }
 
-    pub fn next_witness_expiry(&self) -> Option<WallTime> { self.witnesses.next_expiry() }
+    /// The node-clock instant at which the feed next asks the keepers whether a witness's premise has passed.
+    pub fn next_witness_wake(&self) -> Option<WallTime> { self.witnesses.next_wake() }
 
+    /// The witnesses a page judges. `judged` is the keeper-witnessed lower bound the page judges at, when a keeper
+    /// answered; `woken` is the node clock, which selects only witnesses whose recheck must be rescheduled.
     pub fn witness_candidates<'a>(
-        &'a self, activity: &rtdb_database::read_progress::FeedActivity, now: WallTime,
+        &'a self, activity: &rtdb_database::read_progress::FeedActivity,
+        judged: Option<rtdb_value::timestamp::Timestamp>, woken: WallTime,
     ) -> impl Iterator<Item = (InterestId, &'a rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &'a ReaderScope)> + use<'a, A> {
-        self.witnesses.candidates(activity, now).into_iter().map(move |id| {
+        self.witnesses.candidates(activity, judged, woken).into_iter().map(move |id| {
             let registered = &self.interests[&id];
             let Target::Witnessed(witness) = &registered.target else { unreachable!("the witness index names a witness") };
             (id, &witness.interest.evidence, &self.held_admission(registered).scope)
         })
     }
 
-    pub fn witness_observed(&mut self, id: InterestId, expiry: Option<WallTime>) {
-        self.witnesses.observed(id, expiry);
+    pub fn witness_observed(&mut self, id: InterestId, recheck: Option<Recheck>) {
+        self.witnesses.observed(id, recheck);
     }
 
     pub fn witness_invalidated(&mut self, id: InterestId) {

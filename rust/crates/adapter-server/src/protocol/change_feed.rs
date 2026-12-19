@@ -128,7 +128,7 @@ pub fn answers(reply: &proto::ChangesReply) -> bool {
 pub struct WitnessAdvances {
     pub observed: Option<u64>,
     pub invalidated: Vec<proto::WitnessInvalidated>,
-    pub stable: Vec<(InterestId, Option<WallTime>)>,
+    pub stable: Vec<(InterestId, Option<super::interests::Recheck>)>,
 }
 
 /// The ports of a live change feed on the database its call is bound to. The call's own credentials opened the feed and

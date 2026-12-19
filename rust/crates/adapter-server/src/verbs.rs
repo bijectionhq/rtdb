@@ -413,7 +413,7 @@ pub fn change_feed<P: ChangeFeedPort>(
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
             let witnessed = interests.has_witnesses().then_some(witness_position);
-            let witness_expiry = interests.next_witness_expiry();
+            let witness_wake = interests.next_witness_wake();
             let drain_through = pending_invalidations.values().filter_map(|pending| pending.observed.as_ref().map(|cut| cut.position)).max();
             let read = FeedRead {
                 interests: &interests, after: position, after_event: after_event.as_ref(), open: &open,
@@ -424,7 +424,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 biased;
                 command = commands.next() => Step::Command(command),
                 () = port.lapse(lapse.unwrap_or(WallTime::MAX)), if lapse.is_some() => Step::Lapsed(lapse.unwrap_or(WallTime::MAX)),
-                () = port.lapse(witness_expiry.unwrap_or(WallTime::MAX)), if reading && !owed && witness_expiry.is_some() => Step::Read,
+                () = port.lapse(witness_wake.unwrap_or(WallTime::MAX)), if reading && !owed && witness_wake.is_some() => Step::Read,
                 advanced = &mut collection_update, if reading && retained.is_some() => Step::RetainedFloorAdvanced(advanced),
                 () = std::future::ready(()), if reading && owed => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
@@ -610,8 +610,8 @@ pub fn change_feed<P: ChangeFeedPort>(
                             after_event = page.through_event.clone();
                             released.push(reply(Reply::Page(page)));
                         }
-                        for (id, expiry) in advances.stable {
-                            interests.witness_observed(id, expiry);
+                        for (id, recheck) in advances.stable {
+                            interests.witness_observed(id, recheck);
                         }
                         if let Some(observed) = advances.observed { witness_position = witness_position.max(observed); }
                         for invalidated in advances.invalidated {

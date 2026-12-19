@@ -1153,6 +1153,8 @@ entity TypedChangeFeed {
     -- A clock-due witness is judged at the non-folding stamp max(ordered time, witnessed now): the witnessed clock never advances the ordered time.
     -- A hosted feed's witnessed now is a fresh keeper witness's lower bound, taken when a stable witness's recheck_at is due, never the node's clock (X-7); with no keeper answer it judges at the cut alone, lapses nothing, and asks again after one second.
     -- The hosted feed sleeps on its node clock until it reads recheck_at plus the lead the node clock held over that lower bound, so a premise is rejudged once the keeper bound is expected to reach it.
+    -- The keeper bound alone selects which premises are due: every stable witness whose recheck_at is at or below the bound is judged in that round, whether or not its node-clock wake has arrived.
+    -- The node clock only schedules: a witness whose wake has passed but whose recheck_at the bound has not reached is judged at the bound, stays stable, and is rescheduled under the round's lead.
     -- A table-scoped router transition or calibration can select a router-dependent witness without a data-row touch.
     -- A calibration committed after a router-dependent vector witness invalidates it like an activation, in live and ordered judgments alike, because it changes how many cells an approximate read opens.
     -- Explicitly exact vector reads and label-scoped vector reads never consult a learned router, so their footprints omit router sections and stay quiet on router-only commits.

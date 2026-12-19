@@ -6,6 +6,7 @@ use rtdb_keys::lineage::LineageKeys;
 use rtdb_typed::interest::WitnessInterest;
 use rtdb_value::{
     id::{Iid, TableRef},
+    timestamp::Timestamp,
     index_key::{ordered_place, prefix_range, split_ordered_place},
 };
 
@@ -102,7 +103,7 @@ pub(super) struct Witnesses {
     live: BTreeSet<InterestId>,
     fresh: BTreeSet<InterestId>,
     tables: BTreeMap<TableRef, TableWitnesses>,
-    next_expiry: Expiries,
+    rechecks: Rechecks,
 }
 
 impl Witnesses {
@@ -123,7 +124,7 @@ impl Witnesses {
     pub(super) fn remove(&mut self, id: InterestId, witness: &WatchedWitness) {
         if !self.live.remove(&id) { return; }
         self.fresh.remove(&id);
-        self.next_expiry.remove(id);
+        self.rechecks.remove(id);
         for (table, places) in &witness.dependencies {
             let watchers = self.tables.get_mut(table).expect("a witness indexes its tables");
             watchers.all.remove(&id);
@@ -156,10 +157,13 @@ impl Witnesses {
         }
     }
 
-    pub(super) fn candidates(&self, activity: &FeedActivity, now: WallTime) -> BTreeSet<InterestId> {
+    /// The witnesses a page must judge: fresh ones, those its activity touched, every one whose premise the keeper
+    /// lower bound `judged` has passed, and every one whose wake the node clock `woken` has passed. The node clock only
+    /// selects for rescheduling: the judgment itself is made at `judged`, or at the cut when no keeper answered.
+    pub(super) fn candidates(&self, activity: &FeedActivity, judged: Option<Timestamp>, woken: WallTime) -> BTreeSet<InterestId> {
         if activity.is_uncertain() { return self.live.clone(); }
         let mut ids = self.fresh.clone();
-        self.next_expiry.due(now, &mut ids);
+        self.rechecks.due(judged, woken, &mut ids);
         for touch in activity.touches() {
             let (table, place) = match touch {
                 FeedTouch::Table(table) => (table, None),
@@ -176,78 +180,58 @@ impl Witnesses {
         ids
     }
 
-    pub(super) fn observed(&mut self, id: InterestId, expires: Option<WallTime>) {
+    pub(super) fn observed(&mut self, id: InterestId, recheck: Option<Recheck>) {
         self.fresh.remove(&id);
-        self.next_expiry.remove(id);
-        if self.live.contains(&id) && let Some(at) = expires {
-            self.next_expiry.insert(at, id);
+        self.rechecks.remove(id);
+        if self.live.contains(&id) && let Some(recheck) = recheck {
+            self.rechecks.insert(id, recheck);
         }
     }
 
-    pub(super) fn next_expiry(&self) -> Option<WallTime> { self.next_expiry.heap.first().map(|(at, _)| *at) }
+    /// The node-clock instant at which the feed next asks the keepers whether a premise has passed.
+    pub(super) fn next_wake(&self) -> Option<WallTime> { self.rechecks.next_wake() }
 }
 
-/// Indexed min-heap. Removing an interest or replacing a deadline leaves no stale entries.
+/// When a stable witness is next judged: its clock premise in Store time, which only a keeper-witnessed lower bound
+/// can pass (X-7), and the node-clock instant at which the feed asks the keepers about it, which only schedules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Recheck {
+    pub premise: Timestamp,
+    pub wake: WallTime,
+}
+
+/// Every stable witness's recheck, ordered both by premise and by wake. Replacing or removing an interest leaves no
+/// stale entry in either order.
 #[derive(Default)]
-struct Expiries {
-    heap: Vec<(WallTime, InterestId)>,
-    positions: HashMap<InterestId, usize>,
+struct Rechecks {
+    by_premise: BTreeSet<(Timestamp, InterestId)>,
+    by_wake: BTreeSet<(WallTime, InterestId)>,
+    of: HashMap<InterestId, Recheck>,
 }
 
-impl Expiries {
-    fn insert(&mut self, at: WallTime, id: InterestId) {
-        let slot = self.heap.len();
-        self.heap.push((at, id));
-        self.positions.insert(id, slot);
-        self.up(slot);
+impl Rechecks {
+    fn insert(&mut self, id: InterestId, recheck: Recheck) {
+        self.remove(id);
+        self.by_premise.insert((recheck.premise, id));
+        self.by_wake.insert((recheck.wake, id));
+        self.of.insert(id, recheck);
     }
 
     fn remove(&mut self, id: InterestId) {
-        let Some(slot) = self.positions.remove(&id) else { return; };
-        self.heap.swap_remove(slot);
-        if let Some(&(_, moved)) = self.heap.get(slot) {
-            self.positions.insert(moved, slot);
-            if self.up(slot) == slot { self.down(slot); }
-        }
+        let Some(recheck) = self.of.remove(&id) else { return; };
+        self.by_premise.remove(&(recheck.premise, id));
+        self.by_wake.remove(&(recheck.wake, id));
     }
 
-    fn swap(&mut self, left: usize, right: usize) {
-        self.heap.swap(left, right);
-        self.positions.insert(self.heap[left].1, left);
-        self.positions.insert(self.heap[right].1, right);
-    }
+    fn next_wake(&self) -> Option<WallTime> { self.by_wake.first().map(|&(at, _)| at) }
 
-    fn up(&mut self, mut slot: usize) -> usize {
-        while slot > 0 {
-            let parent = (slot - 1) / 2;
-            if self.heap[parent] <= self.heap[slot] { break; }
-            self.swap(parent, slot);
-            slot = parent;
+    /// The premises a keeper lower bound has passed, which must be judged, and the wakes the node clock has passed,
+    /// which must be rescheduled.
+    fn due(&self, judged: Option<Timestamp>, woken: WallTime, ids: &mut BTreeSet<InterestId>) {
+        if let Some(lower) = judged {
+            ids.extend(self.by_premise.iter().take_while(|&&(premise, _)| premise <= lower).map(|&(_, id)| id));
         }
-        slot
-    }
-
-    fn down(&mut self, mut slot: usize) {
-        loop {
-            let left = slot * 2 + 1;
-            let right = left + 1;
-            let Some(first) = self.heap.get(left) else { break; };
-            let child = if self.heap.get(right).is_some_and(|second| second < first) { right } else { left };
-            if self.heap[slot] <= self.heap[child] { break; }
-            self.swap(slot, child);
-            slot = child;
-        }
-    }
-
-    fn due(&self, now: WallTime, ids: &mut BTreeSet<InterestId>) {
-        fn visit(heap: &[(WallTime, InterestId)], at: usize, now: WallTime, ids: &mut BTreeSet<InterestId>) {
-            let Some(&(expires, id)) = heap.get(at).filter(|(expires, _)| *expires <= now) else { return; };
-            debug_assert!(expires <= now);
-            ids.insert(id);
-            visit(heap, at * 2 + 1, now, ids);
-            visit(heap, at * 2 + 2, now, ids);
-        }
-        visit(&self.heap, 0, now, ids);
+        ids.extend(self.by_wake.iter().take_while(|&&(wake, _)| wake <= woken).map(|&(_, id)| id));
     }
 }
 
@@ -294,31 +278,40 @@ mod tests {
 
         let mut page = FeedActivity::default();
         page.record(FeedTouch::Place(data.clone(), keys.change_place(&data, b"home")));
-        assert_eq!(witnesses.candidates(&page, WallTime::from_micros(20)), BTreeSet::from([1]));
+        assert_eq!(witnesses.candidates(&page, None, WallTime::from_micros(20)), BTreeSet::from([1]));
 
         let mut membership = FeedActivity::default();
         membership.record(FeedTouch::Place(registry.clone(), keys.change_place(&registry, b"roster")));
-        assert_eq!(witnesses.candidates(&membership, WallTime::from_micros(20)), BTreeSet::from([1]));
+        assert_eq!(witnesses.candidates(&membership, None, WallTime::from_micros(20)), BTreeSet::from([1]));
     }
 
     #[test]
-    fn the_clock_selects_due_witnesses_without_a_touch_and_replacement_removes_old_deadlines() {
+    fn the_keeper_bound_selects_passed_premises_and_the_node_clock_only_reschedules() {
         let keys = LineageKeys::derive(&[7; 32]).unwrap();
         let witness = witnessed(&keys, "data", b"home", DerivedFootprint::place_selection());
+        let recheck = |premise, wake| Some(Recheck { premise: Timestamp(premise), wake: WallTime::from_micros(wake) });
         let mut witnesses = Witnesses::default();
-        for (id, at) in [(7, 45), (8, 30), (9, 60), (10, 40)] {
+        // Witness 8's wake was converted under a lead the node clock has since lost: its premise has passed the
+        // keeper bound although its wake has not.
+        for (id, premise, wake) in [(7, 45, 45), (8, 30, 90), (9, 60, 60), (10, 40, 40)] {
             witnesses.insert(id, &witness);
-            witnesses.observed(id, Some(WallTime::from_micros(at)));
+            witnesses.observed(id, recheck(premise, wake));
         }
-        witnesses.observed(8, Some(WallTime::from_micros(80)));
+        witnesses.observed(9, recheck(70, 70));
         witnesses.remove(10, &witness);
-        assert_eq!(witnesses.next_expiry(), Some(WallTime::from_micros(45)));
+        assert_eq!(witnesses.next_wake(), Some(WallTime::from_micros(45)));
         let idle = FeedActivity::default();
-        assert!(witnesses.candidates(&idle, WallTime::from_micros(44)).is_empty());
-        assert_eq!(witnesses.candidates(&idle, WallTime::from_micros(60)), BTreeSet::from([7, 9]));
+        assert!(witnesses.candidates(&idle, None, WallTime::from_micros(44)).is_empty());
+        assert_eq!(witnesses.candidates(&idle, Some(Timestamp(35)), WallTime::from_micros(44)), BTreeSet::from([8]),
+            "a premise the keeper bound passed is judged although the node clock has not reached its wake");
+        assert_eq!(witnesses.candidates(&idle, None, WallTime::from_micros(50)), BTreeSet::from([7]),
+            "a passed wake with no keeper answer is rescheduled, judged at the cut");
+        assert_eq!(witnesses.candidates(&idle, Some(Timestamp(45)), WallTime::from_micros(46)), BTreeSet::from([7, 8]));
         witnesses.observed(7, None);
-        assert_eq!(witnesses.next_expiry(), Some(WallTime::from_micros(60)));
-        assert_eq!(witnesses.candidates(&idle, WallTime::from_micros(60)), BTreeSet::from([9]));
+        witnesses.observed(8, None);
+        assert_eq!(witnesses.next_wake(), Some(WallTime::from_micros(70)));
+        assert!(witnesses.candidates(&idle, Some(Timestamp(69)), WallTime::from_micros(69)).is_empty());
+        assert_eq!(witnesses.candidates(&idle, Some(Timestamp(70)), WallTime::from_micros(0)), BTreeSet::from([9]));
     }
 
     #[test]
@@ -349,6 +342,6 @@ mod tests {
         // Calibration activity routed to (approx_table, home) selects the approximate vector watcher.
         let mut calibration = FeedActivity::default();
         calibration.record(FeedTouch::Place(approx_table.clone(), keys.change_place(&approx_table, b"home")));
-        assert_eq!(witnesses.candidates(&calibration, WallTime::from_micros(20)), BTreeSet::from([2]));
+        assert_eq!(witnesses.candidates(&calibration, None, WallTime::from_micros(20)), BTreeSet::from([2]));
     }
 }

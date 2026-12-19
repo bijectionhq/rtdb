@@ -4,7 +4,7 @@ use rtdb_adapter_api::evidence::edep;
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
-use crate::protocol::{interests::WatchedWitness, change_feed::{changes_read_refusal, require_feed_visibility}};
+use crate::protocol::{interests::{Recheck, WatchedWitness}, change_feed::{changes_read_refusal, require_feed_visibility}};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
@@ -183,8 +183,9 @@ impl FeedPort {
             advances.observed = Some(cut.basis.position());
             let wall = self.opened.wall.now();
             // A clock premise lapses only at a fresh keeper witness's lower bound, never at this node's clock (X-7):
-            // the round is taken when a stable witness's recheck instant is due, and its lead converts the next one.
-            let clock = if interests.next_witness_expiry().is_some_and(|due| due <= wall) {
+            // the round is taken when a stable witness's wake is due on the node clock, every premise that bound has
+            // passed is judged, and the round's lead converts each next premise into the node-clock wake.
+            let clock = if interests.next_witness_wake().is_some_and(|due| due <= wall) {
                 match self.opened.attachment().adapter_witnessed_lower().await {
                     Ok(lower) => WitnessClock::Witnessed { lower, wall },
                     Err(_) => WitnessClock::Unwitnessed { wall },
@@ -194,7 +195,7 @@ impl FeedPort {
             };
             let now = clock.stamp(cut.system_time);
             let activity = self.opened.attachment().adapter_witness_activity(head, after).await;
-            for (id, witness, scope) in interests.witness_candidates(&activity, wall) {
+            for (id, witness, scope) in interests.witness_candidates(&activity, clock.judged(), wall) {
                 let report = ReadReport::default();
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
                     Ok((LiveWitness::Invalidated { at }, dependency)) => {
@@ -213,7 +214,7 @@ impl FeedPort {
                         }
                     }
                     Ok((LiveWitness::Stable { expiry }, _)) => {
-                        advances.stable.push((id, expiry.map(|expiry| clock.wake_at(expiry))));
+                        advances.stable.push((id, expiry.map(|premise| Recheck { premise, wake: clock.wake_at(premise) })));
                     }
                     Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
                 }
@@ -241,6 +242,15 @@ enum WitnessClock {
 const UNWITNESSED_RECHECK: Duration = Duration::from_secs(1);
 
 impl WitnessClock {
+    /// The keeper lower bound this round passed premises at; `None` when no keeper was asked or none answered, and
+    /// then no premise is due by the clock.
+    fn judged(self) -> Option<Timestamp> {
+        match self {
+            Self::Witnessed { lower, .. } => Some(lower),
+            Self::Unasked | Self::Unwitnessed { .. } => None,
+        }
+    }
+
     fn stamp(self, cut: Timestamp) -> Timestamp {
         match self {
             Self::Witnessed { lower, .. } => lower.max(cut),
