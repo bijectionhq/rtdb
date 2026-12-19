@@ -15,6 +15,32 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
 
 use uuid::Uuid;
 
+/// The rehydrations one planning pass offers per table. Each returns up to [`rtdb_catalog::MAX_COLD_MANIFEST_RUNS`]
+/// runs to the hot catalog, and a pass plans one only for a table whose hot runs already carry every maintained key's
+/// section, so a table's archive comes back one manifest at a time, each backfilled before the next.
+const REHYDRATIONS_PER_PASS: usize = 1;
+
+/// The stays-cold verdicts [`StaysCold`] remembers; past it a further manifest is read again on each pass.
+const STAYS_COLD_MEMO: usize = 4096;
+
+/// Passive memo of the cold manifests, by content digest, that a rehydration can never return because a run has no
+/// published descriptor to return under (`ColdRunEntry::rehydrated` refuses it). The manifest's immutable bytes decide
+/// that verdict, so planning skips the manifest without reading it again. A verdict that depends on the head (a cap, a
+/// restore, settlement) is never remembered.
+#[derive(Default)]
+pub(super) struct StaysCold(std::sync::Mutex<std::collections::BTreeSet<[u8; 32]>>);
+
+impl StaysCold {
+    fn knows(&self, digest: &[u8; 32]) -> bool {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(digest)
+    }
+
+    fn remember(&self, digest: [u8; 32]) {
+        let mut known = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if known.len() < STAYS_COLD_MEMO { known.insert(digest); }
+    }
+}
+
 use super::{DomainJobs, JobRequest, JobRoot, JobWriter, Removal, SectionPlan, SuccessorSource};
 use crate::{MergeConfig, unit_purge::UnitPurge};
 
@@ -33,7 +59,7 @@ impl DomainJobs {
         let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
-            merge_config: MergeConfig::default(), erase_ledger_bytes, monotonic, removal,
+            merge_config: MergeConfig::default(), erase_ledger_bytes, monotonic, removal, stays_cold: StaysCold::default(),
         }
     }
 
@@ -72,11 +98,12 @@ impl DomainJobs {
         derived_retirement(entry.oid, catalog.at(), retirements.into_iter().map(Retirement::File).collect(), Vec::new()).map(Some)
     }
 
-    /// The rehydration of each cold manifest of `table` at `head` that a key of `keys` maintained on the table reaches
-    /// (only `manifest` where named), planned at `root`: the manifest's runs owe the key sections that backfill cannot
-    /// reach while they are cold. A manifest whose erasure settlement lags the table's last erase waits for it; one with a
-    /// run that cannot return under its recorded descriptor, or that the head would refuse to rehydrate (a restore or an
-    /// inherited cap clips a run), stays cold, and every read of the key keeps refusing `section-missing` while it does.
+    /// The rehydration of the first cold manifests of `table` at `head` that a key of `keys` maintained on the table
+    /// reaches (only `manifest` where named), at most [`REHYDRATIONS_PER_PASS`], planned at `root`: the manifest's runs owe
+    /// the key sections that backfill cannot reach while they are cold. A manifest whose erasure settlement lags the
+    /// table's last erase waits for it; one with a run that cannot return under its recorded descriptor (remembered in
+    /// [`StaysCold`], never read again), or that the head would refuse to rehydrate (a restore or an inherited cap clips a
+    /// run), stays cold, and every read of the key keeps refusing `section-missing` while it does.
     pub(in crate::jobs) async fn cold_rehydrations(
         &self, db_id: Uuid, root: JobRoot, head: &HeadState, table: &TableRef, keys: &[SectionKey], manifest: Option<&str>,
     ) -> Result<Vec<PublishRecord>> {
@@ -94,11 +121,16 @@ impl DomainJobs {
             && summary.erase_settled_through >= settled
             && manifest.is_none_or(|named| summary.manifest_key.as_str() == named))
         {
+            if records.len() == REHYDRATIONS_PER_PASS { break; }
+            if self.stays_cold.knows(&summary.manifest_sha256) { continue; }
             let loaded = read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
             if loaded.summary(summary.manifest_key.clone())? != *summary {
                 return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "A cold manifest differs from its root's archive"));
             }
-            if loaded.entries.iter().any(|run| run.rehydrated().is_err()) { continue; }
+            if loaded.entries.iter().any(|run| run.rehydrated().is_err()) {
+                self.stays_cold.remember(summary.manifest_sha256);
+                continue;
+            }
             let record = PublishRecord::cold_rehydration_of(
                 entry.oid, catalog.at(), *db_id.as_bytes(), table, root.digest, root.through, root.frontier(),
                 &summary.manifest_key, &loaded,
@@ -133,12 +165,14 @@ impl DomainJobs {
                 let cold = resident.cold_archive(table).is_some();
                 if resident.snapshot().trie_entries(table).is_empty() && !cold { return Ok(()); }
                 let maintained = self.maintained(&resident, &storage, table).await?;
+                let planned = plan.requests.len();
                 for key in &maintained.keys {
                     for trie in unsectioned(resident.snapshot(), key) {
                         plan.requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
                     }
                 }
-                if cold {
+                // The table's hot backfill runs first: a rehydration waits for a pass that plans no section of the table.
+                if cold && plan.requests.len() == planned {
                     for record in self.cold_rehydrations(db_id, root, &resident, table, &maintained.keys, None).await? {
                         let Some(rehydration) = record.cold_rehydration() else { continue };
                         plan.requests.push(JobRequest::cold_rehydration(
@@ -153,5 +187,25 @@ impl DomainJobs {
             }
         }
         Ok(plan)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stays_cold_verdict_is_remembered_by_digest_up_to_its_bound() {
+        let memo = StaysCold::default();
+        assert!(!memo.knows(&[1; 32]));
+        memo.remember([1; 32]);
+        assert!(memo.knows(&[1; 32]) && !memo.knows(&[2; 32]));
+        for index in 0..STAYS_COLD_MEMO as u32 {
+            let mut digest = [0; 32];
+            digest[..4].copy_from_slice(&index.to_be_bytes());
+            memo.remember(digest);
+        }
+        memo.remember([9; 32]);
+        assert!(!memo.knows(&[9; 32]), "a full memo reads further manifests again rather than grow");
     }
 }

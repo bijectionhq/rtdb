@@ -126,6 +126,7 @@ pub struct DomainJobs {
     erase_ledger_bytes: u64,
     monotonic: Arc<dyn Monotonic>,
     removal: Removal,
+    stays_cold: index_planning::StaysCold,
 }
 
 /// The time the physical removal is judged on (SHARD-v2 §5.1 K11, X20): the keepers' witness through the effects port, the same

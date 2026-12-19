@@ -50,6 +50,9 @@ Flush and replay use the ordinary signed-section path, while compaction rebuilds
 An inherited section applies its fork cap, while a filtered fork materializes occupancy from its inherited rows during birth.
 Old files enter coverage through index maintenance.
 Runs a SQL table offloaded to its cold archive before it gained the index enter it after `DomainJobs::section_requests` plans a `JobKind::ColdRehydration` for their manifest and the catalog returns them to the hot catalog; until then `cold_unsectioned` counts them missing and every section read refuses `section-missing`.
+Planning returns one manifest per table per pass, and only in a pass that plans no hot section of the table, so a table's archive comes back one manifest at a time, each backfilled before the next.
+A manifest that can never return (a run read through an erase overlay) is remembered by digest in a bounded memo and not read again.
+Rehydration is permanent: offload withholds the table while it maintains the index, so adding an index to a table with a long offloaded history moves that history back into the hot catalog for good, with the checkpoint and failover size offload exists to avoid.
 The serving read requires complete coverage and opens only index sections.
 
 ## Scope and invariants
