@@ -131,6 +131,12 @@ impl BloomFilter {
         Ok(hashes(first, second))
     }
 
+    /// The positions to probe in a persisted column Bloom filter written under `seed` for raw bytes.
+    pub fn byte_positions(bytes: &[u8], seed: StatsSeed) -> [u32; BLOOM_K as usize] {
+        let (first, second) = hash_bytes(bytes, seed);
+        hashes(first, second)
+    }
+
     pub fn intersects(&self, other: &Self) -> bool { !self.bitmap.is_disjoint(&other.bitmap) }
     pub fn cardinality(&self) -> u64 { self.bitmap.len() }
 }

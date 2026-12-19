@@ -88,6 +88,12 @@ pub fn byte_bounds_meet((min, max): (&[u8], &[u8]), lo: &[u8], hi: &[u8]) -> boo
     lo <= max && (hi.is_empty() || min < hi)
 }
 
+/// Whether a page whose byte column has `bounds` may hold a value equal to `target`.
+pub fn byte_bounds_contain((min, max): (&[u8], &[u8]), target: &[u8]) -> bool {
+    let prefix = &target[..target.len().min(BYTE_BOUND_PREFIX)];
+    min <= prefix && prefix <= max
+}
+
 fn byte_cell(array: &dyn Array, row: usize) -> Option<&[u8]> {
     if array.is_null(row) { return None; }
     if let Some(values) = array.as_any().downcast_ref::<StringArray>() { return Some(values.value(row).as_bytes()); }
@@ -845,5 +851,21 @@ mod float_list_tests {
         let nulls = builder.finish();
         let field = Field::new("embedding", nulls.data_type().clone(), true);
         assert_eq!(present_cells(&field, &nulls, &Mask::All), Some(0));
+    }
+
+    #[test]
+    fn byte_bounds_contain_is_sound_for_short_and_truncated_prefixes() {
+        let long = vec![b'k'; BYTE_BOUND_PREFIX + 8];
+        let longer_after = [vec![b'k'; BYTE_BOUND_PREFIX], b"zzz".to_vec()].concat();
+        let bounds = (&b"c"[..], &b"m"[..]);
+        assert!(byte_bounds_contain(bounds, b"c"));
+        assert!(byte_bounds_contain(bounds, b"h"));
+        assert!(byte_bounds_contain(bounds, b"m"));
+        assert!(!byte_bounds_contain(bounds, b""));
+        assert!(!byte_bounds_contain(bounds, b"b"));
+        assert!(!byte_bounds_contain(bounds, b"ma"));
+        assert!(byte_bounds_contain((&long[..BYTE_BOUND_PREFIX], &long[..BYTE_BOUND_PREFIX]), &long));
+        assert!(byte_bounds_contain((&long[..BYTE_BOUND_PREFIX], &long[..BYTE_BOUND_PREFIX]), &longer_after));
+        assert!(!byte_bounds_contain((&long[..BYTE_BOUND_PREFIX], &long[..BYTE_BOUND_PREFIX]), b"j"));
     }
 }

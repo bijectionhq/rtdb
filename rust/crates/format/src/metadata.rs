@@ -25,7 +25,7 @@ const PAGE_DIRECTORY: &str = "rtdb.page_directory";
 /// The file's column sketches: by column name, the union over its pages of [`crate::hll::from_event_batch`].
 const COLUMN_SKETCHES: &str = "rtdb.column_sketches";
 
-pub use crate::statistics::{BYTE_BOUND_PREFIX, byte_bounds_meet, column_metadata, columns_for_event_page};
+pub use crate::statistics::{BYTE_BOUND_PREFIX, byte_bounds_contain, byte_bounds_meet, column_metadata, columns_for_event_page};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MetadataNode {
@@ -39,7 +39,7 @@ pub enum MetadataNode {
 pub struct LeafColumns(Arc<LeafSource>);
 enum LeafSource {
     Decoded(Vec<Value>),
-    Page(StructArray, Arc<Vec<[u8; 16]>>),
+    Page(StructArray, Arc<Vec<[u8; 16]>>, usize),
     Stored { field: Arc<Field>, columns: ArrayRef, offset: usize, statistics: Option<StoredStatistics> },
 }
 
@@ -51,7 +51,7 @@ struct StoredStatistics {
 impl LeafColumns {
     pub(crate) fn physical_iids(&self) -> Result<&[[u8; 16]]> {
         match self.0.as_ref() {
-            LeafSource::Page(_, physical) => Ok(physical),
+            LeafSource::Page(_, physical, _) => Ok(physical),
             LeafSource::Decoded(_) | LeafSource::Stored { .. } => Err(invalid("A new run requires the physical page IIDs")),
         }
     }
@@ -60,7 +60,7 @@ impl LeafColumns {
     pub fn values(&self) -> Result<std::borrow::Cow<'_, [Value]>> {
         match self.0.as_ref() {
             LeafSource::Decoded(columns) => Ok(std::borrow::Cow::Borrowed(columns)),
-            LeafSource::Page(page, _) => {
+            LeafSource::Page(page, _, _) => {
                 let field = Field::new("$data$", page.data_type().clone(), false);
                 let reader = rtdb_columnar::ColumnReader::new(&field)?;
                 let values = (0..page.len()).map(|row| {
@@ -81,7 +81,7 @@ impl LeafColumns {
 pub struct LeafStatistics<'a>(StatisticsSource<'a>);
 enum StatisticsSource<'a> {
     Values(std::borrow::Cow<'a, [Value]>),
-    Arrow { field: Option<&'a Field>, records: &'a dyn Array, rows: std::ops::Range<usize> },
+    Arrow { field: Option<&'a Field>, records: &'a dyn Array, rows: std::ops::Range<usize>, base: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -93,12 +93,12 @@ pub struct ColumnStatistics<'a>(StatisticCell<'a>);
 impl LeafColumns {
     pub fn statistics(&self) -> Result<LeafStatistics<'_>> {
         match self.0.as_ref() {
-            LeafSource::Page(records, _) => return Ok(LeafStatistics(StatisticsSource::Arrow {
-                field: None, records, rows: 0..records.len(),
+            LeafSource::Page(records, _, base) => return Ok(LeafStatistics(StatisticsSource::Arrow {
+                field: None, records, rows: 0..records.len(), base: *base,
             })),
             LeafSource::Stored { statistics: Some(stats), .. } => {
                 return Ok(LeafStatistics(StatisticsSource::Arrow {
-                    field: Some(&stats.field), records: stats.records.as_ref(), rows: stats.rows.clone(),
+                    field: Some(&stats.field), records: stats.records.as_ref(), rows: stats.rows.clone(), base: stats.rows.start,
                 }));
             }
             LeafSource::Stored { field, columns, offset, .. } => {
@@ -107,7 +107,8 @@ impl LeafColumns {
                     && cell.sequence_kind() == Some(rtdb_value::logical::ListKind::List)
                     && records.data_type() == field.data_type()
                     && typed_statistics_layout(field) {
-                    return Ok(LeafStatistics(StatisticsSource::Arrow { field: Some(field), records, rows }));
+                    let base = rows.start;
+                    return Ok(LeafStatistics(StatisticsSource::Arrow { field: Some(field), records, rows, base }));
                 }
             }
             LeafSource::Decoded(_) => {}
@@ -117,15 +118,38 @@ impl LeafColumns {
 }
 
 impl LeafStatistics<'_> {
-    fn columns(&self) -> impl Iterator<Item = ColumnStatistics<'_>> {
-        let len = match &self.0 { StatisticsSource::Arrow { rows, .. } => rows.len(), StatisticsSource::Values(values) => values.len() };
-        (0..len).map(|position| ColumnStatistics(match &self.0 {
-            StatisticsSource::Arrow { field: Some(field), records, rows } => StatisticCell::Arrow(ArrowCell {
+    fn len(&self) -> usize {
+        match &self.0 {
+            StatisticsSource::Arrow { rows, .. } => rows.len(),
+            StatisticsSource::Values(values) => values.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+
+    fn base_offset(&self) -> usize {
+        match &self.0 {
+            StatisticsSource::Arrow { base, .. } => *base,
+            StatisticsSource::Values(_) => 0,
+        }
+    }
+
+    fn column_at(&self, position: usize) -> Option<ColumnStatistics<'_>> {
+        if position >= self.len() { return None; }
+        Some(ColumnStatistics(match &self.0 {
+            StatisticsSource::Arrow { field: Some(field), records, rows, .. } => StatisticCell::Arrow(ArrowCell {
                 field, array: *records, row: rows.start + position,
             }),
-            StatisticsSource::Arrow { field: None, records, rows } => StatisticCell::Record(records.as_any().downcast_ref::<StructArray>().expect("page statistics are a struct"), rows.start + position),
+            StatisticsSource::Arrow { field: None, records, rows, .. } => StatisticCell::Record(
+                records.as_any().downcast_ref::<StructArray>().expect("page statistics are a struct"),
+                rows.start + position,
+            ),
             StatisticsSource::Values(values) => StatisticCell::Value(&values[position]),
         }))
+    }
+
+    fn columns(&self) -> impl Iterator<Item = ColumnStatistics<'_>> {
+        (0..self.len()).filter_map(|position| self.column_at(position))
     }
 
     pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = ColumnStatistics<'a>> {
@@ -134,6 +158,14 @@ impl LeafStatistics<'_> {
 
     pub fn root_column(&self, name: &str) -> Option<ColumnStatistics<'_>> {
         self.columns().find(|column| column.name() == Some(name) && column.flag("root-col?") == Some(true))
+    }
+
+    /// Resolves the element column summary of a root list or set column (such as `_units`), if recorded.
+    pub fn list_element_column(&self, name: &str) -> Option<ColumnStatistics<'_>> {
+        let column = self.root_column(name)?;
+        let child = column.child_index("list").or_else(|| column.child_index("set"))?;
+        let local = usize::try_from(child).ok()?.checked_sub(self.base_offset())?;
+        self.column_at(local)
     }
 
     /// Whether a column other than `_iid`, whose bloom every leaf carries, carries one: whether the leaf's writer
@@ -226,6 +258,13 @@ impl<'a> ColumnStatistics<'a> {
         match self.0.field("bytes")?.field("bloom")? {
             StatisticCell::Value(Value::Binary(value)) => Some(value),
             cell => cell.primitive::<arrow_array::BinaryArray>().map(|(values, row)| values.value(row)),
+        }
+    }
+
+    pub fn child_index(self, flavour: &str) -> Option<i32> {
+        match self.0.field(flavour)? {
+            StatisticCell::Value(Value::I32(index)) => Some(*index),
+            cell => cell.primitive::<arrow_array::Int32Array>().map(|(values, row)| values.value(row)),
         }
     }
 }
@@ -345,7 +384,7 @@ fn retained_node_bytes(node: &MetadataNode) -> Result<usize> {
         MetadataNode::Leaf { columns, .. } => {
             let columns = match columns.0.as_ref() {
                 LeafSource::Decoded(columns) => columns,
-                LeafSource::Page(page, physical) => return physical.capacity().checked_mul(16)
+                LeafSource::Page(page, physical, _) => return physical.capacity().checked_mul(16)
                     .and_then(|bytes| bytes.checked_add(page.get_array_memory_size()))
                     .and_then(|bytes| bytes.checked_add(base)).ok_or_else(metadata_size),
                 LeafSource::Stored { .. } => return Ok(base),
@@ -433,20 +472,20 @@ impl MetadataBuilder {
         if *seed != self.blooms.seed { return Err(invalid("Prepared statistics were hashed under another lineage's seed")); }
         if matches!(self.sketches, SketchFold::Folding(_)) { self.sketches = SketchFold::Incomplete; }
         let base = i32::try_from(self.column_count).map_err(invalid)?;
-        let LeafSource::Page(columns, physical) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
+        let LeafSource::Page(columns, physical, _) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
         if base == 0 || !crate::statistics::has_child_offsets(columns) {
             return Ok((self.append_leaf(page, page.columns.clone())?, Arc::clone(retained)));
         }
         let mut reservation = memory.reserve(retained.bytes())?;
         let columns = crate::statistics::offset_page_children(columns, base)?;
-        let columns = LeafColumns(Arc::new(LeafSource::Page(columns, Arc::clone(physical))));
+        let columns = LeafColumns(Arc::new(LeafSource::Page(columns, Arc::clone(physical), self.column_count)));
         retain_leaf_metadata(&mut reservation, &columns)?;
         let index = self.append_leaf(page, columns)?;
         Ok((index, reservation))
     }
 
     fn append_leaf(&mut self, page: &LeafMetadata, columns: LeafColumns) -> Result<usize> {
-        let LeafSource::Page(records, _) = columns.0.as_ref() else { unreachable!("Leaf requires page statistics"); };
+        let LeafSource::Page(records, _, _) = columns.0.as_ref() else { unreachable!("Leaf requires page statistics"); };
         let column_count = self.column_count.checked_add(records.len()).ok_or_else(|| invalid("Metadata column count overflow"))?;
         i32::try_from(column_count).map_err(invalid)?;
         let row_count = self.row_count.checked_add(i64::try_from(page.rows).map_err(invalid)?).ok_or_else(|| invalid("Metadata row count overflow"))?;
@@ -560,7 +599,8 @@ impl LeafMetadata {
             temporal.max_system_from = Some(temporal.max_system_from.unwrap_or(i64::MIN).max(system));
         }
         let columns = crate::statistics::page_statistics(batch, blooms, base)?;
-        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns, Arc::new(physical)))), rows: batch.num_rows(), temporal, iids })
+        let base_offset = usize::try_from(base).map_err(invalid)?;
+        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns, Arc::new(physical), base_offset))), rows: batch.num_rows(), temporal, iids })
     }
 }
 
@@ -752,7 +792,7 @@ impl MetadataFile {
             let MetadataNode::Leaf { columns, .. } = node else { return None };
             match columns.0.as_ref() {
                 LeafSource::Stored { columns, .. } => Some(columns),
-                LeafSource::Decoded(_) | LeafSource::Page(_, _) => None,
+                LeafSource::Decoded(_) | LeafSource::Page(_, _, _) => None,
             }
         });
         let column_bytes = columns.map_or(Ok(0), stored_column_bytes)?;
@@ -787,11 +827,11 @@ impl MetadataFile {
                 MetadataNode::Leaf { data_page_index, columns } => {
                     i32::try_from(*data_page_index).map_err(invalid)?;
                     match columns.0.as_ref() {
-                        LeafSource::Page(page, _) if page_layouts.insert(page.data_type()) => {
+                        LeafSource::Page(page, _, _) if page_layouts.insert(page.data_type()) => {
                             let field = Field::new("$data$", page.data_type().clone(), false);
                             column_types.push(rtdb_columnar::from_field(&field)?);
                         }
-                        LeafSource::Page(_, _) => {}
+                        LeafSource::Page(_, _, _) => {}
                         _ => column_types.extend(columns.values()?.iter().map(Value::logical_type)),
                     }
                 }
@@ -1109,7 +1149,7 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
     }
     if supports_direct_statistics(item.data_type()) {
         let spans: Option<Vec<_>> = leaves.iter().map(|columns| match columns.0.as_ref() {
-            LeafSource::Page(page, _) => Some(StatisticsSpan::Present(page)),
+            LeafSource::Page(page, _, _) => Some(StatisticsSpan::Present(page)),
             _ => None,
         }).collect();
         if let Some(spans) = spans {
@@ -1124,7 +1164,7 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
     let mut ends = vec![0];
     let arrays = leaves.iter().map(|columns| {
         let array = match columns.0.as_ref() {
-            LeafSource::Page(page, _) => align_statistics(item, page),
+            LeafSource::Page(page, _, _) => align_statistics(item, page),
             _ => build_field_values(item, &columns.values()?),
         }?;
         push_statistics_offset(&mut ends, array.len())?;
@@ -1458,7 +1498,7 @@ mod metadata_wave_tests {
             let value: ArrayRef = Arc::new(Int32Array::from(vec![1]));
             let arrays = vec![value; names.len()];
             let records = StructArray::try_new(fields, arrays, None).unwrap();
-            LeafColumns(Arc::new(LeafSource::Page(records, Arc::default())))
+            LeafColumns(Arc::new(LeafSource::Page(records, Arc::default(), 0)))
         };
         let decoded = LeafColumns::new(vec![Value::Struct(StructFields::from([
             ("quantity".into(), Value::F64(1.0)),
@@ -1522,7 +1562,7 @@ mod metadata_wave_tests {
                     let page = crate::batch::build_event_batch_with_recency(&events, Some(fields), None, recency).unwrap();
                     let leaf = file.write_leaf(&page).unwrap();
                     let MetadataNode::Leaf { columns, .. } = &file.nodes[leaf] else { panic!("expected leaf") };
-                    assert!(matches!(columns.0.as_ref(), LeafSource::Page(_, _)));
+                    assert!(matches!(columns.0.as_ref(), LeafSource::Page(_, _, _)));
                     assert_eq!(columns.statistics().unwrap().root_column("a").unwrap().count(), Some(1));
                 }
                 let first = file.write_iid_branch([Some(1), Some(2), Some(3), Some(4)]).unwrap();
@@ -1672,5 +1712,64 @@ mod metadata_wave_tests {
         drop(file);
         drop(bytes);
         assert_eq!(n.values().as_ref(), &[-1, 4, 6]);
+    }
+
+    #[test]
+    fn list_element_column_resolves_units_bounds_and_bloom_across_multi_leaf_runs() {
+        use crate::bloom::BloomFilter;
+        let seed = StatsSeed::from_subkey(&[0x3c; 32]);
+        let make_page = |iid_byte: u8, place: &[u8], units: &[&[u8]]| {
+            let row = StructFields::from([
+                ("_place".to_owned(), Value::Binary(place.to_vec())),
+                ("_units".to_owned(), Value::list(units.iter().map(|u| Value::Binary(u.to_vec())).collect())),
+            ]);
+            let fields = row.iter().map(|(name, val)| (name.clone(), val.logical_type())).collect::<StructFields<_>>();
+            let events = [StoredEvent {
+                admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                iid: Iid([iid_byte; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+                operation: StoredOperation::Put(row), recency: None,
+            }];
+            crate::batch::build_event_batch(&events, Some(fields), None).unwrap()
+        };
+        let page0 = make_page(0x10, b"place-a", &[b"unit-a1", b"unit-a2"]);
+        let page1 = make_page(0x90, b"place-b", &[b"unit-b1"]);
+        for calculate_blooms in [false, true] {
+            let mut builder = MetadataBuilder::new(false, calculate_blooms, seed);
+            let l0 = builder.write_leaf(&page0).unwrap();
+            let l1 = builder.write_leaf(&page1).unwrap();
+            builder.write_iid_branch([Some(l0), None, Some(l1), None]).unwrap();
+            let (in_memory, _) = builder.finish(35 * 86_400_000_000).unwrap();
+            let encoded = in_memory.write().unwrap();
+            let reopened = MetadataFile::read(encoded.into()).unwrap();
+            for file in [&in_memory, &reopened] {
+                let leaves: Vec<&LeafColumns> = file.nodes().iter().filter_map(|node| match node {
+                    MetadataNode::Leaf { columns, .. } => Some(columns),
+                    _ => None,
+                }).collect();
+                assert_eq!(leaves.len(), 2);
+
+                let stats0 = leaves[0].statistics().unwrap();
+                let elem0 = stats0.list_element_column("_units").unwrap();
+                assert_eq!(elem0.count(), Some(2));
+                assert_eq!(elem0.byte_bounds(), Some((&b"unit-a1"[..], &b"unit-a2"[..])));
+
+                let stats1 = leaves[1].statistics().unwrap();
+                let elem1 = stats1.list_element_column("_units").unwrap();
+                assert_eq!(elem1.count(), Some(1));
+                assert_eq!(elem1.byte_bounds(), Some((&b"unit-b1"[..], &b"unit-b1"[..])));
+
+                if calculate_blooms {
+                    let pos_a1 = BloomFilter::byte_positions(b"unit-a1", seed);
+                    let pos_b1 = BloomFilter::byte_positions(b"unit-b1", seed);
+                    assert!(BloomFilter::contains_serialized_positions(elem0.bloom().unwrap(), &pos_a1).unwrap());
+                    assert!(!BloomFilter::contains_serialized_positions(elem0.bloom().unwrap(), &pos_b1).unwrap());
+                    assert!(BloomFilter::contains_serialized_positions(elem1.bloom().unwrap(), &pos_b1).unwrap());
+                    assert!(!BloomFilter::contains_serialized_positions(elem1.bloom().unwrap(), &pos_a1).unwrap());
+                } else {
+                    assert!(elem0.bloom().is_none());
+                    assert!(elem1.bloom().is_none());
+                }
+            }
+        }
     }
 }

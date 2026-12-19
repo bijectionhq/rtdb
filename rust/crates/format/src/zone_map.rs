@@ -599,6 +599,9 @@ impl PageZoneMap {
         if self.erasure_unit_bloom == 0 {
             return false;
         }
+        if (self.flags & FLAG_EXACT_UNIT_BITSET) != 0 {
+            return true;
+        }
         let query_mask = unit_mask(zone_map_salt, units.iter());
         (self.erasure_unit_bloom & query_mask) != 0
     }
@@ -1193,6 +1196,10 @@ mod tests {
         let at_epoch = ZoneMapFilter::unrestricted()
             .with_closed_units(ClosedUnitsFilter::empty().with_epoch(42));
         assert_eq!(zm_epoch.evaluate(None, &at_epoch), ZoneMapDecision::SkipAllErased);
+
+        // Salted-digest unit membership conservatively returns true on exact interned bitsets.
+        let salt = derive_zone_map_salt(&[0x99; 32]);
+        assert!(zm.may_contain_any_erasure_unit(&salt, &[UnitDigest::of(b"any-unit").0]));
     }
 
     #[test]
