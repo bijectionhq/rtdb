@@ -216,7 +216,7 @@ theorem online_origin (q : Challenge) (cell nonce boot stop us : Nat)
     (accepted : duration q (.measured cell nonce boot stop) = some us) :
     q.cell = cell ∧ q.nonce = nonce ∧ nonce ≠ 0 ∧ q.boot = boot ∧ q.startNs ≤ stop ∧
     stop - q.startNs ≤ us * 1000 ∧ us * 1000 < stop - q.startNs + 1000 := by
-  unfold duration at accepted
+  simp only [duration] at accepted
   split at accepted
   · rename_i h
     cases accepted
@@ -236,7 +236,7 @@ def lowerInput (atUs : Int) (signed policy : Bounds) : Int :=
 theorem strengthen_input (atUs : Int) (signed old requested : Bounds) :
     lowerInput atUs signed (fleetBounds ⟨old, some requested⟩) =
       min (lowerInput atUs signed old) (lowerInput atUs signed requested) := by
-  simp only [lowerInput, fleetBounds]
+  simp only [lowerInput, fleetBounds, Int.ofNat_eq_natCast]
   omega
 
 example : duration ⟨1, 3, 5, 0⟩ (.measured 1 3 6 1000) = none := by decide
