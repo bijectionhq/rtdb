@@ -363,7 +363,7 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
     let claims = collection.claims(DATABASE).await.unwrap().remove(&unit).expect("both uploads claimed the unit");
     assert_eq!(claims.len(), 2);
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
-    reclamation.release_rooted(&collection, &unit, Some(seal), &claims).await.unwrap();
+    reclamation.release_rooted(&collection, &[(unit.clone(), Some(seal), claims.as_slice())]).await.unwrap();
     assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec![unit.to_string()]));
     assert!(!collection.claims(DATABASE).await.unwrap().contains_key(&unit));
 

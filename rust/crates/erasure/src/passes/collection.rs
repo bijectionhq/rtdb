@@ -1349,12 +1349,18 @@ impl Reclamation<'_> {
         }
         let rooted: Vec<ObjectKey> = published.chain(certifications).filter(|key| claims.contains_key(key)).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&rooted).await?.into_iter().collect();
-        for key in &rooted {
-            let writer_claims: Vec<Claim> = claims[key].iter()
-                .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
-                .cloned().collect();
-            self.release_rooted(&collection, key, seals.get(key).copied(), &writer_claims).await?;
-        }
+        let writer_claims: Vec<(ObjectKey, Option<UnitSeal>, Vec<Claim>)> = rooted.iter()
+            .map(|key| {
+                let writer: Vec<Claim> = claims[key].iter()
+                    .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
+                    .cloned().collect();
+                (key.clone(), seals.get(key).copied(), writer)
+            })
+            .collect();
+        let batch: Vec<(ObjectKey, Option<UnitSeal>, &[Claim])> = writer_claims.iter()
+            .map(|(key, seal, writer)| (key.clone(), *seal, writer.as_slice()))
+            .collect();
+        self.release_rooted(&collection, &batch).await?;
         let mut collected = Collected::default();
         for (record_key, record) in records {
             if family.root_set.holds_before(db, record.at) {
@@ -1544,23 +1550,28 @@ impl Reclamation<'_> {
         }
     }
 
-    /// Releases `claims`, upload claims on `key`, which a root (or an erase's view) reaches: the one decision point of
-    /// keyring coverage (lane 14, census K1). A sealed unit's keyring is kept live by a live upload claim on that keyring
-    /// or by the name it records; this moves the unit from the first to the second, naming it on the keyring its `seal`
-    /// names ([`rtdb_keys::keyrings::UnitKeyrings::cover`]) before any claim is released, whoever's upload sealed it.
-    /// So an adoption by a later writer, whose claim names its own keyring, never leaves the sealing keyring covered by
-    /// nothing (RTDB #6). A crash between the two repeats the cover harmlessly. A keyring already retired refuses and keeps
-    /// the claims.
+    /// Releases each object's upload claims in `rooted`, objects a root (or an erase's view) reaches, with the seal each is
+    /// stored under: the one decision point of keyring coverage (lane 14, census K1). A sealed unit's keyring is kept live
+    /// by a live upload claim on that keyring or by the name it records; this moves each unit from the first to the second,
+    /// naming it on the keyring its seal names ([`rtdb_keys::keyrings::UnitKeyrings::cover`], one update per keyring)
+    /// before any claim is released, whoever's upload sealed it. So an adoption by a later writer, whose claim names its
+    /// own keyring, never leaves the sealing keyring covered by nothing (RTDB #6). A crash between the two repeats the
+    /// cover harmlessly. A keyring already retired refuses and keeps every claim of the batch.
     async fn release_rooted(
-        &self, collection: &CollectionRecords<'_>, key: &ObjectKey, seal: Option<UnitSeal>, claims: &[Claim],
+        &self, collection: &CollectionRecords<'_>, rooted: &[(ObjectKey, Option<UnitSeal>, &[Claim])],
     ) -> Result<()> {
-        if claims.is_empty() {
-            return Ok(());
+        let sealed: Vec<(ObjectKey, UnitSeal)> = rooted.iter()
+            .filter(|(_, _, claims)| !claims.is_empty())
+            .filter_map(|(key, seal, _)| seal.map(|seal| (key.clone(), seal)))
+            .collect();
+        if !sealed.is_empty() {
+            self.storage.units().keys().cover(&sealed).await?;
         }
-        if let Some(seal) = seal {
-            self.storage.units().keys().cover(&[(key.clone(), seal)]).await?;
+        for (_, _, claims) in rooted {
+            if !claims.is_empty() {
+                collection.release_claims(claims).await?;
+            }
         }
-        collection.release_claims(claims).await?;
         Ok(())
     }
 
@@ -1787,14 +1798,14 @@ impl Reclamation<'_> {
             };
             match decision {
                 RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
-                    self.release_rooted(&collection, key, seals.get(key).copied(), claims_of_key).await?;
+                    self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
                     continue;
                 }
                 RemovalDecision::Keep(_) => continue,
                 RemovalDecision::Delete => {}
             }
             if self.is_current_root_object(family, db, key).await? {
-                self.release_rooted(&collection, key, seals.get(key).copied(), claims_of_key).await?;
+                self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
                 continue;
             }
             let issuers: BTreeSet<Uuid> = claims_of_key.iter().filter_map(|claim| match claim.claimant {
@@ -1813,7 +1824,7 @@ impl Reclamation<'_> {
                 }
             }
             if read {
-                self.release_rooted(&collection, key, seals.get(key).copied(), claims_of_key).await?;
+                self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
                 continue;
             }
             if let Some(error) = erase_err {
