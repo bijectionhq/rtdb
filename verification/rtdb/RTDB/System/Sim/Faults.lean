@@ -12,7 +12,7 @@ inductive Phase where
 inductive FaultClass where
   | crash | media | net | clock | clockBeyond | route | reconciler | slowNode
   | deploy | object | objectViolation | key | gateway | keeper | majorityLoss
-  | custodian | sealExtend | worker | principal | load | issuer | scale | gray
+  | custodian | sealExtend | worker | principal | load | issuer | scale
   | nameRegistry | zone | zonePlusOne
   deriving DecidableEq, Repr
 
@@ -72,24 +72,40 @@ inductive FaultMode where
 /-- The simulation oracles that a harness executes. Each names a Lean law and a Rust oracle in
 `rust/crates/host/tests/support/`: `history` and `linearizable` are `HostHistory` and `Linearized`
 (`history_law.rs`); the others are `Oracles/Primitives.lean` and `resourceBudget`, executed by
-`storage_law.rs`. `verification/rtdb/TRACE.md` § Simulation oracles maps each to its harness. -/
+`storage_law.rs`. `lease` is the `Logkeeper.Lease` composition (a WitnessedTime fence, a
+Settlement end) with the clock clauses of `Logkeeper.WitnessedTime` section `Clocks`.
+`verification/rtdb/TRACE.md` § Simulation oracles maps each to its harness. -/
 inductive OracleId where
-  | history | linearizable | bounded | loss | settlement | fold | time | reclamation
+  | history | linearizable | bounded | loss | settlement | fold | time | lease | reclamation
   deriving DecidableEq, Repr
 
 def oracleCatalog : List (OracleId × Stage) :=
   [(.history, .phase1aRed), (.linearizable, .phase1aRed), (.bounded, .phase1aRed),
    (.loss, .phase1aRed), (.settlement, .phase1aRed), (.fold, .phase1aRed),
-   (.time, .phase1aRed), (.reclamation, .phase1aRed)]
+   (.time, .phase1aRed), (.lease, .phase1aRed), (.reclamation, .phase1aRed)]
 
 theorem all_oracles_catalogued (oracle : OracleId) : oracle ∈ oracleCatalog.map Prod.fst := by
   cases oracle <;> decide
 
-/-- A negative control: a planted fault and the harnessed oracle that must reject it, or `none`
-where no harnessed oracle checks its guarantee (`unboundControls`). -/
+/-- A negative control: a planted fault, the harnessed oracle that must reject it (`judge`), and
+the shape law that oracle checks (`law`: its Lean name, then its Rust rule). A control with no
+judge is not representable: Phase 20 lane 08 bound or deleted every control that had none.
+
+Deleted controls, each with its reason (no shape law states what they planted, and the
+17 catalogue oracles that named them stay deleted, owner decision 5):
+* liveness, which no shape law states (`ServiceProgress` has no theorem): `NC-SLOWDOWN`,
+  `NC-J4-PREAMBLE`, `NC-FAILOVER-STARVED`, `NC-GRAY` (the class `gray` went with its only control;
+  its assumptions `rtNode` and `reach` stay exercised by `crash`, `net` and `gateway`);
+* authentication, authorization and identity, discharged outside the simulation (`outOfSim`:
+  `lkCrypto`; `rtAuth` and `clientPrincipal` by the principal class's remaining control):
+  `NC-UNAUTH`, `NC-PRINCIPAL`, `NC-CHANNEL`, `NC-GRANT-FOREIGN-SIGNER`, `NC-INCARNATION`,
+  `NC-J9-JOURNAL`;
+* routing efficiency, which breaks no guarantee: `NC-SCAN`, `NC-J3-FEED`, `NC-J5-HINTEARLY`;
+* plaintext at rest, judged only by the archived canary oracle: `NC-PLAINTEXT`. -/
 structure Control where
   name : String
-  oracle : Option OracleId
+  judge : OracleId
+  law : String
   gatesFrom : Stage
   deriving DecidableEq, Repr
 
@@ -122,110 +138,134 @@ private def phase2Phases : List Scope :=
 private def allPhases : List Scope :=
   ⟨.phase1aRed, phase1aPhases⟩ :: ⟨.phase1b, [.keeperGuard, .adapterServing]⟩ :: phase2Phases
 
+/-! The law each control's judge checks: its Lean name, then the Rust rule the oracle decides
+through (`rust/crates/host/tests/support/`). -/
+
+private def hist (clause rust : String) : String :=
+  s!"RTDB.System.Sim.HostHistory.{clause}; history_law::{rust} (History)"
+private def lin (clause rust : String) : String :=
+  s!"RTDB.System.Sim.Linearized.{clause}; history_law::{rust} (Linearized)"
+private def frontier : String :=
+  "Logkeeper.Settlement.Frontier.survives_iff (RTDB.System.Sim.survivingPrefix); storage_law::declared_loss"
+private def witnessed : String :=
+  "Logkeeper.WitnessedTime.passed_true_at_decision, passed_run_monotone (RTDB.System.Sim.timeWatch); " ++
+    "logkeeper_law::judge_witness, storage_law::TimeWatch"
+private def notYet : String :=
+  "Logkeeper.WitnessedTime.judge_notYet_sound (RTDB.System.Sim.timeWatch); logkeeper_law::judge_witness"
+private def clocks (laws : String) : String :=
+  s!"Logkeeper.WitnessedTime.{laws} (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch"
+private def lease (laws : String) : String :=
+  s!"Logkeeper.Lease.{laws} (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch"
+private def settled (law : String) : String :=
+  s!"Logkeeper.Settlement.Verdict.{law} (RTDB.System.Sim.settlementWatch); logkeeper_law::observe_verdict"
+private def contradicted : String :=
+  settled "observe (Step.contradicted: two decisions), evidence_accepts_iff"
+private def split : String :=
+  "RTDB.System.Sim.split_invariant (Logkeeper.Fold.Fold.readCut_split); storage_law::SplitReads"
+private def budget : String :=
+  "RTDB.System.Sim.resourceBudget (BoundedResources); storage_law::bounded_resources"
+
 def registry : List ClassSpec :=
   [ ⟨.crash, "epoch fence and recovery from synced WAL", [.lkCrash, .rtNode],
       .inModel, false, allPhases,
-      [⟨"NC-EARLYACK", some .history, .phase1aRed⟩, ⟨"NC-PARKTRIM", some .loss, .phase1aRed⟩]⟩
+      [⟨"NC-EARLYACK", .history, hist "acknowledgedDurable" "acknowledged_durable", .phase1aRed⟩,
+       ⟨"NC-PARKTRIM", .loss, frontier, .phase1aRed⟩]⟩
   , ⟨.media, "WAL sync, fail-stop on sync error and signed recovery",
       [.lkStore, .lkLoss, .lkAnchor], .inModel, false,
       [⟨.phase1aRed, [.steady, .lossWindow, .afterRepair, .flush]⟩],
-      [⟨"NC-SYNC", some .history, .phase1aRed⟩, ⟨"NC-DAMAGED", none, .phase1aRed⟩]⟩
+      [⟨"NC-SYNC", .history, hist "acknowledgedDurable" "acknowledged_durable", .phase1aRed⟩,
+       ⟨"NC-DAMAGED", .history, hist "acknowledgedDurable" "acknowledged_durable", .phase1aRed⟩]⟩
   , ⟨.net, "ordered journal retries and path-local suspicion",
       [.lkSync, .reach, .rtLog], .inModel, false, allPhases,
-      [⟨"NC-STALECUT", some .linearizable, .phase1aRed⟩, ⟨"NC-UNAUTH", none, .takeoverSwitch⟩]⟩
+      [⟨"NC-STALECUT", .linearizable, lin "readsAtCut" "reads_at_cut", .phase1aRed⟩]⟩
   , ⟨.clock, "process clocks over scheduler time", [.lkMonotonic, .lkClock, .rtRate],
       .inModel, false, allPhases,
-      [⟨"NC-RATE", none, .phase1aRed⟩]⟩
+      [⟨"NC-RATE", .lease, clocks "rate_error_passes_nothing_early, slow_clock_does_not_extend_service", .phase1aRed⟩]⟩
   , ⟨.clockBeyond, "timed actions fail closed", [.lkClock, .rtRate, .confinedFaults],
       .failClosed, true, [⟨.phase1aRed, [.steady, .eraseWindow, .takeover]⟩, ⟨.phase1b, [.keeperGuard]⟩],
-      [⟨"NC-CLOCKCMP", some .time, .phase1aRed⟩, ⟨"NC-LAMBDA", some .time, .phase1aRed⟩]⟩
+      [⟨"NC-CLOCKCMP", .time, witnessed, .phase1aRed⟩, ⟨"NC-LAMBDA", .time, witnessed, .phase1aRed⟩]⟩
   , ⟨.route, "epoch-ordered holder route hints and ranked activation", [.hint, .routeWriters, .regionalManaged],
       .inModel, false, ⟨.takeoverSwitch, phase1aPhases⟩ :: ⟨.phase1b, [.adapterServing]⟩ :: phase2Phases,
-      [⟨"NC-LEASE", none, .takeoverSwitch⟩, ⟨"NC-RELEASE", none, .takeoverSwitch⟩,
-       ⟨"NC-READFENCE", none, .takeoverSwitch⟩, ⟨"NC-SCAN", none, .takeoverSwitch⟩,
-       ⟨"NC-J3-FEED", none, .endgame .routing⟩]⟩
+      [⟨"NC-LEASE", .lease, lease "use_precedes_end", .takeoverSwitch⟩,
+       ⟨"NC-RELEASE", .lease, lease "use_precedes_end, ended_not_usable", .takeoverSwitch⟩,
+       ⟨"NC-READFENCE", .linearizable, lin "readsAboveFloor" "reads_above_floor", .takeoverSwitch⟩]⟩
   , ⟨.reconciler, "duplicate-safe deadline and drill acts", [.hint, .scheduler], .inModel, false,
       [⟨.takeoverSwitch, [.takeover, .steady, .wake]⟩],
-      [⟨"NC-L13", none, .takeoverSwitch⟩]⟩
+      [⟨"NC-L13", .settlement, settled "line_accepts_iff (Writer.record_stable)", .takeoverSwitch⟩]⟩
   , ⟨.slowNode, "keeper-recorded release and configured quiet before a claim", [.lkSync, .reach, .rtNode],
       .inModel, false, [⟨.takeoverSwitch, [.steady, .takeover]⟩],
-      [⟨"NC-L4", none, .endgame .routing⟩,
-       ⟨"NC-ACTIVATE-UNADDRESSED-DIRECT", none, .endgame .routing⟩]⟩
+      [⟨"NC-L4", .lease, lease "use_precedes_end", .endgame .routing⟩,
+       ⟨"NC-ACTIVATE-UNADDRESSED-DIRECT", .lease, lease "use_precedes_end", .endgame .routing⟩]⟩
   , ⟨.deploy, "rolling restart and keeper extend", [.rtNode, .scheduler],
       .inModel, false, [⟨.phase1aRed, [.steady]⟩, ⟨.endgame .segments, [.extend]⟩,
         ⟨.endgame .routing, [.deploy]⟩],
-      [⟨"NC20", none, .phase1aRed⟩]⟩
+      [⟨"NC20", .lease, clocks "reboot_invalidates_lease", .phase1aRed⟩]⟩
   , ⟨.object, "conditional publication and retry", [.rtObject, .createOnly, .deadline],
       .inModel, false, [⟨.phase1aRed, [.flush, .publish, .fork, .wake]⟩,
         ⟨.endgame .archive, [.archive]⟩],
-      [⟨"NC-SLOWDOWN", none, .phase1aRed⟩, ⟨"NC-OVERWRITE", none, .phase1aRed⟩]⟩
+      [⟨"NC-OVERWRITE", .fold, split, .phase1aRed⟩]⟩
   , ⟨.objectViolation, "managed-store model conformance", [.modelConformance],
-      .control, true, [], [⟨"NC-OBJ-FAKE", none, .phase1aRed⟩]⟩
+      .control, true, [], [⟨"NC-OBJ-FAKE", .fold, split, .phase1aRed⟩]⟩
   , ⟨.key, "key generation and refusal on unavailability", [.rtKeys, .lkKeys, .kms],
       .inModel, false, [⟨.phase1aRed, [.steady, .eraseWindow, .wake]⟩,
         ⟨.endgame .security, [.issue]⟩],
-      [⟨"NC-PLAINTEXT", none, .phase1aRed⟩, ⟨"NC-EXPIRY", none, .endgame .security⟩]⟩
+      [⟨"NC-EXPIRY", .time, notYet, .endgame .security⟩]⟩
   , ⟨.gateway, "session resume and original receipt", [.rtNode, .reach],
       .inModel, false, [⟨.phase1aRed, [.steady, .takeover]⟩, ⟨.phase1b, [.adapterServing]⟩,
         ⟨.endgame .routing, [.move]⟩],
-      [⟨"NC-KEYS", some .history, .phase1aRed⟩, ⟨"NC-REPEAT", some .history, .phase1aRed⟩,
-       ⟨"NC-J4-PREAMBLE", none, .endgame .routing⟩]⟩
+      [⟨"NC-KEYS", .history, hist "tagsNameOneVersion" "tags_name_one_version", .phase1aRed⟩,
+       ⟨"NC-REPEAT", .history, hist "tagsNameOneVersion" "tags_name_one_version", .phase1aRed⟩]⟩
   , ⟨.keeper, "authenticated quorum, repair and segment continuity",
       [.lkDomain, .lkLoss, .lkIdentity, .segment], .inModel, false, allPhases,
-      [⟨"NC-STAMP", none, .phase1aRed⟩, ⟨"NC-INCARNATION", none, .endgame .cells⟩,
-       ⟨"NC-J9-JOURNAL", none, .endgame .cells⟩]⟩
+      [⟨"NC-STAMP", .time,
+         "Logkeeper.WitnessedTime.stamp_le_ceiling, Stamp.cutoff_not_early; logkeeper_law::stamp, judge_witness",
+         .phase1aRed⟩]⟩
   , ⟨.majorityLoss, "surviving prefix and loss declaration", [.lkLoss, .lkAnchor],
       .failClosed, true, [⟨.phase1aRed, [.afterLoss]⟩, ⟨.endgame .archive, [.archive]⟩],
-      [⟨"NC-FORGET", some .loss, .endgame .archive⟩]⟩
+      [⟨"NC-FORGET", .loss, frontier, .endgame .archive⟩]⟩
   , ⟨.custodian, "keeper guard and custody tenure", [.lkWriters, .lkMonotonic],
       .inModel, false, [⟨.phase1aRed, [.steady, .lossWindow]⟩, ⟨.takeoverSwitch, [.takeover]⟩,
         ⟨.phase1b, [.keeperGuard]⟩],
-      [⟨"NC-GUARD", none, .phase1aRed⟩]⟩
+      [⟨"NC-GUARD", .history, hist "versionsTile" "versions_tile", .phase1aRed⟩]⟩
   , ⟨.sealExtend, "witnessed successor and seal floor", [.segment, .archive],
       .inModel, false, [⟨.endgame .segments, [.extend, .flush]⟩],
-      [⟨"NC-FLOOR", none, .endgame .segments⟩,
-       ⟨"NC-WALK", none, .endgame .segments⟩,
-       ⟨"NC-J5-HINTEARLY", none, .endgame .segments⟩]⟩
+      [⟨"NC-FLOOR", .fold, split, .endgame .segments⟩,
+       ⟨"NC-WALK", .fold, split, .endgame .segments⟩]⟩
   , ⟨.worker, "checked publication", [.worker],
       .inModel, false, [⟨.endgame .workers, [.publish, .fork]⟩],
-      [⟨"NC-PUBLISH", none, .endgame .workers⟩]⟩
+      [⟨"NC-PUBLISH", .fold, split, .endgame .workers⟩]⟩
   , ⟨.principal, "pool-scoped node identities and the tenure's recorded writer key",
       [.streamWriters, .rtAuth, .clientPrincipal, .cloudScope],
       .inModel, false,
       ⟨.endgame .security, phase1aPhases⟩ :: phase2Phases.map
         (fun scope => { scope with gatesFrom := .endgame .security }),
-      [⟨"NC-PRINCIPAL", none, .endgame .security⟩,
-       ⟨"NC-CHANNEL", none, .endgame .security⟩,
-       ⟨"NC-SP1-STEWARD-WRITES", none, .endgame .security⟩,
-       ⟨"NC-GRANT-FOREIGN-SIGNER", none, .endgame .security⟩]⟩
+      [⟨"NC-SP1-STEWARD-WRITES", .history, hist "versionsHaveAuthors" "versions_have_authors", .endgame .security⟩]⟩
   , ⟨.load, "bounded admission and queue progress", [.rtNode, .hint], .inModel, false,
       [⟨.phase1aRed, [.takeover, .park, .wake, .steady]⟩,
        ⟨.endgame .elasticity, [.scaleIn, .deploy, .drain]⟩],
-      [⟨"NC-DECLARED", some .bounded, .phase1aRed⟩, ⟨"NC-CHARGE", none, .phase1aRed⟩,
-       ⟨"NC-WAKE-UNADMITTED", none, .endgame .routing⟩,
-       ⟨"NC-FAILOVER-STARVED", none, .endgame .routing⟩,
-       ⟨"NC-J8-NEST", none, .endgame .elasticity⟩]⟩
+      [⟨"NC-DECLARED", .bounded, budget, .phase1aRed⟩, ⟨"NC-CHARGE", .bounded, budget, .phase1aRed⟩,
+       ⟨"NC-WAKE-UNADMITTED", .bounded, budget, .endgame .routing⟩,
+       ⟨"NC-J8-NEST", .bounded, budget, .endgame .elasticity⟩]⟩
   , ⟨.issuer, "scoped issuance and age-bounded renewal", [.issuer, .kms],
       .inModel, false, [⟨.endgame .security, [.steady, .wake, .takeover, .issue]⟩],
-      [⟨"NC-J20-REGIONAL", none, .endgame .security⟩]⟩
+      [⟨"NC-J20-REGIONAL", .lease, lease "renewed_use_precedes_first_end, renew_keeps_first", .endgame .security⟩]⟩
   , ⟨.scale, "one decider per count and self-drain on SIGTERM", [.scheduler],
       .inModel, false, [⟨.endgame .routing, [.deploy]⟩,
         ⟨.endgame .elasticity, [.steady, .park, .wake, .scaleIn, .drain]⟩],
-      [⟨"NC-TWO-DECIDERS", none, .endgame .elasticity⟩]⟩
-  , ⟨.gray, "serving watchdog", [.rtNode, .reach], .inModel, false,
-      [⟨.endgame .routing, [.steady]⟩], [⟨"NC-GRAY", none, .endgame .routing⟩]⟩
+      [⟨"NC-TWO-DECIDERS", .settlement, contradicted, .endgame .elasticity⟩]⟩
   , ⟨.nameRegistry, "intent-first lifecycle and one open incarnation per name", [.hint],
       .inModel, false, [⟨.endgame .elasticity,
         [.steady, .takeover, .wake, .create, .fork, .drop, .restore, .move]⟩],
-      [⟨"NC-SP3-TWOLIVE", none, .endgame .elasticity⟩,
-       ⟨"NC-SP3-RENEWREAD", none, .endgame .elasticity⟩]⟩
+      [⟨"NC-SP3-TWOLIVE", .settlement, contradicted, .endgame .elasticity⟩,
+       ⟨"NC-SP3-RENEWREAD", .lease, lease "renewed_use_precedes_first_end, renew_keeps_first",
+         .endgame .elasticity⟩]⟩
   , ⟨.zone, "one data voter per zone and alternate placement", [.lkDomain, .lkLoss],
       .inModel, false, [⟨.endgame .archive, [.steady, .takeover, .afterRepair]⟩],
-      [⟨"NC-SAME-ZONE-COPIES", some .history, .endgame .archive⟩]⟩
+      [⟨"NC-SAME-ZONE-COPIES", .history, hist "acknowledgedDurable" "acknowledged_durable", .endgame .archive⟩]⟩
   , ⟨.zonePlusOne, "immediate extend and acknowledgement after confirmed archive",
       [.lkDomain, .lkLoss, .archive], .failClosed, true, [⟨.endgame .archive, [.steady]⟩],
-      [⟨"NC-SP4-LAZYEXTEND", some .loss, .endgame .archive⟩,
-       ⟨"NC-SP4-EARLYACK", some .loss, .endgame .archive⟩]⟩
+      [⟨"NC-SP4-LAZYEXTEND", .loss, frontier, .endgame .archive⟩,
+       ⟨"NC-SP4-EARLYACK", .loss, frontier, .endgame .archive⟩]⟩
   ]
 
 theorem all_fault_classes_registered (cls : FaultClass) : cls ∈ registry.map ClassSpec.cls := by
@@ -239,13 +279,11 @@ def controls : List Control :=
 theorem every_class_controlled :
     ∀ spec ∈ registry, spec.controls ≠ [] ∧
       ∀ control ∈ spec.controls, control ∈ controls ∧
-        control.oracle.all (fun oracle => (oracleCatalog.map Prod.fst).contains oracle) = true := by
+        (oracleCatalog.map Prod.fst).contains control.judge = true := by
   decide
 
-/-- The controls no harnessed oracle checks: each is a planted fault with no executable judge,
-listed in `verification/rtdb/TRACE.md` § Simulation oracles. -/
-def unboundControls : List String :=
-  (controls.filter (fun control => control.oracle.isNone)).map Control.name
+/-- No two controls share a name. -/
+theorem unique_controls : (controls.map Control.name).Nodup := by decide
 
 def availablePhases (campaign : Campaign) : List Phase :=
   (allPhases.filter (fun scope => campaign.includes scope.gatesFrom)).flatMap Scope.phases
