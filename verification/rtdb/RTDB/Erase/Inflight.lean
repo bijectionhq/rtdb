@@ -38,17 +38,17 @@ the admitting witness allows (`Stamp.origin_sound`). -/
 theorem cutoff_from_stamp {w : Witness} {floor b e : Int} {s : Stamp} (entry : Entry)
     (stamped : Stamp.assign w floor = some s) (isStamp : entry.time = s.time) (hb : canon.Bounds w b e) :
     entry.cutoff ≤ s.ceiling + (entry.recordedMicros : Int) ∧
-      (s.time + (entry.recordedMicros : Int) ≤ 9223372036854775807 →
+      (s.time + (entry.recordedMicros : Int) ≤ Logkeeper.DurableTime.i64Max →
         b + (entry.recordedMicros : Int) ≤ entry.cutoff) := by
   have hle := stamp_le_ceiling s
   have horigin := Stamp.origin_sound hb stamped
-  have hmin := Int.min_le_right 9223372036854775807 (entry.time + (entry.recordedMicros : Int))
-  refine ⟨?_, fun hfit => ?_⟩
-  · simp only [Entry.cutoff, deadline]
-    omega
-  · simp only [Entry.cutoff, deadline]
-    rw [isStamp, Int.min_eq_right hfit]
-    omega
+  have hcap : entry.cutoff ≤ entry.time + (entry.recordedMicros : Int) := Int.min_le_right _ _
+  refine ⟨by omega, fun hfit => ?_⟩
+  have hexact : entry.cutoff = s.time + (entry.recordedMicros : Int) := by
+    show deadline entry.time entry.recordedMicros = _
+    rw [isStamp]
+    exact Int.min_eq_right hfit
+  omega
 
 def recordEarlier (prior : Option Time) (cutoff : Time) : Time :=
   prior.elim cutoff (min cutoff)
