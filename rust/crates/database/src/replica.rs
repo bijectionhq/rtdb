@@ -734,26 +734,6 @@ impl ReplicaHandle {
         self.commands.send(ReplicaCommand::Promote(tx)).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())
     }
-
-    /// Opens a stateless cut-pinned analytical reader view from this followed replica once it has applied `cut`.
-    pub async fn open_analytical_view(
-        &self,
-        cut: rtdb_value::coord::TimedCut,
-        until: Tick,
-        storage: crate::read_files::DatabaseFiles,
-        analytical_memory: Arc<rtdb_budget::memory::MemoryBudget>,
-        reader_scope: rtdb_value::labels::ReaderScope,
-    ) -> Result<crate::read_capture::StatelessAnalyticalReader> {
-        let head = self.admitted(cut.basis.position(), until).await?;
-        crate::read_capture::StatelessAnalyticalReader::open_at_cut(
-            crate::read_capture::CapturedHead::from(head),
-            storage,
-            cut,
-            analytical_memory,
-            reader_scope,
-        )
-        .await
-    }
 }
 
 async fn recv_push(push: &mut Option<PushSubscription>) -> PushRecv {

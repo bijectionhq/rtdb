@@ -4,13 +4,13 @@
 //! - [`AnalyticalReaderEndpoint`], [`AnalyticalPoolRole`], [`AnalyticalPoolSnapshot`]: immutable values.
 //! - [`AnalyticalReaderDirectory`]: **Monitor Object** publishing atomic snapshots of live, undrained
 //!   stateless analytical reader endpoints for parallel Flight SQL `GetFlightInfo` planning.
-//! - [`StatelessAnalyticalOpener`]: **Passive Object** opening cut-pinned [`StatelessAnalyticalReader`]
-//!   views directly from shared sealed object storage (`UnitStore` + `rtdb-read-tiers`) under an
-//!   isolated analytical [`MemoryBudget`] with no writer tenure and no Logkeeper write seat.
+//! - [`CutViews`]: **Passive Object** opening every one-off read at a cut as a bounded cut view, and cut-pinned
+//!   [`StatelessAnalyticalReader`]s from it, directly from shared sealed object storage (`UnitStore` +
+//!   `rtdb-read-tiers`) under an isolated analytical [`MemoryBudget`] with no writer tenure, no Logkeeper write seat
+//!   and no replica task.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
@@ -32,7 +32,7 @@ use rtdb_writer::DatabaseOpener;
 use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
-use crate::followers::open_pool_follower;
+use crate::followers::open_cut_view;
 
 /// One advertised stateless analytical Flight SQL reader endpoint inside a pool.
 #[derive(Clone, Debug, PartialEq)]
@@ -305,23 +305,23 @@ impl AnalyticalReaderDirectory {
     }
 }
 
-/// Passive Object opening stateless read-only analytical readers at pinned cuts directly from
-/// shared S3/`UnitStore` + `rtdb-read-tiers` without acquiring writer tenure or a write seat.
+/// Passive Object opening every one-off read of a pool database at a cut as a cut view (`CutView`): a read-only seat
+/// opened at one checked head-register version from shared sealed storage (`UnitStore` + `rtdb-read-tiers`), with no
+/// writer tenure, no Logkeeper write seat and no replica task (CV2, R05-1).
 ///
-/// Every read opens its own view, and at most `max_views` views are open at once across clones: a view past the
-/// bound is refused `ANALYTICAL_VIEWS_FULL` rather than queued, and its permit is released when the read drops it.
+/// At most `max_views` views are open at once across clones (CV4): a view past the bound is refused
+/// `ANALYTICAL_VIEWS_FULL` rather than queued, and its permit is released when the read drops it.
 #[derive(Clone)]
-pub struct StatelessAnalyticalOpener {
+pub struct CutViews {
     pool: Pool,
     log: PoolLog,
     opener: DatabaseOpener,
     analytical_memory: Arc<MemoryBudget>,
     cache_bytes: usize,
-    catch_up_timeout: Duration,
     views: Arc<Semaphore>,
 }
 
-impl StatelessAnalyticalOpener {
+impl CutViews {
     pub fn new(
         pool: Pool,
         log: PoolLog,
@@ -336,14 +336,8 @@ impl StatelessAnalyticalOpener {
             opener,
             analytical_memory,
             cache_bytes: cache_bytes.max(1 << 20),
-            catch_up_timeout: Duration::from_secs(10),
             views: Arc::new(Semaphore::new(max_views.clamp(1, Semaphore::MAX_PERMITS))),
         }
-    }
-
-    pub fn with_catch_up_timeout(mut self, timeout: Duration) -> Self {
-        self.catch_up_timeout = timeout;
-        self
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> {
@@ -354,57 +348,26 @@ impl StatelessAnalyticalOpener {
         self.cache_bytes
     }
 
-    /// Opens a per-read [`HostedDatabase`] view sealed in [`ServingRole::StatelessAnalytical`] (never a writer
-    /// seat) with the permit that counts it against `max_views`. The caller holds both for the read alone.
-    pub async fn open_hosted_readonly(&self, db_id: DatabaseId) -> Result<(HostedDatabase, OwnedSemaphorePermit)> {
+    /// Opens a cut view of `db_id` sealed in [`ServingRole::StatelessAnalytical`] (never a writer seat), with the permit
+    /// that counts it against `max_views`. The caller holds both for the read alone.
+    pub async fn open(&self, db_id: DatabaseId) -> Result<(HostedDatabase, OwnedSemaphorePermit)> {
         let permit = Arc::clone(&self.views).try_acquire_owned().map_err(|_| Anomaly::from_code(
             rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL,
-            "The stateless analytical reader holds its bound of per-read views",
+            "The stateless analytical reader holds its bound of open cut views",
         ))?;
-        let (handle, _) = open_pool_follower(&self.pool, &self.log, &self.opener, db_id).await?;
+        let handle = open_cut_view(&self.pool, &self.log, &self.opener, db_id).await?;
         let hosted = HostedDatabase::new(Arc::new(handle), Arc::clone(&self.analytical_memory))
             .with_serving_role(ServingRole::StatelessAnalytical);
         Ok((hosted, permit))
     }
 
-    /// Opens a cut-pinned [`StatelessAnalyticalReader`] directly from shared sealed storage
-    /// under this opener's isolated analytical [`MemoryBudget`] and `cache_bytes`, enforcing
-    /// live family erasure masks and the caller's explicit IFC [`ReaderScope`].
-    pub async fn open_at_cut(
-        &self,
-        db_id: DatabaseId,
-        cut: TimedCut,
-        reader_scope: ReaderScope,
-    ) -> Result<StatelessAnalyticalReader> {
-        let (hosted, _view) = self.open_hosted_readonly(db_id).await?;
-        let until = hosted
-            .handle()
-            .monotonic()
-            .now()
-            .saturating_add(self.catch_up_timeout);
-        let head = hosted.handle().admitted_head(cut.basis.position(), until).await?;
-        let admission = hosted
-            .handle()
-            .admit_replica_read(Some(cut.basis.position()))
-            .await?;
-        let masked = admission.mask(&head);
-        let isolated = hosted.files().isolated_for_analytics(self.cache_bytes);
-        StatelessAnalyticalReader::open_at_cut(
-            masked,
-            isolated,
-            cut,
-            Arc::clone(&self.analytical_memory),
-            reader_scope,
-        )
-        .await
-    }
-
-    /// Opens a cut-pinned [`StatelessAnalyticalReader`] and its admitted [`rtdb_database::held_read::HeldRead`]
-    /// directly from shared sealed storage under this opener's isolated analytical [`MemoryBudget`]
-    /// and `cache_bytes`, enforcing live family erasure masks and the caller's explicit IFC [`ReaderScope`].
+    /// Opens a cut view of `db_id` and captures from it a cut-pinned [`StatelessAnalyticalReader`] and its admitted
+    /// [`rtdb_database::held_read::HeldRead`] under this opener's isolated analytical [`MemoryBudget`] and
+    /// `cache_bytes`, enforcing the floor in force (CV1), live family erasure masks (CV5) and the caller's explicit IFC
+    /// [`ReaderScope`]. The view's seat is dropped once the reader holds its captured head.
     ///
-    /// When `basis` is `Some(cut)`, waits up to `catch_up_timeout` for the replica to reach `cut`
-    /// and pins the reader to that exact cut; when `basis` is `None`, opens at the latest coalesced head.
+    /// When `basis` is `Some(cut)`, reads exactly that cut, which must be at or below the view's head (CV3: refused
+    /// `rtdb/basis-ahead` at once otherwise); when `basis` is `None`, reads at the view's head.
     pub async fn open_at_basis(
         &self,
         db_id: DatabaseId,
@@ -419,27 +382,16 @@ impl StatelessAnalyticalOpener {
                 "The basis belongs to another database id",
             ));
         }
-        let (hosted, _view) = self.open_hosted_readonly(db_id).await?;
-        let (head, admission, selector) = match basis {
-            Some(cut) => {
-                let until = hosted
-                    .handle()
-                    .monotonic()
-                    .now()
-                    .saturating_add(self.catch_up_timeout);
-                let head = hosted.handle().admitted_head(cut.position(), until).await?;
-                let admission = hosted
-                    .handle()
-                    .admit_replica_read(Some(cut.position()))
-                    .await?;
-                (head, admission, rtdb_database::read_selector::ReadSelector::exact(cut))
-            }
-            None => {
-                let head = (*hosted.handle().coalesced_head().await?).clone();
-                let admission = hosted.handle().admit_replica_read(None).await?;
-                (head, admission, rtdb_database::read_selector::ReadSelector::latest())
-            }
+        let (hosted, _view) = self.open(db_id).await?;
+        let handle = hosted.handle();
+        let (head, selector) = match basis {
+            Some(cut) => (
+                handle.admitted_head(cut.position(), handle.monotonic().now()).await?,
+                rtdb_database::read_selector::ReadSelector::exact(cut),
+            ),
+            None => (handle.current_head().await?, rtdb_database::read_selector::ReadSelector::latest()),
         };
+        let admission = handle.admit_replica_read(basis.map(|cut| cut.position())).await?;
         let masked = admission.mask(&head);
         let isolated = hosted.files().isolated_for_analytics(self.cache_bytes);
         let admitted = rtdb_database::read_capture::admit(&masked, &isolated, selector).await?;
@@ -635,7 +587,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stateless_analytical_opener_opens_cut_without_writer_seat_and_refuses_writes() {
+    async fn cut_views_open_without_a_writer_seat_or_replica_and_refuse_writes() {
         use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
         use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
         use rtdb_value::{id::{EntityId, TableRef}, value::Value};
@@ -670,7 +622,7 @@ mod tests {
             }
             .into(),
         };
-        let committed = writer.transact(write).await.unwrap();
+        let committed = writer.transact(write.clone()).await.unwrap();
         let cut = TimedCut {
             basis: committed.basis,
             system_time: committed.system_time,
@@ -678,7 +630,7 @@ mod tests {
 
         let scope = CellLogs::scope();
         let analytical_memory = MemoryBudget::new(4 << 20);
-        let opener = StatelessAnalyticalOpener::new(
+        let opener = CutViews::new(
             Pool::new(scope.pool.name.as_str()),
             cell.logs().observer_pool(),
             cell.storage().clone(),
@@ -687,21 +639,34 @@ mod tests {
             2,
         );
 
-        let (hosted, _view) = opener.open_hosted_readonly(db_id).await.unwrap();
+        let (hosted, view) = opener.open(db_id).await.unwrap();
         assert!(hosted.is_stateless_analytical());
         assert_eq!(hosted.require_writable().unwrap_err().code, rtdb_database::errors::FOLLOWER_SOURCE);
         assert_eq!(hosted.local_writer_epoch().await, None);
-        let second = opener.open_hosted_readonly(db_id).await.unwrap();
-        let refused = opener.open_hosted_readonly(db_id).await.err().expect("a third concurrent view is refused");
+        assert!(!hosted.handle().follows() && !hosted.handle().is_seat());
+        assert!(hosted.handle().follower_runtime().unwrap().is_none());
+        let second = opener.open(db_id).await.unwrap();
+        let refused = opener.open(db_id).await.err().expect("a third concurrent view is refused");
         assert_eq!(refused.code, rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL);
         drop(second);
 
-        let reader = opener
-            .open_at_cut(db_id, cut, ReaderScope::Unrestricted)
+        let fixed = hosted.handle().current_head().await.unwrap();
+        assert_eq!(fixed.cut().basis, cut.basis);
+        assert!(fixed.contains_table(&TableRef::new("public", "analytics_t")));
+        let later = writer.transact(GuardedWrite {
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual([8; 16]).unwrap(), ..write.clone()
+        }).await.unwrap();
+        assert_eq!(hosted.handle().current_head().await.unwrap().cut().basis, cut.basis);
+        let ahead = hosted.handle().admitted_head(later.basis.position(), hosted.handle().monotonic().now()).await.unwrap_err();
+        assert_eq!(ahead.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
+        drop((hosted, view));
+
+        let (reader, _) = opener
+            .open_at_basis(db_id, Some(cut.basis), ReaderScope::Unrestricted)
             .await
             .unwrap();
         assert_eq!(reader.database_id(), db_id.0);
-        assert_eq!(reader.cut(), cut);
+        assert_eq!(reader.cut().basis, cut.basis);
         assert!(reader.head().contains_table(&TableRef::new("public", "analytics_t")));
 
         let (basis_reader, basis_read) = opener
@@ -717,7 +682,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(latest_reader.database_id(), db_id.0);
-        assert_eq!(latest_read.cut().basis, committed.basis);
+        assert_eq!(latest_read.cut().basis, later.basis);
 
         let foreign_cut = rtdb_value::coord::Cut::new([0xff; 16], committed.basis.position());
         let foreign_err = opener

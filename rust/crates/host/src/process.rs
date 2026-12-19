@@ -1091,13 +1091,14 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
 
 /// Read-only pool ingress for a disaggregated stateless analytical reader node: serves reads under
 /// `ServingRole::StatelessAnalytical` and refuses every writer call. `reads` only admits a read; each read is served
-/// from a view `opener` opens for that read alone, so the reader keeps no followed database. The view's permit is held
-/// through delivery of the reply stream, so the reader's views stay within `admission.max_open`.
+/// from a cut view `views` opens for that read alone, so the reader keeps no followed database and runs no replica
+/// task. The view's permit is held through delivery of the reply stream, so the reader's views stay within
+/// `admission.max_open`.
 struct StatelessAnalyticalAdapter {
     node: rtdb_store::register::NodeId,
     pool: String,
     reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
-    opener: std::sync::OnceLock<rtdb_cell::analytical_pool::StatelessAnalyticalOpener>,
+    views: std::sync::OnceLock<rtdb_cell::analytical_pool::CutViews>,
 }
 
 impl StatelessAnalyticalAdapter {
@@ -1106,16 +1107,16 @@ impl StatelessAnalyticalAdapter {
         pool: String,
         reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
     ) -> Self {
-        Self { node, pool, reads, opener: std::sync::OnceLock::new() }
+        Self { node, pool, reads, views: std::sync::OnceLock::new() }
     }
 }
 
-/// Passive Object bridging `rtdb-session::StatelessAnalyticalPort` onto `StatelessAnalyticalOpener`
+/// Passive Object bridging `rtdb-session::StatelessAnalyticalPort` onto `CutViews`
 /// and `PoolReads` for disaggregated `StatelessReader` Flight SQL nodes.
 struct PoolStatelessAnalyticalPort {
     cell: rtdb_domain::names::CellName,
     pool: rtdb_domain::names::PoolName,
-    opener: rtdb_cell::analytical_pool::StatelessAnalyticalOpener,
+    views: rtdb_cell::analytical_pool::CutViews,
     reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
@@ -1208,7 +1209,7 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
             grant.reader_scope = grant.reader_scope.narrow_to_read_labels(requested)?;
         }
         let (reader, read) = cancellation
-            .run_until_cancelled(self.opener.open_at_basis(
+            .run_until_cancelled(self.views.open_at_basis(
                 grant.database_id,
                 cut,
                 grant.reader_scope.clone(),
@@ -1242,10 +1243,10 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let starting = || Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting");
         let reads = self.reads.get().ok_or_else(starting)?;
-        let opener = self.opener.get().ok_or_else(starting)?;
+        let views = self.views.get().ok_or_else(starting)?;
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         let feed_key = reads.feed_key(db_id).await?;
-        let (hosted, view) = opener.open_hosted_readonly(db_id).await?;
+        let (hosted, view) = views.open(db_id).await?;
         let attachment = Arc::new(
             hosted.with_attachment_access(access).with_capability_scope(self.pool.clone(), feed_key),
         );
@@ -1344,7 +1345,7 @@ async fn stateless_analytical_node(
                 )?;
                 let opener = opener.with_replication(own_log.verifier.replication());
                 let cache_bytes = opener.settings().cache_bytes;
-                let analytical_opener = rtdb_cell::analytical_pool::StatelessAnalyticalOpener::new(
+                let views = rtdb_cell::analytical_pool::CutViews::new(
                     pool.clone(),
                     own_log.clone(),
                     opener.clone(),
@@ -1352,12 +1353,12 @@ async fn stateless_analytical_node(
                     usize::try_from(cache_bytes).unwrap_or(usize::MAX),
                     settings.agent.admission.max_open,
                 );
-                let _ = adapter.opener.set(analytical_opener.clone());
+                let _ = adapter.views.set(views.clone());
                 let stateless_analytical: Arc<dyn rtdb_session::StatelessAnalyticalPort> =
                     Arc::new(PoolStatelessAnalyticalPort {
                         cell: realm.clone(),
                         pool: pool_name,
-                        opener: analytical_opener,
+                        views,
                         reads: Arc::clone(&pool_reads),
                         monotonic: Arc::clone(effects.monotonic()),
                         wall: Arc::clone(effects.wall()),
@@ -1381,7 +1382,7 @@ async fn stateless_analytical_node(
                 Ok((placed, (heads, opener, roots)))
             },
         )).await?;
-    // The reader admits reads through `PoolReads` but follows no database: its reads open a view per read.
+    // The reader admits reads through `PoolReads` but follows no database: its reads open a cut view per read.
     let _ = adapter.reads.set(rtdb_cell::pool_reads::PoolReads::new(rtdb_cell::pool_reads::PoolReadsParts {
         cell,
         pool: pool.clone(),

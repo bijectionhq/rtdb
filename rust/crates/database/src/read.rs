@@ -53,7 +53,8 @@ pub enum ReplicaCut {
     Certified(Basis),
 }
 
-/// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut.
+/// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut:
+/// the admission half of a cut view (`CutView` CV1, CV5), shared by writers, followers and views.
 pub struct ReadAdmission {
     floor: u64,
     masks: Arc<LineageErasures>,
@@ -131,8 +132,9 @@ impl DatabaseHandle {
         self.writes.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis)
     }
 
-    /// The shared admission for historical and followed reads. It takes the floor from the live head register
-    /// before a bounded read waits for apply, and checks both its requested and selected cuts against that floor.
+    /// The shared admission for historical, followed and viewed reads. It takes the floor from the live head register
+    /// the handle was opened at, whatever the handle (`CutView` CV1), before a bounded read waits for apply, and checks
+    /// both its requested and selected cuts against that floor.
     /// The capture uses the member's current durable family masks, even before its replica folds them.
     /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
     pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
@@ -159,10 +161,10 @@ impl DatabaseHandle {
     }
 
     /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every
-    /// commit acknowledged before the call. A followed handle refuses `DATABASE_NOT_HELD`: its replica's head may lag
-    /// the writer's. A certified read instead uses the replica's exact-cut admission.
+    /// commit acknowledged before the call. A followed handle or a cut view refuses `DATABASE_NOT_HELD`: its head may
+    /// lag the writer's. A certified read instead uses the exact-cut admission.
     pub async fn confirm_head_read(&self) -> Result<()> {
-        if self.follows() {
+        if !self.is_seat() {
             return Err(Anomaly::from_code(
                 crate::errors::DATABASE_NOT_HELD,
                 "A followed replica serves only a read bounded by a min cut or an exact position; a head read goes to the writer",
@@ -173,7 +175,13 @@ impl DatabaseHandle {
 
     /// Whether this handle follows its database through a replica rather than writing it.
     pub fn follows(&self) -> bool {
-        self.follower.is_some()
+        self.followed().is_some()
+    }
+
+    /// Whether this handle reads its own seat: neither a followed replica nor a cut view, whose heads may lag the
+    /// writer's.
+    pub fn is_seat(&self) -> bool {
+        matches!(self.source, super::Source::Seat)
     }
 
     /// Refuses `rtdb/follower-unavailable` unless this handle follows its database.
@@ -181,15 +189,21 @@ impl DatabaseHandle {
         self.followed_handle().map(drop)
     }
 
+    /// Tells a followed replica that the writer certified `position`, so it folds through it. A cut view's head is
+    /// fixed and its admission alone judges whether it covers the position (`CutView` CV3); a seat refuses.
     pub(crate) fn push_certified(&self, position: u64) -> Result<()> {
-        self.followed_handle()?.replica.push_certified(position);
+        match &self.source {
+            super::Source::Followed(followed) => followed.replica.push_certified(position),
+            super::Source::Viewed(_) => {}
+            super::Source::Seat => return Err(follower_unavailable()),
+        }
         Ok(())
     }
 
     /// Whether the followed database's replica follows no further: it latched a log regression, a successor writer
     /// fenced its segment, or it was opened on a parked database. Its holder follows the database afresh.
     pub fn follower_ended(&self) -> bool {
-        self.follower.as_ref().is_some_and(|followed| {
+        self.followed().is_some_and(|followed| {
             let applied = followed.replica.applied();
             applied.ended || applied.fault.is_some()
         })
@@ -201,10 +215,11 @@ impl DatabaseHandle {
     }
 
     /// The head a read that must see `min_cut` reads at: a followed database's applied head once its replica applied
-    /// `min_cut`, waiting for it until `until`, and the writer's current head otherwise. Refused `rtdb/basis-ahead`
-    /// when the head is still below `min_cut`: no read is ever answered below the cut it must see.
+    /// `min_cut`, waiting for it until `until`, and the writer's current head or a cut view's fixed head otherwise.
+    /// Refused `rtdb/basis-ahead` when the head is still below `min_cut`: no read is ever answered below the cut it must
+    /// see.
     pub async fn admitted_head(&self, min_cut: u64, until: Tick) -> Result<CapturedHead> {
-        if let Some(followed) = &self.follower {
+        if let Some(followed) = self.followed() {
             return followed.replica.admitted(min_cut, until).await.map(CapturedHead::from);
         }
         let head = self.current_head().await?;
@@ -240,7 +255,7 @@ impl DatabaseHandle {
     }
 
     fn followed_handle(&self) -> Result<&super::Followed> {
-        self.follower.as_ref().ok_or_else(follower_unavailable)
+        self.followed().ok_or_else(follower_unavailable)
     }
 }
 

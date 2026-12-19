@@ -1053,7 +1053,7 @@ An omitted horizon never retires.
 Host engine configuration (`rtdb-host::config`) accepts optional `domainStorage.coldTier` settings (`enabled`, `warmWindowDays`, `indexedRowGroupRows`, `archiveRowGroupRows`, `maxPatchRatioBps`) and validates them at startup, refusing zero Row Group counts or patch ratios above 10,000 bps with `rtdb.host/invalid-node-config`.
 `rtdb-host::maintenance` constructs `rtdb_maintenance::ColdTierPolicy` and `rtdb_maintenance::MergeConfig` from that configuration for `DomainJobs` on nodes and workers.
 Host engine configuration also accepts optional `analytical` Flight SQL reader settings (`mode: read_write | stateless_reader`, `analyticalMemoryBytes`, `parallelSlices`, `analyticalEndpoints`), refusing zero analytical memory budgets, zero slice counts, invalid endpoint URIs, or `stateless_reader` mode when Flight SQL is disabled.
-When `analytical.mode` is `stateless_reader`, `rtdb-host` opens `rtdb_session::Node` in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `AnalyticalMode::StatelessReader` over an isolated analytical `MemoryBudget` and `rtdb-read-tiers` `DiskCache`, opens storage read-only through `StatelessAnalyticalOpener` without writer tenures, Logkeeper write seats, or compaction and reclaim loops, refuses writable database attachment and writes, and advertises `MemberRole::AnalyticalReader` through `MembershipAgent` with `StatelessDrain`.
+When `analytical.mode` is `stateless_reader`, `rtdb-host` opens `rtdb_session::Node` in `ServingRole::StatelessAnalytical`, configures `FlightTransport` in `AnalyticalMode::StatelessReader` over an isolated analytical `MemoryBudget` and `rtdb-read-tiers` `DiskCache`, opens storage read-only through `CutViews` without writer tenures, Logkeeper write seats, or compaction and reclaim loops, refuses writable database attachment and writes, and advertises `MemberRole::AnalyticalReader` through `MembershipAgent` with `StatelessDrain`.
 When `analytical.mode` is `read_write`, `rtdb-host` instantiates the `rtdb_cell::analytical_pool::AnalyticalReaderDirectory` Monitor Object, keeps it synchronized from the live `MemberRole::AnalyticalReader` advertisements of `PoolView` membership updates, and wires eligible live reader endpoints together with statically configured `analyticalEndpoints` and `parallelSlices` into `FlightTransport` so `GetFlightInfo` emits parallel `PartitionSlice` `FlightEndpoint` tickets across the live stateless reader pool.
 
 ### Stateless analytical readers
@@ -1071,13 +1071,13 @@ It publishes metrics under the `analytical_reader` role, and its drain only adve
 
 A reader serves each Flight SQL ticket at the exact cut the ticket pins (`spec/control-plane.allium` `HostedAnalyticalExactCut`).
 `PoolStatelessAnalyticalPort::open_read` admits the database under the current binding, principal and capability.
-`StatelessAnalyticalOpener::open_at_basis` then opens a read-only view from the pool's sealed storage for that one read.
-The view reaches the pinned cut within `catch_up_timeout` or refuses `rtdb/basis-ahead`.
+`CutViews::open_at_basis` then opens a cut view (`spec/read.allium` `CutView`) for that one read: a read-only seat replayed once to the log head its head-register observation names, with no task following the log.
+A pinned cut above that head refuses `rtdb/basis-ahead` at once; nothing waits for a replica to catch up.
 The opener masks the head with the live erasure admission, admits the exact cut over the reader's isolated `rtdb-read-tiers` files, and drops the view when the read ends.
-A typed data read that reaches the reader's client listener is admitted through `PoolReads::admit` and served from `StatelessAnalyticalOpener::open_hosted_readonly`, a view opened for that read alone.
+A typed data read that reaches the reader's client listener is admitted through `PoolReads::admit` and served from `CutViews::open`, a cut view opened for that read alone, never a follower replica.
 The reader's `PoolReads` follows no database, so no `Followers` residency is held for it.
-`StatelessAnalyticalOpener` counts every open view against one semaphore of `agent.admission.max_open` permits, shared across its clones.
-`open_hosted_readonly` takes a permit with `try_acquire_owned`, and refuses `rtdb.analytical/views-full` (Busy) when none is free, rather than queueing.
+`CutViews` counts every open view against one semaphore of `agent.admission.max_open` permits, shared across its clones.
+Each open takes a permit with `try_acquire_owned`, and refuses `rtdb.analytical/views-full` (Busy) when none is free, rather than queueing.
 A Flight open holds its permit until the open returns.
 A typed read carries it in `ReaderTarget::Replica.hold` until its reply stream is delivered.
 Cold runs need nothing reader-specific.

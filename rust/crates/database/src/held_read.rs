@@ -117,7 +117,7 @@ impl DatabaseHandle {
     /// The admitted cut from this seated writer's locally published durable head, without a
     /// Logkeeper quorum round or head-register floor RPC.
     ///
-    /// Returns `Ok(None)` for a followed replica or whenever the writer does not currently hold a
+    /// Returns `Ok(None)` for a followed replica, a cut view, or whenever the writer does not currently hold a
     /// live, unfenced local committed head. Databases with fork ancestors refresh their family
     /// erasure masks so write resolution never reads an ancestor-erased row.
     ///
@@ -125,7 +125,7 @@ impl DatabaseHandle {
     /// cut without either committing a non-empty Logkeeper append or confirming linearizability
     /// through [`Self::admit_read`].
     pub async fn admit_local_write_cut(&self, storage: &DatabaseFiles) -> Result<Option<AdmittedCut>> {
-        if self.follows() {
+        if !self.is_seat() {
             return Ok(None);
         }
         let Some(head) = self.writes.local_committed_head() else {

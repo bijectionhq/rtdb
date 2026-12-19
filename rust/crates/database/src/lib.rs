@@ -85,8 +85,20 @@ pub struct DatabaseHandle {
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
     reader: Option<Arc<dyn ReaderScope>>,
-    /// The replica this handle reads from when it follows the database rather than writing it.
-    follower: Option<Followed>,
+    /// Where this handle's reads take their head from.
+    source: Source,
+}
+
+/// Where a [`DatabaseHandle`]'s reads take their head from. Each admits through the same floor in force and family
+/// masks ([`ReadAdmission`], `CutView` CV1 and CV5); they differ only in whether, and how, the head advances.
+enum Source {
+    /// The handle's own seat: the writer's confirmed head, or a read-only seat's replayed head.
+    Seat,
+    /// A replica task folds the database's log as it grows, for a pool member's repeated bounded reads.
+    Followed(Followed),
+    /// A cut view: the head a read-only seat captured once at the head-register version it was opened at. It never
+    /// advances and no task follows the log for it (`CutView` CV2).
+    Viewed(CapturedHead),
 }
 
 #[derive(Default)]
@@ -115,13 +127,13 @@ pub enum AttachmentHealth {
 
 impl DatabaseHandle {
     pub fn open(writes: Arc<WriterHandle>) -> Self {
-        Self::assembled(writes, None, None)
+        Self::assembled(writes, None, Source::Seat)
     }
 
     /// Follows the database `writes` reads from a read-only seat: a replica it owns folds the database's log as the
     /// log grows, and every read of the handle captures the replica's applied head.
     pub async fn follow(writes: Arc<WriterHandle>) -> Result<Self> {
-        Self::followed(writes, None).await
+        Self::spawn_followed(writes, None).await
     }
 
 
@@ -130,19 +142,36 @@ impl DatabaseHandle {
     pub async fn follow_pool(
         writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>,
     ) -> Result<Self> {
-        let followed = Self::followed(writes, Some(scope)).await?;
+        let followed = Self::spawn_followed(writes, Some(scope)).await?;
         followed.ensure_follower_runtime()?;
         Ok(followed)
     }
 
-    async fn followed(
+    async fn spawn_followed(
         writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>,
     ) -> Result<Self> {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
         let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic());
         let follower = Followed { owner, replica, runtime: Mutex::default() };
-        Ok(Self::assembled(writes, reader, Some(follower)))
+        Ok(Self::assembled(writes, reader, Source::Followed(follower)))
+    }
+
+    /// Opens a cut view over `writes`, a read-only seat a [`ReaderScope`] authority opened at one checked head-register
+    /// version: the head is captured once here and never advances, and no replica task follows the log for it
+    /// (`CutView` CV2). A seat replayed to the log head it observed covers every commit acknowledged before it opened
+    /// (CV3), so a cut above the view's head refuses `rtdb/basis-ahead` at once. Every scoped read rechecks `scope`.
+    pub async fn view(writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>) -> Result<Self> {
+        let (_, head) = writes.replayed_head().await?;
+        Ok(Self::assembled(writes, Some(scope), Source::Viewed(CapturedHead::from(head))))
+    }
+
+    /// The replica this handle reads from, when it follows its database.
+    pub(crate) fn followed(&self) -> Option<&Followed> {
+        match &self.source {
+            Source::Followed(followed) => Some(followed),
+            Source::Seat | Source::Viewed(_) => None,
+        }
     }
 
     /// Opens the runtime for the replica prefix now, before admitting the attachment.
@@ -150,7 +179,7 @@ impl DatabaseHandle {
 
     /// The reader bundle of the existing follower. Catalog admission replaces the bundle as a unit.
     pub fn follower_runtime(&self) -> Result<Option<RuntimeBundle>> {
-        let Some(follower) = &self.follower else { return Ok(None) };
+        let Some(follower) = self.followed() else { return Ok(None) };
         let mut current = follower.runtime.lock();
         let opening = follower.replica.runtime_opening()?;
         let reader = Arc::new(self::replica::FollowedRead { replica: follower.replica.clone() });
@@ -159,7 +188,7 @@ impl DatabaseHandle {
     }
 
 
-    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, follower: Option<Followed>) -> Self {
+    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, source: Source) -> Self {
         let database_id = writes.database_id();
         let lineage_keys = writes.lineage_keys().clone();
         let monotonic = writes.monotonic();
@@ -169,10 +198,10 @@ impl DatabaseHandle {
         let tokens = self::read_tokens::ReadTokens::new(
             Uuid::from_bytes(database_id), writes.token_keys(), Arc::clone(buffers.object_store()),
         );
-        let tokens = if follower.is_none() { tokens.with_writer(&writes) } else { tokens };
+        let tokens = if matches!(source, Source::Seat) { tokens.with_writer(&writes) } else { tokens };
         let exact_mirror = writes.exact_mirror();
         Self {
-            writes, database_id, lineage_keys, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
+            writes, database_id, lineage_keys, tokens, features, buffers, monotonic, wall, exact_mirror, reader, source,
             bound: Mutex::default(),
             confirmed_heads: FreshViewCoalescer::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
@@ -193,8 +222,7 @@ impl DatabaseHandle {
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
     /// governing this database handle across its active replica or writer log.
     pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
-        self.follower
-            .as_ref()
+        self.followed()
             .and_then(|followed| followed.replica.fleet_clock_bounds())
             .or_else(|| self.writes.fleet_clock_bounds())
     }
@@ -215,11 +243,13 @@ impl DatabaseHandle {
         Ok(self.writes.flush().await?.is_some())
     }
 
-    /// The writer's log-confirmed head, a followed database's replica's applied head, or a read-only seat's
-    /// uncapped replay head.
+    /// The writer's log-confirmed head, a followed database's replica's applied head, a cut view's fixed head, or a
+    /// read-only seat's uncapped replay head.
     pub async fn current_head(&self) -> Result<CapturedHead> {
-        if let Some(followed) = &self.follower {
-            return followed.replica.head().map(CapturedHead::from);
+        match &self.source {
+            Source::Followed(followed) => return followed.replica.head().map(CapturedHead::from),
+            Source::Viewed(head) => return Ok(head.clone()),
+            Source::Seat => {}
         }
         match self.writes.confirmed_head().await {
             Err(error) if error.is(&Kind::Route(RouteRefusal::NoWriter)) => {
@@ -282,16 +312,16 @@ impl DatabaseHandle {
 
     /// Wakes a waiter as the writer applies, or as a followed database's replica applies, a new log position.
     pub async fn watch_applied(&self) -> AppliedProgress {
-        match &self.follower {
+        match self.followed() {
             Some(followed) => AppliedProgress::watch(followed.replica.watch_applied()),
             None => AppliedProgress::watch(self.writes.watch_applied()),
         }
     }
 
-    /// Watches the restorable floor position the writer raises the head to; a followed database, whose floor its
-    /// writer raises elsewhere, has none to watch here.
+    /// Watches the restorable floor position the writer raises the head to; a followed database or a cut view, whose
+    /// floor its writer raises elsewhere, has none to watch here.
     pub fn watch_restorable_floor(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
-        self.follower.is_none().then(|| self.writes.watch_restorable_floor())
+        matches!(self.source, Source::Seat).then(|| self.writes.watch_restorable_floor())
     }
 
     pub fn retained_log_bytes(&self) -> u64 {

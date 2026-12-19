@@ -30,7 +30,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    AttachmentHealth, DatabaseHandle, MinCut, ReplicaCut, ReplicaRead,
+    AttachmentHealth, DatabaseHandle, MinCut, ReplicaCut, ReplicaRead, Source,
     feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, change_page},
     held_read::HeldRead,
     read_capture::CapturedHead,
@@ -391,31 +391,6 @@ impl HostedDatabase {
         Ok(())
     }
 
-    /// Opens a stateless read-only analytical reader pinned to `cut` under an isolated analytical
-    /// `MemoryBudget` and `cache_bytes` cache budget, with live family erasure masks applied.
-    pub async fn open_analytical_reader(
-        &self,
-        cut: Cut,
-        analytical_memory: Arc<MemoryBudget>,
-        cache_bytes: usize,
-        reader_scope: ReaderScope,
-    ) -> Result<crate::read_capture::StatelessAnalyticalReader> {
-        self.serve(async {
-            let admission = self.handle.admit_replica_read(Some(cut.basis.position())).await?;
-            let head = admission.mask(&self.current_head().await?);
-            let isolated = self.storage.isolated_for_analytics(cache_bytes);
-            crate::read_capture::StatelessAnalyticalReader::open_at_cut(
-                head,
-                isolated,
-                cut,
-                analytical_memory,
-                reader_scope,
-            )
-            .await
-        })
-        .await
-    }
-
     pub fn with_capability_scope(mut self, pool: String, feed_key: Vec<u8>) -> Self {
         self.capability_scope = Some((pool, feed_key));
         self
@@ -526,9 +501,10 @@ impl HostedDatabase {
     where
         F: Future<Output = Result<T>>,
     {
-        let mut applied = match &self.handle.follower {
-            Some(followed) => ReadCutProgress::Replica(followed.replica.watch_head()),
-            None => ReadCutProgress::Attachment(self.watch_applied().await),
+        let mut applied = match &self.handle.source {
+            Source::Followed(followed) => ReadCutProgress::Replica(followed.replica.watch_head()),
+            Source::Viewed(_) => ReadCutProgress::Fixed,
+            Source::Seat => ReadCutProgress::Attachment(self.watch_applied().await),
         };
         applied.admit(self.monotonic.as_ref(), wait, try_cut).await
     }
@@ -1019,7 +995,7 @@ impl HostedDatabase {
                     choice,
                     delivery: delivery as Arc<dyn crate::feeds::AdapterReadDelivery>,
                     custody_edep,
-                    served_by_replica: self.handle.follows(),
+                    served_by_replica: !self.handle.is_seat(),
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1206,7 +1182,7 @@ impl HostedDatabase {
         let work = &work;
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                if self.handle.follows() { return Err(rtdb_writer::adapter_submit::not_seat()); }
+                if !self.handle.is_seat() { return Err(rtdb_writer::adapter_submit::not_seat()); }
                 if queries.iter().flat_map(|query| query.predicates()).any(|predicate| predicate.has_membership()) {
                     return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
                 }

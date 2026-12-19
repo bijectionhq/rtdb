@@ -183,10 +183,15 @@ impl StandingScope {
     }
 }
 
-/// Opens a pool follower at the database's checked head, with the log-backed scope check for subsequent reads.
-pub(crate) async fn open_pool_follower(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId,
-) -> Result<(DatabaseHandle, logkeeper_contract::HeadVersion)> {
+/// A read-only seat of a pool database opened at one checked head-register version: its pool, scope and standing are
+/// checked on the version the seat opens at (`CutView` CV6), and the log-backed scope check rechecks later reads.
+struct CheckedReader {
+    seat: rtdb_writer::WriterHandle,
+    scope: Arc<StandingScope>,
+    version: logkeeper_contract::HeadVersion,
+}
+
+async fn checked_reader(pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId) -> Result<CheckedReader> {
     let db = Db(db_id.uuid());
     let read = log.database(db.0);
     let head = read.head().await.map_err(log_error)?;
@@ -195,9 +200,28 @@ pub(crate) async fn open_pool_follower(
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
     let version = head.version;
     let buffers = opener.buffers();
-    let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
+    let seat = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
     let scope = Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) });
-    Ok((DatabaseHandle::follow_pool(Arc::new(database), scope).await?, version))
+    Ok(CheckedReader { seat, scope, version })
+}
+
+/// Opens a pool follower at the database's checked head, with the log-backed scope check for subsequent reads. Only
+/// [`crate::pool_reads::PoolReads`] opens one, for the repeated bounded reads it keeps it for; a one-off read opens a
+/// cut view instead ([`open_cut_view`]).
+pub(crate) async fn open_pool_follower(
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId,
+) -> Result<(DatabaseHandle, logkeeper_contract::HeadVersion)> {
+    let CheckedReader { seat, scope, version } = checked_reader(pool, log, opener, db_id).await?;
+    Ok((DatabaseHandle::follow_pool(Arc::new(seat), scope).await?, version))
+}
+
+/// Opens a cut view of a pool database at its checked head (`CutView`): the same checks as a follower's open, and no
+/// replica task (CV2).
+pub(crate) async fn open_cut_view(
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId,
+) -> Result<DatabaseHandle> {
+    let CheckedReader { seat, scope, version: _ } = checked_reader(pool, log, opener, db_id).await?;
+    DatabaseHandle::view(Arc::new(seat), scope).await
 }
 
 /// Non-blocking per-database push-tail hub (Monitor Object) routing quorum-authenticated committed batch

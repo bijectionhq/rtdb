@@ -40,6 +40,8 @@ impl AppliedProgress {
 pub(crate) enum ReadCutProgress {
     Replica(watch::Receiver<AppliedHead>),
     Attachment(AppliedProgress),
+    /// A cut view's head never advances (`CutView` CV2): a cut above it refuses at once.
+    Fixed,
 }
 
 impl ReadCutProgress {
@@ -61,6 +63,7 @@ impl ReadCutProgress {
                     applied.mark_seen();
                     true
                 }
+                Self::Fixed => false,
             };
             let result = try_cut().await;
             match &result {
@@ -80,6 +83,7 @@ impl ReadCutProgress {
                 () = clock.sleep_until(deadline) => Ok(()),
             },
             Self::Attachment(applied) => applied.changed(deadline.into_tokio()).await,
+            Self::Fixed => Ok(()),
         }
     }
 }
