@@ -370,11 +370,12 @@ impl Authority {
             let db = Db(self.db_log.database);
             Some(async move { reader.read(&cell, db).await })
         });
+        let encoding = self.encoding.clone();
         let (sealed, fence, reactions) = tokio::join!(
             async {
                 match special {
                     Some(frame) => Ok(vec![frame]),
-                    None => encode_group(&self.encoding, captures, expected).await,
+                    None => encode_group(&encoding, captures, expected).await,
                 }
             },
             async {
