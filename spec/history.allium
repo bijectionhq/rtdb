@@ -590,6 +590,7 @@ rule PinRegisterBudget {
     -- A full class refuses CapacityExceeded naming that class and the requesting holder only.
     -- Release, witnessed expiry, disposal and an in-place restore's ended claims free the key's slot in its own class.
     -- The default budget is 64 read and 256 durable slots per database (DEFAULT_PIN_LIMITS).
+    -- A holder composes its own quotas inside a class before it asks (Bijection admits a program's table quotas against the durable class at install); the register is the backstop that names the class.
     when: PinRequested(register, class, is_new_key)
     requires: is_new_key implies (
         (class == read and register.read_live < register.read_budget)
@@ -598,6 +599,19 @@ rule PinRegisterBudget {
     ensures:
         register.read_live <= register.read_budget
         register.durable_live <= register.durable_budget
+}
+
+rule ReadPinRegister {
+    -- R45. The one occupancy figure of a database's pin register, register-wide, for hosted and embedded databases alike.
+    -- It reports each class's budget and its live keys, counted as PinRegisterBudget counts them: at a fresh keeper-witnessed lower bound, after lapsed pins stop counting, though nothing folded their lapse.
+    -- It changes nothing, takes no slot and names no holder, so it discloses nothing about any pin but the count of its class.
+    -- The durable fold (DbHead::pin_register), the hosted data verb ReadPinRegister and the embedded data plane (pin_register) answer with the same PinRegister value.
+    -- A caller never counts the register's members itself.
+    when: PinRegisterRead(register, witnessed_lo)
+    ensures:
+        PinRegisterAnswered(
+            read_budget: register.read_budget, read_live: register.read_live,
+            durable_budget: register.durable_budget, durable_live: register.durable_live)
 }
 
 rule SelectRecoveryBase {

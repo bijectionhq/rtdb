@@ -1,10 +1,10 @@
-//! The typed data-plane codec for a feed history pin.
+//! The typed data-plane codec for a feed history pin and the pin register it is counted in.
 
-use rtdb_history::history_pin::{FeedPinRequest, PinClass};
+use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinLimits, PinOccupancy, PinRegister};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
 
-use crate::{data::v1::PinFeedRequest, status::invalid_request_status};
+use crate::{data::v1::{PinFeedRequest, PinRegister as WirePinRegister, PinRegisterClass}, status::invalid_request_status};
 
 impl TryFrom<&PinFeedRequest> for FeedPinRequest {
     type Error = Status;
@@ -23,6 +23,41 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
             after: Version(request.after),
             until: Timestamp(until),
             class,
+        })
+    }
+}
+
+const CLASSES: [PinClass; 2] = [PinClass::Read, PinClass::Durable];
+
+impl From<PinRegister> for WirePinRegister {
+    fn from(register: PinRegister) -> Self {
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        Self {
+            classes: CLASSES.into_iter().map(|class| PinRegisterClass {
+                pin_class: class.number(),
+                budget: count(register.limits.of(class)),
+                live: count(register.occupancy.of_class(class)),
+            }).collect(),
+        }
+    }
+}
+
+impl TryFrom<&WirePinRegister> for PinRegister {
+    type Error = Status;
+
+    /// Exactly one entry per class, in class order, never more live keys than its budget.
+    fn try_from(register: &WirePinRegister) -> Result<Self, Self::Error> {
+        let malformed = || invalid_request_status("a pin register names each class once, within its budget");
+        let [read, durable] = register.classes.as_slice() else { return Err(malformed()) };
+        for (entry, class) in [read, durable].into_iter().zip(CLASSES) {
+            if PinClass::from_number(entry.pin_class).ok() != Some(class) || entry.live > entry.budget {
+                return Err(malformed());
+            }
+        }
+        let size = |n: u32| n as usize;
+        Ok(Self {
+            limits: PinLimits { read: size(read.budget), durable: size(durable.budget) },
+            occupancy: PinOccupancy { read: size(read.live), durable: size(durable.live) },
         })
     }
 }
@@ -57,5 +92,22 @@ mod tests {
         request.pin_class = PinClass::Durable.number();
         let decoded = FeedPinRequest::try_from(&request).unwrap();
         assert_eq!((decoded.until, decoded.class), (Timestamp(-1), PinClass::Durable));
+    }
+
+    #[test]
+    fn the_pin_register_round_trips_and_refuses_a_malformed_class_list() {
+        let register = PinRegister {
+            limits: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
+            occupancy: PinOccupancy { read: 3, durable: 256 },
+        };
+        let wire = WirePinRegister::from(register);
+        assert_eq!(PinRegister::try_from(&wire).unwrap(), register);
+        let mut swapped = wire.clone();
+        swapped.classes.reverse();
+        assert!(PinRegister::try_from(&swapped).is_err());
+        let mut over = wire.clone();
+        over.classes[0].live = over.classes[0].budget + 1;
+        assert!(PinRegister::try_from(&over).is_err());
+        assert!(PinRegister::try_from(&WirePinRegister::default()).is_err());
     }
 }

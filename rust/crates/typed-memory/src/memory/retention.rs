@@ -2,7 +2,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
-use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, check_window, feed_pin_name, feed_renewal, fold_pin};
+use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, PinRegister, check_window, feed_pin_name, feed_renewal, fold_pin};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
@@ -171,9 +171,10 @@ impl MemoryDatabase {
         self.retention.expire();
     }
 
-    /// The live occupancy of this database's pin register, per class, at its folded witness.
-    pub fn pin_occupancy(&self) -> PinOccupancy {
-        PinOccupancy::of(self.retention.holds.values(), self.retention.witnessed_lo)
+    /// This database's pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members
+    /// at its folded witness, the same value the durable fold answers with.
+    pub fn pin_register(&self) -> PinRegister {
+        PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(self.retention.holds.values(), self.retention.witnessed_lo) }
     }
 
     /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62).

@@ -951,6 +951,28 @@ where
     })
 }
 
+/// The bound database's pin register (R45 `ReadPinRegister`): each class's budget and its live members. It changes nothing,
+/// so a refusal never applied anything; a body naming another database is refused as rebound.
+pub async fn read_pin_register<F>(
+    bound: DatabaseId,
+    request: &proto::ReadPinRegisterRequest,
+    read: impl FnOnce() -> F,
+) -> Result<proto::ReadPinRegisterReply, Status>
+where
+    F: Future<Output = Outcome<rtdb_history::history_pin::PinRegister>>,
+{
+    use proto::read_pin_register_reply::Outcome;
+    let outcome = if DatabaseId::from_slice(&request.database_id) == Some(bound) {
+        match read().await {
+            Ok(register) => Outcome::Register(register.into()),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadPinRegister, reason, false)),
+        }
+    } else {
+        Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadPinRegister, rebound(bound), false))
+    };
+    Ok(proto::ReadPinRegisterReply { database_id: request.database_id.clone(), outcome: Some(outcome) })
+}
+
 /// The status of an erase a typed submit recorded, which `status` reads: whether the erase the id names is purged, and
 /// its purge receipt. A malformed id is refused InvalidRequest, and one naming a position not yet applied NoDecision.
 pub async fn erase_status<F>(

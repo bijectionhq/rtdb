@@ -1437,6 +1437,13 @@ impl WriteCall {
         })
     }
 
+    /// The bound database's pin register: each class's budget and its live members at a fresh keeper witness.
+    /// It names no holder: what any pin holds stays with its holder.
+    pub(crate) async fn pin_register(&self) -> Outcome<rtdb_history::history_pin::PinRegister> {
+        self.bound_scope().await?;
+        self.lifecycle().pin_register(&self.cancellation).await.map_err(|error| refusal_of(&error))
+    }
+
     /// Releases the caller's feed pin. An absent pin succeeds.
     pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
         self.bound_scope().await?;

@@ -212,7 +212,9 @@ R60 restores reopen only a checkpoint whose lane frontiers are still retained.
 A new pin in a full class returns `CapacityExceeded` naming that class and the requesting holder's own key (on the wire, the class; the request's pin id names the holder), never another holder or a count.
 A full class never refuses the other class: the `read` class is the read headroom, which no durable holder can take.
 The default budget (`DEFAULT_PIN_LIMITS`) is 64 `read` and 256 `durable` slots per database; the durable budget matches the scoped-hold cap, one slot per live application version pin.
-`DbHead::pin_occupancy` and the embedded `pin_occupancy` report the live members per class at a keeper-witnessed lower bound.
+`DbHead::pin_register` and the embedded `pin_register` answer one `PinRegister`: each class's budget and its live members at a keeper-witnessed lower bound (`ReadPinRegister` in `spec/history.allium`).
+The data verb `ReadPinRegister` exports it per database through the serving writer (`AdapterLifecyclePort::pin_register`, at a fresh keeper witness); it changes nothing and names no holder.
+A holder never counts the register itself: the one occupancy figure is the register's.
 A renewal of the same pin uses its existing slot.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
 It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the 35-day maximum history window after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.

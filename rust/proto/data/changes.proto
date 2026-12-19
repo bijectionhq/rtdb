@@ -612,3 +612,32 @@ message ReleaseFeedPinReply {
     Refusal refusal = 2;
   }
 }
+
+// R45 ReadPinRegister: one database's pin register, register-wide, as an operator reads it.
+// It changes nothing and names no holder: it reports each class's budget and its live members.
+
+message ReadPinRegisterRequest {
+  bytes database_id = 1;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 2;
+}
+
+// One class of the register: its budget and the live keys counted in it at a fresh keeper-witnessed lower bound.
+message PinRegisterClass {
+  PinClass pin_class = 1;
+  uint32 budget = 2;
+  uint32 live = 3;
+}
+
+message PinRegister {
+  // Exactly one entry per class, read then durable.
+  repeated PinRegisterClass classes = 1;
+}
+
+message ReadPinRegisterReply {
+  bytes database_id = 100;
+  oneof outcome {
+    PinRegister register = 1;
+    Refusal refusal = 2;
+  }
+}

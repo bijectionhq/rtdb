@@ -165,7 +165,7 @@ impl AdmittedRoutes for DataService {
             data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
-            | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
+            | data_paths::READ_PIN_REGISTER | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
                 => Some(Route::Writer),
             data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
@@ -1724,6 +1724,24 @@ impl DataService {
         ).await
     }
 
+    /// The bound database's pin register, read at its serving writer like the pins it counts.
+    async fn read_pin_register(&self, request: Request<proto::ReadPinRegisterRequest>) -> Result<Response<proto::ReadPinRegisterReply>, Status> {
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+        let body = &request.body;
+        let route = WriterRoute {
+            name: body.database.clone(), epoch: None,
+            access: WriterAccess::Whole(Right::Write), purpose: WriterPurpose::Serving,
+        };
+        self.unary_writer_write(
+            Verb::ReadPinRegister, request, route,
+            move |call, body, _, _| async move {
+                let bound = call.database_id();
+                verbs::read_pin_register(bound, &body, || call.pin_register()).await
+            },
+            |mut client, request| async move { client.read_pin_register(request).await },
+        ).await
+    }
+
     async fn handoff(&self, request: Request<proto::HandoffRequest>) -> Result<Response<proto::HandoffReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
@@ -2132,6 +2150,7 @@ impl DataService {
             data_paths::REACTION_DEBT => unary_route!(service, request, reaction_debt, proto::ReactionDebtRequest, proto::ReactionDebtReply),
             data_paths::PIN_FEED => unary_route!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply),
             data_paths::RELEASE_FEED_PIN => unary_route!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply),
+            data_paths::READ_PIN_REGISTER => unary_route!(service, request, read_pin_register, proto::ReadPinRegisterRequest, proto::ReadPinRegisterReply),
             data_paths::HANDOFF => unary_route!(service, request, handoff, proto::HandoffRequest, proto::HandoffReply),
             data_paths::ERASE_STATUS => {
                 unary_route!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply)
@@ -2382,7 +2401,7 @@ mod tests {
         for path in [
             data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
-            data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
+            data_paths::READ_PIN_REGISTER, data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }

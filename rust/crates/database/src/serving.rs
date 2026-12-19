@@ -748,6 +748,11 @@ impl AdapterLifecyclePort<'_> {
         self.0.release_pin(name, cancellation).await
     }
 
+    /// The database's pin register at a fresh keeper witness: each class's budget and its live members (`ReadPinRegister`).
+    pub async fn pin_register(&self, cancellation: &CancellationToken) -> Result<rtdb_history::history_pin::PinRegister> {
+        self.0.pin_register(cancellation).await
+    }
+
     /// Raises the database's history floor to the batch at `requested`, clamped below what still reads it.
     pub async fn raise_floor(&self, requested: u64, cancellation: &CancellationToken) -> Result<rtdb_tx::floor::FloorRaise> {
         self.0.raise_floor(requested, cancellation).await
@@ -2041,6 +2046,14 @@ impl HostedDatabase {
 
     async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
         self.serve(async { self.handle.release_pin(&name).await }).await
+    }
+
+    /// Reads the register from the linearizable head, judged at a fresh keeper witness like every retention decision.
+    async fn pin_register(&self, _cancellation: &CancellationToken) -> Result<rtdb_history::history_pin::PinRegister> {
+        self.serve(async {
+            let witnessed = self.handle.writes.keeper_time().await?.witness().await?.lower();
+            Ok(self.handle.linearizable_head().await?.pin_register(witnessed))
+        }).await
     }
 
     async fn raise_floor(&self, requested: u64, _cancellation: &CancellationToken) -> Result<rtdb_tx::floor::FloorRaise> {

@@ -105,6 +105,21 @@ impl PinOccupancy {
     }
 }
 
+/// One database's pin register as an operator reads it (R45 `ReadPinRegister`): each class's budget and its live members
+/// at a keeper-witnessed lower bound. The durable fold and the embedded data plane answer with this one value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PinRegister {
+    pub limits: PinLimits,
+    pub occupancy: PinOccupancy,
+}
+
+impl PinRegister {
+    /// The slots of `class` a new key can still take.
+    pub const fn free(self, class: PinClass) -> usize {
+        self.limits.of(class).saturating_sub(self.occupancy.of_class(class))
+    }
+}
+
 /// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
 /// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
 /// feed cursor a feed hold was taken from, which a repeat must name exactly.
@@ -393,6 +408,10 @@ mod tests {
 
         let both = BTreeMap::from([(String::from("census"), read), (String::from("version"), durable)]);
         assert_eq!(PinOccupancy::of(both.values(), None), PinOccupancy { read: 1, durable: 1 });
+        let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(both.values(), None) };
+        assert_eq!((register.free(PinClass::Read), register.free(PinClass::Durable)),
+            (DEFAULT_PIN_LIMITS.read - 1, DEFAULT_PIN_LIMITS.durable - 1));
+        assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1 } }.free(PinClass::Durable), 0);
         assert_eq!(PinOccupancy::of(both.values(), Some(Timestamp(100))), PinOccupancy::default());
     }
 

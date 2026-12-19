@@ -4279,3 +4279,18 @@ fn adapter_read_page_validates_clock_bounds_evidence() {
     };
     assert!(data::read_page(&excessive_rate, 0, false).is_err());
 }
+
+#[tokio::test]
+async fn read_pin_register_answers_the_bound_register_and_refuses_another_database() {
+    use rtdb_history::history_pin::{DEFAULT_PIN_LIMITS, PinOccupancy, PinRegister};
+    use proto::read_pin_register_reply::Outcome;
+
+    let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy { read: 1, durable: 256 } };
+    let bound = proto::ReadPinRegisterRequest { database_id: Bytes::copy_from_slice(&DATABASE), database: String::new() };
+    let read = verbs::read_pin_register(BOUND, &bound, || async { Ok(register) }).await.unwrap();
+    assert_eq!(read.outcome, Some(Outcome::Register(register.into())));
+
+    let other = proto::ReadPinRegisterRequest { database_id: Bytes::copy_from_slice(&[18; 16]), ..bound };
+    let refused = verbs::read_pin_register(BOUND, &other, || async { Ok(register) }).await.unwrap();
+    assert!(matches!(refused.outcome, Some(Outcome::Refusal(_))), "a body naming another database never reads the bound register");
+}

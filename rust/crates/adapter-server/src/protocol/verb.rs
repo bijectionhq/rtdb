@@ -56,6 +56,7 @@ verbs! {
     ReactionDebt,
     PinFeed,
     ReleaseFeedPin,
+    ReadPinRegister,
     Handoff,
     EraseStatus,
     ReadRecoveryCertificate,

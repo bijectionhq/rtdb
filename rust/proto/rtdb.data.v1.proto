@@ -112,6 +112,7 @@ service Data {
   rpc ReactionDebt(ReactionDebtRequest) returns (ReactionDebtReply);
   rpc PinFeed(PinFeedRequest) returns (PinFeedReply);
   rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);
+  rpc ReadPinRegister(ReadPinRegisterRequest) returns (ReadPinRegisterReply);
   rpc Handoff(HandoffRequest) returns (HandoffReply);
   rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
   rpc ReadRecoveryCertificate(ReadRecoveryCertificateRequest) returns (ReadRecoveryCertificateReply);

@@ -117,6 +117,12 @@ impl CapturedHead {
         self.0.meta.pins().filter(|(_, pin)| pin.time < time).count() as u64
     }
 
+    /// The pin register (R45 `ReadPinRegister`): each class's budget and its live members at `witnessed`, a fresh keeper
+    /// witness's lower bound, so a pin past its expiry is not counted though nothing folded its lapse.
+    pub fn pin_register(&self, witnessed: rtdb_value::timestamp::Timestamp) -> rtdb_history::history_pin::PinRegister {
+        self.0.meta.pin_register(Some(witnessed))
+    }
+
     /// Resolves the same named history hold as a place census, using this page's keeper time.
     pub fn named_feed_hold(
         &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp,

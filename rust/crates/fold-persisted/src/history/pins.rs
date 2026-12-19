@@ -11,7 +11,7 @@
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
-use rtdb_history::history_pin::{HistoryPinState, PinLimits, PinOccupancy, check_window, fold_cursor_pin, fold_pin};
+use rtdb_history::history_pin::{HistoryPinState, PinLimits, PinOccupancy, PinRegister, check_window, fold_cursor_pin, fold_pin};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use crate::history::DbHead;
@@ -34,9 +34,13 @@ impl DbHead {
         self.index.retention.pins.iter().filter(|(_, pin)| pin.holds(self.index.witness.0)).map(|(name, pin)| (name, *pin))
     }
 
-    /// The live occupancy of the pin register, per class, judged as [`Self::live_pins`] judges.
-    pub fn pin_occupancy(&self, witnessed: Option<Timestamp>) -> PinOccupancy {
-        PinOccupancy::of(self.index.retention.pins.values(), self.index.witness.0.max(witnessed))
+    /// The pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members, judged as
+    /// [`Self::live_pins`] judges.
+    pub fn pin_register(&self, witnessed: Option<Timestamp>) -> PinRegister {
+        PinRegister {
+            limits: self.index.limits.pins,
+            occupancy: PinOccupancy::of(self.index.retention.pins.values(), self.index.witness.0.max(witnessed)),
+        }
     }
 
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
@@ -214,7 +218,7 @@ mod tests {
     /// Shared history 1 (Native 11): seventy version pins fill only the durable class; every read hold still has its slot.
     #[test]
     fn durable_pins_alone_never_refuse_a_read_hold() -> Result<()> {
-        use rtdb_history::history_pin::{PinClass, PinOccupancy, refused_class};
+        use rtdb_history::history_pin::{PinClass, PinOccupancy, PinRegister, refused_class};
 
         let classed = |meta: &DbHead, version: u64, name: &str, class: PinClass| meta.fold_control(&control_section(&HistoryPin {
             name: name.into(), time: 1, expires: 1_000, after: None, original_at: None, cursor_started: None, class,
@@ -230,7 +234,7 @@ mod tests {
         for read in 0..budget.read as u64 {
             meta = classed(&meta, 200 + read, &format!("census-{read}"), PinClass::Read)?;
         }
-        assert_eq!(meta.pin_occupancy(None), PinOccupancy { read: budget.read, durable: budget.durable });
+        assert_eq!(meta.pin_register(None), PinRegister { limits: budget, occupancy: PinOccupancy { read: budget.read, durable: budget.durable } });
         let full = classed(&meta, 300, "census-overflow", PinClass::Read).unwrap_err();
         assert_eq!(refused_class(&full), Some(PinClass::Read), "only the read class's own members refuse a read hold");
         let freed = release(&meta, "version-0")?;
