@@ -219,8 +219,11 @@ impl GroupClock {
         // `before`-only append-witness path; before the first authenticated round,
         // fall back to a fresh witness round so unauthenticated defaults are never trusted.
         // A request that may erase takes a witness round: its time is stamped at that round's ceiling (R17), and the
-        // append-bound path has no ceiling at decision.
-        if append_witness && !request.may_erase() && let Some(bounds) = authenticated_bounds {
+        // append-bound path has no ceiling at decision. While an erase waits for its stamp, every member does: the
+        // wall-clock path would keep the predecessor above the erase's next ceiling (`erase_hold`, history 2).
+        let erase_waits = database.write_state.erase_hold
+            .closes_append_bound(database.seat.phase.serving().map(|writer| writer.keeper_time.lower()));
+        if append_witness && !erase_waits && !request.may_erase() && let Some(bounds) = authenticated_bounds {
             let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
             let local = database.options.wall.now().as_micros();
@@ -686,6 +689,10 @@ impl Writes<'_> {
                 let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
                 Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)))
             }.await;
+            let lower = self.database.seat.phase.serving().map(|writer| writer.keeper_time.lower());
+            self.database.write_state.erase_hold.observe(
+                request.may_erase(), decision.as_ref().map(Option::is_some), lower,
+            );
             match decision.transpose() {
                 Some(result) => decisions.push(GroupDecision::Decided(result)),
                 None => {

@@ -1,5 +1,6 @@
 mod confirmed;
 mod decisions;
+mod erase_hold;
 mod maintenance_authority;
 mod ports;
 mod publication;
@@ -2474,6 +2475,8 @@ pub(super) struct WriteState {
     prefetch_memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// Bytes admitted before they are absorbed into a flush.
     pub(super) unpublished: Arc<UnpublishedBudget>,
+    /// Whether an erase waits for its stamp, closing the wall-clock append-bound path ([`erase_hold`]).
+    erase_hold: erase_hold::EraseHold,
     #[cfg(test)]
     pub(super) waiting_held: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -2499,6 +2502,7 @@ impl WriteState {
         Self {
             prefetch_memory: memory.scope_with_limit(memory.limit_bytes() / 2),
             unpublished,
+            erase_hold: erase_hold::EraseHold::default(),
             #[cfg(test)]
             waiting_held: Arc::default(),
         }
