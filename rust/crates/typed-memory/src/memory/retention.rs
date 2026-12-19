@@ -2,7 +2,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
-use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMIT, FeedPinRequest, HistoryPinState, check_window, feed_pin_name, feed_renewal, fold_pin};
+use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, check_window, feed_pin_name, feed_renewal, fold_pin};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
@@ -171,7 +171,12 @@ impl MemoryDatabase {
         self.retention.expire();
     }
 
-    /// Acquires a bounded pin in the same register and under the same quota as ordinary feed holds.
+    /// The live occupancy of this database's pin register, per class, at its folded witness.
+    pub fn pin_occupancy(&self) -> PinOccupancy {
+        PinOccupancy::of(self.retention.holds.values(), self.retention.witnessed_lo)
+    }
+
+    /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62).
     pub fn enroll_cursor(
         &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp,
     ) -> Result<CursorPin> {
@@ -186,9 +191,9 @@ impl MemoryDatabase {
         let opened_at = self.next_cut(time)?;
         let held = HistoryPinState {
             time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at),
-            after: Some(cursor.version().0), cursor_started: Some(started),
+            after: Some(cursor.version().0), cursor_started: Some(started), class: PinClass::Read,
         };
-        let held = fold_pin(&name, held, &self.retention.holds, DEFAULT_PIN_LIMIT, self.retention.witnessed_lo)?;
+        let held = fold_pin(&name, held, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
         self.retention.holds.insert(name.clone(), held);
         self.publish_control(opened_at, time);
         Ok(CursorPin { database: DatabaseId(self.id), name, opened_at, cursor, window })
@@ -283,7 +288,7 @@ impl MemoryDatabase {
         let held = self.retention.holds.get(&name).copied();
         let basis_time = match held {
             Some(held) => {
-                if feed_renewal(&name, held, after, request.until)?.is_none() {
+                if feed_renewal(&name, held, after, request.until, request.class)?.is_none() {
                     let at = held.at.expect("a logged hold has a position");
                     return Ok(self.timed_cut(at, &self.history[&at].state));
                 }
@@ -301,9 +306,11 @@ impl MemoryDatabase {
             }
         };
         let at = self.next_cut(time)?;
-        let pin = HistoryPinState { time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None };
+        let pin = HistoryPinState {
+            time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
+        };
         check_window(pin)?;
-        let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMIT, self.retention.witnessed_lo)?;
+        let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
         self.retention.holds.insert(name, pin);
         self.publish_control(at, time);
         let original = pin.at.expect("a logged hold has a position");

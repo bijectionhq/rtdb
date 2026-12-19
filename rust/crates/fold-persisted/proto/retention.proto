@@ -11,6 +11,8 @@ message HistoryPin {
   optional uint64 original_at = 5;
   // Present for a bounded cursor enrollment and every move of that enrollment.
   optional sint64 cursor_started_at_micros = 6;
+  // Required. R45: the register class the pin is counted in, numbered by rtdb_history::history_pin::PinClass::number.
+  optional int32 pin_class = 7;
 }
 
 // Releases the named history pin.

@@ -6,6 +6,15 @@ import "data/evidence.proto";
 import "data/fences_and_generations.proto";
 import "data/types.proto";
 
+// R45: the class of a database's pin register a history pin is counted in. Each class has its own budget.
+enum PinClass {
+  PIN_CLASS_UNSPECIFIED = 0;
+  // A hold owned by a live reader, renewed while its owner lives. The whole class is the read headroom.
+  PIN_CLASS_READ = 1;
+  // A hold that outlives its requester's process until its own expiry: a version pin or a workflow-retained hold.
+  PIN_CLASS_DURABLE = 2;
+}
+
 message Refusal {
   reserved 96, 111;
   reserved "invalid_reservation_descriptor", "escrow_denied";
@@ -92,6 +101,9 @@ message Refusal {
     // The ordered refusal left the cleared bound in exact mode.
     bool exact_bound = 8;
     OrderedBoundAttempt ordered_attempt = 9;
+    // R45: set only when a history pin's register class is full, naming that class. The request's own pin id names the
+    // holder. Absent for every other capacity condition.
+    PinClass pin_class = 10;
     message Crossing {
       uint32 mutation_index = 1;
       uint64 headroom = 2;

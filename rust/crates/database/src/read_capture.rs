@@ -62,7 +62,7 @@ fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
     use rtdb_history::history_pin::HistoryPinState;
     use rtdb_value::timestamp::Timestamp;
 
-    let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(5), after: Some(3), cursor_started: None };
+    let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(5), after: Some(3), cursor_started: None, class: rtdb_history::history_pin::PinClass::Read };
     let resolve = |pin, cursor, seen| resolve_feed_hold("reader", pin, cursor, Timestamp(seen), 2);
     let hold = resolve(Some(pin), 3, 19).unwrap();
     assert_eq!(resolve(Some(HistoryPinState { expires: Timestamp(25), ..pin }), 4, 20).unwrap(), hold);

@@ -560,7 +560,8 @@ message SealedChangesRegistryChanged {
 }
 
 // A feed pin durably retains the log suffix after a feed cursor.
-// The database holds at most 64; one more is refused Overloaded{pins}.
+// R45: the pin is counted in the register class it names, and each class holds at most its own budget (64 each).
+// One more in a full class is refused CapacityExceeded naming that class; the other class is unaffected.
 
 message PinFeedRequest {
   bytes database_id = 1;
@@ -577,6 +578,9 @@ message PinFeedRequest {
   optional sint64 until_micros = 4;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 5;
+  // Required. The register class the pin is counted in. A renewal names the class of the live pin, or is refused
+  // PinConflict. UNSPECIFIED is refused InvalidRequest.
+  PinClass pin_class = 6;
 }
 
 message PinFeedReply {

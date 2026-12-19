@@ -200,18 +200,23 @@ A fork filter's canonical form is the compact JSON of its sorted (table, place s
 `PinFeed` creates a named history pin in one database's retention register and logs its own `HistoryPin` control record.
 The adapter admits `PinFeed` and `ReleaseFeedPin` against that writer before applying the principal-scoped id.
 Ordering reads membership and the count together from the pin register at the keeper witness.
-A key contributes one slot across ordinary pins and cursor enrollments.
+The register has two classes, each with its own budget (R45, `PinRegisterBudget` in `spec/history.allium`): `read` holds of live readers (every cursor enrollment, and every feed pin its holder names `read`) and `durable` holds that outlive their requester's process (version pins, workflow-retained holds and named time pins).
+Each pin names its class on the request and records it in its `HistoryPin` record, so a renewal, acknowledgement, replay and restore count the key in the class that admitted it.
+A key contributes one slot, in its own class, across ordinary pins and cursor enrollments; a renewal naming another class is refused `PinConflict`.
 At one owner a durable keyed reaction is itself a history hold.
 Its least advanced constituent bounds explicit floor raises, the keeper's collection floor, and the readable root that sets the compaction horizon.
 Implicit member lanes hold their enrollment predecessor or their fork birth.
 A family or unrestricted member enrollment keeps that implicit hold because further places can enter the selection.
 The hold lasts until withdrawal and is independent of the lifetime of a Changes connection.
 R60 restores reopen only a checkpoint whose lane frontiers are still retained.
-A new pin in a full register returns `CapacityExceeded` without identifying a pin or reporting the count.
+A new pin in a full class returns `CapacityExceeded` naming that class and the requesting holder's own key (on the wire, the class; the request's pin id names the holder), never another holder or a count.
+A full class never refuses the other class: the `read` class is the read headroom, which no durable holder can take.
+The default budget (`DEFAULT_PIN_LIMITS`) is 64 `read` and 256 `durable` slots per database; the durable budget matches the scoped-hold cap, one slot per live application version pin.
+`DbHead::pin_occupancy` and the embedded `pin_occupancy` report the live members per class at a keeper-witnessed lower bound.
 A renewal of the same pin uses its existing slot.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
 It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the 35-day maximum history window after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
-An embedded cursor enrollment shares that register, quota and collection floor.
+An embedded cursor enrollment shares that register's `read` class and collection floor.
 It pins the whole commit of a partial cursor and moves the pin only on consumer acknowledgement.
 The deadline is fixed at enrollment and is capped at ten minutes.
 Once the caller supplies the witnessed time at the one-minute warning, the embedded feed includes a typed notice with the pinned cursor and expiry, including on an empty read.

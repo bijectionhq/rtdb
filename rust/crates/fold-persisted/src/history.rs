@@ -596,6 +596,7 @@ impl IndexHead {
                     at: Some(original_at.unwrap_or(position)),
                     after,
                     cursor_started: record.cursor_started.map(Timestamp),
+                    class: record.class,
                 };
                 if pin.cursor_started.is_some() {
                     self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;
@@ -1397,7 +1398,7 @@ mod tests {
         let retention = Entry::new(vec![
             Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap().into_untyped(),
             Framed::encode(&HistoryPin {
-                name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None,
+                name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
             }).unwrap().into_untyped(),
             Framed::encode(&Punctured {
                 issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2),
@@ -1621,14 +1622,14 @@ mod tests {
     #[test]
     fn a_pin_past_the_register_cap_refuses_capacity_and_keeps_the_head() {
         let inventory = crate::catalog::roots::base_inventory();
-        let limits = crate::meta::HeadLimits { pins: 1, ..crate::meta::HeadLimits::default() };
+        let limits = crate::meta::HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1 }, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits);
-        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None })
+        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read })
             .unwrap().into_untyped();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();
         assert_eq!(refused.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
-        assert!(refused.context.is_empty());
+        assert_eq!(rtdb_history::history_pin::refused_class(&refused), Some(rtdb_history::history_pin::PinClass::Read));
         assert!(one.index().history_pin("b").is_none());
     }
 

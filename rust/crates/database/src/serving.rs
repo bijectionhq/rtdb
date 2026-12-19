@@ -753,9 +753,12 @@ pub struct HealthPort<'a>(&'a HostedDatabase);
 pub struct AdapterLifecyclePort<'a>(&'a HostedDatabase);
 
 impl AdapterLifecyclePort<'_> {
-    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
-    pub async fn pin_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<rtdb_value::coord::TimedCut> {
-        self.0.pin_feed(name, after, until, cancellation).await
+    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`, counted in the
+    /// register class its holder declared.
+    pub async fn pin_feed(
+        &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass, cancellation: &CancellationToken,
+    ) -> Result<rtdb_value::coord::TimedCut> {
+        self.0.pin_feed(name, after, until, class, cancellation).await
     }
 
     pub async fn update_cursor_pin(
@@ -2047,8 +2050,10 @@ impl HostedDatabase {
 /// The adapter's lifecycle verbs on this attachment's database, served only through a catalog attachment's
 /// [`AdapterLifecyclePort`] (`crate::node_runtime::Database::adapter_lifecycle`), never on a pool reader.
 impl HostedDatabase {
-    async fn pin_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_value::coord::TimedCut> {
-        self.serve(async { self.handle.pin_feed(&name, after, until).await }).await
+    async fn pin_feed(
+        &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_value::coord::TimedCut> {
+        self.serve(async { self.handle.pin_feed(&name, after, until, class).await }).await
     }
 
     async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {

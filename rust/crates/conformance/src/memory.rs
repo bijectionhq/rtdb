@@ -61,7 +61,8 @@ impl Runner for Memory {
 
     async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
         self.now = Timestamp(self.now.0 + 1);
-        let request = FeedPinRequest { database: DatabaseId(self.parent.cut().basis.database_id()), client_id: pin, after: Version(after), until };
+        let request = FeedPinRequest { database: DatabaseId(self.parent.cut().basis.database_id()), client_id: pin, after: Version(after), until,
+            class: rtdb_history::history_pin::PinClass::Read };
         self.parent.pin_feed(request, &PRINCIPAL, self.now)?;
         Ok(())
     }

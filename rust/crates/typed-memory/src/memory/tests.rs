@@ -770,7 +770,7 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![census_put(b"b", 1, b"fixture/x"), census_put(b"z", 2, b"fixture/y")]);
     let after = db.cut().basis.version();
-    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100) };
+    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read };
     db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
     let page = |db: &MemoryDatabase, start, limit: usize| complete(db.place_census(Request {
         table: table(), start, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
@@ -810,7 +810,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     });
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![census_put(b"b", 1, b"unit/base"), census_put(b"z", 2, b"unit/tail")]);
-    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100) };
+    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read };
     db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
     let page = |db: &MemoryDatabase, limit: usize| complete(db.place_census(Request {
         table: table(), start: Start::Head, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
@@ -5704,7 +5704,7 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
     let held = db.cut();
     apply(&mut db, 3, vec![put(1, "second fox", b"unit/one")]);
 
-    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10) };
+    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10), class: rtdb_history::history_pin::PinClass::Read };
     let recorded = db.pin_feed(hold, b"reader", Timestamp(4)).unwrap();
     assert!(recorded.basis.position() > held.basis.position());
     assert_eq!(db.pin_feed(FeedPinRequest { until: Timestamp(15), ..hold }, b"reader", Timestamp(5)).unwrap(), recorded);
@@ -5838,7 +5838,7 @@ fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
     apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
     let birth = db.cut();
     let child = db.fork([2; 16], birth.basis.position(), [8; 32], None).unwrap();
-    db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4) },
+    db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4), class: rtdb_history::history_pin::PinClass::Read },
         b"reader", Timestamp(3)).unwrap();
     let head = db.cut();
 

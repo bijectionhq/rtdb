@@ -469,9 +469,9 @@ entity FeedPin {
     -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
     -- An until more than the maximum history window (35 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
-    -- R45. Ordering counts one member per live key in the database's shared pin register under the keeper witness.
-    -- A new ordinary or cursor pin needs a free slot, and a renewal or acknowledgement retains that key's slot.
-    -- A full quota refuses CapacityExceeded without count or pin details.
+    -- R45. Ordering counts one member per live key, in the class the pin names, in the database's pin register under the keeper witness (PinRegisterBudget).
+    -- A new ordinary or cursor pin needs a free slot of its class, and a renewal or acknowledgement retains that key's slot in the class that admitted it.
+    -- A full class refuses CapacityExceeded naming the class and the requesting holder, without a count or another holder's details.
     -- Before it is ordered, after is bounded by the retained cut and takes its time from the version line.
     -- The hold is admitted against the database's durable floor.
     -- An owner refuses CutRetired to take a hold below the history it already retired, and a new hold so refused is released again.
@@ -524,7 +524,7 @@ entity FeedPin {
 }
 
 entity EmbeddedCursorPin {
-    -- R62. An enrollment uses the same quota and collection floor as other history pins.
+    -- R62. An enrollment uses the read class of the same register and the same collection floor as other history pins.
     -- A partial cursor holds its whole commit at the floor so the remaining event positions stay readable.
     -- Delivery leaves the pin in place; only a monotone consumer acknowledgement advances it.
     -- Expiry is fixed at enrollment, within ten minutes of enrollment and within the history window of the starting cut.
@@ -537,7 +537,7 @@ entity EmbeddedCursorPin {
 }
 
 entity DurableCursorPin {
-    -- R62. A cursor enrollment uses the same quota and raises and releases the same floor as an ordinary named pin.
+    -- R62. A cursor enrollment uses the read class of the same register and raises and releases the same floor as an ordinary named pin.
     -- HistoryPin records the fixed deadline and the opening record's position as the enrollment generation.
     -- Advance replaces the pinned commit in that same live slot only with a strictly later position and a nondecreasing system time.
     -- The writer verifies that the acknowledged commit is at or below its admitted head.
@@ -561,6 +561,44 @@ entity DurableCursorPin {
 }
 
 ---- Rules
+
+entity PinRegister {
+    -- R45. The pin register of one database: every live history pin, each counted in the class it names.
+    -- read: holds of live readers, renewed while an owner lives: every cursor enrollment and every feed pin naming read.
+    -- The whole read class is the read headroom: no durable holder occupies it.
+    -- durable: holds that outlive their requester's process until their own expiry: version pins, workflow-retained holds and named time pins.
+    -- A pin names its class on the request (PinFeed pin_class) and records it in its HistoryPin record and the retention snapshot.
+    -- A record or snapshot without a class is invalid.
+    database: DatabaseId
+    read_budget: Integer
+    durable_budget: Integer
+    read_live: Integer
+    durable_live: Integer
+
+    invariant EachClassStaysWithinItsBudget {
+        read_live <= read_budget
+        and durable_live <= durable_budget
+    }
+}
+
+rule PinRegisterBudget {
+    -- R45. The one capacity law of the pin register.
+    -- A new key is admitted only while its own class has a free slot, counted at the keeper-witnessed lower bound after expiring lapsed pins.
+    -- Its admission never reads, consumes or frees a slot of the other class, so durable pins alone never refuse a read hold, and read holds alone never refuse a durable pin.
+    -- A renewal, acknowledgement or superseding cursor enrollment of a live key keeps that key's slot and class and is never refused for capacity.
+    -- A request naming another class than its live key's is refused PinConflict.
+    -- A full class refuses CapacityExceeded naming that class and the requesting holder only.
+    -- Release, witnessed expiry, disposal and an in-place restore's ended claims free the key's slot in its own class.
+    -- The default budget is 64 read and 256 durable slots per database (DEFAULT_PIN_LIMITS).
+    when: PinRequested(register, class, is_new_key)
+    requires: is_new_key implies (
+        (class == read and register.read_live < register.read_budget)
+        or (class == durable and register.durable_live < register.durable_budget))
+
+    ensures:
+        register.read_live <= register.read_budget
+        register.durable_live <= register.durable_budget
+}
 
 rule SelectRecoveryBase {
     -- History opens the recovery basis over one checked head observation.

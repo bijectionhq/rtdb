@@ -11,13 +11,99 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectK
 /// With the Cold Parquet archive tier, databases may retain century-scale bitemporal history
 /// (up to 100 years / 36,525 days) while hot/warm Arrow tries stay bounded.
 pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(36_525 * 24 * 60 * 60);
-pub const DEFAULT_PIN_LIMIT: usize = 64;
+/// The capacity budget of a database's pin register (R45): each class has its own slots, so a holder of one class
+/// never occupies, and is never refused for, a slot of the other. `read` is the read headroom: concurrent live
+/// readers. `durable` matches the scoped-hold cap (256): one slot per live application version pin, which an
+/// application can hold for the whole history window.
+pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits { read: 64, durable: 256 };
 pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
 
 const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::PinConflict));
 const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
 pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(IncorrectKind::Invalid));
+
+/// The register class a pin is counted in (R45). The holder declares it on the request and the register records it with
+/// the pin, so a renewal, acknowledgement or replay counts the key in the class that admitted it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum PinClass {
+    /// A hold owned by a live reader: a read's history hold, renewed while an owner lives, and every cursor enrollment.
+    /// The whole class is the read headroom: no durable holder can take one of its slots.
+    Read,
+    /// A hold that outlives its requester's process until its own expiry: a version pin or a workflow-retained hold.
+    Durable,
+}
+
+impl PinClass {
+    /// The class's stable name, which a capacity refusal reports.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Durable => "durable",
+        }
+    }
+
+    /// The class's wire and storage number. Zero is no class and is refused.
+    pub const fn number(self) -> i32 {
+        match self {
+            Self::Read => 1,
+            Self::Durable => 2,
+        }
+    }
+
+    /// Decodes a recorded or requested class. An absent or unknown class is invalid: every pin names its class.
+    pub fn from_number(number: i32) -> Result<Self> {
+        match number {
+            1 => Ok(Self::Read),
+            2 => Ok(Self::Durable),
+            _ => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A history pin names its register class")
+                .with_context("pin-class", i64::from(number).into())),
+        }
+    }
+}
+
+/// The slots of each class of one database's pin register.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PinLimits {
+    pub read: usize,
+    pub durable: usize,
+}
+
+impl PinLimits {
+    pub const fn of(self, class: PinClass) -> usize {
+        match class {
+            PinClass::Read => self.read,
+            PinClass::Durable => self.durable,
+        }
+    }
+}
+
+/// The live occupancy of one database's pin register, per class, at a keeper-witnessed lower bound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PinOccupancy {
+    pub read: usize,
+    pub durable: usize,
+}
+
+impl PinOccupancy {
+    /// Counts the pins that still hold at `witnessed`, each in the class that admitted it.
+    pub fn of<'a>(pins: impl IntoIterator<Item = &'a HistoryPinState>, witnessed: Option<Timestamp>) -> Self {
+        pins.into_iter().filter(|pin| pin.holds(witnessed)).fold(Self::default(), |mut occupancy, pin| {
+            match pin.class {
+                PinClass::Read => occupancy.read += 1,
+                PinClass::Durable => occupancy.durable += 1,
+            }
+            occupancy
+        })
+    }
+
+    pub const fn of_class(self, class: PinClass) -> usize {
+        match class {
+            PinClass::Read => self.read,
+            PinClass::Durable => self.durable,
+        }
+    }
+}
 
 /// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
 /// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
@@ -32,6 +118,7 @@ pub struct HistoryPinState {
     pub after: Option<u64>,
     #[serde(default)]
     pub cursor_started: Option<Timestamp>,
+    pub class: PinClass,
 }
 
 impl HistoryPinState {
@@ -106,9 +193,9 @@ impl CursorPinWindow {
     }
 }
 
-/// A live feed hold keeps its original cut and appends only an extension of its expiry.
-pub fn feed_renewal(name: &str, held: HistoryPinState, after: u64, until: Timestamp) -> Result<Option<Timestamp>> {
-    if held.cursor_started.is_some() || held.after != Some(after) {
+/// A live feed hold keeps its original cut and register class, and appends only an extension of its expiry.
+pub fn feed_renewal(name: &str, held: HistoryPinState, after: u64, until: Timestamp, class: PinClass) -> Result<Option<Timestamp>> {
+    if held.cursor_started.is_some() || held.after != Some(after) || held.class != class {
         return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold from another cursor")
             .with_context("pin", name.into()));
     }
@@ -127,24 +214,24 @@ pub fn check_window(pin: HistoryPinState) -> Result<()> {
 /// Judge the replacement against the live membership of the ordered pin register.
 pub fn fold_pin<'a>(
     name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
-    limit: usize, witnessed: Option<Timestamp>,
+    limits: PinLimits, witnessed: Option<Timestamp>,
 ) -> Result<HistoryPinState> {
-    let (held, count) = live_membership(name, pins, witnessed);
+    let (held, count) = live_membership(name, pin.class, pins, witnessed);
     match held {
-        Some(held) if held.time == pin.time && held.after == pin.after
+        Some(held) if held.time == pin.time && held.after == pin.after && held.class == pin.class
             && held.cursor_started.is_none() && pin.cursor_started.is_none() =>
         {
             Ok(HistoryPinState { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
         }
         Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
             .with_context("pin", name.into())),
-        None => admit_new_pin(pin, count, limit, witnessed),
+        None => admit_new_pin(name, pin, count, limits, witnessed),
     }
 }
 
 /// Replays a cursor enrollment or a move of that same generation in the shared pin register.
 pub fn fold_cursor_pin<'a>(
-    name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, limit: usize,
+    name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, limits: PinLimits,
     position: u64, witnessed: Option<Timestamp>,
 ) -> Result<HistoryPinState> {
     let conflict = || Anomaly::from_code(CONFLICT, "The cursor pin does not advance its live enrollment")
@@ -152,10 +239,11 @@ pub fn fold_cursor_pin<'a>(
     let (Some(started), Some(after), Some(enrolled)) = (pin.cursor_started, pin.after, pin.at) else {
         return Err(conflict());
     };
-    if after >= position || enrolled > position || !pin.holds(witnessed) {
+    // A cursor enrollment is owned by its live consumer and lapses within ten minutes: it is always a read hold.
+    if pin.class != PinClass::Read || after >= position || enrolled > position || !pin.holds(witnessed) {
         return Err(conflict());
     }
-    let (held, count) = live_membership(name, pins, witnessed);
+    let (held, count) = live_membership(name, pin.class, pins, witnessed);
     match (enrolled == position, held) {
         (true, held) => {
             let window = CursorPinWindow::starting(started, (after != 0).then_some(pin.time))?;
@@ -163,7 +251,7 @@ pub fn fold_cursor_pin<'a>(
                 return Err(conflict());
             }
             match held {
-                None => admit_new_pin(pin, count, limit, witnessed),
+                None => admit_new_pin(name, pin, count, limits, witnessed),
                 // SHARD-v2 R62: a consumer near its pin's lapse enrolls a fresh hold at its current cursor, which supersedes the old one
                 // in the same slot. The new hold starts above the old one's cut, so the floor never moves down and no gap opens, and it
                 // is a new enrollment with its own fixed window: the old hold's deadline is dropped with it, never extended.
@@ -171,33 +259,56 @@ pub fn fold_cursor_pin<'a>(
                 Some(_) => Err(conflict()),
             }
         }
-        (false, Some(held)) if held.at == pin.at && held.cursor_started == pin.cursor_started
+        (false, Some(held)) if held.at == pin.at && held.cursor_started == pin.cursor_started && held.class == pin.class
             && held.expires == pin.expires && held.after.is_some_and(|previous| after > previous)
             && pin.time >= held.time => Ok(pin),
         _ => Err(conflict()),
     }
 }
 
+/// The live pin under `name`, in any class, and the live membership of `class`.
 fn live_membership<'a>(
-    name: &str, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, witnessed: Option<Timestamp>,
+    name: &str, class: PinClass, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, witnessed: Option<Timestamp>,
 ) -> (Option<HistoryPinState>, usize) {
     let mut held = None;
     let mut count = 0;
     for (key, pin) in pins {
         if pin.holds(witnessed) {
-            count += 1;
+            if pin.class == class { count += 1; }
             if key.as_str() == name { held = Some(*pin); }
         }
     }
     (held, count)
 }
 
-fn admit_new_pin(pin: HistoryPinState, count: usize, limit: usize, witnessed: Option<Timestamp>) -> Result<HistoryPinState> {
+/// Admits a key new to the register against its own class's budget. A full class refuses `CapacityExceeded` naming
+/// the class and the requesting holder's own key, never another holder or a count.
+fn admit_new_pin(
+    name: &str, pin: HistoryPinState, count: usize, limits: PinLimits, witnessed: Option<Timestamp>,
+) -> Result<HistoryPinState> {
     if !pin.holds(witnessed) {
         return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
     }
-    if count >= limit { return Err(Anomaly::capacity_exceeded()); }
+    if count >= limits.of(pin.class) {
+        return Err(capacity_refusal(pin.class, name));
+    }
     Ok(pin)
+}
+
+/// The refusal of a full register class, naming the class and the holder whose new pin it refuses.
+pub fn capacity_refusal(class: PinClass, holder: &str) -> Anomaly {
+    Anomaly::capacity_exceeded()
+        .with_context("pin-class", class.name().into())
+        .with_context("pin", holder.into())
+}
+
+/// The register class a capacity refusal names, if it came from the pin register.
+pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
+    match refusal.context.get("pin-class").and_then(|class| class.as_str()) {
+        Some("read") => Some(PinClass::Read),
+        Some("durable") => Some(PinClass::Durable),
+        _ => None,
+    }
 }
 
 /// Whether the enrollment `pin` may take the place of the live enrollment `held` under one name: a later enrollment, from a cursor
@@ -215,6 +326,7 @@ pub struct FeedPinRequest {
     pub client_id: u64,
     pub after: Version,
     pub until: Timestamp,
+    pub class: PinClass,
 }
 
 /// The history register name of a client's hold under its authenticated principal.
@@ -235,33 +347,71 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    const ONE_EACH: PinLimits = PinLimits { read: 1, durable: 1 };
+
+    #[test]
     fn the_pin_membership_total_counts_live_keys_once_at_the_ordered_witness() {
-        let held = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: None, cursor_started: None };
+        let held = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: None, cursor_started: None, class: PinClass::Read };
         let pins = BTreeMap::from([(String::from("first"), held)]);
         let new = HistoryPinState { expires: Timestamp(30), at: Some(4), ..held };
-        let full = fold_pin("second", new, &pins, 1, Some(Timestamp(19))).unwrap_err();
+        let full = fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(19))).unwrap_err();
         assert_eq!(full.kind, Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
-        assert!(full.context.is_empty());
-        assert_eq!(fold_pin("first", new, &pins, 1, Some(Timestamp(19))).unwrap().at, held.at);
-        assert_eq!(fold_pin("first", new, &pins, 1, Some(Timestamp(20))).unwrap(), new);
-        assert_eq!(fold_pin("second", new, &pins, 1, Some(Timestamp(20))).unwrap(), new);
-        assert_eq!(fold_pin("second", held, &pins, 1, Some(Timestamp(20))).unwrap_err().code, PIN_EXPIRY);
+        assert_eq!(refused_class(&full), Some(PinClass::Read));
+        assert_eq!(full.context.get("pin").and_then(|pin| pin.as_str()), Some("second"), "the refusal names the requesting holder");
+        assert_eq!(full.context.len(), 2, "the refusal discloses no other holder and no count");
+        assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(19))).unwrap().at, held.at);
+        assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
+        assert_eq!(fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
+        assert_eq!(fold_pin("second", held, &pins, ONE_EACH, Some(Timestamp(20))).unwrap_err().code, PIN_EXPIRY);
 
         let started = Timestamp(19);
         let window = CursorPinWindow::starting(started, Some(held.time)).unwrap();
         let enrollment = HistoryPinState {
             expires: window.expires, at: Some(4), after: Some(2), cursor_started: Some(started), ..held
         };
-        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, 1, 4, Some(started)).unwrap_err().kind, full.kind);
-        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, 1, 4, Some(Timestamp(20))).unwrap(), enrollment);
+        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, Some(started)).unwrap_err().kind, full.kind);
+        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, Some(Timestamp(20))).unwrap(), enrollment);
+        let durable_enrollment = HistoryPinState { class: PinClass::Durable, ..enrollment };
+        assert_eq!(fold_cursor_pin("cursor", durable_enrollment, &pins, ONE_EACH, 4, Some(Timestamp(20))).unwrap_err().code, CONFLICT,
+            "a cursor enrollment is always a read hold");
+    }
+
+    #[test]
+    fn a_full_class_never_takes_or_refuses_for_the_other_class() {
+        let durable = HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable };
+        let read = HistoryPinState { class: PinClass::Read, at: Some(4), ..durable };
+        let full_durable = BTreeMap::from([(String::from("version"), durable)]);
+        assert_eq!(fold_pin("census", read, &full_durable, ONE_EACH, None).unwrap(), read, "durable pins leave the read headroom whole");
+        let refused = fold_pin("another-version", HistoryPinState { at: Some(5), ..durable }, &full_durable, ONE_EACH, None).unwrap_err();
+        assert_eq!(refused_class(&refused), Some(PinClass::Durable));
+        assert_eq!(refused.context.get("pin").and_then(|pin| pin.as_str()), Some("another-version"));
+
+        let full_read = BTreeMap::from([(String::from("census"), read)]);
+        assert_eq!(fold_pin("version", durable, &full_read, ONE_EACH, None).unwrap(), durable);
+        assert_eq!(fold_pin("census", HistoryPinState { class: PinClass::Durable, ..read }, &full_read, ONE_EACH, None).unwrap_err().code, CONFLICT,
+            "a live key keeps the class that admitted it");
+
+        let both = BTreeMap::from([(String::from("census"), read), (String::from("version"), durable)]);
+        assert_eq!(PinOccupancy::of(both.values(), None), PinOccupancy { read: 1, durable: 1 });
+        assert_eq!(PinOccupancy::of(both.values(), Some(Timestamp(100))), PinOccupancy::default());
+    }
+
+    #[test]
+    fn a_class_number_round_trips_and_no_class_is_refused() {
+        for class in [PinClass::Read, PinClass::Durable] {
+            assert_eq!(PinClass::from_number(class.number()).unwrap(), class);
+        }
+        assert!(PinClass::from_number(0).is_err());
+        assert!(PinClass::from_number(3).is_err());
     }
 
     #[test]
     fn feed_pin_renewal_preserves_its_cursor_and_never_shortens_expiry() {
-        let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2), cursor_started: None };
-        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(19)).unwrap(), None);
-        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21)).unwrap(), Some(Timestamp(21)));
-        assert_eq!(feed_renewal("feed", pin, 3, Timestamp(21)).unwrap_err().code, CONFLICT);
+        let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2), cursor_started: None, class: PinClass::Read };
+        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(19), PinClass::Read).unwrap(), None);
+        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21), PinClass::Read).unwrap(), Some(Timestamp(21)));
+        assert_eq!(feed_renewal("feed", pin, 3, Timestamp(21), PinClass::Read).unwrap_err().code, CONFLICT);
+        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21), PinClass::Durable).unwrap_err().code, CONFLICT);
         assert!(pin.holds(Some(Timestamp(19))));
         assert!(!pin.holds(Some(Timestamp(20))));
     }

@@ -1428,7 +1428,7 @@ impl WriteCall {
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, request.client_id);
         let recorded = self.lifecycle()
-            .pin_feed(name, request.after.0, request.until, &self.cancellation).await
+            .pin_feed(name, request.after.0, request.until, request.class, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         Ok(proto::Cut {
             database_id: to_wire(request.database),

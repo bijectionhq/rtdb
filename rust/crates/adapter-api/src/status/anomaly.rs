@@ -154,7 +154,11 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
         // An ordered capacity condition of the SQL path names no bound and carries no fit/full bit beyond the refusal itself.
         Kind::Conflict(ConflictKind::Duplicate) => Reason::Duplicate(Duplicate::default()),
-        Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded::default()),
+        // R45: a full pin register class names the class; the requester's own pin id names the holder.
+        Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded {
+            pin_class: rtdb_history::history_pin::refused_class(error).map_or(0, |class| class.number()),
+            ..CapacityExceeded::default()
+        }),
         Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Reason::ReservationStockExhausted(ReservationStockExhausted {
             stock: match exhaustion.stock {
                 ReservationStock::Count => WireReservationStock::Count,

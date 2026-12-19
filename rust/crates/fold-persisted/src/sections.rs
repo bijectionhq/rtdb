@@ -40,6 +40,8 @@ pub struct HistoryPin {
     pub after: Option<Version>,
     pub original_at: Option<Version>,
     pub cursor_started: Option<i64>,
+    /// The register class the pin is counted in (R45).
+    pub class: rtdb_history::history_pin::PinClass,
 }
 
 impl Schema for HistoryPin {
@@ -54,6 +56,7 @@ impl Schema for HistoryPin {
             after: self.after.map(|version| version.0),
             original_at: self.original_at.map(|version| version.0),
             cursor_started_at_micros: self.cursor_started,
+            pin_class: Some(self.class.number()),
         }.encode_to_vec())
     }
 
@@ -69,6 +72,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
         let name = pin.name.ok_or_else(|| invalid("A history pin requires its name"))?;
         let time = pin.time.ok_or_else(|| invalid("A history pin requires its time"))?;
         let expires = pin.expires.ok_or_else(|| invalid("A history pin requires its expiry"))?;
+        let class = rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?;
         Ok(Self {
             name,
             time,
@@ -76,6 +80,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
             after: pin.after.map(Version),
             original_at: pin.original_at.map(Version),
             cursor_started: pin.cursor_started_at_micros,
+            class,
         })
     }
 }
@@ -392,7 +397,7 @@ mod tests {
 
         let pin = HistoryPin {
             name: "nightly".into(), time: 150, expires: 350,
-            after: None, original_at: None, cursor_started: None,
+            after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable,
         };
         let framed = Framed::encode(&pin)?.into_untyped();
         assert_eq!(framed.decode::<HistoryPin>()?, pin);
@@ -413,11 +418,15 @@ mod tests {
             after: Some(Version(7)),
             original_at: Some(Version(8)),
             cursor_started: Some(33),
+            class: rtdb_history::history_pin::PinClass::Read,
         };
         assert_eq!(HistoryPin::try_decode(&pin.encode().unwrap()).unwrap(), pin);
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1) }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1) }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1) }.encode_to_vec()).is_err());
+
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None }.encode_to_vec()).is_err(),
+            "a pin names its register class");
 
         let released = HistoryPinReleased { name: "nightly".into() };
         assert_eq!(HistoryPinReleased::try_decode(&released.encode().unwrap()).unwrap(), released);

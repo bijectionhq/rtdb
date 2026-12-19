@@ -4,13 +4,14 @@
 //! expires. It holds the database's own files, so erasure reaches what it keeps as it reaches any other history.
 //! A pin expires once the folded keeper-witnessed lower bound on now reaches its expiry: never by a node's clock, nor
 //! by a batch's system time, which a writer's clock stamps. Writer, followers and roots fold the same witnesses, so
-//! they drop a pin alike. A database holds at most its quota of pins; one more refuses `CapacityExceeded`.
+//! they drop a pin alike. Each pin is counted in the register class its holder declared (R45), and a database holds at
+//! most its class's budget of pins in each class; one more refuses `CapacityExceeded` naming the class and the holder.
 //! A pin past its expiry is also inert with nothing folded: what decides retention or schedules work from pins reads
 //! [`DbHead::live_pins`], which also takes a keeper-witnessed lower bound its caller fetched itself, so a collector
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
-use rtdb_history::history_pin::{HistoryPinState, check_window, fold_cursor_pin, fold_pin};
+use rtdb_history::history_pin::{HistoryPinState, PinLimits, PinOccupancy, check_window, fold_cursor_pin, fold_pin};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use crate::history::DbHead;
@@ -33,6 +34,11 @@ impl DbHead {
         self.index.retention.pins.iter().filter(|(_, pin)| pin.holds(self.index.witness.0)).map(|(name, pin)| (name, *pin))
     }
 
+    /// The live occupancy of the pin register, per class, judged as [`Self::live_pins`] judges.
+    pub fn pin_occupancy(&self, witnessed: Option<Timestamp>) -> PinOccupancy {
+        PinOccupancy::of(self.index.retention.pins.values(), self.index.witness.0.max(witnessed))
+    }
+
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
     /// a keeper-witnessed lower bound on now the caller fetched itself (never a node's clock), though nothing folded it.
     /// Every decision on retention reads these.
@@ -44,7 +50,7 @@ impl DbHead {
 
 impl Retention {
     pub(crate) fn apply_cursor_pin(
-        &mut self, name: String, pin: HistoryPinState, position: u64, witnessed_lo: Option<Timestamp>, limit: usize,
+        &mut self, name: String, pin: HistoryPinState, position: u64, witnessed_lo: Option<Timestamp>, limit: PinLimits,
     ) -> Result<()> {
         self.expire_pins(witnessed_lo);
         let pin = fold_cursor_pin(&name, pin, self.pins.iter(), limit, position, witnessed_lo)?;
@@ -52,7 +58,7 @@ impl Retention {
         Ok(())
     }
 
-    pub(crate) fn apply_pin(&mut self, name: String, pin: HistoryPinState, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
+    pub(crate) fn apply_pin(&mut self, name: String, pin: HistoryPinState, witnessed_lo: Option<Timestamp>, limit: PinLimits) -> Result<()> {
         check_window(pin)?;
         self.expire_pins(witnessed_lo);
         let pin = fold_pin(&name, pin, self.pins.iter(), limit, witnessed_lo)?;
@@ -83,7 +89,7 @@ mod tests {
 
     /// The head after folding the history pin `name` logged at `version`.
     fn pin_at(meta: &DbHead, version: u64, name: &str, time: i64, expires: i64, after: Option<u64>) -> Result<DbHead> {
-        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None };
+        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read };
         meta.fold_control(&control_section(&pin), version)
     }
 
@@ -158,7 +164,7 @@ mod tests {
         let held = pin(&DbHead::genesis([1; 16]), "snapshot", 0, 10)?;
         let expired = held.witnessed(Timestamp(10));
         let reused = pin_at(&expired, 2, "snapshot", 5, 15, None)?;
-        assert_eq!(reused.pin("snapshot"), Some(HistoryPinState { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None, cursor_started: None }));
+        assert_eq!(reused.pin("snapshot"), Some(HistoryPinState { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read }));
 
         let cleaned = release(&expired, "other")?;
         assert!(cleaned.retention().pins.is_empty());
@@ -190,12 +196,13 @@ mod tests {
     fn the_ordered_pin_quota_reports_capacity_and_reuses_released_or_expired_slots() -> Result<()> {
         use rtdb_value::error::{ConflictKind, Kind};
 
-        assert_eq!(HeadLimits::default().pins, 64);
-        let limits = HeadLimits { pins: 1, ..HeadLimits::default() };
+        assert_eq!(HeadLimits::default().pins, rtdb_history::history_pin::PinLimits { read: 64, durable: 256 });
+        let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1 }, ..HeadLimits::default() };
         let meta = pin(&DbHead::genesis([1; 16]).with_limits(limits), "first", 1, 100)?;
         let error = pin(&meta, "second", 2, 100).unwrap_err();
         assert_eq!(error.kind, Kind::Conflict(ConflictKind::CapacityExceeded));
-        assert!(error.context.is_empty());
+        assert_eq!(rtdb_history::history_pin::refused_class(&error), Some(rtdb_history::history_pin::PinClass::Read));
+        assert_eq!(error.context.get("pin").and_then(|pin| pin.as_str()), Some("second"));
         let renewed = pin(&meta, "first", 1, 125)?;
         assert_eq!(renewed.pin("first").unwrap().expires, Timestamp(125));
         assert!(pin(&renewed.witnessed(Timestamp(124)), "second", 2, 200).is_err());
@@ -204,17 +211,46 @@ mod tests {
         Ok(())
     }
 
+    /// Shared history 1 (Native 11): seventy version pins fill only the durable class; every read hold still has its slot.
+    #[test]
+    fn durable_pins_alone_never_refuse_a_read_hold() -> Result<()> {
+        use rtdb_history::history_pin::{PinClass, PinOccupancy, refused_class};
+
+        let classed = |meta: &DbHead, version: u64, name: &str, class: PinClass| meta.fold_control(&control_section(&HistoryPin {
+            name: name.into(), time: 1, expires: 1_000, after: None, original_at: None, cursor_started: None, class,
+        }), version);
+        let mut meta = DbHead::genesis([1; 16]);
+        let budget = HeadLimits::default().pins;
+        for version in 0..budget.durable as u64 {
+            meta = classed(&meta, version + 1, &format!("version-{version}"), PinClass::Durable)?;
+        }
+        let refused = classed(&meta, 100, "version-overflow", PinClass::Durable).unwrap_err();
+        assert_eq!(refused_class(&refused), Some(PinClass::Durable));
+        assert_eq!(refused.context.get("pin").and_then(|pin| pin.as_str()), Some("version-overflow"));
+        for read in 0..budget.read as u64 {
+            meta = classed(&meta, 200 + read, &format!("census-{read}"), PinClass::Read)?;
+        }
+        assert_eq!(meta.pin_occupancy(None), PinOccupancy { read: budget.read, durable: budget.durable });
+        let full = classed(&meta, 300, "census-overflow", PinClass::Read).unwrap_err();
+        assert_eq!(refused_class(&full), Some(PinClass::Read), "only the read class's own members refuse a read hold");
+        let freed = release(&meta, "version-0")?;
+        assert_eq!(refused_class(&classed(&freed, 301, "census-overflow", PinClass::Read).unwrap_err()), Some(PinClass::Read),
+            "a freed durable slot is never lent to the read class");
+        assert!(classed(&freed, 302, "version-again", PinClass::Durable)?.pin("version-again").is_some());
+        Ok(())
+    }
+
     #[test]
     fn a_cursor_pin_moves_only_its_live_generation_without_renewing_the_shared_slot() -> Result<()> {
         use rtdb_history::history_pin::CursorPinWindow;
         use rtdb_value::{coord::Version, error::{ConflictKind, Kind}};
 
-        let limits = HeadLimits { pins: 1, ..HeadLimits::default() };
+        let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1 }, ..HeadLimits::default() };
         let head = DbHead::genesis([1; 16]).with_limits(limits).witnessed(Timestamp(20));
         let expires = CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?.expires;
         let initial = HistoryPin {
             name: "cursor".into(), time: 10, expires: expires.0, after: Some(Version(2)),
-            original_at: None, cursor_started: Some(20),
+            original_at: None, cursor_started: Some(20), class: rtdb_history::history_pin::PinClass::Read,
         };
         let record = |head: &DbHead, at, pin: &HistoryPin| head.fold_control(&control_section(pin), at);
         let held = record(&head, 4, &initial)?;
@@ -247,7 +283,7 @@ mod tests {
         let head = DbHead::genesis([1; 16]).witnessed(Timestamp(20));
         let first = CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?.expires;
         let enroll = |at: u64, after: u64, time: i64, started: i64, expires: Timestamp| HistoryPin {
-            name: "cursor".into(), time, expires: expires.0, after: Some(Version(after)), original_at: None, cursor_started: Some(started),
+            name: "cursor".into(), time, expires: expires.0, after: Some(Version(after)), original_at: None, cursor_started: Some(started), class: rtdb_history::history_pin::PinClass::Read,
         };
         let held = head.fold_control(&control_section(&enroll(4, 2, 10, 20, first)), 4)?;
         // The consumer acknowledged to 6, then enrolls again at 6 shortly before the first hold lapses.

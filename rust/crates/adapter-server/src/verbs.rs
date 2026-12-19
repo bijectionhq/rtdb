@@ -889,6 +889,7 @@ where
                 latest_until_micros: None,
             },
         )),
+        PinFeedOrder::Unclassed => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
         PinFeedOrder::Record(hold) if hold.database == bound => Ok(hold),
         PinFeedOrder::Record(_) | PinFeedOrder::UnboundDatabase => Err(rebound(bound)),
     };

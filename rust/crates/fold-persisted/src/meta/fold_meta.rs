@@ -273,14 +273,15 @@ pub struct HeadLimits {
     pub tables: usize,
     pub definitions_per_table: usize,
     pub scoped_holds: usize,
-    pub pins: usize,
+    /// The pin register's budget per class (R45).
+    pub pins: rtdb_history::history_pin::PinLimits,
 }
 
 impl Default for HeadLimits {
     fn default() -> Self {
         Self {
             tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
-            pins: rtdb_history::history_pin::DEFAULT_PIN_LIMIT,
+            pins: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
         }
     }
 }
@@ -852,8 +853,15 @@ pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, ret
     match full.into_iter().find(|(_, full)| *full) {
         Some((map, _)) => Err(Anomaly::from_code(crate::errors::FOLD_META_FULL, format!("The database's {map} budget is full"))
             .with_context("map", map.into())),
-        None if retention.pins.len() > limits.pins => Err(Anomaly::capacity_exceeded()),
-        None => Ok(()),
+        None => {
+            use rtdb_history::history_pin::{PinClass, PinOccupancy};
+            // Every record's own class was judged on admission; this is the register's backstop per class.
+            let held = PinOccupancy::of(retention.pins.values(), None);
+            match [PinClass::Read, PinClass::Durable].into_iter().find(|class| held.of_class(*class) > limits.pins.of(*class)) {
+                Some(class) => Err(Anomaly::capacity_exceeded().with_context("pin-class", class.name().into())),
+                None => Ok(()),
+            }
+        },
     }
 }
 

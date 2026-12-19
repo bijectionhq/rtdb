@@ -255,6 +255,7 @@ impl TestBackend {
                 client_id: 3,
                 after: Version(1),
                 until: Timestamp(99),
+                class: rtdb_history::history_pin::PinClass::Read,
             }
         );
         Ok(self.recorded_hold.clone())
@@ -731,6 +732,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
             pin_id: 3,
             after: 1,
             until_micros: Some(99),
+            pin_class: rtdb_history::history_pin::PinClass::Read.number(),
             ..Default::default()
         },
     )
@@ -864,6 +866,7 @@ async fn adapter_control_replies_reject_a_feed_pin_at_or_before_its_cursor() {
         pin_id: 3,
         after: 1,
         until_micros: Some(99),
+        pin_class: rtdb_history::history_pin::PinClass::Read.number(),
         ..Default::default()
     };
     let error = backend.pin_feed_verb(request).await.err().unwrap();
@@ -2152,7 +2155,8 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
 async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
     for database_id in [Bytes::from_static(&[8; 16]), Bytes::from_static(&[8; 15])] {
         let hold = DecodedPinFeed::from(&proto::PinFeedRequest {
-            database_id: database_id.clone(), until_micros: Some(23), ..Default::default()
+            database_id: database_id.clone(), until_micros: Some(23),
+            pin_class: rtdb_history::history_pin::PinClass::Read.number(), ..Default::default()
         });
         let unhold = DecodedReleaseFeedPin::from(&proto::ReleaseFeedPinRequest {
             database_id: database_id.clone(), ..Default::default()

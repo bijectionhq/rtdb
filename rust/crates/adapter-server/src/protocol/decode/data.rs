@@ -311,6 +311,8 @@ pub struct DecodedPinFeed {
 pub enum PinFeedOrder {
     Record(FeedPinRequest),
     MissingExpiry,
+    /// The request names no register class (R45).
+    Unclassed,
     UnboundDatabase,
 }
 
@@ -318,8 +320,10 @@ impl From<&proto::PinFeedRequest> for DecodedPinFeed {
     fn from(request: &proto::PinFeedRequest) -> Self {
         let order = if request.until_micros.is_none() {
             PinFeedOrder::MissingExpiry
+        } else if rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_err() {
+            PinFeedOrder::Unclassed
         } else {
-            // With an expiry, the codec can refuse only the database identifier.
+            // With an expiry and a class, the codec can refuse only the database identifier.
             FeedPinRequest::try_from(request).map_or(PinFeedOrder::UnboundDatabase, PinFeedOrder::Record)
         };
         Self { name: request.database.clone(), reply_id: request.database_id.clone(), order }

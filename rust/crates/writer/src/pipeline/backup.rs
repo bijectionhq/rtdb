@@ -6,7 +6,7 @@
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::ContinuingRecord as Record;
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, feed_renewal};
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, PinClass, feed_renewal};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_value::{
     coord::Cut as Basis,
@@ -104,7 +104,7 @@ impl Forks<'_> {
         };
         let pin = rtdb_fold_persisted::sections::HistoryPin {
             name, time: time.unwrap_or(Timestamp::MIN).0, expires: window.expires.0, after: Some(after),
-            original_at, cursor_started: Some(started.0),
+            original_at, cursor_started: Some(started.0), class: PinClass::Read,
         };
         let enrollment = self.database.writes().order_cursor_pin(epoch, pin, append_before).await?;
         Ok(CursorPinGrant {
@@ -116,13 +116,16 @@ impl Forks<'_> {
     /// keeps the later expiry.
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
     /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_history::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
-    /// time, and `CapacityExceeded` once the database's pin quota is full.
+    /// time, and `CapacityExceeded` naming the class once the durable class of the database's pin register is full.
+    /// A named time pin outlives its caller until its expiry, so it is a durable hold (R45).
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HistoryPinState> {
         self.database.refresh().await?;
-        self.pin_from(name, time, expires, None).await
+        self.pin_from(name, time, expires, None, PinClass::Durable).await
     }
 
-    async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HistoryPinState> {
+    async fn pin_from(
+        &mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>, class: PinClass,
+    ) -> Result<HistoryPinState> {
         Box::pin(async move {
             let writer_epoch = self.database.authority()?;
             let range = self.database.fork_history().restorable_range().await?;
@@ -140,9 +143,10 @@ impl Forks<'_> {
             if cut < floor.position { return Err(basis_retired()); }
             // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
             let meta = &self.database.state().transactions.head().meta;
-            let original_at = meta.pin(name).filter(|held| held.time == time && held.after == after).and_then(|held| held.at);
+            let original_at = meta.pin(name).filter(|held| held.time == time && held.after == after && held.class == class).and_then(|held| held.at);
             let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
+                class,
             })?.into_untyped();
             let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
             let held = pinned.pin(name).map(|held| HistoryPinState { at: original_at, ..held })
@@ -151,6 +155,7 @@ impl Forks<'_> {
                 name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
                 original_at: held.at.map(rtdb_value::coord::Version),
                 cursor_started: None,
+                class,
             })?.into_untyped();
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             Ok(held)
@@ -178,21 +183,21 @@ impl Forks<'_> {
     /// Returns the cut of the first hold record, after `after`.
     /// A repeat of a live hold with the same name and cursor appends a renewal only when `until` extends the expiry.
     /// Refuses as [`Forks::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
-    /// exactly rather than by the cursor's batch time.
-    ///
-    pub async fn pin_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_value::coord::TimedCut> {
+    /// exactly rather than by the cursor's batch time, or for a name live in the other register class.
+    /// The hold counts in `class`, the register class its holder declared (R45).
+    pub async fn pin_feed(&mut self, name: &str, after: u64, until: Timestamp, class: PinClass) -> Result<rtdb_value::coord::TimedCut> {
         self.database.refresh().await?;
         let existing = self.database.head().meta.pin(name);
         let held = match existing {
             Some(held) => {
-                if let Some(until) = feed_renewal(name, held, after, until)? {
-                    self.pin_from(name, held.time, until, Some(after)).await?;
+                if let Some(until) = feed_renewal(name, held, after, until, class)? {
+                    self.pin_from(name, held.time, until, Some(after), class).await?;
                 }
                 held
             }
             None => {
                 let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
-                self.pin_from(name, time, until, Some(after)).await?;
+                self.pin_from(name, time, until, Some(after), class).await?;
                 self.database.head().meta.pin(name).ok_or_else(pin_unknown)?
             }
         };

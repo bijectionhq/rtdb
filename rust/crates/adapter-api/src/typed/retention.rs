@@ -1,6 +1,6 @@
 //! The typed data-plane codec for a feed history pin.
 
-use rtdb_history::history_pin::FeedPinRequest;
+use rtdb_history::history_pin::{FeedPinRequest, PinClass};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
 
@@ -15,11 +15,14 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
         let until = request
             .until_micros
             .ok_or_else(|| invalid_request_status("missing adapter feed pin expiry"))?;
+        let class = PinClass::from_number(request.pin_class)
+            .map_err(|_| invalid_request_status("adapter feed pin must name its register class"))?;
         Ok(Self {
             database,
             client_id: request.pin_id,
             after: Version(request.after),
             until: Timestamp(until),
+            class,
         })
     }
 }
@@ -46,8 +49,13 @@ mod tests {
         );
         request.until_micros = Some(-1);
         assert_eq!(
-            FeedPinRequest::try_from(&request).unwrap().until,
-            Timestamp(-1)
+            FeedPinRequest::try_from(&request)
+                .unwrap_err()
+                .message(),
+            "adapter feed pin must name its register class"
         );
+        request.pin_class = PinClass::Durable.number();
+        let decoded = FeedPinRequest::try_from(&request).unwrap();
+        assert_eq!((decoded.until, decoded.class), (Timestamp(-1), PinClass::Durable));
     }
 }
