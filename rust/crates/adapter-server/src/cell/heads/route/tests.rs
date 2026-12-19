@@ -409,7 +409,7 @@ async fn private_restore_retry() {
     }).await.unwrap();
     let scope_epoch = database.adapter_writer().await.unwrap().epoch;
     let table = rtdb_typed::model::TableName::new("app", "rows").unwrap();
-    let order = |key, mutation| rtdb_typed::submit::Submit {
+    let order = |key: u8, mutation| rtdb_typed::submit::Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db.into_bytes())).bytes(),
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![mutation], alternative: None, within: None,
