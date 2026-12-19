@@ -730,10 +730,14 @@ def absorb (rs : RS) : Entry → RS
   | .file _ | .sketches | .beacon => { rs with lsn := rs.lsn + 1 }
   | .packet _ => rs
 
-/-- Current replay (`43790e6e2a`): a cutless publication names the position
+/-- Replay at `43790e6e2a`: a cutless publication names the position
     before it; a re-published root is its immutable stored image, whose stamp is
     the cut point's and which, raised to the live floor, is the applied catalog
-    (`images_unchanged_since`); any other root is the image at the cut point. -/
+    (the deleted `images_unchanged_since`); any other root is the image at the
+    cut point. Since Phase 21 lane 11 the Rust decides a re-publication as an
+    observation of the root's one record (`RTDB.Writer.RootLife.republish_absorbed`:
+    same identity, fold, stamp and floors, no catalog step since); this model keeps
+    the image judgment, and restating it as the observation is owed (11-final). -/
 def RS.accepts (rs : RS) (r : Root) : Bool :=
   decide ((rs.pending r).isSome = true ∨ r.through = rs.lsn) &&
     (if rs.stored = some r then decide (r.stamp = rs.stampFor r ∧ prune rs.floor r.kept = rs.kept)
@@ -1078,8 +1082,8 @@ abbrev canAppend (fx : Fixes) (w : W) : Prop :=
 def RS.fresh (rs : RS) (c : Cut) : Root := ⟨c.through, rs.floor, c.stamp, rs.kept⟩
 
 /-- The root a writer names for a pending cut. It may re-name the newest root at
-    a boundary cut whose image is that root's (`names_newest_root`, the same
-    judgment as replay since `43790e6e2a`), or name a fresh image; which one is
+    a boundary cut whose image is that root's (`names_newest_root`, since Phase 21
+    lane 11 a fold of the records applied since the root), or name a fresh image; which one is
     writer policy, so both are schedules. -/
 def RS.rootFor (rs : RS) (c : Cut) (republish : Bool) : Root :=
   match rs.stored with

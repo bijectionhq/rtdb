@@ -1648,7 +1648,7 @@ impl FlushWriter<'_> {
         }
         let (_, newest) = state.root_publishes.as_ref()
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARKING, "The database has no published root to park on"))?;
-        if !head.catalog().image_complete(newest.root_publish.frontier) || !state.names_newest_root()? {
+        if !head.catalog().image_complete(newest.root_publish.frontier) || !state.names_newest_root() {
             return Err(Anomaly::from_code(crate::errors::PARKING, "The catalog moved past its newest root"));
         }
         let at = self.publish_current_root(writer_epoch).await?;
@@ -1700,7 +1700,7 @@ impl FlushWriter<'_> {
             Some((_, newest)) => {
                 if !head.catalog().image_complete(newest.root_publish.frontier)
                     || (self.database.withheld_root().is_none()
-                        && state.names_newest_root()?
+                        && state.names_newest_root()
                         && !rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000))
                 {
                     return Ok(false);

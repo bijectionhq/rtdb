@@ -534,23 +534,6 @@ impl BoundedCatalog {
         schema.without_definitions_ended_before(self.root.fold.read_floor()).map_or(schema, Arc::new)
     }
 
-    /// Whether this catalog, imaging `head`, is `root`'s image but for the history floor folded since. The floor is not
-    /// all a fold of `RootPublish` or `HistoryFloorRaised` moves: the definitions ended below it are pruned, and an
-    /// image compacts the expiry carries below it. So `root` is raised to this catalog's floor with the same pruning
-    /// ([`Self::with_floor_raised`]) and its recorded head is imaged again under it, before the two images are compared.
-    /// One naming a sketch page it has not stored has changed since any root.
-    pub fn images_unchanged_since(
-        &self, head: &DbHead, root: &Self, extension: &'static dyn HeadExtension, inventory: &SchemaInventory,
-    ) -> Result<bool> {
-        let this = self.with_head_image_with(head, extension, inventory)?;
-        let raised = root.with_floor_raised(self.root.fold.read_floor());
-        let raised = raised.with_fold(FoldImage { readable_from: self.root.fold.readable_from, ..raised.root.fold.clone() });
-        let floored = match root.head_image_with(extension, inventory)? {
-            Some(recorded) => raised.with_head_image_with(&recorded, extension, inventory)?,
-            None => raised,
-        };
-        Ok(matches!((floored.top_digest(Lsn(0)), this.top_digest(Lsn(0))), (Ok(root), Ok(this)) if root == this))
-    }
     /// The catalog recording `head` as its image's head: one snapshot section per register (Pass B §3.4), those that
     /// carry names on the schema page and the rest on the top page, past `INLINE_META_BYTES` as pages under it.
     pub fn with_head_image_with(

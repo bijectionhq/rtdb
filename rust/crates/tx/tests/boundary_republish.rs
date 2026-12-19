@@ -125,7 +125,7 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
         .unwrap();
     assert!(state.cut.is_some());
     state.apply(Lsn(9), beacon(advance_head_meta()), 0).await.unwrap();
-    assert!(!state.names_newest_root().unwrap());
+    assert!(!state.names_newest_root());
     state
         .apply(
             Lsn(10),
@@ -288,7 +288,7 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     );
 
     // Empty boundary cut -> concurrent head.meta advance -> re-publish R must succeed and preserve both
-    // the advanced live floor and the immutable `root_catalog` image (so `names_newest_root` still holds if idle).
+    // the advanced live floor (`RTDB.Writer.RootLife.image_floor_free`: the floor is not the root's identity).
     state
         .apply(
             Lsn(8),
@@ -316,8 +316,7 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     assert_eq!(state.newest_root().unwrap().at, Lsn(10));
     assert_eq!(state.transactions.head().catalog().fold().readable_from, advanced_floor);
 
-    // Without post-cut head.meta advance, re-publishing R must ALSO keep `names_newest_root() == true`
-    // (proving `root_catalog` was not overwritten with the post-`with_published` floor).
+    // Without post-cut head.meta advance, re-publishing R must ALSO keep `names_newest_root() == true`.
     let mut idle = Committed::from_root_object(database, &catalogs, window, publish.clone())
         .await
         .unwrap();
@@ -328,6 +327,9 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     )
     .await
     .unwrap();
+    // `RTDB.Writer.RootLife.republish_absorbed`: the re-publication observes R's one record again. The head is not
+    // rebased onto a recomputed image, so the applied catalog is the very one the cut left.
+    let before = Arc::clone(idle.transactions.head().catalog());
     idle.apply(
         Lsn(9),
         beacon(rtdb_history::Entry::single(&RootPublishSection(publish)).unwrap()),
@@ -335,13 +337,15 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     )
     .await
     .unwrap();
-    assert!(idle.names_newest_root().unwrap());
+    assert!(Arc::ptr_eq(&before, idle.transactions.head().catalog()));
+    assert!(idle.names_newest_root());
     assert_eq!(idle.transactions.head().catalog().fold().readable_from, advanced_floor);
 }
 
 /// The floor a republished root's own publication folds prunes the definitions ended below it, so the applied catalog
 /// differs from the root's stored image by more than `readable_from`. Re-publishing that root, and naming it as newest
-/// afterwards, must compare the root raised to the live floor, not fail replay permanently with `rtdb/multi-replay`.
+/// afterwards, is an observation of its one record (`RTDB.Writer.RootLife.republish_absorbed`), never a comparison of
+/// images under two floors, so it cannot fail replay with `rtdb/multi-replay`.
 #[tokio::test]
 async fn republished_root_accepts_definitions_its_own_publication_pruned() {
     let database = Uuid::from_u128(79);
@@ -408,7 +412,7 @@ async fn republished_root_accepts_definitions_its_own_publication_pruned() {
             "opening R folds its publication, pruning the definition ended below the raised floor",
         );
         assert!(opened.table_catalog().definition_ordinal(&key(3)).is_some());
-        assert!(state.names_newest_root().unwrap(), "the opened head still names R once R is raised to its floor");
+        assert!(state.names_newest_root(), "the opened head still names R: its own publication moved only the floor");
         state
             .apply(
                 Lsn(8),
@@ -439,7 +443,7 @@ async fn republished_root_accepts_definitions_its_own_publication_pruned() {
         assert_eq!(head.fold().readable_from, opened.fold().readable_from, "the live floor is kept, not lowered to R's");
         assert!(head.table_catalog().definition_ordinal(&key(1)).is_none(), "the pruned definition stays pruned");
         if !advance {
-            assert!(state.names_newest_root().unwrap(), "an idle head still names R, so no root is due");
+            assert!(state.names_newest_root(), "an idle head still names R, so no root is due");
         }
     }
 }
