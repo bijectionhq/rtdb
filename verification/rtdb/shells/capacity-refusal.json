@@ -23,8 +23,10 @@
     {
       "paths": ["rust/crates/history/src/history_pin.rs"],
       "require": {
-        "the pin quota only charges a new key and shares the capacity refusal": "(?s)let \\(held, count\\) = live_membership\\(name, pins, witnessed\\);.*?Some\\(held\\) if held\\.time == pin\\.time && held\\.after == pin\\.after.*?None => admit_new_pin\\(pin, count, limit, witnessed\\),\\s*\\}\\s*\\}.*?fn admit_new_pin.*?if count >= limit \\{ return Err\\(Anomaly::capacity_exceeded\\(\\)\\); \\}",
-        "ordinary pins and cursor enrollments read keyed membership and count under the same witness": "(?s)pub fn fold_cursor_pin.*?let \\(held, count\\) = live_membership\\(name, pins, witnessed\\);.*?None => admit_new_pin\\(pin, count, limit, witnessed\\),.*?fn live_membership.*?for \\(key, pin\\) in pins \\{\\s*if pin\\.holds\\(witnessed\\) \\{\\s*count \\+= 1;\\s*if key\\.as_str\\(\\) == name \\{ held = Some\\(\\*pin\\); \\}"
+        "the pin quota only charges a new key and shares the capacity refusal": "(?s)let \\(held, count\\) = live_membership\\(name, pin\\.class, pin\\.settling, pins\\.iter\\(\\)\\.copied\\(\\), witnessed\\);.*?Some\\(held\\) if held\\.time == pin\\.time && held\\.after == pin\\.after.*?admit_new_pin\\(name, pin, count, limits, witnessed\\)\\s*\\}\\s*\\}.*?fn admit_new_pin.*?if count >= limits\\.of\\(pin\\.class\\) \\{\\s*return Err\\(capacity_refusal\\(pin\\.class, name\\)\\);",
+        "ordinary pins and cursor enrollments read keyed membership and count under the same witness": "(?s)pub fn fold_cursor_pin.*?let \\(held, count\\) = live_membership\\(name, pin\\.class, pin\\.settling, pins, witnessed\\);.*?None => admit_new_pin\\(name, pin, count, limits, witnessed\\),.*?fn live_membership.*?for \\(key, pin\\) in pins \\{.*?if pin\\.class == class && charged\\(pin, asking, witnessed\\) \\{ count \\+= 1; \\}",
+        "a pin held over by its own request's commit is not charged against that request's placement": "(?s)pub fn charged\\(pin: &HistoryPinState, asking: Option<PinSettling>, witnessed: Option<Timestamp>\\) -> bool \\{\\s*pin\\.holds\\(witnessed\\) && !asking\\.is_some_and\\(\\|asking\\| \\{\\s*asking\\.on == SettlesOn::Refusal\\s*&& pin\\.settling\\.is_some_and\\(\\|held\\| held\\.names\\(&asking\\.request\\) && held\\.on == SettlesOn::Commit\\)\\s*\\}\\).*?pub fn account_charge.*?charged\\(pin, settling, witnessed\\)",
+        "the operator's register counts by the same charge rule": "pins\\.into_iter\\(\\)\\.filter\\(\\|pin\\| charged\\(pin, None, witnessed\\)\\)\\.fold\\("
       }
     },
     {
