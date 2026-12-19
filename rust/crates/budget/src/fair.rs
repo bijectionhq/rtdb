@@ -4,12 +4,16 @@
 //! plus elastic bursting into unused headroom. Under contention, over-share tenants are refused
 //! before any under-share tenant can be starved, and dropping a tenant's budget/reservations
 //! cleanly deregisters it on park or eviction.
+//!
+//! Each tenant's fair share is a quota (Logkeeper `Budget.slots`) inside the root's installed total, and the weighted
+//! shares sum within it, so a tenant within its share is never refused by the root (`Budget.quotas_compose`). Every
+//! admission here (the burst cap, the fair share, the elastic headroom) decides by `rtdb_value::budget::count_admits`.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use rtdb_value::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{budget::count_admits, error::{Anomaly, Result}};
 
 use crate::memory::{FairShareHook, MemoryBudget, MemoryReservation};
 
@@ -219,7 +223,7 @@ impl FairMemoryPool {
                 format!("Tenant {tenant} memory reservation overflowed addressable memory"),
             ));
         };
-        if max_burst.is_some_and(|cap| next_used > cap) {
+        if max_burst.is_some_and(|cap| !count_admits(current_used, bytes, cap)) {
             if let Some(entry) = state.tenants.get_mut(&tenant) {
                 entry.refused_count += 1;
             }
@@ -228,11 +232,11 @@ impl FairMemoryPool {
                 format!("Tenant {tenant} exceeded its configured max_burst memory limit ({next_used} > {max_burst:?})"),
             ));
         }
-        let within_fair_share = next_used <= fair;
+        let within_fair_share = count_admits(current_used, bytes, fair);
         if !within_fair_share {
             let protected_other = state.protected_other_bytes(total, tenant);
             let elastic_headroom = total.saturating_sub(total_used).saturating_sub(protected_other);
-            if bytes > elastic_headroom {
+            if !count_admits(0, bytes, elastic_headroom) {
                 if let Some(entry) = state.tenants.get_mut(&tenant) {
                     entry.refused_count += 1;
                 }
