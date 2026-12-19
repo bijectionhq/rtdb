@@ -156,6 +156,8 @@ Positioned grants and idle Beacons take fresh coalesced signed positions from th
 Cold and erasure time reads use the coalesced Witness verb.
 The application folds the maximum of the per-group minimum signed times into HeadWitness.
 An unknown outcome goes to the caller for recovery and keyed retry.
+The sending stand keeps the earliest unknown claim's request identity (`Stand::unknown_claim`).
+Recovery reseals, then settles that claim from the installed successor with Logkeeper's `AppendExpectation::settle` and requires the recovered end to agree with it: an end through the claim must hold the claim's own packet, not just its positions (`Seat::install_settled`).
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
 The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.
 Every Home seat the node holds in its own pool feeds that estimator and obeys the same effective in-flight slot depth and in-flight byte budget.

@@ -443,11 +443,19 @@ rule UnknownAppendResealsInPlace {
     -- The segments a recovery without the capability sealed onward stay with the seat until one is installed, so a cancelled or spent recovery leaves them in the installed tail.
     -- A seal which loses to a different authority deposes the writer.
     -- No RTDB append is used to establish the recovered end.
-    when: UnknownAppendRecovered(seat, previous_epoch, recovered_end, first, last, landed, retried)
+    -- The sending stand keeps the earliest unknown claim's request identity: its pre-reply AppendExpectation on that segment (`Stand::mark_unknown_claim`, `Stand::unknown_claim`).
+    -- After the reseal installs, the claim is settled by that identity from the installed successor (Logkeeper `AppendExpectation::settle`, `law::settle_append`), and the recovered end must agree: the claim's own packet when the end covers it, exactly that end before it otherwise.
+    -- A position alone is not the packet: an end through `last` over another packet withdraws the seat `Corrupted` (`Seat::install_settled`).
+    -- A settlement the reads cannot reach, or one over a successor that is not the immediate one, checks nothing and leaves the fenced end standing.
+    when: UnknownAppendRecovered(seat, previous_epoch, recovered_end, first, last, landed, retried, settled_admitted, settled_excluded)
+    requires:
+        not (settled_admitted and settled_excluded)
     ensures:
         seat.epoch == previous_epoch
         landed == (recovered_end >= last)
         retried implies recovered_end < first
+        settled_admitted implies recovered_end >= last
+        settled_excluded implies recovered_end < first
 }
 
 rule DurablePrefixCuts {

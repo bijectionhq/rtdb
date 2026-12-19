@@ -1025,9 +1025,9 @@ mod tests {
             let epoch_b = db_b.authority().unwrap();
             assert!(epoch_b.epoch.0 > epoch_a.epoch.0);
             let observer = cell.logs.handle(0);
-            let recovered = expectation.recover_append(&observer, &origin, cell.logs.verifier().as_ref()).await.unwrap();
+            let recovered = expectation.settle(&observer, &observer, &origin, cell.logs.verifier().as_ref()).await.unwrap();
             match recovered {
-                logkeeper_contract::AppendRecovery::Included(batch) => {
+                logkeeper_contract::AppendSettlement::Admitted(batch) => {
                     assert!(installed);
                     let verifier = cell.logs.verifier();
                     assert_eq!(expectation.authenticated_position(&origin, &batch, five_at, verifier.as_ref()).unwrap(),
@@ -1035,11 +1035,12 @@ mod tests {
                     assert!(expectation.authenticated_position(&origin, &batch, Lsn(start.0 - 1), verifier.as_ref()).is_err());
                     assert_eq!(db_b.state().frame_digests(five_at, five_at), Some(five_digest.as_slice()));
                 }
-                logkeeper_contract::AppendRecovery::Excluded { through } => {
+                logkeeper_contract::AppendSettlement::Excluded { through } => {
                     assert!(!installed);
                     assert_eq!(through.0 + 1, start.0);
                 }
-                logkeeper_contract::AppendRecovery::Lost => panic!("no loss declared"),
+                logkeeper_contract::AppendSettlement::Lost => panic!("no loss declared"),
+                logkeeper_contract::AppendSettlement::Undecided => panic!("a successor is installed"),
             }
             assert!(db_a.writes().recover_writer().await.is_err());
             assert_eq!(db_b.writes().tx_status(&first[1].key).await.unwrap().basis.position(), two);
