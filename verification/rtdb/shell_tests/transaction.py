@@ -2785,7 +2785,7 @@ class TransactionShellTests(ShellCase):
             ("the judge reads the predecessor's rows only live at the commit's time",
              "self.view.row(table, key)?.filter(|row| row.live_at(self.time))", "self.view.row(table, key)?"),
             ("the judge reads the predecessor's rows only live at the commit's time",
-             ".filter(|row| row.live_at(self.time)).collect();", ".collect();"),
+             "if row.live_at(self.time) { found |= selected(&row)?; }", "found |= selected(&row)?;"),
             ("the judge's view is at the batch's assigned time",
              "let judged = AtCommit { view, visibility, work, generations, time: time.0 };", "let judged = AtCommit { view, visibility, work, generations, time: observed.0 };"),
             ("the batch's overlay answers a row only live at the commit's time",
@@ -3492,7 +3492,7 @@ class TransactionShellTests(ShellCase):
     def test_typed_decisions_refuse_unreadable_versions(self):
         for law, original, replacement in (
             ("typed guards and read-modify-write require the same effective visibility",
-             "for row in &rows { self.require_visible(table, row)?; }", ""),
+             "self.require_visible(&predicate.table, row)?;", "if !predicate.matches(row) { return Ok(false); } self.require_visible(&predicate.table, row)?;"),
             ("typed guards and read-modify-write require the same effective visibility",
              "self.view.require_label(self.label_column(table), row)?;", ""),
             ("typed guards and read-modify-write require the same effective visibility",

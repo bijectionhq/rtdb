@@ -1487,7 +1487,38 @@ fn a_guard_pinned_to_keys_the_request_writes_with_admitted_labels_may_disclose_t
 }
 
 #[test]
-fn a_written_key_guard_is_not_refused_by_a_hidden_image_it_does_not_match() {
+fn a_written_key_guard_refuses_hidden_payloads_before_filtering() {
+    let visibility = scoped(b"elsewhere", b"home");
+    let predicate = id_is(b"a").and(owner_is("ada").filter.unwrap());
+    for owner in ["ada", "bob"] {
+        let hidden = row(b"a", owner, &[]);
+        let mut view = defined();
+        view.label_columns.insert(table(), "_place".to_owned());
+        view.rows.insert((table(), hidden.key()), vec![hidden.clone()]);
+        let mut written = submit(vec![put(b"a", "next")]);
+        written.guards = vec![Guard::Absent { predicate: predicate.clone() }];
+        assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
+
+        written.guards = vec![Guard::Unchanged { predicate: predicate.clone(), since: 3 }];
+        view.changes.insert(table(), TableChanges { images: vec![(Version(4), hidden.clone())], ..Default::default() });
+        assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
+
+        let expired = Row { expires: Some(110), ..hidden.clone() };
+        view.changes.insert(table(), TableChanges { expiring: vec![expired], ..Default::default() });
+        assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
+
+        view.definitions.get_mut(&table()).unwrap().def.valid_time = true;
+        let present = Predicate { valid: ValidSelect::Present(100), ..predicate.clone() };
+        written.guards = vec![Guard::Unchanged { predicate: present, since: 3 }];
+        view.changes.insert(table(), TableChanges::default());
+        let moved = Row { valid: ValidTime { from: 110, to: None }, ..hidden };
+        view.rows.insert((table(), moved.key()), vec![moved]);
+        assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    }
+}
+
+#[test]
+fn a_written_key_guard_ignores_hidden_images_at_other_keys() {
     // X-B4: another row's hidden image at the guarded place neither conflicts with nor refuses the guard.
     let view = |other: bool| {
         let mut view = defined();

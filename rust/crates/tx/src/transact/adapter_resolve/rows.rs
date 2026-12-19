@@ -73,7 +73,7 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
     let def = &defined.def;
     let table = def.table.table_ref();
     let mut rows = Vec::new();
-    match GuardSeek::of(predicate) {
+    match GuardSeek::of(predicate, view.meta().visibility(&table)) {
         GuardSeek::Units(unit) => {
             let keys = seeks(view, &Index::Units.of(&def.table), [index::unit_entries(&unit)])?.into_iter().flatten()
                 .filter_map(|(entry, _)| index::unit_row(entry))

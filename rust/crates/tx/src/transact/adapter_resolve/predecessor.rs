@@ -49,7 +49,7 @@ pub(in crate::transact) fn read_keys(
                     keys.extend(change_keys(predicate, through));
                     keys.insert(ReadKey::BatchTime { pos: through });
                 }
-                None => keys.extend(sought_keys(predicate)),
+                None => keys.extend(sought_keys(predicate, meta.visibility(&predicate.table.table_ref()))),
             },
             adapter::Guard::Unchanged { predicate, since } => {
                 let after = request.staged_unchanged.get(&(predicate.clone(), *since)).map_or(*since, |(through, _)| *through);
@@ -59,7 +59,7 @@ pub(in crate::transact) fn read_keys(
                 if predicate.valid.is_present() {
                     match predicate.pinned_keys() {
                         Some(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
-                        None => keys.extend(sought_keys(predicate)),
+                        None => keys.extend(sought_keys(predicate, meta.visibility(&predicate.table.table_ref()))),
                     }
                 }
             }
@@ -83,7 +83,10 @@ pub(super) enum GuardSeek {
 }
 
 impl GuardSeek {
-    pub(super) fn of(predicate: &Predicate) -> Self {
+    pub(super) fn of(predicate: &Predicate, visibility: Option<&Visibility>) -> Self {
+        // A unit or expiry seek would discard governed candidates before the judge
+        // could require visibility. Pinned guards already read their exact keys.
+        if visibility.is_some() { return Self::Places; }
         let filter = predicate.filter.as_ref();
         if let Some(unit) = filter.and_then(index::sought_unit) {
             return Self::Units(unit);
@@ -97,9 +100,9 @@ impl GuardSeek {
 
 /// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the required unit's entries; the expiry index at each
 /// place and family; or each explicit place's rows and each family's member places, or the whole table.
-pub(super) fn sought_keys(predicate: &Predicate) -> Vec<ReadKey> {
+pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&Visibility>) -> Vec<ReadKey> {
     let name = &predicate.table;
-    match GuardSeek::of(predicate) {
+    match GuardSeek::of(predicate, visibility) {
         GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::unit_entries(&unit))],
         GuardSeek::Expires(from, to) => {
             let expires = Index::Expires.of(name);

@@ -160,16 +160,29 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         Ok(self.view.versions(table, key)?.iter().find(|row| row.valid.contains(self.time)).cloned())
     }
 
-    /// The versions a guard's predicate matches that are live at the commit's time. Only a matching version can decide
-    /// the guard, so only a matching version is required visible: a candidate outside the predicate's support never
-    /// refuses it (trust.allium `DecisionClearance`).
-    /// The rows the predecessor read for `predicate` are matched as `judged`: the same predicate with its present
-    /// selection resolved at the commit ([`ValidSelect::at_commit`]).
-    fn visible_as(&self, table: &TableName, predicate: &Predicate, judged: &Predicate) -> Result<Vec<Cow<'v, Row>>, Refusal> {
-        let rows: Vec<_> = self.view.visible(table, predicate)?.into_iter()
-            .filter(|row| row.live_at(self.time) && judged.matches(row)).collect();
-        for row in &rows { self.require_visible(table, row)?; }
-        Ok(rows)
+    /// Place, pinned id and valid time delimit the observation even when a predecessor supplies
+    /// a whole place's change history. Only inspect the residual filter after visibility succeeds.
+    fn guard_matcher<'a>(&'a self, predicate: &'a Predicate) -> impl Fn(&Row) -> Result<bool, Refusal> + 'a {
+        let ids = predicate.pinned_ids();
+        move |row| {
+            if !predicate.admits_place(&row.place) || !predicate.valid.admits(&row.valid)
+                || ids.as_ref().is_some_and(|ids| !ids.contains(&row.id))
+            {
+                return Ok(false);
+            }
+            self.require_visible(&predicate.table, row)?;
+            Ok(predicate.matches(row))
+        }
+    }
+
+    /// Keep checking visibility after a match: an unreadable candidate refuses the whole decision.
+    fn any_visible(&self, predicate: &Predicate, judged: &Predicate) -> Result<bool, Refusal> {
+        let selected = self.guard_matcher(judged);
+        let mut found = false;
+        for row in self.view.visible(&predicate.table, predicate)? {
+            if row.live_at(self.time) { found |= selected(&row)?; }
+        }
+        Ok(found)
     }
 
     /// Clears a guard's predicate before any row it names is read (trust.allium `DecisionClearance`): a restricted
@@ -211,15 +224,15 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 
     /// Whether a version the predecessor read for a present `predicate` lies in its answer at only one of the read's
     /// present and the commit's time: its valid time starts or ends between them, so the answer changed without a
-    /// write. Only such a version is required visible.
+    /// write.
     fn moved_since(&self, predicate: &Predicate, judged: &Predicate) -> Result<bool, Refusal> {
         if !matches!(predicate.valid, ValidSelect::Present(_)) { return Ok(false); }
+        let selected = self.guard_matcher(judged);
         let mut moved = false;
         for row in self.view.visible(&predicate.table, predicate)?.iter()
-            .filter(|row| row.live_at(self.time) && judged.matches(row) && predicate.valid.moved(&row.valid, self.time))
+            .filter(|row| row.live_at(self.time) && predicate.valid.moved(&row.valid, self.time))
         {
-            self.require_visible(&predicate.table, row)?;
-            moved = true;
+            moved |= selected(row)?;
         }
         Ok(moved)
     }
@@ -227,10 +240,10 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// Whether a version that was live at a guard's basis and that `predicate` matches has expired by the commit's
     /// time: the predicate's answer changed without a write.
     fn expired_since(&self, changes: &TableChanges, predicate: &Predicate) -> Result<bool, Refusal> {
+        let selected = self.guard_matcher(predicate);
         let mut expired = false;
-        for row in changes.expiring.iter().filter(|row| !row.live_at(self.time) && predicate.matches(row)) {
-            self.require_visible(&predicate.table, row)?;
-            expired = true;
+        for row in changes.expiring.iter().filter(|row| !row.live_at(self.time)) {
+            expired |= selected(row)?;
         }
         Ok(expired)
     }
@@ -295,8 +308,7 @@ fn guard_conflict<V: Predecessor>(
             // A present selection is judged at the commit's own instant.
             if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }
             let judged = Predicate { valid: predicate.valid.at_commit(view.time), ..predicate.clone() };
-            let visible = view.visible_as(&predicate.table, predicate, &judged)?;
-            Ok((!visible.is_empty()).then_some(head.cut.through))
+            Ok(view.any_visible(predicate, &judged)?.then_some(head.cut.through))
         }
         Guard::Unchanged { predicate, since } => {
             let since = Version(*since);
@@ -323,15 +335,14 @@ fn guard_conflict<V: Predecessor>(
             {
                 return Err(Refusal::EvidenceUnavailable);
             }
-            // Only an image the predicate matches can conflict, so only such an image is required visible.
-            for (_, row) in changes.images.iter().filter(|(at, row)| since < *at && predicate.matches(row)) {
-                view.require_visible(&predicate.table, row)?;
+            let selected = view.guard_matcher(predicate);
+            let mut first = None;
+            for (at, row) in &changes.images {
+                if since < *at && selected(row)? {
+                    first = first.into_iter().chain([*at]).min();
+                }
             }
-            let known = changes
-                .images
-                .iter()
-                .filter(|(at, row)| since < *at && predicate.matches(row))
-                .map(|(at, _)| *at)
+            let known = first.into_iter()
                 .chain(changes.wholesale.filter(|at| since < *at))
                 .chain(registry_changed)
                 .chain(view.expired_since(changes, predicate)?.then_some(predecessor))

@@ -514,7 +514,11 @@ rule DecisionClearance {
     -- Written support is authorised disclosure, not a consequence of the write: a typed Put reads no prior version, so the policy itself grants a caller that may write a key, including under a write-only scope, the existence of an unreadable version at that key through the decision's refusal, and never its content.
     -- Two states equal under the caller's projection that differ only outside cleared support give the same decision reply.
     -- Clearance reads only the request, the scope and the catalog, so the uncleared refusal carries no row-derived context and costs work proportional to the request, never to the rows.
-    -- Inside cleared support only a version the observation's predicate matches is required readable; a candidate it does not match never refuses.
+    -- Within cleared support, place, pinned id and temporal bounds select candidates independently of row contents.
+    -- Each candidate must pass visibility before a residual filter reads its contents, even when the filter would reject it.
+    -- An unreadable candidate refuses the entire decision with ProtectedRowUnreadable, including after an earlier match.
+    -- This order applies to current versions, changed images, expirations and valid-time movement.
+    -- Replacing an unreadable candidate's payload while keeping its address, time bounds and visibility fixed cannot change the reply.
     when: DecisionObserved(observation, scope)
     requires: not observation.table.governed
         or scope.reads_wholesale(observation.table)

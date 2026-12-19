@@ -81,6 +81,31 @@ theorem label_noninterference [DecidableEq Version] (allows : Label → Bool)
     observe allows evaluate left = observe allows evaluate right := by
   exact congrArg evaluate same
 
+/- A decision at one cleared, written key may disclose a hidden winner's existence.
+   None means refusal. A successful answer reports whether the guard matched. -/
+def decideWinner (allows : Label → Bool) (test : Version → Bool) : Winner Label Version → Option Bool
+  | .absent => some false
+  | .put label version => if allows label then some (test version) else none
+
+theorem hidden_decision_refuses_before_filter (allows : Label → Bool) (test : Version → Bool)
+    (label : Label) (hidden : allows label = false) (version : Version) :
+    decideWinner allows test (.put label version) = none := by
+  simp [decideWinner, hidden]
+
+private def filterFirst (allows : Label → Bool) (test : Version → Bool) :
+    Winner Label Version → Option Bool
+  | .absent => some false
+  | .put label version => if test version then project true (allows label) else some false
+
+theorem filter_first_discloses_hidden_bit :
+    let deny := fun (_ : Unit) => false
+    let left : Winner Unit Bool := .put () false
+    let right : Winner Unit Bool := .put () true
+    projectWinner deny left = projectWinner deny right ∧
+    decideWinner deny id left = decideWinner deny id right ∧
+    filterFirst deny id left ≠ filterFirst deny id right := by
+  decide
+
 structure Erasure (Label Target : Type) where
   target : Target
   previouslyVisible : List Label
@@ -175,6 +200,8 @@ example : ([[.put 2 7]] : List (List (Winner Nat Nat))).length ≠ 0 := by decid
 #print axioms project_history_ignores_hidden_steps
 #print axioms hidden_winner_closes_visible_row
 #print axioms label_noninterference
+#print axioms hidden_decision_refuses_before_filter
+#print axioms filter_first_discloses_hidden_bit
 #print axioms hidden_erasure_projects_to_absence
 #print axioms hidden_erasure_preserves_admitted_observations
 #print axioms projected_batch_count_splits_at_flush

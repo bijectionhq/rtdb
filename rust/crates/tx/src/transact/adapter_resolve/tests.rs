@@ -617,7 +617,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
     assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
-    assert!(super::predecessor::sought_keys(&predicate).iter().all(|key| !keys.contains(key)));
+    assert!(super::predecessor::sought_keys(&predicate, None).iter().all(|key| !keys.contains(key)));
 }
 
 #[test]
@@ -629,6 +629,22 @@ fn an_every_place_guard_seeks_the_whole_table_and_its_whole_change_index_once() 
     assert!(keys.contains(&seek(Index::Changes.of(&table()))));
     assert!(!keys.iter().any(|key| matches!(key, ReadKey::Seek { table: sought, .. } if *sought == Index::Places.of(&table()))),
         "every place reads no family's members");
+}
+
+#[test]
+fn governed_guards_seek_places_before_unit_or_expiry_filters() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+    let visibility = Visibility { column: "label".into() };
+    let places = Predicate { places: [b"solo".to_vec()].into(), ..every_place(None) };
+    let all = super::predecessor::sought_keys(&places, Some(&visibility));
+    for filter in [
+        Filter::Contains { column: Column::Units, value: typed::Value::Binary(b"subject".to_vec()) },
+        Filter::Compare { column: Column::Expires, op: Compare::Lt, value: typed::Value::Timestamp(120) },
+    ] {
+        let predicate = places.and(filter);
+        assert_eq!(super::predecessor::sought_keys(&predicate, Some(&visibility)), all);
+        assert_ne!(super::predecessor::sought_keys(&predicate, None), all);
+    }
 }
 
 #[test]

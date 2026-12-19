@@ -308,7 +308,8 @@ The typed judge clears each `Absent` and `Unchanged` predicate and an indexed pl
 The native decision clears `Version` conditions, count conditions and `Unchanged` claim regions against the rows the request puts (`WrittenRows`).
 SQL clears every partition read through `ReadVisibility::clear_table` in `bind_partition` and text-statistics admission, so a SQL decision read of a restricted governed table refuses at open.
 Readable support is closed by construction: a typed row's storage key is `(place, id)` (`Predicate::pinned_keys`, `rtdb_value::place::row_key`), its `_place` label is its place (`Row::visibility_label`), and `TableDef::evolution` refuses a change of placement.
-Inside cleared support only a version the predicate matches is required readable, and an unreadable one still refuses, revealing only that it exists at a key the caller may write and names in its request.
+Within cleared support a guard selects candidates by place, pinned id and time.
+It checks each candidate's visibility before applying the residual filter, so a refusal may reveal existence at an authorized written key without disclosing whether hidden contents match.
 Clearance reads only the request, the scope and the catalog: the uncleared refusal carries no row-derived context and its work is proportional to the request.
 This is a customer-visible capability loss for label-scoped callers: SQL `UPDATE`, `DELETE`, assertions and tracked reads in a read-write transaction over a governed table refuse at open; native table, range and database claims, count conditions and point conditions on rows the request does not put refuse; and typed range, family, membership and every-place guards outside readable places refuse.
 The refusal carries no row data.
