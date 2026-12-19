@@ -190,6 +190,8 @@ pub const FOLLOWER_READS: Code = Code::new("rtdb.edge/follower-reads", Kind::Uns
 /// A draining read follower was relayed a read: it takes no new one, and the node relays it elsewhere.
 pub const FOLLOWER_DRAINING: Code = Code::new("rtdb.edge/follower-draining", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A stateless analytical reader already holds its bound of per-read views: the read takes no new one and may retry.
+pub const ANALYTICAL_VIEWS_FULL: Code = Code::new("rtdb.analytical/views-full", Kind::Busy(BusyKind::Busy));
 /// A shard peer asked a node that holds no home of a database of more than one shard.
 pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));

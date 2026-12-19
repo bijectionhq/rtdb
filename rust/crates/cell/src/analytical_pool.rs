@@ -30,7 +30,7 @@ use rtdb_value::{
 };
 use rtdb_writer::DatabaseOpener;
 use sha2::{Digest, Sha256};
-use tokio::sync::watch;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 use crate::followers::open_pool_follower;
 
@@ -307,6 +307,9 @@ impl AnalyticalReaderDirectory {
 
 /// Passive Object opening stateless read-only analytical readers at pinned cuts directly from
 /// shared S3/`UnitStore` + `rtdb-read-tiers` without acquiring writer tenure or a write seat.
+///
+/// Every read opens its own view, and at most `max_views` views are open at once across clones: a view past the
+/// bound is refused `ANALYTICAL_VIEWS_FULL` rather than queued, and its permit is released when the read drops it.
 #[derive(Clone)]
 pub struct StatelessAnalyticalOpener {
     pool: Pool,
@@ -315,6 +318,7 @@ pub struct StatelessAnalyticalOpener {
     analytical_memory: Arc<MemoryBudget>,
     cache_bytes: usize,
     catch_up_timeout: Duration,
+    views: Arc<Semaphore>,
 }
 
 impl StatelessAnalyticalOpener {
@@ -324,6 +328,7 @@ impl StatelessAnalyticalOpener {
         opener: DatabaseOpener,
         analytical_memory: Arc<MemoryBudget>,
         cache_bytes: usize,
+        max_views: usize,
     ) -> Self {
         Self {
             pool,
@@ -332,6 +337,7 @@ impl StatelessAnalyticalOpener {
             analytical_memory,
             cache_bytes: cache_bytes.max(1 << 20),
             catch_up_timeout: Duration::from_secs(10),
+            views: Arc::new(Semaphore::new(max_views.clamp(1, Semaphore::MAX_PERMITS))),
         }
     }
 
@@ -348,12 +354,17 @@ impl StatelessAnalyticalOpener {
         self.cache_bytes
     }
 
-    /// Opens a read-only [`HostedDatabase`] handle sealed in [`ServingRole::StatelessAnalytical`]
-    /// over a read-only pool follower seat (never acquires a writer seat).
-    pub async fn open_hosted_readonly(&self, db_id: DatabaseId) -> Result<HostedDatabase> {
+    /// Opens a per-read [`HostedDatabase`] view sealed in [`ServingRole::StatelessAnalytical`] (never a writer
+    /// seat) with the permit that counts it against `max_views`. The caller holds both for the read alone.
+    pub async fn open_hosted_readonly(&self, db_id: DatabaseId) -> Result<(HostedDatabase, OwnedSemaphorePermit)> {
+        let permit = Arc::clone(&self.views).try_acquire_owned().map_err(|_| Anomaly::from_code(
+            rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL,
+            "The stateless analytical reader holds its bound of per-read views",
+        ))?;
         let (handle, _) = open_pool_follower(&self.pool, &self.log, &self.opener, db_id).await?;
-        Ok(HostedDatabase::new(Arc::new(handle), Arc::clone(&self.analytical_memory))
-            .with_serving_role(ServingRole::StatelessAnalytical))
+        let hosted = HostedDatabase::new(Arc::new(handle), Arc::clone(&self.analytical_memory))
+            .with_serving_role(ServingRole::StatelessAnalytical);
+        Ok((hosted, permit))
     }
 
     /// Opens a cut-pinned [`StatelessAnalyticalReader`] directly from shared sealed storage
@@ -365,7 +376,7 @@ impl StatelessAnalyticalOpener {
         cut: TimedCut,
         reader_scope: ReaderScope,
     ) -> Result<StatelessAnalyticalReader> {
-        let hosted = self.open_hosted_readonly(db_id).await?;
+        let (hosted, _view) = self.open_hosted_readonly(db_id).await?;
         let until = hosted
             .handle()
             .monotonic()
@@ -408,7 +419,7 @@ impl StatelessAnalyticalOpener {
                 "The basis belongs to another database id",
             ));
         }
-        let hosted = self.open_hosted_readonly(db_id).await?;
+        let (hosted, _view) = self.open_hosted_readonly(db_id).await?;
         let (head, admission, selector) = match basis {
             Some(cut) => {
                 let until = hosted
@@ -673,12 +684,17 @@ mod tests {
             cell.storage().clone(),
             Arc::clone(&analytical_memory),
             2 << 20,
+            2,
         );
 
-        let hosted = opener.open_hosted_readonly(db_id).await.unwrap();
+        let (hosted, _view) = opener.open_hosted_readonly(db_id).await.unwrap();
         assert!(hosted.is_stateless_analytical());
         assert_eq!(hosted.require_writable().unwrap_err().code, rtdb_database::errors::FOLLOWER_SOURCE);
         assert_eq!(hosted.local_writer_epoch().await, None);
+        let second = opener.open_hosted_readonly(db_id).await.unwrap();
+        let refused = opener.open_hosted_readonly(db_id).await.err().expect("a third concurrent view is refused");
+        assert_eq!(refused.code, rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL);
+        drop(second);
 
         let reader = opener
             .open_at_cut(db_id, cut, ReaderScope::Unrestricted)

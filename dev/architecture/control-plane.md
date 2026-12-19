@@ -1076,6 +1076,10 @@ The view reaches the pinned cut within `catch_up_timeout` or refuses `rtdb/basis
 The opener masks the head with the live erasure admission, admits the exact cut over the reader's isolated `rtdb-read-tiers` files, and drops the view when the read ends.
 A typed data read that reaches the reader's client listener is admitted through `PoolReads::admit` and served from `StatelessAnalyticalOpener::open_hosted_readonly`, a view opened for that read alone.
 The reader's `PoolReads` follows no database, so no `Followers` residency is held for it.
+`StatelessAnalyticalOpener` counts every open view against one semaphore of `agent.admission.max_open` permits, shared across its clones.
+`open_hosted_readonly` takes a permit with `try_acquire_owned`, and refuses `rtdb.analytical/views-full` (Busy) when none is free, rather than queueing.
+A Flight open holds its permit until the open returns.
+A typed read carries it in `ReaderTarget::Replica.hold` until its reply stream is delivered.
 Cold runs need nothing reader-specific.
 The cut's head carries each table's cold archive index, which `attach_cold_archives` installs on the snapshot's `TrieCatalog`, and the reader resolves the offloaded manifests through the same admission, cache and analytical memory budget as hot and warm runs.
 The cell-wide `domainStorage.coldTier` decides only what nodes and workers graduate and offload.

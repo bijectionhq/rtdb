@@ -1091,7 +1091,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
 
 /// Read-only pool ingress for a disaggregated stateless analytical reader node: serves reads under
 /// `ServingRole::StatelessAnalytical` and refuses every writer call. `reads` only admits a read; each read is served
-/// from a view `opener` opens for that read alone, so the reader keeps no followed database.
+/// from a view `opener` opens for that read alone, so the reader keeps no followed database. The view's permit is held
+/// through delivery of the reply stream, so the reader's views stay within `admission.max_open`.
 struct StatelessAnalyticalAdapter {
     node: rtdb_store::register::NodeId,
     pool: String,
@@ -1244,12 +1245,11 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
         let opener = self.opener.get().ok_or_else(starting)?;
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         let feed_key = reads.feed_key(db_id).await?;
+        let (hosted, view) = opener.open_hosted_readonly(db_id).await?;
         let attachment = Arc::new(
-            opener.open_hosted_readonly(db_id).await?
-                .with_attachment_access(access)
-                .with_capability_scope(self.pool.clone(), feed_key),
+            hosted.with_attachment_access(access).with_capability_scope(self.pool.clone(), feed_key),
         );
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica { attachment, hold: None })
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica { attachment, hold: Some(Box::new(view)) })
     }
 
     async fn writer(
@@ -1350,6 +1350,7 @@ async fn stateless_analytical_node(
                     opener.clone(),
                     Arc::clone(&analytical_memory),
                     usize::try_from(cache_bytes).unwrap_or(usize::MAX),
+                    settings.agent.admission.max_open,
                 );
                 let _ = adapter.opener.set(analytical_opener.clone());
                 let stateless_analytical: Arc<dyn rtdb_session::StatelessAnalyticalPort> =
