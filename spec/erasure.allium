@@ -1214,6 +1214,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- When a swap is refused because a target keyring's closed floor already covers its generation without write doubt, the rebuild settles any landed rings, discards unsent uploads, and retries with a fresh leased attempt strictly above the observed closed floor.
 -- The refusal is a decided conflict carrying its floor (`rtdb.storage/swap-generation-closed`), never contention (`Busy`) or a provider failure (`Remote`).
 -- The floor holds for the whole erase job: every later erase of the job leases strictly above it, and a closed floor and a lost successor race each have their own retry bound.
+-- An erase keyring whose retirement the recovery region has not settled is key-home contention (`rtdb.storage/key-home-busy`), and one that became live is a key-home conflict; neither is a provider failure or a write in doubt.
 -- Audit and retry follow the previous data identity through each metadata replacement and preserve outside-subtree readers.
 -- Missing key evidence cannot stand for a positively punctured object.
 -- RecoveryInStep commits the sorted rings, fresh puncture intents and completed puncturing passes with a rate-adjusted key lease deadline sampled after regional agreement.

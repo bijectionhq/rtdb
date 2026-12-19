@@ -41,7 +41,8 @@ pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind
 /// again, so a retry must choose a generation above the floor the error carries (`closed_through` in its context).
 pub const SWAP_GENERATION_CLOSED: Code =
     Code::new("rtdb.storage/swap-generation-closed", Kind::Conflict(ConflictKind::Conflict));
-/// The code of [`Error::KeyHomeBusy`]: the key home throttled the request and nothing was written.
+/// The code of [`Error::KeyHomeBusy`]: the key home throttled the request, or has not yet settled it across its regions;
+/// nothing this request wrote is in doubt.
 pub const KEY_HOME_BUSY: Code = Code::new("rtdb.storage/key-home-busy", Kind::Busy(BusyKind::Busy));
 /// The code of [`Error::KeyHomeUnsettled`]: a key-home write may or may not have landed.
 pub const KEY_HOME_UNSETTLED: Code =
@@ -136,7 +137,8 @@ pub enum Error {
     SuccessorMoved { key: String, page: u32 },
     #[error("swap generation closed through {closed_through} for {key}")]
     SwapGenerationClosed { key: String, closed_through: u64 },
-    /// The key home throttled the request: definite, nothing was written; the same request may succeed later.
+    /// The key home throttled the request or has not yet settled it across its regions: definite, nothing this request
+    /// wrote is in doubt; the same request may succeed later.
     #[error("the key home is busy at {key}: {message}")]
     KeyHomeBusy { key: String, message: String },
     /// A key-home send whose outcome is unresolved: the write may or may not have landed.

@@ -178,14 +178,13 @@ impl<'a> EraseSwap<'a> {
             KeyringRegions::Retired => Ok(()),
             KeyringRegions::Live if allow_live => Ok(()),
             KeyringRegions::Absent => Err(rtdb_blob::error::Error::UnitKeyMissing { key: key() }.into()),
-            KeyringRegions::Behind => Err(rtdb_blob::error::Error::Remote {
+            // Pending: the retirement has not settled in the recovery region yet. Nothing this call wrote is in doubt.
+            KeyringRegions::Behind => Err(rtdb_blob::error::Error::KeyHomeBusy {
                 key: key(),
                 message: "The recovery region has not settled the erase keyring's retirement".into(),
             }.into()),
-            KeyringRegions::Live => Err(rtdb_blob::error::Error::Remote {
-                key: key(),
-                message: "The erase keyring became live during discard and must be retried".into(),
-            }.into()),
+            // Decided: the keyring is live, so its retirement lost to a concurrent write and the discard is retried.
+            KeyringRegions::Live => Err(rtdb_blob::error::Error::KeyHomeConflict { key: key() }.into()),
         }
     }
 
