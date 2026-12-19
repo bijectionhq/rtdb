@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Durable MVCC manifest of native RTDBTS02 instant-series blocks and cut-stamped roaring retraction deltas.
+message InstantSeriesManifest {
+  message TableName {
+    string schema = 1;
+    string table = 2;
+  }
+  message PageZoneMap {
+    uint64 label_bloom_or_bitset = 1;
+    uint64 erasure_unit_bloom = 2;
+    optional uint64 all_erased_before_epoch = 3;
+    sint64 min_valid_from = 4;
+    sint64 max_valid_to = 5;
+    uint32 flags = 6;
+    optional bytes single_unit_salted_tag = 7;
+  }
+  message BlockEntry {
+    bytes block_id = 1;
+    string object_key = 2;
+    uint64 encoded_bytes = 3;
+    uint32 row_count = 4;
+    uint64 created_at = 5;
+    bytes zone_map_salt = 6;
+    PageZoneMap zone_map = 7;
+    bytes versioned_retractions = 8;
+  }
+  message SeriesEntry {
+    string schema = 1;
+    string table = 2;
+    bytes place = 3;
+    bytes series_id = 4;
+    repeated BlockEntry blocks = 5;
+  }
+  repeated TableName registered_tables = 1;
+  repeated SeriesEntry series = 2;
+}
+
+// Durable WAL / log-fold delta for MVCC instant-series catalog mutations.
+message InstantSeriesDelta {
+  message RegisterTable {
+    string schema = 1;
+    string table = 2;
+  }
+  message AppendBlock {
+    string schema = 1;
+    string table = 2;
+    bytes place = 3;
+    bytes series_id = 4;
+    InstantSeriesManifest.BlockEntry block = 5;
+  }
+  message RetractBlock {
+    string schema = 1;
+    string table = 2;
+    bytes place = 3;
+    bytes series_id = 4;
+    bytes cut_retraction_delta = 5;
+  }
+  message CompactThrough {
+    uint64 floor = 1;
+  }
+  oneof kind {
+    RegisterTable register_table = 1;
+    AppendBlock append_block = 2;
+    RetractBlock retract_block = 3;
+    CompactThrough compact_through = 4;
+  }
+}

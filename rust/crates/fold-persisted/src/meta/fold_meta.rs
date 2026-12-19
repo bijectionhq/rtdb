@@ -706,6 +706,35 @@ impl DbHead {
         (self.with_cold_index(cold_index), retirement)
     }
 
+    /// Durable MVCC manifest of native `RTDBTS02` instant-series blocks and cut-stamped retraction deltas.
+    pub fn instant_series(&self) -> &crate::history::InstantSeriesManifest { &self.index.instant_series }
+
+    /// All live immutable `RTDBTS02` block object keys referenced by this head.
+    pub fn instant_series_object_keys(&self) -> BTreeSet<rtdb_blob::key::ObjectKey> {
+        self.index.instant_series.object_keys()
+    }
+
+    /// Replaces the durable instant-series manifest carried on this head.
+    pub fn with_instant_series(&self, manifest: crate::history::InstantSeriesManifest) -> Self {
+        let mut next = self.clone();
+        next.index_mut().instant_series = manifest;
+        next
+    }
+
+    /// Applies one durable [`crate::history::InstantSeriesDelta`] onto this head's manifest.
+    pub fn apply_instant_series_delta(&self, delta: &crate::history::InstantSeriesDelta) -> Result<Self> {
+        let mut next = self.clone();
+        next.index_mut().instant_series.apply_delta(delta)?;
+        Ok(next)
+    }
+
+    /// Compacts instant-series retraction deltas at or below `floor` into base roaring bitmaps.
+    pub fn compact_instant_series_through(&self, floor: Version) -> Self {
+        let mut next = self.clone();
+        next.index_mut().instant_series.compact_through(floor);
+        next
+    }
+
     pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { self.index.lineage.inherited_cap(capped_at) }
 
     /// The typed registry describes the schema at the system cut. Its rows start at the

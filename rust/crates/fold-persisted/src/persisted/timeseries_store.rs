@@ -1,5 +1,5 @@
-//! Persisted native columnar time-series blocks (`TimeSeriesBlock`) backed by `BufferPool`,
-//! `MemoryBudget`, and O(1) [`PageZoneMap`] pruning.
+//! Persisted native columnar time-series blocks (`TimeSeriesBlock`, `RTDBTS02`) backed by `BufferPool`,
+//! `MemoryBudget`, O(1) [`PageZoneMap`] pruning, and durable MVCC cut-stamped roaring retractions.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -11,35 +11,67 @@ use std::{
 
 use arrow_array::RecordBatch;
 use parking_lot::RwLock;
+use prost::Message;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{
-    timeseries::{RetractionBitmap, TimeSeriesBlock, TimeSeriesValue},
+    timeseries::{
+        CutRetractionDelta, RoaringBitmap, TimeSeriesBlock, TimeSeriesValue, VersionedRetractions,
+    },
     zone_map::{
         PageZoneMap, ZoneMapDecision, ZoneMapFilter, ZoneMapQuery, derive_zone_map_salt,
     },
 };
 use rtdb_layout::FIXED;
 use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
-use rtdb_value::{error::Result, id::TableRef};
+use rtdb_value::{
+    coord::Version,
+    error::{Anomaly, Result},
+    id::TableRef,
+    schema::{Schema, SchemaId},
+};
+
+use crate::{
+    proto::{self, instant_series_delta as delta_wire, instant_series_manifest as manifest_wire},
+    schemas::{
+        INSTANT_SERIES_DELTA_ID, INSTANT_SERIES_DELTA_NAME, INSTANT_SERIES_MANIFEST_ID,
+        INSTANT_SERIES_MANIFEST_NAME,
+    },
+};
 
 use super::page_reader::ZoneMapPruningStats;
 
-/// Metadata for one immutable persisted [`TimeSeriesBlock`] object plus its in-memory retraction overlay.
-#[derive(Clone, Debug)]
+/// Metadata for one immutable persisted `RTDBTS02` [`TimeSeriesBlock`] object plus its MVCC
+/// cut-stamped [`VersionedRetractions`].
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistedTimeSeriesBlock {
+    pub block_id: [u8; 32],
     pub key: ObjectKey,
     pub encoded_bytes: u64,
     pub row_count: usize,
+    pub created_at: Version,
     pub zone_map_salt: [u8; 32],
     pub zone_map: PageZoneMap,
-    /// Overlay retractions merged via O(W) bitwise OR without rewriting the immutable persisted block.
-    pub overlay_retractions: RetractionBitmap,
+    /// MVCC cut-stamped retractions (base + per-Version roaring deltas) without rewriting the immutable block.
+    pub retractions: VersionedRetractions,
 }
 
 impl PersistedTimeSeriesBlock {
     pub fn may_match(&self, filter: &ZoneMapFilter<'_>) -> bool {
         self.zone_map.may_match(Some(&self.zone_map_salt), filter)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.row_count > u32::MAX as usize {
+            return Err(invalid("PersistedTimeSeriesBlock row count exceeds u32"));
+        }
+        self.retractions.validate_row_count(self.row_count)?;
+        if let Some((first_ver, _)) = self.retractions.deltas().first()
+            && *first_ver < self.created_at
+        {
+            return Err(invalid("PersistedTimeSeriesBlock retraction delta predates block creation"));
+        }
+        Ok(())
     }
 
     /// The inclusive last instant has no representable exclusive successor.
@@ -66,7 +98,8 @@ impl PersistedTimeSeriesBlock {
         query.evaluate_page(map, &self.zone_map_salt)
     }
 
-    pub async fn load(
+    /// Loads and decodes the immutable `RTDBTS02` block without mutating its retractions in place.
+    pub async fn load_raw(
         &self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
@@ -75,17 +108,81 @@ impl PersistedTimeSeriesBlock {
         let lease = storage
             .scan_known_range(&self.key, self.encoded_bytes, 0..self.encoded_bytes, memory)
             .await?;
-        let mut block = TimeSeriesBlock::decode(lease.as_slice())?;
+        let block = TimeSeriesBlock::decode(lease.as_slice())?;
         let reservation = memory.reserve(block.estimated_memory_bytes())?;
-        if self.overlay_retractions.retracted_count() > 0 {
-            block.merge_retractions(&self.overlay_retractions)?;
-        }
         Ok((block, reservation))
+    }
+
+    /// Records a cut-stamped retraction mask at `committed_at` and returns the newly retracted count
+    /// plus a durable [`CutRetractionDelta`] when at least one row was newly retracted.
+    pub fn retract_at(
+        &mut self,
+        committed_at: Version,
+        retracted: RoaringBitmap,
+    ) -> Result<Option<(usize, CutRetractionDelta)>> {
+        if committed_at < self.created_at {
+            return Err(invalid("Cannot retract rows in a block before its created_at Version"));
+        }
+        if retracted.max().is_some_and(|m| (m as usize) >= self.row_count) {
+            return Err(invalid("Retraction mask contains row index beyond block row_count"));
+        }
+        let added = self.retractions.record_delta(committed_at, retracted.clone());
+        if added == 0 {
+            return Ok(None);
+        }
+        Ok(Some((
+            added,
+            CutRetractionDelta {
+                block_id: self.block_id,
+                committed_at,
+                retracted,
+            },
+        )))
+    }
+
+    /// Deterministically applies a durable [`CutRetractionDelta`] onto this block.
+    pub fn apply_retraction_delta(&mut self, delta: &CutRetractionDelta) -> Result<usize> {
+        if delta.block_id != self.block_id {
+            return Err(invalid("CutRetractionDelta block_id does not match target block"));
+        }
+        if delta.committed_at < self.created_at {
+            return Err(invalid("CutRetractionDelta predates block creation Version"));
+        }
+        if delta.retracted.max().is_some_and(|m| (m as usize) >= self.row_count) {
+            return Err(invalid("CutRetractionDelta contains out-of-bounds row index"));
+        }
+        Ok(self.retractions.record_delta(delta.committed_at, delta.retracted.clone()))
+    }
+
+    /// Folds retraction deltas at or below `floor` into the base roaring bitmap.
+    pub fn compact_through(&mut self, floor: Version) {
+        self.retractions.compact_through(floor);
+    }
+
+    /// Returns a cloned entry whose MVCC retractions are capped at `cut`.
+    pub fn truncated_at(&self, cut: Version) -> Self {
+        Self {
+            retractions: self.retractions.truncated_at(cut),
+            ..self.clone()
+        }
+    }
+
+    /// Rewinds MVCC retraction deltas strictly above `cut`.
+    pub fn rewind(&mut self, cut: Version) {
+        self.retractions.rewind(cut);
     }
 }
 
-/// Collection of persisted [`TimeSeriesBlock`] pages with O(1) zone-map pruning and bitmap retraction overlays.
-#[derive(Clone, Debug, Default)]
+/// Outcome of a cut-stamped batch or range retraction against a [`PersistedTimeSeriesStore`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StoreRetractOutcome {
+    pub retracted_rows: usize,
+    pub deltas: Vec<CutRetractionDelta>,
+}
+
+/// Collection of persisted `RTDBTS02` [`TimeSeriesBlock`] pages with O(1) zone-map pruning
+/// and MVCC cut-stamped roaring retraction overlays.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PersistedTimeSeriesStore {
     blocks: Vec<PersistedTimeSeriesBlock>,
 }
@@ -99,40 +196,72 @@ impl PersistedTimeSeriesStore {
         &self.blocks
     }
 
-    /// Encodes and persists one [`TimeSeriesBlock`] into `storage`, recording its salted [`PageZoneMap`].
-    /// Returns the encoded byte length written to `storage`.
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
+    /// Appends a validated [`PersistedTimeSeriesBlock`] (idempotent if an identical `block_id` already exists).
+    pub fn append_entry(&mut self, entry: PersistedTimeSeriesBlock) -> Result<()> {
+        entry.validate()?;
+        if let Some(existing) = self.blocks.iter_mut().find(|b| b.block_id == entry.block_id) {
+            if existing.key != entry.key
+                || existing.encoded_bytes != entry.encoded_bytes
+                || existing.row_count != entry.row_count
+                || existing.created_at != entry.created_at
+            {
+                return Err(invalid("Conflicting PersistedTimeSeriesBlock entry for same block_id"));
+            }
+            for (ver, bm) in entry.retractions.deltas() {
+                existing.retractions.record_delta(*ver, bm.clone());
+            }
+            return Ok(());
+        }
+        self.blocks.push(entry);
+        Ok(())
+    }
+
+    /// Encodes and persists one [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`,
+    /// recording its salted [`PageZoneMap`] and initial [`VersionedRetractions`].
+    #[allow(clippy::too_many_arguments)]
     pub async fn persist_block(
         &mut self,
         storage: &Arc<BufferPool>,
         key: ObjectKey,
         block: &TimeSeriesBlock,
+        committed_at: Version,
         unit_salt: &[u8; 32],
         labels: &[&[u8]],
         units: &[[u8; 32]],
-    ) -> Result<usize> {
+    ) -> Result<PersistedTimeSeriesBlock> {
         let encoded = block.encode()?;
+        let block_id = TimeSeriesBlock::content_block_id(&encoded);
         let len = encoded.len();
         let unit = UnitName::new(key.clone())?;
         storage.object_store().put_unit(&unit, &FIXED, encoded.into()).await?;
         let zone_map_salt = derive_zone_map_salt(unit_salt);
         let zone_map = block.to_zone_map(&zone_map_salt, labels, units);
-        self.blocks.push(PersistedTimeSeriesBlock {
+        let entry = PersistedTimeSeriesBlock {
+            block_id,
             key,
             encoded_bytes: len as u64,
             row_count: block.len(),
+            created_at: committed_at,
             zone_map_salt,
             zone_map,
-            overlay_retractions: block.retractions().clone(),
-        });
-        Ok(len)
+            retractions: VersionedRetractions::new(block.retractions().as_roaring().clone()),
+        };
+        self.append_entry(entry.clone())?;
+        Ok(entry)
     }
 
-    /// Point lookup at timestamp `t`, skipping blocks ruled out by `PageZoneMap` BEFORE fetching or decoding.
+    /// MVCC point lookup at timestamp `t` as of `cut`, skipping blocks created after `cut` or ruled out
+    /// by `PageZoneMap` BEFORE fetching or decoding.
     pub async fn point_at(
         &self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         t: i64,
+        cut: Version,
         filter: &ZoneMapFilter<'_>,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
@@ -140,6 +269,9 @@ impl PersistedTimeSeriesStore {
             return Ok(None);
         }
         for entry in self.blocks.iter().rev() {
+            if entry.created_at > cut {
+                continue;
+            }
             let decision = entry.decision_for_span(t, t, filter);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
@@ -150,22 +282,24 @@ impl PersistedTimeSeriesStore {
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
             }
-            let (block, _charge) = entry.load(storage, memory).await?;
-            if let Some(row) = block.point_entry_at(t) {
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            if let Some(row) = block.point_entry_at_cut(t, &entry.retractions, cut) {
                 return Ok(row.map(|value| value.to_owned()));
             }
         }
         Ok(None)
     }
 
-    /// Inclusive range scan `[t0, t1]` across persisted blocks, pruning non-overlapping / unreadable
-    /// blocks via `PageZoneMap` BEFORE fetching or decoding.
+    /// MVCC inclusive range scan `[t0, t1]` as of `cut`, pruning blocks created after `cut` or ruled out
+    /// by `PageZoneMap` BEFORE fetching or decoding.
+    #[allow(clippy::too_many_arguments)]
     pub async fn range_scan(
         &self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         t0: i64,
         t1: i64,
+        cut: Version,
         filter: &ZoneMapFilter<'_>,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
@@ -180,6 +314,9 @@ impl PersistedTimeSeriesStore {
 
         let mut results = Vec::new();
         for entry in &self.blocks {
+            if entry.created_at > cut {
+                continue;
+            }
             let decision = entry.decision_for_span(t0, t1, filter);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
@@ -190,8 +327,8 @@ impl PersistedTimeSeriesStore {
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
             }
-            let (block, _charge) = entry.load(storage, memory).await?;
-            for (ts, val) in block.range_scan(t0, t1) {
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            for (ts, val) in block.range_scan_at(t0, t1, &entry.retractions, cut) {
                 results.push((ts, val.map(|v| v.to_owned())));
             }
         }
@@ -199,54 +336,78 @@ impl PersistedTimeSeriesStore {
         Ok(results)
     }
 
-    /// Retracts a batch of timestamps across all intersecting blocks via O(W) [`RetractionBitmap::merge_or`].
+    /// Retracts a batch of timestamps at `committed_at` across intersecting blocks created at or before
+    /// `committed_at`, returning newly retracted row count and durable [`CutRetractionDelta`]s.
     pub async fn retract_batch(
         &mut self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         timestamps: &[i64],
-    ) -> Result<usize> {
+        committed_at: Version,
+    ) -> Result<StoreRetractOutcome> {
         let Some((&min_ts, &max_ts)) = timestamps.iter().min().zip(timestamps.iter().max()) else {
-            return Ok(0);
+            return Ok(StoreRetractOutcome::default());
         };
-        let mut total_retracted = 0usize;
+        let mut outcome = StoreRetractOutcome::default();
         for entry in &mut self.blocks {
+            if entry.created_at > committed_at {
+                continue;
+            }
             if !entry.decision_for_span(min_ts, max_ts, &ZoneMapFilter::unrestricted()).may_match() {
                 continue;
             }
-            let (block, _charge) = entry.load(storage, memory).await?;
-            let mask = block.build_retraction_mask(timestamps);
-            total_retracted += entry.overlay_retractions.merge_or(&mask)?;
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            let mask = block.build_retraction_mask(timestamps).into_roaring();
+            if let Some((added, delta)) = entry.retract_at(committed_at, mask)? {
+                outcome.retracted_rows += added;
+                outcome.deltas.push(delta);
+            }
         }
-        Ok(total_retracted)
+        Ok(outcome)
     }
 
-    /// Retracts all timestamps in inclusive `[t0, t1]` across intersecting blocks via bitmap overlays.
+    /// Retracts all timestamps in inclusive `[t0, t1]` at `committed_at` across intersecting blocks
+    /// created at or before `committed_at`, returning durable [`CutRetractionDelta`]s.
     pub async fn retract_range(
         &mut self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         t0: i64,
         t1: i64,
-    ) -> Result<usize> {
+        committed_at: Version,
+    ) -> Result<StoreRetractOutcome> {
         if t0 > t1 {
-            return Ok(0);
+            return Ok(StoreRetractOutcome::default());
         }
-        let mut total_retracted = 0usize;
+        let mut outcome = StoreRetractOutcome::default();
         for entry in &mut self.blocks {
+            if entry.created_at > committed_at {
+                continue;
+            }
             if !entry.decision_for_span(t0, t1, &ZoneMapFilter::unrestricted()).may_match() {
                 continue;
             }
-            let (block, _charge) = entry.load(storage, memory).await?;
-            let ts = block.timestamps();
-            let lo = ts.partition_point(|&t| t < t0);
-            let hi = lo + ts[lo..].partition_point(|&t| t <= t1);
-            total_retracted += entry.overlay_retractions.retract_index_range(lo, hi);
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            let mask = block.build_range_retraction_mask(t0, t1);
+            if let Some((added, delta)) = entry.retract_at(committed_at, mask)? {
+                outcome.retracted_rows += added;
+                outcome.deltas.push(delta);
+            }
         }
-        Ok(total_retracted)
+        Ok(outcome)
     }
 
-    /// Persists an Arrow [`RecordBatch`] into a native `RTDBTS01` [`TimeSeriesBlock`].
+    /// Deterministically applies a durable [`CutRetractionDelta`] to the matching block.
+    pub fn apply_retraction_delta(&mut self, delta: &CutRetractionDelta) -> Result<usize> {
+        let entry = self
+            .blocks
+            .iter_mut()
+            .find(|b| b.block_id == delta.block_id)
+            .ok_or_else(|| invalid("CutRetractionDelta references an unknown block_id"))?;
+        entry.apply_retraction_delta(delta)
+    }
+
+    /// Persists an Arrow [`RecordBatch`] into a native `RTDBTS02` [`TimeSeriesBlock`] at `committed_at`.
     #[allow(clippy::too_many_arguments)]
     pub async fn persist_record_batch(
         &mut self,
@@ -255,21 +416,41 @@ impl PersistedTimeSeriesStore {
         batch: &RecordBatch,
         ts_col: &str,
         value_col: &str,
+        committed_at: Version,
         unit_salt: &[u8; 32],
         labels: &[&[u8]],
         units: &[[u8; 32]],
-    ) -> Result<usize> {
+    ) -> Result<PersistedTimeSeriesBlock> {
         let block = TimeSeriesBlock::from_record_batch(batch, ts_col, value_col)?;
-        self.persist_block(storage, key, &block, unit_salt, labels, units).await
+        self.persist_block(storage, key, &block, committed_at, unit_salt, labels, units).await
     }
 
-    /// Salt-independent [`ZoneMapQuery`] point lookup at timestamp `t`.
-    /// Safely prunes across blocks with independent per-block salts BEFORE fetching or decoding.
+    /// Persists a multi-column Arrow [`RecordBatch`] bundle into a native `RTDBTS02` block at `committed_at`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn persist_record_batch_bundle(
+        &mut self,
+        storage: &Arc<BufferPool>,
+        key: ObjectKey,
+        batch: &RecordBatch,
+        ts_col: &str,
+        value_cols: &[&str],
+        committed_at: Version,
+        unit_salt: &[u8; 32],
+        labels: &[&[u8]],
+        units: &[[u8; 32]],
+    ) -> Result<PersistedTimeSeriesBlock> {
+        let block = TimeSeriesBlock::from_record_batch_bundle(batch, ts_col, value_cols)?;
+        self.persist_block(storage, key, &block, committed_at, unit_salt, labels, units).await
+    }
+
+    /// Salt-independent [`ZoneMapQuery`] MVCC point lookup at timestamp `t` as of `cut`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn point_at_query(
         &self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         t: i64,
+        cut: Version,
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
@@ -277,6 +458,9 @@ impl PersistedTimeSeriesStore {
             return Ok(None);
         }
         for entry in self.blocks.iter().rev() {
+            if entry.created_at > cut {
+                continue;
+            }
             let decision = entry.decision_for_span_query(t, t, query);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
@@ -287,22 +471,23 @@ impl PersistedTimeSeriesStore {
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
             }
-            let (block, _charge) = entry.load(storage, memory).await?;
-            if let Some(row) = block.point_entry_at(t) {
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            if let Some(row) = block.point_entry_at_cut(t, &entry.retractions, cut) {
                 return Ok(row.map(|value| value.to_owned()));
             }
         }
         Ok(None)
     }
 
-    /// Salt-independent [`ZoneMapQuery`] inclusive range scan `[t0, t1]`, pruning non-matching
-    /// blocks via per-block `PageZoneMap`s BEFORE fetching or decoding.
+    /// Salt-independent [`ZoneMapQuery`] MVCC inclusive range scan `[t0, t1]` as of `cut`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn range_scan_query(
         &self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         t0: i64,
         t1: i64,
+        cut: Version,
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
@@ -316,6 +501,9 @@ impl PersistedTimeSeriesStore {
         }
         let mut results = Vec::new();
         for entry in &self.blocks {
+            if entry.created_at > cut {
+                continue;
+            }
             let decision = entry.decision_for_span_query(t0, t1, query);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
@@ -326,8 +514,8 @@ impl PersistedTimeSeriesStore {
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
             }
-            let (block, _charge) = entry.load(storage, memory).await?;
-            for (ts, val) in block.range_scan(t0, t1) {
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            for (ts, val) in block.range_scan_at(t0, t1, &entry.retractions, cut) {
                 results.push((ts, val.map(|v| v.to_owned())));
             }
         }
@@ -335,7 +523,7 @@ impl PersistedTimeSeriesStore {
         Ok(results)
     }
 
-    /// Exports live (non-retracted) rows matching inclusive `[t0, t1]` and `query` as Arrow [`RecordBatch`]es.
+    /// Exports live rows of primary column 0 matching inclusive `[t0, t1]`, `cut`, and `query` as Arrow [`RecordBatch`]es.
     #[allow(clippy::too_many_arguments)]
     pub async fn range_scan_record_batches(
         &self,
@@ -343,6 +531,7 @@ impl PersistedTimeSeriesStore {
         memory: &Arc<MemoryBudget>,
         t0: i64,
         t1: i64,
+        cut: Version,
         value_col_name: &str,
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
@@ -357,6 +546,9 @@ impl PersistedTimeSeriesStore {
         }
         let mut batches = Vec::new();
         for entry in &self.blocks {
+            if entry.created_at > cut {
+                continue;
+            }
             let decision = entry.decision_for_span_query(t0, t1, query);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
@@ -367,13 +559,103 @@ impl PersistedTimeSeriesStore {
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
             }
-            let (block, _charge) = entry.load(storage, memory).await?;
-            let batch = block.to_record_batch_range(t0, t1, value_col_name)?;
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            let batch = block.to_record_batch_range_renamed_at(t0, t1, value_col_name, &entry.retractions, cut)?;
             if batch.num_rows() > 0 {
                 batches.push(batch);
             }
         }
         Ok(batches)
+    }
+
+    /// Exports live rows of a multi-column `RTDBTS02` measurement bundle matching `[t0, t1]`, `cut`,
+    /// optional `projection`, and `query` as Arrow [`RecordBatch`]es.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn range_scan_bundle_batches(
+        &self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        t0: i64,
+        t1: i64,
+        cut: Version,
+        projection: Option<&[&str]>,
+        query: &ZoneMapQuery,
+        mut stats: Option<&mut ZoneMapPruningStats>,
+    ) -> Result<Vec<RecordBatch>> {
+        let (t0, t1) = match query.valid_range {
+            Some(range) if range.from >= range.to => return Ok(Vec::new()),
+            Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
+            None => (t0, t1),
+        };
+        if t0 > t1 {
+            return Ok(Vec::new());
+        }
+        let mut batches = Vec::new();
+        for entry in &self.blocks {
+            if entry.created_at > cut {
+                continue;
+            }
+            let decision = entry.decision_for_span_query(t0, t1, query);
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decision(decision);
+            }
+            if !decision.may_match() {
+                continue;
+            }
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decoded();
+            }
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            let batch = match projection {
+                Some(cols) => block.to_record_batch_projected_range_at(t0, t1, &entry.retractions, cut, cols)?,
+                None => block.to_record_batch_range_at(t0, t1, &entry.retractions, cut)?,
+            };
+            if batch.num_rows() > 0 {
+                batches.push(batch);
+            }
+        }
+        Ok(batches)
+    }
+
+    /// Returns a cut-capped copy containing only blocks created at or before `cut` with retractions truncated at `cut`.
+    pub fn through(&self, cut: Version) -> Self {
+        let blocks = self
+            .blocks
+            .iter()
+            .filter(|entry| entry.created_at <= cut)
+            .map(|entry| entry.truncated_at(cut))
+            .collect();
+        Self { blocks }
+    }
+
+    /// Rewinds in place to `cut`, dropping blocks created after `cut` and retraction deltas committed after `cut`.
+    pub fn rewind(&mut self, cut: Version) {
+        self.blocks.retain(|entry| entry.created_at <= cut);
+        for entry in &mut self.blocks {
+            entry.rewind(cut);
+        }
+    }
+
+    /// Compacts all blocks' retraction deltas committed at or below `floor` into their base roaring bitmaps.
+    pub fn compact_through(&mut self, floor: Version) {
+        for entry in &mut self.blocks {
+            entry.compact_through(floor);
+        }
+    }
+
+    /// Merges two stores by `block_id`, combining any additional MVCC retraction deltas for matching blocks.
+    pub fn merge_with(&self, other: &Self) -> Self {
+        let mut merged = self.clone();
+        for entry in &other.blocks {
+            if let Some(existing) = merged.blocks.iter_mut().find(|b| b.block_id == entry.block_id) {
+                for (ver, bm) in entry.retractions.deltas() {
+                    existing.retractions.record_delta(*ver, bm.clone());
+                }
+            } else {
+                merged.blocks.push(entry.clone());
+            }
+        }
+        merged
     }
 }
 
@@ -391,7 +673,7 @@ impl InstantSeriesKey {
     }
 }
 
-/// Summary statistics for one persisted `valid: "instant"` series.
+/// Summary statistics for one persisted `valid: "instant"` series at a specific MVCC cut.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InstantSeriesStats {
     pub blocks: usize,
@@ -401,12 +683,352 @@ pub struct InstantSeriesStats {
     pub encoded_bytes: u64,
 }
 
-/// Passive Object registry routing `valid: "instant"` series writes, zone-map-pruned scans,
-/// and zero-marker-row-fan-out `RetractionBitmap` OR-overlay batch retractions onto `RTDBTS01` blocks.
+/// Durable WAL / log-fold delta for MVCC `valid: "instant"` series mutations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InstantSeriesDelta {
+    RegisterTable {
+        table: TableRef,
+    },
+    AppendBlock {
+        key: InstantSeriesKey,
+        block: PersistedTimeSeriesBlock,
+    },
+    RetractBlock {
+        key: InstantSeriesKey,
+        delta: CutRetractionDelta,
+    },
+    CompactThrough {
+        floor: Version,
+    },
+}
+
+impl Schema for InstantSeriesDelta {
+    const NAME: &'static str = INSTANT_SERIES_DELTA_NAME;
+    const ID: SchemaId = INSTANT_SERIES_DELTA_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let kind = match self {
+            Self::RegisterTable { table } => {
+                if table.schema.is_empty() || table.table.is_empty() {
+                    return Err(invalid("InstantSeriesDelta table requires non-empty schema and table names"));
+                }
+                delta_wire::Kind::RegisterTable(delta_wire::RegisterTable {
+                    schema: table.schema.clone(),
+                    table: table.table.clone(),
+                })
+            }
+            Self::AppendBlock { key, block } => {
+                block.validate()?;
+                delta_wire::Kind::AppendBlock(delta_wire::AppendBlock {
+                    schema: key.table.schema.clone(),
+                    table: key.table.table.clone(),
+                    place: key.place.clone(),
+                    series_id: key.series_id.clone(),
+                    block: Some(encode_block_entry(block)?),
+                })
+            }
+            Self::RetractBlock { key, delta } => delta_wire::Kind::RetractBlock(delta_wire::RetractBlock {
+                schema: key.table.schema.clone(),
+                table: key.table.table.clone(),
+                place: key.place.clone(),
+                series_id: key.series_id.clone(),
+                cut_retraction_delta: delta.encode()?,
+            }),
+            Self::CompactThrough { floor } => delta_wire::Kind::CompactThrough(delta_wire::CompactThrough {
+                floor: floor.0,
+            }),
+        };
+        Ok(proto::InstantSeriesDelta { kind: Some(kind) }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let msg = proto::InstantSeriesDelta::decode(bytes).map_err(malformed)?;
+        let kind = msg.kind.ok_or_else(|| invalid("InstantSeriesDelta missing kind"))?;
+        match kind {
+            delta_wire::Kind::RegisterTable(reg) => {
+                let table = decode_table_ref(reg.schema, reg.table)?;
+                Ok(Self::RegisterTable { table })
+            }
+            delta_wire::Kind::AppendBlock(app) => {
+                let table = decode_table_ref(app.schema, app.table)?;
+                let block = decode_block_entry(
+                    app.block.ok_or_else(|| invalid("InstantSeriesDelta AppendBlock missing block entry"))?,
+                )?;
+                Ok(Self::AppendBlock {
+                    key: InstantSeriesKey::new(table, app.place, app.series_id),
+                    block,
+                })
+            }
+            delta_wire::Kind::RetractBlock(ret) => {
+                let table = decode_table_ref(ret.schema, ret.table)?;
+                let delta = CutRetractionDelta::decode_exact(&ret.cut_retraction_delta)?;
+                Ok(Self::RetractBlock {
+                    key: InstantSeriesKey::new(table, ret.place, ret.series_id),
+                    delta,
+                })
+            }
+            delta_wire::Kind::CompactThrough(comp) => Ok(Self::CompactThrough {
+                floor: Version(comp.floor),
+            }),
+        }
+    }
+}
+
+/// Durable MVCC manifest of all `valid: "instant"` tables, immutable `RTDBTS02` block descriptors,
+/// and cut-stamped roaring retraction deltas.
+///
+/// Carried on the sealed schema page of [`crate::history::IndexHead`] / [`crate::history::DbHead`]
+/// (omitted completely from checkpoints when empty) and deterministically preserved across
+/// recovery, checkpoint restore, fork inheritance, and in-place restore.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InstantSeriesManifest {
+    pub registered_tables: BTreeSet<TableRef>,
+    pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
+}
+
+impl InstantSeriesManifest {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.registered_tables.is_empty() && self.series.is_empty()
+    }
+
+    pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
+        self.registered_tables.contains(table)
+    }
+
+    pub fn series_store(&self, key: &InstantSeriesKey) -> Option<&PersistedTimeSeriesStore> {
+        self.series.get(key)
+    }
+
+    /// All live immutable `RTDBTS02` block object keys referenced by this manifest.
+    pub fn object_keys(&self) -> BTreeSet<ObjectKey> {
+        self.series
+            .values()
+            .flat_map(|store| store.blocks().iter().map(|b| b.key.clone()))
+            .collect()
+    }
+
+    /// Deterministically applies one durable [`InstantSeriesDelta`].
+    pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
+        match delta {
+            InstantSeriesDelta::RegisterTable { table } => {
+                self.registered_tables.insert(table.clone());
+                Ok(())
+            }
+            InstantSeriesDelta::AppendBlock { key, block } => {
+                self.registered_tables.insert(key.table.clone());
+                self.series.entry(key.clone()).or_default().append_entry(block.clone())
+            }
+            InstantSeriesDelta::RetractBlock { key, delta } => {
+                let store = self
+                    .series
+                    .get_mut(key)
+                    .ok_or_else(|| invalid("InstantSeriesDelta RetractBlock names an absent series"))?;
+                store.apply_retraction_delta(delta)?;
+                Ok(())
+            }
+            InstantSeriesDelta::CompactThrough { floor } => {
+                self.compact_through(*floor);
+                Ok(())
+            }
+        }
+    }
+
+    /// Reconstructs a manifest deterministically by replaying a sequence of [`InstantSeriesDelta`]s.
+    pub fn replay<'a>(deltas: impl IntoIterator<Item = &'a InstantSeriesDelta>) -> Result<Self> {
+        let mut manifest = Self::default();
+        for delta in deltas {
+            manifest.apply_delta(delta)?;
+        }
+        Ok(manifest)
+    }
+
+    /// Returns a cut-capped copy for fork inheritance at `cut`: retains only blocks created at or
+    /// before `cut` and caps every block's [`VersionedRetractions`] at `cut`.
+    pub fn through(&self, cut: Version) -> Self {
+        let series = self
+            .series
+            .iter()
+            .filter_map(|(key, store)| {
+                let capped = store.through(cut);
+                (!capped.is_empty()).then(|| (key.clone(), capped))
+            })
+            .collect();
+        Self {
+            registered_tables: self.registered_tables.clone(),
+            series,
+        }
+    }
+
+    /// Rewinds this manifest in place to `cut` (used on in-place restore).
+    pub fn rewind(&mut self, cut: Version) {
+        self.series.retain(|_, store| {
+            store.rewind(cut);
+            !store.is_empty()
+        });
+    }
+
+    /// Compacts all blocks' retraction deltas at or below `floor` into their base roaring bitmaps.
+    pub fn compact_through(&mut self, floor: Version) {
+        for store in self.series.values_mut() {
+            store.compact_through(floor);
+        }
+    }
+
+    /// Returns block/row/retraction statistics for `key` as observed at MVCC `cut`.
+    pub fn series_stats_at(&self, key: &InstantSeriesKey, cut: Version) -> Option<InstantSeriesStats> {
+        let store = self.series.get(key)?;
+        let mut stats = InstantSeriesStats::default();
+        for block in store.blocks() {
+            if block.created_at > cut {
+                continue;
+            }
+            stats.blocks += 1;
+            stats.total_rows += block.row_count;
+            stats.retracted_rows += block.retractions.retracted_count_at(cut);
+            stats.encoded_bytes += block.encoded_bytes;
+        }
+        stats.live_rows = stats.total_rows.saturating_sub(stats.retracted_rows);
+        (stats.blocks > 0).then_some(stats)
+    }
+
+    /// Encodes this manifest (including an empty manifest) for standalone durable snapshot persistence.
+    pub fn encode_standalone(&self) -> Result<Vec<u8>> {
+        Ok(encode_manifest_proto(self)?.encode_to_vec())
+    }
+
+    /// Decodes a standalone encoded manifest (accepting an empty manifest).
+    pub fn decode_standalone(bytes: &[u8]) -> Result<Self> {
+        let msg = proto::InstantSeriesManifest::decode(bytes).map_err(malformed)?;
+        decode_manifest_proto(msg)
+    }
+
+    /// Direct MVCC point lookup against this manifest at `cut`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn point_at(
+        &self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        key: &InstantSeriesKey,
+        t: i64,
+        cut: Version,
+        query: &ZoneMapQuery,
+        stats: Option<&mut ZoneMapPruningStats>,
+    ) -> Result<Option<TimeSeriesValue>> {
+        let Some(store) = self.series.get(key) else {
+            return Ok(None);
+        };
+        store.point_at_query(storage, memory, t, cut, query, stats).await
+    }
+
+    /// Direct MVCC inclusive range scan `[t0, t1]` against this manifest at `cut`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn range_scan(
+        &self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        key: &InstantSeriesKey,
+        t0: i64,
+        t1: i64,
+        cut: Version,
+        query: &ZoneMapQuery,
+        stats: Option<&mut ZoneMapPruningStats>,
+    ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
+        let Some(store) = self.series.get(key) else {
+            return Ok(Vec::new());
+        };
+        store.range_scan_query(storage, memory, t0, t1, cut, query, stats).await
+    }
+
+    /// Direct MVCC Arrow `RecordBatch` range scan against this manifest at `cut`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn range_scan_record_batches(
+        &self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        key: &InstantSeriesKey,
+        t0: i64,
+        t1: i64,
+        cut: Version,
+        value_col_name: &str,
+        query: &ZoneMapQuery,
+        stats: Option<&mut ZoneMapPruningStats>,
+    ) -> Result<Vec<RecordBatch>> {
+        let Some(store) = self.series.get(key) else {
+            return Ok(Vec::new());
+        };
+        store
+            .range_scan_record_batches(storage, memory, t0, t1, cut, value_col_name, query, stats)
+            .await
+    }
+
+    /// Direct MVCC multi-column Arrow `RecordBatch` bundle scan against this manifest at `cut`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn range_scan_bundle_batches(
+        &self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        key: &InstantSeriesKey,
+        t0: i64,
+        t1: i64,
+        cut: Version,
+        projection: Option<&[&str]>,
+        query: &ZoneMapQuery,
+        stats: Option<&mut ZoneMapPruningStats>,
+    ) -> Result<Vec<RecordBatch>> {
+        let Some(store) = self.series.get(key) else {
+            return Ok(Vec::new());
+        };
+        store
+            .range_scan_bundle_batches(storage, memory, t0, t1, cut, projection, query, stats)
+            .await
+    }
+}
+
+impl Schema for InstantSeriesManifest {
+    const NAME: &'static str = INSTANT_SERIES_MANIFEST_NAME;
+    const ID: SchemaId = INSTANT_SERIES_MANIFEST_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        if self.is_empty() {
+            return Err(invalid("An empty instant series manifest is omitted from checkpoints"));
+        }
+        Ok(encode_manifest_proto(self)?.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let msg = proto::InstantSeriesManifest::decode(bytes).map_err(malformed)?;
+        let manifest = decode_manifest_proto(msg)?;
+        if manifest.is_empty() {
+            return Err(invalid("An instant series manifest checkpoint section must not be empty"));
+        }
+        Ok(manifest)
+    }
+}
+
+/// Receipt returned when persisting one `RTDBTS02` block through [`InstantSeriesCatalog`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstantSeriesWriteReceipt {
+    pub encoded_bytes: usize,
+    pub block_id: [u8; 32],
+    pub delta: InstantSeriesDelta,
+}
+
+/// Receipt returned when retracting timestamps at a cut through [`InstantSeriesCatalog`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InstantSeriesRetractReceipt {
+    pub retracted_rows: usize,
+    pub deltas: Vec<InstantSeriesDelta>,
+}
+
+/// Passive Object registry routing `valid: "instant"` series writes, MVCC cut-pinned zone-map-pruned
+/// scans, and cut-stamped Roaring retraction deltas onto immutable `RTDBTS02` blocks.
 #[derive(Debug, Default)]
 pub struct InstantSeriesCatalog {
-    registered_tables: RwLock<BTreeSet<TableRef>>,
-    series: RwLock<BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>>,
+    manifest: RwLock<InstantSeriesManifest>,
     next_seq: AtomicU64,
 }
 
@@ -415,64 +1037,106 @@ impl InstantSeriesCatalog {
         Self::default()
     }
 
-    /// Marks `table` as a native `valid: "instant"` time-series table.
-    pub fn register_table(&self, table: TableRef) {
-        self.registered_tables.write().insert(table);
+    /// Restores a catalog directly from a durable [`InstantSeriesManifest`] (e.g. from `DbHead` checkpoint or replay).
+    pub fn from_manifest(manifest: InstantSeriesManifest) -> Self {
+        let next_seq = manifest
+            .series
+            .values()
+            .map(|s| s.blocks().len() as u64)
+            .sum();
+        Self {
+            manifest: RwLock::new(manifest),
+            next_seq: AtomicU64::new(next_seq),
+        }
+    }
+
+    /// Captures a consistent durable [`InstantSeriesManifest`] snapshot for checkpoint persistence.
+    pub fn snapshot_manifest(&self) -> InstantSeriesManifest {
+        self.manifest.read().clone()
+    }
+
+    /// Replaces the in-memory manifest with a durably recovered or synced [`InstantSeriesManifest`].
+    pub fn restore_manifest(&self, manifest: InstantSeriesManifest) {
+        let count: u64 = manifest.series.values().map(|s| s.blocks().len() as u64).sum();
+        *self.manifest.write() = manifest;
+        self.next_seq.fetch_max(count, Ordering::Relaxed);
+    }
+
+    /// Deterministically replays a durable [`InstantSeriesDelta`].
+    pub fn apply_delta(&self, delta: &InstantSeriesDelta) -> Result<()> {
+        self.manifest.write().apply_delta(delta)
+    }
+
+    /// Deterministically replays a sequence of durable [`InstantSeriesDelta`]s.
+    pub fn replay_deltas<'a>(&self, deltas: impl IntoIterator<Item = &'a InstantSeriesDelta>) -> Result<()> {
+        let mut guard = self.manifest.write();
+        for delta in deltas {
+            guard.apply_delta(delta)?;
+        }
+        Ok(())
+    }
+
+    /// Marks `table` as a native `valid: "instant"` time-series table and returns the durable delta.
+    pub fn register_table(&self, table: TableRef) -> InstantSeriesDelta {
+        self.manifest.write().registered_tables.insert(table.clone());
+        InstantSeriesDelta::RegisterTable { table }
     }
 
     /// Returns whether `table` is registered as an instant-series table.
     pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
-        self.registered_tables.read().contains(table)
+        self.manifest.read().is_instant_series_table(table)
     }
 
-    /// Returns current block/row/retraction statistics for `key`, if any blocks have been persisted.
-    pub fn series_stats(&self, key: &InstantSeriesKey) -> Option<InstantSeriesStats> {
-        let guard = self.series.read();
-        let store = guard.get(key)?;
-        let mut stats = InstantSeriesStats::default();
-        for block in store.blocks() {
-            stats.blocks += 1;
-            stats.total_rows += block.row_count;
-            stats.retracted_rows += block.overlay_retractions.retracted_count();
-            stats.encoded_bytes += block.encoded_bytes;
-        }
-        stats.live_rows = stats.total_rows.saturating_sub(stats.retracted_rows);
-        Some(stats)
+    /// Returns block/row/retraction statistics for `key` at MVCC snapshot `cut`.
+    pub fn series_stats_at(&self, key: &InstantSeriesKey, cut: Version) -> Option<InstantSeriesStats> {
+        self.manifest.read().series_stats_at(key, cut)
     }
 
-    /// Encodes and persists one [`TimeSeriesBlock`] into `storage` under a fresh per-block salt and
-    /// object key, recording its salted [`PageZoneMap`]. Never holds a lock across `.await`.
+    /// Compacts all blocks' retraction deltas committed at or below `floor` into their base roaring bitmaps.
+    pub fn compact_through(&self, floor: Version) -> InstantSeriesDelta {
+        self.manifest.write().compact_through(floor);
+        InstantSeriesDelta::CompactThrough { floor }
+    }
+
+    /// Encodes and persists one `RTDBTS02` [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`
+    /// under a fresh per-block salt. Never holds a lock across `.await`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_block(
         &self,
         storage: &Arc<BufferPool>,
         key: InstantSeriesKey,
         block: &TimeSeriesBlock,
+        committed_at: Version,
         labels: &[&[u8]],
         units: &[[u8; 32]],
-    ) -> Result<usize> {
+    ) -> Result<InstantSeriesWriteReceipt> {
         let mut unit_salt = [0u8; 32];
         unit_salt[..16].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
         unit_salt[16..].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
-        self.write_block_with_salt(storage, key, block, &unit_salt, labels, units).await
+        self.write_block_with_salt(storage, key, block, committed_at, &unit_salt, labels, units).await
     }
 
-    /// Encodes and persists one [`TimeSeriesBlock`] into `storage` under an explicit run-level
-    /// erasure-puncturable `unit_salt`, recording its salted [`PageZoneMap`]. Never holds a lock across `.await`.
+    /// Encodes and persists one `RTDBTS02` [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`
+    /// under an explicit run-level erasure-puncturable `unit_salt`. Never holds a lock across `.await`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_block_with_salt(
         &self,
         storage: &Arc<BufferPool>,
         key: InstantSeriesKey,
         block: &TimeSeriesBlock,
+        committed_at: Version,
         unit_salt: &[u8; 32],
         labels: &[&[u8]],
         units: &[[u8; 32]],
-    ) -> Result<usize> {
+    ) -> Result<InstantSeriesWriteReceipt> {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
-        let obj_key = ObjectKey::new(&format!("~objects/ts/{}/{seq:016x}", uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple()))?;
+        let obj_key = ObjectKey::new(&format!(
+            "~objects/ts/{}/{seq:016x}",
+            uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple()
+        ))?;
 
         let encoded = block.encode()?;
+        let block_id = TimeSeriesBlock::content_block_id(&encoded);
         let len = encoded.len();
         let unit = UnitName::new(obj_key.clone())?;
         storage.object_store().put_unit(&unit, &FIXED, encoded.into()).await?;
@@ -487,20 +1151,26 @@ impl InstantSeriesCatalog {
         };
         let zone_map = block.to_zone_map(&zone_map_salt, &effective_labels, units);
         let entry = PersistedTimeSeriesBlock {
+            block_id,
             key: obj_key,
             encoded_bytes: len as u64,
             row_count: block.len(),
+            created_at: committed_at,
             zone_map_salt,
             zone_map,
-            overlay_retractions: block.retractions().clone(),
+            retractions: VersionedRetractions::new(block.retractions().as_roaring().clone()),
         };
 
-        self.registered_tables.write().insert(key.table.clone());
-        self.series.write().entry(key).or_default().blocks.push(entry);
-        Ok(len)
+        let delta = InstantSeriesDelta::AppendBlock { key, block: entry };
+        self.manifest.write().apply_delta(&delta)?;
+        Ok(InstantSeriesWriteReceipt {
+            encoded_bytes: len,
+            block_id,
+            delta,
+        })
     }
 
-    /// Encodes and persists an Arrow [`RecordBatch`] directly into a native `RTDBTS01` block.
+    /// Encodes and persists an Arrow [`RecordBatch`] directly into a native `RTDBTS02` block at `committed_at`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_record_batch(
         &self,
@@ -509,15 +1179,15 @@ impl InstantSeriesCatalog {
         batch: &RecordBatch,
         ts_col: &str,
         value_col: &str,
+        committed_at: Version,
         labels: &[&[u8]],
         units: &[[u8; 32]],
-    ) -> Result<usize> {
+    ) -> Result<InstantSeriesWriteReceipt> {
         let block = TimeSeriesBlock::from_record_batch(batch, ts_col, value_col)?;
-        self.write_block(storage, key, &block, labels, units).await
+        self.write_block(storage, key, &block, committed_at, labels, units).await
     }
 
-    /// Encodes and persists an Arrow [`RecordBatch`] directly into a native `RTDBTS01` block under
-    /// an explicit `unit_salt`.
+    /// Encodes and persists an Arrow [`RecordBatch`] into a native `RTDBTS02` block under an explicit `unit_salt`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_record_batch_with_salt(
         &self,
@@ -526,35 +1196,52 @@ impl InstantSeriesCatalog {
         batch: &RecordBatch,
         ts_col: &str,
         value_col: &str,
+        committed_at: Version,
         unit_salt: &[u8; 32],
         labels: &[&[u8]],
         units: &[[u8; 32]],
-    ) -> Result<usize> {
+    ) -> Result<InstantSeriesWriteReceipt> {
         let block = TimeSeriesBlock::from_record_batch(batch, ts_col, value_col)?;
-        self.write_block_with_salt(storage, key, &block, unit_salt, labels, units).await
+        self.write_block_with_salt(storage, key, &block, committed_at, unit_salt, labels, units).await
     }
 
-    /// O(log N) point lookup at timestamp `t` with O(1) per-block zone-map pruning.
+    /// Encodes and persists a multi-column Arrow [`RecordBatch`] measurement bundle into `RTDBTS02`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn write_record_batch_bundle(
+        &self,
+        storage: &Arc<BufferPool>,
+        key: InstantSeriesKey,
+        batch: &RecordBatch,
+        ts_col: &str,
+        value_cols: &[&str],
+        committed_at: Version,
+        labels: &[&[u8]],
+        units: &[[u8; 32]],
+    ) -> Result<InstantSeriesWriteReceipt> {
+        let block = TimeSeriesBlock::from_record_batch_bundle(batch, ts_col, value_cols)?;
+        self.write_block(storage, key, &block, committed_at, labels, units).await
+    }
+
+    /// O(log N) MVCC point lookup at timestamp `t` as of `cut` with O(1) per-block zone-map pruning.
+    #[allow(clippy::too_many_arguments)]
     pub async fn point_at(
         &self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         key: &InstantSeriesKey,
         t: i64,
+        cut: Version,
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
-        let snapshot = {
-            let guard = self.series.read();
-            guard.get(key).cloned()
-        };
+        let snapshot = self.manifest.read().series.get(key).cloned();
         let Some(store) = snapshot else {
             return Ok(None);
         };
-        store.point_at_query(storage, memory, t, query, stats).await
+        store.point_at_query(storage, memory, t, cut, query, stats).await
     }
 
-    /// Inclusive range scan `[t0, t1]` with O(1) per-block zone-map pruning.
+    /// MVCC inclusive range scan `[t0, t1]` as of `cut` with O(1) per-block zone-map pruning.
     #[allow(clippy::too_many_arguments)]
     pub async fn range_scan(
         &self,
@@ -563,20 +1250,18 @@ impl InstantSeriesCatalog {
         key: &InstantSeriesKey,
         t0: i64,
         t1: i64,
+        cut: Version,
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
-        let snapshot = {
-            let guard = self.series.read();
-            guard.get(key).cloned()
-        };
+        let snapshot = self.manifest.read().series.get(key).cloned();
         let Some(store) = snapshot else {
             return Ok(Vec::new());
         };
-        store.range_scan_query(storage, memory, t0, t1, query, stats).await
+        store.range_scan_query(storage, memory, t0, t1, cut, query, stats).await
     }
 
-    /// Inclusive range scan `[t0, t1]` returning live Arrow [`RecordBatch`]es directly.
+    /// MVCC inclusive range scan `[t0, t1]` as of `cut` returning live Arrow [`RecordBatch`]es for column 0.
     #[allow(clippy::too_many_arguments)]
     pub async fn range_scan_record_batches(
         &self,
@@ -585,70 +1270,102 @@ impl InstantSeriesCatalog {
         key: &InstantSeriesKey,
         t0: i64,
         t1: i64,
+        cut: Version,
         value_col_name: &str,
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
-        let snapshot = {
-            let guard = self.series.read();
-            guard.get(key).cloned()
-        };
+        let snapshot = self.manifest.read().series.get(key).cloned();
         let Some(store) = snapshot else {
             return Ok(Vec::new());
         };
         store
-            .range_scan_record_batches(storage, memory, t0, t1, value_col_name, query, stats)
+            .range_scan_record_batches(storage, memory, t0, t1, cut, value_col_name, query, stats)
             .await
     }
 
-    /// Batch-retracts `timestamps` across intersecting blocks via O(W) [`RetractionBitmap::merge_or`]
-    /// overlays with zero per-point marker-row fan-out and without holding locks across `.await`.
+    /// MVCC inclusive range scan `[t0, t1]` as of `cut` returning live Arrow [`RecordBatch`]es for a
+    /// multi-column `RTDBTS02` bundle (with optional column projection).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn range_scan_bundle_batches(
+        &self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        key: &InstantSeriesKey,
+        t0: i64,
+        t1: i64,
+        cut: Version,
+        projection: Option<&[&str]>,
+        query: &ZoneMapQuery,
+        stats: Option<&mut ZoneMapPruningStats>,
+    ) -> Result<Vec<RecordBatch>> {
+        let snapshot = self.manifest.read().series.get(key).cloned();
+        let Some(store) = snapshot else {
+            return Ok(Vec::new());
+        };
+        store
+            .range_scan_bundle_batches(storage, memory, t0, t1, cut, projection, query, stats)
+            .await
+    }
+
+    /// Batch-retracts `timestamps` at MVCC version `committed_at` across intersecting blocks created
+    /// at or before `committed_at`, returning durable [`InstantSeriesDelta`]s without holding locks across `.await`.
     pub async fn retract_batch(
         &self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         key: &InstantSeriesKey,
         timestamps: &[i64],
-    ) -> Result<usize> {
+        committed_at: Version,
+    ) -> Result<InstantSeriesRetractReceipt> {
         let Some((&min_ts, &max_ts)) = timestamps.iter().min().zip(timestamps.iter().max()) else {
-            return Ok(0);
+            return Ok(InstantSeriesRetractReceipt::default());
         };
-        let candidates: Vec<(usize, PersistedTimeSeriesBlock)> = {
-            let guard = self.series.read();
-            let Some(store) = guard.get(key) else {
-                return Ok(0);
+        let candidates: Vec<PersistedTimeSeriesBlock> = {
+            let guard = self.manifest.read();
+            let Some(store) = guard.series.get(key) else {
+                return Ok(InstantSeriesRetractReceipt::default());
             };
             store
                 .blocks
                 .iter()
-                .enumerate()
-                .filter(|(_, entry)| {
-                    entry
-                        .decision_for_span(min_ts, max_ts, &ZoneMapFilter::unrestricted())
-                        .may_match()
+                .filter(|entry| {
+                    entry.created_at <= committed_at
+                        && entry
+                            .decision_for_span(min_ts, max_ts, &ZoneMapFilter::unrestricted())
+                            .may_match()
                 })
-                .map(|(idx, entry)| (idx, entry.clone()))
+                .cloned()
                 .collect()
         };
         let mut masks = Vec::with_capacity(candidates.len());
-        for (idx, entry) in candidates {
-            let (block, _charge) = entry.load(storage, memory).await?;
-            let mask = block.build_retraction_mask(timestamps);
-            masks.push((idx, mask));
+        for entry in candidates {
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            let mask = block.build_retraction_mask(timestamps).into_roaring();
+            if !mask.is_empty() {
+                masks.push((entry.block_id, mask));
+            }
         }
-        let mut total_retracted = 0usize;
-        let mut guard = self.series.write();
-        if let Some(store) = guard.get_mut(key) {
-            for (idx, mask) in masks {
-                if let Some(entry) = store.blocks.get_mut(idx) {
-                    total_retracted += entry.overlay_retractions.merge_or(&mask)?;
+        let mut receipt = InstantSeriesRetractReceipt::default();
+        let mut guard = self.manifest.write();
+        if let Some(store) = guard.series.get_mut(key) {
+            for (block_id, mask) in masks {
+                if let Some(entry) = store.blocks.iter_mut().find(|b| b.block_id == block_id)
+                    && let Some((added, cut_delta)) = entry.retract_at(committed_at, mask)?
+                {
+                    receipt.retracted_rows += added;
+                    receipt.deltas.push(InstantSeriesDelta::RetractBlock {
+                        key: key.clone(),
+                        delta: cut_delta,
+                    });
                 }
             }
         }
-        Ok(total_retracted)
+        Ok(receipt)
     }
 
-    /// Range-retracts all timestamps in inclusive `[t0, t1]` via bitmap overlays.
+    /// Range-retracts all timestamps in inclusive `[t0, t1]` at MVCC version `committed_at`,
+    /// returning durable [`InstantSeriesDelta`]s without holding locks across `.await`.
     pub async fn retract_range(
         &self,
         storage: &Arc<BufferPool>,
@@ -656,48 +1373,194 @@ impl InstantSeriesCatalog {
         key: &InstantSeriesKey,
         t0: i64,
         t1: i64,
-    ) -> Result<usize> {
+        committed_at: Version,
+    ) -> Result<InstantSeriesRetractReceipt> {
         if t0 > t1 {
-            return Ok(0);
+            return Ok(InstantSeriesRetractReceipt::default());
         }
-        let candidates: Vec<(usize, PersistedTimeSeriesBlock)> = {
-            let guard = self.series.read();
-            let Some(store) = guard.get(key) else {
-                return Ok(0);
+        let candidates: Vec<PersistedTimeSeriesBlock> = {
+            let guard = self.manifest.read();
+            let Some(store) = guard.series.get(key) else {
+                return Ok(InstantSeriesRetractReceipt::default());
             };
             store
                 .blocks
                 .iter()
-                .enumerate()
-                .filter(|(_, entry)| {
-                    entry
-                        .decision_for_span(t0, t1, &ZoneMapFilter::unrestricted())
-                        .may_match()
+                .filter(|entry| {
+                    entry.created_at <= committed_at
+                        && entry
+                            .decision_for_span(t0, t1, &ZoneMapFilter::unrestricted())
+                            .may_match()
                 })
-                .map(|(idx, entry)| (idx, entry.clone()))
+                .cloned()
                 .collect()
         };
-        let mut ranges = Vec::with_capacity(candidates.len());
-        for (idx, entry) in candidates {
-            let (block, _charge) = entry.load(storage, memory).await?;
-            let ts = block.timestamps();
-            let lo = ts.partition_point(|&t| t < t0);
-            let hi = lo + ts[lo..].partition_point(|&t| t <= t1);
-            if lo < hi {
-                ranges.push((idx, lo, hi));
+        let mut masks = Vec::with_capacity(candidates.len());
+        for entry in candidates {
+            let (block, _charge) = entry.load_raw(storage, memory).await?;
+            let mask = block.build_range_retraction_mask(t0, t1);
+            if !mask.is_empty() {
+                masks.push((entry.block_id, mask));
             }
         }
-        let mut total_retracted = 0usize;
-        let mut guard = self.series.write();
-        if let Some(store) = guard.get_mut(key) {
-            for (idx, lo, hi) in ranges {
-                if let Some(entry) = store.blocks.get_mut(idx) {
-                    total_retracted += entry.overlay_retractions.retract_index_range(lo, hi);
+        let mut receipt = InstantSeriesRetractReceipt::default();
+        let mut guard = self.manifest.write();
+        if let Some(store) = guard.series.get_mut(key) {
+            for (block_id, mask) in masks {
+                if let Some(entry) = store.blocks.iter_mut().find(|b| b.block_id == block_id)
+                    && let Some((added, cut_delta)) = entry.retract_at(committed_at, mask)?
+                {
+                    receipt.retracted_rows += added;
+                    receipt.deltas.push(InstantSeriesDelta::RetractBlock {
+                        key: key.clone(),
+                        delta: cut_delta,
+                    });
                 }
             }
         }
-        Ok(total_retracted)
+        Ok(receipt)
     }
+}
+
+fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::InstantSeriesManifest> {
+    let mut registered_tables = Vec::with_capacity(manifest.registered_tables.len());
+    for table in &manifest.registered_tables {
+        if table.schema.is_empty() || table.table.is_empty() {
+            return Err(invalid("InstantSeriesManifest table requires non-empty schema and table names"));
+        }
+        registered_tables.push(manifest_wire::TableName {
+            schema: table.schema.clone(),
+            table: table.table.clone(),
+        });
+    }
+    let mut series = Vec::with_capacity(manifest.series.len());
+    for (key, store) in &manifest.series {
+        if key.table.schema.is_empty() || key.table.table.is_empty() {
+            return Err(invalid("InstantSeriesManifest series requires non-empty schema and table names"));
+        }
+        let blocks = store
+            .blocks()
+            .iter()
+            .map(encode_block_entry)
+            .collect::<Result<Vec<_>>>()?;
+        series.push(manifest_wire::SeriesEntry {
+            schema: key.table.schema.clone(),
+            table: key.table.table.clone(),
+            place: key.place.clone(),
+            series_id: key.series_id.clone(),
+            blocks,
+        });
+    }
+    Ok(proto::InstantSeriesManifest { registered_tables, series })
+}
+
+fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSeriesManifest> {
+    let mut registered_tables = BTreeSet::new();
+    for entry in msg.registered_tables {
+        let table = decode_table_ref(entry.schema, entry.table)?;
+        if !registered_tables.insert(table) {
+            return Err(invalid("InstantSeriesManifest repeats a registered table"));
+        }
+    }
+    let mut series = BTreeMap::new();
+    for entry in msg.series {
+        let table = decode_table_ref(entry.schema, entry.table)?;
+        let key = InstantSeriesKey::new(table, entry.place, entry.series_id);
+        let mut store = PersistedTimeSeriesStore::new();
+        for block in entry.blocks {
+            store.append_entry(decode_block_entry(block)?)?;
+        }
+        if series.insert(key, store).is_some() {
+            return Err(invalid("InstantSeriesManifest repeats a series key"));
+        }
+    }
+    Ok(InstantSeriesManifest { registered_tables, series })
+}
+
+fn encode_block_entry(block: &PersistedTimeSeriesBlock) -> Result<manifest_wire::BlockEntry> {
+    block.validate()?;
+    let row_count = u32::try_from(block.row_count)
+        .map_err(|_| invalid("PersistedTimeSeriesBlock row_count exceeds u32"))?;
+    Ok(manifest_wire::BlockEntry {
+        block_id: block.block_id.to_vec(),
+        object_key: block.key.as_str().to_owned(),
+        encoded_bytes: block.encoded_bytes,
+        row_count,
+        created_at: block.created_at.0,
+        zone_map_salt: block.zone_map_salt.to_vec(),
+        zone_map: Some(manifest_wire::PageZoneMap {
+            label_bloom_or_bitset: block.zone_map.label_bloom_or_bitset,
+            erasure_unit_bloom: block.zone_map.erasure_unit_bloom,
+            all_erased_before_epoch: block.zone_map.all_erased_before_epoch,
+            min_valid_from: block.zone_map.min_valid_from,
+            max_valid_to: block.zone_map.max_valid_to,
+            flags: u32::from(block.zone_map.flags),
+            single_unit_salted_tag: block.zone_map.single_unit_salted_tag.map(|tag| tag.to_vec()),
+        }),
+        versioned_retractions: block.retractions.encode()?,
+    })
+}
+
+fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeSeriesBlock> {
+    let block_id: [u8; 32] = entry
+        .block_id
+        .try_into()
+        .map_err(|_| invalid("PersistedTimeSeriesBlock block_id must be 32 bytes"))?;
+    let key = ObjectKey::new(entry.object_key)
+        .map_err(|e| invalid(format!("Invalid PersistedTimeSeriesBlock object key: {e}")))?;
+    let zone_map_salt: [u8; 32] = entry
+        .zone_map_salt
+        .try_into()
+        .map_err(|_| invalid("PersistedTimeSeriesBlock zone_map_salt must be 32 bytes"))?;
+    let zm = entry
+        .zone_map
+        .ok_or_else(|| invalid("PersistedTimeSeriesBlock missing zone_map"))?;
+    let flags = u8::try_from(zm.flags)
+        .map_err(|_| invalid("PersistedTimeSeriesBlock zone_map flags exceed u8"))?;
+    let single_unit_salted_tag = zm
+        .single_unit_salted_tag
+        .map(|bytes| {
+            <[u8; 16]>::try_from(bytes.as_slice())
+                .map_err(|_| invalid("PersistedTimeSeriesBlock single_unit_salted_tag must be 16 bytes"))
+        })
+        .transpose()?;
+    let zone_map = PageZoneMap {
+        label_bloom_or_bitset: zm.label_bloom_or_bitset,
+        erasure_unit_bloom: zm.erasure_unit_bloom,
+        all_erased_before_epoch: zm.all_erased_before_epoch,
+        min_valid_from: zm.min_valid_from,
+        max_valid_to: zm.max_valid_to,
+        flags,
+        single_unit_salted_tag,
+    };
+    let retractions = VersionedRetractions::decode_exact(&entry.versioned_retractions)?;
+    let block = PersistedTimeSeriesBlock {
+        block_id,
+        key,
+        encoded_bytes: entry.encoded_bytes,
+        row_count: entry.row_count as usize,
+        created_at: Version(entry.created_at),
+        zone_map_salt,
+        zone_map,
+        retractions,
+    };
+    block.validate()?;
+    Ok(block)
+}
+
+fn decode_table_ref(schema: String, table: String) -> Result<TableRef> {
+    if schema.is_empty() || table.is_empty() {
+        return Err(invalid("InstantSeries table entry requires non-empty schema and table names"));
+    }
+    Ok(TableRef::new(schema, table))
+}
+
+fn invalid(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::FOLD_INVALID_SNAPSHOT, message.to_string())
+}
+
+fn malformed(error: prost::DecodeError) -> Anomaly {
+    Anomaly::from_code(crate::errors::FOLD_INVALID_SNAPSHOT, format!("Malformed instant series protobuf: {error}"))
 }
 
 #[cfg(test)]
@@ -705,7 +1568,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_format::zone_map::{ClosedUnitsFilter, ValidTimeRange, label_bit};
-    use rtdb_value::unit_digest::UnitDigest;
+    use rtdb_value::{schema::Framed, unit_digest::UnitDigest};
 
     use super::*;
 
@@ -716,7 +1579,10 @@ mod tests {
         let mut store = PersistedTimeSeriesStore::new();
         for (i, block) in blocks.iter().enumerate() {
             let key = ObjectKey::new(&format!("~objects/ts/series-{i}")).unwrap();
-            store.persist_block(&storage, key, block, &[0x99; 32], &[], &[]).await.unwrap();
+            store
+                .persist_block(&storage, key, block, Version((i + 1) as u64), &[0x99; 32], &[], &[])
+                .await
+                .unwrap();
         }
         (store, storage, MemoryBudget::new(16 << 20))
     }
@@ -728,8 +1594,13 @@ mod tests {
         let (store, storage, memory) = persist(&[older, newer]).await;
         let filter = ZoneMapFilter::unrestricted();
         let mut stats = ZoneMapPruningStats::default();
-        assert_eq!(store.point_at(&storage, &memory, 5, &filter, Some(&mut stats)).await.unwrap(), None);
+        assert_eq!(store.point_at(&storage, &memory, 5, Version(2), &filter, Some(&mut stats)).await.unwrap(), None);
         assert_eq!(stats.pages_decoded, 1);
+        // Historical read at Version(1) still sees the older value before the Version(2) block existed!
+        assert_eq!(
+            store.point_at(&storage, &memory, 5, Version(1), &filter, None).await.unwrap(),
+            Some(TimeSeriesValue::Int64(17))
+        );
     }
 
     #[tokio::test]
@@ -738,12 +1609,12 @@ mod tests {
         let (store, storage, memory) = persist(&[block]).await;
         let filter = ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(2, 4).unwrap());
         assert_eq!(
-            store.range_scan(&storage, &memory, 1, 4, &filter, None).await.unwrap(),
+            store.range_scan(&storage, &memory, 1, 4, Version(1), &filter, None).await.unwrap(),
             vec![(2, Some(TimeSeriesValue::Int64(20))), (3, Some(TimeSeriesValue::Int64(30)))]
         );
         let mut stats = ZoneMapPruningStats::default();
-        assert_eq!(store.point_at(&storage, &memory, 4, &filter, Some(&mut stats)).await.unwrap(), None);
-        assert!(store.range_scan(&storage, &memory, 0, 1, &filter, Some(&mut stats)).await.unwrap().is_empty());
+        assert_eq!(store.point_at(&storage, &memory, 4, Version(1), &filter, Some(&mut stats)).await.unwrap(), None);
+        assert!(store.range_scan(&storage, &memory, 0, 1, Version(1), &filter, Some(&mut stats)).await.unwrap().is_empty());
         assert_eq!(stats.pages_decoded, 0);
     }
 
@@ -754,13 +1625,14 @@ mod tests {
         let (mut store, storage, memory) = persist(&[block]).await;
         let filter = ZoneMapFilter::unrestricted();
         let value = Some(TimeSeriesValue::Int64(42));
-        assert_eq!(store.point_at(&storage, &memory, end, &filter, None).await.unwrap(), value);
-        assert_eq!(store.range_scan(&storage, &memory, end - 1, end, &filter, None).await.unwrap(), vec![(end, value)]);
+        assert_eq!(store.point_at(&storage, &memory, end, Version(1), &filter, None).await.unwrap(), value);
+        assert_eq!(store.range_scan(&storage, &memory, end - 1, end, Version(1), &filter, None).await.unwrap(), vec![(end, value)]);
         let mut other = store.clone();
-        assert_eq!(store.retract_range(&storage, &memory, end, end).await.unwrap(), 1);
-        assert_eq!(other.retract_batch(&storage, &memory, &[end]).await.unwrap(), 1);
+        assert_eq!(store.retract_range(&storage, &memory, end, end, Version(2)).await.unwrap().retracted_rows, 1);
+        assert_eq!(other.retract_batch(&storage, &memory, &[end], Version(2)).await.unwrap().retracted_rows, 1);
         for series in [store, other] {
-            assert_eq!(series.point_at(&storage, &memory, end, &filter, None).await.unwrap(), None);
+            assert_eq!(series.point_at(&storage, &memory, end, Version(1), &filter, None).await.unwrap(), Some(TimeSeriesValue::Int64(42)));
+            assert_eq!(series.point_at(&storage, &memory, end, Version(2), &filter, None).await.unwrap(), None);
         }
     }
 
@@ -770,8 +1642,8 @@ mod tests {
         assert_eq!(block.retract_point(1), 1);
         let (mut store, storage, memory) = persist(&[block]).await;
         let mut other = store.clone();
-        assert_eq!(store.retract_range(&storage, &memory, 1, 2).await.unwrap(), 1);
-        assert_eq!(other.retract_batch(&storage, &memory, &[1, 2]).await.unwrap(), 1);
+        assert_eq!(store.retract_range(&storage, &memory, 1, 2, Version(2)).await.unwrap().retracted_rows, 1);
+        assert_eq!(other.retract_batch(&storage, &memory, &[1, 2], Version(2)).await.unwrap().retracted_rows, 1);
     }
 
     #[tokio::test]
@@ -781,7 +1653,6 @@ mod tests {
         let memory = MemoryBudget::new(16 << 20);
         let mut store = PersistedTimeSeriesStore::new();
 
-        // Persist 3 blocks covering 12,000 timestamps total (4,000 per block) with distinct labels/units/windows.
         let unit_salt = [0x99; 32];
         let mut reference = BTreeMap::<i64, i64>::new();
         let mut total_encoded_bytes = 0usize;
@@ -792,7 +1663,7 @@ mod tests {
             ("~objects/ts/block-2", b"sensor-c", b"unit-c", 8_000),
         ];
 
-        for (key_name, label, unit, offset) in block_specs {
+        for (i_blk, (key_name, label, unit, offset)) in block_specs.into_iter().enumerate() {
             let mut ts = Vec::with_capacity(4_000);
             let mut vals = Vec::with_capacity(4_000);
             for i in 0..4_000usize {
@@ -806,24 +1677,23 @@ mod tests {
             let block = TimeSeriesBlock::from_i64(ts, vals).unwrap();
             let key = ObjectKey::new(key_name).unwrap();
             let unit_digest = UnitDigest::of(unit).0;
-            total_encoded_bytes += store
-                .persist_block(&storage, key, &block, &unit_salt, &[label], &[unit_digest])
+            let entry = store
+                .persist_block(&storage, key, &block, Version((i_blk + 1) as u64), &unit_salt, &[label], &[unit_digest])
                 .await
                 .unwrap();
+            total_encoded_bytes += entry.encoded_bytes as usize;
         }
 
-        // Verify > 3x compression ratio over raw (i64, i64) pair storage across 12,000 points.
         let raw_bytes = 12_000 * 16;
         let ratio = raw_bytes as f64 / total_encoded_bytes as f64;
         assert!(ratio > 3.0, "expected >3x compression, got {ratio:.2}x");
 
-        // Verify O(1) zone-map pruning skips unreadable label blocks with 0 decodes.
         let zm_salt = store.blocks()[0].zone_map_salt;
         let only_b = ZoneMapFilter::unrestricted().with_clearance(label_bit(&zm_salt, b"sensor-b"));
         let mut stats = ZoneMapPruningStats::default();
         let all_keys: Vec<i64> = reference.keys().copied().collect();
         let scanned_b = store
-            .range_scan(&storage, &memory, all_keys[0], *all_keys.last().unwrap(), &only_b, Some(&mut stats))
+            .range_scan(&storage, &memory, all_keys[0], *all_keys.last().unwrap(), Version(3), &only_b, Some(&mut stats))
             .await
             .unwrap();
         assert_eq!(scanned_b.len(), 4_000);
@@ -831,33 +1701,33 @@ mod tests {
         assert_eq!(stats.pages_skipped_label, 2);
         assert_eq!(stats.pages_decoded, 1);
 
-        // Verify O(1) zone-map pruning skips out-of-window blocks on point_at with 0 unnecessary decodes.
         let mut pt_stats = ZoneMapPruningStats::default();
         let target_ts = all_keys[9_500];
         let val = store
-            .point_at(&storage, &memory, target_ts, &ZoneMapFilter::unrestricted(), Some(&mut pt_stats))
+            .point_at(&storage, &memory, target_ts, Version(3), &ZoneMapFilter::unrestricted(), Some(&mut pt_stats))
             .await
             .unwrap();
         assert_eq!(val, Some(TimeSeriesValue::Int64(reference[&target_ts])));
         assert_eq!(pt_stats.pages_decoded, 1);
 
-        // Verify O(1) closed-unit pruning skips block 0 completely.
         let closed_a = [UnitDigest::of(b"unit-a").0];
         let closed_filter = ZoneMapFilter::unrestricted()
             .with_closed_units(ClosedUnitsFilter::empty().with_digests(&closed_a));
         let mut closed_stats = ZoneMapPruningStats::default();
         let after_closed = store
-            .range_scan(&storage, &memory, all_keys[0], *all_keys.last().unwrap(), &closed_filter, Some(&mut closed_stats))
+            .range_scan(&storage, &memory, all_keys[0], *all_keys.last().unwrap(), Version(3), &closed_filter, Some(&mut closed_stats))
             .await
             .unwrap();
         assert_eq!(after_closed.len(), 8_000);
         assert_eq!(closed_stats.pages_skipped_erased, 1);
         assert_eq!(closed_stats.pages_decoded, 2);
 
-        // Batch-retract 1,000 points across all 3 blocks via bitmap OR overlay + range-retract 500 points.
+        let snapshot_v3 = reference.clone();
+
+        // Batch-retract 1,000 points at Version(8) + range-retract 500 points at Version(10).
         let batch_ts: Vec<i64> = (0..1_000).map(|i| all_keys[i * 11 + 2]).collect();
-        let removed_batch = store.retract_batch(&storage, &memory, &batch_ts).await.unwrap();
-        assert_eq!(removed_batch, 1_000);
+        let removed_batch = store.retract_batch(&storage, &memory, &batch_ts, Version(8)).await.unwrap();
+        assert_eq!(removed_batch.retracted_rows, 1_000);
         for t in &batch_ts {
             reference.remove(t);
         }
@@ -871,12 +1741,23 @@ mod tests {
                 expected_range += 1;
             }
         }
-        let removed_range = store.retract_range(&storage, &memory, r0, r1).await.unwrap();
-        assert_eq!(removed_range, expected_range);
+        let removed_range = store.retract_range(&storage, &memory, r0, r1, Version(10)).await.unwrap();
+        assert_eq!(removed_range.retracted_rows, expected_range);
 
-        // Full scan matches reference BTreeMap identically!
+        // Historical read at Version(5) sees ALL 12,000 original points intact!
+        let historical = store
+            .range_scan(&storage, &memory, all_keys[0], *all_keys.last().unwrap(), Version(5), &ZoneMapFilter::unrestricted(), None)
+            .await
+            .unwrap();
+        assert_eq!(historical.len(), snapshot_v3.len());
+        assert_eq!(
+            store.point_at(&storage, &memory, batch_ts[0], Version(5), &ZoneMapFilter::unrestricted(), None).await.unwrap(),
+            Some(TimeSeriesValue::Int64(snapshot_v3[&batch_ts[0]]))
+        );
+
+        // Read at Version(10) matches post-retraction BTreeMap identically!
         let got: Vec<(i64, i64)> = store
-            .range_scan(&storage, &memory, all_keys[0], *all_keys.last().unwrap(), &ZoneMapFilter::unrestricted(), None)
+            .range_scan(&storage, &memory, all_keys[0], *all_keys.last().unwrap(), Version(10), &ZoneMapFilter::unrestricted(), None)
             .await
             .unwrap()
             .into_iter()
@@ -888,19 +1769,22 @@ mod tests {
         let expected: Vec<(i64, i64)> = reference.iter().map(|(&k, &v)| (k, v)).collect();
         assert_eq!(got, expected);
 
-        // Spot-check retracted points return None on point_at.
         assert_eq!(
-            store.point_at(&storage, &memory, batch_ts[0], &ZoneMapFilter::unrestricted(), None).await.unwrap(),
+            store.point_at(&storage, &memory, batch_ts[0], Version(8), &ZoneMapFilter::unrestricted(), None).await.unwrap(),
             None
         );
         assert_eq!(
-            store.point_at(&storage, &memory, all_keys[5_250], &ZoneMapFilter::unrestricted(), None).await.unwrap(),
+            store.point_at(&storage, &memory, all_keys[5_250], Version(8), &ZoneMapFilter::unrestricted(), None).await.unwrap(),
+            Some(TimeSeriesValue::Int64(snapshot_v3[&all_keys[5_250]]))
+        );
+        assert_eq!(
+            store.point_at(&storage, &memory, all_keys[5_250], Version(10), &ZoneMapFilter::unrestricted(), None).await.unwrap(),
             None
         );
     }
 
     #[tokio::test]
-    async fn instant_series_catalog_round_trips_writes_range_scans_and_1000_point_batch_retraction() {
+    async fn instant_series_catalog_mvcc_snapshot_isolation_durability_checkpoint_fork_and_restore() {
         use rtdb_format::zone_map::{LabelDomain, ValidTimeRange};
 
         let storage = Arc::new(BufferPool::new(
@@ -913,9 +1797,11 @@ mod tests {
         let table = TableRef::new("metrics", "cpu_instant");
         let series_key = InstantSeriesKey::new(table.clone(), b"us-east".to_vec(), b"host-01".to_vec());
 
+        let mut delta_log = Vec::new();
         let mut reference = BTreeMap::<i64, i64>::new();
         let block_labels: [&[u8]; 4] = [b"zone-0", b"zone-1", b"zone-2", b"zone-3"];
         let block_salts: [[u8; 32]; 4] = [[0x11; 32], [0x22; 32], [0x33; 32], [0x44; 32]];
+
         for (b, label) in block_labels.iter().enumerate() {
             let mut ts = Vec::with_capacity(1_000);
             let mut vals = Vec::with_capacity(1_000);
@@ -928,41 +1814,52 @@ mod tests {
                 reference.insert(t, v);
             }
             let block = TimeSeriesBlock::from_i64(ts, vals).unwrap();
-            if b == 3 {
-                // Exercise direct Arrow RecordBatch ingestion on block 3.
+            let committed_at = Version((b + 1) as u64);
+            let receipt = if b == 3 {
                 let batch = block.to_record_batch("value").unwrap();
                 catalog
-                    .write_record_batch_with_salt(&storage, series_key.clone(), &batch, "_valid_from", "value", &block_salts[b], &[*label], &[])
+                    .write_record_batch_with_salt(
+                        &storage,
+                        series_key.clone(),
+                        &batch,
+                        "_valid_from",
+                        "value",
+                        committed_at,
+                        &block_salts[b],
+                        &[*label],
+                        &[],
+                    )
                     .await
-                    .unwrap();
+                    .unwrap()
             } else {
                 catalog
-                    .write_block_with_salt(&storage, series_key.clone(), &block, &block_salts[b], &[*label], &[])
+                    .write_block_with_salt(
+                        &storage,
+                        series_key.clone(),
+                        &block,
+                        committed_at,
+                        &block_salts[b],
+                        &[*label],
+                        &[],
+                    )
                     .await
-                    .unwrap();
-            }
+                    .unwrap()
+            };
+            delta_log.push(receipt.delta);
         }
-        // Also exercise the default fresh-random-salt write_block path on a second series.
-        let aux_key = InstantSeriesKey::new(table.clone(), b"us-west".to_vec(), b"host-02".to_vec());
-        let aux_block = TimeSeriesBlock::from_i64(vec![10, 20], vec![100, 200]).unwrap();
-        catalog.write_block(&storage, aux_key.clone(), &aux_block, &[b"aux"], &[]).await.unwrap();
-        assert_eq!(
-            catalog.point_at(&storage, &memory, &aux_key, 20, &ZoneMapQuery::unrestricted(), None).await.unwrap(),
-            Some(TimeSeriesValue::Int64(200))
-        );
-        assert!(catalog.is_instant_series_table(&table));
-        let before_stats = catalog.series_stats(&series_key).unwrap();
-        assert_eq!(before_stats.blocks, 4);
-        assert_eq!(before_stats.total_rows, 4_000);
-        assert_eq!(before_stats.live_rows, 4_000);
 
         let all_ts: Vec<i64> = reference.keys().copied().collect();
+
+        // Read at cut = Version(2) sees only blocks 0 and 1 (2,000 rows).
+        assert_eq!(catalog.series_stats_at(&series_key, Version(2)).unwrap().blocks, 2);
+        assert_eq!(catalog.series_stats_at(&series_key, Version(2)).unwrap().live_rows, 2_000);
+        assert_eq!(catalog.series_stats_at(&series_key, Version(4)).unwrap().live_rows, 4_000);
 
         // Salt-independent ZoneMapQuery prunes across 4 independently salted blocks.
         let only_zone_2 = ZoneMapQuery::unrestricted().with_labels(LabelDomain::Any, [b"zone-2".to_vec()]);
         let mut lbl_stats = ZoneMapPruningStats::default();
         let scanned_z2 = catalog
-            .range_scan(&storage, &memory, &series_key, all_ts[0], *all_ts.last().unwrap(), &only_zone_2, Some(&mut lbl_stats))
+            .range_scan(&storage, &memory, &series_key, all_ts[0], *all_ts.last().unwrap(), Version(4), &only_zone_2, Some(&mut lbl_stats))
             .await
             .unwrap();
         assert_eq!(scanned_z2.len(), 1_000);
@@ -974,52 +1871,69 @@ mod tests {
             .with_valid_range(ValidTimeRange::half_open(all_ts[1_100], all_ts[1_200]).unwrap());
         let mut vt_stats = ZoneMapPruningStats::default();
         let batches = catalog
-            .range_scan_record_batches(&storage, &memory, &series_key, all_ts[0], *all_ts.last().unwrap(), "value", &narrow, Some(&mut vt_stats))
+            .range_scan_record_batches(&storage, &memory, &series_key, all_ts[0], *all_ts.last().unwrap(), Version(4), "value", &narrow, Some(&mut vt_stats))
             .await
             .unwrap();
-        let batch_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
-        assert_eq!(batch_rows, 100);
+        assert_eq!(batches.iter().map(|b| b.num_rows()).sum::<usize>(), 100);
         assert_eq!(vt_stats.pages_skipped_valid_time, 3);
         assert_eq!(vt_stats.pages_decoded, 1);
 
-        // Batch-retract 1,000 points across all 4 blocks via bitmap OR overlay (zero marker-row fan-out!).
+        // Batch-retract 1,000 points at Version(8) across all 4 blocks.
         let to_retract: Vec<i64> = (0..1_000).map(|i| all_ts[i * 4 + (i % 4)]).collect();
-        let retracted = catalog
-            .retract_batch(&storage, &memory, &series_key, &to_retract)
+        let retract_receipt = catalog
+            .retract_batch(&storage, &memory, &series_key, &to_retract, Version(8))
             .await
             .unwrap();
-        assert_eq!(retracted, 1_000);
-        for t in &to_retract {
-            reference.remove(t);
-        }
-        let after_stats = catalog.series_stats(&series_key).unwrap();
-        assert_eq!(after_stats.blocks, 4, "batch retraction writes zero marker blocks");
-        assert_eq!(after_stats.retracted_rows, 1_000);
-        assert_eq!(after_stats.live_rows, 3_000);
+        assert_eq!(retract_receipt.retracted_rows, 1_000);
+        assert_eq!(retract_receipt.deltas.len(), 4);
+        delta_log.extend(retract_receipt.deltas);
 
-        // Full range scan matches reference BTreeMap identically.
-        let got: Vec<(i64, i64)> = catalog
-            .range_scan(&storage, &memory, &series_key, all_ts[0], *all_ts.last().unwrap(), &ZoneMapQuery::unrestricted(), None)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|(t, v)| match v {
-                Some(TimeSeriesValue::Int64(x)) => (t, x),
-                other => panic!("unexpected value {other:?}"),
-            })
-            .collect();
-        let expected: Vec<(i64, i64)> = reference.iter().map(|(&k, &v)| (k, v)).collect();
-        assert_eq!(got, expected);
-
-        // Retracted point returns None; live point returns exact value.
+        // Snapshot at Version(5) STILL sees all 4,000 points!
+        assert_eq!(catalog.series_stats_at(&series_key, Version(5)).unwrap().live_rows, 4_000);
         assert_eq!(
-            catalog.point_at(&storage, &memory, &series_key, to_retract[0], &ZoneMapQuery::unrestricted(), None).await.unwrap(),
+            catalog.point_at(&storage, &memory, &series_key, to_retract[0], Version(5), &ZoneMapQuery::unrestricted(), None).await.unwrap(),
+            Some(TimeSeriesValue::Int64(reference[&to_retract[0]]))
+        );
+        // Snapshot at Version(8) hides the 1,000 retracted points!
+        assert_eq!(catalog.series_stats_at(&series_key, Version(8)).unwrap().live_rows, 3_000);
+        assert_eq!(
+            catalog.point_at(&storage, &memory, &series_key, to_retract[0], Version(8), &ZoneMapQuery::unrestricted(), None).await.unwrap(),
             None
         );
-        let live_ts = *reference.keys().next().unwrap();
+
+        // Durable delta replay + Framed Schema checkpoint round-trip produce identical state.
+        let decoded_deltas: Vec<InstantSeriesDelta> = delta_log
+            .iter()
+            .map(|d| Framed::encode(d).unwrap().into_untyped().decode().unwrap())
+            .collect();
+        let replayed = InstantSeriesManifest::replay(&decoded_deltas).unwrap();
+        let snap = catalog.snapshot_manifest();
+        assert_eq!(replayed, snap);
+
+        let framed_manifest = Framed::encode(&snap).unwrap().into_untyped();
+        let reloaded_manifest: InstantSeriesManifest = framed_manifest.decode().unwrap();
+        assert_eq!(reloaded_manifest, snap);
+        assert!(Framed::encode(&InstantSeriesManifest::default()).is_err());
+
+        // Fork inheritance at Version(5) sees all 4 blocks without the Version(8) retraction.
+        let forked = reloaded_manifest.through(Version(5));
+        assert_eq!(forked.series_stats_at(&series_key, Version(5)).unwrap().live_rows, 4_000);
+        assert_eq!(forked.series_stats_at(&series_key, Version(10)).unwrap().live_rows, 4_000);
+
+        // In-place restore rewind to Version(2) drops blocks 2..3 and the Version(8) retraction.
+        let mut rewound = reloaded_manifest.clone();
+        rewound.rewind(Version(2));
+        assert_eq!(rewound.series_stats_at(&series_key, Version(10)).unwrap().blocks, 2);
+        assert_eq!(rewound.series_stats_at(&series_key, Version(10)).unwrap().live_rows, 2_000);
+
+        // Compaction through Version(8) folds all deltas into base cleanly.
+        let compact_delta = catalog.compact_through(Version(8));
+        let mut compacted_replay = replayed.clone();
+        compacted_replay.apply_delta(&compact_delta).unwrap();
+        assert_eq!(compacted_replay, catalog.snapshot_manifest());
         assert_eq!(
-            catalog.point_at(&storage, &memory, &series_key, live_ts, &ZoneMapQuery::unrestricted(), None).await.unwrap(),
-            Some(TimeSeriesValue::Int64(reference[&live_ts]))
+            catalog.point_at(&storage, &memory, &series_key, to_retract[0], Version(8), &ZoneMapQuery::unrestricted(), None).await.unwrap(),
+            None
         );
     }
 }

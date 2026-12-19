@@ -206,15 +206,18 @@
 -- Compaction automatically computes salted per-page `PageZoneMap` summaries using a fresh per-run salt and emits `RTDBDIR3` page directories (indexing row `_place` with `FLAG_PLACE_LABELS` on ungoverned tables and the declared visibility column on governed tables, while widening `Erase` pages across all valid time).
 -- Zone-map pruning skips unreadable, out-of-window, or all-erased pages in O(1) before fetching or decompressing them with zero false negatives, and stores no raw plaintext labels or un-erased PII because its salt lives strictly inside the erasure-puncturable directory.
 -- Default persisted reads automatically compile a salt-independent `ZoneMapQuery` per run from query places or reader IFC clearance, valid-time window, and active closed erasure units; nomination skips non-matching and all-erased pages while history resolution drops visibility-label and closed-unit filters so newer unreadable or redacted versions still cover older versions.
--- Native columnar `TimeSeriesBlock` storage (`RTDBTS01`) encodes `valid: "instant"` series with delta-of-delta zigzag varint timestamps, typed columnar buffers with validity bitmaps, and word-packed `RetractionBitmap` overlays supporting O(1) point checks, O(log N) range scans/retractions, and O(W) bitwise OR batch retraction merges.
--- An `RTDBTS01` header carries the block's first and last timestamps, which decoding checks against its timestamps, so a range read skips a block outside its range from the header alone.
+-- Native columnar `TimeSeriesBlock` storage (`RTDBTS02`) encodes `valid: "instant"` series as single- or multi-column measurement bundles sharing one delta-of-delta zigzag varint timestamp stream, per-column typed buffers with optional validity bitmaps, and a shared portable Roaring `RetractionBitmap`.
+-- An `RTDBTS02` header carries the block's row count, column count, primary value type, and first and last timestamps, which decoding checks against its timestamps, so a range read skips a block outside its range from its 36-byte header alone.
 -- `Float64` values are stored as a canonical Gorilla XOR stream over their IEEE-754 bit patterns, so every value, including `-0.0`, subnormals, infinities and NaN payloads, decodes to the exact bits it was written with.
--- A ranged `Float64` read decodes the value stream only up to the last row in range, and answers exactly as a range scan of the decoded block.
--- Hosted databases expose `InstantSeriesCatalog` dispatch hooks so `valid: "instant"` series persist, range-scan with automatic `ZoneMapQuery` pruning, and batch-retract via `RetractionBitmap` overlays with zero per-point marker-row fan-out.
--- A persisted point lookup stops at the latest live row for the instant, including a null value.
+-- A ranged `Float64` read skips secondary columns without decompression, decodes the primary value stream only up to the last row in range, and answers exactly as a range scan of the decoded block.
+-- Retractions on persisted `RTDBTS02` blocks are recorded as durable MVCC cut-stamped `CutRetractionDelta` roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
+-- Every `PersistedTimeSeriesBlock` records its `created_at` commit `Version` alongside its `VersionedRetractions`, and compaction through a floor `Version` folds deltas at or below that floor into the block's base roaring bitmap.
+-- `InstantSeriesManifest` and `InstantSeriesDelta` persist durable instant-series block descriptors and cut-stamped retraction deltas on the sealed schema page of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.
+-- Hosted databases expose `InstantSeriesCatalog` dispatch hooks taking explicit MVCC `Version` cuts so `valid: "instant"` series persist, range-scan with automatic `ZoneMapQuery` pruning, and batch-retract via cut-stamped Roaring deltas with zero per-point marker-row fan-out.
+-- A persisted point lookup stops at the latest live row for the instant visible at the read cut, including a null value.
 -- Scans intersect inclusive timestamp bounds with the reader's half-open valid-time window for every returned row.
 -- Inclusive reads and retractions can reach the greatest representable timestamp even when a page's exclusive upper bound saturates.
--- Retraction counts include only newly retracted rows, excluding retractions already stored in the immutable block.
+-- Retraction counts include only newly retracted rows at the commit cut, excluding retractions already present in the block's base bitmap or earlier deltas.
 
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.
 value DatabaseId {

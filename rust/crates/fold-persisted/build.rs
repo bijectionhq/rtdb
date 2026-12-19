@@ -72,8 +72,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("REACTION_RETIREMENTS", "reaction_retirement.proto", "ReactionRetirements"),
         ("STRUCTURAL_EPOCHS", "structural_epochs.proto", "StructuralEpochHistory"),
         ("COLD_ARCHIVE_INDEX", "cold_archive.proto", "ColdArchiveIndex"),
+        ("INSTANT_SERIES_MANIFEST", "instant_series.proto", "InstantSeriesManifest"),
+        ("INSTANT_SERIES_DELTA", "instant_series.proto", "InstantSeriesDelta"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "reaction_retirement.proto", "structural_epochs.proto", "cold_archive.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "reaction_retirement.proto", "structural_epochs.proto", "cold_archive.proto", "instant_series.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto", "../catalog/proto"])?;
     let mut schemas = String::new();

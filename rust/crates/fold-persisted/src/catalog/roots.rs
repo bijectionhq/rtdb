@@ -156,6 +156,8 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::ReactionRetirements>().expect("unique schema family");
     inventory.add_lazy::<crate::history::StructuralEpochHistory>().expect("unique schema family");
     inventory.add_lazy::<crate::history::ColdArchiveIndex>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::InstantSeriesManifest>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::InstantSeriesDelta>().expect("unique schema family");
     inventory.add::<crate::history::TextSamplePublished>().expect("unique schema family");
     inventory.add::<crate::history::StagingRoot>().expect("unique schema family");
     inventory.add::<crate::history::HeadCut>().expect("unique schema family");

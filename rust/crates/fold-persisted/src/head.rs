@@ -162,6 +162,23 @@ impl HeadState {
         (self.clone().with_meta(Arc::new(meta)), retirement)
     }
 
+    /// Durable MVCC manifest of native `RTDBTS02` instant-series blocks carried by this head.
+    pub fn instant_series(&self) -> &crate::history::InstantSeriesManifest {
+        self.meta.instant_series()
+    }
+
+    /// Replaces the durable instant-series manifest carried by this head.
+    pub fn with_instant_series(&self, manifest: crate::history::InstantSeriesManifest) -> Self {
+        let meta = Arc::new(self.meta.with_instant_series(manifest));
+        self.clone().with_meta(meta)
+    }
+
+    /// Applies one durable [`crate::history::InstantSeriesDelta`] onto this head.
+    pub fn apply_instant_series_delta(&self, delta: &crate::history::InstantSeriesDelta) -> Result<Self> {
+        let meta = Arc::new(self.meta.apply_instant_series_delta(delta)?);
+        Ok(self.clone().with_meta(meta))
+    }
+
     pub fn applied_version(&self) -> Version { self.applied_version }
 
     /// The applied Home position, including control records beyond the row cut.

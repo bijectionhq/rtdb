@@ -63,6 +63,7 @@ pub use structural_epochs::{
     StructuralEpochHistory, StructuralEpochView, StructuralEpochs, StructuralMask,
 };
 pub use cold_archive::ColdArchiveIndex;
+pub use crate::persisted::timeseries_store::{InstantSeriesDelta, InstantSeriesManifest};
 pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
@@ -157,6 +158,8 @@ pub struct IndexHead {
     pub(crate) structural_epochs: StructuralEpochHistory,
     /// Compact per-table hierarchical cold manifest summaries (spec/catalog.allium).
     pub(crate) cold_index: ColdArchiveIndex,
+    /// Durable MVCC manifest of native `RTDBTS02` instant-series blocks and roaring retraction deltas.
+    pub(crate) instant_series: InstantSeriesManifest,
 }
 
 #[derive(Clone, Debug)]
@@ -196,6 +199,7 @@ enum IndexFamily {
     CustodyEdep(CustodyEdep),
     FenceEdits(FenceEdits),
     FencesEnrolled(FencesEnrolled),
+    InstantSeriesDelta(InstantSeriesDelta),
     }
 
 impl IndexFamily {
@@ -234,6 +238,7 @@ impl IndexFamily {
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
             FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
+            InstantSeriesDelta::NAME => Ok(Some(Self::InstantSeriesDelta(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -270,6 +275,7 @@ impl IndexHead {
         OwnerCounterEdit::NAME,
         FenceEdits::NAME,
         FencesEnrolled::NAME,
+        InstantSeriesDelta::NAME,
     ];
     /// The section families the index folds from a log entry.
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
@@ -316,6 +322,7 @@ impl IndexHead {
         CustodyEdepHistory::NAME,
         StructuralEpochHistory::NAME,
         ColdArchiveIndex::NAME,
+        InstantSeriesManifest::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
@@ -328,6 +335,7 @@ impl IndexHead {
         RowAddressHistory::NAME,
         GroupedExpiryCarries::NAME,
         ColdArchiveIndex::NAME,
+        InstantSeriesManifest::NAME,
     ];
 
     /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.
@@ -359,6 +367,7 @@ impl IndexHead {
             limits: crate::meta::HeadLimits::default(),
             structural_epochs: StructuralEpochHistory::default(),
             cold_index: ColdArchiveIndex::default(),
+            instant_series: InstantSeriesManifest::default(),
         }
     }
 
@@ -366,6 +375,9 @@ impl IndexHead {
 
     /// Compact per-table hierarchical cold manifest summaries carried by this head.
     pub fn cold_index(&self) -> &ColdArchiveIndex { &self.cold_index }
+
+    /// Durable MVCC manifest of native `RTDBTS02` instant-series blocks and cut-stamped retraction deltas.
+    pub fn instant_series(&self) -> &InstantSeriesManifest { &self.instant_series }
 
     /// The cold archive root for `table`, if it has any offloaded cold manifests.
     pub fn cold_archive(&self, table: &TableRef) -> Option<&rtdb_catalog::ColdArchiveRoot> {
@@ -678,6 +690,9 @@ impl IndexHead {
                 };
                 self.fence_floors.0 = enrolled.fold(&self.fence_floors.0, incarnation)?;
             }
+            IndexFamily::InstantSeriesDelta(delta) => {
+                self.instant_series.apply_delta(&delta)?;
+            }
             // SHARD-v2 R60 P1 K-a: home logged that P2′ holds at `through`⁺; the carries at or below it fold, never prune.
         }
         Ok(())
@@ -773,6 +788,9 @@ impl IndexHead {
         if !self.cold_index.is_empty() {
             sections.push(Framed::encode(&self.cold_index)?.into_untyped());
         }
+        if !self.instant_series.is_empty() {
+            sections.push(Framed::encode(&self.instant_series)?.into_untyped());
+        }
         Ok(sections)
     }
 
@@ -822,6 +840,7 @@ impl IndexHead {
         }
         let structural_epochs: StructuralEpochHistory = snapshots.decode_section()?.unwrap_or_default();
         let cold_index: ColdArchiveIndex = snapshots.decode_section()?.unwrap_or_default();
+        let instant_series: InstantSeriesManifest = snapshots.decode_section()?.unwrap_or_default();
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
@@ -846,6 +865,7 @@ impl IndexHead {
             limits: crate::meta::HeadLimits::default(),
             structural_epochs,
             cold_index,
+            instant_series,
         })
     }
 
