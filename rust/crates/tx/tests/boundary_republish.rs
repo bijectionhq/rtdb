@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::Lsn;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_catalog::{TableCatalog, TableMeta, publish::RootPublish};
+use rtdb_catalog::{DefinitionEvent, DefinitionKey, DefinitionRow, TableCatalog, TableMeta, publish::RootPublish};
 use rtdb_fold_persisted::{
     BaseHead,
     catalog::{PageCache, roots},
@@ -20,7 +20,7 @@ use rtdb_log::segment_log::Entry;
 use rtdb_tx::replay::Committed;
 use rtdb_value::{
     coord::{Cut, Lsn as RootLsn, TimedCut, Version, WriterEpoch},
-    id::TableRef,
+    id::{Iid, TableRef},
     timestamp::Timestamp,
 };
 use uuid::Uuid;
@@ -335,4 +335,108 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     .unwrap();
     assert!(idle.names_newest_root().unwrap());
     assert_eq!(idle.transactions.head().catalog().fold().readable_from, advanced_floor);
+}
+
+/// The floor a republished root's own publication folds prunes the definitions ended below it, so the applied catalog
+/// differs from the root's stored image by more than `readable_from`. Re-publishing that root, and naming it as newest
+/// afterwards, must compare the root raised to the live floor, not fail replay permanently with `rtdb/multi-replay`.
+#[tokio::test]
+async fn republished_root_accepts_definitions_its_own_publication_pruned() {
+    let database = Uuid::from_u128(79);
+    let catalogs = test_catalogs();
+    let empty = roots::empty(database, &catalogs);
+    let table = TableRef::new("public", "docs");
+    let key = |version| DefinitionKey { scope: "xt".into(), id: "body".into(), version };
+    let row = DefinitionRow { relation: "search_indexes".into(), iid: Iid([4; 16]) };
+    let put = |version, at| DefinitionEvent::Put { key: key(version), row: row.clone(), at: Timestamp(at), onward: true };
+    // Version 1 ends at 1_000, far below the floor `t_through - window` that R's publication folds.
+    let schema = TableCatalog::from_schema(
+        vec![TableEntry { oid: 1, table: table.clone(), slug: TableSlug::for_oid(1) }],
+        BTreeMap::from([(table, TableMeta::default())]),
+    )
+    .unwrap()
+    .with_definition_events(&[put(1, 500), put(3, 1_000)])
+    .unwrap();
+    assert!(schema.definition_ordinal(&key(1)).is_some());
+    let root_lsn = RootLsn(7);
+    let system_time = Timestamp(1_766_000_000_000_000);
+    let meta = empty
+        .meta
+        .advance(TimedCut {
+            basis: Cut::new(database.into_bytes(), root_lsn.0),
+            system_time,
+        })
+        .unwrap();
+    let window = meta.readable_window();
+    let seeded_catalog = empty.catalog().with_table_catalog(Arc::new(schema));
+    let image = seeded_catalog
+        .with_head_image_with(&meta, &BaseHead, &roots::base_inventory())
+        .unwrap();
+    let (root, sealed) = roots::write_root(&image, empty.catalog(), root_lsn, &catalogs.store)
+        .await
+        .unwrap();
+    let publish = RootPublish {
+        frontier: Version(root_lsn.0),
+        through: root_lsn,
+        root: root.digest,
+        codec: 1,
+        chain: [12; 32],
+        fold: sealed.fold_digest(root_lsn).unwrap(),
+        t_through: system_time,
+        reader_lease_floor: Timestamp::MIN,
+        writer_history_floor: 0,
+    };
+    let beacon = |sections| Entry {
+        epoch: WriterEpoch(2),
+        witnessed: Vec::new(),
+        fork: None,
+        coordinates: FrameCoordinates::default(),
+        record: Record::Beacon,
+        sections,
+    };
+
+    for advance in [true, false] {
+        let mut state = Committed::from_root_object(database, &catalogs, window, publish.clone())
+            .await
+            .unwrap();
+        let opened = state.transactions.head().catalog().clone();
+        assert!(
+            opened.table_catalog().definition_ordinal(&key(1)).is_none(),
+            "opening R folds its publication, pruning the definition ended below the raised floor",
+        );
+        assert!(opened.table_catalog().definition_ordinal(&key(3)).is_some());
+        assert!(state.names_newest_root().unwrap(), "the opened head still names R once R is raised to its floor");
+        state
+            .apply(
+                Lsn(8),
+                beacon(rtdb_history::Entry::single(&FlushCut::Boundary { end: root_lsn, through_tx: None }).unwrap()),
+                0,
+            )
+            .await
+            .unwrap();
+        let mut at = 9;
+        if advance {
+            let edit = StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY)
+                .at_stage_decision(Timestamp(system_time.0 + 1_000), None)
+                .unwrap();
+            state.apply(Lsn(at), beacon(rtdb_history::Entry::single(&edit).unwrap()), 0).await.unwrap();
+            at += 1;
+        }
+        state
+            .apply(
+                Lsn(at),
+                beacon(rtdb_history::Entry::single(&RootPublishSection(publish.clone())).unwrap()),
+                0,
+            )
+            .await
+            .expect("re-publishing R completes the boundary cut although R's publication pruned a definition");
+        assert!(state.cut.is_none());
+        assert_eq!(state.newest_root().unwrap().at, Lsn(at));
+        let head = state.transactions.head().catalog();
+        assert_eq!(head.fold().readable_from, opened.fold().readable_from, "the live floor is kept, not lowered to R's");
+        assert!(head.table_catalog().definition_ordinal(&key(1)).is_none(), "the pruned definition stays pruned");
+        if !advance {
+            assert!(state.names_newest_root().unwrap(), "an idle head still names R, so no root is due");
+        }
+    }
 }

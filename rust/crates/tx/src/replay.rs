@@ -603,7 +603,8 @@ impl Committed {
     pub fn names_newest_root(&self) -> Result<bool> {
         let (Some((_, newest)), Some(root)) = (&self.root_publishes, &self.root_catalog) else { return Ok(false) };
         let head = self.transactions.head();
-        Ok(root.top_digest(newest.root_publish.through)? == newest.root_publish.root && self.checkpoint_image(head.catalog(), &head.meta)?.is_unchanged_since(root))
+        Ok(root.top_digest(newest.root_publish.through)? == newest.root_publish.root
+            && head.catalog().images_unchanged_since(&head.meta, root, self.head_extension, &self.readable_schemas)?)
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
@@ -1802,17 +1803,17 @@ impl Committed {
                         // Every publication is checked against the applied catalog and the fold metadata at its cut
                         // point (`cut.meta` for a pending cut, else `head.meta`), so later transactions advancing
                         // `head.meta` while a boundary cut is pending do not reject re-publishing the opened root.
-                        // A re-publication names the newest root's immutable image (whose `readable_from` predates
-                        // `with_published`), so compare `candidate` modulo live `readable_from` via
-                        // `is_unchanged_since` and keep the immutable `root` image in `self.root_catalog`.
+                        // A re-publication names the newest root's immutable image, whose floor predates the
+                        // `with_published` folds since: compare the applied catalog imaging `meta` with that image raised
+                        // to the live floor (`images_unchanged_since`, which also prunes the definitions and compacts the
+                        // expiry carries the raise reaches), and keep the immutable `root` image in `self.root_catalog`.
                         let head = self.transactions.head();
                         let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
                         let (mut image, window) = match self.root_catalog.as_ref().filter(|_| republished) {
                             Some(root) => {
-                                let candidate = self.checkpoint_image(head.catalog(), meta)?;
                                 if root.top_digest(root_publish.through).ok() != Some(root_publish.root)
                                     || root.fold_digest(root_publish.through).ok() != Some(root_publish.fold)
-                                    || !candidate.is_unchanged_since(root)
+                                    || !head.catalog().images_unchanged_since(meta, root, self.head_extension, &self.readable_schemas)?
                                 {
                                     return Err(invalid("The re-published root is not the applied catalog"));
                                 }
