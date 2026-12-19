@@ -186,6 +186,12 @@ On a complete unit-free section without fork ancestry, staged edits, overlays or
 This costs a scan of the selected places even for a zero count.
 Otherwise recording can read base rows, and contributor redemption independently recovers the requested columns and occurrence evidence.
 A row request with an empty projection and limit one still owes identity, origin, units and a possible continuation.
+A row page's `Projection::Columns` names the declared columns its answer carries; system columns (id, place, units, valid time, expiry) always come back, and `Projection::check` refuses a column the table does not declare.
+The reader resolves each candidate row whole at the cut, judges the predicate, visibility, mask and order on that whole row, and only then applies the projection (`Projection::apply`), so a projection never changes which rows an answer holds, its keyset or its continuation.
+It narrows what the answer carries, charges to the read's budget and transfers; a projection that keeps every index and filter column skips the copy.
+Answer admission reads the filter, place-set residual, resume keyset and order columns from every returned row, so a client sends a projection that carries them: Bijection's one fetch projection rule (`Query::narrow_rows`, and the kernel's `fetch_projection` for a pick) adds them, and its embedded and remote Stores refuse an uncovered row page before sending it.
+A joined partner spec (`JoinedPartnerSpec.project`) and the ranked shapes (`Query::ranked_projection`) widen their own transport projection by the columns they read in the same way.
+Because the projection applies after resolution, it places no requirement on the source that resolved the row.
 Only the separate predicate existence probe can stop at its first live match.
 On recorded ordered pages, late materialization fetches rejected candidates too when needed for erasure evidence.
 A work-limited continuation resumes the merge after its authenticated suffix and place, including when its last page contained no matches.
