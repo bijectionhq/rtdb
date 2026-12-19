@@ -175,7 +175,7 @@ theorem a_landed_suspension_is_suspended_and_holds_no_seat (retired : Nat) (quar
       (Service.suspended identity cut cut.position none retired).requiresIdleParked = true ∧
       tenancyAfter .park f t = .released := by
   refine ⟨?_, rfl, ?_⟩
-  · simp [suspendStanding, step, liveStep, LiveOutcome.lift]
+  · simp [suspendStanding, step, liveStep, Outcome.lift]
   · simp [tenancyAfter, SealKind.releasesTenancy, covered, landed]
 
 /-! ## Resume -/
@@ -212,7 +212,7 @@ def afterSeat (identity : SuspensionId) (retired : Nat) (quarantine : Option Qua
     | .ok nextStanding => .serving (retired + 1) seated nextStanding
 
 /-- `BeginResume`'s answer, read as the act reads it. -/
-def afterBegin (seat : Option Sealed) : LiveOutcome → ResumeEnd
+def afterBegin (seat : Option Sealed) : Outcome LiveRefusal → ResumeEnd
   | .ok (.live (.resuming identity retired) quarantine) => afterSeat identity retired quarantine seat
   | .ok (.live (.serving _) _) => .refusedState
   | .ok (.live (.suspending _ _ _) _) => .refusedState

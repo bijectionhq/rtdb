@@ -101,21 +101,17 @@ inductive Refusal where
   | live (refusal : LiveRefusal)
   deriving DecidableEq
 
-inductive LiveOutcome where
+/-- `Standing::step`'s `Result<Standing, R>`: a live step refuses with `R = LiveRefusal`, `step` with `R = Refusal`. -/
+inductive Outcome (R : Type) where
   | ok (next : Standing)
-  | refused (refusal : LiveRefusal)
+  | refused (refusal : R)
   deriving DecidableEq
 
-inductive Outcome where
-  | ok (next : Standing)
-  | refused (refusal : Refusal)
-  deriving DecidableEq
-
-def LiveOutcome.lift : LiveOutcome → Outcome
+def Outcome.lift : Outcome LiveRefusal → Outcome Refusal
   | .ok next => .ok next
   | .refused refusal => .refused (.live refusal)
 
-def LiveOutcome.accepted : LiveOutcome → Bool
+def Outcome.accepted {R : Type} : Outcome R → Bool
   | .ok _ => true
   | .refused _ => false
 
@@ -152,7 +148,7 @@ instance (expected : Expected) (cut : Cut) : Decidable (mismatched expected cut)
   exact inferInstance
 
 /-- `Standing::step` on `Standing::Live { service, quarantine }`. -/
-def liveStep (service : Service) (quarantine : Option Quarantine) : Event → LiveOutcome
+def liveStep (service : Service) (quarantine : Option Quarantine) : Event → Outcome LiveRefusal
   | .beginSuspend identity cut =>
     match service with
     | .serving retired => .ok (.live (.suspending identity cut retired) quarantine)
@@ -212,7 +208,7 @@ def liveStep (service : Service) (quarantine : Option Quarantine) : Event → Li
     if quarantine.isSome && decision.isSealed then .refused .quarantined else .ok (.ended decision)
 
 /-- `Standing::step`. -/
-def step : Standing → Event → Outcome
+def step : Standing → Event → Outcome Refusal
   | .ended decision, _ => .refused (.ended decision)
   | .live service quarantine, event => (liveStep service quarantine event).lift
 
@@ -228,7 +224,7 @@ theorem a_live_standing_answers_every_event_by_its_live_step (service : Service)
     step (.live service quarantine) event = (liveStep service quarantine event).lift ∧
       step (.live service quarantine) event ≠ .refused (.ended decision) := by
   refine ⟨rfl, ?_⟩
-  cases h : liveStep service quarantine event <;> simp [step, h, LiveOutcome.lift]
+  cases h : liveStep service quarantine event <;> simp [step, h, Outcome.lift]
 
 /-- Only an `End` seal ends a live standing, and with its own decision. -/
 theorem only_an_end_seal_ends (service : Service) (quarantine : Option Quarantine) (event : Event)
@@ -379,7 +375,7 @@ def parked : Service := .suspended identity cut 10 none 0
 def mark : Quarantine := { evidence := 3, verifiedThrough := none }
 
 /-- Mutation: an event is admitted after `Standing::Ended` (the ended arm answers as a serving database). -/
-def stepAfterEnded : Standing → Event → Outcome
+def stepAfterEnded : Standing → Event → Outcome Refusal
   | .ended _, event => (liveStep (.serving 0) none event).lift
   | .live service quarantine, event => (liveStep service quarantine event).lift
 
@@ -390,7 +386,7 @@ theorem an_ended_standing_that_admits_an_event_is_not_terminal :
 
 /-- Mutation: the terminal seal ignores the quarantine. -/
 def finishIgnoringQuarantine (service : Service) (quarantine : Option Quarantine) (decision : Decision) :
-    LiveOutcome :=
+    Outcome LiveRefusal :=
   .ok (.ended decision)
 
 theorem a_seal_that_ignores_quarantine_ends_a_quarantined_database :
@@ -402,7 +398,7 @@ theorem a_seal_that_ignores_quarantine_ends_a_quarantined_database :
 
 /-- Mutation: the erase CAS compares the head position only. -/
 def eraseOnPosition (service : Service) (quarantine : Option Quarantine) (expected : Expected) (nextCut : Cut) :
-    LiveOutcome :=
+    Outcome LiveRefusal :=
   match service with
   | .suspended identity cut verified nonErase retired =>
     if expected.position ≠ cut.position then .refused (.headMismatch cut.position cut.version identity)
@@ -414,11 +410,11 @@ theorem an_erase_cas_on_position_only_admits_a_stale_version :
       liveStep parked none (.eraseWhileSuspended { position := 10, version := 6 } { position := 11, version := 8 } none)
         = .refused (.headMismatch 10 7 identity) := by
   constructor
-  · simp [eraseOnPosition, parked, cut, LiveOutcome.accepted]
+  · simp [eraseOnPosition, parked, cut, Outcome.accepted]
   · simp [liveStep, parked, cut, mismatched]
 
 /-- Mutation: a floor raise resets the service to serving, dropping the suspension. -/
-def raiseResetting (service : Service) (quarantine : Option Quarantine) (v : Nat) : LiveOutcome :=
+def raiseResetting (service : Service) (quarantine : Option Quarantine) (v : Nat) : Outcome LiveRefusal :=
   .ok (.live (.serving 0) quarantine)
 
 theorem a_floor_raise_that_resets_the_service_loses_the_suspension_identity :
