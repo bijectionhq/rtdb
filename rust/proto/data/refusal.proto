@@ -107,6 +107,9 @@ message Refusal {
     // R45: set only when a history pin's register class is full, naming that class. The request's own pin id names the
     // holder. Absent for every other capacity condition.
     PinClass pin_class = 10;
+    // Set only when a history pin would take its quota account past its quota (PinFeedRequest.account), naming the
+    // account's id (rtdb_history::history_pin::PinAccount). The class is then left unjudged and pin_class absent.
+    bytes pin_account = 11;
     message Crossing {
       uint32 mutation_index = 1;
       uint64 headroom = 2;

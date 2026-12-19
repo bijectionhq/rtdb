@@ -157,6 +157,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         // R45: a full pin register class names the class; the requester's own pin id names the holder.
         Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded {
             pin_class: rtdb_history::history_pin::refused_class(error).map_or(0, |class| class.number()),
+            pin_account: rtdb_history::history_pin::refused_account(error).map(|account| account.to_vec().into()).unwrap_or_default(),
             ..CapacityExceeded::default()
         }),
         Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Reason::ReservationStockExhausted(ReservationStockExhausted {
