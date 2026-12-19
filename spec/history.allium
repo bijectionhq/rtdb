@@ -674,6 +674,8 @@ rule PinFenceSettlement {
     -- An arming whose fence the folded bound has already reached is refused OutOfWindow; a replay that folds one settles it at once.
     -- An armed pin is therefore a Logkeeper.Settlement waiting record on its submission: pending until a receipt, a definite refusal or the fence decides it kept or released, never lapsed at its own expiry.
     -- A crash of the holder's process, a lost release and an abandoned holder are the same case: the holder never sends again, and the register decides from what it recorded.
+    -- The fence settles from the armed key alone, so an arming is sound only on a submission that no other verb can apply under another receipt key: a Publish of the same retry key is received under rtdb_tx::publication::receipt_key, not the adapter submit key the pin names, and the register would settle the pin as refused at the fence although the Publish applied it.
+    -- So a holder arms only submissions it never re-sends as a Publish, until one receipt identity per attempt spans both verbs.
     -- A receipt that applies a submission the fence already settled would be revoked; the outside-fence refusal and the key fence rule it out (RTDB.Core.PinSettlement armed_waits_only_until_its_fence, fence_settled_never_recorded; control unfenced_arm_lapses).
     when: PinWitnessFolded(pin, witnessed_lo)
     requires: pin.armed and witnessed_lo >= pin.fence
