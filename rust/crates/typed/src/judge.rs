@@ -163,12 +163,8 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// The versions a guard's predicate matches that are live at the commit's time. Only a matching version can decide
     /// the guard, so only a matching version is required visible: a candidate outside the predicate's support never
     /// refuses it (trust.allium `DecisionClearance`).
-    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'v, Row>>, Refusal> {
-        self.visible_as(table, predicate, predicate)
-    }
-
-    /// [`Self::visible`] of the rows the predecessor read for `predicate`, matched as `judged`: the same predicate with
-    /// its present selection resolved at the commit ([`ValidSelect::at_commit`]).
+    /// The rows the predecessor read for `predicate` are matched as `judged`: the same predicate with its present
+    /// selection resolved at the commit ([`ValidSelect::at_commit`]).
     fn visible_as(&self, table: &TableName, predicate: &Predicate, judged: &Predicate) -> Result<Vec<Cow<'v, Row>>, Refusal> {
         let rows: Vec<_> = self.view.visible(table, predicate)?.into_iter()
             .filter(|row| row.live_at(self.time) && judged.matches(row)).collect();
