@@ -286,12 +286,14 @@ pub enum ReceiptCutoff {
 /// 2. **No double-widening:** `witness.lo_micros()` has ALREADY paid for keeper lead
 ///    (`max_ahead_us`) once inside Logkeeper (`lo_micros <= t_end`). Rounding down via
 ///    `div_euclid(1_000)` yields `safe_lower_ms <= t_end_ms`.
-/// 3. **Issuance & retry reserve:** Under the honest admission/issuance clock assumption that any
-///    legally admitted receipt's `issued_at_millis` lies within
-///    `reserve_ms = max(max_future_skew_millis.max(0), ceil_ms(max(target.max_behind_us, target.max_ahead_us)))`
-///    of true issuance time `t_issue`, subtracting `ceil_ms(retry_for) + reserve_ms` in exact `i128`
-///    arithmetic guarantees that any receipt with `issued_at_millis <= cutoff` has lived at least
-///    `retry_for` in true time without double-widening a wider witness source on a narrower target.
+/// 3. **Retry reserve from the stamp:** subtracting `ceil_ms(retry_for) + reserve_ms`, with
+///    `reserve_ms = max(max_future_skew_millis.max(0), ceil_ms(max(target.max_behind_us, target.max_ahead_us)))`,
+///    in exact `i128` arithmetic guarantees that any receipt with `issued_at_millis <= cutoff` was
+///    stamped at least `retry_for + reserve_ms` before true time, on X-7 alone and without
+///    double-widening a wider witness source on a narrower target. Retention is promised from the
+///    key's stamp; `reserve_ms` is grace for a stamp's skew, not a safety premise. At-most-once never
+///    rests on the stamp: admission re-reads the watermark after claiming a key's row and refuses a
+///    key at or below it (`check_receipt_admission`, `admit_receipt_step`).
 pub fn receipt_watermark_cutoff(
     witness: &ForkTimeWitness,
     target_policy: TargetClockPolicy,
