@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant};
+use rtdb_database::serving::ServingAttachment;
 use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
