@@ -2,10 +2,18 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/time.rs"
+        "rust/crates/tx/src/time_window.rs"
       ],
       "require": {
-        "a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor": "pub\\s*fn\\s*assign\\(predecessor:\\s*Option<SystemTime>,\\s*witnessed:\\s*\\&Witnessed\\)\\s*\\->\\s*Result<SystemTime>\\s*\\{\\s*let\\s*assigned\\s*=\\s*assign_micros\\(predecessor\\.map\\(\\|prev\\|\\s*prev\\.0\\.0\\),\\s*witnessed\\.upper\\(\\)\\.0\\)\\?;[\\s\\S]*?fn\\s*assign_micros\\(predecessor:\\s*Option<i64>,\\s*witnessed_upper:\\s*i64\\)\\s*\\->\\s*Result<i64>\\s*\\{\\s*crate::system_time::assign\\(None,\\s*predecessor,\\s*crate::system_time::TimeReq::Observed\\(witnessed_upper\\)\\)\\s*\\.map_err\\(\\|_\\|\\s*exhausted\\(\\)\\)\\s*\\}"
+        "an erase is stamped only at its keeper-witnessed ceiling, by Logkeeper's origin": "pub fn erase_stamp\\(time: Timestamp, ceiling: Option<Timestamp>\\) -> Result<rtdb_value::lapse::Stamp, Anomaly> \\{[\\s\\S]*?let Some\\(ceiling\\) = ceiling else \\{ return Err\\(unwitnessed\\(\\)\\) \\};\\s*match rtdb_value::lapse::stamp\\(Some\\(ceiling\\), time\\) \\{\\s*Some\\(stamp\\) if stamp\\.time\\(\\) == time\\.0 => Ok\\(stamp\\),\\s*Some\\(_\\) => Err\\(unwitnessed\\(\\)\\),\\s*None => \\{[\\s\\S]*?ERASE_STAMP_PENDING"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs"
+      ],
+      "require": {
+        "a decision that records an erasure takes its stamp at the frame's witnessed ceiling": "if effects\\.iter\\(\\)\\.any\\(Effect::records_erasure\\) \\{\\s*crate::time_window::erase_stamp\\(cut\\.system_time, witnessed_upper\\)\\?;\\s*\\}"
       }
     },
     {
@@ -39,7 +47,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a single witnessed write decides at its witnessed grant's frame": "let\\s*grant\\s*=\\s*writer\\.grant_witnessed\\(stream,\\s*\\&witnessed,\\s*census_moment,\\s*rtdb_tx::time_window::TimeWindow::of\\(request\\)\\)\\?;\\s*let\\s*\\(head,\\s*keys\\)\\s*=\\s*writer\\.pipeline\\.read_keys_for\\(\\&kernel,\\s*scope\\)\\?;\\s*let\\s*reads\\s*=\\s*first_reads\\(\\&writer\\.pipeline,\\s*\\&head,\\s*keys,\\s*prefetched,\\s*\\&mut\\s*admission\\)\\?;\\s*let\\s*context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_census_moment\\(census_moment\\),\\s*now,\\s*write_ctx\\.with_counter_epoch\\(writer_epoch\\.epoch\\)\\);\\s*let \\(decision, admission\\) = resolve_reads\\([\\s\\S]*?checked\\.as_ref\\(\\),\\s*&kernel,\\s*context,\\s*None,\\s*Preparation::Pinned,\\s*\\)\\.await\\?\\.pinned\\(\\)\\?;\\s*let mut planned\\s*=\\s*stage_ordered\\(writer, decision, grant, writer_epoch, stream, family_mask_read\\)\\?"
+        "a single witnessed write decides at its witnessed grant's frame": "let\\s*grant\\s*=\\s*writer\\.grant_witnessed\\(stream,\\s*\\&witnessed,\\s*census_moment,\\s*rtdb_tx::time_window::TimeWindow::of\\(request\\)\\)\\?;\\s*let\\s*\\(head,\\s*keys\\)\\s*=\\s*writer\\.pipeline\\.read_keys_for\\(\\&kernel,\\s*scope\\)\\?;\\s*let\\s*reads\\s*=\\s*first_reads\\(\\&writer\\.pipeline,\\s*\\&head,\\s*\\&kernel,\\s*keys,\\s*prefetched,\\s*\\&mut\\s*admission\\)\\?;\\s*let\\s*context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_witnessed_upper\\(witnessed\\.upper\\(\\)\\)\\s*\\.with_census_moment\\(census_moment\\),\\s*now,\\s*write_ctx\\.with_counter_epoch\\(writer_epoch\\.epoch\\)\\);\\s*let \\(decision, admission\\) = resolve_reads\\([\\s\\S]*?checked\\.as_ref\\(\\),\\s*&kernel,\\s*context,\\s*None,\\s*Preparation::Pinned,\\s*\\)\\.await\\?\\.pinned\\(\\)\\?;\\s*let mut planned\\s*=\\s*stage_ordered\\(writer, decision, grant, writer_epoch, stream, family_mask_read\\)\\?"
       }
     }
   ]

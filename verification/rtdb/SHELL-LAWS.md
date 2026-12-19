@@ -6403,3 +6403,13 @@ These bindings and their mutation controls are unexecuted.
 | `floor-raise` | A retained checkpoint selector survives through `object_at` and the registered catalog identity check. | An unrelated publisher at the same physical position cannot supply that reference. |
 | `logkeeper-restorable-floor` | A guarded replacement carries one generation, preserves the floor and compares the original primary tag. Closure consumes the current revision and follows the selected result. | A closed generation may have landed earlier. Ambiguous results require reconciliation. |
 | `keyring-lease` | Prepared, range and comparison reads acquire their lease after ciphertext I/O. Cache hits preserve the original deadline and require the active ring. Chunk derivation and return check the lease. Retirement uses the effective rate, post-settlement upper bound and later lower bound. | Reader clock coverage, synchronous process custody and witnessed time remain X-5, X-6 and X-7. |
+
+## Erase stamp at the witness ceiling (Phase 20 lane 01)
+
+| Binding | Evidence carried | Limit |
+| --- | --- | --- |
+| `witnessed-assignment` · an erase is stamped only at its keeper-witnessed ceiling, by Logkeeper's origin | `rtdb_tx::time_window::erase_stamp` takes `rtdb_value::lapse::stamp` (`logkeeper_law::stamp`, Lean `Logkeeper.WitnessedTime.Stamp.assign`) and admits only a time equal to the ceiling. A time above it refuses `erase-stamp-pending`; one below it, or no ceiling, refuses `erase-unwitnessed`. Replaces the deleted `tx/src/time.rs` `assign` binding. | The writer must set `Frame::witnessed_upper` from the grant's witness. Paths without it refuse erases, which affects liveness only. |
+| `witnessed-assignment` · a decision that records an erasure takes its stamp at the frame's witnessed ceiling | `transact/decide.rs` `decide_request` gates on `Effect::records_erasure`. The typed adapter judgment, the family resolution and both rebind paths carry the same gate. | Only the `decide_request` site is shell-bound. The others are source-reviewed. |
+| `witnessed-assignment` · a single witnessed write decides at its witnessed grant's frame | The frame now carries `with_witnessed_upper(witnessed.upper())`. `first_reads` takes the kernel request, as on main. | Unexecuted. |
+
+These bindings are unexecuted, and no mutation control was added.

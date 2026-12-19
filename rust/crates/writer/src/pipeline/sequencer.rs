@@ -361,6 +361,7 @@ mod tests {
         assert_eq!(sequencer.grant(stream, after, &request).unwrap()[0].version, Version(2));
         assert_eq!(first[0].frame(), Frame {
             position: Version(1), time: Some(first[0].time), census_moment: None, witnessed_lower: None,
+            witnessed_upper: None,
         });
     }
 }

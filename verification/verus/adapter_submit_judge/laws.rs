@@ -2,7 +2,8 @@
 // (`rust/crates/typed/src/judge/judge_step.rs`, bd7a4e3b96). `SubmitJudge::{judge, judge_at}`, `selected`,
 // `guard_conflict`, `HistoryWindow::{between, judge}` and `table_changes` call these steps, as
 // `shells/adapter-judge-step.json` and `shells/adapter-window.json` bind; `SubmitJudge::judge` takes its
-// time from `rtdb_tx::time::assign` (`shells/adapter-judge-step.json`), whose laws are the `system_time` area's.
+// time from the caller's assignment (`SubmitJudge::judge_at`'s closure; the writer's witnessed grant over
+// `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
     GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, WindowBounds, WindowDecision, WindowViolation,
     check_unchanged_basis, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,

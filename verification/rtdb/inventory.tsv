@@ -1966,7 +1966,7 @@ verification/rtdb/shells/void-run-across-successor-chain.json	-	shell	retire	s3e
 verification/rtdb/shells/volatile-escrow-restatement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/window-pending.json	-	shell	keep	r-shard-xact	the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap [rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/witness-owners.json	-	shell	keep	r-shard-xact	the membership group's owners are pinned first and held while the data owners are discovered (SHARD-v2 R43) [rtdb-tx]	design	active
-verification/rtdb/shells/witnessed-assignment.json	-	shell	keep	r-w6-tenure	a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor [rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/witnessed-assignment.json	-	shell	keep	r-w6-tenure	a witnessed time steps past the predecessor at the witnessed floor, and an erase is stamped only at its witness ceiling (Logkeeper Stamp) [rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/write-kinds.json	-	shell	keep	r-shard-xact	a write is decided at its grant, its window judged on the witnessed lower bound where it names a not_before and its floor raised to it otherwise [rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/x6-coordinator-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/x9-live.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

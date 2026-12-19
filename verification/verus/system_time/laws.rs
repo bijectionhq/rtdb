@@ -93,7 +93,8 @@ pub fn an_advancing_hint_without_a_lead_limit_is_used_unchanged(previous: i64, h
     assert(assigned == Ok(hint));
 }
 
-// LAW TIME-WITNESSED (Pass E-assign, §3.2, X1). `rtdb_tx::time::assign` gives every seated row or catalog write, a timed one included,
+// LAW TIME-WITNESSED (Pass E-assign, §3.2, X1). The writer's witnessed grant (`grant_witnessed`, then
+// `rtdb_tx::time_window::erase_stamp` for an erase) gives every seated row or catalog write, a timed one included,
 // this assignment with the keepers' witnessed upper bound as its observation and the pipeline's speculative
 // predecessor: the least addressable time at least the witnessed upper bound and strictly after the predecessor, and a
 // refusal only when no addressable time is both.
