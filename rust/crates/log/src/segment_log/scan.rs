@@ -25,16 +25,20 @@ pub enum FindTxError {
     Predicate(Anomaly),
 }
 
-type ScannedRecord = ((Lsn, Bytes), Lsn);
+type ScannedRecord = ((Lsn, Bytes), (Lsn, Lsn));
 
 pub struct Records<'a> {
     scan: BoxStream<'a, Result<ScannedRecord, ScanError>>,
     floor: Option<Lsn>,
+    head: Option<Lsn>,
 }
 
 impl Records<'_> {
     /// The retained floor observed by the read that supplied the most recent record.
     pub fn floor(&self) -> Option<Lsn> { self.floor }
+
+    /// The committed head evidenced by the read that supplied the most recent record.
+    pub fn head(&self) -> Option<Lsn> { self.head }
 }
 
 impl Stream for Records<'_> {
@@ -43,8 +47,9 @@ impl Stream for Records<'_> {
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
         match std::task::ready!(this.scan.as_mut().poll_next(cx)) {
-            Some(Ok((record, floor))) => {
+            Some(Ok((record, (floor, head)))) => {
                 this.floor = Some(floor);
+                this.head = Some(head);
                 Poll::Ready(Some(Ok(record)))
             }
             Some(Err(error)) => Poll::Ready(Some(Err(error))),
@@ -127,15 +132,15 @@ where
                 Ordering::Equal => ScanError::Read(SegmentLogError::Corrupted),
             });
         }
-        let floor = current.floor;
+        let bounds = (current.floor, current.head);
         let cursor = match replay_order::after_page(expected.0, at.0, end.0) {
             replay_order::PageProgress::Complete => None,
             replay_order::PageProgress::Fetch(from) => Some(Lsn(from)),
             replay_order::PageProgress::Unavailable => return Err(ScanError::Gap),
         };
-        Ok(Some((((at, bytes), floor), (read, cursor, page))))
+        Ok(Some((((at, bytes), bounds), (read, cursor, page))))
     });
-    Records { scan: scan.boxed(), floor: None }
+    Records { scan: scan.boxed(), floor: None, head: None }
 }
 
 #[cfg(test)]

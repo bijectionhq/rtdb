@@ -922,13 +922,16 @@ impl Committed {
         }
     }
 
-    /// Opens at `end` (§2.9).
-    /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
+    /// Opens at `end` (§2.9) from the newest root whose `through` is at or below `end`, found anywhere in the retained
+    /// log: a checkpoint at `p` serves every read at or after `p` (`Logkeeper.Fold.Fold.clean_reads`), and a root's
+    /// `RootPublish` lies after its `through`. A root published after `end` opens as its root object at its cut's tip
+    /// ([`Self::from_root_object`]). The retained suffix is at most one flush cut plus the unpublished budget, so reading
+    /// all of it before choosing the root is bounded by configuration.
     async fn open(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
         expected: Option<FrameCoordinates>,
     ) -> std::result::Result<Self, ReplayError> {
-        let (floor, decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
+        let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
             let opening = ReplayOpening::read(bytes, &entry)?;
             Ok((entry, charge, opening))
@@ -952,7 +955,18 @@ impl Committed {
                     })
                 }))
         }).collect::<Result<Vec<_>>>().map_err(|error| ReplayError::failed(error, None))?;
-        let root = publications.last().cloned();
+        decoded.retain(|frame| frame.at <= end);
+        let retained_end = match retained_end {
+            RetainedEnd::Extension { at, .. } if at > end => RetainedEnd::Complete,
+            retained_end => retained_end,
+        };
+        let publications: Vec<_> = publications.into_iter().filter(|publication| publication.root_publish.through.0 <= end.0).collect();
+        // A root published after `end` is its root object at its cut's tip: its publication is not yet applied.
+        let before_publish = publications.last().is_some_and(|root| root.at > end);
+        let root = publications.last().cloned().map(|root| match before_publish {
+            true => RootPublished { at: Lsn(root.root_publish.through.0), ..root },
+            false => root,
+        });
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
         if root.as_ref().is_some_and(|root| root.root_publish.through.0 < predecessor.0) {
             return Err(ReplayError::failed(no_retained_admission_basis(), None));
@@ -1026,6 +1040,7 @@ impl Committed {
         }
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
+        state.opened_before_publish = before_publish;
         // The only remaining birth at the beginning of the log is an ordinary zero-offset genesis.
         if floor == Lsn(1) && state.root.is_none() && forked.is_none() {
             state.stream_fixed = true;

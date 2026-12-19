@@ -87,7 +87,8 @@ theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floo
       Logkeeper.Fold.Fold.afterTrim requestedFrom verify target floor := by
   unfold after_trim Logkeeper.Fold.Fold.afterTrim
   have same : ((floor : Int) = (requestedFrom : Int) + 1) ↔ floor = requestedFrom + 1 := by omega
-  simp only [same, and_assoc]
+  have checkpoint : ((floor : Int) - 1 ≤ (target : Int)) ↔ floor - 1 ≤ target := by omega
+  simp only [same, checkpoint, and_assoc]
 
 #print axioms link_following
 #print axioms link_after_page

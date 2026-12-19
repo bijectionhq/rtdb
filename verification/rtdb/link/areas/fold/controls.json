@@ -59,6 +59,13 @@
     "theorem": "link_after_trim"
   },
   {
+    "name": "trim_refuses_the_checkpoint_read",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "        } else if requested_from < floor && floor - 1 <= target {",
+    "replace": "        } else if requested_from < floor && floor <= target {",
+    "theorem": "link_after_trim"
+  },
+  {
     "name": "page_refetches_what_it_asked_for",
     "file": "rust/crates/log/src/segment_log/replay_order.rs",
     "find": "requested_from < applied + 1 {",

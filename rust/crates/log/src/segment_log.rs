@@ -3914,6 +3914,8 @@ mod tests {
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
         assert_eq!(s2.genesis.base, Lsn(2));
+        w2.send(Lsn(2), vec![logkeeper_contract::Record::plain(Bytes::from_static(b"r2"), [0; 32])])
+            .unwrap().await.unwrap();
 
         let log = SegmentLog::new(db).seated(SeatedLog {
             log: db_log,
@@ -3954,6 +3956,15 @@ mod tests {
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(3) }));
         let trimmed = log.read_retained_prefix(Lsn(1), |_, _| Ok(())).await.err().expect("trimmed prefix");
         assert_eq!(trimmed.code, crate::errors::HISTORY_WINDOW);
+
+        // A trim to `end + 1` leaves the checkpoint at `end`, which still serves the read at `end`
+        // (`Logkeeper.Fold.Fold.clean_reads`): the read restarts at the floor and reads on past `end` to the head the
+        // log evidences, where the checkpoint's publication lies (`Controls.trim_serves_the_checkpoint_read`).
+        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(2) }));
+        let (floor, past, end) = log.read_retained_prefix(Lsn(1), |at, _| Ok(at)).await.expect("the checkpoint read restarts");
+        assert_eq!(floor, Lsn(2));
+        assert!(matches!(end, RetainedEnd::Complete));
+        assert_eq!(past.iter().map(|frame| frame.entry).collect::<Vec<_>>(), vec![Lsn(2)]);
     }
 
     #[tokio::test]

@@ -66,7 +66,7 @@ pub enum TrimProgress {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if verify == Some(requested_from) && requested_from <= target && floor == requested_from + 1 {
             TrimProgress::RetainPrefix
-        } else if requested_from < floor && floor <= target {
+        } else if requested_from < floor && floor - 1 <= target {
             TrimProgress::Restart
         } else {
             TrimProgress::Unavailable
@@ -75,7 +75,8 @@ pub enum TrimProgress {
 pub fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: u64) -> TrimProgress {
     if verify == Some(requested_from) && requested_from <= target && following(requested_from) == Some(floor) {
         TrimProgress::RetainPrefix
-    } else if requested_from < floor && floor <= target {
+    } else if requested_from < floor && floor - 1 <= target {
+        // The checkpoint at `floor - 1` serves every read from it on (`Logkeeper.Fold.Fold.clean_reads`).
         TrimProgress::Restart
     } else {
         TrimProgress::Unavailable
@@ -140,5 +141,24 @@ mod fold_oracle {
                 }
             }
         }
+    }
+
+    /// The oracle of `Logkeeper.Fold.Fold.afterTrim_complete`: once a trim cleaned the reader's next position, the reader
+    /// is served exactly the reads the cleaned log serves (`clean_reads`: from the checkpoint at `floor - 1` on), and a
+    /// read exactly at the checkpoint, which the decision once refused, restarts.
+    #[test]
+    fn a_trim_serves_exactly_the_cleaned_reads() {
+        let n = LOG.len() as u64;
+        for floor in 1..=n + 1 {
+            for target in 0..=n {
+                for requested in 0..floor {
+                    for verify in [None, Some(requested)] {
+                        let served = !matches!(after_trim(requested, verify, target, floor), TrimProgress::Unavailable);
+                        assert_eq!(served, floor - 1 <= target, "floor {floor}, target {target}, from {requested}");
+                    }
+                }
+            }
+        }
+        assert!(matches!(after_trim(3, None, 5, 6), TrimProgress::Restart));
     }
 }
