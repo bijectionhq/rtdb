@@ -1,0 +1,515 @@
+import Logkeeper.Settlement
+
+set_option autoImplicit false
+set_option warningAsError true
+set_option linter.unusedVariables false
+set_option linter.unusedSimpArgs false
+
+/-!
+# RTDB's settlements as instances of `Logkeeper.Settlement`
+
+`spec/log.allium` `UnknownAppendSettlesLive`; `rust/crates/log/src/seat.rs` `Seat::recover_append`, `Seat::settle_live`,
+`Seat::require_live_authority`, `claim_verdict`, `end_agrees`; `rust/crates/writer/src/pipeline/seat.rs` `Roll::Resumed`;
+`rust/crates/value/src/settle.rs` (`logkeeper_law::record_at`); `rust/crates/typed/src/purge.rs`
+`PurgeEvidence::record_at`; `rust/crates/erasure/src/passes/collection.rs` `prune_settled_disposing_children` and
+`rust/crates/reclaim-ledger/src/collection.rs` `finish_disposal`.
+
+Every decision here is settled from evidence read later, so it is a verdict in the one information order
+`Logkeeper.Settlement.Verdict` (`pending < decided d < revoked`), never a private outcome type:
+
+1. **An unknown append claim.** A recovery's claim is `Verdict Append.Decision`, joined from every answer it reads
+   (`step`, `claim_mono`, `run_claim_mono`). A live `Resumed` with authority is `decided admitted` and is exactly what
+   `Append.settle` decides from a quorum holding the claim's packet (`resumed_is_settle`); under quorum intersection no
+   later read lowers it (`resumed_never_retracted`, from `Append.settle_mono`), so a later declared loss raises it to
+   `revoked`, never to `excluded` (`a_lost_reply_that_landed_settles_once`). The recovered end is judged over the
+   verdict (`endAgrees`), and at the top it requires only what the loss frontier still promises
+   (`revoked_agrees_iff`, from `Frontier.covered_iff`).
+2. **The live path's laws are corollaries** of that instance (formerly `RTDB.Log.LiveSettle`, archived):
+   `continues_only_when_every_sent_batch_is_held`, `a_fenced_member_stops_the_live_path`,
+   `fences_only_after_witnessed_advance`, `the_first_round_sets_the_wait`, `the_deadline_is_kept`,
+   `progress_given_witnessed_advance` (X-17 restated as progress given a witnessed time advance; X-20 supplies the
+   round) and `nothing_acknowledged_while_undecided`, each at least as strong as before. Acknowledging reads the
+   order: only `decided admitted` acknowledges.
+3. **Records that wait.** The purge receipt (`timed`, `recordAt_is_ready_stamp`), the disposing-child hold
+   (`holdSpec`) and the recovered end (`endSpec`) are `Settlement.Writer` instances: written only when every line is
+   proved, dated by the latest proof, write-once derived (`Writer.record_stable`), and a line revoked after writing
+   raises one incident (`Writer.incident_once`).
+
+The undecided wait (`seat.rs` `UNDECIDED_WAIT`, here `wait`) bears on progress only; its arithmetic (`upper + wait`
+against a witnessed lower bound) is `Logkeeper.WitnessedTime`'s `Witness.arm` and `Witness.passed`, owned by the time
+instance.
+-/
+
+namespace RTDB.Log.Settle
+
+open Logkeeper.Settlement
+
+/-! ## The live round (`FrontierRound::of`, `law::live_resume`) -/
+
+/-- One member's signed position in the live round: fenced or open, the end it accepted, and whether that end
+    is on the writer's chain. -/
+structure Stamp where
+  fenced : Bool
+  accepted : Nat
+  onChain : Bool
+  deriving DecidableEq, Repr
+
+/-- The member holds exactly the writer's frontier, open and on its chain: what `FrontierRound::of` counts. -/
+def atFrontier (frontier : Nat) (m : Stamp) : Bool :=
+  !m.fenced && m.onChain && m.accepted == frontier
+
+/-- The member holds every batch ending at or before `last` on the writer's chain (K1). -/
+def holds (last : Nat) (m : Stamp) : Bool :=
+  !m.fenced && m.onChain && decide (last ≤ m.accepted)
+
+/-- How many distinct members of the round hold the frontier. -/
+def holding (frontier : Nat) (r : List Stamp) : Nat :=
+  (r.filter (atFrontier frontier)).length
+
+/-- How many members of the round hold the batch ending at `last`. -/
+def heldBy (last : Nat) (r : List Stamp) : Nat :=
+  (r.filter (holds last)).length
+
+/-- `law::live_resume`'s `Resume`: no member fenced, none beyond the frontier, a quorum at it. -/
+def resumes (quorum frontier : Nat) (r : List Stamp) : Bool :=
+  !(r.any (·.fenced)) && !(r.any fun m => decide (frontier < m.accepted)) &&
+    decide (quorum ≤ holding frontier r)
+
+/-- What a recovery reads from the writer's live settlement. -/
+inductive Answer where
+  /-- `Resumed`, with the seat's own re-check of the cell fences and the head's tenure. -/
+  | resumed (authority : Bool)
+  /-- `Undecided`, with the round's keeper-witnessed interval. -/
+  | undecided (lower upper : Nat)
+  /-- A round no quorum answered. -/
+  | unanswered
+  /-- `Corrupted`: the evidence contradicts the claim. -/
+  | corrupted
+  /-- Every other answer (`Fenced` among them): the fence path at once. -/
+  | other
+  deriving DecidableEq, Repr
+
+/-- The answer a round yields for a seat with or without its authority. -/
+def answer (quorum frontier : Nat) (r : List Stamp) (authority : Bool) (lower upper : Nat) : Answer :=
+  if resumes quorum frontier r then .resumed authority else .undecided lower upper
+
+/-- What one live answer proves of the claim, in the settlement order. A `Resumed` the seat cannot act on (no
+    authority) proves nothing to it; only `Corrupted` and an authorized `Resumed` decide. -/
+def Answer.verdict : Answer → Verdict Append.Decision
+  | .resumed true => .decided .admitted
+  | .resumed false => .pending
+  | .undecided _ _ => .pending
+  | .unanswered => .pending
+  | .corrupted => .decided .corrupted
+  | .other => .pending
+
+/-! ## The recovery: a settlement of one claim, and the route it takes while the claim is pending -/
+
+/-- Where a recovery goes while its claim is pending: it waits on the live path, takes the fence path
+    (`UnknownAppendResealsInPlace`), or is displaced (the head or a cell fence names another writer). -/
+inductive Route where
+  | waiting
+  | fencing
+  | displaced
+  deriving DecidableEq, Repr
+
+/-- A recovery: its claim's verdict, its route, and the deadline the stand keeps across retries
+    (`Stand::undecided`). -/
+structure State where
+  claim : Verdict Append.Decision
+  route : Route
+  deadline : Option Nat
+  deriving DecidableEq, Repr
+
+def start : State := ⟨.pending, .waiting, none⟩
+
+/-- The recovery still waits on the live path: its claim is pending and it has not left. -/
+def State.Waits (s : State) : Prop := s.claim = .pending ∧ s.route = .waiting
+
+instance (s : State) : Decidable s.Waits := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- An `Undecided` round: the first one sets the deadline `upper + wait`; only a witnessed lower bound at or past
+    it fences. -/
+def onUndecided (wait : Nat) (s : State) (lower upper : Nat) : State :=
+  if s.deadline.getD (upper + wait) ≤ lower then
+    { s with route := .fencing, deadline := some (s.deadline.getD (upper + wait)) }
+  else
+    { s with deadline := some (s.deadline.getD (upper + wait)) }
+
+/-- The route an answer sends a recovery on. -/
+def turn (wait : Nat) (s : State) : Answer → State
+  | .resumed true => s
+  | .resumed false => { s with route := .displaced }
+  | .undecided lower upper => onUndecided wait s lower upper
+  | .unanswered => if s.deadline.isSome then s else { s with route := .fencing }
+  | .corrupted => s
+  | .other => { s with route := .fencing }
+
+/-- One answer: the route it takes, and the claim joined with what the answer proves (`Writer.step`'s join). -/
+def step (wait : Nat) (s : State) (a : Answer) : State :=
+  { turn wait s a with claim := Verdict.join s.claim a.verdict }
+
+/-- One recovery's rounds, in order, while it waits. -/
+def run (wait : Nat) : State → List Answer → State
+  | s, [] => s
+  | s, a :: as => if s.Waits then run wait (step wait s a) as else s
+
+/-- What the writer may acknowledge: only a claim the order decides admitted (`Roll::Resumed`). -/
+def acknowledge (s : State) : Bool := decide (s.claim = .decided .admitted)
+
+/-! ### The instance law: monotone in evidence -/
+
+/-- No answer lowers the claim (`Writer.lines_mono`). -/
+theorem claim_mono (wait : Nat) (s : State) (a : Answer) : Verdict.le s.claim (step wait s a).claim :=
+  Verdict.le_join_left s.claim a.verdict
+
+theorem run_claim_mono (wait : Nat) : ∀ (s : State) (as : List Answer), Verdict.le s.claim (run wait s as).claim
+  | s, [] => Verdict.le_refl _
+  | s, a :: as => by
+    by_cases hw : s.Waits
+    · simp only [run, hw, ↓reduceIte]
+      exact Verdict.le_trans (claim_mono wait s a) (run_claim_mono wait _ as)
+    · simp only [run, hw, ↓reduceIte]
+      exact Verdict.le_refl _
+
+/-! ### The live path's laws, as corollaries -/
+
+theorem atFrontier_holds {frontier last : Nat} (hl : last ≤ frontier) (m : Stamp)
+    (h : atFrontier frontier m = true) : holds last m = true := by
+  simp only [atFrontier, holds, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h ⊢
+  exact ⟨h.1, by rw [h.2]; exact hl⟩
+
+theorem filter_length_mono {p q : Stamp → Bool} (h : ∀ m, p m = true → q m = true) :
+    ∀ r : List Stamp, (r.filter p).length ≤ (r.filter q).length
+  | [] => Nat.le_refl _
+  | m :: r => by
+    have ih := filter_length_mono h r
+    by_cases hp : p m = true
+    · rw [List.filter_cons_of_pos hp, List.filter_cons_of_pos (h m hp), List.length_cons, List.length_cons]
+      exact Nat.succ_le_succ ih
+    · rw [List.filter_cons_of_neg hp]
+      by_cases hq : q m = true
+      · rw [List.filter_cons_of_pos hq, List.length_cons]
+        exact Nat.le_succ_of_le ih
+      · rw [List.filter_cons_of_neg hq]
+        exact ih
+
+theorem held_of_resumes {quorum frontier last : Nat} {r : List Stamp}
+    (h : resumes quorum frontier r = true) (hl : last ≤ frontier) : quorum ≤ heldBy last r := by
+  have hq : quorum ≤ holding frontier r := by
+    simp only [resumes, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact h.2
+  exact Nat.le_trans hq (filter_length_mono (atFrontier_holds hl) r)
+
+/-- A member that answered fenced stops the live path, however many others hold the frontier. -/
+theorem a_fenced_member_stops_the_live_path {quorum frontier : Nat} {r : List Stamp}
+    (h : r.any (·.fenced) = true) : resumes quorum frontier r = false := by
+  simp [resumes, h]
+
+/-- A pending claim is decided admitted by a `Resumed` only with the seat's authority. -/
+theorem resumes_only_with_authority {wait : Nat} {s : State} {authority : Bool} (hs : s.claim = .pending)
+    (h : (step wait s (.resumed authority)).claim = .decided .admitted) : authority = true := by
+  cases authority with
+  | true => rfl
+  | false => simp [step, Answer.verdict, hs, Verdict.join] at h
+
+/-- The writer continues on its segment (its claim decided admitted) only when a quorum held every batch it sent,
+    through its frontier, and the seat still held its authority (D9.1, D9.3). -/
+theorem continues_only_when_every_sent_batch_is_held {wait quorum frontier last lower upper : Nat}
+    {r : List Stamp} {authority : Bool} {s : State} (hs : s.Waits)
+    (h : (step wait s (answer quorum frontier r authority lower upper)).claim = .decided .admitted)
+    (hl : last ≤ frontier) : authority = true ∧ quorum ≤ heldBy last r := by
+  by_cases hr : resumes quorum frontier r = true
+  · simp only [answer, hr, ↓reduceIte] at h
+    exact ⟨resumes_only_with_authority hs.1 h, held_of_resumes hr hl⟩
+  · simp [answer, hr, step, Answer.verdict, hs.1, Verdict.join] at h
+
+/-- An undecided round fences only once its witnessed lower bound reaches the stand's deadline. -/
+theorem fences_only_after_witnessed_advance {wait lower upper : Nat} {s : State} (hs : s.route = .waiting)
+    (h : (onUndecided wait s lower upper).route = .fencing) : s.deadline.getD (upper + wait) ≤ lower := by
+  by_cases hc : s.deadline.getD (upper + wait) ≤ lower
+  · exact hc
+  · simp [onUndecided, hc, hs] at h
+
+/-- The first undecided round sets the deadline `wait` past its own witnessed upper bound, and does not fence. -/
+theorem the_first_round_sets_the_wait {wait lower upper : Nat} {s : State} (hd : s.deadline = none)
+    (hw : 0 < wait) (hi : lower ≤ upper) :
+    (onUndecided wait s lower upper).deadline = some (upper + wait) ∧
+      (onUndecided wait s lower upper).route = s.route := by
+  have hn : ¬ upper + wait ≤ lower := by omega
+  simp [onUndecided, hd, hn]
+
+/-- A later round keeps the deadline the first one set: a retry continues the same wait. -/
+theorem the_deadline_is_kept {wait lower upper d : Nat} {s : State} (hd : s.deadline = some d) :
+    (onUndecided wait s lower upper).deadline = some d := by
+  by_cases hc : d ≤ lower <;> simp [onUndecided, hd, hc]
+
+theorem run_stopped (wait : Nat) {s : State} (h : ¬ s.Waits) : ∀ as, run wait s as = s
+  | [] => rfl
+  | _ :: _ => by simp only [run, h, ↓reduceIte]
+
+/-- Progress given a witnessed time advance (the X-17 restatement): from a waiting recovery whose deadline is
+    `d`, over any undecided rounds, one whose witnessed lower bound reaches `d` makes the recovery fence.
+    Nothing here assumes the host scheduler is fair; X-20 supplies the round. -/
+theorem progress_given_witnessed_advance (wait d : Nat) :
+    ∀ (rounds : List (Nat × Nat)) (s : State), s.Waits → s.deadline = some d →
+      (∃ x ∈ rounds, d ≤ x.1) →
+      (run wait s (rounds.map fun x => Answer.undecided x.1 x.2)).route = .fencing
+  | [], _, _, _, hex => by simp at hex
+  | x :: rounds, s, hs, hd, hex => by
+    simp only [List.map_cons, run, hs, ↓reduceIte]
+    by_cases hx : d ≤ x.1
+    · have hf : (step wait s (.undecided x.1 x.2)).route = .fencing := by
+        simp [step, turn, onUndecided, hd, hx]
+      have hstop : ¬ (step wait s (.undecided x.1 x.2)).Waits := fun hw => by
+        have e := hw.2.symm.trans hf
+        cases e
+      rw [run_stopped wait hstop]
+      exact hf
+    · have hex' : ∃ y ∈ rounds, d ≤ y.1 := by
+        obtain ⟨y, hy, hdy⟩ := hex
+        rcases List.mem_cons.mp hy with rfl | hy
+        · exact absurd hdy hx
+        · exact ⟨y, hy, hdy⟩
+      refine progress_given_witnessed_advance wait d rounds _ (And.intro ?_ ?_) ?_ hex'
+      · simp [step, Answer.verdict, hs.1, Verdict.join]
+      · simp [step, turn, onUndecided, hd, hx, hs.2]
+      · simp [step, turn, onUndecided, hd, hx]
+
+/-- Nothing that depends on an unknown claim is acknowledged while the recovery waits (D10). -/
+theorem nothing_acknowledged_while_undecided {s : State} (h : s.Waits) : acknowledge s = false := by
+  simp [acknowledge, h.1]
+
+/-! ### The live answer is `Append.settle`'s, and is never retracted -/
+
+/-- The facts a live `Resumed` establishes for every sent claim: no loss, no installed cut, a quorum holding the
+    claim's own packet (K1 at the frontier). -/
+def liveFacts : Append.SettleFacts := ⟨false, false, false, false, true, true⟩
+
+/-- An authorized `Resumed` decides exactly what `law::settle_append` decides from those facts. -/
+theorem resumed_is_settle : (Append.settle liveFacts).verdict = (Answer.resumed true).verdict := by decide
+
+/-- Under quorum intersection, no later read of the claim lowers a live admission. -/
+theorem resumed_never_retracted (g : Append.SettleFacts) (hle : liveFacts.le g) (hc : Append.Coherent liveFacts g) :
+    Verdict.le (Answer.resumed true).verdict (Append.settle g).verdict := by
+  rw [← resumed_is_settle]
+  exact Append.settle_mono liveFacts g hle hc
+
+/-- Scenario 2: a lost reply that landed is settled once. Every later read of a claim a live round admitted
+    answers `admitted` or, after a declared loss, `lost` (the top): never `excluded` or `undecided`. -/
+theorem a_lost_reply_that_landed_settles_once (g : Append.SettleFacts) (hle : liveFacts.le g)
+    (hc : Append.Coherent liveFacts g) : Append.settle g = .admitted ∨ Append.settle g = .lost := by
+  revert hle hc
+  cases g with
+  | mk l i a b q p =>
+  cases l <;> cases i <;> cases a <;> cases b <;> cases q <;> cases p <;> decide
+
+/-! ### The recovered end, judged over the verdict (`seat.rs` `claim_verdict`, `end_agrees`) -/
+
+/-- `claim_verdict`: a read's answer in the order; a read that reached no evidence (`none`) is pending, and a read
+    that found contradicting evidence answers `some .corrupted`. -/
+def readVerdict : Option Append.Settled → Verdict Append.Decision
+  | some s => s.verdict
+  | none => .pending
+
+/-- `end_agrees`: whether a recovered `end_` agrees with the claim `[at_, last]` as its verdict decides it.
+    `through` is the installed cut's end an exclusion names; `covered` is `LostClaim::covered`. -/
+def endAgrees (v : Verdict Append.Decision) (through : Option Nat) (covered : Bool) (at_ last end_ : Nat) : Bool :=
+  match v with
+  | .pending => true
+  | .decided .admitted => decide (last ≤ end_)
+  | .decided .excluded => through == some end_ && decide (end_ < at_)
+  | .decided .corrupted => false
+  | .revoked => !covered || decide (last ≤ end_)
+
+/-- A claim once admitted is never later judged by an exclusion's end: the order puts only `revoked` above it. -/
+theorem admitted_never_excluded {v : Verdict Append.Decision} (h : Verdict.le (.decided .admitted) v) :
+    v ≠ .decided .excluded := by
+  rcases Verdict.decided_le h with e | e <;> subst e <;> decide
+
+/-- At the top, a recovered end owes exactly what the loss frontier still promises (`Frontier.covered_iff`): if
+    every position of the claim survives the loss, the end covers the claim; otherwise nothing. -/
+theorem revoked_agrees_iff (at_ last frontier end_ : Nat) (h : at_ ≤ last) :
+    endAgrees .revoked none (decide (last ≤ frontier)) at_ last end_ = true ↔
+      ((∀ q, at_ ≤ q → q ≤ last → q ≤ frontier) → last ≤ end_) := by
+  rw [Frontier.covered_iff at_ last frontier h]
+  by_cases hf : last ≤ frontier <;> by_cases he : last ≤ end_ <;> simp [endAgrees, hf, he]
+
+/-! ## Records that wait -/
+
+/-- A line proved at a time: the purge receipt's surface lines and the settled disposal's leases. -/
+def timed : Spec Nat := ⟨fun _ => true, id⟩
+
+@[simp] theorem timed_proves (t : Nat) : timed.proves t = true := rfl
+
+@[simp] theorem timed_time (t : Nat) : timed.time t = t := rfl
+
+/-- A line as the Rust record reads it: `none` while owed. -/
+def line : Option Nat → Verdict Nat
+  | none => .pending
+  | some t => .decided t
+
+/-- `logkeeper_law::record_at` (`rtdb_value::settle::record_at`, `PurgeEvidence::record_at`): `none` while a line is
+    owed, else the latest time. The Rust fold joins from the left; `max` is associative and commutative, so it is
+    this right fold. -/
+def recordAt : List (Option Nat) → Option Nat
+  | [] => some 0
+  | l :: ls => match l, recordAt ls with
+    | some a, some b => some (max a b)
+    | _, _ => none
+
+/-- The Rust record is the Settlement record: ready exactly when every line is proved, dated by `Spec.stamp`. -/
+theorem recordAt_is_ready_stamp : ∀ ls : List (Option Nat),
+    recordAt ls = (timed.ready (ls.map line)).map timed.stamp
+  | [] => rfl
+  | none :: ls => by simp [recordAt, line, Spec.ready, Spec.proof]
+  | some a :: ls => by
+    have ih := recordAt_is_ready_stamp ls
+    cases h : timed.ready (ls.map line) with
+    | none => simp [recordAt, ih, h, line, Spec.ready, Spec.proof]
+    | some ps => simp [recordAt, ih, h, line, Spec.ready, Spec.proof, Spec.stamp]
+
+/-- Scenario 3, the purge receipt: on every schedule, a written receipt is dated no earlier than any line's proof. -/
+theorem purge_receipt_never_precedes_a_line (n : Nat) (es : List (Nat × Verdict Nat)) {r : Record Unit Nat}
+    (h : (Writer.run timed (Writer.start () n) es).record = some r) : ∀ p ∈ r.proofs, p ≤ r.at_ :=
+  fun p hp => (Writer.never_dated_before_a_proof timed () n es h p hp).2
+
+/-- The evidence a disposing-child hold on a parent waits for (`prune_settled_disposing_children`). -/
+inductive Disposal where
+  /-- The child's disposal settled (`disposal_settled`). -/
+  | settled (at_ : Nat)
+  /-- No disposal of the child was ever admitted, and the child and its final retirement are gone. -/
+  | gone (at_ : Nat)
+  /-- The child is absent, but a disposal was admitted and has not settled (a crash between `lineage::remove` and
+      `finish_disposal`). -/
+  | absentPrepared (at_ : Nat)
+  deriving DecidableEq, Repr
+
+/-- Only a settled disposal, or absence where none was admitted, proves the hold's line. -/
+def holdSpec : Spec Disposal :=
+  ⟨fun | .absentPrepared _ => false | _ => true, fun | .settled t | .gone t | .absentPrepared t => t⟩
+
+/-- Scenario 3, the disposing-child hold: a released hold rests only on proving evidence. -/
+theorem hold_released_only_on_evidence (n : Nat) (es : List (Nat × Verdict Disposal)) {r : Record Unit Disposal}
+    (h : (Writer.run holdSpec (Writer.start () n) es).record = some r) : ∀ p ∈ r.proofs, holdSpec.proves p = true :=
+  fun p hp => (Writer.never_dated_before_a_proof holdSpec () n es h p hp).1
+
+/-- What a recovery's installed cut offers the claim it settles. -/
+structure Cut where
+  end_ : Nat
+  claim : Verdict Append.Decision
+  through : Option Nat
+  covered : Bool
+  installed : Nat
+  deriving DecidableEq, Repr
+
+/-- The recovered end (`Seat::install_settled`) is written only from a cut that agrees with the claim. -/
+def endSpec (at_ last : Nat) : Spec Cut :=
+  ⟨fun c => endAgrees c.claim c.through c.covered at_ last c.end_, fun c => c.installed⟩
+
+/-- Scenario 3, the recovered end: a written end agrees with the claim's settlement on every schedule. -/
+theorem recovered_end_agrees (at_ last n : Nat) (es : List (Nat × Verdict Cut)) {r : Record Unit Cut}
+    (h : (Writer.run (endSpec at_ last) (Writer.start () n) es).record = some r) :
+    ∀ c ∈ r.proofs, endAgrees c.claim c.through c.covered at_ last c.end_ = true :=
+  fun c hc => (Writer.never_dated_before_a_proof (endSpec at_ last) () n es h c hc).1
+
+/-! ## Controls: each hypothesis is needed -/
+
+namespace Control
+
+/-- 09's hardest history: claim A ends at 6, claim B at 9; two members hold A, one holds B. -/
+def hardest : List Stamp := [⟨false, 6, true⟩, ⟨false, 6, true⟩, ⟨false, 9, true⟩]
+
+/-- Phase 17's judgement: a quorum through the earliest retained claim alone. -/
+def earliestClaimOnly (quorum claimLast : Nat) (r : List Stamp) : Bool := decide (quorum ≤ heldBy claimLast r)
+
+/-- The earliest claim's quorum would resume a writer whose later claim a minority holds; the frontier
+    judgement does not. -/
+theorem earliestClaimOnly_resumes_on_a_minority_tail :
+    earliestClaimOnly 2 6 hardest = true ∧ heldBy 9 hardest < 2 ∧ resumes 2 9 hardest = false := by
+  decide
+
+/-- Counting a member that answered fenced would resume where the frontier judgement does not (D9.4). -/
+def countsFenced (quorum frontier : Nat) (r : List Stamp) : Bool :=
+  decide (quorum ≤ (r.filter fun m => m.onChain && m.accepted == frontier).length)
+
+def withFence : List Stamp := [⟨true, 9, true⟩, ⟨false, 9, true⟩, ⟨false, 6, true⟩]
+
+theorem countsFenced_resumes_past_a_fence :
+    countsFenced 2 9 withFence = true ∧ resumes 2 9 withFence = false := by
+  decide
+
+/-- A seat that admits on `Resumed` without re-checking its authority (D9.3). -/
+def trustsResumed (s : State) : Answer → State
+  | .resumed _ => { s with claim := .decided .admitted }
+  | a => step 2 s a
+
+theorem trustsResumed_admits_for_a_displaced_seat :
+    (trustsResumed start (.resumed false)).claim = .decided .admitted ∧
+      (step 2 start (.resumed false)).claim = .pending ∧ (step 2 start (.resumed false)).route = .displaced := by
+  decide
+
+/-- The mutant that acknowledges while the recovery waits (D10). -/
+def acknowledgeWhileWaiting (s : State) : Bool := decide (s.claim = .decided .admitted) || s.deadline.isSome
+
+theorem acknowledgeWhileWaiting_loses_an_acknowledgement :
+    (run 2 start [.undecided 0 0]).Waits ∧
+      acknowledgeWhileWaiting (run 2 start [.undecided 0 0]) = true ∧
+      acknowledge (run 2 start [.undecided 0 0]) = false := by
+  decide
+
+/-- A host timer instead of witnessed time: a host clock that ran `hostElapsed` past the round fences while
+    keeper-witnessed time has not advanced at all. -/
+def hostTimer (wait hostElapsed : Nat) (s : State) : State :=
+  if wait ≤ hostElapsed then { s with route := .fencing } else s
+
+theorem hostTimer_fences_before_the_deadline :
+    (hostTimer 2 3 start).route = .fencing ∧ (onUndecided 2 start 0 0).route = .waiting := by
+  decide
+
+/-- Without the top, a declared loss would retract the admission: a recovery that keeps reading `decided admitted`
+    after a loss whose restart image ends before the claim (frontier 4, claim `[5, 7]`) withdraws a correct seat. -/
+theorem flat_order_withdraws_after_a_loss :
+    endAgrees (.decided .admitted) none false 5 7 4 = false ∧ endAgrees .revoked none false 5 7 4 = true := by
+  decide
+
+/-- Without the frontier, the top checks nothing: a recovery that accepts every end once revoked accepts an end
+    before the claim's last position although the restart image holds the whole claim (`covered`). -/
+def revokedAlwaysAgrees (v : Verdict Append.Decision) (through : Option Nat) (covered : Bool) (at_ last end_ : Nat) :
+    Bool :=
+  match v with
+  | .revoked => true
+  | _ => endAgrees v through covered at_ last end_
+
+theorem revokedAlwaysAgrees_accepts_a_short_end :
+    revokedAlwaysAgrees .revoked none true 5 7 6 = true ∧ endAgrees .revoked none true 5 7 6 = false := by
+  decide
+
+/-- Without quorum intersection the live admission is retracted (`Append.control_incoherent_cut_retracts`): an
+    installed cut ending before the claim excludes what a quorum held. -/
+theorem incoherent_cut_retracts_the_live_admission :
+    let cut : Append.SettleFacts := ⟨false, true, true, true, true, true⟩
+    liveFacts.le cut ∧ ¬ Append.Coherent liveFacts cut ∧ Append.settle cut = .excluded := by
+  decide
+
+/-- The old disposing-child hold released on absence alone (b1eaf9dff8): it releases over a prepared, unsettled
+    disposal, which the waiting record does not. -/
+def absenceAlone : Disposal → Bool
+  | .settled _ | .gone _ | .absentPrepared _ => true
+
+theorem absenceAlone_releases_a_prepared_disposal :
+    absenceAlone (.absentPrepared 3) = true ∧ holdSpec.ready [.decided (.absentPrepared 3)] = none := by
+  decide
+
+/-- The recovered end raises one incident when a declared loss revokes its line after it was written, and keeps the
+    record: never a retraction (`Writer.incident_once`, `Writer.record_stable`). -/
+theorem recovered_end_revoked_raises_one_incident :
+    let w := Writer.run (endSpec 5 7) (Writer.start () 1) [(0, .decided ⟨7, .decided .admitted, none, false, 3⟩)]
+    let w' := w.step (endSpec 5 7) 0 .revoked
+    w.record.isSome = true ∧ w'.record = w.record ∧ w'.incidents = [0] ∧
+      (w'.step (endSpec 5 7) 0 .revoked).incidents = [0] := by
+  decide
+
+end Control
+
+end RTDB.Log.Settle

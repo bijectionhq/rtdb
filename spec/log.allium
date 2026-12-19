@@ -447,8 +447,10 @@ rule UnknownAppendSettlesLive {
     -- Host time only paces the next round; a round that witnesses no time, or that no quorum answered once the wait began, is no advance.
     -- A wait the attempt's pacing does not finish refuses `Unreachable` without a fence and leaves the deadline for the next attempt.
     -- While it waits the stand stays unknown and the writer recovering, so nothing that depends on a claim happens: no acknowledgement, publication or dependent append.
-    -- A recovery waits only on witnessed time: given one keeper time round past its deadline (Premise ledger X-20) it fences, with no premise on how the host schedules it (`RTDB.Log.LiveSettle.progress_given_witnessed_advance`).
+    -- A recovery waits only on witnessed time: given one keeper time round past its deadline (Premise ledger X-20) it fences, with no premise on how the host schedules it (`RTDB.Log.Settle.progress_given_witnessed_advance`).
     -- `Corrupted` withdraws the seat; a `Fenced` answer, an unanswered round outside a wait, a seat without its capability and every other answer take the fence path at once.
+    -- The claim is a verdict in Logkeeper's one settlement order (`Logkeeper.Settlement`, pending < decided < revoked; `RTDB.Log.Settle`): an authorized `Resumed` is `decided admitted`, exactly what `law::settle_append` decides from a quorum holding the packet (`resumed_is_settle`), and no later read lowers it, so a later declared loss raises it to `revoked`, never to `excluded` (`a_lost_reply_that_landed_settles_once`).
+    -- The end a recovery reaches is judged over that verdict (`seat.rs` `claim_verdict`, `end_agrees`; `RTDB.Log.Settle.endAgrees`): at the top it owes only what the loss frontier still promises (`LostClaim::covered`, `revoked_agrees_iff`).
     when: UnknownAppendSettledLive(seat, previous_epoch, frontier, resumed, resumed_through, quorum_holds_frontier, authority_held, undecided, witnessed_past, fenced)
     requires:
         not (resumed and fenced)
