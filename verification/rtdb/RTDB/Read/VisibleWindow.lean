@@ -165,4 +165,78 @@ theorem closure_sound_at (c : Nat) (R : Int → Prop) (keep : Version V → Bool
   unfold Logkeeper.Fold.Fold.readCut
   exact closure_sound R keep _ kept t inside
 
+/-! ## Page bounds: a section fold
+
+A persisted page records its versions' valid bounds, the least start and the
+greatest end (`KeyedPage.valid`, from the page's leaf statistics). The bounds
+are a commuting fold (`Logkeeper.Fold.Fold.Commutes`), so the bounds of a key's
+versions over any split into pages, hot or cold, are the join of the pages'
+bounds (`read_split`), and a page whose bounds miss a range holds no version
+meeting it. An erase is stored over all of valid time, so its page's bounds
+meet every range. -/
+
+/-- Valid bounds `(least start, greatest end)`, `none` for no version. -/
+abbrev Bounds := Option (Int × Int)
+
+def join : Bounds → Bounds → Bounds
+  | none, b => b
+  | some a, none => some a
+  | some (l₁, u₁), some (l₂, u₂) => some (min l₁ l₂, max u₁ u₂)
+
+def boundsOf : List (Version V) → Bounds
+  | [] => none
+  | e :: rest => join (some (e.lo, e.hi)) (boundsOf rest)
+
+theorem join_assoc (a b c : Bounds) : join (join a b) c = join a (join b c) := by
+  rcases a with _ | ⟨l₁, u₁⟩ <;> rcases b with _ | ⟨l₂, u₂⟩ <;> rcases c with _ | ⟨l₃, u₃⟩ <;>
+    simp [join, Int.min_assoc, Int.max_assoc]
+
+theorem join_comm (a b : Bounds) : join a b = join b a := by
+  rcases a with _ | ⟨l₁, u₁⟩ <;> rcases b with _ | ⟨l₂, u₂⟩ <;> simp [join, Int.min_comm, Int.max_comm]
+
+theorem boundsOf_append (p q : List (Version V)) : boundsOf (p ++ q) = join (boundsOf p) (boundsOf q) := by
+  induction p with
+  | nil => cases h : boundsOf q <;> simp [boundsOf, join, h]
+  | cons e rest ih => simp [boundsOf, ih, join_assoc]
+
+/-- The page-bounds fold: an instance of `Logkeeper.Fold`. -/
+def pageBounds : Logkeeper.Fold.Fold (Version V) Bounds where
+  unit := none
+  op := join
+  run := boundsOf
+  run_nil := rfl
+  run_append := boundsOf_append
+
+theorem pageBounds_commutes : (pageBounds (V := V)).Commutes := by
+  intro p q
+  exact join_comm _ _
+
+/-- A key's bounds over pages split any way are the join of the parts' bounds. -/
+theorem bounds_split {versions pages₁ pages₂ : List (Version V)} (split : versions.Perm (pages₁ ++ pages₂)) :
+    boundsOf versions = join (boundsOf pages₁) (boundsOf pages₂) :=
+  (pageBounds (V := V)).read_split pageBounds_commutes split
+
+/-- Every version of a page lies within the page's bounds. -/
+theorem bounds_contain : ∀ (page : List (Version V)) (e : Version V), e ∈ page →
+    ∃ l u, boundsOf page = some (l, u) ∧ l ≤ e.lo ∧ e.hi ≤ u
+  | [], _, mem => by cases mem
+  | head :: rest, e, mem => by
+    rcases List.mem_cons.mp mem with rfl | inRest
+    · cases hr : boundsOf rest with
+      | none => exact ⟨e.lo, e.hi, by simp [boundsOf, join, hr]⟩
+      | some lu => exact ⟨min e.lo lu.1, max e.hi lu.2, by simp [boundsOf, join, hr], by omega, by omega⟩
+    · obtain ⟨l, u, hr, hl, hu⟩ := bounds_contain rest e inRest
+      exact ⟨min head.lo l, max head.hi u, by simp [boundsOf, join, hr], by omega, by omega⟩
+
+/-- A page whose bounds miss `[a, b)` holds no version, other than an erase,
+defining an instant of it: the read skips the page. -/
+theorem bounds_prune (page : List (Version V)) (a b : Int)
+    (miss : ∀ l u, boundsOf page = some (l, u) → b ≤ l ∨ u ≤ a) :
+    ∀ e ∈ page, e.erases = false → ∀ t, a ≤ t → t < b → e.defines t = false := by
+  intro e mem plain t lower upper
+  obtain ⟨l, u, hb, hl, hu⟩ := bounds_contain page e mem
+  have side := miss l u hb
+  simp [Version.defines, plain]
+  omega
+
 end RTDB.Read.VisibleWindow
