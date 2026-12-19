@@ -492,11 +492,14 @@ def W.parkOn (w : W) (r : Root) (registered : Bool) : W :=
   if registered = true then { w.promoteOn r with phase := .parked, parked := some r }
   else { w with phase := .parked, parked := some r }
 
-/-- A park publishes the head's root, then registers it; between the seal and the
-    register answer the Cold head has no registered winner. -/
+/-- A park (`park_cold`) cuts the root exact at the head and seals the segment cold on it: it appends no
+    publication, so the parked root covers the head's own position, as the native cold seal does at the
+    replacement root's position (`NativeHistory.Alt.cold`, placed by `Chosen.Alternate.parked_placed`). The
+    register answer is its own interruption point (`NativePublication.Park.transition`): between the seal and that
+    answer the Cold head has no registered winner. The beacon an idle writer orders first is a control `Schedule`
+    does not model. -/
 def W.onPark (fx : Fixes) (w : W) (registered : Bool) : W :=
-  if canAppend fx w ∧ w.rs.cut = none ∧ w.rs.dirty = false then
-    (w.lands fx w.rs.current).parkOn w.rs.current registered
+  if canAppend fx w ∧ w.rs.cut = none ∧ w.rs.dirty = false then w.parkOn w.rs.current registered
   else w
 
 /-- `WriterCore::withhold_unpublished_root`: the incarnation withholds every
@@ -1024,9 +1027,7 @@ theorem inv_park {w : W} (I : Inv w) (reg : Bool) : Inv (w.onPark fixed reg) := 
   unfold W.onPark
   by_cases a : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false
   · rw [ite_eq_left a]
-    have sv := appends a.1
-    have L := inv_lands I sv.2 (verify_cutless I.good a.2.1 sv.2) (good_cutless I.good a.2.1)
-    exact inv_parkOn L sv.1 w.rs.current reg
+    exact inv_parkOn I (appends a.1).1 w.rs.current reg
   · rw [ite_eq_right a]
     exact I
 

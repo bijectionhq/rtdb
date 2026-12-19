@@ -1434,6 +1434,54 @@ theorem withheld :
 theorem reopened : replay verify (opened taken 0 false) live.log = some live.rs :=
   rfl
 
+/-- The park branch's prefix: takeover, boundary cut at 12, replacement root publication at 15, promotion. -/
+def promotedEvents : List Event := [.claim taken 0, .boundaryCut, .publish false, .promote taken]
+
+/-- `NativeHistory.Alt.cold` and `NativePublication.Park`: after the promotion the takeover parks, with or without
+    the register's answer. -/
+def parkEvents (registered : Bool) : List Event := promotedEvents ++ [.park registered]
+
+def parked (registered : Bool) : W := exec fixed lost (parkEvents registered)
+
+theorem parked_runs (registered : Bool) : Schedule.Reachable fixed (parked registered) :=
+  ⟨firstEvents ++ middleEvents ++ parkEvents registered,
+    (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init (firstEvents ++ middleEvents)
+        (parkEvents registered)).trans
+      (congrArg (fun w => (parkEvents registered).foldl (Schedule.step fixed) w)
+        (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents))⟩
+
+/-- The park branch is placed. The park appends nothing, so the run's log is exactly the native frames through the
+    replacement root at 15 that `Schedule` models (schedule positions 1 to 7), and the parked root is the image at
+    the head, covering 15: the position the native cold seal names (`Alt.coldRoot`, `NativePublication.Park.identity`).
+    Registration is its own step: a registered park registers the parked root, and a park stopped after the seal or
+    the stored object leaves it unregistered (`NativePublication.Park.transition` `.sealed`, `.stored`). -/
+theorem parked_placed {R : Type} (row : Nat → R) (registered : Bool) :
+    placed (NativeHistory.alternate.filter fun f => decide (f.lsn ≤ 15)) =
+        (places.take 7).zip ((first.log ++ lost.log ++ (parked registered).log).map shape) ∧
+      (parked registered).log = (exec fixed lost promotedEvents).log ∧
+      (parked registered).phase = .parked ∧
+      (parked registered).parked = some (parked registered).rs.current ∧
+      place places (parked registered).rs.current.through = some 15 ∧
+      (NativeHistory.Alt.coldRoot row).through = 15 ∧
+      ((parked registered).rs.current ∈ (parked registered).register ↔ registered = true) := by
+  cases registered <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, by decide⟩
+
+/-- `Schedule.replay_total` and the wake: the parked run replays, and a reader opening the parked root at the same
+    clock replays nothing past it. -/
+theorem parked_replays (registered : Bool) :
+    replay verify (parked registered).base (parked registered).log = some (parked registered).rs ∧
+      Schedule.opens (parked registered).base.owed (parked registered).log = true :=
+  ⟨Schedule.replay_total (parked_runs registered), Schedule.opens_with_boundary (parked_runs registered)⟩
+
+/-- Control: the park before placement (Phase 18's `Schedule.onPark`) published the head's root before parking. On
+    this history that is a publication the native cold seal does not have: the run is one entry longer than the
+    frames through 15, so no placement exists. -/
+theorem publishing_park_misplaced :
+    let w := exec fixed lost promotedEvents
+    ((w.lands fixed w.rs.current).parkOn w.rs.current true).log.length = (parked true).log.length + 1 ∧
+      (parked true).log.length = 2 := by
+  decide
+
 end Alternate
 
 end RTDB.System.Multi.Chosen
