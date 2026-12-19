@@ -489,6 +489,32 @@ impl UnitKeyrings {
         Ok(())
     }
 
+    /// The ordinal `object` is sealed under on the shared keyring `ring`: the one it already names `object` at, else the
+    /// next after every ordinal it names, named `object` in the same compare-and-set (lane 14, census K2). The keyring is
+    /// the one owner of a shared keyring's ordinals, so two publications, a crashed one included, never seal two units
+    /// under one ordinal, which would share their page keys and let puncturing one destroy the other.
+    /// Refuses [`Error::KeyPunctured`] once the keyring is retired.
+    pub async fn reserve_ordinal(&self, object: &ObjectKey, ring: KeyringId) -> Result<u16> {
+        let name = object.as_str();
+        let mut reserved = None;
+        self.keyrings
+            .update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
+                let named = keyring.objects().find(|(_, held)| *held == name).map(|(ordinal, _)| ordinal);
+                let ordinal = match named {
+                    Some(ordinal) => ordinal,
+                    None => keyring.objects().map(|(ordinal, _)| ordinal).max().map_or(Some(0), |max| max.checked_add(1))
+                        .ok_or_else(|| keyhome::Error::Invalid("a keyring ordinal".into()))?,
+                };
+                let ordinal = u16::try_from(ordinal).map_err(|_| keyhome::Error::Invalid("a keyring ordinal".into()))?;
+                keyring.name_object(u32::from(ordinal), name)?;
+                reserved = Some(ordinal);
+                Ok(())
+            })
+            .await
+            .map_err(|error| key_error(object, error))?;
+        reserved.ok_or_else(|| Error::Task(format!("Shared keyring {} reserved no ordinal for {name}", hex(&ring.keyring))))
+    }
+
     /// `ring` as the key home holds it: `None` before it is published, and once it is retired.
     async fn held(&self, ring: KeyringId) -> Result<Option<Keyring>> {
         match self.keyrings.read(ring.lineage, &keyring_name(ring.keyring)).await {
@@ -735,36 +761,16 @@ struct Objects {
     adopted: BTreeSet<String>,
 }
 
-/// Adopts already-published object ordinals from `held` when opening a shared compartment keyring
-/// so fresh cold runs allocate strictly non-colliding ordinals under the same keyring.
-fn adopt_existing_ordinals(
-    objects: &mut Objects,
-    held: &Keyring,
-    name: &str,
-    tentative_ordinal: u16,
-    id: &[u8; 16],
-) -> Result<u16> {
-    if held.objects().next().is_none() {
-        return Ok(tentative_ordinal);
-    }
-    objects.ordinals.remove(name);
-    for (existing_ordinal, existing_name) in held.objects() {
-        if let Ok(existing_u16) = u16::try_from(existing_ordinal) {
-            objects.ordinals.entry(existing_name.to_owned()).or_insert(existing_u16);
-        }
-    }
-    if let Some(&existing) = objects.ordinals.get(name) {
-        return Ok(existing);
-    }
-    let next = objects
-        .ordinals
-        .values()
-        .copied()
-        .max()
-        .map_or(Ok(0u16), |max| max.checked_add(1).ok_or(()))
-        .map_err(|()| Error::Task(format!("Publication keyring {} covers no more objects", hex(id))))?;
-    objects.ordinals.insert(name.to_owned(), next);
-    Ok(next)
+/// Who allocates a publication keyring's ordinals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Allocation {
+    /// A keyring only this publication seals under (a fresh random id): its ordinals are allocated in upload order in
+    /// memory, since no other writer can allocate one.
+    Private,
+    /// A keyring several publications seal under (a deterministic compartment keyring): the keyring in the key home is
+    /// the one owner of its ordinals, and each is reserved there by compare-and-set before a unit is sealed under it
+    /// ([`UnitKeyrings::reserve_ordinal`], lane 14 census K2).
+    Shared,
 }
 
 /// Passive: one publication's keyring, as its writer fills it.
@@ -772,17 +778,26 @@ fn adopt_existing_ordinals(
 /// The keyring is created, create-only, at the first upload; ordinals are assigned in upload order and travel in each
 /// unit's header; the ordinal -> name map is written into the keyring by one update when the publication is published
 /// ([`Self::publish`]). An object uploaded and never published is never named: GC finds it by its upload tag.
+/// A shared (compartment) keyring is the exception: its ordinals are reserved, and so named, in the key home before
+/// each unit is sealed ([`Allocation::Shared`]), since several publications allocate them.
 pub struct PublicationKeys {
     keyrings: Arc<UnitKeyrings>,
     lineage: LineageId,
     id: [u8; 16],
+    allocation: Allocation,
     objects: tokio::sync::Mutex<Objects>,
 }
 
 impl PublicationKeys {
     /// The keyring of a new publication of the fork family `lineage`; nothing is written until its first object is.
     pub fn new(keyrings: Arc<UnitKeyrings>, lineage: LineageId) -> Self {
-        Self { keyrings, lineage, id: rtdb_effects::entropy::random_uuid_bytes(), objects: tokio::sync::Mutex::default() }
+        Self {
+            keyrings,
+            lineage,
+            id: rtdb_effects::entropy::random_uuid_bytes(),
+            allocation: Allocation::Private,
+            objects: tokio::sync::Mutex::default(),
+        }
     }
 
     /// The deterministic publication keyring for one pure erasure compartment (`compartment_unit`)
@@ -798,6 +813,7 @@ impl PublicationKeys {
             keyrings,
             lineage: ring.lineage,
             id: ring.keyring,
+            allocation: Allocation::Shared,
             objects: tokio::sync::Mutex::default(),
         }
     }
@@ -825,16 +841,21 @@ impl PublicationKeys {
             let mut objects = self.objects.lock().await;
             let name = object.as_str();
             objects.adopted.remove(name);
-            let ordinal = match objects.ordinals.get(name) {
-                Some(ordinal) => *ordinal,
-                None => {
+            let allocated = match (objects.ordinals.get(name), self.allocation) {
+                (Some(ordinal), _) => Some(*ordinal),
+                (None, Allocation::Private) => {
                     let next = u16::try_from(objects.ordinals.len())
                         .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&self.id))))?;
                     objects.ordinals.insert(name.to_owned(), next);
-                    next
+                    Some(next)
                 }
+                (None, Allocation::Shared) => None,
             };
             if objects.created {
+                let ordinal = match allocated {
+                    Some(ordinal) => ordinal,
+                    None => self.reserve(&mut objects, object).await?,
+                };
                 (ordinal, true)
             } else {
                 let until = self.keyrings.now() + L_KEY;
@@ -842,8 +863,11 @@ impl PublicationKeys {
                 self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
                 let keyring = Keyring::new().map_err(failed)?;
                 let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(self.id), keyring).await.map_err(failed)?;
-                let ordinal = adopt_existing_ordinals(&mut objects, &held, name, ordinal, &self.id)?;
                 objects.created = true;
+                let ordinal = match allocated {
+                    Some(ordinal) => ordinal,
+                    None => self.reserve(&mut objects, object).await?,
+                };
                 let (keyring, until) = if self.keyrings.now() >= until {
                     let assigned = self.keyrings.fresh_assignment(object, self.seal(ordinal)).await?;
                     (assigned.keyring, assigned.until)
@@ -857,6 +881,13 @@ impl PublicationKeys {
         let seal = self.seal(ordinal);
         let (keyring, until) = self.keyrings.lease(object, seal).await?;
         Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.keyrings.clock()) })
+    }
+
+    /// Reserves `object`'s ordinal on this shared keyring in the key home and remembers it for this publication.
+    async fn reserve(&self, objects: &mut Objects, object: &ObjectKey) -> Result<u16> {
+        let ordinal = self.keyrings.reserve_ordinal(object, self.ring()).await?;
+        objects.ordinals.insert(object.as_str().to_owned(), ordinal);
+        Ok(ordinal)
     }
 
     /// `assigned` as it may seal `object` now: itself while its lease holds, else the keyring read afresh from the key

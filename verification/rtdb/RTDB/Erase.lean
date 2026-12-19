@@ -12,6 +12,7 @@ import RTDB.Erase.Keys
 import RTDB.Erase.Ledger
 import RTDB.Erase.Live
 import RTDB.Erase.LostRoots
+import RTDB.Erase.OrdinalAllocation
 import RTDB.Erase.Meta
 import RTDB.Erase.PageSuccessors
 import RTDB.Erase.ReverseBirth

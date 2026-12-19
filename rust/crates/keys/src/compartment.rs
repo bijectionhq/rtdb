@@ -85,8 +85,9 @@ impl CompartmentKeyScope {
 
     /// Returns the [`PublicationKeys`] handle for sealing pure cold runs of `compartment_unit`.
     ///
-    /// Subsequent publications for the same compartment adopt already-published ordinals so each
-    /// cold run gets a fresh GGM object subtree under the single compartment keyring.
+    /// Every publication for the same compartment reserves each ordinal in the compartment keyring by compare-and-set
+    /// before sealing ([`UnitKeyrings::reserve_ordinal`]), so each cold run gets a fresh GGM object subtree under the
+    /// single compartment keyring, even beside a publication that crashed before `publish` or one running concurrently.
     pub fn compartment_unit_keyring(&self, compartment_unit: UnitDigest) -> PublicationKeys {
         PublicationKeys::for_compartment(Arc::clone(&self.keyrings), self.lineage, compartment_unit)
     }
@@ -379,6 +380,14 @@ mod tests {
                 .unwrap(),
             BTreeSet::from([tenant_a]),
         );
+
+        // A publication that sealed a run and died before `publish`, and one running beside it, never share an ordinal.
+        let crashed = scope.compartment_unit_keyring(tenant_b);
+        let unpublished = crashed.assign(&ObjectKey::new("tables/2/data/l02-r20240104-b04.parquet").unwrap()).await.unwrap().seal;
+        let beside = scope.compartment_unit_keyring(tenant_b);
+        let next = beside.assign(&ObjectKey::new("tables/2/data/l02-r20240105-b05.parquet").unwrap()).await.unwrap().seal;
+        assert_eq!(unpublished.ring(), next.ring());
+        assert_ne!(unpublished.object, next.object, "a shared keyring's ordinals have one owner: the keyring");
 
         // Tombstone permanently blocks re-creation or new sealing under the retired compartment.
         assert!(scope.ensure_compartment_key(tenant_a).await.is_err());
