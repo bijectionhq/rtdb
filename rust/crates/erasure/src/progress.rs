@@ -17,6 +17,8 @@ use rtdb_erase_ledger::erase_ledger;
 use rtdb_index::generation::RouterRetirement;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::lapse::{IrreversibleDeadline, WitnessedLower, lapsed_deadline};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_value::{coord::Version, id::Iid};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -229,7 +231,7 @@ impl EraseEvidence {
     pub(crate) fn images_retired_for(&self, database: Uuid, digest: [u8; 32]) -> bool {
         self.disposed.contains_key(database.as_bytes()) || self.retired_images
             .get(&(*database.as_bytes(), digest))
-            .is_some_and(|lower| self.expired_for(digest, *lower))
+            .is_some_and(|lower| self.expired_for(digest, WitnessedLower::from_persisted_widened(Timestamp(*lower))))
     }
 
     /// A higher inclusive floor covers every earlier generation of this ring.
@@ -289,13 +291,15 @@ impl EraseEvidence {
         Ok(true)
     }
 
-    pub(crate) fn reader_leases_expired(&self, lower: i64) -> bool {
+    /// Whether every reader lease of the recovery in step has lapsed under `lower`, a keeper-witnessed lower bound on
+    /// now: Logkeeper's "past" at the floor (`rtdb_value::lapse::lapsed_deadline`), which never retracts.
+    pub(crate) fn reader_leases_expired(&self, lower: WitnessedLower) -> bool {
         self.expired_for(self.keyrings_digest(), lower)
     }
 
-    fn expired_for(&self, digest: [u8; 32], lower: i64) -> bool {
+    fn expired_for(&self, digest: [u8; 32], lower: WitnessedLower) -> bool {
         if self.keyrings.is_empty() { return self.punctured == 0; }
-        self.recovery_in_step.get(&digest).is_some_and(|until| lower >= *until)
+        self.recovery_in_step.get(&digest).is_some_and(|until| lapsed_deadline(IrreversibleDeadline::at(*until), Some(lower)))
     }
 
     /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
@@ -693,6 +697,20 @@ mod tests {
     }
 
     #[test]
+    fn reader_leases_lapse_exactly_when_the_witnessed_floor_reaches_their_end() {
+        let mut evidence = EraseEvidence {
+            keyrings: BTreeSet::from([KeyringId { lineage: LineageId([3; 16]), keyring: [4; 16] }]),
+            ..EraseEvidence::default()
+        };
+        let floor = |micros: i64| WitnessedLower::from_persisted_widened(Timestamp(micros));
+        assert!(!evidence.reader_leases_expired(floor(i64::MAX)));
+        evidence.recovery_in_step.insert(evidence.keyrings_digest(), 1_000);
+        assert!(!evidence.reader_leases_expired(floor(999)));
+        assert!(evidence.reader_leases_expired(floor(1_000)));
+        assert!(evidence.reader_leases_expired(floor(1_001)));
+    }
+
+    #[test]
     fn the_recovery_region_settles_only_once_a_pass_confirms_every_keyring_recorded() {
         let ring = |byte: u8| KeyringId { lineage: LineageId([byte; 16]), keyring: [byte; 16] };
         let mut evidence = EraseEvidence::default();
@@ -850,7 +868,7 @@ mod tests {
         assert!(units.erase(seal.ring(), generation, &edits).await.is_err());
         assert!(read.evidence(issuer, 1).await.unwrap().close_swaps(&units, u64::MAX).await.is_err());
         let reopened = read.evidence(issuer, 1).await.unwrap();
-        assert!(!reopened.reader_leases_expired(i64::MAX));
+        assert!(!reopened.reader_leases_expired(WitnessedLower::from_persisted_widened(Timestamp(i64::MAX))));
         units.keys().retire(missing).await.unwrap();
         assert!(reopened.settle_keyrings(&units, 1).await.unwrap());
         let mut changed = reopened;

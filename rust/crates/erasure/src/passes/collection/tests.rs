@@ -1474,7 +1474,7 @@ mod erase_retirement {
         assert_eq!(restart().resume_archive(DATABASE, 8, 8).await.unwrap(), ArchiveVisit::Pending);
         let reopened = progress.evidence(DATABASE, 8).await.unwrap();
         assert!(reopened.recovery_settled());
-        assert!(!reopened.reader_leases_expired(EXPIRED));
+        assert!(!reopened.reader_leases_expired(rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(EXPIRED))));
         assert!(!reopened.frames_destroyed(slow));
         assert!(!reopened.images_retired(CHILD));
     }

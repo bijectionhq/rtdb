@@ -82,7 +82,7 @@ impl Collector {
         if evidence.audited_masks.is_empty() {
             return Ok(Standing::owed(ImagesHeld::Unaudited, entry.erase_by, now));
         }
-        if !evidence.reader_leases_expired(now.lower().0) {
+        if !evidence.reader_leases_expired(now.witnessed_lower()) {
             return Ok(Standing::owed(ImagesHeld::KeyLease, entry.erase_by, now));
         }
         match self.images_through(member, issuer, position, now).await? {

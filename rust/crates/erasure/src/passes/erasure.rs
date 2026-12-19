@@ -1092,7 +1092,7 @@ impl Collector {
         if !followed? {
             return Ok(false);
         }
-        let lower = self.time.witness_scope().await?.lower().0;
+        let lower = self.time.witness_scope().await?.witnessed_lower();
         if !evidence.reader_leases_expired(lower) {
             return Ok(false);
         }
