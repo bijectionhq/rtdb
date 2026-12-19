@@ -1,4 +1,5 @@
 import RTDB.Recovery.Image
+import Logkeeper.Fold
 
 namespace RTDB.Recovery.Install
 
@@ -126,10 +127,9 @@ theorem replay_suffix_from_checkpoint (applyEntry : S → E → S) (init : S)
     (source : List E) (through target : Nat) (ordered : through ≤ target) :
     ((source.take target).drop through).foldl applyEntry ((source.take through).foldl applyEntry init) =
       (source.take target).foldl applyEntry init := by
-  rw [← List.foldl_append]
   have atBase : (source.take target).take through = source.take through := by
     rw [List.take_take, Nat.min_eq_left ordered]
-  rw [← atBase, List.take_append_drop]
+  rw [← atBase, ← Logkeeper.Fold.machine_checkpoint, List.take_append_drop]
 
 inductive CursorReplay (source : List E) : Nat → Nat → List E → Prop where
   | stop (cut : Nat) : CursorReplay source cut cut []

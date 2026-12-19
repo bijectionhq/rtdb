@@ -1,4 +1,5 @@
 import Std
+import Logkeeper.Fold
 
 /-!
 | Legacy catalog recovery law | Ordered publication law |
@@ -479,7 +480,8 @@ theorem restored_retirement_preserves_lifetimes (catalog : TableCat) (position h
 theorem catalog_fold_det (start : TableCat) (earlier suffix : List (Pos × Record)) :
     resumeCatalog (checkpoint (foldCatalog start earlier)) suffix =
       foldCatalog start (earlier ++ suffix) := by
-  simp [resumeCatalog, checkpoint_roundtrip, foldCatalog, List.foldl_append]
+  rw [resumeCatalog, checkpoint_roundtrip, foldCatalog, foldCatalog, foldCatalog,
+    Logkeeper.Fold.machine_checkpoint]
 
 theorem retirement_closes_lifetimes (catalog : TableCat) (position : Pos) (entry : Life)
     (openTable : catalog.retired = none) (openLife : entry.removed = none)
