@@ -649,7 +649,11 @@ structure Cut where
     occupies no position in the database's stream. `file` and `sketches` are the
     file publications and the dropped-sketch control of a cut, and `beacon` the
     control an idle writer orders before a park; each occupies a position and
-    changes no fold metadata. -/
+    changes no fold metadata. `packet last` is the Logkeeper packet framing a
+    replica reads with the records: the writer's next append call ends at
+    `last`. Like `genesis` it occupies no position and changes no fold metadata;
+    it is in the log so that a frame's packet end is log data, recomputed by
+    replay (`replayed`), not writer-side state. -/
 inductive Entry where
   | tx (decision : Decision)
   | cut
@@ -659,6 +663,7 @@ inductive Entry where
   | file (table : Table)
   | sketches
   | beacon
+  | packet (last : Nat)
   deriving DecidableEq, Repr
 
 def Entry.isPublish : Entry → Bool
@@ -723,6 +728,7 @@ def absorb (rs : RS) : Entry → RS
   | .publish r =>
     { rs with lsn := rs.lsn + 1, cut := if (rs.pending r).isSome then none else rs.cut, stored := some r }
   | .file _ | .sketches | .beacon => { rs with lsn := rs.lsn + 1 }
+  | .packet _ => rs
 
 /-- Current replay (`43790e6e2a`): a cutless publication names the position
     before it; a re-published root is its immutable stored image, whose stamp is
@@ -762,6 +768,7 @@ def verifyWith (accepts : RS → Root → Bool) (rs : RS) : Entry → Bool
   | .genesis => true
   | .boundary => true
   | .publish r => !rs.owed && accepts rs r
+  | .packet _ => true
 
 def verify (rs : RS) (e : Entry) : Bool := verifyWith RS.accepts rs e
 def verifyMaskFloor (rs : RS) (e : Entry) : Bool := verifyWith RS.acceptsMaskFloor rs e
@@ -804,9 +811,10 @@ def opens : Bool → List Entry → Bool
     | .tx _ | .file _ | .sketches | .beacon => !owed && opens owed es
     | .cut => !owed && opens owed es
     | .publish _ => !owed && opens owed es
+    | .packet _ => opens owed es
 
 theorem owed_false_of_verify {rs : RS} {e : Entry} (ok : verify rs e = true)
-    (plain : e ≠ .genesis ∧ e ≠ .boundary) : rs.owed = false := by
+    (plain : e ≠ .genesis ∧ e ≠ .boundary ∧ ∀ l, e ≠ .packet l) : rs.owed = false := by
   cases ho : rs.owed with
   | false => rfl
   | true =>
@@ -819,6 +827,7 @@ theorem owed_false_of_verify {rs : RS} {e : Entry} (ok : verify rs e = true)
     | file _ => simp [verify, verifyWith, ho] at ok
     | sketches => simp [verify, verifyWith, ho] at ok
     | beacon => simp [verify, verifyWith, ho] at ok
+    | packet l => exact absurd rfl (plain.2.2 l)
 
 /-- A log replay accepts opens every continuing segment with its boundary cut. -/
 theorem replay_opens : ∀ (log : List Entry) (rs r : RS), replay verify rs log = some r →
@@ -842,41 +851,44 @@ theorem replay_opens : ∀ (log : List Entry) (rs r : RS), replay verify rs log 
       show opens false es = true
       exact ih
     | tx _ =>
-      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => (nomatch h), fun _ h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
       simp [ih']
     | cut =>
-      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => (nomatch h), fun _ h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
       simp [ih']
     | publish _ =>
-      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => (nomatch h), fun _ h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
       simp [ih']
     | file _ =>
-      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => (nomatch h), fun _ h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
       simp [ih']
     | sketches =>
-      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => (nomatch h), fun _ h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
       simp [ih']
     | beacon =>
-      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => nomatch h⟩
+      have o := owed_false_of_verify ok ⟨fun h => (nomatch h), fun h => (nomatch h), fun _ h => nomatch h⟩
       have ih' : opens rs.owed es = true := ih
       show (!rs.owed && opens rs.owed es) = true
       rw [o] at ih' ⊢
       simp [ih']
+    | packet _ =>
+      show opens rs.owed es = true
+      exact ih
 
 /-! ## The writer -/
 
@@ -981,6 +993,7 @@ def RS.frame (rs : RS) (segment packet : Nat) (e : Entry) : Option Frame :=
     | .file t => some (.publish t ((rs.cut.map fun c => c.stamp.row).getD rs.stamp.row))
     | .sketches => some .sketchesDropped
     | .beacon => some .beacon
+    | .packet _ => none
   let time : Nat := match e with
     | .tx (.at _ t) => t
     | _ => rs.stamp.time
@@ -995,21 +1008,23 @@ structure Recorder where
   frames : List Frame
 
 /-- The recorder's fold: the writer's entry fold, with the entry's frame appended; a fresh continuing segment moves
-    the segment. -/
+    the segment, and a packet framing moves the packet end. -/
 def Recorder.record (r : Recorder) (e : Entry) : Recorder :=
   { rs := absorb r.rs e
     segment := match e with
       | .genesis => r.segment + 1
       | _ => r.segment
-    packet := r.packet
+    packet := match e with
+      | .packet last => last
+      | _ => r.packet
     frames := r.frames ++ (r.rs.frame r.segment r.packet e).toList }
 
-/-- The writer: the opening replicas replay from (`base`), its own fold (`rs`),
+/-- The writer: the recorder at its incarnation's opening, whose fold replicas replay from (`base`), its own fold (`rs`),
     what it appended since (`log`), its seat, whether a boundary cut is owed
     and in flight (`rolling`), the opened root, the roots whose publications
     landed, the register's published roots and the incarnation's withheld roots. -/
 structure W where
-  base : RS
+  base : Recorder
   rs : RS
   log : List Entry
   segment : Nat
@@ -1026,7 +1041,7 @@ structure W where
   parked : Option Root
 
 def init : W :=
-  { base := opened birth 0 false, rs := opened birth 0 false, log := [], segment := 1, packet := 0, frames := [],
+  { base := ⟨opened birth 0 false, 1, 0, []⟩, rs := opened birth 0 false, log := [], segment := 1, packet := 0, frames := [],
     phase := .serving, rolling := false, armed := false, fenced := false, opening := birth, retained := [],
     register := [birth], withheld := [], parked := none }
 
@@ -1035,7 +1050,7 @@ def W.recorder (w : W) : Recorder := ⟨w.rs, w.segment, w.packet, w.frames⟩
 /-- The writer appends an entry: its fold and record move by the recorder's fold, and its log grows by the entry. -/
 def W.emit (w : W) (e : Entry) : W :=
   let r := w.recorder.record e
-  { w with rs := r.rs, log := w.log ++ [e], segment := r.segment, frames := r.frames }
+  { w with rs := r.rs, log := w.log ++ [e], segment := r.segment, packet := r.packet, frames := r.frames }
 
 /-- The record is a view of the writer: each append moves the writer's record exactly as the recorder's fold moves
     it. The obligation of `Logkeeper.Fold.Morphism.machineView` holds by definition, because the writer has no other
@@ -1100,9 +1115,9 @@ def W.onTx (fx : Fixes) (w : W) (d : Decision) : W :=
 def W.onControl (fx : Fixes) (w : W) (e : Entry) : W :=
   if canAppend fx w ∧ w.rs.cut.isSome = true then w.emit e else w
 
-/-- A seated writer frames its next append call as one packet of `size` positions. -/
+/-- A seated writer frames its next append call as one packet of `size` positions: the framing is in the log. -/
 def W.onPacket (w : W) (size : Nat) : W :=
-  if w.phase = .serving then { w with packet := w.rs.lsn + size } else w
+  if w.phase = .serving then w.emit (.packet (w.rs.lsn + size)) else w
 
 def W.onFlush (fx : Fixes) (w : W) : W :=
   if canAppend fx w ∧ w.rs.cut = none ∧ w.rs.dirty = true then w.emit .cut else w
@@ -1214,7 +1229,7 @@ def W.claimWithheld (fx : Fixes) (w : W) (r : Root) : List Root :=
 
 def W.reopen (fx : Fixes) (w : W) (r : Root) (o : RS) (rolling : Bool) : W :=
   { w with
-    base := o, rs := o, log := [], segment := w.segment + 1, phase := .serving, rolling := rolling, armed := false,
+    base := ⟨o, w.segment + 1, w.packet, w.frames⟩, rs := o, log := [], segment := w.segment + 1, phase := .serving, rolling := rolling, armed := false,
     fenced := false, opening := r, parked := none, withheld := w.claimWithheld fx r }
 
 /-- A wake opens the parked root; the parked segment owes no boundary cut. The
@@ -1277,7 +1292,7 @@ structure Good (rs : RS) : Prop where
 abbrev Free (w : W) : Prop := (w.phase = .serving ∧ w.rolling = false) ∨ w.phase = .recovering
 
 structure Inv (w : W) : Prop where
-  replays : replay verify w.base w.log = some w.rs
+  replays : replay verify w.base.rs w.log = some w.rs
   good : Good w.rs
   seated : Free w → w.rs.owed = false
   withheld : ∀ x, x ∈ Candidates w → x ∈ w.register ∨ x ∈ w.withheld
@@ -1619,7 +1634,7 @@ theorem inv_packet {w : W} (I : Inv w) (size : Nat) : Inv (w.onPacket size) := b
   unfold W.onPacket
   by_cases a : w.phase = .serving
   · rw [ite_eq_left a]
-    exact ⟨I.replays, I.good, I.seated, I.withheld, I.armed, I.fenced⟩
+    exact inv_emit I rfl I.good I.seated
   · rw [ite_eq_right a]
     exact I
 
@@ -1861,7 +1876,7 @@ theorem settled {w : W} (h : Reachable fixed w) : Inv w := by
 
 /-- Replay completeness (histories 1 and 2): what the writer appended since its
     opening replays from that opening to the writer's own state. -/
-theorem replay_total {w : W} (h : Reachable fixed w) : replay verify w.base w.log = some w.rs :=
+theorem replay_total {w : W} (h : Reachable fixed w) : replay verify w.base.rs w.log = some w.rs :=
   (settled h).replays
 
 /-- Both writer choices at any reachable pending cut pass replay. -/
@@ -1872,8 +1887,8 @@ theorem republish_accepted {w : W} (h : Reachable fixed w) {c : Cut} (hc : w.rs.
 /-- History 2: on every schedule, the first entry the writer appends on a
     continuing segment is its boundary cut, whatever runs between the segment's
     install and that cut. -/
-theorem opens_with_boundary {w : W} (h : Reachable fixed w) : opens w.base.owed w.log = true :=
-  replay_opens w.log w.base w.rs (replay_total h)
+theorem opens_with_boundary {w : W} (h : Reachable fixed w) : opens w.base.rs.owed w.log = true :=
+  replay_opens w.log w.base.rs w.rs (replay_total h)
 
 /-- History 2: a free writer owes no boundary cut. -/
 theorem serving_not_owed {w : W} (h : Reachable fixed w) (f : Free w) : w.rs.owed = false :=
@@ -2007,7 +2022,7 @@ theorem withdrawn_stays {w : W} (p : w.phase = .withdrawn) (e : Event) (nc : ∀
     show (if canAppend fixed w ∧ w.rs.cut.isSome = true then w.emit .sketches else w) = w
     rw [ite_eq_right (fun h : canAppend fixed w ∧ w.rs.cut.isSome = true => ns h.1.1)]
   | packet size =>
-    show (if w.phase = .serving then { w with packet := w.rs.lsn + size } else w) = w
+    show (if w.phase = .serving then w.emit (.packet (w.rs.lsn + size)) else w) = w
     rw [ite_eq_right ns]
 
 /-- The Settlement law of the retry verdict, for `fixed`: once fence evidence (the `revoked` top) has been
@@ -2105,6 +2120,346 @@ theorem no_stranded_seat {w : W} (h : Reachable fixed w) (epoch held : Nat) :
   · have resolved := roll_resolves h (seatPhase_serving p) r
     exact Or.inr (Or.inr (Or.inr (Or.inr ⟨p, r, resolved.1.2.2, resolved.2⟩)))
 
+/-! ## Replay recomputes the record; the writer refines every guarded log (history 5)
+
+The writer's record is a Fold of its log: replaying `w.log` from the incarnation's opening `w.base` through
+`Recorder.record` (`Logkeeper.Fold.machine Recorder.record`) recomputes the writer's recorder, frames, segment and
+packet end included (`replayed`, `frames_fold`), on every schedule of every fix set that settles a lost reply from the
+log. The packet framing is an entry (`Entry.packet`), so nothing a frame records is writer-side data the log lacks.
+Countermodel `Control.blind_unrecorded`: a writer that takes a landed publication as absent logs it unrecorded.
+
+Conversely, every log the writer's own append guard admits (`Appends`, from a reachable writer) is appended by a
+`Schedule` run (`drive`, `advance`), whose record is the recorder Fold of that log (`refines`). Replay acceptance is
+not enough (`Control.replay_not_writer`: replay accepts two cuts in a row, the writer never appends them). The writer
+view of a Logkeeper ideal run (`Logkeeper.Ideal.WriterView`) is such a log; `Chosen.ideal_drives` drives the writer by
+it. -/
+
+/-- The writer's record is the recorder's fold of its log from its opening. -/
+def Recorded (w : W) : Prop := w.log.foldl Recorder.record w.base = w.recorder
+
+theorem recorded_init : Recorded init := rfl
+
+theorem recorded_of {w v : W} (h : Recorded w) (log : v.log = w.log) (base : v.base = w.base)
+    (rec : v.recorder = w.recorder) : Recorded v := by
+  show v.log.foldl Recorder.record v.base = v.recorder
+  rw [log, base, rec]
+  exact h
+
+/-- An append moves the record by the recorder's fold (`Logkeeper.Fold.machine_checkpoint`). -/
+theorem recorded_emit {w : W} (h : Recorded w) (e : Entry) : Recorded (w.emit e) := by
+  show (w.log ++ [e]).foldl Recorder.record w.base = w.recorder.record e
+  exact (_root_.Logkeeper.Fold.machine_checkpoint Recorder.record w.base w.log [e]).trans
+    (congrArg (fun r => [e].foldl Recorder.record r) h)
+
+theorem recorded_lands {w : W} (h : Recorded w) (fx : Fixes) (r : Root) : Recorded (w.lands fx r) :=
+  recorded_of (recorded_emit h (.publish r)) rfl rfl rfl
+
+theorem recorded_reopen (fx : Fixes) (w : W) (r : Root) (o : RS) (rolling : Bool) :
+    Recorded (w.reopen fx r o rolling) := rfl
+
+theorem recorded_beaconed {w : W} (h : Recorded w) : Recorded w.beaconed := by
+  unfold W.beaconed
+  split
+  · exact recorded_emit h .beacon
+  · exact h
+
+theorem recorded_parkOn {w : W} (h : Recorded w) (r : Root) (registered : Bool) :
+    Recorded (w.parkOn r registered) := by
+  unfold W.parkOn
+  split <;> exact recorded_of h rfl rfl rfl
+
+/-- Every event keeps the record a fold of the log, for a writer that settles a lost reply from the log. -/
+theorem recorded_step {fx : Fixes} (k : fx.knowsOutcome = true) {w : W} (h : Recorded w) :
+    ∀ e, Recorded (step fx w e)
+  | .tx d => by
+    show Recorded (w.onTx fx d)
+    unfold W.onTx
+    split
+    · exact recorded_emit h (.tx d)
+    · split <;> exact recorded_of h rfl rfl rfl
+  | .flush => by
+    show Recorded (w.onFlush fx)
+    unfold W.onFlush
+    split
+    · exact recorded_emit h .cut
+    · exact h
+  | .publish rp => by
+    show Recorded (w.onPublish fx rp)
+    unfold W.onPublish
+    split
+    · split
+      · exact recorded_lands h fx _
+      · exact h
+    · exact h
+  | .fault => h
+  | .lost rp => by
+    show Recorded (w.onLost fx rp)
+    unfold W.onLost
+    split
+    · split
+      · split
+        · exact recorded_of (recorded_lands h fx _) rfl rfl rfl
+        · rename_i blind
+          exact absurd k blind
+      · exact h
+    · exact h
+  | .catalogRoot => by
+    show Recorded (w.onCatalogRoot fx)
+    unfold W.onCatalogRoot
+    split
+    · exact recorded_lands h fx _
+    · exact h
+  | .promote r => by
+    show Recorded (w.onPromote r)
+    unfold W.onPromote
+    split <;> exact recorded_of h rfl rfl rfl
+  | .roll => by
+    show Recorded (w.onRoll fx)
+    unfold W.onRoll
+    split
+    · exact recorded_of (recorded_emit h .genesis) rfl rfl rfl
+    · exact h
+  | .boundaryCut => by
+    show Recorded w.onBoundaryCut
+    unfold W.onBoundaryCut
+    split
+    · exact recorded_of (recorded_emit h .boundary) rfl rfl rfl
+    · exact h
+  | .boundaryFails => by
+    show Recorded (w.onBoundaryFails fx)
+    unfold W.onBoundaryFails
+    split
+    · split <;> exact recorded_of h rfl rfl rfl
+    · exact h
+  | .interrupt => by
+    show Recorded (w.onInterrupt fx)
+    unfold W.onInterrupt
+    split <;> exact recorded_of h rfl rfl rfl
+  | .retry (.decided _) => by
+    show Recorded (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w)
+    split <;> exact recorded_of h rfl rfl rfl
+  | .retry .pending => by
+    show Recorded (if w.phase = .recovering ∧ w.armed = true then { w with armed := fx.backgroundRetry } else w)
+    split <;> exact recorded_of h rfl rfl rfl
+  | .retry .revoked => by
+    show Recorded (if w.phase = .recovering ∧ w.armed = true then
+      (if fx.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
+       else { w with fenced := true, armed := fx.backgroundRetry }) else w)
+    split
+    · split <;> exact recorded_of h rfl rfl rfl
+    · exact h
+  | .withdraw => by
+    show Recorded w.onWithdraw
+    unfold W.onWithdraw
+    split <;> exact recorded_of h rfl rfl rfl
+  | .park registered => by
+    show Recorded (w.onPark fx registered)
+    unfold W.onPark
+    split
+    · exact recorded_parkOn (recorded_beaconed h) _ registered
+    · exact h
+  | .wake wall => by
+    show Recorded (w.onWake fx wall)
+    unfold W.onWake
+    split
+    · split
+      · exact recorded_reopen fx _ _ _ false
+      · exact h
+    · exact h
+  | .claim r wall => by
+    show Recorded (w.reopen fx r (opened r wall true) true)
+    exact recorded_reopen fx w r _ true
+  | .file t => by
+    show Recorded (w.onControl fx (.file t))
+    unfold W.onControl
+    split
+    · exact recorded_emit h (.file t)
+    · exact h
+  | .dropSketches => by
+    show Recorded (w.onControl fx .sketches)
+    unfold W.onControl
+    split
+    · exact recorded_emit h .sketches
+    · exact h
+  | .packet size => by
+    show Recorded (w.onPacket size)
+    unfold W.onPacket
+    split
+    · exact recorded_emit h (.packet (w.rs.lsn + size))
+    · exact h
+
+/-- **Replay recomputes the record** (history 5): on every schedule of a writer that settles a lost reply from the
+    log, replaying its log from its opening through the recorder's fold recomputes its recorder: frames, segment and
+    packet end. An instance of `Logkeeper.Fold.machine_invariant`. -/
+theorem replayed {fx : Fixes} (k : fx.knowsOutcome = true) {w : W} (h : Reachable fx w) :
+    w.log.foldl Recorder.record w.base = w.recorder := by
+  obtain ⟨es, rfl⟩ := h
+  have r : Recorded ((_root_.Logkeeper.Fold.machine (step fx)).run es init) := by
+    rw [_root_.Logkeeper.Fold.machine_run]
+    exact _root_.Logkeeper.Fold.machine_invariant (step fx) Recorded (fun s e hs => recorded_step k hs e) es init
+      recorded_init
+  exact r
+
+/-- **Frames are a Fold of the log**: the writer's frames are the frames of the recorder machine's run
+    (`Logkeeper.Fold.machine Recorder.record`) over its log from its opening. -/
+theorem frames_fold {fx : Fixes} (k : fx.knowsOutcome = true) {w : W} (h : Reachable fx w) :
+    w.frames = ((_root_.Logkeeper.Fold.machine Recorder.record).run w.log w.base).frames :=
+  (congrArg Recorder.frames ((_root_.Logkeeper.Fold.machine_run Recorder.record w.log w.base).trans
+    (replayed k h))).symm
+
+/-- The event by which the fixed writer appends an entry: a publication names the pending cut's root (or, with no
+    cut, the head's catalog root), a beacon is the idle park's, and a packet framing declares its size from the head. -/
+def drive (w : W) : Entry → Event
+  | .tx d => .tx d
+  | .cut => .flush
+  | .genesis => .roll
+  | .boundary => .boundaryCut
+  | .publish r =>
+    match w.rs.cut with
+    | some c => .publish (decide (r = w.rs.rootFor c true))
+    | none => .catalogRoot
+  | .file t => .file t
+  | .sketches => .dropSketches
+  | .beacon => .park false
+  | .packet last => .packet (last - w.rs.lsn)
+
+/-- The fixed writer's own guard for appending an entry: exactly what its event requires before it appends. -/
+def Appends (w : W) : Entry → Prop
+  | .tx _ => canAppend fixed w
+  | .cut => canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true
+  | .genesis => canAppend fixed w ∧ w.rolling = false
+  | .boundary => w.phase = .serving ∧ w.rolling = true
+  | .publish r => canAppend fixed w ∧
+      ((∃ c, w.rs.cut = some c ∧ (r = w.rs.rootFor c true ∨ r = w.rs.rootFor c false)) ∨
+        (w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true ∧ r = w.rs.current))
+  | .file _ | .sketches => canAppend fixed w ∧ w.rs.cut.isSome = true
+  | .beacon => canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.rs.lsn = w.opening.through
+  | .packet last => w.phase = .serving ∧ w.rs.lsn ≤ last
+
+/-- One driven append. -/
+def advance (w : W) (e : Entry) : W := step fixed w (drive w e)
+
+/-- A guarded entry is appended by its event, and the opening does not move. -/
+theorem advance_emits {w : W} : ∀ (e : Entry), Appends w e →
+    (advance w e).log = w.log ++ [e] ∧ (advance w e).base = w.base
+  | .tx d, a => by
+    have a' : canAppend fixed w := a
+    show (w.onTx fixed d).log = _ ∧ (w.onTx fixed d).base = _
+    unfold W.onTx
+    rw [ite_eq_left a']
+    exact ⟨rfl, rfl⟩
+  | .cut, a => by
+    have a' : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true := a
+    show (w.onFlush fixed).log = _ ∧ (w.onFlush fixed).base = _
+    unfold W.onFlush
+    rw [ite_eq_left a']
+    exact ⟨rfl, rfl⟩
+  | .genesis, a => by
+    have a' : canAppend fixed w ∧ w.rolling = false := a
+    show (w.onRoll fixed).log = _ ∧ (w.onRoll fixed).base = _
+    unfold W.onRoll
+    rw [ite_eq_left a']
+    exact ⟨rfl, rfl⟩
+  | .boundary, a => by
+    have a' : w.phase = .serving ∧ w.rolling = true := a
+    show w.onBoundaryCut.log = _ ∧ w.onBoundaryCut.base = _
+    unfold W.onBoundaryCut
+    rw [ite_eq_left a']
+    exact ⟨rfl, rfl⟩
+  | .publish r, a => by
+    have a' : canAppend fixed w ∧
+        ((∃ c, w.rs.cut = some c ∧ (r = w.rs.rootFor c true ∨ r = w.rs.rootFor c false)) ∨
+          (w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true ∧ r = w.rs.current)) := a
+    obtain ⟨ca, choice⟩ := a'
+    rcases choice with ⟨c, hc, named⟩ | ⟨hc, hd, due, rfl⟩
+    · have root : w.rs.rootFor c (decide (r = w.rs.rootFor c true)) = r := by
+        by_cases t : r = w.rs.rootFor c true
+        · rw [decide_eq_true t]
+          exact t.symm
+        · rw [decide_eq_false t]
+          exact (named.resolve_left t).symm
+      have ev : drive w (.publish r) = .publish (decide (r = w.rs.rootFor c true)) := by
+        simp only [drive, hc]
+      show (step fixed w (drive w (.publish r))).log = _ ∧ (step fixed w (drive w (.publish r))).base = _
+      rw [ev]
+      show (w.onPublish fixed (decide (r = w.rs.rootFor c true))).log = _ ∧
+        (w.onPublish fixed (decide (r = w.rs.rootFor c true))).base = _
+      unfold W.onPublish
+      rw [hc]
+      show (if canAppend fixed w then w.lands fixed (w.rs.rootFor c (decide (r = w.rs.rootFor c true))) else w).log = _ ∧
+        (if canAppend fixed w then w.lands fixed (w.rs.rootFor c (decide (r = w.rs.rootFor c true))) else w).base = _
+      rw [ite_eq_left ca, root]
+      exact ⟨rfl, rfl⟩
+    · have ev : drive w (.publish w.rs.current) = .catalogRoot := by
+        simp only [drive, hc]
+      show (step fixed w (drive w (.publish w.rs.current))).log = _ ∧
+        (step fixed w (drive w (.publish w.rs.current))).base = _
+      rw [ev]
+      show (w.onCatalogRoot fixed).log = _ ∧ (w.onCatalogRoot fixed).base = _
+      unfold W.onCatalogRoot
+      have due' : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true :=
+        ⟨ca, hc, hd, due⟩
+      rw [ite_eq_left due']
+      exact ⟨rfl, rfl⟩
+  | .file t, a => by
+    have a' : canAppend fixed w ∧ w.rs.cut.isSome = true := a
+    show (w.onControl fixed (.file t)).log = _ ∧ (w.onControl fixed (.file t)).base = _
+    unfold W.onControl
+    rw [ite_eq_left a']
+    exact ⟨rfl, rfl⟩
+  | .sketches, a => by
+    have a' : canAppend fixed w ∧ w.rs.cut.isSome = true := a
+    show (w.onControl fixed .sketches).log = _ ∧ (w.onControl fixed .sketches).base = _
+    unfold W.onControl
+    rw [ite_eq_left a']
+    exact ⟨rfl, rfl⟩
+  | .beacon, a => by
+    have a' : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.rs.lsn = w.opening.through := a
+    obtain ⟨ca, hc, hd, hl⟩ := a'
+    have b : w.beaconed = w.emit .beacon := by
+      unfold W.beaconed
+      rw [ite_eq_left hl]
+    have parks : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false := ⟨ca, hc, hd⟩
+    show (w.onPark fixed false).log = _ ∧ (w.onPark fixed false).base = _
+    unfold W.onPark
+    rw [ite_eq_left parks, b]
+    exact ⟨rfl, rfl⟩
+  | .packet last, a => by
+    have a' : w.phase = .serving ∧ w.rs.lsn ≤ last := a
+    show (w.onPacket (last - w.rs.lsn)).log = _ ∧ (w.onPacket (last - w.rs.lsn)).base = _
+    unfold W.onPacket
+    rw [ite_eq_left a'.1, Nat.add_sub_of_le a'.2]
+    exact ⟨rfl, rfl⟩
+
+/-- A guarded log is appended by the driven run, from the same opening. -/
+theorem drive_run : ∀ (L : List Entry) (w : W), _root_.Logkeeper.Fold.guarded Appends advance w L →
+    (L.foldl advance w).log = w.log ++ L ∧ (L.foldl advance w).base = w.base
+  | [], w, _ => ⟨(List.append_nil w.log).symm, rfl⟩
+  | e :: es, w, g => by
+    have g' := (_root_.Logkeeper.Fold.guarded_cons Appends advance w e es).1 g
+    have one := advance_emits e g'.1
+    have rest := drive_run es (advance w e) g'.2
+    refine ⟨?_, rest.2.trans one.2⟩
+    show (es.foldl advance (advance w e)).log = w.log ++ e :: es
+    rw [rest.1, one.1]
+    exact List.append_assoc w.log [e] es
+
+/-- **Refinement** (history 5): every log the writer's own append guard admits from a reachable writer is the log
+    of a `Schedule` run (`advance`, a run of `step fixed`) from the same opening, and that run's record is the
+    recorder Fold of the log (`replayed`). -/
+theorem refines {w : W} (h : Reachable fixed w) (L : List Entry)
+    (g : _root_.Logkeeper.Fold.guarded Appends advance w L) :
+    Reachable fixed (L.foldl advance w) ∧ (L.foldl advance w).log = w.log ++ L ∧
+      (L.foldl advance w).base = w.base ∧
+      (L.foldl advance w).recorder = (w.log ++ L).foldl Recorder.record w.base := by
+  have reach : Reachable fixed (L.foldl advance w) :=
+    _root_.Logkeeper.Fold.machine_invariant advance (Reachable fixed) (fun s e hs => reachable_step hs (drive s e))
+      L w h
+  have run := drive_run L w g
+  refine ⟨reach, run.1, run.2, ?_⟩
+  rw [← run.1, ← run.2]
+  exact (replayed (fx := fixed) rfl reach).symm
+
 /-! ## Negative controls
 
 Each schedule is run by the revision named; `decide` evaluates it. -/
@@ -2131,8 +2486,8 @@ def keeping : Root := ⟨5, 0, ⟨7, 0, 0⟩, 3⟩
 def faultThenTx : List Event := [.claim opening 0, .boundaryCut, .fault, tx, .publish true]
 
 theorem live_head :
-    replay verifyLiveHead (exec fixed init faultThenTx).base (exec fixed init faultThenTx).log = none ∧
-      replay verify (exec fixed init faultThenTx).base (exec fixed init faultThenTx).log =
+    replay verifyLiveHead (exec fixed init faultThenTx).base.rs (exec fixed init faultThenTx).log = none ∧
+      replay verify (exec fixed init faultThenTx).base.rs (exec fixed init faultThenTx).log =
         some (exec fixed init faultThenTx).rs := by
   decide
 
@@ -2141,10 +2496,10 @@ theorem live_head :
 def wallAhead : List Event := [.claim opening 9, .boundaryCut, .publish true]
 
 theorem live_floor :
-    replay verifyLiveFloor (exec fixed init wallAhead).base (exec fixed init wallAhead).log = none ∧
-      replay verifyMaskFloor (exec fixed init wallAhead).base (exec fixed init wallAhead).log =
+    replay verifyLiveFloor (exec fixed init wallAhead).base.rs (exec fixed init wallAhead).log = none ∧
+      replay verifyMaskFloor (exec fixed init wallAhead).base.rs (exec fixed init wallAhead).log =
         some (exec fixed init wallAhead).rs ∧
-      replay verify (exec fixed init wallAhead).base (exec fixed init wallAhead).log =
+      replay verify (exec fixed init wallAhead).base.rs (exec fixed init wallAhead).log =
         some (exec fixed init wallAhead).rs := by
   decide
 
@@ -2153,8 +2508,8 @@ theorem live_floor :
 def wallPrunes : List Event := [.claim keeping 9, .boundaryCut, .publish true]
 
 theorem floor_prune :
-    replay verifyMaskFloor (exec fixed init wallPrunes).base (exec fixed init wallPrunes).log = none ∧
-      replay verify (exec fixed init wallPrunes).base (exec fixed init wallPrunes).log =
+    replay verifyMaskFloor (exec fixed init wallPrunes).base.rs (exec fixed init wallPrunes).log = none ∧
+      replay verify (exec fixed init wallPrunes).base.rs (exec fixed init wallPrunes).log =
         some (exec fixed init wallPrunes).rs := by
   decide
 
@@ -2167,8 +2522,8 @@ theorem roll_strands :
     (exec before9f760 init [.roll, .boundaryFails]).phase = .serving ∧
       (exec before9f760 init [.roll, .boundaryFails]).rolling = false ∧
       (exec before9f760 init [.roll, .boundaryFails]).rs.owed = true ∧
-      replay verify (exec before9f760 init rollFails).base (exec before9f760 init rollFails).log = none ∧
-      opens (exec before9f760 init rollRaced).base.owed (exec before9f760 init rollRaced).log = false ∧
+      replay verify (exec before9f760 init rollFails).base.rs (exec before9f760 init rollFails).log = none ∧
+      opens (exec before9f760 init rollRaced).base.rs.owed (exec before9f760 init rollRaced).log = false ∧
       (exec fixed init [.roll, .boundaryFails]).phase = .withdrawn ∧
       (exec fixed init rollRaced).log = [.genesis, .boundary] := by
   decide
@@ -2239,8 +2594,8 @@ theorem fence_retracts :
 def lostThenRetry : List Event := [.claim opening 0, .boundaryCut, .lost true, .publish true]
 
 theorem blind_republish :
-    replay verify (exec blind init lostThenRetry).base (exec blind init lostThenRetry).log = none ∧
-      replay verify (exec fixed init lostThenRetry).base (exec fixed init lostThenRetry).log =
+    replay verify (exec blind init lostThenRetry).base.rs (exec blind init lostThenRetry).log = none ∧
+      replay verify (exec fixed init lostThenRetry).base.rs (exec fixed init lostThenRetry).log =
         some (exec fixed init lostThenRetry).rs := by
   decide
 
@@ -2286,6 +2641,32 @@ theorem idle_park_beacons :
       (exec fixed init (idleEvents ++ [.park true])).parked.map Root.through = some 4 ∧
       (exec fixed init (idleEvents ++ [.park true])).frames.getLast?.map Frame.kind = some .beacon := by
   decide
+
+/-- Countermodel for `replayed`'s hypothesis: a writer that takes a landed publication's lost reply as absence
+    appends the publication to its log without recording it, so replaying its log records one frame more than the
+    writer did; the writer that settles the reply from the log records exactly what replay recomputes. -/
+def lostOnce : List Event := [.claim opening 0, .boundaryCut, .lost true]
+
+theorem blind_unrecorded :
+    ((exec blind init lostOnce).log.foldl Recorder.record (exec blind init lostOnce).base).frames.length =
+        (exec blind init lostOnce).frames.length + 1 ∧
+      ((exec fixed init lostOnce).log.foldl Recorder.record (exec fixed init lostOnce).base).frames =
+        (exec fixed init lostOnce).frames := by
+  decide
+
+/-- A transaction, then two cuts with no publication between. -/
+def twoCuts : List Entry := [.tx (.at .sibling 0), .cut, .cut]
+
+/-- Countermodel for refinement through replay acceptance alone (`refines` takes the writer's guard): replay checks a
+    cut against the owed boundary only, so it accepts a second cut while the first is pending; the writer cuts only
+    with no cut pending, so no guarded run appends that log. -/
+theorem replay_not_writer :
+    (replay verify init.base.rs twoCuts).isSome = true ∧
+      ¬ _root_.Logkeeper.Fold.guarded Appends advance init twoCuts := by
+  refine ⟨by decide, fun g => ?_⟩
+  obtain ⟨_, _, third, _⟩ := g
+  obtain ⟨_, pending, _⟩ := third
+  exact absurd pending (by decide)
 
 end Control
 

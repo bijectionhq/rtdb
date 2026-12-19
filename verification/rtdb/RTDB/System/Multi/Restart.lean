@@ -2,6 +2,7 @@ import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.NativeHistory
 import RTDB.System.Multi.RetirementA
 import RTDB.Writer.Schedule
+import Logkeeper.Ideal.WriterView
 
 set_option autoImplicit false
 set_option maxRecDepth 8192
@@ -1242,14 +1243,17 @@ theorem runs : Schedule.Reachable fixed live :=
   ⟨oldEvents ++ liveEvents false,
     _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init oldEvents (liveEvents false)⟩
 
-/-- The native frames are the run's record: every frame is recorded by one entry of the run, at its position, placed
-    in the stream imported at 40, and every entry records one frame. -/
+/-- The native frames are the run's record, placed in the stream imported at 40, one at each position, and the record
+    is what replaying the successor's log from its opening recomputes (`Schedule.frames_fold`): the predecessor's
+    frames are the opening's, recomputed in turn from the predecessor's log. -/
 theorem embedding :
     NativeHistory.frames = live.frames.map (Frame.shift 40) ∧
-      live.frames.length = (old.log ++ live.log).length ∧
+      live.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run live.log live.base).frames ∧
+      live.base.frames = old.frames ∧
+      old.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run old.log old.base).frames ∧
       live.frames.map Frame.lsn = List.range' 1 15 ∧
-      live.base = opened opening 0 true ∧ old.base = init.base :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+      live.base.rs = opened opening 0 true ∧ old.base = init.base :=
+  ⟨rfl, Schedule.frames_fold (fx := fixed) rfl runs, rfl, Schedule.frames_fold (fx := fixed) rfl ⟨oldEvents, rfl⟩, rfl, rfl, rfl⟩
 
 /-- The published root covers 3, the position its native `rootPublish` frame covers. -/
 theorem covers :
@@ -1270,8 +1274,8 @@ theorem evidence {R : Type} (row : Nat → R) :
 
 /-- `Schedule.replay_total` and `Schedule.opens_with_boundary` at both incarnations of the primary history. -/
 theorem replays :
-    replay verify old.base old.log = some old.rs ∧ replay verify live.base live.log = some live.rs ∧
-      Schedule.opens live.base.owed live.log = true :=
+    replay verify old.base.rs old.log = some old.rs ∧ replay verify live.base.rs live.log = some live.rs ∧
+      Schedule.opens live.base.rs.owed live.log = true :=
   ⟨Schedule.replay_total ⟨oldEvents, rfl⟩, Schedule.replay_total runs, Schedule.opens_with_boundary runs⟩
 
 /-- `NativePublication.won` at the `Schedule` level: the promoted root is registered, and no basis candidate is
@@ -1304,13 +1308,19 @@ theorem runs : Schedule.Reachable fixed live := by
   simp only [_root_.Logkeeper.Fold.machine_run]
   exact _root_.Logkeeper.Fold.machine_checkpoint_three (Schedule.step fixed) init firstEvents middleEvents liveEvents
 
-/-- The native frames are the run's record, through the lost publication and the takeover's two owed files. -/
+/-- The native frames are the run's record, through the lost publication and the takeover's two owed files, and each
+    incarnation's record is what replaying its log from its opening recomputes (`Schedule.frames_fold`). -/
 theorem embedding :
     NativeHistory.alternate = live.frames.map (Frame.shift 40) ∧
-      live.frames.length = (first.log ++ lost.log ++ live.log).length ∧
+      live.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run live.log live.base).frames ∧
+      live.base.frames = lost.frames ∧
+      lost.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run lost.log lost.base).frames ∧
+      lost.base.frames = first.frames ∧
+      first.frames = ((_root_.Logkeeper.Fold.machine Schedule.Recorder.record).run first.log first.base).frames ∧
       live.frames.map Frame.lsn = List.range' 1 19 ∧
-      lost.base = opened middle 0 true ∧ live.base = opened taken 0 true :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+      lost.base.rs = opened middle 0 true ∧ live.base.rs = opened taken 0 true :=
+  ⟨rfl, Schedule.frames_fold (fx := fixed) rfl runs, rfl, Schedule.frames_fold (fx := fixed) rfl lost_runs, rfl,
+    Schedule.frames_fold (fx := fixed) rfl ⟨firstEvents, rfl⟩, rfl, rfl, rfl⟩
 
 /-- Both roots cover the positions their native `rootPublish` frames cover: 2, and the lost publication at 11. -/
 theorem covers :
@@ -1334,9 +1344,9 @@ theorem evidence {R : Type} (row : Nat → R) :
     (NativeHistory.Alt.dispatch row).2.1⟩
 
 theorem replays :
-    replay verify first.base first.log = some first.rs ∧ replay verify lost.base lost.log = some lost.rs ∧
-      replay verify live.base live.log = some live.rs ∧
-      Schedule.opens lost.base.owed lost.log = true ∧ Schedule.opens live.base.owed live.log = true :=
+    replay verify first.base.rs first.log = some first.rs ∧ replay verify lost.base.rs lost.log = some lost.rs ∧
+      replay verify live.base.rs live.log = some live.rs ∧
+      Schedule.opens lost.base.rs.owed lost.log = true ∧ Schedule.opens live.base.rs.owed live.log = true :=
   ⟨Schedule.replay_total ⟨firstEvents, rfl⟩, Schedule.replay_total lost_runs, Schedule.replay_total runs,
     Schedule.opens_with_boundary lost_runs, Schedule.opens_with_boundary runs⟩
 
@@ -1418,20 +1428,80 @@ theorem parked_placed {R : Type} (row : Nat → R) (registered : Bool) :
 /-- `Schedule.replay_total` and the wake: the parked run replays, and a reader opening the parked root at the same
     clock replays nothing past it. -/
 theorem parked_replays (registered : Bool) :
-    replay verify (parked registered).base (parked registered).log = some (parked registered).rs ∧
-      Schedule.opens (parked registered).base.owed (parked registered).log = true :=
+    replay verify (parked registered).base.rs (parked registered).log = some (parked registered).rs ∧
+      Schedule.opens (parked registered).base.rs.owed (parked registered).log = true :=
   ⟨Schedule.replay_total (parked_runs registered), Schedule.opens_with_boundary (parked_runs registered)⟩
 
 /-- Control: the park before placement (Phase 18's `Schedule.onPark`) published the head's root before parking. On
     this history that is a publication the native cold seal does not have: the run is one entry longer than the
-    frames through 15, so it records a frame the native history does not have. -/
+    frames through 15, so it records a frame the native history does not have. The parked log is the boundary cut,
+    the packet framing, the two owed files and the replacement publication. -/
 theorem publishing_park_misplaced :
     let w := exec fixed lost promotedEvents
     ((w.lands fixed w.rs.current).parkOn w.rs.current true).log.length = (parked true).log.length + 1 ∧
       ((w.lands fixed w.rs.current).parkOn w.rs.current true).frames.length = (parked true).frames.length + 1 ∧
-      (parked true).log.length = 4 := by
+      (parked true).log.length = 5 := by
   decide
 
 end Alternate
+
+/-! ## Every ideal run drives the writer (history 5)
+
+A Logkeeper ideal run carries records, not writer events. The writer view (`Logkeeper.Ideal.WriterView`, a
+`Catalog.CutView` instance, owner decision 2) reads the entries an annotation `a` decodes from the run's history, each
+at its position, through a cut. Read through `driven` (the machine of `Schedule.advance`), it is a `Schedule` run:
+when the writer's own guard admits the decoded log (`Schedule.Appends`), the run's log is that log and its record is
+the recorder Fold of it (`ideal_drives`, from `Schedule.refines` and `Schedule.replayed`). By the view's run law
+(`WriterView.read_steps`), every later state of the ideal run drives the same writer, unless the segment that committed
+the cut is declared lost (`ideal_run_drives`). The guard is needed: replay acceptance alone admits logs no writer
+appends (`Schedule.Control.replay_not_writer`). The chosen histories above are two such runs, with every frame
+placed (`Primary.embedding`, `Alternate.embedding`).
+-/
+
+open Schedule (advance Appends Recorder)
+
+/-- The writer driven by placed entries: the machine of `Schedule.advance`, each entry read at its position. -/
+def driven : _root_.Logkeeper.Fold.Fold (Nat × Entry) (W → W) :=
+  _root_.Logkeeper.Fold.machine (fun w (pe : Nat × Entry) => advance w pe.2)
+
+/-- The entries an annotation decodes from an ideal state's history through position `c`. -/
+def idealLog {K Wk R X : Type} [DecidableEq K] (a : R → Option Entry) (s : _root_.Logkeeper.Ideal.Sys K Wk R X)
+    (c : Nat) : List Entry :=
+  (_root_.Logkeeper.Ideal.WriterView.events a (_root_.Logkeeper.Ideal.history s) c).map Prod.snd
+
+/-- **An ideal state drives the writer**: the writer view of an ideal state at an admitted cut, read through `driven`
+    from the writer's birth, is a reachable `Schedule` writer whose log is the decoded history through the cut and
+    whose record is the recorder Fold of that log, whenever the writer's own guard admits it. -/
+theorem ideal_drives {K Wk R X : Type} [DecidableEq K] (a : R → Option Entry)
+    (s : _root_.Logkeeper.Ideal.Sys K Wk R X) (v : _root_.Logkeeper.Catalog.CutView.View)
+    (h1 : v.floor ≤ v.cut) (h2 : v.cut ≤ v.head)
+    (g : _root_.Logkeeper.Fold.guarded Appends advance init (idealLog a s v.cut)) :
+    ∃ w, (_root_.Logkeeper.Ideal.WriterView.read a driven s v).map (fun f => f init) = some w ∧
+      Schedule.Reachable fixed w ∧ w.log = idealLog a s v.cut ∧
+      w.recorder = w.log.foldl Recorder.record init.base := by
+  have r := Schedule.refines (w := init) ⟨[], rfl⟩ (idealLog a s v.cut) g
+  refine ⟨(idealLog a s v.cut).foldl advance init, ?_, r.1, r.2.1, ?_⟩
+  · rw [_root_.Logkeeper.Ideal.WriterView.read_admitted a driven s v h1 h2]
+    show some (driven.run (_root_.Logkeeper.Ideal.WriterView.events a (_root_.Logkeeper.Ideal.history s) v.cut) init) =
+      some ((idealLog a s v.cut).foldl advance init)
+    rw [driven, _root_.Logkeeper.Fold.machine_run, idealLog, List.foldl_map]
+  · rw [r.2.1]
+    exact r.2.2.2
+
+/-- **The ideal run drives the writer**: every later state of the run reads the same writer view through a cut the
+    current segment committed (`WriterView.read_steps`), so it drives the writer `ideal_drives` gives, unless that
+    segment is declared lost. -/
+theorem ideal_run_drives {K Wk R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+    (hinj : _root_.Logkeeper.Ideal.ChainInjective H) {s t : _root_.Logkeeper.Ideal.Sys K Wk R X}
+    (reach : _root_.Logkeeper.Ideal.Reachable H d0 s) {S time : Nat} (hot : s.head = .hot S)
+    (installed : s.installed S = some time) (a : R → Option Entry) (v : _root_.Logkeeper.Catalog.CutView.View)
+    (committed : _root_.Logkeeper.Ideal.Committed s S v.cut) (run : _root_.Logkeeper.Ideal.Steps H d0 s t)
+    (unlost : t.lost S = none) (h1 : v.floor ≤ v.cut) (h2 : v.cut ≤ v.head)
+    (g : _root_.Logkeeper.Fold.guarded Appends advance init (idealLog a s v.cut)) :
+    ∃ w, (_root_.Logkeeper.Ideal.WriterView.read a driven t v).map (fun f => f init) = some w ∧
+      Schedule.Reachable fixed w ∧ w.log = idealLog a s v.cut ∧
+      w.recorder = w.log.foldl Recorder.record init.base := by
+  rw [_root_.Logkeeper.Ideal.WriterView.read_steps hinj reach hot installed a driven v committed run unlost h1 h2]
+  exact ideal_drives a s v h1 h2 g
 
 end RTDB.System.Multi.Chosen
