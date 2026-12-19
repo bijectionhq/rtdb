@@ -150,10 +150,14 @@ Each variable is optional, and a flag given on the command line overrides the on
 The image entry point supplies `--trust` from `RTDB_TRUST` for ingress, which holds no private key and splices client TLS unchanged.
 A node presents its own identity to clients, following its renewals: a data pool's certificate also names `<pool>.<client domain>` when the issuance function runs with `RTDB_ISSUER_CLIENT_DOMAIN`, and a fixed certificate must name it itself; there is no separate client certificate or key.
 Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
-The pinned Logkeeper contract 0.24.0 uses log format 25, segment wire version `0xD6`, keeper store version 7, and hint bucket format `logkeeper/hint-bucket/v2`.
-The owner WAL starts with `LKAOW2:` followed by store version 7.
-A keeper's checkpointed tombstone keeps its genesis's scope and writer key, so keeper stores of version 6 do not open; replace the keeper media at the repin.
-The pinned keeper requires those wire and file identities.
+The pinned Logkeeper contract 0.24.0 uses log format 28 (`LOG_FORMAT`, segment id domain `logkeeper/segment/v28`), segment wire version `0xD6`, keeper store version 9 (`STORE_VERSION`), and hint bucket format `logkeeper/hint-bucket/v2`.
+Every keeper store file starts with its seven-byte kind (the owner WAL's is `LKAOWL:`) followed by the store version byte.
+The pinned keeper requires those wire and file identities, and decodes no earlier one.
+
+A Logkeeper repin that changes the log format or the keeper store version is a reset of the cell, not a rolling release.
+Heads, geneses, roots and segment ids of an earlier log format are refused, not decoded: format 28 records a declared loss's `LossCertificate` in `RootBasis::Lost` under basis tag 5, and tag 4 of format 27 no longer decodes (Logkeeper `docs/endgame/CONTRACT.md`).
+Deploy such a release in one change: stop the cell's pools, replace every keeper with fresh media at the new image, delete every log head, directory head and segment the cell's registers and keepers hold, delete the databases' stored data in the storage domain, recreate the cell's databases (genesis databases are recommissioned from the unchanged Terraform state), and start the pools on the release whose manifest names that Logkeeper revision.
+Nothing of the earlier format is migrated or carried over.
 Key generations live in the storage domain's primary and replica key buckets under its multi-Region KMS key (`domainStorage.keyService`); there is no key vault to mount.
 
 == Release evidence
