@@ -59,21 +59,39 @@ theorem AdmittedEnsemble.majorities_overlap {role : StreamRole} {Keeper Zone : T
   unfold StreamRole.ensembleSize at size
   omega
 
+/-- U2 with a positive rate denominator, expressed in scaled microseconds.
+
+Bijection-facing carrier only (Phase 19 lane 04): no RTDB statement reads it. RTDB judges and arms every deadline on
+keeper witnesses by Logkeeper's rule (`Logkeeper.WitnessedTime`). Its retirement, with `Params.{uncertainty,
+servingLease, erasureDeadline}` and `armBudgetScaled`, is relayed to Bijection Phase 2C, whose `qdRtParams`, `Top`,
+`Trace` and B5 (`Guarantees`) still construct or state them. -/
+def ErasureDeadlineMargin (rateErrorPpm : Nat)
+    (servingLease uncertainty erasureDeadline : Duration) : Prop :=
+  let minimumRate := partsPerMillion - rateErrorPpm
+  servingLease.microseconds * partsPerMillion + 2 * uncertainty.microseconds * minimumRate <
+    erasureDeadline.microseconds * minimumRate
+
 /-- Shared clock bounds and role-indexed deployment constraints.
 
-No clock error band, serving lease or erasure deadline is a deployment parameter: every deadline is judged and armed on
-keeper witnesses by Logkeeper's rule (`Logkeeper.WitnessedTime`; `RTDB.System.Assumptions.{inflightServed,
+No RTDB statement reads `uncertainty`, `servingLease`, `erasureDeadline` or their two fields: every deadline is judged
+and armed on keeper witnesses by Logkeeper's rule (`Logkeeper.WitnessedTime`; `RTDB.System.Assumptions.{inflightServed,
 keeper_time_lapse_sound, armed_wait_lapses_after_its_length}`, `RTDB.Erase.Inflight.acknowledgeable`), whose only
 premise is X-7 per round, and a holder's lease is the parameter of the theorem that reads it (`KeeperQuiet`,
-`DeclaredLoss`). -/
+`DeclaredLoss`). They remain as Bijection-facing carriers until Bijection Phase 2C retires them (see
+`ErasureDeadlineMargin`). -/
 structure Params where
   rateErrorPpm : Nat
+  uncertainty : Duration
   messageDelay : Duration
+  servingLease : Duration
+  erasureDeadline : Duration
   writerQuiet : Duration
   custodyQuietMs : Nat
   rate_lt_one : rateErrorPpm < partsPerMillion
+  serving_lease_positive : 0 < servingLease.microseconds
   writer_quiet_positive : 0 < writerQuiet.microseconds
   custody_quiet_margin : 4 * ceilMillis writerQuiet ≤ custodyQuietMs
+  erasure_deadline_margin : ErasureDeadlineMargin rateErrorPpm servingLease uncertainty erasureDeadline
 
 namespace Params
 
@@ -100,6 +118,18 @@ theorem writer_guard_survives_genesis_cap (params : Params) :
     min params.writerQuietMs params.custodyQuietMs = params.writerQuietMs := by
   apply Nat.min_eq_left
   have margin : 4 * params.writerQuietMs ≤ params.custodyQuietMs := params.custody_quiet_margin
+  omega
+
+/-- Bijection-facing carrier (B5's arm-budget conjunct); no RTDB statement reads it. -/
+def armBudgetScaled (params : Params) : Nat :=
+  (params.erasureDeadline.microseconds - 2 * params.uncertainty.microseconds) *
+    (partsPerMillion - params.rateErrorPpm) - params.servingLease.microseconds * partsPerMillion
+
+theorem arm_budget_positive (params : Params) : 0 < params.armBudgetScaled := by
+  have deadline := params.erasure_deadline_margin
+  unfold ErasureDeadlineMargin at deadline
+  unfold armBudgetScaled
+  rw [Nat.sub_mul]
   omega
 
 /-- An activity gap plus rounded delivery strictly below twice the Writer window remains below Custody quiet. -/
