@@ -1600,7 +1600,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
         durable: Some(checkpoint.clone()),
         successor: Some((pool_id(), address(successor).db)),
     }), Bytes::from(serde_json::json!({"predecessor": hot.version.0}).to_string())).await.unwrap();
-    for keeper in keepers { fixture.memory.restart_without_wal(keeper); }
+    for keeper in keepers { fixture.memory.replace_store(keeper); }
     names.succeed_name(&cell, &pool, "orders", lost, successor).await.unwrap();
     assert_eq!(names.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, successor);
     assert_eq!(names.named(&cell, lost).await.unwrap().unwrap().value, predecessor.value);

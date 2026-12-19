@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-memory = ["dep:tempfile"]
+memory = ["dep:tempfile", "logkeeper-keeper/sim"]
 test-fixtures = ["memory"]
 
 [dependencies]
@@ -36,6 +36,7 @@ uuid.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+logkeeper-keeper = { workspace = true, features = ["sim"] }
 logkeeper-testkit.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

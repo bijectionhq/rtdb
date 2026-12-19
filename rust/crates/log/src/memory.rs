@@ -226,10 +226,10 @@ impl KeeperSet {
         }
     }
 
-    /// Simulates an abrupt power-loss crash of `keeper` on virtual-clock simulated keepers,
-    /// truncating any un-fsynced deferred WAL commit notes (`Event::SealNoted`) and immediately
-    /// restarting from the durable WAL prefix under `skew`. Returns the number of dropped
-    /// un-fsynced WAL events (or `0` for disk-backed keepers after a Retained stop/start).
+    /// Simulates an abrupt power-loss crash of `keeper` on virtual-clock simulated keepers
+    /// (`SimDisk::crash`: what the keeper's store had not synced is lost, deferred commit notes among
+    /// it) and immediately restarts it from its disk under `skew`. Returns the number of changes the
+    /// store had decided but not synced (or `0` for disk-backed keepers after a Retained stop/start).
     pub fn crash_unfsynced(&self, keeper: KeeperId, skew: Skew) -> Result<usize> {
         match &self.backend {
             KeeperBackend::Simulated(sim) => sim.crash_unfsynced(keeper, skew),
@@ -439,7 +439,8 @@ pub fn in_process_with_clock_bounds(
 }
 
 /// Opens a pure virtual-clock, zero-thread, single-task deterministic in-process keeper set
-/// over Logkeeper's [`logkeeper_keeper::Segments`] and [`logkeeper_keeper::TimeSigner`], driven
+/// over Logkeeper's production keeper store ([`logkeeper_keeper::SimKeeperStore`]) on one calm
+/// [`logkeeper_keeper::SimDisk`] per keeper, driven
 /// solely by `effects`'s monotonic clock, wall clock, and seeded entropy.
 pub fn in_process_simulated(
     cell: CellId,
@@ -592,6 +593,29 @@ mod held_read_tests {
         let (keepers, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let first = keepers.members().remove(0);
         assert_ne!(first.store, StoreIncarnation::volatile(first.keeper));
+        assert!(keepers.stop(first.keeper));
+        keepers.start(first.keeper, KeeperMedia::Retained, Skew::NONE).unwrap();
+        assert_eq!(keepers.members()[0].store, first.store);
+        assert!(keepers.stop(first.keeper));
+        keepers.start(first.keeper, KeeperMedia::Fresh, Skew::NONE).unwrap();
+        let replaced = keepers.members().remove(0);
+        assert_eq!((replaced.keeper, &replaced.zone), (first.keeper, &first.zone));
+        assert_ne!(replaced.store, first.store);
+    }
+
+    /// The simulated backend runs the production keeper store, so a store over `Fresh` media is a new store as on
+    /// the disk backend (it kept the old incarnation while it replayed its own event list), and a crash loses only
+    /// what that store had not synced.
+    #[test]
+    fn a_simulated_keeper_over_fresh_media_is_a_new_store_and_a_crash_keeps_it() {
+        let cell = CellId::new("cell").unwrap();
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let (keepers, _) = in_process_simulated(cell, 1, 1, 1_000, logkeeper_contract::ClockBounds::DEFAULT, &det.effects())
+            .unwrap();
+        let first = keepers.members().remove(0);
+        assert_eq!(keepers.crash_unfsynced(first.keeper, Skew::NONE).unwrap(), 0);
+        assert_eq!(keepers.members()[0].store, first.store);
         assert!(keepers.stop(first.keeper));
         keepers.start(first.keeper, KeeperMedia::Retained, Skew::NONE).unwrap();
         assert_eq!(keepers.members()[0].store, first.store);

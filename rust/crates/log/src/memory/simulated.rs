@@ -1,7 +1,8 @@
-//! Virtual-clock in-process Logkeeper keeper set (`SimulatedKeepers`): runs Logkeeper's real
-//! [`Segments`] state machine and [`TimeSigner`] synchronously on the caller's task over the
-//! supplied [`Effects`] monotonic and wall clocks, with zero background OS threads, zero
-//! `spawn_blocking`, and zero real-time `Instant::now()` calls.
+//! Virtual-clock in-process Logkeeper keeper set (`SimulatedKeepers`): each keeper runs Logkeeper's production keeper
+//! store ([`SimKeeperStore`]: `Segments`, `CommitterCore`, `Wal`, `Checkpoint`, `SlotStore`, maintenance and the durable
+//! time signer) over its own calm [`SimDisk`], synchronously on the caller's task over the supplied [`Effects`]
+//! monotonic and wall clocks, with zero background OS threads, zero `spawn_blocking`, and zero real-time
+//! `Instant::now()` calls. This file owns only the leaf: the disks, the clocks, the identities and the port.
 
 use std::{
     collections::HashMap,
@@ -14,49 +15,37 @@ use logkeeper_contract::{
     BoxFuture, Caller, CellId, ClockBounds, IdentitySignature, IdentityVerifier, KeeperId,
     KeyDigest, Member, NodeId, PoolId, Role, SignKind, Signer, StoreIncarnation,
 };
-use logkeeper_keeper::{ClockReading, KeeperIdentity, Segments, TimeSigner};
-use logkeeper_proto::{Event, SegRefusal, SegReply, SegRequest};
-use parking_lot::Mutex;
+use logkeeper_keeper::{
+    ClockReading, KeeperIdentity, SimDisk, SimDiskFaults, SimKeeperConfig, SimKeeperStore, StoreMint,
+};
+use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
+use parking_lot::{Mutex, RwLock};
 use rtdb_effects::{Effects, Monotonic, Skew, Skewed, Tick, WallClock};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
 use crate::keeper::{KeeperBoundary, Placement};
 
+/// One keeper process: its store over its disk, on its skewed wall clock.
 struct RunningKeeper {
-    segments: Segments,
-    witness: TimeSigner,
+    store: SimKeeperStore,
     clock: Skewed<Arc<dyn WallClock>>,
 }
 
+/// One keeper's media and, while it runs, its process.
 struct KeeperSlot {
     running: Option<RunningKeeper>,
-    /// All events accepted into this keeper's WAL since last Fresh wipe.
-    wal: Vec<Event>,
-    /// Prefix of `wal` guaranteed fsynced to durable storage (a lone `SealNoted` is deferred
-    /// until the next durable event or `Stamp`, matching `KeeperStore`'s K7 deferral rule).
-    synced: usize,
-    /// Last signed time persisted in the keeper's witness reservation (retained across Retained
-    /// restarts, cleared on Fresh media).
-    last_signed: Option<i64>,
-}
-
-impl KeeperSlot {
-    fn new() -> Self {
-        Self {
-            running: None,
-            wal: Vec::new(),
-            synced: 0,
-            last_signed: None,
-        }
-    }
+    /// The keeper's media: retained across a stop, a start over `Retained` media and a crash; replaced by `Fresh`.
+    disk: Arc<SimDisk>,
+    /// The store configuration its next process opens with (its incarnation's mint among it).
+    cfg: SimKeeperConfig,
 }
 
 pub(super) struct SimulatedKeepers {
     cell: CellId,
-    quiet_ms: u64,
-    clock_bounds: ClockBounds,
-    members: Vec<Member>,
+    /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
+    /// (STORE-INCARNATION) and replaces its entry, as on the disk backend.
+    members: RwLock<Vec<Member>>,
     signers: HashMap<KeeperId, Arc<KeeperSigningKey>>,
     writer_authority: Signer,
     verifier: Arc<dyn IdentityVerifier>,
@@ -126,26 +115,41 @@ impl SimulatedKeepers {
         });
 
         let mut slots = HashMap::with_capacity(keeper_count);
-        let shared = Self {
+        for member in &members {
+            let identity = KeeperIdentity::signed(
+                member.zone.clone(),
+                Some(cell.clone()),
+                signers[&member.keeper].clone(),
+                Arc::clone(&verifier),
+            );
+            let mut cfg = SimKeeperConfig::new(identity, quiet_ms);
+            cfg.capacity = 1 << 20;
+            cfg.clock_bounds = clock_bounds;
+            cfg.mint = StoreMint::Given(member.store);
+            slots.insert(
+                member.keeper,
+                Mutex::new(KeeperSlot {
+                    running: None,
+                    disk: Arc::new(SimDisk::new(disk_seed(member.store), SimDiskFaults::calm())),
+                    cfg,
+                }),
+            );
+        }
+        let shared = Arc::new(Self {
             cell,
-            quiet_ms,
-            clock_bounds,
-            members,
+            members: RwLock::new(members),
             signers,
             writer_authority,
             verifier,
             monotonic,
             wall,
             origin: OnceLock::new(),
-            slots: HashMap::new(),
-        };
-        for member in &shared.members {
-            let mut slot = KeeperSlot::new();
-            let running = shared.build_running(member, None, Skew::NONE, &[])?;
-            slot.running = Some(running);
-            slots.insert(member.keeper, Mutex::new(slot));
+            slots,
+        });
+        for member in shared.members() {
+            shared.start(member.keeper, KeeperMedia::Retained, Skew::NONE)?;
         }
-        Ok(Arc::new(Self { slots, ..shared }))
+        Ok(shared)
     }
 
     pub(super) fn open_with_effects(
@@ -188,44 +192,27 @@ impl SimulatedKeepers {
         .unwrap_or(u64::MAX)
     }
 
-    fn build_running(
-        &self,
-        member: &Member,
-        last_signed: Option<i64>,
-        skew: Skew,
-        wal: &[Event],
-    ) -> Result<RunningKeeper> {
-        let identity = KeeperIdentity::signed(
-            member.zone.clone(),
-            Some(self.cell.clone()),
-            self.signers[&member.keeper].clone(),
-            Arc::clone(&self.verifier),
-        );
-        let mut segments = Segments::new(identity.clone(), self.quiet_ms, 1 << 20);
-        for event in wal {
-            segments.replay(event.clone()).map_err(|refusal| {
-                Anomaly::from_code(
-                    crate::errors::KEEPER_OPEN,
-                    format!(
-                        "Could not replay simulated keeper {} WAL: {refusal:?}",
-                        member.keeper.0
-                    ),
-                )
-            })?;
-        }
-        let witness = TimeSigner::new(identity, last_signed)
-            .with_clock_bounds(self.clock_bounds)
-            .without_boot_clock();
+    /// Opens `slot`'s store from its disk as a new process on a wall clock skewed by `skew`.
+    fn run(&self, keeper: KeeperId, slot: &mut KeeperSlot, skew: Skew) -> Result<()> {
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
-        Ok(RunningKeeper {
-            segments,
-            witness,
-            clock,
-        })
+        let store = SimKeeperStore::open(
+            Arc::clone(&slot.disk),
+            slot.cfg.clone(),
+            self.now_ms(),
+            clock.now().as_micros(),
+        )
+        .map_err(|err| {
+            Anomaly::from_code(
+                crate::errors::KEEPER_OPEN,
+                format!("Could not open simulated keeper {}: {err}", keeper.0),
+            )
+        })?;
+        slot.running = Some(RunningKeeper { store, clock });
+        Ok(())
     }
 
     pub(super) fn members(&self) -> Vec<Member> {
-        self.members.clone()
+        self.members.read().clone()
     }
 
     pub(super) fn verifier(&self) -> Arc<dyn IdentityVerifier> {
@@ -236,28 +223,17 @@ impl SimulatedKeepers {
         let Some(slot) = self.slots.get(&keeper) else {
             return false;
         };
-        let mut guard = slot.lock();
-        if let Some(running) = guard.running.take() {
-            guard.last_signed = running.witness.last();
-            true
-        } else {
-            false
-        }
+        slot.lock().running.take().is_some()
     }
 
     pub(super) fn start(&self, keeper: KeeperId, media: KeeperMedia, skew: Skew) -> Result<()> {
-        let member = self
-            .members
-            .iter()
-            .find(|m| m.keeper == keeper)
-            .cloned()
-            .ok_or_else(|| {
-                Anomaly::from_code(
-                    crate::errors::UNKNOWN_KEEPER,
-                    format!("Unknown in-process keeper {}", keeper.0),
-                )
-            })?;
-        let mut guard = self.slots[&keeper].lock();
+        let slot = self.slots.get(&keeper).ok_or_else(|| {
+            Anomaly::from_code(
+                crate::errors::UNKNOWN_KEEPER,
+                format!("Unknown in-process keeper {}", keeper.0),
+            )
+        })?;
+        let mut guard = slot.lock();
         if guard.running.is_some() {
             return Err(Anomaly::from_code(
                 crate::errors::KEEPER_OPEN,
@@ -265,42 +241,37 @@ impl SimulatedKeepers {
             ));
         }
         if media == KeeperMedia::Fresh {
-            guard.wal.clear();
-            guard.synced = 0;
-            guard.last_signed = None;
-        } else {
-            guard.synced = guard.wal.len();
+            // New media is a new store: an incarnation its predecessor never had, as the disk backend mints it.
+            let next = match guard.cfg.mint {
+                StoreMint::Given(store) => StoreIncarnation(store.0.wrapping_add(1 << 64)),
+                _ => StoreIncarnation::volatile(keeper),
+            };
+            guard.cfg.mint = StoreMint::Given(next);
+            guard.disk = Arc::new(SimDisk::new(disk_seed(next), SimDiskFaults::calm()));
+            if let Some(entry) = self.members.write().iter_mut().find(|entry| entry.keeper == keeper) {
+                entry.store = next;
+            }
         }
-        let running = self.build_running(&member, guard.last_signed, skew, &guard.wal)?;
-        guard.running = Some(running);
-        Ok(())
+        self.run(keeper, &mut guard, skew)
     }
 
-    /// Simulates an abrupt power-loss crash of `keeper` and immediate restart from only its
-    /// fsynced WAL prefix (`synced`), discarding any deferred un-fsynced volatile commit notes
-    /// (`Event::SealNoted`) accumulated since the last sync, and re-anchoring at `skew`.
-    /// Returns the number of un-fsynced WAL events lost in the crash.
+    /// Simulates an abrupt power-loss crash of `keeper` (`SimDisk::crash`: what its store had not synced is lost) and
+    /// an immediate restart from its disk, re-anchoring at `skew`. Returns how many changes the store had decided but
+    /// not yet synced (deferred commit notes among them), all lost in the crash.
     pub(super) fn crash_unfsynced(&self, keeper: KeeperId, skew: Skew) -> Result<usize> {
-        let member = self
-            .members
-            .iter()
-            .find(|m| m.keeper == keeper)
-            .cloned()
-            .ok_or_else(|| {
-                Anomaly::from_code(
-                    crate::errors::UNKNOWN_KEEPER,
-                    format!("Unknown in-process keeper {}", keeper.0),
-                )
-            })?;
-        let mut guard = self.slots[&keeper].lock();
-        if let Some(running) = guard.running.take() {
-            guard.last_signed = running.witness.last();
-        }
-        let lost = guard.wal.len().saturating_sub(guard.synced);
-        let synced = guard.synced;
-        guard.wal.truncate(synced);
-        let running = self.build_running(&member, guard.last_signed, skew, &guard.wal)?;
-        guard.running = Some(running);
+        let slot = self.slots.get(&keeper).ok_or_else(|| {
+            Anomaly::from_code(
+                crate::errors::UNKNOWN_KEEPER,
+                format!("Unknown in-process keeper {}", keeper.0),
+            )
+        })?;
+        let mut guard = slot.lock();
+        let lost = guard
+            .running
+            .take()
+            .map_or(0, |running| running.store.unsynced());
+        guard.disk.crash();
+        self.run(keeper, &mut guard, skew)?;
         Ok(lost)
     }
 
@@ -319,7 +290,7 @@ impl SimulatedKeepers {
                 role: Role::Pool(pool),
             },
         });
-        KeeperBoundary::standard(port, Placement::Static(self.members.clone()))
+        KeeperBoundary::standard(port, Placement::Static(self.members()))
     }
 
     fn step(
@@ -333,34 +304,27 @@ impl SimulatedKeepers {
         let Some(running) = guard.running.as_mut() else {
             return Err(PortError::Unreachable);
         };
+        if matches!(request, SegRequest::Owner(_)) {
+            return Ok(SegReply::Refused(SegRefusal::NotFound));
+        }
         let now_ms = self.now_ms();
         let wall_us = running.clock.now().as_micros();
-        match request {
-            SegRequest::Witness { cell, nonce } => {
-                let reading = ClockReading::Synced {
-                    wall_us,
-                    max_error_us: 0,
-                };
-                Ok(running
-                    .witness
-                    .witness_reading(caller, &cell, &nonce, now_ms, reading))
-            }
-            SegRequest::Owner(_) => Ok(SegReply::Refused(SegRefusal::NotFound)),
-            request => {
-                let stamp = matches!(request, SegRequest::Stamp { .. });
-                let (reply, events) =
-                    running
-                        .segments
-                        .step(caller, now_ms, wall_us, &mut running.witness, request);
-                let note_only = matches!(events.as_slice(), [Event::SealNoted { .. }]);
-                guard.wal.extend(events);
-                if stamp || !note_only {
-                    guard.synced = guard.wal.len();
-                }
-                Ok(reply)
-            }
-        }
+        let reading = ClockReading::Synced {
+            wall_us,
+            max_error_us: 0,
+        };
+        // The store's maintenance runs between requests, as the production committer runs it in the background.
+        running
+            .store
+            .tick_maintenance(now_ms, wall_us, reading)
+            .and_then(|()| running.store.step(caller, request, now_ms, wall_us, reading))
+            .map_err(|_| PortError::Unreachable)
     }
+}
+
+/// A deterministic disk seed per store incarnation.
+fn disk_seed(store: StoreIncarnation) -> u64 {
+    (store.0 as u64) ^ ((store.0 >> 64) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
 struct SimulatedKeeperPort {
@@ -402,7 +366,8 @@ impl KeeperPort for SimulatedKeeperPort {
         member: &Member,
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        if !self.shared.members.contains(member) {
+        // The keeper and its certified zone route the call; the keeper's store judges the incarnation a request names.
+        if !self.shared.members().iter().any(|known| known.keeper == member.keeper && known.zone == member.zone) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
         self.call(member.keeper, request)
