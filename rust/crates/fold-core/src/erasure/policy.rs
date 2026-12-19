@@ -138,9 +138,10 @@ impl EraseInflight {
     /// served only while a witness places its round strictly before this instant less [`Self::DELIVERY_MARGIN`]
     /// ([`require_within`]). `T_INFLIGHT` armed on the erase's history stamp `t_e` ([`lapse::deadline`], Logkeeper
     /// `arm_deadline`), saturating at the end of time (Lean `RTDB.Erase.Inflight.deadline`). The window is measured from
-    /// the stamp: on the witnessed grant (`rtdb_writer` `grant_witnessed`) `t_e` is at or above its round's witnessed
-    /// upper bound, but a writer ordering sample or a client hint can place it later, and no witness bounds it above in
-    /// true time.
+    /// the stamp `t_e`, which is a Logkeeper `Stamp`: the upper bound of the keeper witness the erase was granted under,
+    /// admitted only at that ceiling (`rtdb_tx::time_window::erase_stamp`). So the deadline is never early and never later
+    /// than the ceiling plus `T_INFLIGHT` (Lean `RTDB.Erase.Inflight.cutoff_from_stamp`, Logkeeper `Stamp.cutoff_bounded`):
+    /// a fast writer clock delays an erase's admission, never its cutoff.
     pub fn deadline(self, t_e: Timestamp) -> Timestamp {
         lapse::deadline(t_e, self.0)
     }

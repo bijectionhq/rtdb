@@ -174,7 +174,14 @@ impl DecisionSnapshot {
             let frame = Frame::at(Version(self.mark.position + 1)).with_census_moment(moment);
             let context = DecisionContext::for_write(frame, cut.system_time, write)
                 .with_committed_fence_head(&self.durable.meta);
-            let more = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context, self.record_facts)? {
+            let dispatched = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context, self.record_facts) {
+                // An erase is stamped at its real grant's witness ceiling only (`rtdb_tx::time_window::erase_stamp`): it
+                // is decided there, never pre-resolved on a snapshot that has no witness.
+                Err(error) if error.code == rtdb_tx::errors::ERASE_UNWITNESSED
+                    || error.code == rtdb_tx::errors::ERASE_STAMP_PENDING => return Ok((reads, None)),
+                dispatched => dispatched?,
+            };
+            let more = match dispatched {
                 Dispatched::NeedReads(more) => more,
                 Dispatched::Decided(prepared, staged) => {
                     let resolved = if let Some(epoch) = epoch

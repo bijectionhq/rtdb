@@ -236,6 +236,7 @@ pub(crate) fn dispatch(
                 time: context.frame.time,
                 census_moment: context.frame.census_moment,
                 witnessed_lower: context.frame.witnessed_lower,
+                witnessed_upper: context.frame.witnessed_upper,
                 now: context.now,
                 features: context.write.features,
                 claims: context.write.claims,
@@ -579,7 +580,7 @@ mod tests {
         state: &mut TransactState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, write: GuardedWrite, position: u64, time: i64,
     ) -> crate::transact::Receipt {
         let claims = NoClaims;
-        let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time));
+        let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
         let Dispatched::Decided(prepared, _) = decide_all(
             state, buffers, memory, &Request::Write(Box::new(write)),
             DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
@@ -634,7 +635,7 @@ mod tests {
         first.then.catalog.push(CatalogEffect::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable });
         let claims = NoClaims;
         for (position, time, write) in [(1u64, 10i64, first), (2, 20, erase_doc(33, 42))] {
-            let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time));
+            let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
             let Dispatched::Decided(prepared, _) = decide_all(
                 &leader, &buffers, &memory, &Request::Write(Box::new(write)),
                 DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),

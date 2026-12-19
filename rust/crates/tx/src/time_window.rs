@@ -40,6 +40,34 @@ pub fn window_pending(retry_after: Duration) -> Anomaly {
         .with_retry_after(retry_after)
 }
 
+/// The stamp an erase decided at `time` takes under the decision's keeper witness, whose upper bound is `ceiling`:
+/// Logkeeper's origin ([`rtdb_value::lapse::stamp`], Lean `Logkeeper.WitnessedTime.Stamp.assign`). An erase is admitted
+/// only when its time is that ceiling, so its `t_e` carries the ceiling it was assigned under and every cutoff armed from
+/// it (the in-flight deadline, the acknowledgement bound, the legal erase-by bound) is judged from a bounded origin:
+/// never early (`Stamp.cutoff_not_early`), never later than the ceiling plus its length (`Stamp.cutoff_bounded`).
+///
+/// The grant assigns at or above the ceiling. Where a predecessor, a census moment, an ordering sample or a hint pushed
+/// it above, the erase is refused non-terminally ([`crate::errors::ERASE_STAMP_PENDING`], retried after the excess on a
+/// later witness): a fast host clock costs liveness, never the bound (`Origin.Independence.hostAssign_cutoff_late`).
+/// A decision with no ceiling, or below it, was not granted at a witness and refuses
+/// ([`crate::errors::ERASE_UNWITNESSED`]): a `t_e` below the ceiling could expire early
+/// (`Origin.Independence.floorAssign_cutoff_early`).
+pub fn erase_stamp(time: Timestamp, ceiling: Option<Timestamp>) -> Result<rtdb_value::lapse::Stamp, Anomaly> {
+    let unwitnessed = || Anomaly::from_code(crate::errors::ERASE_UNWITNESSED,
+        "An erase is admitted only at its keeper-witnessed ceiling, and this decision was not granted there");
+    let Some(ceiling) = ceiling else { return Err(unwitnessed()) };
+    match rtdb_value::lapse::stamp(Some(ceiling), time) {
+        Some(stamp) if stamp.time() == time.0 => Ok(stamp),
+        Some(_) => Err(unwitnessed()),
+        None => {
+            let excess = u64::try_from(i128::from(time.0) - i128::from(ceiling.0)).unwrap_or(u64::MAX);
+            Err(Anomaly::from_code(crate::errors::ERASE_STAMP_PENDING,
+                "An erase's time passed its keeper-witnessed ceiling: it waits for a later witness")
+                .with_retry_after(Duration::from_micros(excess)))
+        }
+    }
+}
+
 /// How an instant sits against a window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowFit {
@@ -111,6 +139,18 @@ mod tests {
         assert_eq!(WINDOW.fit(Timestamp(200)), WindowFit::Late);
         assert_eq!(TimeWindow::OPEN.fit(Timestamp(i64::MIN)), WindowFit::Inside);
         assert_eq!(TimeWindow::OPEN.fit(Timestamp(i64::MAX)), WindowFit::Inside);
+    }
+
+    #[test]
+    fn an_erase_is_stamped_only_at_its_witness_ceiling() {
+        let stamp = erase_stamp(Timestamp(500), Some(Timestamp(500))).unwrap();
+        assert_eq!((stamp.time(), stamp.ceiling()), (500, 500));
+        let ahead = erase_stamp(Timestamp(10_500), Some(Timestamp(500))).unwrap_err();
+        assert_eq!(ahead.code, crate::errors::ERASE_STAMP_PENDING, "a fast floor is refused, never stepped past");
+        assert_eq!(ahead.retry_after(), Some(Duration::from_micros(10_000)));
+        assert_eq!(erase_stamp(Timestamp(499), Some(Timestamp(500))).unwrap_err().code, crate::errors::ERASE_UNWITNESSED,
+            "below the ceiling the cutoff could expire early");
+        assert_eq!(erase_stamp(Timestamp(500), None).unwrap_err().code, crate::errors::ERASE_UNWITNESSED);
     }
 
     #[test]

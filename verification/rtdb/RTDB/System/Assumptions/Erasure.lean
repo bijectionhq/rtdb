@@ -36,8 +36,8 @@ theorem inflight_served_round_began_before_deadline
   have before : check.witnessed.latestBeginUs < deadline := inflightServed_iff.mp served
   omega
 
-/-- The in-flight deadline runs from the erase's system time `t_e`, assigned at or after its own round's witnessed upper
-bound (`rtdb_tx::time::assign`), so it lies at least `inflight` after the true start of that round. -/
+/-- The in-flight deadline runs from the erase's system time `t_e`, at or after its own round's witnessed upper bound
+(the writer's witnessed grant), so it lies at least `inflight` after the true start of that round. -/
 theorem erase_deadline_follows_its_round
     (shared : Assumptions params env)
     {admission : KeeperRound} (verified : admission ∈ env.keeperRounds) {tE inflight : Int}
@@ -45,6 +45,28 @@ theorem erase_deadline_follows_its_round
     admission.origin + inflight ≤ tE + inflight := by
   have upper := (shared.witnessed_round_sound verified).2
   omega
+
+/-- **R17 closed (Phase 20 lane 01).** An admitted erase's `t_e` is a Logkeeper stamp of its own round's witnessed upper
+bound (`rtdb_tx::time_window::erase_stamp` over `logkeeper_law::stamp`): the erase gate refuses, non-terminally, a grant a
+predecessor, census moment, ordering sample or hint pushed above the ceiling. So its in-flight deadline lies at least
+`inflight` after the round's true start, `t_e` is exactly the ceiling, and served work was judged in a round that began
+before the ceiling plus `inflight`, whatever floor the writer asked the stamp above. The floor (the host's input) changes
+only whether the erase is admitted (`Logkeeper.WitnessedTime.Stamp.assign_host_inert`): a fast host clock costs liveness,
+never the cutoff. X-7 (the round's soundness) is the only premise. -/
+theorem erase_cutoff_from_stamp
+    (shared : Assumptions params env)
+    {admission check : KeeperRound} (verified : admission ∈ env.keeperRounds) (checked : check ∈ env.keeperRounds)
+    {floor inflight : Int} {s : Logkeeper.WitnessedTime.Stamp}
+    (stamped : Logkeeper.WitnessedTime.Stamp.assign ⟨none, some admission.witnessed.latestBeginUs⟩ floor = some s)
+    (served : inflightServed (s.time + inflight) check.witnessed.latestBeginUs = true) :
+    admission.origin + inflight ≤ s.time + inflight ∧
+      s.time = admission.witnessed.latestBeginUs ∧
+      check.origin < admission.witnessed.latestBeginUs + inflight := by
+  obtain ⟨hc, ht, _⟩ := Logkeeper.WitnessedTime.Stamp.assign_spec stamped
+  have hL : admission.witnessed.latestBeginUs = s.ceiling := Option.some.inj hc
+  have upper := (shared.witnessed_round_sound verified).2
+  have began := inflight_served_round_began_before_deadline shared checked served
+  refine ⟨by omega, by omega, by omega⟩
 
 /-- A check whose round began at or after the deadline withholds exactly the reads the erase touches that its basis
 missed, with no clock slack. -/

@@ -293,6 +293,11 @@ rule LedgerEntryCreateOnly {
 
 ---- Family masking marks
 
+-- An erase's admission time t_e is a Logkeeper stamp (logkeeper_law::stamp, tx time_window::erase_stamp): the upper bound of the keeper witness its grant was taken under, carried as its ceiling.
+-- Every decision that records an erasure (a write, a typed submission, a family resolution, a rebound erase) is admitted only when its granted time is that ceiling.
+-- A grant a predecessor, census moment, ordering sample or hint pushed above the ceiling refuses rtdb.tx/erase-stamp-pending, non-terminal, retried after the excess on a later witness; a decision with no ceiling or below it refuses rtdb.tx/erase-unwitnessed.
+-- So the in-flight deadline, the acknowledgement bound and the legal erase-by bound are armed from a bounded origin: never early, never later than the ceiling plus their length (RTDB.Erase.Inflight.cutoff_from_stamp, RTDB.System.Assumptions.erase_cutoff_from_stamp), and a fast host clock costs an erase's liveness only.
+-- A request that may erase is never decided on the append-bound member path, which has no ceiling at decision, and is never pre-resolved on a snapshot.
 -- The ordered erase closes units locally at commit, including when it reaches no versions.
 -- It owes an issuer ledger entry and masking mark before acknowledgement.
 -- The closure reaches every current and future fork and restored incarnation, including a rewind past the marker.

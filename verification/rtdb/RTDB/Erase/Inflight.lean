@@ -31,6 +31,25 @@ theorem deadline_is_arm (time : Time) (micros : Nat) :
   · rw [canon_arm_past_carrier hle, Option.getD_none]
     exact Int.min_eq_left (Int.le_of_lt (Int.not_le.mp hle))
 
+/-- **The cutoff is judged from a bounded origin (R17, Phase 20 lane 01).** An admitted erase's `t_e` is a Logkeeper
+`Stamp` (`rtdb_tx::time_window::erase_stamp`), so its cutoff is at most the ceiling it was assigned under plus the
+recorded bound, whatever floor the writer asked above, and, short of saturation, at least the bound after every start
+the admitting witness allows (`Stamp.origin_sound`). -/
+theorem cutoff_from_stamp {w : Witness} {floor b e : Int} {s : Stamp} (entry : Entry)
+    (stamped : Stamp.assign w floor = some s) (isStamp : entry.time = s.time) (hb : canon.Bounds w b e) :
+    entry.cutoff ≤ s.ceiling + (entry.recordedMicros : Int) ∧
+      (s.time + (entry.recordedMicros : Int) ≤ 9223372036854775807 →
+        b + (entry.recordedMicros : Int) ≤ entry.cutoff) := by
+  have hle := stamp_le_ceiling s
+  have horigin := Stamp.origin_sound hb stamped
+  have hmin := Int.min_le_right 9223372036854775807 (entry.time + (entry.recordedMicros : Int))
+  refine ⟨?_, fun hfit => ?_⟩
+  · simp only [Entry.cutoff, deadline]
+    omega
+  · simp only [Entry.cutoff, deadline]
+    rw [isStamp, Int.min_eq_right hfit]
+    omega
+
 def recordEarlier (prior : Option Time) (cutoff : Time) : Time :=
   prior.elim cutoff (min cutoff)
 

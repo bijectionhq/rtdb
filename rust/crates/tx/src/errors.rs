@@ -152,6 +152,11 @@ pub const VISIBILITY_DECLARATION: Code =
 pub const VISIBILITY_LABEL: Code = Code::new("rtdb/visibility-label", Kind::Incorrect(IncorrectKind::Invalid));
 pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Conflict(ConflictKind::Conflict));
 pub const WINDOW_PENDING: Code = Code::new("rtdb/window-pending", Kind::Busy(BusyKind::Busy));
+/// An erase whose granted time passed its keeper-witnessed ceiling: non-terminal, retried after the excess on a later
+/// witness ([`crate::time_window::erase_stamp`]).
+pub const ERASE_STAMP_PENDING: Code = Code::new("rtdb.tx/erase-stamp-pending", Kind::Busy(BusyKind::Busy));
+/// An erase decided with no keeper-witnessed ceiling, or below it: the writer did not grant it at a witness.
+pub const ERASE_UNWITNESSED: Code = Code::new("rtdb.tx/erase-unwitnessed", Kind::Fault(FaultKind::Internal));
 pub const WRITE_INTENT_DIGEST: Code = Code::new("rtdb.tx/write-intent-digest", Kind::Fault(FaultKind::Internal));
 pub const WRITE_SCOPE: Code = Code::new("rtdb/write-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const WRITTEN_BASIS: Code = Code::new("rtdb/written-basis", Kind::Incorrect(IncorrectKind::Invalid));

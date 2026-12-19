@@ -40,7 +40,7 @@ fn session_resolution(request: &GuardedWrite) -> bool {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, census_moment, witnessed_lower, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, firing } = input;
+    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, firing } = input;
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
     }
@@ -52,7 +52,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if let Some((principal, submit)) = request.adapter_submit() {
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
-            request, principal, submit, stored: stored.as_ref(), position, time, census_moment, witnessed_lower, now,
+            request, principal, submit, stored: stored.as_ref(), position, time, census_moment, witnessed_lower, witnessed_upper, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, counter_epoch, answer_replays,
             committed_fence_head, legal_erasure_bound, firing,
         });
@@ -139,6 +139,10 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
     if resolution_missed {
         return Ok(Decision::Answer(receipt));
+    }
+    // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
+    if effects.iter().any(Effect::records_erasure) {
+        crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
     }
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let tx = ResolvedTransact {

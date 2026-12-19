@@ -187,4 +187,23 @@ theorem an_accurate_sample_does_not_correct_an_unqualified_witness_floor :
     now + skew < max now remembered := by
   decide
 
+
+open Logkeeper.WitnessedTime in
+/-- **R15 narrowed (Phase 20 lane 01).** A receipt's retention is armed from its system time (`rtdb_value::lapse::deadline`
+in `tx` `receipt_expired`), which every witnessed grant assigns at or above its round's witnessed ceiling; an erasing
+receipt's is that ceiling exactly, a Logkeeper `Stamp`. Armed from any origin at or above a witness ceiling, a lapse a
+later witness judges passed ends at least `retention` after the true start of the receipt's round: no retained receipt
+lapses early, so no retry executes twice. Only the late side, an origin an ordering sample pushed above the ceiling,
+is unbounded, and that is liveness. -/
+theorem retention_armed_above_a_ceiling_never_lapses_early
+    {w w' : Witness} {b e b' e' c origin x : Int} {retention : Nat}
+    (hb : canon.Bounds w b e) (hc : w.ceiling = some c) (above : c ≤ origin)
+    (harm : canon.arm ⟨none, some origin⟩ retention = some x)
+    (hb' : canon.Bounds w' b' e') (hpassed : canon.passed w' x = true) : b + retention ≤ e' := by
+  have h1 := Stamp.ceiling_bounds hb hc
+  have h2 := canon_laws.armSound ⟨none, some origin⟩ origin origin retention x
+    (by simp [canon, Witness.Bounds]) harm
+  have h3 := canon_laws.passedSound _ _ _ _ hb' hpassed
+  omega
+
 end RTDB.System.Assumptions

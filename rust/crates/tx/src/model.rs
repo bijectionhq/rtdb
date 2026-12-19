@@ -128,6 +128,9 @@ pub struct Frame {
     pub time: Option<GrantedTime>,
     /// The lower time bound witnessed by the keepers for this decision.
     pub witnessed_lower: Option<Timestamp>,
+    /// The upper time bound witnessed by the keepers for this decision: the ceiling an erase's time must be stamped at
+    /// ([`crate::time_window::erase_stamp`]). In memory only; `None` where the decision was not granted at a witness.
+    pub witnessed_upper: Option<Timestamp>,
     /// The keeper-witnessed instant used to weight this batch's census deltas.
     pub census_moment: Option<Timestamp>,
 }
@@ -135,7 +138,7 @@ pub struct Frame {
 impl Frame {
     /// The frame of a decision that publishes at its own version.
     pub fn at(position: LogVersion) -> Self {
-        Self { position, time: None, census_moment: None, witnessed_lower: None }
+        Self { position, time: None, census_moment: None, witnessed_lower: None, witnessed_upper: None }
     }
 
     /// This frame with the time its grant assigned.
@@ -150,6 +153,11 @@ impl Frame {
 
     pub fn with_witnessed_lower(self, witnessed_lower: Timestamp) -> Self {
         Self { witnessed_lower: Some(witnessed_lower), ..self }
+    }
+
+    /// This frame with the upper bound of the keeper witness it was granted under.
+    pub fn with_witnessed_upper(self, witnessed_upper: Timestamp) -> Self {
+        Self { witnessed_upper: Some(witnessed_upper), ..self }
     }
 }
 
@@ -609,6 +617,13 @@ impl GuardedWrite {
     /// The principal and submission of an adapter transaction.
     pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed::submit::Submit)> {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
+    }
+
+    /// Whether deciding this request can record an erasure: an erase in either branch, or a typed submission that erases
+    /// units. Such a request is decided only at a keeper-witnessed grant, where its time is stamped at the witness
+    /// ceiling ([`crate::time_window::erase_stamp`]).
+    pub fn may_erase(&self) -> bool {
+        self.then.erases() || self.otherwise.erases() || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
 
     /// Carries the trusted adapter's authorization to request a SPAN turn.

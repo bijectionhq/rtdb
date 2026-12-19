@@ -47,9 +47,11 @@ def trace (seed : Nat) : List Nat := Id.run do
   let isFork := choice seed 11 2 == 1
   let terminalMatches := choice seed 12 2 == 1
   let timely := decide (latency ≤ 87_882_000_000)
-  -- The deadline is armed on the ceiling of the sample that confirmed it (Logkeeper `arm_deadline`).
+  -- The deadline is armed on a stamp of the ceiling of the sample that confirmed it (Logkeeper `Stamp.assign`, then
+  -- `arm_deadline`): the instant is the ceiling, so the emitted value is unchanged.
   let armedOn : Int := if timely then ↑sample else ↑retrySample
-  let finalDue := (Logkeeper.WitnessedTime.canon.arm ⟨none, some armedOn⟩ 120_000_000).getD armedOn
+  let finalDue := ((Logkeeper.WitnessedTime.Stamp.assign ⟨none, some armedOn⟩ armedOn).bind fun s =>
+    Logkeeper.WitnessedTime.canon.arm ⟨none, some s.time⟩ 120_000_000).getD armedOn
   let rotationCut := eraseAt + 3
   let disposition := Ledger.clip_action (due && rotated) (decide (cut < rotationCut)) isFork
   let finalPosition := if terminalMatches then rotationCut + 1 else rotationCut + 2

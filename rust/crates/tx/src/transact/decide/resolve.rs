@@ -52,6 +52,8 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let (key, fingerprint) = resolution.retry();
     let position = frame.position.0;
     let time = frame.time.ok_or_else(invalid_record)?.assigned().map_err(crate::system_time::time_refusal)?;
+    // A resolution is an erase: its `t_e` is its witness ceiling (Logkeeper `Stamp`), so its cutoffs are bounded (R17).
+    crate::time_window::erase_stamp(time, frame.witnessed_upper)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
     let mut candidate = Candidate::new(view, cut, None)?;

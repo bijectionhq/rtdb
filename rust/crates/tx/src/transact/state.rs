@@ -925,6 +925,12 @@ impl RebindableAppend {
                     system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
                 };
                 if cut.system_time < snapshot_cut.system_time { return Ok(None); }
+                // A rebound erase keeps its stamp only at the new frame's witness ceiling; otherwise it is decided afresh.
+                if tx.effects.iter().any(Effect::records_erasure)
+                    && crate::time_window::erase_stamp(cut.system_time, frame.witnessed_upper).is_err()
+                {
+                    return Ok(None);
+                }
                 if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
                     if reads.across().is_some() { return Ok(None); }
                     for guard in &request.guards {
@@ -1128,6 +1134,12 @@ impl RebindableAppend {
             return Ok(None);
         }
         if before_bound.is_some_and(|before| cut.system_time >= before) {
+            return Ok(None);
+        }
+        // A rebound erase keeps its stamp only at the new frame's witness ceiling; otherwise it is decided afresh.
+        if tx.effects.iter().any(Effect::records_erasure)
+            && crate::time_window::erase_stamp(cut.system_time, frame.witnessed_upper).is_err()
+        {
             return Ok(None);
         }
         // Check every Guard::Unchanged basis is still within the readable history window at the new predecessor.
@@ -1916,7 +1928,9 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<WriteAuthority<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision());
-        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), firing: None };
+        // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
+        // here is stamped at.
+        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: None, witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), firing: None };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input, self.record_facts())
     }
 
@@ -2217,6 +2231,9 @@ pub(crate) struct Input<'a> {
     /// The keeper-witnessed commit time recorded for the batch.
     pub(crate) census_moment: Option<Timestamp>,
     pub(crate) witnessed_lower: Option<Timestamp>,
+    /// The upper bound of the keeper witness the grant was taken under: an erase is stamped at it
+    /// ([`crate::time_window::erase_stamp`]).
+    pub(crate) witnessed_upper: Option<Timestamp>,
     pub(crate) now: Timestamp,
     pub(crate) features: &'a [&'a str],
     pub(crate) claims: &'a dyn ClaimVerifier,

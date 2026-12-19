@@ -26,6 +26,8 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) time: Option<GrantedTime>,
     pub(in crate::transact) census_moment: Option<Timestamp>,
     pub(in crate::transact) witnessed_lower: Option<Timestamp>,
+    /// The upper bound of the keeper witness the grant was taken under: an erase is stamped at it.
+    pub(in crate::transact) witnessed_upper: Option<Timestamp>,
     pub(in crate::transact) now: Timestamp,
     pub(in crate::transact) canonical_request: CanonicalRequest,
     pub(in crate::transact) receipt_retention: std::time::Duration,
@@ -42,7 +44,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, census_moment, witnessed_lower, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, census_moment, witnessed_lower, witnessed_upper, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
@@ -298,6 +300,10 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         },
         publication_intent: request.retained_publication_intent(),
     };
+    // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
+    if effects.iter().any(Effect::records_erasure) {
+        crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
+    }
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)

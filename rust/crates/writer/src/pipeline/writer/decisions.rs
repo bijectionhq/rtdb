@@ -167,6 +167,9 @@ enum MemberWitness {
 #[derive(Clone, Copy)]
 struct MemberClock {
     now: Timestamp,
+    /// The keeper-witnessed upper bound the member is granted under: an erase's stamp. `None` on the append-bound path,
+    /// which no request that may erase takes.
+    ceiling: Option<Timestamp>,
     census_moment: Timestamp,
     witness: MemberWitness,
 }
@@ -215,7 +218,9 @@ impl GroupClock {
         // Require authenticated keeper-signed `ClockBounds` before permitting the
         // `before`-only append-witness path; before the first authenticated round,
         // fall back to a fresh witness round so unauthenticated defaults are never trusted.
-        if append_witness && let Some(bounds) = authenticated_bounds {
+        // A request that may erase takes a witness round: its time is stamped at that round's ceiling (R17), and the
+        // append-bound path has no ceiling at decision.
+        if append_witness && !request.may_erase() && let Some(bounds) = authenticated_bounds {
             let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
             let local = database.options.wall.now().as_micros();
@@ -255,6 +260,7 @@ impl GroupClock {
             if fits_horizon {
                 return Ok(MemberClock {
                     now: lower,
+                    ceiling: None,
                     census_moment,
                     witness: MemberWitness::AppendBound {
                         max_behind_us: append_max_behind,
@@ -267,6 +273,7 @@ impl GroupClock {
             GroupTime::acquire(&mut self.time, database, request, epoch, prepared).await?;
         Ok(MemberClock {
             now: witnessed.lower(),
+            ceiling: Some(witnessed.upper()),
             census_moment: census.max(witnessed.upper()),
             witness: MemberWitness::Stamped,
         })
@@ -350,7 +357,8 @@ impl Writes<'_> {
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
         let masks = head.snapshot().lineage_erasures().for_family_resolution_reads();
         let head = head.with_lineage_erasures(Arc::new(masks));
-        let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()));
+        let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()))
+            .with_witnessed_upper(witnessed.upper());
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
         let (decision, admission) = resolve_prefetched(
@@ -527,7 +535,8 @@ impl Writes<'_> {
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
         let reads = first_reads(&writer.pipeline, &head, &kernel, keys, prefetched, &mut admission)?;
         let context = rtdb_tx::decide::DecisionContext::for_write(
-            grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment), now,
+            grant.frame().with_witnessed_lower(witnessed.lower()).with_witnessed_upper(witnessed.upper())
+                .with_census_moment(census_moment), now,
             write_ctx.with_counter_epoch(writer_epoch.epoch));
         let (decision, admission) = resolve_reads(
             &writer.pipeline,
@@ -624,6 +633,10 @@ impl Writes<'_> {
                 let grant = writer.grant_at_floor(stream, census_moment.max(member_clock.now), rtdb_tx::time_window::TimeWindow::of(request))?;
                 let (ceiling, decided_wall_us) = member_clock.append_ceiling(&grant)?;
                 let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment);
+                let frame = match member_clock.ceiling {
+                    Some(ceiling) => frame.with_witnessed_upper(ceiling),
+                    None => frame,
+                };
                 let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                     .with_counter_epoch(writer_epoch.epoch);
                 if checked.is_none() && kernel.is_none()

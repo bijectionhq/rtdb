@@ -157,6 +157,16 @@ pub fn arm(ceiling: Timestamp, duration: Duration) -> Option<Timestamp> {
     Lease::<()>::grant(Some(ceiling.0), micros_up(duration)).map(|lease| Timestamp(lease.fence))
 }
 
+pub use logkeeper_law::Stamp;
+
+/// Logkeeper's witnessed origin (`logkeeper_law::stamp`, Lean `Logkeeper.WitnessedTime.Stamp.assign`): the instant a
+/// stamp takes under a keeper witness whose upper bound is `ceiling`, above `floor`. It is `ceiling` itself, carrying it
+/// (`stamp_le_ceiling`), or `None` when `floor` passes the ceiling or there is none. `floor` (a predecessor, a census
+/// moment, an ordering sample, a hint) decides only whether a stamp is given, never which (`Stamp.assign_host_inert`).
+pub fn stamp(ceiling: Option<Timestamp>, floor: Timestamp) -> Option<Stamp> {
+    logkeeper_law::stamp(ceiling.map(|ceiling| ceiling.0), floor.0)
+}
+
 /// Whether every span a keeper witness with upper bound `witnessed_upper` admits began strictly before `deadline`:
 /// Logkeeper's "not yet" judgement at the ceiling (`logkeeper_law::witness_before`, Lean
 /// `Logkeeper.WitnessedTime.Witness.before`, law `BeforeSound`). The verdict is true only at its witness: drift
