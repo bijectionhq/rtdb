@@ -747,6 +747,8 @@ entity SealedSnapshotRead {
 -- Every query context uses the reader or decision scope supplied by its admission, including detached contexts and empty-partition delivery.
 -- A held wire read's database identifier equals the session admission's identifier before the catalog opens.
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
+-- Partition scans may prune persisted pages before decompression using leaf column summaries and `RTDBDIR3` zone maps for query visibility labels, place predicates, and erasure units.
+-- That pruning never skips a page lacking the needed summary, never skips pages for transaction decision visibility or unrestricted redaction checks, and retains any newer dependent page that can shadow, trim, or erase a visible version.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
 -- A positioned change uses its own version's visibility declaration.

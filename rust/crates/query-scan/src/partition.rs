@@ -456,9 +456,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(());
         }
         let execution = &self.read.evaluator;
-        let page_test = PageTest::for_scan(&self.read.scan, self.read.snapshot.stats_seed(), |expression| async move {
+        let seed = self.read.snapshot.stats_seed();
+        let predicate_test = PageTest::for_scan(&self.read.scan, seed, |expression| async move {
             execution.evaluate_constant(expression).await
         }).await?;
+        let page_test = PageTest::all(vec![predicate_test, PageTest::for_visibility(&self.visibility, seed)]);
+        let zone_map_query = self.scan_zone_map_query();
         let table = &self.read.scan.table.name.table;
         let catalog = self.read.snapshot.trie_catalog();
         let pruning = self.pruning();
@@ -580,12 +583,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 &mut |descriptor_bytes| files.admit(file_count, descriptor_bytes, memory)).await?;
             let file = files.entries.len();
             files.entries.push(Mutex::new(reader));
-            let metadata = &metadata.file;
+            let page_directory = metadata.page_directory();
+            let compiled_zone_map = page_directory.and_then(|dir| dir.compile_zone_map_query(&zone_map_query));
+            let metadata_file = &metadata.file;
             let trie_recency = recency(trie.key.recency())?;
             let trie_key = Arc::new(trie.key.clone());
             let memory = self.read.evaluator.memory();
             let mut pending = MetadataStack::default();
-            if let Some(node) = metadata.root_index() {
+            if let Some(node) = metadata_file.root_index() {
                 pending.push(MetadataVisit { node, path: [0; MAX_IID_DEPTH], depth: 0, recency: trie_recency }, memory)?;
             }
             while let Some(visit) = pending.entries.pop() {
@@ -594,7 +599,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     .ok_or_else(|| invalid(crate::errors::IID_PATH, "Trie path exceeds 64 base-four buckets"))?;
                 let (lower, upper) = path_range(path)?;
                 if !self.path_matches(lower, upper) { continue; }
-                match &metadata.nodes()[visit.node] {
+                match &metadata_file.nodes()[visit.node] {
                     MetadataNode::Nil => {}
                     MetadataNode::IidBranch(children) => for (bucket, child) in children.iter().enumerate().rev() {
                         if let Some(node) = child {
@@ -610,7 +615,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     }
                     MetadataNode::Leaf { data_page_index, columns } => {
                         let columns = &columns.statistics()?;
-                        let (content_matches, temporal) = (self.leaf_matches(columns, &page_test)?, page_temporal(columns));
+                        let zone_map_matches = match page_directory.and_then(|dir| dir.zone_map(*data_page_index).zip(dir.zone_map_salt())) {
+                            Some((zm, salt)) => compiled_zone_map.as_ref().is_none_or(|query| query.evaluate(zm).may_match())
+                                && page_test.matches_zone_map(zm, salt),
+                            None => true,
+                        };
+                        let (content_matches, temporal) = (self.leaf_matches(columns, &page_test, zone_map_matches)?, page_temporal(columns));
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
                             source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
                             summary: PageSummary { page_index: 0, temporal,
@@ -630,9 +640,43 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         self.initialized = true;
         Ok(())
     }
-    /// A redacted candidate needs temporal resolution even when no put can satisfy the predicates.
-    fn leaf_matches(&self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &PageTest) -> Result<bool> {
-        if columns.has_redacted_assertions() { return Ok(true); }
+
+    fn scan_zone_map_query(&self) -> rtdb_format::zone_map::ZoneMapQuery {
+        use rtdb_format::zone_map::ZoneMapQuery;
+        let table = &self.read.scan.table.name.table;
+        let mut query = ZoneMapQuery::unrestricted();
+        if let Some((column, allowed)) = self.visibility.filter_labels() {
+            let labels = allowed.iter().filter(|label| !label.is_empty()).cloned();
+            if table.is_legal_hold() {
+                query = query.with_visibility_labels(labels);
+            } else if column == crate::coverage::COL_PLACE {
+                query = query.with_places(labels);
+            }
+        }
+        let erasures = self.read.snapshot.lineage_erasures();
+        if self.visibility.hides_redacted_assertions()
+            && *table != rtdb_fold_core::temporal::time_map::receipts_table()
+            && erasures.has_closed_units()
+        {
+            query = query.with_closed_units(erasures.closed_units().collect());
+        }
+        query
+    }
+
+    /// A redacted candidate needs temporal resolution even when no put can satisfy the predicates,
+    /// unless the reader's query scope projects redactions to deletes.
+    fn leaf_matches(
+        &self,
+        columns: &rtdb_format::metadata::LeafStatistics<'_>,
+        page_test: &PageTest,
+        zone_map_matches: bool,
+    ) -> Result<bool> {
+        if !self.visibility.hides_redacted_assertions() && columns.has_redacted_assertions() {
+            return Ok(true);
+        }
+        if !zone_map_matches {
+            return Ok(false);
+        }
         Ok(self.read.pushdowns.as_ref().map(|filters| filters.page_matches(&self.read.scan.columns, columns, self.read.snapshot.stats_seed(), self.read.evaluator.memory())).transpose()?.unwrap_or(true)
             && may_satisfy_not_null(&self.read.scan, columns) && page_test.matches(columns)?)
     }
@@ -1377,5 +1421,807 @@ mod worker_tests {
             assert!(finish_scan_workers([worker], Some([&tokens[0], &tokens[1]])).await.is_none());
             assert_eq!(memory.used_bytes(), 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod pruning_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use rtdb_blob::key::ObjectKey;
+    use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication};
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_fold_persisted::live::LiveIndex;
+    use rtdb_format::{
+        batch::build_event_batch,
+        event::{StoredEvent, StoredOperation},
+        ipc::write_file,
+        metadata::{LeafColumns, MetadataBuilder, MetadataFile, MetadataNode, OpenedPointDirectory},
+        page_directory::PageDirectory,
+        table_keys::TableSlug,
+    };
+    use rtdb_plan::{BinaryOp, ColumnId, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
+    use rtdb_value::{
+        coord::Version,
+        id::TableRef,
+        labels::{LabelScope, ReaderScope},
+        logical::{ListKind, LogicalType, ScalarType},
+        object::PhysicalObjectName,
+        ordered::StructFields,
+        time::Interval,
+        unit_digest::UnitDigest,
+    };
+
+    use crate::{
+        JoinFilterBuild, PointRead, PointRowRead, PointVisitor, RangeMetadata,
+        coverage::{COL_PLACE, COL_UNITS},
+    };
+
+    #[derive(Clone)]
+    struct TestNarrow;
+    impl PartitionNarrowing for TestNarrow {
+        fn path_matches(&self, _: &[Field], _: Iid, _: Iid, _: bool) -> bool { true }
+        fn page_matches(&self, _: &[Field], _: &LeafStatistics<'_>, _: StatsSeed, _: &Arc<MemoryBudget>) -> Result<bool> { Ok(true) }
+        fn sorted_iid_probe(&self, _: &[Field], _: bool, _: Iid) -> Option<impl IidProbe> { Option::<NoProbe>::None }
+    }
+    struct NoProbe;
+    impl IidProbe for NoProbe {
+        fn matches(&mut self, _: Iid) -> bool { true }
+    }
+    struct TestFilter(Schema);
+    impl PartitionFilter for TestFilter {
+        fn schema(&self) -> &Schema { &self.0 }
+    }
+
+    #[derive(Clone)]
+    struct TestEval(Arc<MemoryBudget>);
+    impl BatchWork for TestEval {
+        fn memory(&self) -> &Arc<MemoryBudget> { &self.0 }
+        fn check_cancelled(&self) -> Result<()> { Ok(()) }
+    }
+    #[async_trait]
+    impl ScanEvaluator for TestEval {
+        type Narrowing = TestNarrow;
+        type Filter = TestFilter;
+        async fn evaluate_constant(&self, expr: &Expr) -> Result<Value> {
+            Ok(match expr { Expr::Literal(v) => v.clone(), _ => Value::Null })
+        }
+        async fn select_filter(&self, _: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection> {
+            PredicateSelection::from_bits(std::iter::repeat_n(true, input.len), &self.0)
+        }
+    }
+
+    struct RecordingObservation(parking_lot::Mutex<ScanCounts>);
+    impl RecordingObservation {
+        fn new() -> Arc<Self> { Arc::new(Self(parking_lot::Mutex::new(ScanCounts::default()))) }
+        fn counts(&self) -> ScanCounts { *self.0.lock() }
+    }
+    impl ScanObservation for RecordingObservation {
+        fn record_scan(&self, delta: ScanCounts) { self.0.lock().add(delta); }
+        fn record_join_filter_build(&self, _: JoinFilterBuild) -> Option<Arc<dyn JoinFilterObservation>> { None }
+    }
+
+    struct PageFixture {
+        metadata: Arc<MetadataFile>,
+        point: Option<Arc<rtdb_format::run_index::PointDirectory>>,
+        batches: Vec<Arc<IndexBatch>>,
+    }
+
+    struct CountingSource {
+        files: BTreeMap<TrieKey, PageFixture>,
+        decodes: Arc<AtomicUsize>,
+    }
+
+    struct CountingRangeFile {
+        key: ObjectKey,
+        batches: Vec<Arc<IndexBatch>>,
+        decodes: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl ScanSource for CountingSource {
+        async fn point_events(&self, _: PointRead<'_>, _: &mut PointVisitor<'_>) -> Result<Option<usize>> {
+            unreachable!("range scan only")
+        }
+        async fn point_rows(&self, _: PointRowRead<'_>, _: &mut Vec<((TrieKey, u32), Arc<IndexBatch>)>) -> Result<()> {
+            unreachable!("range scan only")
+        }
+        async fn open_range(
+            &self, _: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+            admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
+        ) -> Result<OpenedRange> {
+            admit(size_of::<CountingRangeFile>())?;
+            let fixture = &self.files[&trie.key];
+            let point = fixture.point.as_ref().map(|dir| OpenedPointDirectory {
+                directory: Arc::clone(dir),
+                reservation: memory.reserve(256).unwrap(),
+            });
+            let metadata = RangeMetadata::new(Arc::clone(&fixture.metadata), point, memory.reserve(512)?);
+            let file = CountingRangeFile {
+                key: ObjectKey::new(format!("test/{}", trie.key)).unwrap(),
+                batches: fixture.batches.clone(),
+                decodes: Arc::clone(&self.decodes),
+            };
+            Ok(OpenedRange { metadata, file: Box::new(file) })
+        }
+    }
+
+    #[async_trait]
+    impl RangeFile for CountingRangeFile {
+        fn key(&self) -> &ObjectKey { &self.key }
+        async fn read_grouped(&mut self, _: &[usize], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+        fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+        async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
+            self.decodes.fetch_add(1, Ordering::SeqCst);
+            Ok(Arc::clone(&self.batches[read.page]))
+        }
+    }
+
+    fn make_iid(bucket: u8, tag: u8) -> Iid {
+        let mut bytes = [0u8; 16];
+        bytes[0] = (bucket & 3) << 6;
+        bytes[15] = tag;
+        Iid(bytes)
+    }
+
+    fn put_event(iid: Iid, system_from: i64, valid: (i64, i64), place: &[u8], val: i64, units: &[&[u8]]) -> StoredEvent {
+        let mut cells = StructFields::from([
+            (COL_PLACE.into(), Value::Binary(place.to_vec())),
+            ("val".into(), Value::I64(val)),
+        ]);
+        if !units.is_empty() {
+            cells.insert(
+                COL_UNITS.into(),
+                Value::list(units.iter().map(|u| Value::Binary(u.to_vec())).collect()),
+            );
+        }
+        StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            iid, system_from: Timestamp(system_from),
+            valid_time: Interval::from_micros(valid.0, valid.1).unwrap(),
+            operation: StoredOperation::Put(cells),
+            recency: None,
+        }
+    }
+
+    fn delete_event(iid: Iid, system_from: i64, valid: (i64, i64)) -> StoredEvent {
+        StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            iid, system_from: Timestamp(system_from),
+            valid_time: Interval::from_micros(valid.0, valid.1).unwrap(),
+            operation: StoredOperation::DELETE,
+            recency: None,
+        }
+    }
+
+    fn redacted_event(iid: Iid, system_from: i64, valid: (i64, i64)) -> StoredEvent {
+        StoredEvent {
+            admission: None,
+            position: None,
+            origin: Some(rtdb_value::time::EventOrigin([1u8; 32])),
+            commit_position: 0, entity_key: None,
+            iid, system_from: Timestamp(system_from),
+            valid_time: Interval::from_micros(valid.0, valid.1).unwrap(),
+            operation: StoredOperation::Redacted,
+            recency: None,
+        }
+    }
+
+    fn schema_fields(with_units: bool) -> StructFields<LogicalType> {
+        let mut fields = StructFields::from([
+            (COL_PLACE.into(), LogicalType::Scalar(ScalarType::Binary)),
+            ("val".into(), LogicalType::Scalar(ScalarType::I64)),
+        ]);
+        if with_units {
+            fields.insert(
+                COL_UNITS.into(),
+                LogicalType::List { kind: ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) },
+            );
+        }
+        fields
+    }
+
+    fn published_trie(key: &TrieKey, seq: u64, stats: rtdb_format::trie::proto::TrieMetadata) -> CatalogTrie {
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let object = |sequence| Some(publication::PhysicalObject {
+            name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+            length: Some(128),
+            ..Default::default()
+        });
+        let descriptor = publication::File {
+            data: object(seq),
+            metadata: object(seq + 1),
+            trie_key: Some(key.to_string()),
+            ..Default::default()
+        };
+        let mut trie = CatalogTrie::published(&descriptor).unwrap();
+        trie.metadata = Some(stats);
+        trie
+    }
+
+    fn build_single_page_fixture(
+        key: TrieKey,
+        seq: u64,
+        bucket: Option<u8>,
+        events: &[StoredEvent],
+        with_units: bool,
+        calculate_blooms: bool,
+        zone_map_label_col: Option<Option<&str>>,
+        strip_place_summary: bool,
+        seed: StatsSeed,
+        memory: &Arc<MemoryBudget>,
+    ) -> (CatalogTrie, PageFixture) {
+        let mut sorted = events.to_vec();
+        sorted.sort_by(|a, b| a.iid.cmp(&b.iid).then_with(|| b.system_from.cmp(&a.system_from)));
+        let has_puts = sorted.iter().any(|e| matches!(e.operation, StoredOperation::Put(_)));
+        let fields = has_puts.then(|| schema_fields(with_units));
+        let batch = build_event_batch(&sorted, fields, None).unwrap();
+        let mut builder = MetadataBuilder::new(false, calculate_blooms, seed);
+        let leaf = builder.write_leaf(&batch).unwrap();
+        if let Some(b) = bucket {
+            let mut children = [None; 4];
+            children[b as usize] = Some(leaf);
+            builder.write_iid_branch(children).unwrap();
+        }
+        let (mut meta_file, stats) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+
+        let point = if let Some(label_col) = zone_map_label_col {
+            let data_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+            let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x42; 32], label_col, memory).unwrap();
+            let (run_bytes, _) = meta_file.write_run_index(&dir, Vec::new()).unwrap();
+            let opened = MetadataFile::read_reserved(std::io::Cursor::new(run_bytes), None, memory).unwrap();
+            meta_file = opened.file;
+            opened.point.map(|p| p.directory)
+        } else {
+            None
+        };
+
+        if strip_place_summary {
+            let nodes: Vec<MetadataNode> = meta_file.nodes().iter().map(|node| match node {
+                MetadataNode::Leaf { data_page_index, columns } => {
+                    let stripped: Vec<Value> = columns.values().unwrap().iter().map(|col| {
+                        if col.field("col-name") == Some(&Value::Utf8(COL_PLACE.into())) {
+                            Value::Struct(StructFields::from([
+                                ("col-name".into(), Value::Utf8(COL_PLACE.into())),
+                                ("root-col?".into(), Value::Bool(true)),
+                            ]))
+                        } else {
+                            col.clone()
+                        }
+                    }).collect();
+                    MetadataNode::Leaf { data_page_index: *data_page_index, columns: LeafColumns::new(stripped) }
+                }
+                other => other.clone(),
+            }).collect();
+            meta_file = MetadataFile::from_nodes(nodes, false).unwrap();
+        }
+
+        let trie = published_trie(&key, seq, stats);
+        let index_batch = IndexBatch::new(batch, memory).unwrap();
+        (trie, PageFixture { metadata: Arc::new(meta_file), point, batches: vec![index_batch] })
+    }
+
+    async fn run_scan(
+        table: &TableRef,
+        tries: Vec<CatalogTrie>,
+        fixtures: BTreeMap<TrieKey, PageFixture>,
+        label_column: Option<&str>,
+        erasures: LineageErasures,
+        visibility: ReadVisibility,
+        bounds: TemporalBounds,
+        predicates: Vec<Expr>,
+        project_valid_to: bool,
+        bypass_pruning: bool,
+    ) -> (Result<Vec<(i64, Option<i64>)>>, usize, ScanCounts) {
+        let memory = MemoryBudget::new(8 << 20);
+        let trie_catalog = TrieCatalog::default().with_live_tries(table.clone(), tries).unwrap();
+        let table_catalog = TableCatalog::default().with_entries_for([table.clone()]).unwrap();
+        let mut snapshot = Snapshot::new(
+            Arc::new(trie_catalog),
+            Arc::new(table_catalog),
+            Arc::new(LiveIndex::new(None, Default::default())),
+            rtdb_keys::memory::lineage_keys(),
+        ).with_lineage_erasures(Arc::new(erasures));
+        if let Some(col) = label_column {
+            snapshot = snapshot.with_label_columns(BTreeMap::from([(table.clone(), col.to_owned())]));
+        }
+
+        let mut columns = vec![
+            Field {
+                id: ColumnId(0), name: "val".into(), qualifier: None, qualified_only: false, unnamed: false,
+                data_type: LogicalType::Scalar(ScalarType::I64),
+            },
+            Field {
+                id: ColumnId(1), name: COL_PLACE.into(), qualifier: None, qualified_only: false, unnamed: false,
+                data_type: LogicalType::Scalar(ScalarType::Binary),
+            },
+            Field {
+                id: ColumnId(2), name: COL_UNITS.into(), qualifier: None, qualified_only: false, unnamed: false,
+                data_type: LogicalType::List { kind: ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) },
+            },
+        ];
+        if project_valid_to {
+            columns.push(Field {
+                id: ColumnId(3), name: "_valid_to".into(), qualifier: None, qualified_only: false, unnamed: false,
+                data_type: LogicalType::Scalar(ScalarType::Timestamp {
+                    unit: rtdb_value::logical::TimeUnit::Microsecond,
+                    timezone: Some("UTC".into()),
+                }),
+            });
+        }
+        let scan = Scan {
+            table: TableBinding::new(
+                QualifiedTable { database: "db".into(), table: table.clone() },
+                None,
+                StructFields::new(),
+            ),
+            columns,
+            nullness: BTreeSet::new(),
+            access: ScanAccess::Full { claim: None },
+            valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default,
+            clamp_valid_time: false,
+            predicates,
+        };
+
+        let decodes = Arc::new(AtomicUsize::new(0));
+        let source = Arc::new(CountingSource { files: fixtures, decodes: Arc::clone(&decodes) });
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let read = PartitionRead {
+            snapshot,
+            storage,
+            scan,
+            evaluator: TestEval(Arc::clone(&memory)),
+            source,
+            policy: ScanPolicy {
+                basis: None,
+                range_event_positions: false,
+                bypass_temporal_pruning: bypass_pruning,
+            },
+            bounds,
+            pushdowns: None,
+            canonical_entity_iids: false,
+            visibility,
+            confined: None,
+        };
+        let obs = RecordingObservation::new();
+        let mut partition_scan = PartitionScan::new(read, obs.clone());
+        let mut rows = Vec::new();
+        let outcome = loop {
+            match partition_scan.next_batch().await {
+                Ok(Some(batch)) => {
+                    for r in 0..batch.len {
+                        let Value::I64(v) = batch.columns[0].value(r).unwrap() else { panic!("expected i64") };
+                        let valid_to = if project_valid_to {
+                            match batch.columns[3].value(r).unwrap() {
+                                Value::Timestamp { value, .. } => Some(value),
+                                Value::Null => None,
+                                other => panic!("unexpected _valid_to: {other:?}"),
+                            }
+                        } else {
+                            None
+                        };
+                        rows.push((v, valid_to));
+                    }
+                }
+                Ok(None) => break Ok(rows),
+                Err(err) => break Err(err),
+            }
+        };
+        let outcome = outcome.map(|mut r| { r.sort(); r });
+        (outcome, decodes.load(Ordering::SeqCst), obs.counts())
+    }
+
+    fn scoped_vis(places: &[&[u8]]) -> ReadVisibility {
+        ReadVisibility::from(ReaderScope::scoped(LabelScope {
+            read: places.iter().map(|p| p.to_vec()).collect(),
+            write: BTreeSet::new(),
+        }))
+    }
+
+    #[tokio::test]
+    async fn unreadable_place_pages_are_skipped_before_decompression_while_mixed_and_unsummarized_pages_are_scanned() {
+        let seed = rtdb_keys::memory::stats_seed();
+        let table = TableRef::new("app", "orders");
+        let bounds = TemporalBounds {
+            valid_time: Interval::from_micros(10, 11).unwrap(),
+            system_time: Interval::from_micros(50, 51).unwrap(),
+        };
+        for calculate_blooms in [false, true] {
+            let memory = MemoryBudget::new(8 << 20);
+            let page_specs: [(u8, Vec<StoredEvent>, bool); 4] = [
+                // Page 0: ONLY unreadable place-b -> MUST BE SKIPPED!
+                (0, vec![put_event(make_iid(0, 1), 10, (0, 100), b"place-b", 100, &[])], false),
+                // Page 1: ONLY readable place-a -> MUST BE SCANNED!
+                (1, vec![put_event(make_iid(1, 1), 10, (0, 100), b"place-a", 200, &[])], false),
+                // Page 2: MIXED place-a + place-b -> MUST BE SCANNED!
+                (2, vec![
+                    put_event(make_iid(2, 1), 10, (0, 100), b"place-a", 300, &[]),
+                    put_event(make_iid(2, 2), 10, (0, 100), b"place-b", 301, &[]),
+                ], false),
+                // Page 3: Unsummarized / legacy page (no bounds or bloom for _place) -> MUST NOT BE SKIPPED!
+                (3, vec![put_event(make_iid(3, 1), 10, (0, 100), b"place-b", 400, &[])], true),
+            ];
+            let mut tries = Vec::new();
+            let mut fixtures = BTreeMap::new();
+            for (i, (bucket, events, strip)) in page_specs.into_iter().enumerate() {
+                let key = TrieKey::new(1, None, vec![bucket], Version(1)).unwrap();
+                let (trie, fixture) = build_single_page_fixture(
+                    key.clone(), (i as u64 + 1) * 10, Some(bucket), &events, false,
+                    calculate_blooms, None, strip, seed, &memory,
+                );
+                tries.push(trie);
+                fixtures.insert(key, fixture);
+            }
+
+            // Scan for place-a: skips Page 0, decodes Pages 1, 2, 3.
+            let (pruned_rows, pruned_decodes, pruned_counts) = run_scan(
+                &table, tries.clone(), fixtures.iter().map(|(k, f)| (k.clone(), PageFixture {
+                    metadata: Arc::clone(&f.metadata), point: f.point.clone(), batches: f.batches.clone(),
+                })).collect(),
+                Some(COL_PLACE), LineageErasures::default(), scoped_vis(&[b"place-a"]),
+                bounds, vec![], false, false,
+            ).await;
+            let (unpruned_rows, unpruned_decodes, _) = run_scan(
+                &table, tries.clone(), fixtures.iter().map(|(k, f)| (k.clone(), PageFixture {
+                    metadata: Arc::clone(&f.metadata), point: f.point.clone(), batches: f.batches.clone(),
+                })).collect(),
+                Some(COL_PLACE), LineageErasures::default(), scoped_vis(&[b"place-a"]),
+                bounds, vec![], false, true,
+            ).await;
+            assert_eq!(pruned_rows.unwrap(), vec![(200, None), (300, None)]);
+            assert_eq!(unpruned_rows.unwrap(), vec![(200, None), (300, None)]);
+            assert_eq!(unpruned_decodes, 4);
+            assert_eq!(pruned_decodes, 3, "blooms={calculate_blooms}: page 0 must be skipped before decode");
+            assert_eq!(pruned_counts.pages_pruned, 1);
+            assert_eq!(pruned_counts.pages_used, 3);
+
+            // Scan for place-c (present on no page): skips Pages 0, 1, 2; only unsummarized Page 3 is decoded.
+            let (none_rows, none_decodes, none_counts) = run_scan(
+                &table, tries, fixtures,
+                Some(COL_PLACE), LineageErasures::default(), scoped_vis(&[b"place-c"]),
+                bounds, vec![], false, false,
+            ).await;
+            assert_eq!(none_rows.unwrap(), vec![]);
+            assert_eq!(none_decodes, 1, "blooms={calculate_blooms}: only legacy unsummarized page 3 may be decoded");
+            assert_eq!(none_counts.pages_pruned, 3);
+            assert_eq!(none_counts.pages_used, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn bitemporal_shadowing_by_newer_hidden_put_delete_and_decision_visibility_match_unpruned_scans() {
+        let seed = rtdb_keys::memory::stats_seed();
+        let memory = MemoryBudget::new(8 << 20);
+        let table = TableRef::new("app", "accounts");
+        let iid = make_iid(0, 7);
+
+        let clone_fixtures = |fixtures: &BTreeMap<TrieKey, PageFixture>| -> BTreeMap<TrieKey, PageFixture> {
+            fixtures.iter().map(|(k, f)| (k.clone(), PageFixture {
+                metadata: Arc::clone(&f.metadata), point: f.point.clone(), batches: f.batches.clone(),
+            })).collect()
+        };
+
+        // 1. File 1 (system_from=10): alice [0, 100); File 2 (system_from=20): bob [50, 100).
+        let k1 = TrieKey::l0_in(vec![], Version(1)).unwrap();
+        let k2 = TrieKey::l0_in(vec![], Version(2)).unwrap();
+        let (t1, f1) = build_single_page_fixture(
+            k1.clone(), 10, None, &[put_event(iid, 10, (0, 100), b"alice", 1, &[])],
+            false, true, None, false, seed, &memory,
+        );
+        let (t2, f2) = build_single_page_fixture(
+            k2.clone(), 20, None, &[put_event(iid, 20, (50, 100), b"bob", 2, &[])],
+            false, true, None, false, seed, &memory,
+        );
+        let tries = vec![t1, t2];
+        let fixtures = BTreeMap::from([(k1, f1), (k2, f2)]);
+
+        // 1a. At valid=[60, 61): bob MUST shadow alice -> 0 rows!
+        let bounds_shadow = TemporalBounds {
+            valid_time: Interval::from_micros(60, 61).unwrap(),
+            system_time: Interval::from_micros(30, 31).unwrap(),
+        };
+        let (pruned, decodes, _) = run_scan(
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            scoped_vis(&[b"alice"]), bounds_shadow, vec![], false, false,
+        ).await;
+        let (unpruned, _, _) = run_scan(
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            scoped_vis(&[b"alice"]), bounds_shadow, vec![], false, true,
+        ).await;
+        assert_eq!(pruned.unwrap(), vec![]);
+        assert_eq!(unpruned.unwrap(), vec![]);
+        assert_eq!(decodes, 2, "newer hidden page must be retained as dependent to shadow older visible put");
+
+        // 1b. At valid=[10, 11) WITHOUT _valid_to projection: bob [50, 100) does not overlap -> File 2 skipped!
+        let bounds_early = TemporalBounds {
+            valid_time: Interval::from_micros(10, 11).unwrap(),
+            system_time: Interval::from_micros(30, 31).unwrap(),
+        };
+        let (pruned, decodes, counts) = run_scan(
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            scoped_vis(&[b"alice"]), bounds_early, vec![], false, false,
+        ).await;
+        assert_eq!(pruned.unwrap(), vec![(1, None)]);
+        assert_eq!(decodes, 1);
+        assert_eq!(counts.pages_pruned, 1);
+
+        // 1c. At valid=[10, 11) WITH _valid_to projected unclamped: bob [50, 100) MUST be retained to trim _valid_to to 50!
+        let (pruned, decodes, _) = run_scan(
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            scoped_vis(&[b"alice"]), bounds_early, vec![], true, false,
+        ).await;
+        let (unpruned, _, _) = run_scan(
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            scoped_vis(&[b"alice"]), bounds_early, vec![], true, true,
+        ).await;
+        assert_eq!(pruned.unwrap(), vec![(1, Some(50))]);
+        assert_eq!(unpruned.unwrap(), vec![(1, Some(50))]);
+        assert_eq!(decodes, 2);
+
+        // 1d. Reader charlie sees neither alice nor bob -> BOTH pages skipped before decompression!
+        let (pruned, decodes, counts) = run_scan(
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            scoped_vis(&[b"charlie"]), bounds_shadow, vec![], false, false,
+        ).await;
+        assert_eq!(pruned.unwrap(), vec![]);
+        assert_eq!(decodes, 0);
+        assert_eq!(counts.pages_pruned, 2);
+
+        // 2. Older hidden page (system_from=10, bob) + newer visible page (system_from=20, alice):
+        //    older hidden page CANNOT shadow newer visible page -> SKIPPED!
+        let k_old = TrieKey::l0_in(vec![], Version(10)).unwrap();
+        let k_new = TrieKey::l0_in(vec![], Version(20)).unwrap();
+        let (t_old, f_old) = build_single_page_fixture(
+            k_old.clone(), 30, None, &[put_event(iid, 10, (0, 100), b"bob", 10, &[])],
+            false, true, None, false, seed, &memory,
+        );
+        let (t_new, f_new) = build_single_page_fixture(
+            k_new.clone(), 40, None, &[put_event(iid, 20, (0, 100), b"alice", 20, &[])],
+            false, true, None, false, seed, &memory,
+        );
+        let (pruned, decodes, counts) = run_scan(
+            &table, vec![t_old, t_new], BTreeMap::from([(k_old, f_old), (k_new, f_new)]),
+            Some(COL_PLACE), LineageErasures::default(), scoped_vis(&[b"alice"]),
+            bounds_shadow, vec![], false, false,
+        ).await;
+        assert_eq!(pruned.unwrap(), vec![(20, None)]);
+        assert_eq!(decodes, 1, "strictly older unreadable page must be skipped");
+        assert_eq!(counts.pages_pruned, 1);
+
+        // 3. Newer Delete page deletes older alice put; both skipped for charlie.
+        let k_put = TrieKey::l0_in(vec![], Version(30)).unwrap();
+        let k_del = TrieKey::l0_in(vec![], Version(31)).unwrap();
+        let (t_put, f_put) = build_single_page_fixture(
+            k_put.clone(), 50, None, &[put_event(iid, 10, (0, 100), b"alice", 1, &[])],
+            false, true, None, false, seed, &memory,
+        );
+        let (t_del, f_del) = build_single_page_fixture(
+            k_del.clone(), 60, None, &[delete_event(iid, 20, (0, 100))],
+            false, true, None, false, seed, &memory,
+        );
+        let del_tries = vec![t_put, t_del];
+        let del_fixtures = BTreeMap::from([(k_put, f_put), (k_del, f_del)]);
+        let (alice_res, alice_decodes, _) = run_scan(
+            &table, del_tries.clone(), clone_fixtures(&del_fixtures), Some(COL_PLACE), LineageErasures::default(),
+            scoped_vis(&[b"alice"]), bounds_shadow, vec![], false, false,
+        ).await;
+        assert_eq!(alice_res.unwrap(), vec![]);
+        assert_eq!(alice_decodes, 2, "newer delete page must be retained for alice");
+        let (charlie_res, charlie_decodes, charlie_counts) = run_scan(
+            &table, del_tries, del_fixtures, Some(COL_PLACE), LineageErasures::default(),
+            scoped_vis(&[b"charlie"]), bounds_shadow, vec![], false, false,
+        ).await;
+        assert_eq!(charlie_res.unwrap(), vec![]);
+        assert_eq!(charlie_decodes, 0);
+        assert_eq!(charlie_counts.pages_pruned, 2);
+
+        // 4. Decision visibility MUST NOT skip unreadable pages: fails with ProtectedRowUnreadable.
+        let k_bob = TrieKey::l0_in(vec![], Version(40)).unwrap();
+        let (t_bob, f_bob) = build_single_page_fixture(
+            k_bob.clone(), 70, None, &[put_event(iid, 10, (0, 100), b"bob", 9, &[])],
+            false, true, None, false, seed, &memory,
+        );
+        let decision = ReadVisibility::from(ReaderScope::scoped(LabelScope {
+            read: BTreeSet::from([b"alice".to_vec()]),
+            write: BTreeSet::new(),
+        }).for_decision());
+        let (dec_res, dec_decodes, _) = run_scan(
+            &table, vec![t_bob], BTreeMap::from([(k_bob, f_bob)]), Some(COL_PLACE), LineageErasures::default(),
+            decision, bounds_shadow, vec![], false, false,
+        ).await;
+        assert_eq!(dec_decodes, 1);
+        assert_eq!(
+            dec_res.unwrap_err().code,
+            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ProtectedRowUnreadable).code(),
+        );
+    }
+
+    #[tokio::test]
+    async fn erasure_unit_and_rtdbdir3_zone_map_pruning_skips_closed_unit_and_disjoint_unit_pages_soundly() {
+        let seed = rtdb_keys::memory::stats_seed();
+        let memory = MemoryBudget::new(8 << 20);
+        let table = TableRef::new("app", "records");
+        let iid = make_iid(0, 1);
+        let bounds = TemporalBounds {
+            valid_time: Interval::from_micros(10, 11).unwrap(),
+            system_time: Interval::from_micros(50, 51).unwrap(),
+        };
+
+        let clone_fixtures = |fixtures: &BTreeMap<TrieKey, PageFixture>| -> BTreeMap<TrieKey, PageFixture> {
+            fixtures.iter().map(|(k, f)| (k.clone(), PageFixture {
+                metadata: Arc::clone(&f.metadata), point: f.point.clone(), batches: f.batches.clone(),
+            })).collect()
+        };
+
+        // 1. RTDBDIR3 closed-unit page: all rows bound to `unit-closed` and labeled `alice`.
+        let mut closed_erasures = LineageErasures::default();
+        closed_erasures.close_units([UnitDigest::of(b"unit-closed").0], Timestamp(40));
+
+        let k_closed = TrieKey::l0_in(vec![], Version(2)).unwrap();
+        let (t_closed, f_closed) = build_single_page_fixture(
+            k_closed.clone(), 10, None,
+            &[put_event(iid, 20, (0, 100), b"alice", 77, &[b"unit-closed"])],
+            true, false, Some(Some(COL_PLACE)), false, seed, &memory,
+        );
+        assert!(f_closed.point.as_ref().unwrap().pages.zone_maps().is_some());
+
+        // 1a. Under Restricted Query (`alice`): RTDBDIR3 zone map proves all rows belong to closed unit -> SKIPPED before decode!
+        let (restricted_res, restricted_decodes, restricted_counts) = run_scan(
+            &table, vec![t_closed.clone()], BTreeMap::from([(k_closed.clone(), PageFixture {
+                metadata: Arc::clone(&f_closed.metadata), point: f_closed.point.clone(), batches: f_closed.batches.clone(),
+            })]),
+            Some(COL_PLACE), closed_erasures.clone(), scoped_vis(&[b"alice"]),
+            bounds, vec![], false, false,
+        ).await;
+        assert_eq!(restricted_res.unwrap(), vec![]);
+        assert_eq!(restricted_decodes, 0, "closed-unit RTDBDIR3 page must skip before decompression for restricted reader");
+        assert_eq!(restricted_counts.pages_pruned, 1);
+
+        // 1b. Under Unrestricted Query: MUST NOT skip closed-unit page -> raises ERASED_ASSERTION!
+        let (unres_res, unres_decodes, _) = run_scan(
+            &table, vec![t_closed.clone()], BTreeMap::from([(k_closed.clone(), PageFixture {
+                metadata: Arc::clone(&f_closed.metadata), point: f_closed.point.clone(), batches: f_closed.batches.clone(),
+            })]),
+            Some(COL_PLACE), closed_erasures.clone(), ReadVisibility::from(ReaderScope::Unrestricted),
+            bounds, vec![], false, false,
+        ).await;
+        assert_eq!(unres_decodes, 1);
+        assert_eq!(unres_res.unwrap_err().code, rtdb_fold_core::errors::ERASED_ASSERTION);
+
+        // 1c. Older open-unit `alice` page (system_from=10) shadowed by newer closed-unit `alice` page (system_from=20):
+        //     under restricted query, newer closed-unit page MUST be retained in dependent so it shadows older put!
+        let k_open = TrieKey::l0_in(vec![], Version(1)).unwrap();
+        let (t_open, f_open) = build_single_page_fixture(
+            k_open.clone(), 20, None,
+            &[put_event(iid, 10, (0, 100), b"alice", 55, &[b"unit-open"])],
+            true, false, Some(Some(COL_PLACE)), false, seed, &memory,
+        );
+        let shadow_tries = vec![t_open, t_closed];
+        let shadow_fixtures = BTreeMap::from([(k_open, f_open), (k_closed, f_closed)]);
+        let (pruned_shadow, decodes_shadow, _) = run_scan(
+            &table, shadow_tries.clone(), clone_fixtures(&shadow_fixtures),
+            Some(COL_PLACE), closed_erasures.clone(), scoped_vis(&[b"alice"]),
+            bounds, vec![], false, false,
+        ).await;
+        let (unpruned_shadow, _, _) = run_scan(
+            &table, shadow_tries, shadow_fixtures,
+            Some(COL_PLACE), closed_erasures, scoped_vis(&[b"alice"]),
+            bounds, vec![], false, true,
+        ).await;
+        assert_eq!(pruned_shadow.unwrap(), vec![]);
+        assert_eq!(unpruned_shadow.unwrap(), vec![]);
+        assert_eq!(decodes_shadow, 2);
+
+        // 2. Explicit `_units = [b"unit-y"]` predicate prunes disjoint `_units = [b"unit-x"]` page before decode!
+        let kx = TrieKey::new(1, None, vec![0], Version(1)).unwrap();
+        let ky = TrieKey::new(1, None, vec![1], Version(1)).unwrap();
+        let (tx, fx) = build_single_page_fixture(
+            kx.clone(), 30, Some(0),
+            &[put_event(make_iid(0, 1), 10, (0, 100), b"alice", 11, &[b"unit-x"])],
+            true, true, Some(None), false, seed, &memory,
+        );
+        let (ty, fy) = build_single_page_fixture(
+            ky.clone(), 40, Some(1),
+            &[put_event(make_iid(1, 1), 10, (0, 100), b"alice", 22, &[b"unit-y"])],
+            true, true, Some(None), false, seed, &memory,
+        );
+        let units_pred = Expr::Binary {
+            op: BinaryOp::Eq,
+            left: Box::new(Expr::Column {
+                id: ColumnId(2),
+                data_type: LogicalType::List { kind: ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) },
+            }),
+            right: Box::new(Expr::Literal(Value::list(vec![Value::Binary(b"unit-y".to_vec())]))),
+        };
+        let (unit_rows, unit_decodes, unit_counts) = run_scan(
+            &table, vec![tx, ty], BTreeMap::from([(kx, fx), (ky, fy)]),
+            None, LineageErasures::default(), ReadVisibility::from(ReaderScope::Unrestricted),
+            bounds, vec![units_pred], false, false,
+        ).await;
+        assert_eq!(unit_rows.unwrap(), vec![(22, None)]);
+        assert_eq!(unit_decodes, 1, "page with disjoint _units must be skipped before decompression");
+        assert_eq!(unit_counts.pages_pruned, 1);
+    }
+
+    #[tokio::test]
+    async fn randomized_bitemporal_visibility_scans_have_zero_false_negatives_and_match_unpruned_scans() {
+        let seed = rtdb_keys::memory::stats_seed();
+        let table = TableRef::new("app", "randomized");
+        let places: [&[u8]; 4] = [b"p0", b"p1", b"p2", b"p3"];
+        let mut rng: u64 = 0xD1A7_E501_2026_5EED;
+        let mut next = || -> u64 {
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            rng
+        };
+
+        let mut total_pages_pruned = 0u64;
+        for trial in 0..60 {
+            let memory = MemoryBudget::new(8 << 20);
+            let blooms = (trial % 2) == 0;
+            let num_files = (next() % 3) as usize + 2;
+            let mut tries = Vec::new();
+            let mut fixtures = BTreeMap::new();
+            for f in 0..num_files {
+                let sys = (f as i64 + 1) * 10;
+                let bucket = (next() % 2) as u8;
+                let n_events = (next() % 3) as usize + 1;
+                let mut events = Vec::new();
+                for _ in 0..n_events {
+                    let iid = make_iid(bucket, (next() % 3) as u8 + 1);
+                    let vf = (next() % 60) as i64;
+                    let vt = vf + (next() % 40) as i64 + 1;
+                    match next() % 6 {
+                        0 => events.push(delete_event(iid, sys, (vf, vt))),
+                        1 => events.push(redacted_event(iid, sys, (vf, vt))),
+                        _ => {
+                            let place = places[(next() % places.len() as u64) as usize];
+                            let val = (next() % 1000) as i64;
+                            events.push(put_event(iid, sys, (vf, vt), place, val, &[]));
+                        }
+                    }
+                }
+                // Deduplicate identical (iid, system_from) within one file for valid page ordering.
+                events.sort_by(|a, b| a.iid.cmp(&b.iid));
+                events.dedup_by(|a, b| a.iid == b.iid);
+                let key = TrieKey::l0_in(vec![], Version(f as u64 + 1)).unwrap();
+                let (trie, fixture) = build_single_page_fixture(
+                    key.clone(), (f as u64 + 1) * 10, Some(bucket), &events,
+                    false, blooms, None, false, seed, &memory,
+                );
+                tries.push(trie);
+                fixtures.insert(key, fixture);
+            }
+
+            let allow_count = (next() % 3) as usize;
+            let mut allowed = Vec::new();
+            for _ in 0..allow_count {
+                allowed.push(places[(next() % places.len() as u64) as usize]);
+            }
+            let vis = scoped_vis(&allowed);
+            let qv = (next() % 80) as i64;
+            let qs = ((next() % num_files as u64) as i64 + 1) * 10 + 5;
+            let bounds = TemporalBounds {
+                valid_time: Interval::from_micros(qv, qv + 1).unwrap(),
+                system_time: Interval::from_micros(qs, qs + 1).unwrap(),
+            };
+            let project_valid_to = (next() % 2) == 0;
+
+            let fixtures_copy: BTreeMap<TrieKey, PageFixture> = fixtures.iter().map(|(k, f)| (k.clone(), PageFixture {
+                metadata: Arc::clone(&f.metadata), point: f.point.clone(), batches: f.batches.clone(),
+            })).collect();
+            let (pruned, _, counts) = run_scan(
+                &table, tries.clone(), fixtures, Some(COL_PLACE), LineageErasures::default(),
+                vis.clone(), bounds, vec![], project_valid_to, false,
+            ).await;
+            let (unpruned, _, _) = run_scan(
+                &table, tries, fixtures_copy, Some(COL_PLACE), LineageErasures::default(),
+                vis, bounds, vec![], project_valid_to, true,
+            ).await;
+            assert_eq!(pruned.unwrap(), unpruned.unwrap(), "trial {trial} mismatch!");
+            total_pages_pruned += counts.pages_pruned;
+        }
+        assert!(total_pages_pruned > 0, "randomized sweep must exercise pruning");
     }
 }

@@ -1,13 +1,26 @@
-//! Page metadata tests for a scan's comparisons between a column and a constant, after the reference's metadata selector.
-//! A test that returns false proves that no row of the page satisfies the scan predicates.
+//! Page metadata tests for a scan's comparisons between a column and a constant, after the reference's metadata selector,
+//! together with visibility-label and erasure-unit pruning tests over leaf statistics and `RTDBDIR3` zone maps.
+//! A test that returns false proves that no row of the page satisfies the scan predicates or visibility scope.
 
 use std::future::Future;
 use rtdb_columnar::may_have_date64;
 
-use rtdb_format::{bloom::{BLOOM_K, BloomFilter}, metadata::LeafStatistics};
+use rtdb_format::{
+    bloom::{BLOOM_K, BloomFilter},
+    metadata::{BYTE_BOUND_PREFIX, LeafStatistics, byte_bounds_contain},
+    trie::TemporalSummary,
+    zone_map::{FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, PageZoneMap, label_bit},
+};
 use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};
-use rtdb_format::trie::TemporalSummary;
-use rtdb_value::{time::EventHeader, logical::{LogicalType, ScalarType}, error::Result, id::StatsSeed, timestamp::Timestamp, value::Value};
+use rtdb_value::{
+    error::Result,
+    id::StatsSeed,
+    time::EventHeader,
+    unit_digest::UnitDigest,
+    value::Value,
+};
+
+use crate::{RowVisibility, coverage::{COL_PLACE, COL_UNITS}};
 
 #[derive(Clone, Copy)]
 pub enum Extremum { Min, Max }
@@ -15,11 +28,22 @@ pub enum Extremum { Min, Max }
 /// A passive value built once per scan, with its constant operands already evaluated.
 pub enum PageTest {
     Always,
+    Never,
     All(Vec<PageTest>),
     Any(Vec<PageTest>),
     /// `op(column's flavour extremum, value)` over the page's double-valued bounds.
     Bound { column: String, flavour: &'static str, extremum: Extremum, op: BinaryOp, value: f64, may_have_legacy_date64: bool },
-    Bloom { column: String, positions: [u32; BLOOM_K as usize] },
+    /// Ordered comparison `column op value` over a root byte-backed column's truncated prefix bounds.
+    ByteRange { column: String, op: BinaryOp, value: Vec<u8> },
+    /// Equality probe over a root byte-backed column's prefix bounds and Bloom filter.
+    ByteEq { column: String, bytes: Vec<u8>, positions: [u32; BLOOM_K as usize] },
+    /// Element equality probe over a root list/set column's byte-backed child summary (such as `_units`).
+    ListElementByteEq {
+        column: String,
+        bytes: Vec<u8>,
+        positions: [u32; BLOOM_K as usize],
+        unit_digest: Option<[u8; 32]>,
+    },
     Presence { column: String, leg: &'static str },
 }
 
@@ -32,27 +56,105 @@ impl PageTest {
         Ok(Self::all(tests))
     }
 
+    /// Builds a sound page-level pruning test from the partition scan's [`RowVisibility`].
+    ///
+    /// For restricted query scopes on governed tables, proves that a page contains at least one
+    /// non-empty allowed label in the declared label column before decompressing the page.
+    /// Returns [`PageTest::Always`] for ungoverned tables, unrestricted queries, and transaction
+    /// decisions (which must fail with `ProtectedRowUnreadable` instead of skipping unreadable rows).
+    pub fn for_visibility(visibility: &RowVisibility, seed: StatsSeed) -> Self {
+        if visibility.is_hidden() {
+            return Self::Never;
+        }
+        let Some((column, allowed)) = visibility.filter_labels() else {
+            return Self::Always;
+        };
+        Self::for_allowed_bytes(column, allowed.iter().filter(|label| !label.is_empty()), seed)
+    }
+
+    /// Builds a disjunction proving a root byte-backed column (e.g. `_place` or an IFC label column)
+    /// may contain at least one value in `values`. An empty `values` iterator yields [`PageTest::Never`].
+    pub fn for_allowed_bytes<B: AsRef<[u8]>>(
+        column: impl Into<String>,
+        values: impl IntoIterator<Item = B>,
+        seed: StatsSeed,
+    ) -> Self {
+        let column = column.into();
+        let tests: Vec<Self> = values
+            .into_iter()
+            .map(|value| {
+                let bytes = value.as_ref().to_vec();
+                let positions = BloomFilter::byte_positions(&bytes, seed);
+                Self::ByteEq { column: column.clone(), bytes, positions }
+            })
+            .collect();
+        Self::any(tests)
+    }
+
+    /// Builds a disjunction proving a root list/set column's elements (e.g. `_units`) may contain at
+    /// least one byte value in `elements`. An empty `elements` iterator yields [`PageTest::Never`].
+    pub fn for_any_list_element<B: AsRef<[u8]>>(
+        column: impl Into<String>,
+        elements: impl IntoIterator<Item = B>,
+        seed: StatsSeed,
+    ) -> Self {
+        let column = column.into();
+        let is_units = column == COL_UNITS;
+        let tests: Vec<Self> = elements
+            .into_iter()
+            .map(|element| {
+                let bytes = element.as_ref().to_vec();
+                let positions = BloomFilter::byte_positions(&bytes, seed);
+                let unit_digest = is_units.then(|| UnitDigest::of(&bytes).0);
+                Self::ListElementByteEq { column: column.clone(), bytes, positions, unit_digest }
+            })
+            .collect();
+        Self::any(tests)
+    }
+
     async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
     where F: Future<Output = Result<Value>> {
-        let Expr::Binary { op, left, right } = expr else { return Ok(Self::Always) };
-        match op {
-            BinaryOp::And | BinaryOp::Or => {
-                let left = Box::pin(Self::build(left, scan, seed, evaluate)).await?;
-                let right = Box::pin(Self::build(right, scan, seed, evaluate)).await?;
-                Ok(if *op == BinaryOp::And { Self::all(vec![left, right]) } else { Self::any(vec![left, right]) })
-            }
-            BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => {
-                let column = |expr: &Expr| match expr { Expr::Column { id, .. } => scan.columns.iter().find(|field| field.id == *id), _ => None };
-                let constant = |expr: &Expr| matches!(expr, Expr::Literal(_) | Expr::Parameter { .. });
-                let (column, value, column_first) = match (column(left), column(right)) {
-                    (Some(column), None) if constant(right) => (column, right, true),
-                    (None, Some(column)) if constant(left) => (column, left, false),
-                    _ => return Ok(Self::Always),
-                };
-                let value = evaluate(value).await?;
+        let column_of = |expr: &Expr| match expr {
+            Expr::Column { id, .. } => scan.columns.iter().find(|field| field.id == *id),
+            _ => None,
+        };
+        let is_constant = |expr: &Expr| matches!(expr, Expr::Literal(_) | Expr::Parameter { .. });
+        match expr {
+            Expr::In { expr, values, negated: false } => {
+                let Some(column) = column_of(expr) else { return Ok(Self::Always) };
+                if !values.iter().all(is_constant) { return Ok(Self::Always); }
                 let may_have_legacy_date64 = may_have_date64(&column.data_type);
-                Self::comparison(*op, column.name.clone(), value, column_first, may_have_legacy_date64, seed)
+                let mut tests = Vec::with_capacity(values.len());
+                for item in values {
+                    let value = evaluate(item).await?;
+                    if matches!(value, Value::Null | Value::Undefined) {
+                        tests.push(Self::Never);
+                    } else {
+                        tests.push(Self::comparison(
+                            BinaryOp::Eq, column.name.clone(), value, true, may_have_legacy_date64, seed,
+                        )?);
+                    }
+                }
+                Ok(Self::any(tests))
             }
+            Expr::Binary { op, left, right } => match op {
+                BinaryOp::And | BinaryOp::Or => {
+                    let left = Box::pin(Self::build(left, scan, seed, evaluate)).await?;
+                    let right = Box::pin(Self::build(right, scan, seed, evaluate)).await?;
+                    Ok(if *op == BinaryOp::And { Self::all(vec![left, right]) } else { Self::any(vec![left, right]) })
+                }
+                BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => {
+                    let (column, value, column_first) = match (column_of(left), column_of(right)) {
+                        (Some(column), None) if is_constant(right) => (column, right, true),
+                        (None, Some(column)) if is_constant(left) => (column, left, false),
+                        _ => return Ok(Self::Always),
+                    };
+                    let value = evaluate(value).await?;
+                    let may_have_legacy_date64 = may_have_date64(&column.data_type);
+                    Self::comparison(*op, column.name.clone(), value, column_first, may_have_legacy_date64, seed)
+                }
+                _ => Ok(Self::Always),
+            },
             _ => Ok(Self::Always),
         }
     }
@@ -63,12 +165,43 @@ impl PageTest {
             Some((flavour, value)) => Self::Bound { column: column.clone(), flavour, extremum, op, value, may_have_legacy_date64 },
             None => Self::Always,
         };
+        let byte_range = |normalized_op| match ordered_bytes(&value) {
+            Some(bytes) => Self::ByteRange { column: column.clone(), op: normalized_op, value: bytes.to_vec() },
+            None => Self::Always,
+        };
         Ok(match (op, column_first) {
-            (B::Lt, true) => bound(Min, B::Lt), (B::LtEq, true) => bound(Min, B::LtEq),
-            (B::Gt, true) => bound(Max, B::Gt), (B::GtEq, true) => bound(Max, B::GtEq),
-            (B::Lt, false) => bound(Max, B::Gt), (B::LtEq, false) => bound(Max, B::GtEq),
-            (B::Gt, false) => bound(Min, B::Lt), (B::GtEq, false) => bound(Min, B::LtEq),
-            _ if is_bytes(&value) => Self::Bloom { column, positions: BloomFilter::byte_value_positions(&value, seed)? },
+            (B::Lt, true) => if ordered_bytes(&value).is_some() { byte_range(B::Lt) } else { bound(Min, B::Lt) },
+            (B::LtEq, true) => if ordered_bytes(&value).is_some() { byte_range(B::LtEq) } else { bound(Min, B::LtEq) },
+            (B::Gt, true) => if ordered_bytes(&value).is_some() { byte_range(B::Gt) } else { bound(Max, B::Gt) },
+            (B::GtEq, true) => if ordered_bytes(&value).is_some() { byte_range(B::GtEq) } else { bound(Max, B::GtEq) },
+            (B::Lt, false) => if ordered_bytes(&value).is_some() { byte_range(B::Gt) } else { bound(Max, B::Gt) },
+            (B::LtEq, false) => if ordered_bytes(&value).is_some() { byte_range(B::GtEq) } else { bound(Max, B::GtEq) },
+            (B::Gt, false) => if ordered_bytes(&value).is_some() { byte_range(B::Lt) } else { bound(Min, B::Lt) },
+            (B::GtEq, false) => if ordered_bytes(&value).is_some() { byte_range(B::LtEq) } else { bound(Min, B::LtEq) },
+            _ if byte_slice(&value).is_some() => {
+                let bytes = byte_slice(&value).expect("checked above").to_vec();
+                let positions = BloomFilter::byte_value_positions(&value, seed)?;
+                Self::ByteEq { column, bytes, positions }
+            }
+            (B::Eq, _) if matches!(&value, Value::List(_) | Value::FixedSizeList(_)) => {
+                let (Value::List(items) | Value::FixedSizeList(items)) = &value else { unreachable!() };
+                let is_units = column == COL_UNITS;
+                let mut tests = Vec::new();
+                for item in items.iter() {
+                    if let Some(bytes) = byte_slice(item.as_ref()) {
+                        let positions = BloomFilter::byte_value_positions(item.as_ref(), seed)?;
+                        let unit_digest = (is_units && matches!(item.as_ref(), Value::Binary(_)))
+                            .then(|| UnitDigest::of(bytes).0);
+                        tests.push(Self::ListElementByteEq {
+                            column: column.clone(),
+                            bytes: bytes.to_vec(),
+                            positions,
+                            unit_digest,
+                        });
+                    }
+                }
+                Self::all(tests)
+            }
             _ => {
                 let mut tests = vec![bound(Min, B::LtEq), bound(Max, B::GtEq)];
                 if column_first { if let Some(leg) = presence_leg(&value) { tests.push(Self::Presence { column, leg }); } }
@@ -77,21 +210,28 @@ impl PageTest {
         })
     }
 
-    fn all(tests: Vec<Self>) -> Self {
+    pub fn all(tests: Vec<Self>) -> Self {
+        if tests.iter().any(|test| matches!(test, Self::Never)) { return Self::Never; }
         let mut tests: Vec<_> = tests.into_iter().filter(|test| !matches!(test, Self::Always)).collect();
         if tests.len() <= 1 { tests.pop().unwrap_or(Self::Always) } else { Self::All(tests) }
     }
-    fn any(tests: Vec<Self>) -> Self {
-        if tests.iter().any(|test| matches!(test, Self::Always)) { Self::Always } else { Self::Any(tests) }
+
+    pub fn any(tests: Vec<Self>) -> Self {
+        if tests.iter().any(|test| matches!(test, Self::Always)) { return Self::Always; }
+        let mut tests: Vec<_> = tests.into_iter().filter(|test| !matches!(test, Self::Never)).collect();
+        if tests.len() <= 1 { tests.pop().unwrap_or(Self::Never) } else { Self::Any(tests) }
     }
 
-    /// `columns` is a page's column metadata; a column the page doesn't hold satisfies no test.
+    /// `columns` is a page's column metadata; an empty summary conservatively matches, while a summarized page
+    /// missing the tested root column satisfies no test.
     pub fn matches(&self, columns: &LeafStatistics<'_>) -> Result<bool> {
         Ok(match self {
             Self::Always => true,
+            Self::Never => false,
             Self::All(tests) => { for test in tests { if !test.matches(columns)? { return Ok(false); } } true }
             Self::Any(tests) => { for test in tests { if test.matches(columns)? { return Ok(true); } } false }
             Self::Bound { column: name, flavour, extremum, op, value, may_have_legacy_date64 } => {
+                if columns.is_empty() { return Ok(true); }
                 let key = match extremum { Extremum::Min => "min", Extremum::Max => "max" };
                 match columns.root_column(name).and_then(|column| column.bound(flavour, key)) {
                     // The stored extrema are NaN if any value was NaN. Such
@@ -108,15 +248,80 @@ impl PageTest {
                     _ => false,
                 }
             }
-            Self::Bloom { column: name, positions } => match columns.root_column(name) {
-                None => false,
-                Some(column) => match column.bloom() {
-                    Some(bytes) => BloomFilter::contains_serialized_positions(bytes, positions)?,
-                    _ => true,
-                },
-            },
-            Self::Presence { column: name, leg } => columns.root_column(name).and_then(|column| column.flag(leg)) == Some(true),
+            Self::ByteRange { column: name, op, value } => {
+                if columns.is_empty() { return Ok(true); }
+                let Some(column) = columns.root_column(name) else { return Ok(false); };
+                if column.count() == Some(0) { return Ok(false); }
+                let Some((min, max)) = column.byte_bounds() else { return Ok(true); };
+                match op {
+                    BinaryOp::Lt => min < value.as_slice(),
+                    BinaryOp::LtEq => min <= value.as_slice(),
+                    BinaryOp::Gt => if value.len() < BYTE_BOUND_PREFIX {
+                        max > value.as_slice()
+                    } else {
+                        max >= &value[..BYTE_BOUND_PREFIX]
+                    },
+                    _ => max >= &value[..value.len().min(BYTE_BOUND_PREFIX)],
+                }
+            }
+            Self::ByteEq { column: name, bytes, positions } => {
+                if columns.is_empty() { return Ok(true); }
+                let Some(column) = columns.root_column(name) else { return Ok(false); };
+                if column.count() == Some(0) { return Ok(false); }
+                if let Some(bounds) = column.byte_bounds() && !byte_bounds_contain(bounds, bytes) {
+                    return Ok(false);
+                }
+                match column.bloom() {
+                    Some(bloom) => BloomFilter::contains_serialized_positions(bloom, positions)?,
+                    None => true,
+                }
+            }
+            Self::ListElementByteEq { column: name, bytes, positions, .. } => {
+                if columns.is_empty() { return Ok(true); }
+                let Some(list_col) = columns.root_column(name) else { return Ok(false); };
+                if list_col.count() == Some(0) { return Ok(false); }
+                let Some(element) = columns.list_element_column(name) else { return Ok(true); };
+                if element.count() == Some(0) { return Ok(false); }
+                if let Some(bounds) = element.byte_bounds() && !byte_bounds_contain(bounds, bytes) {
+                    return Ok(false);
+                }
+                match element.bloom() {
+                    Some(bloom) => BloomFilter::contains_serialized_positions(bloom, positions)?,
+                    None => true,
+                }
+            }
+            Self::Presence { column: name, leg } => {
+                if columns.is_empty() { return Ok(true); }
+                columns.root_column(name).and_then(|column| column.flag(leg)) == Some(true)
+            }
         })
+    }
+
+    /// Evaluates this test against an `RTDBDIR3` [`PageZoneMap`] under its per-run `salt`.
+    /// Returns `false` only when the zone map proves no row on the page can satisfy the test;
+    /// conservatively returns `true` whenever the zone map does not summarize the tested column.
+    pub fn matches_zone_map(&self, zm: &PageZoneMap, salt: &[u8; 32]) -> bool {
+        if zm.is_empty() { return false; }
+        match self {
+            Self::Always | Self::Bound { .. } | Self::ByteRange { .. } | Self::Presence { .. } => true,
+            Self::Never => false,
+            Self::All(tests) => tests.iter().all(|test| test.matches_zone_map(zm, salt)),
+            Self::Any(tests) => tests.iter().any(|test| test.matches_zone_map(zm, salt)),
+            Self::ByteEq { column, bytes, .. } => {
+                if column == COL_PLACE
+                    && (zm.flags & FLAG_PLACE_LABELS) != 0
+                    && (zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL) == 0
+                {
+                    !bytes.is_empty() && (zm.label_bloom_or_bitset & label_bit(salt, bytes)) != 0
+                } else {
+                    true
+                }
+            }
+            Self::ListElementByteEq { column, unit_digest: Some(digest), .. } if column == COL_UNITS => {
+                zm.may_contain_any_erasure_unit(salt, &[*digest])
+            }
+            Self::ListElementByteEq { .. } => true,
+        }
     }
 }
 
@@ -133,8 +338,24 @@ fn meta_double(value: &Value) -> Option<(&'static str, f64)> {
         _ => return None,
     })
 }
-fn is_bytes(value: &Value) -> bool {
-    matches!(value, Value::Utf8(_) | Value::Binary(_) | Value::FixedSizeBinary(_) | Value::Keyword(_) | Value::Uuid(_) | Value::Uri(_))
+
+fn byte_slice(value: &Value) -> Option<&[u8]> {
+    match value {
+        Value::Utf8(value) | Value::Uri(value) => Some(value.as_bytes()),
+        Value::Keyword(value) => Some(value.as_str().as_bytes()),
+        Value::Binary(value) | Value::FixedSizeBinary(value) => Some(value.as_slice()),
+        Value::Uuid(value) => Some(value.as_slice()),
+        _ => None,
+    }
+}
+
+fn ordered_bytes(value: &Value) -> Option<&[u8]> {
+    match value {
+        Value::Utf8(value) => Some(value.as_bytes()),
+        Value::Binary(value) | Value::FixedSizeBinary(value) => Some(value.as_slice()),
+        Value::Uuid(value) => Some(value.as_slice()),
+        _ => None,
+    }
 }
 fn presence_leg(value: &Value) -> Option<&'static str> {
     match value { Value::Bool(_) => Some("bool"), _ => None }
@@ -277,5 +498,221 @@ mod tests {
         assert!(!matches(Value::DateDay(-1), false));
         assert!(!matches(Value::DateDay(-2), true));
         assert!(!matches(Value::DateDay(1), true));
+    }
+
+    #[test]
+    fn visibility_page_test_prunes_unreadable_labels_on_l0_bounds_and_l1_blooms_without_false_negatives() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use rtdb_fold_persisted::{live::LiveIndex, snapshot::Snapshot};
+        use rtdb_value::{id::TableRef, labels::{LabelScope, ReadVisibility, ReaderScope}};
+
+        let seed = rtdb_keys::memory::stats_seed();
+        let table = TableRef::new("app", "docs");
+        let governed_snapshot = Snapshot::new(
+            std::sync::Arc::default(),
+            std::sync::Arc::default(),
+            std::sync::Arc::new(LiveIndex::new(None, Default::default())),
+            rtdb_keys::memory::lineage_keys(),
+        ).with_label_columns(BTreeMap::from([(table.clone(), COL_PLACE.to_owned())]));
+        let ungoverned_snapshot = Snapshot::new(
+            std::sync::Arc::default(),
+            std::sync::Arc::default(),
+            std::sync::Arc::new(LiveIndex::new(None, Default::default())),
+            rtdb_keys::memory::lineage_keys(),
+        );
+
+        let build_leaf = |places: &[&[u8]], calculate_blooms: bool| -> LeafColumns {
+            let values: Vec<Value> = places.iter().map(|p| Value::Binary(p.to_vec())).collect();
+            let ty = Value::Binary(Vec::new()).logical_type();
+            let field = rtdb_columnar::to_field(COL_PLACE, &ty).unwrap();
+            let array = rtdb_columnar::build_array(&ty, &values).unwrap();
+            let mut columns = Vec::new();
+            rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, calculate_blooms, seed, &mut columns).unwrap();
+            LeafColumns::new(columns)
+        };
+
+        let scoped = |allowed: &[&[u8]]| -> RowVisibility {
+            let read: BTreeSet<Vec<u8>> = allowed.iter().map(|l| l.to_vec()).collect();
+            RowVisibility::for_partition(
+                &governed_snapshot,
+                &table,
+                &ReadVisibility::from(ReaderScope::scoped(LabelScope { read, write: BTreeSet::new() })),
+            )
+        };
+
+        let only_b_l0 = build_leaf(&[b"tenant-b"], false);
+        let only_b_l1 = build_leaf(&[b"tenant-b"], true);
+        let bracket_ac_l0 = build_leaf(&[b"tenant-a", b"tenant-c"], false);
+        let bracket_ac_l1 = build_leaf(&[b"tenant-a", b"tenant-c"], true);
+        let mixed_ab_l0 = build_leaf(&[b"tenant-a", b"tenant-b"], false);
+        let mixed_ab_l1 = build_leaf(&[b"tenant-a", b"tenant-b"], true);
+        let long_label = vec![b'x'; BYTE_BOUND_PREFIX + 12];
+        let long_l0 = build_leaf(&[long_label.as_slice()], false);
+        let long_l1 = build_leaf(&[long_label.as_slice()], true);
+        let empty_summary = LeafColumns::new(vec![]);
+        let legacy_no_bounds_no_bloom = LeafColumns::new(vec![byte_statistics(COL_PLACE, None)]);
+
+        // Scoped to tenant-a: skips only_b on BOTH L0 (byte_bounds) and L1 (bounds+bloom).
+        let test_a = PageTest::for_visibility(&scoped(&[b"tenant-a"]), seed);
+        assert!(!test_a.matches(&only_b_l0.statistics().unwrap()).unwrap());
+        assert!(!test_a.matches(&only_b_l1.statistics().unwrap()).unwrap());
+        assert!(test_a.matches(&mixed_ab_l0.statistics().unwrap()).unwrap());
+        assert!(test_a.matches(&mixed_ab_l1.statistics().unwrap()).unwrap());
+        assert!(test_a.matches(&empty_summary.statistics().unwrap()).unwrap());
+        assert!(test_a.matches(&legacy_no_bounds_no_bloom.statistics().unwrap()).unwrap());
+
+        // Scoped to tenant-b against [tenant-a, tenant-c]: L0 conservatively keeps (in range), L1 prunes via bloom.
+        let test_b = PageTest::for_visibility(&scoped(&[b"tenant-b"]), seed);
+        assert!(test_b.matches(&bracket_ac_l0.statistics().unwrap()).unwrap());
+        assert!(!test_b.matches(&bracket_ac_l1.statistics().unwrap()).unwrap());
+
+        // Long (> BYTE_BOUND_PREFIX) label never false-negatives on L0 or L1.
+        let test_long = PageTest::for_visibility(&scoped(&[long_label.as_slice()]), seed);
+        assert!(test_long.matches(&long_l0.statistics().unwrap()).unwrap());
+        assert!(test_long.matches(&long_l1.statistics().unwrap()).unwrap());
+
+        // Empty allowed set and PublicOnly on governed table yield Never.
+        assert!(!PageTest::for_visibility(&scoped(&[]), seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
+        assert!(!PageTest::for_visibility(&scoped(&[b""]), seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
+        let public_vis = RowVisibility::for_partition(&governed_snapshot, &table, &ReadVisibility::from(ReaderScope::PublicOnly));
+        assert!(!PageTest::for_visibility(&public_vis, seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
+
+        // Decision visibility NEVER prunes unreadable labels (must surface ProtectedRowUnreadable).
+        let decision = ReaderScope::scoped(LabelScope {
+            read: BTreeSet::from([b"tenant-a".to_vec()]),
+            write: BTreeSet::new(),
+        }).for_decision();
+        let decision_vis = RowVisibility::for_partition(&governed_snapshot, &table, &ReadVisibility::from(decision));
+        assert!(PageTest::for_visibility(&decision_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
+
+        // Unrestricted and ungoverned tables never prune via visibility.
+        let unres_vis = RowVisibility::for_partition(&governed_snapshot, &table, &ReadVisibility::from(ReaderScope::Unrestricted));
+        let ungov_vis = RowVisibility::for_partition(
+            &ungoverned_snapshot,
+            &table,
+            &ReadVisibility::from(ReaderScope::scoped(LabelScope::default())),
+        );
+        assert!(PageTest::for_visibility(&unres_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
+        assert!(PageTest::for_visibility(&ungov_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
+    }
+
+    #[tokio::test]
+    async fn place_in_range_and_units_predicates_prune_leaf_statistics_and_zone_maps_soundly() {
+        use std::collections::BTreeSet;
+        use rtdb_format::{
+            batch::build_event_batch,
+            event::{StoredEvent, StoredOperation},
+            metadata::MetadataBuilder,
+            zone_map::{PageZoneMap, derive_zone_map_salt},
+        };
+        use rtdb_plan::{ColumnId, Field, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
+        use rtdb_value::{
+            id::{Iid, TableRef},
+            logical::{ListKind, LogicalType, ScalarType},
+            time::Interval,
+            timestamp::Timestamp,
+        };
+
+        let seed = rtdb_keys::memory::stats_seed();
+        let salt = derive_zone_map_salt(&[0x55; 32]);
+        let make_event = |id: u8, place: &[u8], units: &[&[u8]]| StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([id; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                (COL_PLACE.into(), Value::Binary(place.to_vec())),
+                (COL_UNITS.into(), Value::list(units.iter().map(|u| Value::Binary(u.to_vec())).collect())),
+            ])),
+        };
+        let put_fields = StructFields::from([
+            (COL_PLACE.into(), Value::Binary(Vec::new()).logical_type()),
+            (COL_UNITS.into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
+        ]);
+        let ev_a = [make_event(1, b"place-a", &[b"unit-1"])];
+        let ev_b = [make_event(2, b"place-b", &[b"unit-2", b"unit-3"])];
+        let batch_a = build_event_batch(&ev_a, Some(put_fields.clone()), None).unwrap();
+        let batch_b = build_event_batch(&ev_b, Some(put_fields), None).unwrap();
+
+        let mut builder = MetadataBuilder::new(false, true, seed);
+        let l0 = builder.write_leaf(&batch_a).unwrap();
+        let l1 = builder.write_leaf(&batch_b).unwrap();
+        builder.write_iid_branch([Some(l0), Some(l1), None, None]).unwrap();
+        let (meta_file, _) = builder.finish(35 * 86_400_000_000).unwrap();
+        let leaves: Vec<_> = meta_file.nodes().iter().filter_map(|n| match n {
+            rtdb_format::metadata::MetadataNode::Leaf { columns, .. } => Some(columns.statistics().unwrap()),
+            _ => None,
+        }).collect();
+        let zm_a = PageZoneMap::from_stored_events(&ev_a, &salt, None);
+        let zm_b = PageZoneMap::from_stored_events(&ev_b, &salt, None);
+
+        let place_col = Field {
+            id: ColumnId(0), name: COL_PLACE.into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::Binary),
+        };
+        let units_col = Field {
+            id: ColumnId(1), name: COL_UNITS.into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::List { kind: ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) },
+        };
+        let make_scan = |predicates: Vec<Expr>| Scan {
+            table: TableBinding::new(
+                QualifiedTable { database: "db".into(), table: TableRef::new("app", "t") },
+                None,
+                StructFields::new(),
+            ),
+            columns: vec![place_col.clone(), units_col.clone()],
+            nullness: BTreeSet::new(),
+            access: ScanAccess::Full { claim: None },
+            valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default,
+            clamp_valid_time: false,
+            predicates,
+        };
+        let eval_const = |expr: &Expr| {
+            let val = match expr { Expr::Literal(v) => v.clone(), _ => Value::Null };
+            async move { Ok(val) }
+        };
+
+        // 1. `_place IN (b"place-b", b"place-c")` prunes page A, keeps page B (both LeafStatistics and PageZoneMap).
+        let in_scan = make_scan(vec![Expr::In {
+            expr: Box::new(place_col.expression()),
+            values: vec![Expr::Literal(Value::Binary(b"place-b".to_vec())), Expr::Literal(Value::Binary(b"place-c".to_vec()))],
+            negated: false,
+        }]);
+        let in_test = PageTest::for_scan(&in_scan, seed, eval_const).await.unwrap();
+        assert!(!in_test.matches(&leaves[0]).unwrap());
+        assert!(in_test.matches(&leaves[1]).unwrap());
+        assert!(!in_test.matches_zone_map(&zm_a, &salt));
+        assert!(in_test.matches_zone_map(&zm_b, &salt));
+
+        // 2. `_place > b"place-a"` prunes page A, keeps page B.
+        let gt_scan = make_scan(vec![Expr::Binary {
+            op: BinaryOp::Gt,
+            left: Box::new(place_col.expression()),
+            right: Box::new(Expr::Literal(Value::Binary(b"place-a".to_vec()))),
+        }]);
+        let gt_test = PageTest::for_scan(&gt_scan, seed, eval_const).await.unwrap();
+        assert!(!gt_test.matches(&leaves[0]).unwrap());
+        assert!(gt_test.matches(&leaves[1]).unwrap());
+
+        // 3. `_units = [b"unit-2", b"unit-3"]` prunes page A via ListElementByteEq + PageZoneMap, keeps page B.
+        let units_scan = make_scan(vec![Expr::Binary {
+            op: BinaryOp::Eq,
+            left: Box::new(units_col.expression()),
+            right: Box::new(Expr::Literal(Value::list(vec![
+                Value::Binary(b"unit-2".to_vec()),
+                Value::Binary(b"unit-3".to_vec()),
+            ]))),
+        }]);
+        let units_test = PageTest::for_scan(&units_scan, seed, eval_const).await.unwrap();
+        assert!(!units_test.matches(&leaves[0]).unwrap());
+        assert!(units_test.matches(&leaves[1]).unwrap());
+        assert!(!units_test.matches_zone_map(&zm_a, &salt));
+        assert!(units_test.matches_zone_map(&zm_b, &salt));
+
+        // 4. Programmatic unit membership test (`for_any_list_element`) prunes disjoint pages on both stats and zone map.
+        let any_unit = PageTest::for_any_list_element(COL_UNITS, [b"unit-3".as_slice()], seed);
+        assert!(!any_unit.matches(&leaves[0]).unwrap());
+        assert!(any_unit.matches(&leaves[1]).unwrap());
+        assert!(!any_unit.matches_zone_map(&zm_a, &salt));
+        assert!(any_unit.matches_zone_map(&zm_b, &salt));
     }
 }

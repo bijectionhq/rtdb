@@ -11,13 +11,18 @@ pub const MAX_SCAN_BATCH_BYTES: u64 = 4 << 20;
 
 pub struct RangeMetadata {
     pub file: Arc<MetadataFile>,
-    _point: Option<OpenedPointDirectory>,
+    point: Option<OpenedPointDirectory>,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl RangeMetadata {
     pub fn new(file: Arc<MetadataFile>, point: Option<OpenedPointDirectory>, reservation: Arc<MemoryReservation>) -> Self {
-        Self { file, _point: point, _reservation: reservation }
+        Self { file, point, _reservation: reservation }
+    }
+
+    /// Returns the sealed `PageDirectory` carried by the run index, if present.
+    pub fn page_directory(&self) -> Option<&rtdb_format::page_directory::PageDirectory> {
+        self.point.as_ref().map(|opened| opened.directory.pages.as_ref())
     }
 }
 

@@ -3,8 +3,10 @@
 //! Row visibility resolves inside `rtdb-query-scan` in one per-partition-scan transient ([`RowVisibility`])
 //! over each partition's captured [`Snapshot`] and the statement's explicit [`ReadVisibility`].
 
+use std::collections::BTreeSet;
+
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::Snapshot};
-use rtdb_value::{error::Result, id::TableRef, labels::ReadVisibility, time::EventOp};
+use rtdb_value::{error::Result, id::TableRef, labels::{ReadVisibility, ReaderScope, RowAccess}, time::EventOp};
 
 /// Per-partition-scan visibility transient joining the declared label column with the reader's authority.
 #[derive(Clone, Debug)]
@@ -20,6 +22,28 @@ impl RowVisibility {
 
     pub fn is_hidden(&self) -> bool {
         self.visibility.filters_table(self.column.is_some())
+    }
+
+    /// Returns `(label_column, allowed_labels)` when this read is a query that filters a governed
+    /// table by an explicit label set.
+    ///
+    /// Returns `None` for ungoverned tables, unrestricted queries, `PublicOnly` (already hidden),
+    /// and transaction decisions (which must fail with `ProtectedRowUnreadable` rather than skip
+    /// unreadable rows).
+    pub fn filter_labels(&self) -> Option<(&str, &BTreeSet<Vec<u8>>)> {
+        let column = self.column.as_deref()?;
+        match &self.visibility {
+            ReadVisibility::Query(ReaderScope::Scoped { labels }) => Some((column, &labels.read)),
+            ReadVisibility::Query(ReaderScope::PublicOnly | ReaderScope::Unrestricted)
+            | ReadVisibility::Decision(_) => None,
+        }
+    }
+
+    /// Whether this read is a restricted query under which redacted assertions project to deletes
+    /// rather than failing with `ERASED_ASSERTION`, and unreadable rows are filtered away.
+    pub fn hides_redacted_assertions(&self) -> bool {
+        matches!(self.visibility, ReadVisibility::Query(_))
+            && self.visibility.row_access(self.column.is_some()) != RowAccess::All
     }
 
     pub(crate) fn project_operation(&self, op: EventOp) -> EventOp {

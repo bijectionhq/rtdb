@@ -5103,6 +5103,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-columnar",
  "rtdb-domain",
+ "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
