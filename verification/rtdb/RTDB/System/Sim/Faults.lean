@@ -89,7 +89,11 @@ theorem all_oracles_catalogued (oracle : OracleId) : oracle ∈ oracleCatalog.ma
 
 /-- A negative control: a planted fault, the harnessed oracle that must reject it (`judge`), and
 the shape law that oracle checks (`law`: its Lean name, then its Rust rule). A control with no
-judge is not representable: Phase 20 lane 08 bound or deleted every control that had none.
+judge is not representable: Phase 20 lane 08 bound or deleted every control that had none. Every
+control is planted in a seeded sweep (`rust/crates/host/tests/fault_sweep.rs`, one `Fault` per
+`name`): each seed's lawful schedule must pass `judge` and the same schedule with the fault planted
+must fail `law`'s clause. `Oracles/Primitives.lean` § Planted families states the rejection for
+every parameter a seed can draw.
 
 Deleted controls, each with its reason (no shape law states what they planted, and the
 17 catalogue oracles that named them stay deleted, owner decision 5):
