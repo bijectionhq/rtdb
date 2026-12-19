@@ -221,7 +221,8 @@ impl PinSettling {
 
 /// Whether an armed request is past its fence at the folded keeper-witnessed lower bound `witnessed_lo`: no grant orders
 /// it any more, so the register settles it as refused (`PinFenceSettlement`). Judged only at a folded bound: a bound a
-/// caller fetched may pass the fence while a grant below it is still unfolded.
+/// caller fetched may pass the fence while a grant below it is still unfolded. It is the end's half of the lease armed at
+/// the fence ([`rtdb_value::lapse::lapsed`], `logkeeper_law::Lease::expire`; RTDB.Core.PinSettlement `fence_is_lease_end`).
 pub fn past_fence(settling: PinSettling, witnessed_lo: Option<Timestamp>) -> bool {
     rtdb_value::lapse::lapsed(settling.fence, witnessed_lo)
 }
@@ -390,6 +391,8 @@ pub fn check_window(pin: HistoryPinState) -> Result<()> {
 /// (disarmed) may be armed afresh only on a commit, the release a later request asks for, never on a refusal: a delayed
 /// duplicate of its placement must not re-arm a pin its request's receipt already recorded, or that request's fence would
 /// free a pin its committed record names (`PinFenceSettlement`; RTDB.Core.PinSettlement `place_never_rearms_a_placement`).
+/// This is the renewal of the lease armed at the fence (`Logkeeper.Lease.renew_keeps_first`; RTDB.Core.PinSettlement
+/// `placed_is_lease_renewal`).
 pub fn renewed_arming(held: Option<PinSettling>, asked: Option<PinSettling>) -> Option<PinSettling> {
     held.or(asked.filter(|asked| asked.on == SettlesOn::Commit))
 }

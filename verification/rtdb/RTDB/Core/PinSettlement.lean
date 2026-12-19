@@ -1,5 +1,6 @@
 import Std
 import Logkeeper.Settlement
+import Logkeeper.Lease
 
 set_option autoImplicit false
 
@@ -40,6 +41,9 @@ it, so a pin its request's receipt recorded is never freed by a fence; `place_ne
 `rearm_frees_a_recorded_pin`). `unfenced_arm_lapses` is the control: without the fence settlement, an unanswered placement
 stays armed past its fence until its expiry (Native 12 N12-01d).
 
+Every time judgement here is `Logkeeper.Lease`'s (`passedAt`, `liveAt`; `fence_is_lease_end`, `placed_is_lease_renewal`, and `fence_settlement_sound` derived from
+`Logkeeper.Lease.expire_sound`).
+
 Premise G, stated and not modelled: the model's events are atomic folds. In RTDB a decision is staged after it is made,
 so a witness fold can land between the two. The writer orders a fresh attempt under an armed key only if its window's
 `before` is at or below the arm's fence (`require_within_arm_fence`), and a grant is at or past every keeper-witnessed
@@ -77,7 +81,8 @@ structure State where
   receipts : List (Req × Bool)
   deriving Repr
 
-def Pin.holds (lo : Time) (p : Pin) : Bool := decide (lo < p.expires)
+/-- An unarmed pin's lease still holds at the folded floor (`Logkeeper.Lease.liveAt`). -/
+def Pin.holds (lo : Time) (p : Pin) : Bool := Logkeeper.Lease.liveAt lo p.expires
 
 /-- `rtdb_history::history_pin::settle_pin`. -/
 def settlePin (r : Req) (committed : Bool) (p : Pin) : Option Pin :=
@@ -97,7 +102,7 @@ def settleAll (r : Req) (committed : Bool) (pins : List Pin) : List Pin := pins.
 def placements (s : State) (r : Req) : List Pin :=
   s.pins.filter fun p => p.settling == some (r, .refusal) && p.holds s.lo
 
-def fenced (s : State) (r : Req) : Bool := s.fences.any fun f => f.1 == r && decide (s.lo < f.2)
+def fenced (s : State) (r : Req) : Bool := s.fences.any fun f => f.1 == r && Logkeeper.Lease.liveAt s.lo f.2
 
 /-- The latest expiry among `ps`, from `t`. -/
 def latest (t : Time) (ps : List Pin) : Time := ps.foldl (fun u p => max u p.expires) t
@@ -113,7 +118,7 @@ def refuseState (s : State) (r : Req) : State :=
 def armedPast (s : State) : List Req :=
   s.pins.filterMap fun p =>
     match p.settling with
-    | some (r, _) => if p.fence ≤ s.lo then some r else none
+    | some (r, _) => if Logkeeper.Lease.passedAt s.lo p.fence then some r else none
     | none => none
 
 /-- `PinFenceSettlement`: every request past its fence settles as a definite refusal. -/
@@ -149,7 +154,7 @@ inductive Answer where
 
 def step (s : State) : Event → State × Answer
   | .place p =>
-    if p.settling.isSome && decide (p.fence ≤ s.lo) then (s, .refused)
+    if p.settling.isSome && Logkeeper.Lease.passedAt s.lo p.fence then (s, .refused)
     else ({ s with pins := placed s p :: s.pins.filter (·.name ≠ p.name) }, .none)
   | .decide r apply =>
     match s.receipts.lookup r with
@@ -252,7 +257,7 @@ theorem run_lo (s : State) (es : List Event) : s.lo ≤ (run s es).lo := by
   | cons e es ih => exact Int.le_trans (step_lo s e) (ih _)
 
 theorem fenced_of_mem {s : State} {r : Req} {u : Time} (h : (r, u) ∈ s.fences) (live : s.lo < u) : fenced s r = true := by
-  simp only [fenced, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+  simp only [fenced, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, Logkeeper.Lease.liveAt_iff]
   exact ⟨(r, u), h, rfl, live⟩
 
 /-- A fenced request's attempt never applies fresh. -/
@@ -420,7 +425,7 @@ theorem mem_foldl_armed (rs : List Req) (s : State) (q : Pin) (h : q ∈ (rs.fol
 theorem mem_armedPast {s : State} {q : Pin} {r : Req} {on : SettlesOn} (hq : q ∈ s.pins)
     (hs : q.settling = some (r, on)) (past : q.fence ≤ s.lo) : r ∈ armedPast s := by
   unfold armedPast
-  exact List.mem_filterMap.mpr ⟨q, hq, by simp [hs, past]⟩
+  exact List.mem_filterMap.mpr ⟨q, hq, by simp [hs, (Logkeeper.Lease.passedAt_iff _ _).mpr past]⟩
 
 /-- After any witness fold, no pin is armed past its fence: an armed pin is a waiting record only until its request's
 fence, never until its own expiry. -/
@@ -453,7 +458,8 @@ theorem foldl_fences_placement (rs : List Req) (s : State) (r : Req) (p : Pin) (
   | cons r0 rs ih =>
     by_cases eq : r0 = r
     · subst eq
-      have freed : p ∈ placements s r0 := List.mem_filter.mpr ⟨hp, by simp [armed, Pin.holds, live]⟩
+      have freed : p ∈ placements s r0 :=
+        List.mem_filter.mpr ⟨hp, by simp [armed, Pin.holds, Logkeeper.Lease.liveAt_iff, live]⟩
       obtain ⟨u, le, mem⟩ := refuse_fences freed
       exact ⟨u, le, foldl_fences rs _ _ mem⟩
     · have keep : p ∈ (refuseState s r0).pins :=
@@ -509,7 +515,7 @@ theorem clock_before_every_fence (s : State) (t : Time) (none : armedPast { s wi
 /-- An arming whose fence has already passed is refused: nothing is armed on a request that can no longer be ordered. -/
 theorem place_past_fence_refused (s : State) (p : Pin) (armed : p.settling.isSome) (past : p.fence ≤ s.lo) :
     (step s (.place p)).2 = .refused := by
-  simp [step, armed, past]
+  simp [step, armed, (Logkeeper.Lease.passedAt_iff _ _).mpr past]
 
 /-! ## The request's settlement is a `Logkeeper.Settlement` verdict
 
@@ -543,6 +549,50 @@ theorem run_verdict_mono (s : State) (es : List Event) (r : Req) :
   induction es generalizing s with
   | nil => exact _root_.Logkeeper.Settlement.Verdict.le_refl _
   | cons e es ih => exact _root_.Logkeeper.Settlement.Verdict.le_trans (verdict_mono s e r) (ih _)
+
+/-! ## The arm fence and the pin's expiry are a `Logkeeper.Lease`
+
+An armed pin is a lease armed at its request's fence (`PinSettling::fence`, the first arming): its end waits for its
+request's evidence (`decide`, `refuse`) and otherwise for a folded keeper-witnessed floor that passes the fence, which is
+the lease's end half on that floor (`Logkeeper.Lease.expire`, `passedAt`). An unarmed pin's own expiry is the holder's
+half (`liveAt`). Renewal keeps the first arming (`Logkeeper.Lease.renew`). No private time arithmetic remains here. -/
+
+/-- The witness fold settles an armed pin's request exactly when the lease's end half decides it on the folded floor. -/
+theorem fence_is_lease_end (lo : Time) (p : Pin) :
+    Logkeeper.Lease.passedAt lo p.fence = true ↔
+      Logkeeper.Lease.expire Logkeeper.WitnessedTime.canon false ⟨some lo, none⟩
+        (⟨p.fence, .pending⟩ : Logkeeper.Lease.Lease Bool) ≠ ⟨p.fence, .pending⟩ :=
+  (Logkeeper.Lease.expire_floor_ne_iff false lo p.fence).symm
+
+/-- A placement of a held, armed pin is the lease's renewal: it keeps the first arming's fence. -/
+theorem placed_is_lease_renewal (s : State) (p h : Pin) (a : Req × SettlesOn)
+    (hfind : s.pins.find? (·.name == p.name) = some h) (armed : h.settling = some a) :
+    Logkeeper.Lease.renew (some (⟨h.fence, .pending⟩ : Logkeeper.Lease.Lease Bool)) (some ⟨p.fence, .pending⟩) =
+      some ⟨(placed s p).fence, .pending⟩ := by
+  rw [Logkeeper.Lease.renew_keeps_first]
+  simp [placed, hfind, armed]
+
+/-- **The fence settlement is sound in true time** (`Logkeeper.Lease.expire_sound`): a request the witness fold settles
+by an arming's fence was truly past that fence, at every true instant `e` the folded floor bounds (`lo ≤ e`, premise
+G's folded keeper-witnessed lower bound). -/
+theorem fence_settlement_sound (s : State) (r : Req) (hr : r ∈ armedPast s) {b e : Int}
+    (honest : (⟨some s.lo, none⟩ : Logkeeper.WitnessedTime.Witness).Bounds b e) :
+    ∃ p ∈ s.pins, (∃ on, p.settling = some (r, on)) ∧ p.fence ≤ e := by
+  unfold armedPast at hr
+  obtain ⟨p, hp, hq⟩ := List.mem_filterMap.mp hr
+  cases hs : p.settling with
+  | none => simp [hs] at hq
+  | some ro =>
+    obtain ⟨r', on⟩ := ro
+    simp only [hs] at hq
+    split at hq
+    · next past =>
+      cases hq
+      have hend := (fence_is_lease_end s.lo p).mp past
+      have hb : Logkeeper.WitnessedTime.canon.Bounds ⟨some s.lo, none⟩ b e := by
+        rw [Logkeeper.WitnessedTime.canon_bounds]; exact honest
+      exact ⟨p, hp, ⟨on, hs⟩, Logkeeper.Lease.expire_sound Logkeeper.WitnessedTime.canon_laws hb hend⟩
+    · cases hq
 
 /-! ## Control: a release that does not fence loses the holder's placement -/
 
@@ -592,7 +642,7 @@ theorem fence_settles_the_unanswered : (run start unanswered).pins = [] ∧ fenc
 /-- The register before `renewed_arming`: a placement replaces the held pin, arming included. -/
 def stepRearm (s : State) : Event → State × Answer
   | .place p =>
-    if p.settling.isSome && decide (p.fence ≤ s.lo) then (s, .refused)
+    if p.settling.isSome && Logkeeper.Lease.passedAt s.lo p.fence then (s, .refused)
     else ({ s with pins := p :: s.pins.filter (·.name ≠ p.name) }, .none)
   | e => step s e
 

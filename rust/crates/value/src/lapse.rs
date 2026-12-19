@@ -8,12 +8,19 @@
 //! `rtdb_reclaim::kernel_step::retention_hold_step` states the same law for a dropped database's hold over plain
 //! integers, because its proof mount imports nothing; the two must agree (PROOF-TASKS "One lapse law").
 //!
+//! A leased claim is an instance of Logkeeper's lease composition (`logkeeper_law::Lease`, Lean `Logkeeper.Lease`): its
+//! deadline is the first arming ([`arm`], `Lease::grant`), a holder uses it only while the holder's half holds
+//! ([`before`], `Lease::usable`), and its lapse is the end's half on a witnessed floor ([`lapsed`], `Lease::expire`).
+//! [`deadline`] saturates and is not a lease arming (erase stamps, lane 01's).
+//!
 //! Every scalar rule here is Logkeeper's (`logkeeper_law::lease`, `logkeeper_law::clock`), the one copy of each X-7
 //! lease and clock judgment (Kernel8 lane 01, C15-02). This module only converts RTDB's [`Timestamp`] and
 //! [`Duration`] to microseconds and delegates: `Timestamp(t)` is `t` µs, elapsed times and budgets round up to whole
 //! microseconds, and a lease length or notice window rounds down, so no conversion lengthens a lease.
 
 use std::time::Duration;
+
+use logkeeper_law::{Lease, Verdict};
 
 use crate::timestamp::Timestamp;
 
@@ -120,15 +127,16 @@ impl WitnessedLower {
 /// The judgement is Logkeeper's "past" at the floor (`logkeeper_law::witness_passed`, Lean
 /// `Logkeeper.WitnessedTime.Witness.passed`, laws `PassedSound` and `PassedComplete`).
 pub fn lapsed_deadline(deadline: IrreversibleDeadline, witnessed_lo: Option<WitnessedLower>) -> bool {
-    logkeeper_law::witness_passed(witnessed_lo.map(WitnessedLower::as_micros), deadline.as_micros())
+    lapsed(Timestamp(deadline.as_micros()), witnessed_lo.map(WitnessedLower::as_timestamp))
 }
 
-/// Whether the lease ending at `deadline` has lapsed under `witnessed_lo`, the greatest true-time-safe keeper-witnessed
-/// lower bound on now (`earliest_end_us <= t_end`) the caller holds: Logkeeper's "past" at the floor
-/// (`logkeeper_law::witness_passed`, Lean `Logkeeper.WitnessedTime.Witness.passed`). A `past` verdict survives fresh
-/// evidence and drift (`passed_meet_left`, `passed_forget`), so a lapse never retracts.
+/// Whether the lease armed at `deadline` has ended under `witnessed_lo`, the greatest true-time-safe keeper-witnessed
+/// lower bound on now (`earliest_end_us <= t_end`) the caller holds: the end's half of Logkeeper's lease
+/// (`logkeeper_law::Lease::expire`, Lean `Logkeeper.Lease.expire`, laws `expire_none`, `expire_true_at_decision`),
+/// "past" at the floor. The end never retracts (`line_mono_expire`), and silence never ends a lease.
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
-    logkeeper_law::witness_passed(witnessed_lo.map(|lo| lo.0), deadline.0)
+    let armed = Lease { fence: deadline.0, end: Verdict::Pending };
+    armed.expire(witnessed_lo.map(|lo| lo.0), ()).end != Verdict::Pending
 }
 
 /// The deadline of a lease taken at `start` for `duration`, saturating at the end of time: Logkeeper's armed deadline
@@ -143,16 +151,21 @@ pub fn deadline(start: Timestamp, duration: Duration) -> Timestamp {
 /// `logkeeper_law::arm_deadline` (Lean `Logkeeper.WitnessedTime.Witness.arm`, law `ArmSound`), so it lies at least
 /// `duration` after every start the witness admits and cannot expire early. `duration` rounds up to whole microseconds.
 /// `None` past the timestamp range: refused, never wrapped or clamped.
+///
+/// It is the lease's first arming (`logkeeper_law::Lease::grant`, law `grant_fence_sound`); `None` is a lease never granted.
 pub fn arm(ceiling: Timestamp, duration: Duration) -> Option<Timestamp> {
-    logkeeper_law::arm_deadline(Some(ceiling.0), micros_up(duration)).map(Timestamp)
+    Lease::<()>::grant(Some(ceiling.0), micros_up(duration)).map(|lease| Timestamp(lease.fence))
 }
 
 /// Whether every span a keeper witness with upper bound `witnessed_upper` admits began strictly before `deadline`:
 /// Logkeeper's "not yet" judgement at the ceiling (`logkeeper_law::witness_before`, Lean
 /// `Logkeeper.WitnessedTime.Witness.before`, law `BeforeSound`). The verdict is true only at its witness: drift
 /// retracts it (`before_forget_false`), so a caller judges a fresh witness each time it admits on it.
+///
+/// It is the holder's half of the lease armed at `deadline` (`logkeeper_law::Lease::usable` on a pending end, law
+/// `use_precedes_end`): every use it admits precedes every end [`lapsed`] decides.
 pub fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
-    logkeeper_law::witness_before(Some(witnessed_upper.0), deadline.0)
+    Lease::<()> { fence: deadline.0, end: Verdict::Pending }.usable(Some(witnessed_upper.0))
 }
 
 /// The true-time wait covering a local monotonic/boot clock duration `duration` (rounded up to whole microseconds):
