@@ -1214,6 +1214,25 @@ async fn settled_disposing_children_are_pruned_after_crash_retry() {
     assert!(!lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD));
 }
 
+#[tokio::test]
+async fn a_disposing_child_hold_waits_for_a_prepared_disposal_to_settle() {
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let store_ref = store.as_ref();
+    lineage::hold_disposing_child(store_ref, DATABASE, CHILD).await.unwrap();
+    CollectionRecords::new(store_ref)
+        .prepare_declared_loss_completion(CHILD, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
+    assert!(lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD),
+        "a disposal prepared but not settled is no evidence the child is gone");
+
+    assert!(CollectionRecords::new(store_ref).finish_disposal(CHILD).await.unwrap().is_some());
+    reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
+    assert!(!lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD));
+}
+
 mod erase_retirement {
     use super::*;
     use crate::progress::{EraseProgress, EraseProgressRecords};
@@ -1293,8 +1312,8 @@ mod erase_retirement {
         for fact in [
             EraseProgress::Covered { db: DATABASE.into_bytes(), through: position },
             EraseProgress::Settled { at_micros: Some(25), family_mask_digest: historical.evidence.family_mask_digest },
-            EraseProgress::FramesDestroyed { db: DATABASE.into_bytes(), through: position },
-            EraseProgress::ImagesRetired { db: DATABASE.into_bytes(), through: position, keyrings: original, lower: 25 },
+            EraseProgress::FramesDestroyed { db: DATABASE.into_bytes(), through: position, at_micros: 30 },
+            EraseProgress::ImagesRetired { db: DATABASE.into_bytes(), through: position, keyrings: original, lower: 25, at_micros: 26 },
         ] {
             records.write(DATABASE, position, &fact).await.unwrap();
         }

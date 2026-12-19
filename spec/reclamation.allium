@@ -293,6 +293,8 @@ rule EraseImageRetirement {
     -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
     -- A stored catalog page that no root, claim or retirement record names is a hold (`Unregistered`), except a sealed ciphertext page whose publication keyring is confirmed `KeyringRegions::Retired` in both regions (already bound by `RetiredKeyLeases`, and swept by collection).
     -- Disposal completion writes `DisposalReady` monotonically via CAS across `RetiredKeyLeases` updates, issues completion receipts for `DeclaredLoss` once the lost log settles, and prunes settled `disposing-children` markers on parent collection retries.
+    -- A `disposing-children` marker is released only by the child's settled disposal, or where no disposal of the child was ever admitted and neither the child nor its final retirement exists; a prepared but unsettled disposal keeps it.
+    -- Publishing `DisposalSettled` folds every `RetiredKeyLeases` entry recorded since `DisposalReady` into its lease deadline before deleting them, and waits while a segment lease is pending.
     -- ImagesRetired records the current swap digest and the witnessed lower bound for that review.
     -- A later registration or a greater recorded reader deadline beyond that lower bound reopens review.
     -- A settled disposal past its own lease deadline independently discharges the disposed member.

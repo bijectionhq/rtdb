@@ -2360,7 +2360,9 @@ impl<'a> CollectionRecords<'a> {
         self.write_disposal_ready(database, DisposalSettled { end, lease_deadline }).await
     }
 
-    /// Publishes only a previously prepared receipt, after the last tombstone and object roots have been removed.
+    /// Publishes only a previously prepared receipt, after the last tombstone and object roots have been removed. The
+    /// published lease deadline folds every `RetiredKeyLeases` entry recorded since the receipt was prepared, so the
+    /// settled record never ends its leases before one it deletes.
     pub async fn finish_disposal(&self, database: Uuid) -> Result<Option<DisposalSettled>> {
         if let Some(record) = self.disposal_settled(database).await? {
             return Ok(Some(record));
@@ -2375,6 +2377,14 @@ impl<'a> CollectionRecords<'a> {
         {
             return Ok(None);
         }
+        let leases = self.retired_key_leases(database).await?;
+        if !leases.pending_segments.is_empty() {
+            return Ok(None);
+        }
+        let record = DisposalSettled {
+            lease_deadline: leases.max_deadline().map_or(record.lease_deadline, |lease| record.lease_deadline.max(lease)),
+            ..record
+        };
         self.sweep_segment_journals(database).await?;
         self.write_disposal_completion(CollectionKey::DisposalSettled { database }, record).await?;
         Ok(Some(record))
@@ -3607,8 +3617,12 @@ mod tests {
         assert!(matches!(store.replace(&leases_key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
         assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
 
+        // A key lease recorded after the last prepare is folded into the settled record before its leases are deleted.
+        records.record_retired_key_leases(db, &[
+            RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(300) },
+        ], None).await.unwrap();
         records.delete_tombstone(tombstone).await.unwrap();
-        assert_eq!(records.finish_disposal(db).await.unwrap(), Some(DisposalSettled { end: 10, lease_deadline: until(200) }));
+        assert_eq!(records.finish_disposal(db).await.unwrap(), Some(DisposalSettled { end: 10, lease_deadline: until(300) }));
     }
 
     #[tokio::test]

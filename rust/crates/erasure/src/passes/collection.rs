@@ -1167,13 +1167,15 @@ impl Reclamation<'_> {
     }
 
     /// Cleans up `disposing-children` holds on `parent` left behind by a child disposal that crashed between
-    /// deleting its tombstone and releasing the parent's disposing-child marker.
+    /// deleting its tombstone and releasing the parent's disposing-child marker. A hold waits for its evidence: the
+    /// child's settled disposal. Absence releases it only where no disposal of the child was ever admitted, so a
+    /// disposal prepared but not yet settled (a crash between `lineage::remove` and `finish_disposal`) keeps it.
     async fn prune_settled_disposing_children(&self, parent: Uuid) -> Result<()> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
         for child in lineage::disposing_children(store, parent).await? {
             let settled = records.disposal_settled(child).await?.is_some()
-                || (!records.is_disposed(child).await?
+                || (!records.disposal_admitted(child).await?
                     && !lineage::exists(store, child).await?
                     && !records.has_final_retirement(child).await?);
             if settled {
