@@ -1044,7 +1044,7 @@ mod tests {
                     assert!(!installed);
                     assert_eq!(through.0 + 1, start.0);
                 }
-                logkeeper_contract::AppendSettlement::Lost => panic!("no loss declared"),
+                logkeeper_contract::AppendSettlement::Lost(_) => panic!("no loss declared"),
                 logkeeper_contract::AppendSettlement::Undecided => panic!("a successor is installed"),
             }
             assert!(db_a.writes().recover_writer().await.is_err());

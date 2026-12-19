@@ -1318,7 +1318,7 @@ async fn settlement_agrees(log: &DatabaseLog, stand: &Stand, end: Lsn) -> bool {
         Ok(AppendSettlement::Admitted(_)) => end >= claim.last(),
         Ok(AppendSettlement::Excluded { through }) => through == end && end < claim.at(),
         Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => false,
-        Ok(AppendSettlement::Undecided | AppendSettlement::Lost) | Err(_) => true,
+        Ok(AppendSettlement::Undecided | AppendSettlement::Lost(_)) | Err(_) => true,
     }
 }
 

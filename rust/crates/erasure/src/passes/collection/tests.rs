@@ -1001,10 +1001,26 @@ async fn a_disposed_loss_yields_a_series_grant_only_after_its_claim_is_swept() {
     assert_eq!(grant.space(), SpaceId::catalog(CHILD.into()));
 }
 
+/// A declared loss's basis at `durable` under a certificate nothing here verifies: these tests build the head
+/// directly, and `LostEnd::checked` reads only its cause and durable point (the log's `check_head` verifies the
+/// certificate before a real head reaches it).
+fn unverified_loss(durable: logkeeper_contract::DurablePoint) -> logkeeper_contract::RootBasis {
+    logkeeper_contract::RootBasis::Lost {
+        durable,
+        certificate: logkeeper_contract::LossCertificate {
+            segment: logkeeper_contract::SegmentId(0),
+            round: 0,
+            members: Vec::new(),
+            evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
+            fences: logkeeper_contract::FenceCertificate::default(),
+        },
+    }
+}
+
 #[tokio::test]
 async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generations() {
     use super::disposal_evidence::{Ending, verdict};
-    use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, RootBasis};
+    use logkeeper_contract::{DurablePoint, Lsn, RootBasis};
     use rtdb_reclaim::{AwaitReason, DisposalVerdict};
 
     let (cell, store) = fixture();
@@ -1022,9 +1038,7 @@ async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generati
     CollectionRecords::new(store.as_ref()).write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
     assert_eq!(verdict(&reclamation, CHILD, loss(RootBasis::Empty)).await.unwrap(),
         DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
-    let checked = loss(RootBasis::Lost {
-        durable: DurablePoint::Empty, evidence: LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
-    });
+    let checked = loss(unverified_loss(DurablePoint::Empty));
     let DisposalVerdict::Retire(plan) = verdict(&reclamation, CHILD, checked).await.unwrap() else {
         panic!("no volatile generation must be certified for a loss with a durable cut of zero");
     };
@@ -1042,7 +1056,7 @@ fn a_root_past_the_checked_end_is_unknown() {
 #[tokio::test]
 async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_that_shape_waits() {
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, RootBasis};
+    use logkeeper_contract::{DurablePoint, Lsn, RootBasis};
     use rtdb_log::ended::{EndWitness, LogEnded};
     use rtdb_unit_store::publication::claims::Claimant;
 
@@ -1061,7 +1075,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     let named = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE);
     let lost = Head::End {
         end: Lsn(7), root: None, chain: [0; 32],
-        basis: RootBasis::Lost { durable: DurablePoint::Empty, evidence: LossEvidence { keepers: Vec::new(), statement: Bytes::new() } },
+        basis: unverified_loss(DurablePoint::Empty),
         cause: EndCause::Lost { successor: Some(named) }, last_masking: Lsn(0),
     };
     let lost = LostEnd::checked(CHILD, &lost).unwrap();

@@ -1221,7 +1221,7 @@ guarantee DeclaredLoss {
     -- The drain counts from the attestation: a named member admits nothing after it, so every lease the lost holder has was sent before it and lapses within the window.
     -- It does not rest on FenceRequiresQuiet: the named members are never fenced, and the quorum behind the lease may consist of named members only.
     -- premises: LogSegment.LostEndCertified, LossDeclaration.LossAttestationSound (the drain), LossDeclaration.QuorumGoneAfterDeclaration (the cut), ClockInterval.RateBounded, ClockInterval.CountsSuspension on the lost holder's lease clock.
-    -- class: safety, conditioned on the external loss attestation; host Clock for the drain (Serve/Lease.declared_successor_closes_acks; log.allium DeclaredLossRestsOnAttestedSilence).
+    -- class: safety, conditioned on the external loss attestation; host Clock for the drain (Serve/Lease.declared_successor_closes_acks; log.allium DeclaredLossRestsOnItsCertificate).
     -- law: C1 succession + C5 + C6 claim end; log, history, control-plane; 06 owns the shared succession record.
     for s in Succession:
         s.kind == declared_loss implies

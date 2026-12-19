@@ -555,18 +555,23 @@ rule HeadLeaseExcludesASuccessorFence {
         leased == (elapsed_us + margin_us < quiet_us and not fence_seen and not unknown_seen and not needs_reseal)
 }
 
-rule DeclaredLossRestsOnAttestedSilence {
-    -- A declared loss seals End without a quorum fence, so no fence certificate bounds the lost writer's appends.
-    -- Its safety rests on rtdb.allium Provider contract LK-10: the named members are gone by external X-4 (LossAttestationSound), and every other member answers fenced before the End CAS, so no quorum of the segment admits an append again (QuorumGoneAfterDeclaration).
+rule DeclaredLossRestsOnItsCertificate {
+    -- A declared loss seals End without a quorum fence, so no quorum fence certificate bounds the lost writer's appends.
+    -- Its safety rests on rtdb.allium Provider contract LK-10 and on the Logkeeper LossCertificate the End records (RootBasis::Lost): every member the evidence does not name signed a Fenced position of the lost segment in the judged round, so it admits no append of the segment again, and the named members are accounted by X-4 alone (QuorumGoneAfterDeclaration).
+    -- A named member's silence is never evidence: it is not recorded, it only fails to refute, and a named member that signed anything refutes the evidence (UnprovenLoss, LOSS_CONTRADICTED).
+    -- The certificate binds the lost segment's membership and the Hot head version the End commits over: declare_lost admits the sealed End only under the certificate of the segment, version and operator names it admitted (cell/src/decide.rs certified_loss), and every RTDB read of a lost End verifies it (log/src/database_scope.rs check_head, through Logkeeper RootBasis::check): lost_end before roots are released, and verify_loss_link before a successor's first seat.
+    -- A certificate of another segment, membership or round admits nothing; Logkeeper's seal refuses one judged over another version before its CAS.
+    -- The certificate establishes neither the named keepers' termination nor any provider cancellation; the operator's terminated instances and confirmation stay statements recorded with the seal.
     -- The evidence names distinct members of the hot segment, the one being lost, and enough of them that the rest are no quorum under the log's Replication: two or three of three, or the single local keeper. That count has one owner, Logkeeper LossEvidence::covers_with_replication; no RTDB rule repeats it.
     -- The hot segment is judged first and before the act waits, births a successor or recovers a root (HeadAuthority::admit_loss, cell/src/decide.rs loss). A segment and its predecessor often share their keepers, so a cover of the predecessor refuses a loss only when the evidence does not cover the hot segment.
     -- The act waits one non-zero quiet window (cell/src/decide.rs QuietWindow) from receipt of the evidence before it takes the database's turn, which outlasts the old segment's head lease under L-clock.
     -- If a fence quorum answers, Logkeeper refuses NotLost and nothing is declared; evidence that covers only the predecessor, sealed onward by a quorum, refuses LOSS_REFUTED, and evidence that covers neither refuses LOSS_EVIDENCE.
     -- Evidence kept from an earlier segment on the same, live keepers passes the count. The seal then fences the hot segment and refuses, the head stays Hot, and the next wake fails it over: no acknowledged write is lost.
     -- Acknowledged writes above the successor's durable point are lost by design: DurableAcknowledgement holds until a declared loss ends the database.
-    when: LossDeclarationAdmitted(log, covers_hot_segment, confirmed, quiet_waited, quorum_answered, others_fenced, admitted)
+    -- Withdrawal never waits for a certificate: a writer gives up its seat on any fence signal, a moved head included (writer/src/pipeline/writer/recovery.rs, 7b1fb9d5c8), because giving up authority needs no evidence; the certificate gates only what a loss admits.
+    when: LossDeclarationAdmitted(log, covers_hot_segment, confirmed, quiet_waited, quorum_answered, certified, admitted)
     ensures:
-        admitted == (confirmed and covers_hot_segment and quiet_waited and not quorum_answered and others_fenced and not log.terminal_sealed)
+        admitted == (confirmed and covers_hot_segment and quiet_waited and not quorum_answered and certified and not log.terminal_sealed)
 }
 
 rule OwnSegmentWakeWaitsOutSilence {
@@ -723,7 +728,7 @@ rule RecordDeclaredLoss {
     -- A filtered birth checks the embedded parent image and its outstanding obligations without requiring the original parent files at reopen.
     -- A fork child is born only from such a root (RegisteredRetainedRoot::pin_fork), so the point never falls below a checkpoint a child inherits, whatever the listing misses (13 N-R, C05-1, C05-2).
     -- An owned root whose object cannot be read refuses rtdb/basis-unretained instead of placing the point below it; a root retired between the two reads no longer constrains the point (C05-3).
-    -- A fork that pins after the point is read pins only a root owned then: only the lost database's writer adds to its register, fenced by epoch, and DeclaredLossRestsOnAttestedSilence excludes that writer.
+    -- A fork that pins after the point is read pins only a root owned then: only the lost database's writer adds to its register, fenced by epoch, and DeclaredLossRestsOnItsCertificate excludes that writer.
     when: LossDeclared(log, certified_lost_end)
     requires: not log.terminal_sealed and certified_lost_end.value >= log.sealed_through.value
 

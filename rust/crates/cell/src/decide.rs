@@ -13,8 +13,8 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_cell_records::records::HistoryPolicy;
 use rtdb_value::coord::Version;
 use logkeeper_contract::{
-    Checkpoint, DbId, DurablePoint, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Next, PoolId, Predecessor, Refusal,
-    Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
+    Checkpoint, DbId, DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
+    Predecessor, Refusal, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
@@ -421,6 +421,36 @@ pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence
         keepers: evidence.keepers.iter().copied().map(logkeeper_contract::KeeperId).collect(),
         statement: Bytes::from(evidence.statement.clone()),
     }
+}
+
+/// Whether `head`, the `End` a declared loss of `name`'s database `db` sealed, carries Logkeeper's `LossCertificate` of
+/// exactly the loss this node admitted: over the hot segment `genesis` (its id and members), at the head version
+/// `round` the admission read, and under the operator's `evidence` as this node sent it ([`log_evidence`]).
+///
+/// The certificate's signed `Fenced` positions account for every member the evidence does not name. The named members
+/// are accounted by the attestation alone (X-4, `spec/rtdb.allium` Premise ledger), never by their silence. The
+/// certificate establishes neither the keepers' termination nor any provider cancellation, and a certificate of
+/// another segment, membership or round admits nothing here. Withdrawal never waits for it: a writer gives up its seat
+/// on any fence signal.
+pub fn certified_loss(
+    name: &str, db: Db, head: &Head, genesis: &SegmentGenesis, round: HeadVersion, evidence: &LossEvidence,
+    verifier: &dyn IdentityVerifier,
+) -> Result<()> {
+    let Head::End { cause: EndCause::Lost { .. }, basis: RootBasis::Lost { certificate, .. }, .. } = head else {
+        return Err(loss_uncertified(name, db, "its head is not a declared loss"));
+    };
+    if certificate.evidence != log_evidence(evidence) {
+        return Err(loss_uncertified(name, db, "the certificate carries another attestation"));
+    }
+    certificate
+        .verify(&SegmentRef::new(genesis.clone()), round, verifier)
+        .map_err(|refusal| loss_uncertified(name, db, &format!("the certificate does not verify: {refusal:?}")))
+}
+
+fn loss_uncertified(name: &str, db: Db, why: &str) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+        "{name} ({db})'s declared loss is not the one this node admitted: {why}",
+    ))
 }
 
 /// Whether `predecessor` is a segment sealed by a quorum's fence that `evidence` names a quorum-losing set of keepers

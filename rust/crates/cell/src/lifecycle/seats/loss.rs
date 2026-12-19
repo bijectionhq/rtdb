@@ -58,6 +58,7 @@ impl Seats {
         };
         let segment = rtdb_log::lost_end::LostSegment::of(genesis);
         let next = decide::lost(&order.evidence, Some(continued));
+        let admitted = order.evidence.clone();
         let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
             predecessor: version,
             database: db,
@@ -73,7 +74,15 @@ impl Seats {
         let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope).await?;
         self.release(db).await;
         match sealed {
-            Ok(head) => Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch }),
+            Ok(head) => {
+                // The End carries Logkeeper's certificate of the fence round: it must be of the segment and the head
+                // version admitted here, under the operator's names (X-4 only for those names).
+                decide::certified_loss(
+                    &name, db, &head.value, genesis, current.head.version, &admitted,
+                    self.log(db).verifier.as_ref(),
+                )?;
+                Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch })
+            }
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
             // next wake fails it over as a takeover does.
             Err(Refusal::NotLost) => Err(decide::not_lost(&name, db)),

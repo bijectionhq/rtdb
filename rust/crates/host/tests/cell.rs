@@ -179,7 +179,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
 //   `End { end, root, chain, basis, cause, last_masking }`, `cause` one of `Moved { to }`, `Lost { successor }` and
 //   `Terminal { last, memo }` (a drop is `Terminal` with an empty memo).
 // - Root basis (IDEAL §0.2), only: `Empty`, `Checkpoint(c)`, `Fork { parent: Checkpoint, cap }`,
-//   `Lost { durable, evidence }`. Each checkpoint must pass `Checkpoint::verify`.
+//   `Lost { durable, certificate }`. Each checkpoint must pass `Checkpoint::verify`.
 // - K_S: the segment key at `keys/e2e/db/<D>/seg/<segment>` in the key home (IDEAL §0.1). It exists before its segment
 //   becomes head (the head CAS waits for it) and is deleted only by a drop covered by a checkpoint with
 //   `through >= E(S)`. After deletion the keepers' stored bytes for S are ciphertext no reader can open.
@@ -483,7 +483,7 @@ async fn rewind_fork_floor(move_pools: bool) {
 //    that never flushed, its birth basis `Empty`).
 // 2. Stop two of S1's keepers so no quorum can fence S1.
 // 3. `declare_lost("orders", evidence)` with the keeper ids, terminated instances, statement and `confirmed: true`.
-//    D's head becomes `End { cause: Lost { successor: Some((POOL, D2)) }, basis: Lost { durable, evidence }, end }` at
+//    D's head becomes `End { cause: Lost { successor: Some((POOL, D2)) }, basis: Lost { durable, certificate }, end }` at
 //    v=3, `end = durable.through` (Logkeeper's ruling 5: with no quorum, nothing past the durable point is known), so
 //    everything acknowledged above it is reported lost.
 // 4. D2 is created at v=1 as `Cold` at `durable` (`Checkpoint(durable)`, or `Empty` for the birth root).

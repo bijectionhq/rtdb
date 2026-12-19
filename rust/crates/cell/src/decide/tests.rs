@@ -247,6 +247,54 @@ fn a_loss_is_judged_over_the_hot_segment_before_its_predecessor() {
     assert!(matches!(judge(hot_after(&[1, 2, 3], &[1, 2, 3]), &[1], Replication::Standard), Loss::Refused(_)), "one of three is no lost quorum");
 }
 
+/// A sealed loss is admitted only under Logkeeper's certificate of exactly this loss: the admitted segment and its
+/// members, the admitted head version, the operator's names, and a signed fence of every member they do not name.
+/// Silence never stands in for a fence.
+#[test]
+fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
+    use logkeeper_contract::{FenceCertificate, LossCertificate, PositionState, SignedPosition, Zone};
+    let Head::Hot { genesis, .. } = hot_after(&[1, 2, 3], &[1, 2, 3]) else { unreachable!() };
+    let segment = SegmentRef::new(genesis.clone());
+    let zone = |keeper: u128| Zone::new(format!("zone-{keeper}")).unwrap();
+    let ids = logkeeper_testkit::TestIdentities::new();
+    for keeper in 1..=3 {
+        ids.issue(KeeperId(keeper), zone(keeper));
+    }
+    let fence = |keeper: u128, of: SegmentId| {
+        SignedPosition::sign(
+            &ids.issue(KeeperId(keeper), zone(keeper)), of, PositionState::Fenced, Lsn(10),
+            logkeeper_contract::chain_base(of), 1_000_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+        )
+        .unwrap()
+    };
+    let certificate = |round: u64, evidence: &LossEvidence, fences: Vec<SignedPosition>| LossCertificate {
+        segment: segment.id,
+        round,
+        members: genesis.members.clone(),
+        evidence: log_evidence(evidence),
+        fences: FenceCertificate { replies: fences },
+    };
+    let sealed = |certificate: LossCertificate| Head::End {
+        end: Lsn(10), root: Some(root()), chain: [0; 32],
+        basis: RootBasis::Lost { durable: DurablePoint::Empty, certificate },
+        cause: EndCause::Lost { successor: None }, last_masking: Lsn(0),
+    };
+    let admit = |head: Head| certified_loss("a", db(1), &head, &genesis, HeadVersion(4), &evidence(), &ids);
+    assert!(admit(sealed(certificate(4, &evidence(), vec![fence(3, segment.id)]))).is_ok());
+    let refused = |head: Head| admit(head).unwrap_err().code;
+    assert_eq!(refused(sealed(certificate(3, &evidence(), vec![fence(3, segment.id)]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "another round");
+    assert_eq!(refused(sealed(certificate(4, &evidence(), vec![]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "silence is not a fence");
+    assert_eq!(refused(sealed(certificate(4, &evidence(), vec![fence(3, SegmentId(7))]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "another segment's fence");
+    assert_eq!(
+        refused(sealed(certificate(4, &evidence(), vec![fence(1, segment.id), fence(3, segment.id)]))),
+        rtdb_cell_records::errors::LOSS_EVIDENCE,
+        "a named keeper that signed refutes the attestation",
+    );
+    let other_names = LossEvidence { keepers: vec![1, 3], ..evidence() };
+    assert_eq!(refused(sealed(certificate(4, &other_names, vec![fence(2, segment.id)]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "another attestation");
+    assert_eq!(refused(ended(None, true).value), rtdb_cell_records::errors::LOSS_EVIDENCE, "a loss without its certificate");
+}
+
 #[test]
 fn a_loss_continues_only_a_durable_point_at_its_hot_frontier() {
     let code = |result: Result<()>| result.unwrap_err().code.name;
