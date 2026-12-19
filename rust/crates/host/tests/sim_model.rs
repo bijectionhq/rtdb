@@ -265,6 +265,8 @@ struct World {
     seed: u64,
     /// The keyrings the storage oracles have met, and their judgement so far.
     keyrings: Mutex<(BTreeSet<rtdb_keys::names::KeyringId>, storage_law::KeyringWatch)>,
+    /// The deadlines the time oracle armed on the first witness, and the witness accumulated since.
+    time: Mutex<storage_law::DeadlineProbe>,
 }
 
 impl World {
@@ -596,6 +598,7 @@ impl World {
         let sample = self.keyring_sample(phase).await;
         let verdict = self.keyrings.lock().unwrap().1.observe(sample);
         self.verdict(phase, verdict);
+        self.judge_time(phase).await;
         if quiescent {
             let audit = cell
                 .audit(self.placed.database_id(DB))
@@ -607,6 +610,49 @@ impl World {
             };
             self.verdict(phase, storage_law::reclamation_progress(&audit));
         }
+    }
+
+    /// Takes one keeper-witnessed interval for the database and judges the probe's deadlines against it by
+    /// `storage_law::DeadlineProbe` (`RTDB.System.Sim.timeWatch`): the production judgement
+    /// (`rtdb_log::WitnessedDeadline::judge`) of the fresh witness, and the rule over the witness accumulated so far.
+    /// True time is the keepers' manual clock, which `sync_keeper_clock` holds at `[t, t + 1]`: the round began no
+    /// earlier than the reading before it and ended no later than one past the reading after it. A round that does not
+    /// complete is not judged.
+    async fn judge_time(&self, phase: &str) {
+        let begun = self.keeper_clock_us.load(Ordering::SeqCst);
+        let Ok(witness) = self.placed.cell.keeper_time(self.placed.database_id(DB)).witness().await else { return };
+        let decided_at = self.keeper_clock_us.load(Ordering::SeqCst).saturating_add(1);
+        let verdict = self.time.lock().unwrap().observe(
+            phase,
+            witness.lower().0,
+            witness.upper().0,
+            begun,
+            decided_at,
+            |deadline| rtdb_log::WitnessedDeadline::from_micros(deadline).judge(witness),
+        );
+        self.verdict(phase, verdict);
+    }
+
+    /// Collection passes over the quiescent database after every lease has passed, until one deletes nothing and owes
+    /// nothing or `PASSES` have run: what `storage_law::reclamation_liveness` judges.
+    async fn collect_to_quiescence(&self, phase: &str) -> Vec<(usize, usize)> {
+        const PASSES: usize = 4;
+        self.placed.cell.past_lease();
+        let mut passes = Vec::new();
+        for _ in 0..PASSES {
+            self.sync_keeper_clock();
+            let collected = self
+                .placed
+                .cell
+                .collect(self.placed.database_id(DB))
+                .await
+                .unwrap_or_else(|error| panic!("seed {} [{phase}]: a collection pass failed: {error}", self.seed));
+            passes.push((collected.deleted, collected.pending));
+            if (collected.deleted, collected.pending) == (0, 0) {
+                break;
+            }
+        }
+        passes
     }
 
     /// The keyring that seals every stored row unit, and the names every keyring met so far records. A unit or
@@ -1005,6 +1051,7 @@ fn run_seed(seed: u64) -> SeedOutcome {
             keeper_clock_us: AtomicI64::new(0),
             seed,
             keyrings: Default::default(),
+            time: Default::default(),
         });
         let journal = Arc::new(Mutex::new(Journal::default()));
         let clock_stop = tokio_util::sync::CancellationToken::new();
@@ -1047,6 +1094,9 @@ fn run_seed(seed: u64) -> SeedOutcome {
         world.placed.restart(DB).await;
         final_checks(&world, &journal, "after-reclaim-restart").await;
         world.judge_storage("after-reclaim-restart", true).await;
+        let passes = world.collect_to_quiescence("after-reclaim-restart").await;
+        world.verdict("after-collection", storage_law::reclamation_liveness(&passes));
+        final_checks(&world, &journal, "after-collection").await;
 
         clock_stop.cancel();
         let _ = clock_ticker.await;
@@ -1135,6 +1185,7 @@ fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
             keeper_clock_us: AtomicI64::new(0),
             seed: 70,
             keyrings: Default::default(),
+            time: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1184,6 +1235,7 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
             keeper_clock_us: AtomicI64::new(0),
             seed: 56,
             keyrings: Default::default(),
+            time: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1390,6 +1442,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 keeper_clock_us: AtomicI64::new(0),
                 seed,
                 keyrings: Default::default(),
+                time: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let db_id = world.placed.database_id(DB);
@@ -1562,6 +1615,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 keeper_clock_us: AtomicI64::new(0),
                 seed,
                 keyrings: Default::default(),
+                time: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let journal = Mutex::new(Journal::default());
@@ -1629,6 +1683,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 keeper_clock_us: AtomicI64::new(0),
                 seed,
                 keyrings: Default::default(),
+                time: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let query_db = |db_name: &str, sql: &str| {
@@ -1821,6 +1876,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 keeper_clock_us: AtomicI64::new(0),
                 seed,
                 keyrings: Default::default(),
+                time: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
 
@@ -1861,6 +1917,20 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                     rows
                 }
             };
+            let read_valid = |valid_ts: &str| {
+                read_bitemporal(format!(
+                    "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '{valid_ts}' ORDER BY _id"
+                ))
+            };
+            // `storage_law::SplitReads` (`RTDB.System.Sim.splitReads`): every AS-OF cut and the valid-time read answer
+            // the same through every split they are read through, hot, graduated, offloaded and restarted.
+            let mut split_reads = storage_law::SplitReads::default();
+            let mut judge_split = |section: &str, cut: i64, split: &str, rows: Vec<Row>| {
+                if let Err(violation) = split_reads.observe(section, cut, split, rows) {
+                    panic!("seed {seed}: {violation}");
+                }
+            };
+            const VALID_CUT: i64 = 500_000;
             let mut cuts: Vec<(i64, Vec<Row>)> = Vec::new();
             for round in 0..4i64 {
                 let mut cut_ts = 0i64;
@@ -1883,8 +1953,10 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 let snap = read_bitemporal(format!(
                     "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF {ts} FOR VALID_TIME AS OF {ts} ORDER BY _id"
                 )).await;
+                judge_split("docs", cut_ts, "hot", snap.clone());
                 cuts.push((cut_ts, snap));
             }
+            judge_split("docs valid-time", VALID_CUT, "hot", read_valid("1970-01-01T00:00:00.500000Z").await);
 
             // Trigger compaction (graduating aged `r19700105` runs to cold Parquet) AND cold-manifest offload.
             world.sync_keeper_clock();
@@ -1920,13 +1992,9 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
             }
 
             // Verify historical valid-time full scan AND point read served from offloaded cold Parquet / ColdManifests!
-            let read_valid = |valid_ts: &str| {
-                read_bitemporal(format!(
-                    "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '{valid_ts}' ORDER BY _id"
-                ))
-            };
             let cold_v0 = read_valid("1970-01-01T00:00:00.500000Z").await;
             assert_eq!(cold_v0.len(), 4, "seed {seed}: expected 4 bounded-valid-time cold rows at t=0.5s, got {cold_v0:?}");
+            judge_split("docs valid-time", VALID_CUT, "cold-manifest", cold_v0);
             let cold_point = read_bitemporal(
                 "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' WHERE _id = 1".to_owned(),
             ).await;
@@ -1936,16 +2004,13 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 "seed {seed}: point read over offloaded ColdManifest disagreed",
             );
 
-            // Verify every historical bitemporal AS-OF cut reads accurately!
-            for (idx, (cut_ts, expected_rows)) in cuts.iter().enumerate() {
+            // Every historical bitemporal AS-OF cut reads through the cold manifests as it read hot.
+            for (cut_ts, _) in &cuts {
                 let ts = timestamp_literal(*cut_ts);
                 let actual = read_bitemporal(format!(
                     "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF {ts} FOR VALID_TIME AS OF {ts} ORDER BY _id"
                 )).await;
-                assert_eq!(
-                    &actual, expected_rows,
-                    "seed {seed}: AS-OF cut #{idx} ({cut_ts}) disagreed after cold-manifest offload",
-                );
+                judge_split("docs", *cut_ts, "cold-manifest", actual);
             }
 
             // Erase key 2 (residing in both offloaded cold Parquet and current runs), flush, compact/offload, reclaim, and restart!
@@ -1982,16 +2047,16 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 vec![Row { id: 1, val: format!("cold-s{seed}-r0-k1"), n: 0 }],
                 "seed {seed}: surviving key 1 lost in cold manifest point read after restart",
             );
-            for (idx, (cut_ts, expected_rows)) in cuts.iter().enumerate() {
+            // The erase of key 2 starts a new section: its expected reads are the hot reads less key 2 (`LogicalErasure`),
+            // and the reads after offload, reclaim and restart must answer them (`splitReads`).
+            for (cut_ts, expected_rows) in &cuts {
+                let expected_minus_erased: Vec<Row> = expected_rows.iter().filter(|r| r.id != 2).cloned().collect();
+                judge_split("docs erased {2}", *cut_ts, "hot less the erased key", expected_minus_erased);
                 let ts = timestamp_literal(*cut_ts);
                 let actual = read_bitemporal(format!(
                     "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF {ts} FOR VALID_TIME AS OF {ts} ORDER BY _id"
                 )).await;
-                let expected_minus_erased: Vec<Row> = expected_rows.iter().filter(|r| r.id != 2).cloned().collect();
-                assert_eq!(
-                    actual, expected_minus_erased,
-                    "seed {seed}: AS-OF cut #{idx} ({cut_ts}) after cold erase + restart disagreed",
-                );
+                judge_split("docs erased {2}", *cut_ts, "after offload, reclaim and restart", actual);
             }
 
             clock_stop.cancel();

@@ -541,9 +541,10 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
 // 2. Write (2,"lost") at position q, which wakes D; stop two of its segment's keepers.
 // 3. The declaration answers the successor and the prefix D and it share: the checkpoint's position, in [p, q), and
 //    time t, since the park's own records are no batches.
-// 4. The successor serves exactly the writes at or below that cut, judged by `storage_law::declared_loss`
-//    (`DeclaredLoss`).
-// Must NOT happen: a prefix past the checkpoint, which the successor does not hold.
+// 4. The successor serves exactly the writes at or below that cut, and once it has served the lost database answers no
+//    read, judged by `storage_law::declared_loss` (`DeclaredLoss`, `RTDB.System.Sim.survivingPrefix`).
+// Must NOT happen: a prefix past the checkpoint, which the successor does not hold; a read the lost database answers
+// after its successor served.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     let cell = Cell::new();
@@ -575,12 +576,17 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
         storage_law::LossWrite { key: 2, value: "lost".into(), position: lost_at },
     ];
     let successor_rows = node.session(successor).await.unwrap().docs(None).await.unwrap();
+    let lost_answered_after = match node.session(db).await {
+        Ok(session) => session.docs(None).await.ok(),
+        Err(_) => None,
+    };
     let observed = storage_law::DeclaredLossObservation {
         lost: db.0.as_u128(),
         successor: successor.0.as_u128(),
         cut: position,
         acknowledged: &acknowledged,
         successor_rows: &successor_rows,
+        lost_answered_after: lost_answered_after.as_ref(),
     };
     if let Err(violation) = storage_law::declared_loss(&observed) {
         panic!("{violation}");
@@ -3128,7 +3134,17 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     let reader = node.storage().recorded_reader_at_head(log.clone(), log.head().await.unwrap()).await.unwrap();
     let reader = DatabaseHandle::open(std::sync::Arc::new(reader));
     let current = reader.current_head().await.unwrap();
-    assert!(matches!(reader.erase_status(erased, &current, None).await.unwrap(), ErasureState::Pending { family_masked: true, .. }));
+    // `storage_law::SettlementWatch` (`RTDB.System.Sim.settlementWatch`): the purge receipt is the record that waits
+    // (`Logkeeper.Settlement`), pending until every line is proved and never pending again once purged.
+    let receipt = format!("purge receipt {}@{}", parent.0, erased.position());
+    let mut settlement = storage_law::SettlementWatch::default();
+    let purge_verdict = |state: &ErasureState| match state {
+        ErasureState::Pending { .. } => logkeeper_contract::Verdict::Pending,
+        ErasureState::Purged { .. } => logkeeper_contract::Verdict::Decided("purged"),
+    };
+    let pending = reader.erase_status(erased, &current, None).await.unwrap();
+    assert!(matches!(pending, ErasureState::Pending { family_masked: true, .. }));
+    settlement.observe(&receipt, purge_verdict(&pending)).unwrap_or_else(|violation| panic!("{violation}"));
     let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
     Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(parent.0).await.unwrap();
     assert!(matches!(head(&node, parked).await, Head::Cold(..)), "the purge woke no member");
@@ -3138,7 +3154,14 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
             .await.unwrap();
         assert_eq!(resolved, None, "no member resolved the erase");
     }
-    let ErasureState::Purged { evidence, .. } = reader.erase_status(erased, &current, None).await.unwrap()
+    let purged = reader.erase_status(erased, &current, None).await.unwrap();
+    settlement.observe(&receipt, purge_verdict(&purged)).unwrap_or_else(|violation| panic!("{violation}"));
+    let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
+    Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(parent.0).await.unwrap();
+    let again = reader.erase_status(erased, &current, None).await.unwrap();
+    settlement.observe(&receipt, purge_verdict(&again)).unwrap_or_else(|violation| panic!("{violation}"));
+    settlement.settled().unwrap_or_else(|violation| panic!("{violation}"));
+    let ErasureState::Purged { evidence, .. } = purged
         else { panic!("the family window's receipt settles from the issuer's job alone") };
     let (entry, subjects) = erase_ledger::subjects(
         node.storage().store().as_ref(), node.storage().domain_name(), parent.0, erased.position(),

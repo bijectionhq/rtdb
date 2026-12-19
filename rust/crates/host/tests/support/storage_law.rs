@@ -3,13 +3,19 @@
 //! Each function judges one law over what a simulation observed, carries the law's name, and a [`Violation`] names
 //! the law and the `spec/rtdb.allium` guarantee it states. `history_law.rs` judges the client-visible history; this
 //! module judges what reclamation, erasure, the resource envelopes, a declared loss and the publication keyrings did
-//! to storage. `verification/rtdb/TRACE.md` § Simulation oracles maps every oracle to its law and back, and says where
-//! each oracle is weaker than its law.
+//! to storage, and what the three shared Logkeeper primitives promise of every run: Settlement never retracts and
+//! raises one incident per revocation, a Fold read does not depend on its hot/cold split, and a WitnessedTime verdict
+//! is sound against true time and never retracts. Each oracle with a Lean statement transliterates one oracle of
+//! `verification/rtdb/RTDB/System/Sim/Oracles/Primitives.lean` and decides through the Logkeeper rule it cites, never
+//! a private copy. `verification/rtdb/TRACE.md` § Simulation oracles maps every oracle to its law and back, and says
+//! where each oracle is weaker than its law.
 
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+
+use logkeeper_contract::{DeadlineVerdict, Verdict as Settled, arm_deadline, judge_witness, meet_ceiling, meet_floor, verdict_le};
 
 /// One law a storage oracle checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +33,16 @@ pub enum Law {
     PublicationNamesOnlyWhatItSealed,
     /// A keyring once retired never reads live again.
     RetiredKeyringStaysRetired,
+    /// A settled claim's verdict rises in the information order and never retracts, and every revocation of a decided
+    /// claim raises exactly one incident.
+    Settlement,
+    /// A read of one section at one cut answers the same through every hot/cold split, before and after offload.
+    SplitReads,
+    /// A deadline verdict is the shipped rule, sound against true time, and a `Past` verdict of one witness never
+    /// retracts.
+    WitnessedTime,
+    /// Collection at quiescence, past every lease, reaches a pass that deletes nothing and owes nothing.
+    ReclamationLiveness,
 }
 
 impl Law {
@@ -34,19 +50,32 @@ impl Law {
     pub fn law(self) -> &'static str {
         match self {
             Self::ReclamationProgress => "spec/rtdb.allium ReclamationProgress (liveness; no Lean eventual-deletion theorem exists)",
-            Self::DeclaredLoss => "spec/rtdb.allium DeclaredLoss (s.child != s.parent; the successor's history is the lost prefix through the cut)",
+            Self::DeclaredLoss => {
+                "RTDB.System.Sim.survivingPrefix (Logkeeper.Settlement.Frontier.survives_iff; spec/rtdb.allium DeclaredLoss, its succession and drain clauses)"
+            }
             Self::PhysicalErasure => "spec/rtdb.allium PhysicalErasure (the deadline verdict, rtdb_reclaim::physical::judge_deadline)",
             Self::BoundedResources => "spec/rtdb.allium BoundedResources (for e in CapacityEnvelope: e.admitted <= e.declared)",
             Self::PublicationNamesOnlyWhatItSealed => "RTDB.Erase.KeyringProvenance.publication_names_only_what_it_sealed",
             Self::RetiredKeyringStaysRetired => "RTDB.Erase.KeyringProvenance.retired_keyring_stays_retired",
+            Self::Settlement => {
+                "RTDB.System.Sim.settlementWatch (Logkeeper.Settlement.Writer.lines_mono, Writer.incident_once; logkeeper_law::verdict_le)"
+            }
+            Self::SplitReads => "RTDB.System.Sim.splitReads (RTDB.System.Sim.split_invariant, Logkeeper.Fold.Fold.read_split, offload_preserves)",
+            Self::WitnessedTime => {
+                "RTDB.System.Sim.timeWatch (Logkeeper.WitnessedTime.passed_true_at_decision, BeforeSound, passed_run_monotone; logkeeper_law::judge_witness)"
+            }
+            Self::ReclamationLiveness => "RTDB.System.Sim.reclaimed (spec/rtdb.allium ReclamationProgress, liveness under X-17 and X-20)",
         }
     }
 
     /// The `spec/rtdb.allium` system guarantee the law states or refines.
     pub fn guarantee(self) -> &'static str {
         match self {
-            Self::ReclamationProgress => "ReclamationProgress",
+            Self::ReclamationProgress | Self::ReclamationLiveness => "ReclamationProgress",
             Self::DeclaredLoss => "DeclaredLoss",
+            Self::Settlement => "DefiniteOutcome, PhysicalErasure",
+            Self::SplitReads => "ReferenceAnswer, ExactCut",
+            Self::WitnessedTime => "PhysicalErasure, ServiceProgress",
             Self::PhysicalErasure | Self::RetiredKeyringStaysRetired => "PhysicalErasure",
             Self::BoundedResources => "BoundedResources",
             Self::PublicationNamesOnlyWhatItSealed => "RetentionSafety, PhysicalErasure",
@@ -106,22 +135,32 @@ pub struct LossWrite {
     pub position: u64,
 }
 
-/// What a declared loss left: the lost database, its successor, the certified cut the declaration answered, the writes
-/// the lost database acknowledged, and the rows the successor serves.
+/// What a declared loss left: the lost database, its successor, the certified cut the declaration answered (the loss
+/// frontier), the writes the lost database acknowledged, the rows the successor serves, and the rows the lost database
+/// answered a read with after the successor had served, if it answered one.
 pub struct DeclaredLossObservation<'a> {
     pub lost: u128,
     pub successor: u128,
     pub cut: u64,
     pub acknowledged: &'a [LossWrite],
     pub successor_rows: &'a BTreeMap<i64, String>,
+    pub lost_answered_after: Option<&'a BTreeMap<i64, String>>,
 }
 
-/// `DeclaredLoss`, the succession clauses: the successor is a new database id, its history is the lost prefix through
-/// the cut (every write acknowledged at or below the cut is served with its value), and nothing acknowledged above the
-/// cut and nothing no client wrote is served. The quiet-window drain clause is not observed.
+/// `DeclaredLoss` (`RTDB.System.Sim.survivingPrefix`): the successor is a new database id, its history is the lost
+/// prefix through the frontier (`Logkeeper.Settlement.Frontier.survives_iff`: a write at `p` survives iff `p <= cut`),
+/// nothing acknowledged above the cut and nothing no client wrote is served, and the lost database answers no read once
+/// its successor has served (the drain clause: `s.lost_holder_lease_reads` precede `s.successor_serves_at`).
+/// `s.cut <= s.loss.segment.lost_end` is not observed: the harness does not read the lost segment's end.
 pub fn declared_loss(observed: &DeclaredLossObservation<'_>) -> Verdict {
     if observed.successor == observed.lost {
         return violated(Law::DeclaredLoss, format!("the successor reuses the lost database id {:032x}", observed.lost));
+    }
+    if let Some(rows) = observed.lost_answered_after {
+        return violated(
+            Law::DeclaredLoss,
+            format!("the lost database {:032x} answered {rows:?} after its successor served", observed.lost),
+        );
     }
     let by_key: BTreeMap<i64, &LossWrite> = observed.acknowledged.iter().map(|write| (write.key, write)).collect();
     for write in observed.acknowledged.iter().filter(|write| write.position <= observed.cut) {
@@ -266,6 +305,216 @@ impl KeyringWatch {
     }
 }
 
+/// `RTDB.System.Sim.settlementWatch`: every observation of a settled claim (a purge receipt, a hold, an append claim)
+/// rises in the information order `pending < decided < revoked` (`logkeeper_law::verdict_le`), so no observation
+/// retracts a decision (`Settlement.Writer.lines_mono`); a decided claim raised to `revoked` owes exactly one incident
+/// (`Settlement.Writer.incident_once`), and an incident no such revocation owes is a violation. The watch is keyed by
+/// claim identity, so a restarted writer's replay is judged from the verdict already observed, never from `pending`
+/// (`Logkeeper.Fold.machineM_checkpoint`).
+pub struct SettlementWatch<D> {
+    verdicts: BTreeMap<String, Settled<D>>,
+    owed: BTreeSet<String>,
+    raised: BTreeSet<String>,
+}
+
+impl<D> Default for SettlementWatch<D> {
+    fn default() -> Self {
+        Self { verdicts: BTreeMap::new(), owed: BTreeSet::new(), raised: BTreeSet::new() }
+    }
+}
+
+impl<D: Clone + PartialEq + fmt::Debug> SettlementWatch<D> {
+    /// Judges `claim` read as `verdict` against every earlier observation of it.
+    pub fn observe(&mut self, claim: &str, verdict: Settled<D>) -> Verdict {
+        let before = self.verdicts.get(claim).cloned().unwrap_or(Settled::Pending);
+        if !verdict_le(&before, &verdict) {
+            return violated(Law::Settlement, format!("claim {claim} read {verdict:?} after {before:?}: a settled verdict retracted"));
+        }
+        if matches!((&before, &verdict), (Settled::Decided(_), Settled::Revoked)) {
+            self.owed.insert(claim.to_owned());
+        }
+        self.verdicts.insert(claim.to_owned(), verdict);
+        Ok(())
+    }
+
+    /// Judges an incident the system raised for `claim`.
+    pub fn incident(&mut self, claim: &str) -> Verdict {
+        if self.raised.contains(claim) {
+            return violated(Law::Settlement, format!("claim {claim} raised a second incident for one revocation"));
+        }
+        if !self.owed.remove(claim) {
+            return violated(Law::Settlement, format!("claim {claim} raised an incident no revocation of a decision owes"));
+        }
+        self.raised.insert(claim.to_owned());
+        Ok(())
+    }
+
+    /// At the end of a run: every revocation of a decided claim raised its incident.
+    pub fn settled(&self) -> Verdict {
+        match self.owed.first() {
+            None => Ok(()),
+            Some(claim) => violated(Law::Settlement, format!("claim {claim} was revoked after it was decided and raised no incident")),
+        }
+    }
+}
+
+/// `RTDB.System.Sim.splitReads`: every read of one section at one cut answers the same through every split it was read
+/// through: hot, after graduation to cold Parquet, after offload into a cold manifest, after restart
+/// (`RTDB.System.Sim.split_invariant` from `Logkeeper.Fold.Fold.readCut_split`; `Fold.offload_preserves`). A section
+/// names what the reads fold over, including the erasures already applied, so an erase starts a new section.
+pub struct SplitReads<A> {
+    answers: BTreeMap<(String, i64), (String, A)>,
+}
+
+impl<A> Default for SplitReads<A> {
+    fn default() -> Self {
+        Self { answers: BTreeMap::new() }
+    }
+}
+
+impl<A: PartialEq + fmt::Debug> SplitReads<A> {
+    /// Judges the read of `section` at `cut` through `split` against every earlier read of that section and cut.
+    pub fn observe(&mut self, section: &str, cut: i64, split: &str, answer: A) -> Verdict {
+        match self.answers.get(&(section.to_owned(), cut)) {
+            Some((first, expected)) if *expected != answer => violated(
+                Law::SplitReads,
+                format!("{section} at cut {cut} reads {answer:?} through {split}, but {expected:?} through {first}"),
+            ),
+            Some(_) => Ok(()),
+            None => {
+                self.answers.insert((section.to_owned(), cut), (split.to_owned(), answer));
+                Ok(())
+            }
+        }
+    }
+}
+
+/// One deadline judgement as `RTDB.System.Sim.TimeJudgement` sees it: the witness it read (`holder`, with its floor and
+/// ceiling), the verdict taken, the true instant the witness's earliest round began and the true instant of the verdict.
+#[derive(Clone, Debug)]
+pub struct TimeJudgement {
+    pub holder: String,
+    pub deadline: i64,
+    pub floor: Option<i64>,
+    pub ceiling: Option<i64>,
+    pub verdict: DeadlineVerdict,
+    pub begun: i64,
+    pub decided_at: i64,
+}
+
+/// `RTDB.System.Sim.timeWatch`: each verdict is the shipped rule (`logkeeper_law::judge_witness`), `Past` only once true
+/// time reached the deadline (`Logkeeper.WitnessedTime.passed_true_at_decision`), `NotYet` only for a deadline after the
+/// witness's span began (`BeforeSound`), and a `Past` verdict of one holder's witness never retracts
+/// (`passed_run_monotone`). The judgements of one label are judged in order.
+#[derive(Default)]
+pub struct TimeWatch {
+    passed: BTreeSet<(String, i64)>,
+}
+
+impl TimeWatch {
+    pub fn observe(&mut self, label: &str, judgement: &TimeJudgement) -> Verdict {
+        let TimeJudgement { holder, deadline, floor, ceiling, verdict, begun, decided_at } = judgement;
+        let rule = judge_witness(*floor, *ceiling, *deadline);
+        if rule != *verdict {
+            return violated(
+                Law::WitnessedTime,
+                format!("[{label}] {holder} judged {deadline} {verdict:?} where the rule judges {floor:?}/{ceiling:?} {rule:?}"),
+            );
+        }
+        match verdict {
+            DeadlineVerdict::Past if deadline > decided_at => {
+                return violated(
+                    Law::WitnessedTime,
+                    format!("[{label}] {holder} judged {deadline} past at true instant {decided_at}"),
+                );
+            }
+            DeadlineVerdict::NotYet if begun >= deadline => {
+                return violated(
+                    Law::WitnessedTime,
+                    format!("[{label}] {holder} judged {deadline} not yet of a span that began at {begun}"),
+                );
+            }
+            _ => {}
+        }
+        let key = (holder.clone(), *deadline);
+        if *verdict == DeadlineVerdict::Past {
+            self.passed.insert(key);
+        } else if self.passed.contains(&key) {
+            return violated(Law::WitnessedTime, format!("[{label}] {holder} judged {deadline} {verdict:?} after it passed"));
+        }
+        Ok(())
+    }
+}
+
+/// Fixed deadlines armed after the first witness's ceiling (`logkeeper_law::arm_deadline`), judged at every later
+/// witness twice: by the production judgement of the fresh witness, and by the rule over the witness accumulated across
+/// every sample (`meet_floor`, `meet_ceiling`), whose `Past` verdicts must never retract.
+#[derive(Default)]
+pub struct DeadlineProbe {
+    deadlines: Vec<i64>,
+    held: Option<(Option<i64>, Option<i64>, i64)>,
+    watch: TimeWatch,
+}
+
+/// The probe's arming delays, in microseconds after the first witness's ceiling.
+pub const PROBE_DELAYS_US: [u64; 4] = [0, 50_000, 500_000, 5_000_000];
+
+impl DeadlineProbe {
+    /// Judges one fresh witness `[floor, ceiling]` taken over the true span `[begun, decided_at]`; `judged` is the
+    /// production judgement of a deadline against that witness.
+    pub fn observe(
+        &mut self, label: &str, floor: i64, ceiling: i64, begun: i64, decided_at: i64, judged: impl Fn(i64) -> DeadlineVerdict,
+    ) -> Verdict {
+        if self.deadlines.is_empty() {
+            self.deadlines = PROBE_DELAYS_US.iter().filter_map(|delay| arm_deadline(Some(ceiling), *delay)).collect();
+        }
+        let held = match self.held {
+            None => (Some(floor), Some(ceiling), begun),
+            Some((held_floor, held_ceiling, held_begun)) => {
+                (meet_floor(held_floor, Some(floor)), meet_ceiling(held_ceiling, Some(ceiling)), held_begun.min(begun))
+            }
+        };
+        self.held = Some(held);
+        for deadline in self.deadlines.clone() {
+            let fresh = TimeJudgement {
+                holder: "fresh".to_owned(),
+                deadline,
+                floor: Some(floor),
+                ceiling: Some(ceiling),
+                verdict: judged(deadline),
+                begun,
+                decided_at,
+            };
+            self.watch.observe(label, &fresh)?;
+            let accumulated = TimeJudgement {
+                holder: "held".to_owned(),
+                deadline,
+                floor: held.0,
+                ceiling: held.1,
+                verdict: judge_witness(held.0, held.1, deadline),
+                begun: held.2,
+                decided_at,
+            };
+            self.watch.observe(label, &accumulated)?;
+        }
+        Ok(())
+    }
+}
+
+/// `RTDB.System.Sim.reclaimed` (`ReclamationProgress`, the liveness half): at quiescence, past every lease and with
+/// witnessed time advanced, collection passes reach one that deletes nothing and owes nothing, so every accounted object
+/// no live root reaches is gone. `passes` are `(deleted, pending)` per pass, in order. That the objects a root reaches
+/// are kept is `RetentionSafety`, judged by the reads that follow.
+pub fn reclamation_liveness(passes: &[(usize, usize)]) -> Verdict {
+    match passes.last() {
+        None | Some((0, 0)) => Ok(()),
+        Some((deleted, pending)) => violated(
+            Law::ReclamationLiveness,
+            format!("after {} collection passes the last deleted {deleted} and still owes {pending}", passes.len()),
+        ),
+    }
+}
+
 /// Negative controls: each oracle rejects the smallest history that breaks its law.
 #[cfg(test)]
 mod controls {
@@ -303,13 +552,97 @@ mod controls {
         let exact: BTreeMap<i64, String> = [(1, "kept".to_owned())].into();
         let resurrected: BTreeMap<i64, String> = [(1, "kept".to_owned()), (2, "lost".to_owned())].into();
         let truncated = BTreeMap::new();
-        let observe = |rows: &BTreeMap<i64, String>, successor: u128| {
-            declared_loss(&DeclaredLossObservation { lost: 1, successor, cut: 5, acknowledged: &acknowledged, successor_rows: rows })
+        let observe = |rows: &BTreeMap<i64, String>, successor: u128, lost_answered_after: Option<&BTreeMap<i64, String>>| {
+            declared_loss(&DeclaredLossObservation {
+                lost: 1, successor, cut: 5, acknowledged: &acknowledged, successor_rows: rows, lost_answered_after,
+            })
         };
-        assert_eq!(law_of(observe(&exact, 2)), None);
-        assert_eq!(law_of(observe(&resurrected, 2)), Some(Law::DeclaredLoss));
-        assert_eq!(law_of(observe(&truncated, 2)), Some(Law::DeclaredLoss));
-        assert_eq!(law_of(observe(&exact, 1)), Some(Law::DeclaredLoss));
+        assert_eq!(law_of(observe(&exact, 2, None)), None);
+        assert_eq!(law_of(observe(&resurrected, 2, None)), Some(Law::DeclaredLoss));
+        assert_eq!(law_of(observe(&truncated, 2, None)), Some(Law::DeclaredLoss));
+        assert_eq!(law_of(observe(&exact, 1, None)), Some(Law::DeclaredLoss));
+        assert_eq!(law_of(observe(&exact, 2, Some(&resurrected))), Some(Law::DeclaredLoss));
+    }
+
+    /// The Rust images of `retracted_decision_rejected`, `silent_revocation_rejected`, `second_incident_rejected` and
+    /// `incident_without_revocation_rejected`.
+    #[test]
+    fn settlement_retraction_and_incident_count_rejected() {
+        let mut lawful = SettlementWatch::default();
+        assert_eq!(law_of(lawful.observe("e", Settled::Pending)), None);
+        assert_eq!(law_of(lawful.observe("e", Settled::Decided("purged"))), None);
+        assert_eq!(law_of(lawful.observe("e", Settled::Revoked)), None);
+        assert_eq!(law_of(lawful.incident("e")), None);
+        assert_eq!(law_of(lawful.observe("e", Settled::Revoked)), None);
+        assert_eq!(law_of(lawful.settled()), None);
+
+        let mut retracted = SettlementWatch::default();
+        assert_eq!(law_of(retracted.observe("e", Settled::Decided("purged"))), None);
+        assert_eq!(law_of(retracted.observe("e", Settled::Pending)), Some(Law::Settlement));
+        assert_eq!(law_of(retracted.observe("e", Settled::Decided("kept"))), Some(Law::Settlement));
+
+        let mut silent = SettlementWatch::default();
+        assert_eq!(law_of(silent.observe("e", Settled::Decided("purged"))), None);
+        assert_eq!(law_of(silent.observe("e", Settled::Revoked)), None);
+        assert_eq!(law_of(silent.settled()), Some(Law::Settlement));
+        assert_eq!(law_of(silent.incident("e")), None);
+        assert_eq!(law_of(silent.incident("e")), Some(Law::Settlement));
+
+        let mut unowed = SettlementWatch::<&str>::default();
+        assert_eq!(law_of(unowed.observe("e", Settled::Revoked)), None);
+        assert_eq!(law_of(unowed.incident("e")), Some(Law::Settlement));
+    }
+
+    /// The Rust image of `split_disagreement_rejected`.
+    #[test]
+    fn a_read_that_changes_with_its_split_rejected() {
+        let mut reads = SplitReads::default();
+        assert_eq!(law_of(reads.observe("docs", 5, "hot", vec![1, 2])), None);
+        assert_eq!(law_of(reads.observe("docs", 5, "cold-manifest", vec![1, 2])), None);
+        assert_eq!(law_of(reads.observe("docs", 6, "cold-manifest", vec![1])), None);
+        assert_eq!(law_of(reads.observe("docs", 5, "after-restart", vec![1])), Some(Law::SplitReads));
+    }
+
+    /// The Rust images of `early_lapse_rejected`, `off_rule_verdict_rejected`, `retracted_lapse_rejected` and
+    /// `early_not_yet_rejected`.
+    #[test]
+    fn unsound_or_retracted_deadline_verdicts_rejected() {
+        let lapse = TimeJudgement {
+            holder: "held".into(), deadline: 10, floor: Some(12), ceiling: Some(4), verdict: DeadlineVerdict::Past,
+            begun: 3, decided_at: 13,
+        };
+        assert_eq!(law_of(TimeWatch::default().observe("t", &lapse)), None);
+        let early = TimeJudgement { decided_at: 9, ..lapse.clone() };
+        assert_eq!(law_of(TimeWatch::default().observe("t", &early)), Some(Law::WitnessedTime));
+        let off_rule = TimeJudgement { verdict: DeadlineVerdict::NotYet, ..lapse.clone() };
+        assert_eq!(law_of(TimeWatch::default().observe("t", &off_rule)), Some(Law::WitnessedTime));
+        let mut watch = TimeWatch::default();
+        assert_eq!(law_of(watch.observe("t", &lapse)), None);
+        let forgotten = TimeJudgement { floor: None, ceiling: None, verdict: DeadlineVerdict::Undetermined, ..lapse.clone() };
+        assert_eq!(law_of(watch.observe("u", &forgotten)), Some(Law::WitnessedTime));
+        let not_yet = TimeJudgement {
+            holder: "fresh".into(), deadline: 10, floor: None, ceiling: Some(4), verdict: DeadlineVerdict::NotYet,
+            begun: 10, decided_at: 11,
+        };
+        assert_eq!(law_of(TimeWatch::default().observe("t", &not_yet)), Some(Law::WitnessedTime));
+    }
+
+    #[test]
+    fn a_probe_over_honest_witnesses_is_lawful_and_one_that_lapses_early_is_not() {
+        let mut probe = DeadlineProbe::default();
+        let rule = |floor: i64, ceiling: i64| move |deadline: i64| judge_witness(Some(floor), Some(ceiling), deadline);
+        assert_eq!(law_of(probe.observe("s", 100, 110, 100, 111, rule(100, 110))), None);
+        assert_eq!(law_of(probe.observe("t", 600_000, 600_010, 600_000, 600_011, rule(600_000, 600_010))), None);
+        let mut lying = DeadlineProbe::default();
+        assert_eq!(law_of(lying.observe("s", 100, 110, 100, 111, |_| DeadlineVerdict::Past)), Some(Law::WitnessedTime));
+    }
+
+    /// The Rust images of `garbage_kept_rejected` and `unsettled_collection_rejected`.
+    #[test]
+    fn collection_that_never_settles_rejected() {
+        assert_eq!(law_of(reclamation_liveness(&[(3, 1), (1, 0), (0, 0)])), None);
+        assert_eq!(law_of(reclamation_liveness(&[(3, 1), (0, 1)])), Some(Law::ReclamationLiveness));
+        assert_eq!(law_of(reclamation_liveness(&[(3, 0)])), Some(Law::ReclamationLiveness));
     }
 
     #[test]
