@@ -707,6 +707,7 @@ theorem pending_named {rs : RS} {c : Cut} {r : Root} (g : Good rs) (hc : rs.cut 
     | again _ _ boundary through _ _ => exact ⟨through, Or.inr boundary⟩
   unfold RS.pending
   rw [hc]
+  show (if r.through = c.through ∧ (rs.stored ≠ some r ∨ c.boundary = true) then some c else none) = some c
   exact if_pos h
 
 theorem stampFor_pending {rs : RS} {r : Root} {c : Cut} (p : rs.pending r = some c) :
