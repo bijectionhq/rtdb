@@ -2087,7 +2087,7 @@ impl Reclamation<'_> {
             return Ok(DisposalProgress::Remaining { until: self.next_disposal_pass() });
         };
         let now = self.time.witness_scope().await?;
-        if settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past {
+        if settled.lease_deadline.judge(now) == rtdb_log::DeadlineVerdict::Past {
             Ok(DisposalProgress::Gone(settled))
         } else {
             Ok(DisposalProgress::Remaining {

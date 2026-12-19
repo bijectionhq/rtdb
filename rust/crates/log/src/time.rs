@@ -1,4 +1,4 @@
-//! Keeper-witnessed decision time (`Witnessed`), persisted deadlines (`WitnessedDeadline`, `Verdict`, `Due`),
+//! Keeper-witnessed decision time (`Witnessed`), persisted deadlines (`WitnessedDeadline`, `Due`; verdicts are Logkeeper's `DeadlineVerdict`),
 //! and the sole producer (`KeeperTime`), built infallibly from a [`DatabaseLog`].
 
 use std::{
@@ -10,7 +10,7 @@ use std::{
 use std::sync::atomic::Ordering;
 
 use logkeeper_contract::{
-    BoundedInterval, ClockBounds, EvidenceOrigin, OnlineBounds, SafeLowerBound, SegmentRef, Stamps,
+    BoundedInterval, ClockBounds, DeadlineVerdict, EvidenceOrigin, OnlineBounds, SafeLowerBound, SegmentRef, Stamps,
     VerifiedClockRound,
 };
 use rtdb_value::{
@@ -152,18 +152,6 @@ impl Witnessed {
     }
 }
 
-/// Three-valued judgement of a [`WitnessedDeadline`] against a [`Witnessed`] interval.
-/// Callers must handle [`Verdict::Undetermined`] explicitly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verdict {
-    /// `now.lower() >= deadline`: the deadline is guaranteed reached or passed.
-    Past,
-    /// `now.upper() < deadline`: the deadline is guaranteed strictly in the future.
-    NotYet,
-    /// `now.lower() < deadline && deadline <= now.upper()`: the witnessed interval straddles the deadline.
-    Undetermined,
-}
-
 /// A persisted deadline judged only against keeper-witnessed [`Witnessed`] time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -207,14 +195,11 @@ impl WitnessedDeadline {
         self.0.0.div_euclid(1_000)
     }
 
-    pub fn judge(self, now: Witnessed) -> Verdict {
-        if now.lower() >= self.0 {
-            Verdict::Past
-        } else if now.upper() < self.0 {
-            Verdict::NotYet
-        } else {
-            Verdict::Undetermined
-        }
+    /// Logkeeper's one time judgement ([`logkeeper_contract::judge_witness`]):
+    /// `Past` at the witnessed lower bound, `NotYet` at the upper bound,
+    /// otherwise `Undetermined`.
+    pub fn judge(self, now: Witnessed) -> DeadlineVerdict {
+        logkeeper_contract::judge_witness(Some(now.lower().0), Some(now.upper().0), self.0.0)
     }
 }
 
@@ -599,11 +584,11 @@ mod tests {
     #[test]
     fn witnessed_deadline_judges_past_not_yet_and_undetermined() {
         let now = Witnessed::from_verified_with_bounds(Timestamp(100), Timestamp(150), ClockBounds::DEFAULT).unwrap();
-        assert_eq!(WitnessedDeadline::from_micros(99).judge(now), Verdict::Past);
-        assert_eq!(WitnessedDeadline::from_micros(100).judge(now), Verdict::Past);
-        assert_eq!(WitnessedDeadline::from_micros(101).judge(now), Verdict::Undetermined);
-        assert_eq!(WitnessedDeadline::from_micros(150).judge(now), Verdict::Undetermined);
-        assert_eq!(WitnessedDeadline::from_micros(151).judge(now), Verdict::NotYet);
+        assert_eq!(WitnessedDeadline::from_micros(99).judge(now), DeadlineVerdict::Past);
+        assert_eq!(WitnessedDeadline::from_micros(100).judge(now), DeadlineVerdict::Past);
+        assert_eq!(WitnessedDeadline::from_micros(101).judge(now), DeadlineVerdict::Undetermined);
+        assert_eq!(WitnessedDeadline::from_micros(150).judge(now), DeadlineVerdict::Undetermined);
+        assert_eq!(WitnessedDeadline::from_micros(151).judge(now), DeadlineVerdict::NotYet);
     }
 
     #[test]
@@ -611,7 +596,7 @@ mod tests {
         let now = Witnessed::from_verified_with_bounds(Timestamp(100), Timestamp(200), ClockBounds::DEFAULT).unwrap();
         let deadline = WitnessedDeadline::after(now, Duration::from_micros(50)).unwrap();
         assert_eq!(deadline, WitnessedDeadline::from_micros(250));
-        assert_eq!(deadline.judge(now), Verdict::NotYet);
+        assert_eq!(deadline.judge(now), DeadlineVerdict::NotYet);
 
         let high = Witnessed::from_verified_with_bounds(Timestamp(i64::MAX - 5), Timestamp(i64::MAX), ClockBounds::DEFAULT).unwrap();
         assert!(WitnessedDeadline::after(high, Duration::from_micros(1)).is_err());
@@ -627,9 +612,9 @@ mod tests {
         let deadline = WitnessedDeadline::after_key_lease(sample(90, 100)).unwrap();
         let until = 100 + 30_150_754 + 1_000;
         assert_eq!(deadline.as_micros(), until);
-        assert_eq!(deadline.judge(sample(30_000_100, 30_000_101)), Verdict::NotYet);
-        assert_eq!(deadline.judge(sample(until - 1, until)), Verdict::Undetermined);
-        assert_eq!(deadline.judge(sample(until, until)), Verdict::Past);
+        assert_eq!(deadline.judge(sample(30_000_100, 30_000_101)), DeadlineVerdict::NotYet);
+        assert_eq!(deadline.judge(sample(until - 1, until)), DeadlineVerdict::Undetermined);
+        assert_eq!(deadline.judge(sample(until, until)), DeadlineVerdict::Past);
         assert!(WitnessedDeadline::after_key_lease(sample(i64::MAX - 1, i64::MAX)).is_err());
     }
 
@@ -793,10 +778,10 @@ mod tests {
         assert!(consumed.lower() < baseline.lower());
         assert!(consumed.upper() > baseline.upper());
 
-        // Equality at strict deadline upper bound fails strict `< cutoff` (`Verdict::Undetermined`, not `NotYet`).
+        // Equality at strict deadline upper bound fails strict `< cutoff` (`DeadlineVerdict::Undetermined`, not `NotYet`).
         let strict_cutoff = WitnessedDeadline::from_micros(consumed.upper().0);
-        assert_eq!(strict_cutoff.judge(consumed), Verdict::Undetermined);
-        assert_eq!(WitnessedDeadline::from_micros(consumed.upper().0 + 1).judge(consumed), Verdict::NotYet);
+        assert_eq!(strict_cutoff.judge(consumed), DeadlineVerdict::Undetermined);
+        assert_eq!(WitnessedDeadline::from_micros(consumed.upper().0 + 1).judge(consumed), DeadlineVerdict::NotYet);
 
         let after_withdraw = seat.prepare_witness().await.unwrap();
         let other_opening = seat.prepare_witness().await.unwrap();

@@ -864,7 +864,7 @@ pub fn segment_collection_frontier(
         .iter()
         .filter(|(_, record)| match record.state {
             SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
-            SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::Verdict::Past,
+            SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::DeadlineVerdict::Past,
         })
         .filter(|(_, record)| {
             // An unsettled empty segment (`end == base - 1`) still holds an active or unexpired key
@@ -878,7 +878,7 @@ pub fn segment_collection_frontier(
     let mut through = start;
     if let Some(chain) = linked_prefix(&retirements) {
         for (_, record) in chain {
-            if !matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) == rtdb_log::Verdict::Past) {
+            if !matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) == rtdb_log::DeadlineVerdict::Past) {
                 break;
             }
             through = record.extent.end.saturating_add(1);
@@ -2495,7 +2495,7 @@ impl RetiredKeyLeases {
     pub fn merge(&mut self, incoming: &[RetiredKeyLease], now: Option<rtdb_log::Witnessed>) {
         let mut by_scope: BTreeMap<LeaseScope, rtdb_log::WitnessedDeadline> = BTreeMap::new();
         for entry in self.entries.iter().copied() {
-            if now.is_some_and(|now| entry.lease_deadline.judge(now) == rtdb_log::Verdict::Past) {
+            if now.is_some_and(|now| entry.lease_deadline.judge(now) == rtdb_log::DeadlineVerdict::Past) {
                 continue;
             }
             by_scope.entry(entry.scope)
@@ -2525,14 +2525,14 @@ impl RetiredKeyLeases {
     pub fn holds_erase(&self, reflected_at: u64, bound: u64, now: rtdb_log::Witnessed) -> bool {
         !self.pending_segments.is_empty() || self.entries.iter().any(|entry| {
             entry.holds_erase(reflected_at, bound)
-                && entry.lease_deadline.judge(now) != rtdb_log::Verdict::Past
+                && entry.lease_deadline.judge(now) != rtdb_log::DeadlineVerdict::Past
         })
     }
 
     pub fn holds_unbounded(&self, now: rtdb_log::Witnessed) -> bool {
         !self.pending_segments.is_empty() || self.entries.iter().any(|entry| {
             entry.scope == LeaseScope::Unbounded
-                && entry.lease_deadline.judge(now) != rtdb_log::Verdict::Past
+                && entry.lease_deadline.judge(now) != rtdb_log::DeadlineVerdict::Past
         })
     }
 }
@@ -3669,7 +3669,7 @@ mod tests {
             row(10, 15, false, SegmentRetirementState::Settled(until(50))),
         ];
         assert_eq!(segment_collection_frontier(Lsn(0), at_99, tiled.clone()), Lsn(1), "deadline - 1 still holds");
-        assert_eq!(segment_collection_frontier(Lsn(0), w100, tiled.clone()), Lsn(16), "exact deadline is Verdict::Past");
+        assert_eq!(segment_collection_frontier(Lsn(0), w100, tiled.clone()), Lsn(16), "exact deadline is DeadlineVerdict::Past");
 
         // An unsettled empty segment (base=8, end=7) overlapping [1..=9] blocks the frontier at Lsn(8).
         let mut with_empty = tiled;

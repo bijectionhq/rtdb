@@ -108,7 +108,7 @@ impl Collector {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
         if let Some(disposal) = records.disposal_settled(member).await? {
-            return Ok(if disposal.lease_deadline.judge(now) == Verdict::Past { Ok(disposal.end) } else { Err(ImagesHeld::KeyLease) });
+            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok(disposal.end) } else { Err(ImagesHeld::KeyLease) });
         }
         if self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await? {
             return Ok(Err(ImagesHeld::Upload));

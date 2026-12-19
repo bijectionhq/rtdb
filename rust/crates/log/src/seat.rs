@@ -1206,7 +1206,7 @@ impl Seat {
                                 }
                             }
                         };
-                        if deadline.judge(now) == crate::time::Verdict::Past {
+                        if deadline.judge(now) == crate::DeadlineVerdict::Past {
                             return Ok(LivePath::Fence);
                         }
                     }

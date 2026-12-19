@@ -172,7 +172,7 @@ fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) 
         return Ok(false);
     }
     if let Some((released, until)) = annex.collection_candidate {
-        if released > candidate || until.judge(now) != crate::Verdict::Past {
+        if released > candidate || until.judge(now) != crate::DeadlineVerdict::Past {
             return Ok(false);
         }
         annex.collected_before = released;

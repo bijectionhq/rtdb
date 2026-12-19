@@ -42,7 +42,7 @@ pub(crate) fn frames_destroyed(through: u64, now: Witnessed, retirements: Vec<(U
     let held = if retirements.iter().filter(reaches).any(|(_, record)| record.state == SegmentRetirementState::Pending) {
         FramesHeld::KeyTombstone
     } else if retirements.iter().filter(reaches).any(|(_, record)| {
-        matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) != Verdict::Past)
+        matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) != DeadlineVerdict::Past)
     }) {
         FramesHeld::KeyLease
     } else {
@@ -130,19 +130,19 @@ impl Collector {
         let (store, member) = (self.storage.store().as_ref(), log.database());
         let records = CollectionRecords::new(store);
         if let Some(disposal) = records.disposal_settled(member).await? {
-            return Ok(if disposal.lease_deadline.judge(now) == Verdict::Past { Ok(disposal.end) } else { Err(FramesHeld::KeyLease) });
+            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok(disposal.end) } else { Err(FramesHeld::KeyLease) });
         }
         // The complete key listing of an ended log proves every frame it ever held destroyed.
         // Guard against any non-terminal head so terminal finality can never discharge a live log.
         if head.is_none_or(|h| matches!(h.value, Head::End { .. }))
             && let Some(whole) = records.log_keys_retired(member).await?
         {
-            return Ok(if whole.lease_deadline.judge(now) == Verdict::Past { Ok(whole.end) } else { Err(FramesHeld::KeyLease) });
+            return Ok(if whole.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok(whole.end) } else { Err(FramesHeld::KeyLease) });
         }
         // The lost segment may hold frames past the recorded end, so only the destruction of the whole log counts.
         if let Some(head) = head && rtdb_log::lost_end::LostEnd::is_lost(&head.value) {
             return Ok(match records.lost_log(log, head).await? {
-                LostLog::Settled(until) if until.judge(now) == Verdict::Past => Ok(head.value.recorded().0),
+                LostLog::Settled(until) if until.judge(now) == DeadlineVerdict::Past => Ok(head.value.recorded().0),
                 LostLog::Settled(_) => Err(FramesHeld::KeyLease),
                 LostLog::Held if !records.has_final_retirement(member).await? && !records.is_disposed(member).await? => {
                     Err(FramesHeld::LossUnreleased)

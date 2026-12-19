@@ -30,7 +30,7 @@ use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
-use rtdb_log::{KeeperTime, Verdict};
+use rtdb_log::{DeadlineVerdict, KeeperTime};
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
@@ -1018,7 +1018,7 @@ impl Collector {
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
         let now = self.time.witness_scope().await?;
         Ok(receipts.into_iter().map(|(database, receipt)| {
-            (receipt.lease_deadline.judge(now) == Verdict::Past).then_some((database, receipt.end))
+            (receipt.lease_deadline.judge(now) == DeadlineVerdict::Past).then_some((database, receipt.end))
         }).collect())
     }
 
@@ -1028,8 +1028,8 @@ impl Collector {
         let store = self.storage.store().as_ref();
         if let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await? {
             return Ok(match disposed.lease_deadline.judge(self.time.witness_scope().await?) {
-                Verdict::Past => ArchiveVisit::Done,
-                Verdict::NotYet | Verdict::Undetermined => ArchiveVisit::Pending,
+                DeadlineVerdict::Past => ArchiveVisit::Done,
+                DeadlineVerdict::NotYet | DeadlineVerdict::Undetermined => ArchiveVisit::Pending,
             });
         }
         let marks = self.storage.masking_marks().ok_or_else(|| {

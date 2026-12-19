@@ -386,7 +386,7 @@ class ReadShellTests(ShellCase):
              "async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::unit_digest::ProtectedUnits,",
              ("async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes,",)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
-             "receipt.lease_deadline.judge(now) == Verdict::Past", ("receipt.lease_deadline.judge(now) != Verdict::NotYet",)),
+             "receipt.lease_deadline.judge(now) == DeadlineVerdict::Past", ("receipt.lease_deadline.judge(now) != DeadlineVerdict::NotYet",)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
              "records.disposal_settled(database).await? else { return Ok(None) }", ("records.disposal_settled(database).await? else { continue }",)),
             ("a retired database's settled disposal is recorded with its coverage, discharging its files in the receipt (SHARD-v2 R53)",

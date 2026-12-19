@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{EndCause, Head, Versioned};
-use rtdb_log::{KeeperTime, PoolLog, Verdict, WitnessedDeadline, log_error};
+use rtdb_log::{DeadlineVerdict, KeeperTime, PoolLog, WitnessedDeadline, log_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::register::{Cell, Db, Domain, Millis, NodeId, Pool};
 use {rtdb_effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
@@ -166,7 +166,7 @@ pub(super) async fn collect_drop_record(
     let next = rtdb_cell_due::due_runner::drop_expiry_at(&record);
     if now < next { return Ok(Some(next)); }
     let witnessed = time.witness().await?;
-    if !matches!(WitnessedDeadline::from_micros(retain_through.saturating_add(1)).judge(witnessed), Verdict::Past) {
+    if !matches!(WitnessedDeadline::from_micros(retain_through.saturating_add(1)).judge(witnessed), DeadlineVerdict::Past) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);

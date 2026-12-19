@@ -1,5 +1,6 @@
 import RTDB.Core.History.Time
 import RTDB.System.Assumptions
+import Logkeeper.WitnessedTime
 
 set_option autoImplicit false
 
@@ -54,17 +55,55 @@ theorem keeper_witness_bounds_call_time
   obtain ⟨lower, upper⟩ := shared.witnessed_round_sound verified
   constructor <;> omega
 
-/-- `rtdb_log::KeeperTime` keeps a monotone retained lower bound: joining a floor that was qualified no later than the
-round ended keeps the call bounds (`SafeLowerBound.maxFloor`). -/
-theorem keeper_witness_with_retained_floor_bounds_call_time
+open Logkeeper.WitnessedTime in
+/-- X-7's carriers (`WitnessIsALowerBound`, `WitnessIsAnUpperBound`) for one verified round, as Logkeeper's
+witnessed-time `Bounds` (`Discharge.online_bounds`). -/
+theorem keeper_round_bounds
     {params : Params} {env : Environment}
     (shared : Assumptions params env)
-    {sample : KeeperRound} (verified : sample ∈ env.keeperRounds) {invoked returned remembered qualifiedAt : Int}
-    (insideCall : invoked ≤ sample.origin ∧ sample.finished ≤ returned)
-    (qualifiedFloor : remembered ≤ qualifiedAt) (earlier : qualifiedAt ≤ sample.finished) :
-    max sample.witnessed.earliestEndUs remembered ≤ returned ∧ invoked ≤ sample.witnessed.latestBeginUs := by
-  obtain ⟨lower, upper⟩ := shared.witnessed_round_sound verified
-  exact ⟨Int.max_le.mpr ⟨by omega, by omega⟩, by omega⟩
+    {sample : KeeperRound} (verified : sample ∈ env.keeperRounds) :
+    canon.Bounds (Discharge.ofOnline sample.witnessed) sample.origin sample.finished :=
+  Discharge.online_bounds sample.selected (shared.aKeeperTime sample verified) sample.derived
+
+open Logkeeper.WitnessedTime in
+/-- A schedule `rtdb_log::KeeperTime` can produce: every fresh witness is a verified round, consumed after it finished.
+Rounds may overlap, finish out of order and share one retained floor across clones; host clock ticks carry any reading. -/
+def KeeperSchedule (env : Environment) : Int → List (Int × Event Witness) → Prop
+  | _, [] => True
+  | t, (now, ev) :: rest =>
+      t ≤ now ∧
+      (match ev with
+        | .fresh w b e => ∃ sample ∈ env.keeperRounds,
+            w = Discharge.ofOnline sample.witnessed ∧ b = sample.origin ∧ e = sample.finished ∧
+              sample.origin ≤ sample.finished ∧ sample.finished ≤ now
+        | _ => True) ∧
+      KeeperSchedule env now rest
+
+open Logkeeper.WitnessedTime in
+theorem keeperSchedule_honest
+    {params : Params} {env : Environment} (shared : Assumptions params env) :
+    ∀ (t : Int) (sched : List (Int × Event Witness)), KeeperSchedule env t sched → Honest canon t sched
+  | _, [], _ => trivial
+  | _, (_, ev) :: rest, ⟨hle, hev, hrest⟩ => by
+    refine ⟨hle, ?_, keeperSchedule_honest shared _ rest hrest⟩
+    cases ev with
+    | fresh w b e =>
+      obtain ⟨sample, verified, rfl, rfl, rfl, hspan, hnow⟩ := hev
+      exact ⟨hspan, hnow, keeper_round_bounds shared verified⟩
+    | drift => trivial
+    | tick _ => trivial
+
+open Logkeeper.WitnessedTime in
+/-- **`KeeperTime` lapses soundly for every schedule.** Replaces the retained-floor mirror of `SafeLowerBound.maxFloor`:
+after any interleaving of verified rounds, retained floors (`meet ∘ forget`, `Overlap.rtdbAdvance_eq_meet`) and host
+clock ticks, a deadline judged past (`logkeeper_law::judge_witness`, Verus area `witnessed_time`) has been reached at
+the decision instant. The only premise is X-7 per round (`aKeeperTime`); no host clock enters. -/
+theorem keeper_time_lapse_sound
+    {params : Params} {env : Environment} (shared : Assumptions params env)
+    (sched : List (Int × Event Witness)) (t₀ deadline : Int) (schedule : KeeperSchedule env t₀ sched)
+    (passed : canon.passed (run canon canon.none sched) deadline = true) :
+    deadline ≤ lastTime t₀ sched :=
+  passed_true_at_decision canon_laws sched t₀ deadline (keeperSchedule_honest shared t₀ sched schedule) passed
 
 theorem fast_keeper_witnesses_can_reach_a_future_deadline :
     let returned : Int := 100

@@ -251,7 +251,8 @@ class StorageShellTests(ShellCase):
             ("logkeeper_contract::L_KEY, self.effective_bounds().max_rate_ppm", "logkeeper_contract::L_KEY, 0"),
             ("Self::after(now, now.key_lease_wait())", "Self::after(now, logkeeper_contract::L_KEY)"),
             ("let micros = now.upper().0.checked_add(delta)", "let micros = now.lower().0.checked_add(delta)"),
-            ("if now.lower() >= self.0 {", "if now.upper() >= self.0 {"),
+            ("logkeeper_contract::judge_witness(Some(now.lower().0), Some(now.upper().0), self.0.0)",
+             "logkeeper_contract::judge_witness(Some(now.upper().0), Some(now.upper().0), self.0.0)"),
         ):
             self.check_rejected_replacements("keyring-lease", law, original, (changed,))
 

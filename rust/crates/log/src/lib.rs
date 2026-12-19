@@ -36,7 +36,7 @@ pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{moving, checked_head, log_anomaly, no_writer, write_anomaly, fence_refused, log_error, register_denial, storage_denied, write_error};
 pub use signed_time::{FoldedWitness, LatestWitness, WitnessedTime};
-pub use time::{Due, KeeperTime, Verdict, Witnessed, WitnessedDeadline};
+pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
 pub use logkeeper_contract::{
     BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin,
     IrreversibleDeadline, OfflineBounds, OnlineBounds, RawSignedRange, RealTimeBounds,
