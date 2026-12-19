@@ -178,9 +178,10 @@ def birthWithFilter (hashes : Hashes) (cut : BirthCut) (payload : Payload) (filt
   ⟨cut, filter.map (hashes.forkFilterDigest (hashes.forkFilterSalt payload.salt))⟩
 
 theorem the_public_birth_digest_uses_the_filter_sub_salt_and_the_leaf_the_record_salt
-    (hashes : Hashes) (cut : BirthCut) (payload : Payload) (filter : Bytes) (time : Int) (kind : Nat) :
+    (hashes : Hashes) (cut : BirthCut) (payload : Payload) (filter : Bytes)
+    (stream : Nat) (offset : Int) (ordinal : Nat) (time : Int) (kind : Nat) :
     let birth := birthWithFilter hashes cut payload (some filter)
-    let opening := openFields hashes ⟨time, kind, some birth⟩ payload
+    let opening := openFields hashes ⟨stream, offset, ordinal, time, kind, some birth⟩ payload
     birth.filterDigest = some (hashes.forkFilterDigest (hashes.forkFilterSalt payload.salt) filter) ∧
       opening.leaf = hashes.recordLeaf payload.salt payload.plaintext := ⟨rfl, rfl⟩
 
