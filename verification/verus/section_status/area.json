@@ -1,0 +1,35 @@
+{
+  "summary": "One section rule for hot files and cold runs: advertised, predates on a known earlier bound, otherwise missing (fail closed).",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::production::section_status": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "proof::laws::an_unknown_bound_is_missing": "verification/verus/section_status/laws.rs",
+    "proof::laws::an_advertised_run_carries_the_section": "verification/verus/section_status/laws.rs",
+    "proof::laws::a_run_reaching_the_generation_is_missing": "verification/verus/section_status/laws.rs"
+  },
+  "controls": {
+    "unknown_bound_predates": {
+      "defect": "A compacted run without positions is read as predating the generation, so its rows are omitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "find": "pub fn section_status(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised\n    } else {\n        match last_written {\n            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Missing,",
+          "replace": "pub fn section_status(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised\n    } else {\n        match last_written {\n            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Predates,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "function": "section_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

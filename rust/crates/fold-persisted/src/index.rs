@@ -12,6 +12,7 @@
 //! file's rows and the versions they retract, and the answer is the same; there is no decline.
 
 pub mod derive;
+pub mod section_status;
 pub mod sql;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -339,14 +340,11 @@ pub fn file_section<'a>(
 ) -> FileSection<impl Iterator<Item = &'a PublishedObject> + use<'a>> {
     let sections = trie.index_sections();
     let mut runs = sections.runs(key).peekable();
-    if runs.peek().is_some() {
-        return FileSection::Advertised(runs);
-    }
     // A compacted file can lack explicit row positions. Only a known earlier bound excludes its rows.
-    if sections.last_written.is_some_and(|last| last < key.generation) {
-        FileSection::Predates
-    } else {
-        FileSection::Missing
+    match section_status::section_status(runs.peek().is_some(), sections.last_written, key.generation) {
+        section_status::SectionStatus::Advertised => FileSection::Advertised(runs),
+        section_status::SectionStatus::Predates => FileSection::Predates,
+        section_status::SectionStatus::Missing => FileSection::Missing,
     }
 }
 
