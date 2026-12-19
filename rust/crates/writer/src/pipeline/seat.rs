@@ -460,24 +460,24 @@ impl SeatPhase {
         }
     }
 
-    /// Leaves the seat this database opened, withdrawing any writer on it.
-    pub(super) fn unseat(&mut self) {
+    /// Withdraws any writer and leaves the opened seat for the writer-less phase `left` builds over its prefix.
+    fn leave_seat(&mut self, left: impl FnOnce(Health) -> Self) {
         self.withdraw();
         let prefix = match self.take() {
             Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => prefix,
             Self::Writing { .. } => unreachable!("withdrawn above"),
         };
-        *self = Self::Unseated { prefix };
+        *self = left(prefix);
+    }
+
+    /// Leaves the seat this database opened, withdrawing any writer on it.
+    pub(super) fn unseat(&mut self) {
+        self.leave_seat(|prefix| Self::Unseated { prefix });
     }
 
     /// An adapter handoff or quarantine withdrew the writer: no writer opens here until the next open.
     pub(super) fn hand_off(&mut self) {
-        self.withdraw();
-        let prefix = match self.take() {
-            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => prefix,
-            Self::Writing { .. } => unreachable!("withdrawn above"),
-        };
-        *self = Self::HandedOff { prefix };
+        self.leave_seat(|prefix| Self::HandedOff { prefix });
     }
 
     /// Starts a park of the serving writer: admission refuses new batches until [`Self::end_parking`].
