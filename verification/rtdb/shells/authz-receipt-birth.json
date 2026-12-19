@@ -1,104 +1,138 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/maintenance/src/jobs.rs"],
+      "paths": [
+        "rust/crates/maintenance/src/jobs.rs"
+      ],
       "require": {
         "reached files cannot hide a later witness": "(?s)fn from_files.*?for file in tries\\.files\\(\\).*?summary\\.earliest_retry_horizon.*?if floor\\.is_some_and\\(\\|lo\\| horizon <= lo\\) \\{\\s+work\\.rewrite_pending = true;\\s+\\} else \\{\\s+work\\.next_witness = Some\\(work\\.next_witness\\.map_or\\(horizon, \\|prior\\| prior\\.min\\(horizon\\)\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/maintenance/src/jobs/domain.rs"],
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain.rs"
+      ],
       "require": {
         "unavailable named roots cannot certify an empty receipt catalog": "(?s)pub async fn receipt_work.*?let Some\\(catalog\\) = self\\.root_catalog\\(db_id, root\\)\\.await\\? else \\{ return Ok\\(None\\); \\};.*?self\\.open_head\\(&catalog\\)\\?\\.and_then\\(\\|head\\| head\\.witnessed_lo\\(\\)\\).*?catalog\\.tries\\(&receipts\\)\\.await\\?.*?ReceiptWork::from_files\\(&tries, floor\\)"
       }
     },
     {
-      "paths": ["rust/crates/maintenance/src/job.rs"],
+      "paths": [
+        "rust/crates/maintenance/src/job.rs"
+      ],
       "require": {
         "quiet receipt rewriting uses the planning floor and four-file limit": "(?s)let retry_floor = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::witnessed_lo\\);.*?plan_receipt_reclamation_jobs.*?job\\.retry_floor = retry_floor;.*?const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;.*?file\\.meta\\.level >= 1.*?!taken\\.contains.*?witness\\.is_some\\(\\) \\|\\| !file\\.tainted.*?retry_floor >= Timestamp\\(horizon\\).*?take\\(RECEIPT_RECLAMATION_REWRITES_PER_PLAN\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/agent/residency.rs"],
+      "paths": [
+        "rust/crates/cell/src/agent/residency.rs"
+      ],
       "require": {
         "the seated pass rechecks the root and tenure before settling": "(?s)async fn maintain_held.*?let owed = self\\.jobs\\.pass\\(db\\.0, seat\\.writer\\(\\), &cancellation\\)\\.await\\?;.*?match seat\\.writer\\(\\)\\.job_root\\(\\)\\.await\\? .*?receipt_work\\(db\\.0, root\\)\\.await\\?.*?let progress = match work \\{\\s+None => MaintenanceProgress::RetrySoon,.*?let more = owed \\|\\| work\\.rewrite_pending;.*?match work\\.next_witness.*?seat\\.advance_receipt_witness\\(next\\)\\.await\\?.*?ReceiptWitness::NotDue if !more =>\\s+MaintenanceProgress::RetryAt \\{ at_micros: next\\.0 \\},.*?ReceiptWitness::Advanced\\(_\\)\\s+\\| rtdb_writer::writer::ReceiptWitness::RetrySoon => MaintenanceProgress::RetrySoon,.*?None if more => MaintenanceProgress::RetrySoon,\\s+None => MaintenanceProgress::Done,.*?self\\.require_in_tenure\\(db, &hold\\)\\.await\\?;\\s+if cancellation\\.is_cancelled\\(\\) \\{ return Err\\(not_held\\(\\)\\); \\}\\s+Ok\\(progress\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/agent/mover.rs"],
+      "paths": [
+        "rust/crates/cell/src/agent/mover.rs"
+      ],
       "require": {
         "future horizons rearm above the pacing floor": "(?s)self\\.residency\\.maintain_held.*?maintenance_fire_outcome\\(work, progress, now, delay\\).*?MaintenanceProgress::RetryAt \\{ at_micros \\} => \\{\\s+let target = rtdb_cell_due::due_queue::pacing_millis\\(at_micros\\);\\s+let floor = now_millis\\.saturating_add\\(retry_delay_millis\\);\\s+FireOutcome::Later \\{ at: target\\.max\\(floor\\) \\}"
       }
     },
     {
-      "paths": ["rust/crates/cell-due/src/due_runner/firing.rs"],
+      "paths": [
+        "rust/crates/cell-due/src/due_runner/firing.rs"
+      ],
       "require": {
         "the maintenance fire reserves before dispatch and settles its successor": "(?s)timers\\.retime\\(work, .*?Attempt::Claim.*?run_claimed\\(self\\.fire_marker.*?FireOutcome::Done \\| FireOutcome::Superseded => timers\\.settle\\(&claim\\.work, now\\).*?timers\\.retime_fire\\(&claim\\.work, now, at\\.max\\(now\\), Attempt::Succeeded\\).*?DueKind::Maintenance => .*?self\\.executor\\.maintain\\(db\\(\\)\\?, &MaintenanceWork::Pass\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell-due/src/due_queue.rs"],
+      "paths": [
+        "rust/crates/cell-due/src/due_queue.rs"
+      ],
       "require": {
         "a simultaneous rearm survives successful settlement": "(?s)pub async fn settle\\(&self, work: &DueWork.*?Cleared::Rearmed = self\\.clear_generation.*?self\\.retime\\(work, now, Attempt::Succeeded\\).*?async fn clear_generation.*?entry\\.generation == generation.*?if clearing == Clearing::Settle && entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\| claim\\.rearmed\\).*?return Ok\\(Cleared::Rearmed\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell-records/src/timing.rs"],
+      "paths": [
+        "rust/crates/cell-records/src/timing.rs"
+      ],
       "require": {
         "offline evidence cannot enter ForkTime through the keeper producer": "(?s)pub fn from_witnessed.*?if !witnessed\\.is_online\\(\\).*?return Err.*?Self::from_verified"
       }
     },
     {
-      "paths": ["rust/crates/log/src/time.rs"],
+      "paths": [
+        "rust/crates/log/src/time.rs"
+      ],
       "require": {
         "scope round brackets the network and strengthens the same verified answers": "(?s)pub async fn witness_scope_for_policy.*?RoundTimer::start\\(\\)\\?;.*?self\\.log\\.clock\\.witness.*?timer\\.elapsed_us\\(\\)\\?;.*?verify_online_round.*?round\\.strengthen_policy.*?self\\.advance_online"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/acts/reads.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/reads.rs"
+      ],
       "require": {
         "the receiver returns both bounds of the requested witness": "LifecycleRead::ForkTime \\{ minimum \\} => \\{\\s+let witness = self\\.heads\\.fork_time\\(minimum\\)\\.await\\?;\\s+LifecycleReadAnswer::ForkTime \\{\\s+lo_micros: witness\\.lo_micros\\(\\),\\s+hi_micros: witness\\.hi_micros\\(\\),\\s+policy_floor: witness\\.policy_floor\\(\\),\\s+effective_bounds: witness\\.effective_bounds\\(\\),\\s+\\}\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/node_heads.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
       "require": {
         "node heads forward the requested minimum": "async fn fork_time\\(\\&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds\\) \\-> Result<rtdb_cell_records::timing::ForkTimeWitness> \\{\\s+self\\.seats\\.fork_time\\(minimum\\)\\.await\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
       "require": {
         "the pool obtains a fresh witness for the requested minimum": "pub async fn fork_time\\(\\&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds\\) \\-> Result<rtdb_cell_records::timing::ForkTimeWitness> \\{\\s+let witnessed = rtdb_log::KeeperTime::new\\(\\&self\\.own\\.database\\(uuid::Uuid::nil\\(\\)\\)\\)\\s+\\.witness_scope_for_policy\\(minimum\\.into_inner\\(\\)\\)\\s+\\.await\\s+\\.map_err\\(\\|error\\| \\{\\s+Anomaly::from_code\\(\\s+rtdb_cell_records::errors::WITNESS_UNCHECKED,\\s+format!\\(\"The keepers' time witness for fork expiry does not check \\(\\{error\\}\\); retry\"\\),\\s+\\)\\s+\\}\\)\\?;\\s+rtdb_cell_records::timing::ForkTimeWitness::from_witnessed\\(witnessed\\)\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell-records/src/records/receipt_clock.rs"],
+      "paths": [
+        "rust/crates/cell-records/src/records/receipt_clock.rs"
+      ],
       "require": {
         "stalled help preserves uncertainty": "(?s)const CLOCK_HELP_BUDGET: std::time::Duration = std::time::Duration::from_secs\\(5\\);.*?async fn ready_clock.*?tokio::time::timeout\\(CLOCK_HELP_BUDGET, self\\.help_clock\\(cell\\)\\)\\.await\\.map_err.*?rtdb_store::errors::OUTCOME_UNKNOWN",
         "a decision projects before clearing its exact generation": "let \\(rows, key\\) = self\\.receipt_clock\\(cell\\)\\?;\\s+for _ in 0\\.\\.DEFAULT_CAS_BUDGET \\{\\s+let current = rows\\.read_identified\\(\\&key\\)\\.await\\?\\.ok_or_else\\(busy\\)\\?;\\s+if current\\.value\\.pending\\.is_none\\(\\) \\{\\s+return Ok\\(current\\);\\s+\\}\\s+self\\.project_clock\\(cell, \\&current\\.value\\)\\.await\\?;\\s+let ready = ReceiptClock \\{ bounds: current\\.value\\.bounds, pending: None \\};\\s+let mut clear = rows\\.prepare_replace\\(\\&key, \\&current, \\&ready\\)\\?;\\s+if let SendOutcome::Applied\\(tag\\) = rows\\.send\\(\\&mut clear\\)\\.await\\? \\{\\s+return Ok\\(Identified \\{ value: ready, tag, write: clear\\.write_id\\(\\) \\}\\);\\s+\\}\\s+\\}\\s+Err\\(busy\\(\\)\\)\\s+\\}[\\s\\S]*?pub\\(super\\) async fn decide_clock\\(\\s+\\&self, cell: \\&Cell, snapshot: \\&Identified<ReceiptClock>, publication: Publication,\\s+\\) \\-> Result<\\(\\)> \\{\\s+let \\(rows, key\\) = self\\.receipt_clock\\(cell\\)\\?;\\s+let next = ReceiptClock \\{ bounds: snapshot\\.value\\.bounds, pending: Some\\(publication\\) \\};\\s+let mut proposal = rows\\.prepare_replace\\(\\&key, snapshot, \\&next\\)\\?;\\s+if !matches!\\(rows\\.send\\(\\&mut proposal\\)\\.await\\?, SendOutcome::Applied\\(_\\)\\) \\{\\s+return Err\\(busy\\(\\)\\);\\s+\\}\\s+self\\.ready_clock\\(cell\\)\\.await\\?;\\s+Ok\\(\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell-records/src/records/receipt_reclamation.rs"],
+      "paths": [
+        "rust/crates/cell-records/src/records/receipt_reclamation.rs"
+      ],
       "require": {
         "ordinary receipt projection binds target and cell bounds": "let snapshot = self\\.ready_clock\\(cell\\)\\.await\\?;\\s+let persisted = self\\.pool_sweep_policy_floor\\(cell, pool\\)\\.await\\?\\.ok_or_else\\(\\|\\| \\{\\s+Anomaly::from_code\\(rtdb_store::errors::STORE, \"Missing acquired receipt policy\"\\)\\s+\\}\\)\\?;\\s+let effective = target_policy\\.join\\(persisted\\)\\.join\\(snapshot\\.value\\.bounds\\);\\s+if let ReceiptCutoff::AdvanceTo\\(through\\) = crate::timing::receipt_watermark_cutoff\\(\\s+\\&witness, effective, retry_for, max_future_skew_millis,\\s+\\) \\&\\& self\\.receipt_watermarks\\(\\)\\.read\\(\\&wm_key\\)\\.await\\?\\.is_none_or\\(\\|row\\| row\\.value < through\\) \\{\\s+if !leader\\.ranked\\(authority\\)\\.await\\? \\{\\s+return Ok\\(ReceiptReclaimOutcome \\{ fenced: true, more: true, \\.\\.Default::default\\(\\) \\}\\);\\s+\\}\\s+self\\.decide_clock\\(cell, \\&snapshot, Publication::Watermark \\{ pool: pool\\.clone\\(\\), through \\}\\)\\.await\\?;\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell-records/src/records/principal_receipt_births.rs"],
+      "paths": [
+        "rust/crates/cell-records/src/records/principal_receipt_births.rs"
+      ],
       "require": {
         "principal projection checks the current policy and rank": "self\\.acquire_cell_policy\\(cell, target_policy\\.bounds\\(\\)\\)\\.await\\?;\\s+let snapshot = self\\.ready_clock\\(cell\\)\\.await\\?;\\s+if witness\\.covers\\(snapshot\\.value\\.bounds\\.into_inner\\(\\)\\)\\s+\\&\\& self\\.receipt_birth_floor\\(cell\\)\\.await\\?\\.is_none_or\\(\\|prior\\| prior\\.as_micros\\(\\) < witness\\.lo_micros\\(\\)\\)\\s+\\{\\s+if !leader\\.ranked\\(authority\\)\\.await\\? \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_store::errors::CONTENDED, \"Receipt birth leadership changed\"\\)\\);\\s+\\}\\s+self\\.decide_clock\\(cell, \\&snapshot, Publication::Birth \\{ witness \\}\\)\\.await\\?;\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell-membership/src/membership.rs"],
+      "paths": [
+        "rust/crates/cell-membership/src/membership.rs"
+      ],
       "require": {
         "probe navigation wraps after the exclusive stable name": "(?s)fn receipt_probe_window.*?pools\\.range\\(\\(Excluded\\(&cursor\\), Unbounded\\)\\).*?chain\\(pools\\.range\\(\\(Unbounded, Included\\(&cursor\\)\\)\\).*?pool\\.as_str\\(\\) != rtdb_identity::CONTROL_POOL.*?take\\(limit\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/control/reclamation.rs"],
+      "paths": [
+        "rust/crates/cell/src/control/reclamation.rs"
+      ],
       "require": {
         "the fifth name reserves past four budgeted dispatches": "(?s)FORK_TIME_PROBE_TIMEOUT: Duration = Duration::from_secs\\(2\\);.*?MAX_FORK_TIME_PROBES_PER_STEP: usize = 4;.*?MAX_RECLAIM_POOLS_PER_STEP: usize = 8;.*?next_reclaim_pools_batch\\(cell, Some\\(authority\\), MAX_RECLAIM_POOLS_PER_STEP\\).*?receipt_probe_window\\(\\s+base_cursor\\.probe_after_pool\\.as_deref\\(\\), MAX_FORK_TIME_PROBES_PER_STEP \\+ 1,.*?let probe_count = live_pools\\.len\\(\\)\\.min\\(MAX_FORK_TIME_PROBES_PER_STEP\\);\\s+if live_pools\\.len\\(\\) > probe_count.*?reserve_probe_window\\(cell, &batch, &live_pools\\[probe_count - 1\\]\\).*?else \\{ return Ok\\(true\\); \\};.*?live_pools\\.iter\\(\\)\\.take\\(probe_count\\)\\.enumerate\\(\\).*?Instant::now\\(\\) \\+ FORK_TIME_PROBE_TIMEOUT",
         "blocked policy skips probing and uses only prior floors": "(?s)Err\\(error\\) => \\{\\s+tracing::debug!\\(code = %error.code, \"Draining behind durable receipt floors\"\\);\\s+\\(None, None, batch\\.pools\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(\\|pool\\| \\(pool, None\\)\\).*?if let Some\\(\\(required_probe_policy, prior\\)\\) = probe.*?let birth_advance = match birth_policy \\{\\s+None => BirthFloorAdvanceEvidence::DrainOnly,.*?let pool_advance = match target_policy \\{\\s+None => WatermarkAdvanceEvidence::DrainOnly,",
@@ -123,7 +157,7 @@
         "retirement requires lapse and a current lease before deleting the identified row": "if !lapsed_deadline\\(row_deadline, Some\\(lease\\.floor\\)\\) \\{\\s+last_processed = Some\\(full\\.clone\\(\\)\\);\\s+scanned \\+= 1;\\s+continue;\\s+\\}\\s*//[^\\n]*\\n\\s*if !self\\.floor_matches_lease\\(cell, lease, row_deadline\\)\\.await\\? \\{\\s+return Ok\\(ReceiptBirthSweepOutcome \\{ deleted, scanned, deferred, more: true, fenced: true \\}\\);\\s+\\}\\s+let mut delete = register\\.prepare_delete\\(\\&reg_key, \\&observed\\)\\?;\\s+match register\\.send_delete\\(\\&mut delete\\)\\.await\\? \\{\\s+DeleteSendOutcome::Deleted => deleted \\+= 1,\\s+DeleteSendOutcome::Absent => \\{\\}\\s+DeleteSendOutcome::Conflict => \\{"
       },
       "forbid": {
-        "receipt birth lookup and creation use no timer": "tokio::time::|\\.elapsed\\(\\)"
+        "receipt birth lookup and creation use no timer but the bounded backoff between CAS attempts": "tokio::time::(?!sleep\\(std::time::Duration::from_micros\\(100 << attempt\\.min\\(6\\)\\)\\))|\\.elapsed\\(\\)"
       }
     },
     {
@@ -159,8 +193,8 @@
         "rust/crates/native-api/src/grpc/session_service.rs"
       ],
       "require": {
-        "a name-only Native Transact binds its key to the named birth before the writer admits it": "(?s)pub async fn v1_transact\\(.*?let transaction = NativeWrite::from_request\\(.*?if let Some\\(births\\) = self\\.node\\(\\)\\.key_births\\(\\) \\{\\s*let origin = births\\.bind\\(&call\\.caller\\.principal, &key, database\\.database_id\\(\\), not_after, anchor\\.as_ref\\(\\)\\)\\.await\\s*\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*if let Some\\(receipt\\) = settle_origin\\(origin, births\\.as_ref\\(\\), \\&call\\.caller\\.principal, \\&key\\)\\.await\\s*\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?\\s*\\{\\s*admitted\\.check_still_attached\\(\\)\\.map_err\\(\\|error\\| rtdb_wire::grpc::anomaly\\(error\\.with_prior_use_unknown\\(\\)\\)\\)\\?;\\s*return transact::receipt\\(native_receipt\\(receipt\\)\\);\\s*\\}\\s*\\}\\s*let receipt = admitted\\.transact\\(transaction\\)",
-        "a name-only TxStatus resolves its key's original birth before reading a receipt": "(?s)pub async fn v1_tx_status\\(.*?if let Some\\(births\\) = self\\.node\\(\\)\\.key_births\\(\\) \\{\\s*let origin = births\\.resolve\\(&call\\.caller\\.principal, &request\\.key, database\\.database_id\\(\\)\\)\\.await\\s*\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*if let Some\\(receipt\\) = settle_origin\\(origin, births\\.as_ref\\(\\), \\&call\\.caller\\.principal, \\&request\\.key\\)\\.await\\s*\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?\\s*\\{\\s*admitted\\.check_still_attached\\(\\)\\.map_err\\(\\|error\\| rtdb_wire::grpc::anomaly\\(error\\.with_prior_use_unknown\\(\\)\\)\\)\\?;\\s*return transact::receipt\\(native_receipt\\(receipt\\)\\);\\s*\\}\\s*\\}\\s*let receipt = admitted\\.tx_status\\(request\\.key, anchor\\)"
+        "a name-only Native Transact binds its key to the named birth before the writer admits it": "pub\\s+async\\s+fn\\s+v1_transact\\([\\s\\S]*?let\\s+origin\\s+=\\s+births\\.bind\\(&call\\.caller\\.principal,\\s+&key,\\s+database\\.database_id\\(\\),\\s+anchor\\.as_ref\\(\\)\\)\\.await[\\s\\S]*?settle_origin\\(origin,\\s+births\\.as_ref\\(\\),\\s+&call\\.caller\\.principal,\\s+&key\\)\\.await[\\s\\S]*?admitted\\.check_still_attached\\(\\)[\\s\\S]*?let\\s+receipt\\s+=\\s+admitted\\.transact\\(transaction\\)",
+        "a name-only TxStatus resolves its key's original birth before reading a receipt": "pub\\s+async\\s+fn\\s+v1_tx_status\\([\\s\\S]*?let\\s+origin\\s+=\\s+births\\.resolve\\(&call\\.caller\\.principal,\\s+&key,\\s+database\\.database_id\\(\\)\\)\\.await[\\s\\S]*?settle_origin\\(origin,\\s+births\\.as_ref\\(\\),\\s+&call\\.caller\\.principal,\\s+&key\\)\\.await[\\s\\S]*?admitted\\.check_still_attached\\(\\)[\\s\\S]*?let\\s+receipt\\s+=\\s+admitted\\.tx_status\\(key,\\s+anchor\\)"
       }
     },
     {
@@ -168,7 +202,7 @@
         "rust/crates/session/src/connection/attached_connection.rs"
       ],
       "require": {
-        "a SQL client key binds to the named birth before its commit is submitted": "(?s)async fn submit\\(&self, database: &str,.*?if let Some\\(original\\) = self\\.original_outcome\\(&key, principal, &database\\)\\.await\\? \\{\\s*return Ok\\(original\\);\\s*\\}\\s*let submitting = Submitting::new\\(key,.*?submit_placed_write\\(&database, operations, options, open, visibility, admitted, namespace, submitting,.*?async fn original_outcome\\(.*?let origin = births\\.bind\\(principal, &ledger_key, database\\.database_id\\(\\), Some\\(client\\.not_after\\), None\\)\\.await\\?;\\s*let KeyOrigin::Rebound \\{ original \\} = origin else \\{ return Ok\\(None\\) \\};\\s*let Some\\(receipt\\) = settle_origin\\(origin, births\\.as_ref\\(\\), principal, &ledger_key\\)\\.await\\?"
+        "a SQL client key binds to the named birth before its commit is submitted": "if\\s+let\\s+Some\\(original\\)\\s+=\\s+self\\.original_outcome\\(&key,\\s+principal,\\s+&database\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(original\\);\\s+\\}\\s+let\\s+submitting\\s+=\\s+Submitting::new\\(key,[\\s\\S]*?submit_placed_write\\(&database,[\\s\\S]*?let\\s+origin\\s+=\\s+births\\.bind\\(principal,\\s+&ledger_key,\\s+database\\.database_id\\(\\),\\s+None\\)\\.await\\?;\\s+let\\s+KeyOrigin::Rebound\\s+\\{\\s+original\\s+\\}\\s+=\\s+origin\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?settle_origin\\(origin,\\s+births\\.as_ref\\(\\),\\s+principal,\\s+&ledger_key\\)\\.await\\?"
       }
     },
     {
@@ -185,8 +219,8 @@
         "rust/crates/host/src/key_births.rs"
       ],
       "require": {
-        "a binding another incarnation made is unknown before its database is compared or its receipt read": "(?s)async fn active\\(.*?if let Some\\(birth\\) = &birth \\{ require_incarnation\\(birth, principal\\.receipt_namespace\\(\\)\\.into_bytes\\(\\)\\)\\?; \\}.*?fn require_incarnation\\(birth: &ReceiptBirth, namespace: \\[u8; 32\\]\\) -> Result<\\(\\)> \\{\\s*if birth\\.namespace\\(\\) != namespace \\{ return Err\\(unknown\\(\\)\\); \\}.*?bind_original_receipt_birth\\(actor, key, current\\.clone\\(\\)\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*require_incarnation\\(&original, current\\.namespace\\(\\)\\)\\?;.*?async fn original_receipt\\(.*?require_incarnation\\(&birth, principal\\.receipt_namespace\\(\\)\\.into_bytes\\(\\)\\)\\?;\\s*if birth\\.database\\(\\)",
-        "a pool node binds the exact Control birth of the named database for its principal's stable actor": "(?s)async fn bind\\(.*?let actor = principal\\.tenant_member\\(\\)\\.ok_or_else\\(unbindable\\)\\?;.*?let current = self\\.current\\(principal, database, not_after, anchor\\)\\.await\\.map_err\\(\\|_\\| unknown\\(\\)\\)\\?;\\s*let original = self\\.control\\.bind_original_receipt_birth\\(actor, key, current\\.clone\\(\\)\\)\\.await\\?;.*?Ok\\(origin\\(Some\\(&original\\), database, Some\\(current\\.feed_key\\(\\)\\)\\)\\)",
+        "a binding another incarnation made is unknown before its database is compared or its receipt read": "async\\s+fn\\s+bound\\([\\s\\S]*?if\\s+let\\s+Some\\(birth\\)\\s+=\\s+&birth\\s+\\{\\s+require_incarnation\\(birth,\\s+principal\\.receipt_namespace\\(\\)\\.into_bytes\\(\\)\\)\\?;\\s+\\}[\\s\\S]*?if\\s+birth\\.namespace\\(\\)\\s+!=\\s+namespace\\s+\\{\\s+return\\s+Err\\(unknown\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+existing\\s+=\\s+self\\.bound\\(principal,\\s+key\\)\\.await\\?;[\\s\\S]*?require_incarnation\\(&original,\\s+current\\.namespace\\(\\)\\)\\?;[\\s\\S]*?async\\s+fn\\s+original_receipt\\([\\s\\S]*?require_incarnation\\(&birth,\\s+principal\\.receipt_namespace\\(\\)\\.into_bytes\\(\\)\\)\\?;\\s+if\\s+birth\\.database\\(\\)",
+        "a pool node binds the exact Control birth of the named database for its principal's stable actor": "async\\s+fn\\s+bind\\([\\s\\S]*?let\\s+actor\\s+=\\s+principal\\.tenant_member\\(\\)\\.ok_or_else\\(unbindable\\)\\?;[\\s\\S]*?let\\s+current\\s+=\\s+self\\.current\\(principal,\\s+database,\\s+anchor\\)\\.await\\.map_err\\(\\|_\\|\\s+unknown\\(\\)\\)\\?;\\s+let\\s+original\\s+=\\s+self\\.control\\.bind_original_receipt_birth\\(actor,\\s+key,\\s+current\\.clone\\(\\)\\)\\.await\\?;[\\s\\S]*?Ok\\(origin\\(Some\\(&original\\),\\s+database,\\s+Some\\(current\\.feed_key\\(\\)\\)\\)\\)",
         "a binding at another database or birth key is rebound": "(?s)None => KeyOrigin::Unbound,\\s*Some\\(original\\) if original\\.database\\(\\) == database && feed_key\\.is_none_or\\(\\|key\\| original\\.feed_key\\(\\) == key\\) => KeyOrigin::Current,\\s*Some\\(original\\) => KeyOrigin::Rebound \\{ original: DatabaseId::from_uuid\\(original\\.database\\(\\)\\.0\\) \\},",
         "the original namespace and anchor are read only at or above the recorded first claim": "(?s)if position < birth\\.first_claim\\(\\) \\{ return Err\\(unknown\\(\\)\\); \\}.*?async fn original_receipt\\(.*?let directory = self\\.directory\\(birth\\.database\\(\\)\\)\\.await\\?;\\s*require_floor\\(&birth, directory\\.position\\(\\)\\)\\?;.*?let result = directory\\.lookup\\(key, birth\\.namespace\\(\\), birth\\.anchor\\(\\), labels\\)\\.await\\?;.*?None => OriginalReceipt::Absent,"
       }

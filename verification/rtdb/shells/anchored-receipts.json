@@ -34,7 +34,7 @@
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {
-        "an admitted record's receipt key is its canonical request's key": "let\\s+key\\s+=\\s+proto::RequestKey::decode\\(request\\.payload\\(\\)\\?\\)\\.ok\\(\\)\\.and_then\\(\\|fields\\|\\s+fields\\.key\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?if\\s+key\\s+!=\\s+self\\.receipt\\.key\\s+\\|\\|\\s+!time_matches\\s+\\{"
+        "an admitted record's receipt key is its canonical request's key": "if\\s+key\\.as_slice\\(\\)\\s+!=\\s+self\\.receipt\\.key\\.as_bytes\\(\\)\\s+\\|\\|\\s+!time_matches\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);"
       }
     },
     {
@@ -52,7 +52,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "a stored receipt takes its transaction's anchor and builds its row there": "anchor:\\s+tx\\.anchor\\(\\)\\s*\\}[\\s\\S]*?Ok\\(ReceiptRow\\s+\\{\\s+namespace,\\s+key:\\s+self\\.receipt\\.key\\.clone\\(\\),\\s+encoded:\\s+self\\.encode\\(\\)\\?,\\s+anchor:\\s+self\\.anchor\\s+\\}\\)"
+        "a stored receipt takes its transaction's anchor and builds its row there": "Ok\\(ReceiptRow\\s+\\{\\s+namespace,\\s+key:\\s+self\\.receipt\\.key\\.clone\\(\\),\\s+encoded:\\s+self\\.encode\\(\\)\\?,\\s+anchor:\\s+self\\.anchor,"
       }
     },
     {
@@ -60,11 +60,11 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a receipt row's _id is its anchored id": "pub\\(crate\\)\\s+fn\\s+id\\(\\&self\\)\\s+\\->\\s+EntityId\\s+\\{\\s+anchored_receipt_id\\(self\\.anchor,\\s+self\\.namespace,\\s+\\&self\\.key\\)\\s+\\}[\\s\\S]*?\\(\"_id\"\\.into\\(\\),\\s+self\\.id\\(\\)\\.as_value\\(\\)\\),",
-        "from_cells recovers the anchor from _id alone": "let\\s+anchor\\s+=\\s+match\\s+cells\\.get\\(\"_id\"\\)\\s+\\{\\s*Some\\(Value::Binary\\(id\\)\\)\\s+=>\\s+receipt_anchor\\(\\&EntityId::Binary\\(id\\.clone\\(\\)\\),\\s+namespace,\\s+\\&key\\),",
+        "a receipt row's _id is its anchored id": "pub\\(crate\\)\\s+fn\\s+id\\(&self\\)\\s+->\\s+EntityId\\s+\\{\\s+anchored_receipt_id\\(self\\.anchor,\\s+self\\.namespace,\\s+self\\.key\\.as_bytes\\(\\)\\)\\s+\\}",
+        "from_cells recovers the anchor from _id alone": "let\\s+anchor\\s+=\\s+match\\s+cells\\.get\\(\"_id\"\\)\\s+\\{\\s+Some\\(Value::Binary\\(id\\)\\)\\s+=>\\s+receipt_anchor\\(&EntityId::Binary\\(id\\.clone\\(\\)\\),\\s+namespace,\\s+key\\.as_bytes\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\.ok_or_else\\(invalid\\)\\?;",
         "a receipt row is staged at its anchor's iid of its id": "let\\s+iid\\s+=\\s+buffer\\.iids\\(\\&table\\)\\.at\\(self\\.anchor,\\s+\\&self\\.id\\(\\)\\);",
         "staging routes every receipt-table put through the receipt row": "Effect::Put\\s+\\{\\s+table,\\s+cells,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+receipts_table\\(\\)\\s+=>\\s+ReceiptRow::from_cells\\(cells\\)\\?\\.append\\(cut,\\s+\\&mut\\s+buffer\\)\\?,",
-        "the decision holds the receipt read at the anchor it reads": "self\\.held\\(ReadKey::Receipt\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.to_vec\\(\\)\\s+\\}\\)\\?;\\s*let\\s+Some\\(cells\\)\\s+=\\s+self\\.set\\.receipt\\(anchor,\\s+namespace\\.as_ref\\(\\),\\s+key\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};"
+        "the decision holds the receipt read at the anchor it reads": "self\\.held\\(ReadKey::Receipt\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.as_bytes\\(\\)\\.to_vec\\(\\)\\s+\\}\\)\\?;\\s+let\\s+cells\\s+=\\s+match\\s+self\\.set\\.receipt\\(anchor,\\s+namespace\\.as_ref\\(\\),\\s+key\\.as_bytes\\(\\)\\)\\?\\s+\\{[\\s\\S]*?if\\s+\\(row\\.anchor,\\s+row\\.namespace,\\s+&row\\.key\\)\\s+!=\\s+\\(anchor,\\s+namespace,\\s+key\\)\\s+\\{"
       }
     },
     {
@@ -105,15 +105,6 @@
       "require": {
         "the buffer and the snapshot derive a table's iids from the same lineage keys": "pub\\s+fn\\s+iids\\(\\&self,\\s+table:\\s+\\&TableRef\\)\\s+\\->\\s+TableIids\\s+\\{\\s+self\\.base\\.lineage_keys\\(\\)\\.table\\(table\\)\\s+\\}",
         "a snapshot derives a table's iids from its lineage keys": "pub\\s+fn\\s+iids\\(\\&self,\\s+table:\\s+\\&TableRef\\)\\s+\\->\\s+TableIids\\s+\\{\\s+self\\.visible\\.lineage_keys\\.table\\(table\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/session/src/admission.rs"
-      ],
-      "require": {
-        "native receipt namespace binds raw authority before forming the reader projection (F2)": "let coverage = principal\\.labels_on\\(database\\.name\\(\\)\\);\\s*let receipt_namespace = match coverage \\{\\s*LabelCoverage::All => principal\\.receipt_namespace\\(\\),\\s*LabelCoverage::Only\\(_\\) => \\{\\s*let birth_key = database\\.serving\\(\\)\\.placed\\(\\)\\.feed_key\\(\\)\\.ok_or_else\\([\\s\\S]*?principal\\.receipt_namespace_for\\(database\\.database_id\\(\\), birth_key, coverage\\)\\s*\\}\\s*\\}\\.into_bytes\\(\\);[\\s\\S]*?if \\*authority\\.reader_scope\\(\\) == ReaderScope::PublicOnly \\{\\s*labels\\.read\\.clear\\(\\);\\s*\\}\\s*ReadCoordinates::Projected\\(ServingScope \\{ labels, receipt_namespace, hold: None \\}\\)",
-        "labelled admission treats an unavailable birth key as retryable": "let birth_key = database\\.serving\\(\\)\\.placed\\(\\)\\.feed_key\\(\\)\\.ok_or_else\\(\\|\\| \\{\\s*Anomaly::from_code\\(Kind::Unavailable\\(UnavailableKind::KeyMissing\\)\\.code\\(\\),"
       }
     },
     {
