@@ -48,7 +48,17 @@ impl HostedCell {
     pub fn with_memory(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory_bytes: usize) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
-        Self::configured(clock, lease, keyrings, None, memory_bytes)
+        Self::configured(clock, lease, keyrings, None, memory_bytes, None)
+    }
+
+    pub fn with_merge_config(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+        memory_bytes: usize,
+        merge_config: rtdb_maintenance::MergeConfig,
+    ) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        Self::configured(clock, lease, keyrings, None, memory_bytes, Some(merge_config))
     }
 
     pub fn with_keyrings(
@@ -56,7 +66,7 @@ impl HostedCell {
         lease: Arc<ManualLeaseClock>,
         keyrings: Arc<UnitKeyrings>,
     ) -> Self {
-        Self::configured(clock, lease, keyrings, None, DEFAULT_MEMORY_BYTES)
+        Self::configured(clock, lease, keyrings, None, DEFAULT_MEMORY_BYTES, None)
     }
 
     pub fn with_fence_registers(
@@ -64,12 +74,13 @@ impl HostedCell {
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
-        Self::configured(clock, lease, keyrings, Some(registers), DEFAULT_MEMORY_BYTES)
+        Self::configured(clock, lease, keyrings, Some(registers), DEFAULT_MEMORY_BYTES, None)
     }
 
     fn configured(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
         fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>, memory_bytes: usize,
+        merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
@@ -96,7 +107,7 @@ impl HostedCell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
-        Self::from_settings(settings, lease, keyrings, fence_registers)
+        Self::from_settings(settings, lease, keyrings, fence_registers, merge_config)
     }
 
     pub fn placed(clock: Arc<dyn rtdb_effects::WallClock>) -> Self {
@@ -109,7 +120,7 @@ impl HostedCell {
             rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
         );
         let monotonic = Arc::clone(&settings.monotonic);
-        let mut cell = Self::from_settings(settings, lease, keyrings, None).with_scoped_heads();
+        let mut cell = Self::from_settings(settings, lease, keyrings, None, None).with_scoped_heads();
         cell.logs = cell.logs.with_append_capacity(monotonic);
         cell.set_keeper_interval(start, start + 1);
         cell
@@ -118,6 +129,7 @@ impl HostedCell {
     fn from_settings(
         settings: DatabaseSettings, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
         fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
+        merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let memory = Arc::clone(&settings.memory);
         let defaults = CellLimits::TEST_DEFAULT;
@@ -165,11 +177,15 @@ impl HostedCell {
             reclaim: collection.clone(),
             ports,
         });
-        let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+        let mut jobs = rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_host::node_assembly::default_derived_kinds(), Arc::clone(&memory), settings.erase_ledger_bytes,
             Arc::clone(&settings.monotonic),
-        ).with_head_codec(opener.head_codec()));
+        ).with_head_codec(opener.head_codec());
+        if let Some(merge_config) = merge_config {
+            jobs = jobs.with_merge_config(merge_config);
+        }
+        let jobs = Arc::new(jobs);
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store).with_limits(limits);
         logs.set_keeper_interval(0, 1);

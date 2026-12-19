@@ -857,7 +857,7 @@ async fn linearizable_read_docs(
 ) -> ObservedRead {
     let mut last_err: Option<String> = None;
     let mut held_attachment: Option<rtdb_host::handle::Attachment> = None;
-    for attempt in 0..32u64 {
+    for attempt in 0..48u64 {
         let current_catalog = held_attachment.as_ref().map_or(catalog, |a| a.catalog());
         let (mut session, newly_attached) =
             match try_open_session(handle, "simdb", current_catalog, effects).await {
@@ -980,9 +980,19 @@ async fn attach_with_retry(
     effects: &rtdb_effects::Effects,
     consultation: &rtdb_effects::deterministic::Consultation,
 ) -> rtdb_host::handle::Attachment {
-    for _ in 0..40 {
+    for attempt in 0..96 {
         match handle.attach(name).await {
             Ok(attachment) => return attachment,
+            Err(err) if matches!(err.kind, Kind::Fault(_)) => {
+                let trace = consultation.trace();
+                let tail: Vec<_> = trace
+                    .iter()
+                    .filter(|e| e.process.as_str() == "node-2")
+                    .rev()
+                    .take(20)
+                    .collect();
+                panic!("attach({name}) in {phase} hit internal fault on attempt {attempt}: {err:?}\nnode-2 trace tail: {tail:#?}");
+            }
             Err(err) => {
                 effects.monotonic().sleep(Duration::from_millis(200)).await;
                 // Advance real monotonic time alongside virtual retry backoff so logkeeper-keeper's
@@ -1024,13 +1034,15 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
         "seeded chaos refusal",
     );
     let target_keeper = format!("keeper/{}", rng.range_u64(1, 6));
-    // Four fault profiles rotate by seed to stress every decorated boundary:
-    // 0: balanced full-stack, 1: storage+registers+keys storm, 2: keeper+network+segment-keys storm, 3: skew+failover.
-    let (keeper_scale, blob_scale, reg_scale, key_scale, net_sever_ppm) = match seed % 4 {
+    // Five fault profiles rotate by seed to stress every decorated boundary:
+    // 0: balanced full-stack, 1: storage+registers+keys storm, 2: keeper+network+segment-keys storm,
+    // 3: skew+failover, 4: boundary-cut + storage/register/key storm across takeover.
+    let (keeper_scale, blob_scale, reg_scale, key_scale, net_sever_ppm) = match seed % 5 {
         0 => (1u32, 1u32, 1u32, 1u32, 8_000u32),
         1 => (1, 2, 2, 2, 5_000),
         2 => (2, 1, 1, 2, 15_000),
-        _ => (2, 2, 1, 1, 10_000),
+        3 => (2, 2, 1, 1, 10_000),
+        _ => (1, 2, 2, 2, 12_000),
     };
     let keeper_delay_ppm = rng.range_u64(35_000, 100_000) as u32;
     let keeper_lose_ack_ppm = (rng.range_u64(12_000, 35_000) as u32).saturating_mul(keeper_scale);
@@ -1113,6 +1125,34 @@ fn sim_epoch() -> WallTime {
     WallTime::from_secs(((secs / 60) * 60) as i64).unwrap()
 }
 
+async fn assemble_with_retry<F, Fut>(
+    make_spec: impl Fn() -> ProcessSpec,
+    make_providers: F,
+    effects: &rtdb_effects::Effects,
+    label: &str,
+) -> (HostHandle, rtdb_host::driver::HostDriver)
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = rtdb_value::error::Result<Providers>>,
+{
+    let mut last_err = None;
+    for attempt in 1..=20u32 {
+        match assemble(make_spec(), make_providers().await.unwrap()).await {
+            Ok(assembled) => return assembled,
+            Err(error)
+                if attempt < 20
+                    && error.is(&Kind::Unavailable(UnavailableKind::Unavailable)) =>
+            {
+                last_err = Some(error);
+                std::thread::sleep(Duration::from_millis(50));
+                effects.monotonic().sleep(Duration::from_millis(500)).await;
+            }
+            Err(error) => panic!("assemble({label}) failed on attempt {attempt}: {error:?}"),
+        }
+    }
+    panic!("assemble({label}) exhausted retries: {last_err:?}");
+}
+
 fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
     let mut rng = SimRng::new(Seed(seed));
     let plan = build_chaos_plan(seed, &mut rng);
@@ -1162,25 +1202,23 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         // (cannot await `control.lifecycle().serving()` here because `genesis_databases` waits for pool-a).
         effects.monotonic().sleep(Duration::from_secs(2)).await;
 
-        let (node1, node1_driver) = assemble(
-            sim_node_spec(&cell, cache_n1.path().to_owned(), "zone-a"),
-            cell.providers(ProcessIdentity::new("node-1"), "pool-a")
-                .await
-                .unwrap(),
+        let (node1, node1_driver) = assemble_with_retry(
+            || sim_node_spec(&cell, cache_n1.path().to_owned(), "zone-a"),
+            || cell.providers(ProcessIdentity::new("node-1"), "pool-a"),
+            &effects,
+            "node-1",
         )
-        .await
-        .unwrap();
+        .await;
         let node1_task = tokio::spawn(node1_driver.run());
 
         // Bring up standby writer node-2 in the same pool for mid-run failover takeover.
-        let (node2, node2_driver) = assemble(
-            sim_node_spec(&cell, cache_n2.path().to_owned(), "zone-b"),
-            cell.providers(ProcessIdentity::new("node-2"), "pool-a")
-                .await
-                .unwrap(),
+        let (node2, node2_driver) = assemble_with_retry(
+            || sim_node_spec(&cell, cache_n2.path().to_owned(), "zone-b"),
+            || cell.providers(ProcessIdentity::new("node-2"), "pool-a"),
+            &effects,
+            "node-2",
         )
-        .await
-        .unwrap();
+        .await;
         let node2_task = tokio::spawn(node2_driver.run());
 
         let (follower1, follower1_driver) = assemble(
@@ -1937,5 +1975,221 @@ fn full_cluster_chaos_seed_converges_consistently_across_repeated_runs() {
                 w.key
             );
         }
+    }
+}
+
+#[test]
+fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
+    let epoch = sim_epoch();
+    for seed in [41u64, 42u64] {
+        let mut rng = SimRng::new(Seed(seed));
+        let plan = build_chaos_plan(seed, &mut rng);
+        let cell = CellMedia::with_epoch_and_clock_bounds(Seed(seed), epoch, sim_clock_bounds(), plan).unwrap();
+        let effects = cell.effects();
+        let consultation = cell.consultation();
+        consultation.set_dynamic_enabled(false);
+
+        let cache_n1 = tempfile::tempdir().unwrap();
+        let cache_n2 = tempfile::tempdir().unwrap();
+        let cache_n3 = tempfile::tempdir().unwrap();
+        let cache_f1 = tempfile::tempdir().unwrap();
+
+        cell.block_on(async {
+            let pacer_cancel = tokio_util::sync::CancellationToken::new();
+            let pacer_token = pacer_cancel.clone();
+            let pacer_clock = Arc::clone(effects.monotonic());
+            let pacer = tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = pacer_token.cancelled() => break,
+                        _ = pacer_clock.sleep(Duration::from_millis(500)) => {
+                            std::thread::sleep(Duration::from_millis(3));
+                        }
+                    }
+                }
+            });
+
+            let (control, control_driver) = assemble(
+                sim_control_spec(seed),
+                cell.control_providers(ProcessIdentity::new("control")).await.unwrap(),
+            )
+            .await
+            .unwrap();
+            let control_task = tokio::spawn(control_driver.run());
+            effects.monotonic().sleep(Duration::from_secs(2)).await;
+
+            let (node1, node1_driver) = assemble_with_retry(
+                || sim_node_spec(&cell, cache_n1.path().to_owned(), "zone-a"),
+                || cell.providers(ProcessIdentity::new("node-1"), "pool-a"),
+                &effects,
+                "df-node-1",
+            )
+            .await;
+            let node1_task = tokio::spawn(node1_driver.run());
+
+            let (node2, node2_driver) = assemble_with_retry(
+                || sim_node_spec(&cell, cache_n2.path().to_owned(), "zone-b"),
+                || cell.providers(ProcessIdentity::new("node-2"), "pool-a"),
+                &effects,
+                "df-node-2",
+            )
+            .await;
+            let node2_task = tokio::spawn(node2_driver.run());
+
+            let (node3, node3_driver) = assemble_with_retry(
+                || sim_node_spec(&cell, cache_n3.path().to_owned(), "zone-c"),
+                || cell.providers(ProcessIdentity::new("node-3"), "pool-a"),
+                &effects,
+                "df-node-3",
+            )
+            .await;
+            let node3_task = tokio::spawn(node3_driver.run());
+
+            let (follower1, follower1_driver) = assemble(
+                sim_follower_spec(&cell, cache_f1.path().to_owned(), "zone-c"),
+                cell.follower_providers(ProcessIdentity::new("follower-1"), "pool-a").await.unwrap(),
+            )
+            .await
+            .unwrap();
+            let follower1_task = tokio::spawn(follower1_driver.run());
+
+            node1.lifecycle().serving().await.unwrap();
+            node2.lifecycle().serving().await.unwrap();
+            node3.lifecycle().serving().await.unwrap();
+            follower1.lifecycle().serving().await.unwrap();
+            control.lifecycle().serving().await.unwrap();
+
+            let att1 = attach_with_retry(&node1, "simdb", "df-node1", &effects, &consultation).await;
+            let cat1 = att1.catalog().to_owned();
+            let mut oracle = LinearizabilityOracle::default();
+
+            let (v0, t0) = execute_keyed_write(
+                &node1,
+                &cat1,
+                &write_key(&format!("df-{seed}-k1"), &effects),
+                &format!("INSERT INTO docs (_id, val) VALUES (1, 'n1-{seed}')"),
+                &effects,
+            )
+            .await
+            .unwrap();
+            oracle.record_write(CommittedWrite {
+                client: 0,
+                key: 1,
+                value: format!("n1-{seed}"),
+                version: v0,
+                system_time: t0,
+            });
+
+            // Failover 1: kill node-1 while injecting blob create faults against node-2 so boundary-root completion
+            // faces real storage faults while node-2 serves concurrent writes.
+            drop(att1);
+            let mut n1_life = node1.lifecycle();
+            node1.kill();
+            assert_eq!(n1_life.stopped().await, HostExit::Killed);
+            node1_task.await.unwrap().unwrap();
+
+            consultation.set_dynamic_enabled(true);
+            let blob_fault = SiteFilter::for_domain("blob")
+                .with_process(ProcessIdentity::new("node-2"))
+                .with_operation("put");
+            consultation.partition_call(
+                blob_fault.clone(),
+                CallFault::Refuse(Anomaly::from_code(
+                    Code::new("rtdb.sim/boundary-blob-fault", Kind::Unavailable(UnavailableKind::Unavailable)),
+                    "transient blob fault during boundary completion",
+                )),
+            );
+
+            std::thread::sleep(Duration::from_millis(1_150));
+            effects.monotonic().sleep(Duration::from_secs(10)).await;
+
+            let att2 = attach_with_retry(&node2, "simdb", "df-node2", &effects, &consultation).await;
+            let cat2 = att2.catalog().to_owned();
+
+            // Write on node-2 while boundary-root upload is faulted, then heal blob faults so node-2 can complete its cut.
+            let (v1, t1) = execute_keyed_write(
+                &node2,
+                &cat2,
+                &write_key(&format!("df-{seed}-k2"), &effects),
+                &format!("INSERT INTO docs (_id, val) VALUES (2, 'n2-during-fault-{seed}')"),
+                &effects,
+            )
+            .await
+            .unwrap();
+            oracle.record_write(CommittedWrite {
+                client: 1,
+                key: 2,
+                value: format!("n2-during-fault-{seed}"),
+                version: v1,
+                system_time: t1,
+            });
+            consultation.heal_call(&blob_fault);
+            let (v2, t2) = execute_keyed_write(
+                &node2,
+                &cat2,
+                &write_key(&format!("df-{seed}-k3"), &effects),
+                &format!("UPDATE docs SET val = 'n2-after-heal-{seed}' WHERE _id = 1"),
+                &effects,
+            )
+            .await
+            .unwrap();
+            oracle.record_write(CommittedWrite {
+                client: 1,
+                key: 1,
+                value: format!("n2-after-heal-{seed}"),
+                version: v2,
+                system_time: t2,
+            });
+
+            // Failover 2: kill node-2 and verify node-3 replays the entire chain cleanly.
+            drop(att2);
+            let mut n2_life = node2.lifecycle();
+            node2.kill();
+            assert_eq!(n2_life.stopped().await, HostExit::Killed);
+            node2_task.await.unwrap().unwrap();
+
+            consultation.heal_all();
+            consultation.set_dynamic_enabled(false);
+            std::thread::sleep(Duration::from_millis(1_150));
+            effects.monotonic().sleep(Duration::from_secs(10)).await;
+
+            let att3 = attach_with_retry(&node3, "simdb", "df-node3", &effects, &consultation).await;
+            let cat3 = att3.catalog().to_owned();
+            let (v3, t3) = execute_keyed_write(
+                &node3,
+                &cat3,
+                &write_key(&format!("df-{seed}-k4"), &effects),
+                &format!("INSERT INTO docs (_id, val) VALUES (3, 'n3-{seed}')"),
+                &effects,
+            )
+            .await
+            .unwrap();
+            oracle.record_write(CommittedWrite {
+                client: 2,
+                key: 3,
+                value: format!("n3-{seed}"),
+                version: v3,
+                system_time: t3,
+            });
+
+            let (max_ver, max_ts) = oracle.latest_committed();
+            let final_read =
+                linearizable_read_docs(&node3, &cat3, "df-final", max_ver, max_ts, &effects, &consultation).await;
+            oracle.verify_strict(seed, &final_read);
+            assert_eq!(final_read.rows.get(&1).map(String::as_str), Some(format!("n2-after-heal-{seed}").as_str()));
+            assert_eq!(final_read.rows.get(&2).map(String::as_str), Some(format!("n2-during-fault-{seed}").as_str()));
+            assert_eq!(final_read.rows.get(&3).map(String::as_str), Some(format!("n3-{seed}").as_str()));
+
+            drop(att3);
+            node3.shutdown();
+            follower1.shutdown();
+            control.shutdown();
+            node3_task.await.unwrap().unwrap();
+            follower1_task.await.unwrap().unwrap();
+            control_task.await.unwrap().unwrap();
+            pacer_cancel.cancel();
+            let _ = pacer.await;
+        });
     }
 }

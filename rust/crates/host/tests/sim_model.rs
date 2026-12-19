@@ -238,6 +238,24 @@ impl World {
         }
     }
 
+    fn start_clock_ticker(self: &Arc<Self>) -> (tokio_util::sync::CancellationToken, tokio::task::JoinHandle<()>) {
+        let stop = tokio_util::sync::CancellationToken::new();
+        let token = stop.clone();
+        let world = Arc::clone(self);
+        let handle = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = token.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_millis(50)) => {
+                        world.sync_keeper_clock();
+                    }
+                }
+            }
+        });
+        (stop, handle)
+    }
+
     async fn session(&self) -> std::result::Result<rtdb_session::session::Session, Anomaly> {
         let mut session = self.placed.node.session(DB, Arc::clone(&self.principal))?;
         let _ = session.state_mut().set_parameter("statement_timeout", Some("3s".into()));
@@ -428,7 +446,7 @@ impl World {
         let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
         let (seat, db_id) = (self.placed.seat(DB), self.placed.database_id(DB));
         let cancellation = tokio_util::sync::CancellationToken::new();
-        let mut applied_at_root: BTreeSet<((u64, [u8; 32]), String)> = BTreeSet::new();
+        let mut applied_at_root: BTreeMap<((u64, [u8; 32]), String), (usize, Option<rtdb_maintenance::jobs::JobRoot>)> = BTreeMap::new();
         for pass in 0..128usize {
             let Some(root) = seat.maintenance().job_root().await.unwrap() else { return };
             let comp = self.placed.cell.jobs().compaction_requests(db_id, root).await.unwrap();
@@ -455,12 +473,22 @@ impl World {
                 }
                 if decision == Some(rtdb_catalog::Decision::Applied) {
                     applied = true;
+                    let after_root = seat.maintenance().job_root().await.unwrap();
                     let key = (root_id, format!("{:?}", request.job));
-                    assert!(
-                        applied_at_root.insert(key.clone()),
-                        "seed {}: {label} maintenance loop re-applied identical job {:?} at unchanged root {:?}!",
-                        self.seed, request.job, root_id
-                    );
+                    if let Some((prev_pass, prev_after_root)) = applied_at_root.insert(key, (pass, after_root)) {
+                        let head = seat.maintenance().applied_head().await.unwrap();
+                        let table = match &request.job {
+                            rtdb_maintenance::jobs::JobKind::Compaction { table, .. }
+                            | rtdb_maintenance::jobs::JobKind::Artefact { table, .. }
+                            | rtdb_maintenance::jobs::JobKind::ColdOffload { table } => table,
+                            rtdb_maintenance::jobs::JobKind::Sections { key, .. } => &key.table,
+                        };
+                        let tries = head.catalog().tries(table).await;
+                        panic!(
+                            "seed {}: {label} maintenance loop re-applied identical job {:?} at unchanged root {:?} (prev_pass={prev_pass}, pass={pass}, prev_after_root={prev_after_root:?}, after_root={after_root:?}, head_cut={:?}, tries={tries:?})!",
+                            self.seed, request.job, root_id, head.cut()
+                        );
+                    }
                 }
             }
             if !applied {
@@ -532,12 +560,13 @@ struct Plan {
     rollback_per_mille: u64,
     restart_per_mille: u64,
     reclaim_per_mille: u64,
+    park_wake_per_mille: u64,
 }
 
 impl Plan {
     fn for_seed(seed: u64) -> Self {
         let mut rng = Rng::new(seed, 0xF1A2);
-        match seed % 4 {
+        match seed % 5 {
             0 => Self {
                 profile: "balanced",
                 clients: 2 + rng.below(3),
@@ -546,8 +575,9 @@ impl Plan {
                 key_space: KEYS,
                 erase_per_mille: 30 + rng.below(50),
                 rollback_per_mille: 80,
-                restart_per_mille: 200 + rng.below(300),
+                restart_per_mille: 200 + rng.below(250),
                 reclaim_per_mille: 180,
+                park_wake_per_mille: 80,
             },
             1 => Self {
                 profile: "hot-contention",
@@ -557,8 +587,9 @@ impl Plan {
                 key_space: 2,
                 erase_per_mille: 20 + rng.below(40),
                 rollback_per_mille: 100,
-                restart_per_mille: 300 + rng.below(250),
+                restart_per_mille: 300 + rng.below(220),
                 reclaim_per_mille: 150,
+                park_wake_per_mille: 60,
             },
             2 => Self {
                 profile: "erase-reclaim-storm",
@@ -568,10 +599,11 @@ impl Plan {
                 key_space: KEYS,
                 erase_per_mille: 120 + rng.below(120),
                 rollback_per_mille: 60,
-                restart_per_mille: 250 + rng.below(200),
+                restart_per_mille: 220 + rng.below(180),
                 reclaim_per_mille: 350,
+                park_wake_per_mille: 80,
             },
-            _ => Self {
+            3 => Self {
                 profile: "index-history-churn",
                 clients: 2 + rng.below(3),
                 ops_per_client: 16 + rng.below(18),
@@ -579,8 +611,21 @@ impl Plan {
                 key_space: KEYS,
                 erase_per_mille: 40 + rng.below(60),
                 rollback_per_mille: 120,
-                restart_per_mille: 150 + rng.below(250),
+                restart_per_mille: 150 + rng.below(220),
                 reclaim_per_mille: 220,
+                park_wake_per_mille: 80,
+            },
+            _ => Self {
+                profile: "park-wake-boundary",
+                clients: 2 + rng.below(3),
+                ops_per_client: 12 + rng.below(16),
+                maintenance_steps: 6 + rng.below(6),
+                key_space: KEYS,
+                erase_per_mille: 40 + rng.below(50),
+                rollback_per_mille: 80,
+                restart_per_mille: 150 + rng.below(150),
+                reclaim_per_mille: 150,
+                park_wake_per_mille: 320,
             },
         }
     }
@@ -690,7 +735,32 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} restart done", world.seed); }
                 steps.push("restart".into());
             }
-            roll if roll < plan.restart_per_mille + plan.reclaim_per_mille => {
+            roll if roll < plan.restart_per_mille + plan.park_wake_per_mille => {
+                if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} park-wake start", world.seed); }
+                world.run_erasure_and_reclaim().await;
+                world.sync_keeper_clock();
+                let seat = world.placed.seat(DB);
+                match seat.maintenance().park_cold().await {
+                    Ok(parked) => {
+                        assert!(matches!(parked.value, logkeeper_contract::Head::Cold(_)));
+                        world.placed.node.detach_local(DB.into()).await.unwrap();
+                        seat.shutdown().await.unwrap();
+                        world.placed.attach(DB).await;
+                        if rng.chance(500) {
+                            // Immediate failover after cold wake exercises empty-wake boundary cut + republish.
+                            world.placed.restart(DB).await;
+                            steps.push("park-empty-wake-failover".into());
+                        } else {
+                            steps.push("park-wake".into());
+                        }
+                    }
+                    Err(_) => {
+                        world.placed.restart(DB).await;
+                        steps.push("park-fallback-restart".into());
+                    }
+                }
+            }
+            roll if roll < plan.restart_per_mille + plan.park_wake_per_mille + plan.reclaim_per_mille => {
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} flush start", world.seed); }
                 world.flush_checked(&format!("maint#{step_idx}-reclaim")).await;
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} compact start", world.seed); }
@@ -700,7 +770,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} flush+compact+reclaim done", world.seed); }
                 steps.push("flush+compact+reclaim".into());
             }
-            roll if roll < 750 => {
+            roll if roll < 820 => {
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} flush start", world.seed); }
                 world.flush_checked(&format!("maint#{step_idx}-flush")).await;
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} flush done", world.seed); }
@@ -1168,6 +1238,631 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             if let Err(payload) = handle.join() {
                 std::panic::resume_unwind(payload);
             }
+        }
+    });
+}
+
+#[test]
+fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts() {
+    use rtdb_typed::{
+        filter::{Predicate, ValidSelect},
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
+        submit::{self as adapter, Evidence, Guard, Refusal, Term},
+    };
+    use rtdb_value::labels::DecisionVisibility;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async move {
+        let table = TableName::new("app", "cas_items").unwrap();
+        let def = TableDef {
+            table: table.clone(),
+            columns: vec![ColumnDef {
+                name: "v".into(),
+                ty: ColumnType::Int64,
+                nullable: false,
+                backfill: None,
+            }],
+            indexes: Vec::new(),
+            valid_time: false,
+            expires: false,
+            place_by: None,
+            domain: None,
+        };
+
+        for seed in 1..=6u64 {
+            let mut rng = Rng::new(seed, 0xCA55);
+            let principal = placed::eraser().await;
+            let started = Instant::now();
+            let world = Arc::new(World {
+                placed: Placed::start(local()).await,
+                principal,
+                started,
+                keeper_clock_us: AtomicI64::new(0),
+                seed,
+            });
+            let (clock_stop, clock_ticker) = world.start_clock_ticker();
+            let db_id = world.placed.database_id(DB);
+            let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(db_id)).bytes();
+            let mut retry_seq = 1u64;
+            let mut next_retry = || {
+                retry_seq += 1;
+                rtdb_value::retry_identity::RetryIdentity::perpetual(retry_seq.to_be_bytes().repeat(2)).unwrap()
+            };
+
+            async fn submit_one(
+                world: &World,
+                database_id: [u8; 32],
+                retry: rtdb_value::retry_identity::RetryIdentity,
+                guards: Vec<Guard>,
+                ops: Vec<adapter::Mutation>,
+            ) -> adapter::AdapterReceipt {
+                world.sync_keeper_clock();
+                let handle = Arc::clone(world.placed.seat(DB).handle());
+                let epoch = handle.adapter_writer().await.unwrap().epoch;
+                let req = adapter::Submit {
+                    fence_lineage: None,
+                    database_id,
+                    retry_key: retry,
+                    guards,
+                    ops,
+                    alternative: None,
+                    within: None,
+                };
+                handle
+                    .adapter_submit(epoch, [7; 32], req, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+                    .await
+                    .unwrap()
+                    .0
+            }
+
+            // Define table.
+            let def_receipt = submit_one(&world, database_id, next_retry(), Vec::new(), vec![adapter::Mutation::Define(def.clone())]).await;
+            assert!(matches!(def_receipt.adapter, Some(Evidence::Applied { .. })));
+
+            // Track exact commit versions per place so every AssertFailed competitor_version is checked against ground truth.
+            let mut place_versions: BTreeMap<Vec<u8>, Vec<u64>> = BTreeMap::new();
+            let places: Vec<Vec<u8>> = (0..4u8).map(|p| vec![b'p', b'0' + p]).collect();
+
+            // Seed initial values on all 4 places.
+            for (idx, place) in places.iter().enumerate() {
+                let mut cols = BTreeMap::new();
+                cols.insert("v".to_owned(), Term::Value(TypedValue::Int64(idx as i64)));
+                let put = adapter::Mutation::Put {
+                    table: table.clone(),
+                    row: adapter::PutRow {
+                        bound_debits: Default::default(),
+                        id: place.clone(),
+                        place: place.clone(),
+                        units: Default::default(),
+                        valid_from: None,
+                        valid_to: None,
+                        expires: None,
+                        columns: cols,
+                    },
+                };
+                let r = submit_one(&world, database_id, next_retry(), Vec::new(), vec![put]).await;
+                assert!(matches!(r.adapter, Some(Evidence::Applied { .. })));
+                place_versions.entry(place.clone()).or_default().push(r.basis.position());
+            }
+
+            let mut conflicts_checked = 0usize;
+            let mut multi_guard_checked = 0usize;
+            for step in 0..24u64 {
+                if step % 6 == 3 {
+                    world.flush_checked("cas-flush").await;
+                }
+                if step % 8 == 5 {
+                    world.placed.restart(DB).await;
+                }
+
+                // Mutate one chosen place unconditionally to advance its commit version.
+                let mutated_idx = rng.below(places.len() as u64) as usize;
+                let mutated_place = places[mutated_idx].clone();
+                let mut cols = BTreeMap::new();
+                cols.insert("v".to_owned(), Term::Value(TypedValue::Int64((step + 10) as i64)));
+                let put = adapter::Mutation::Put {
+                    table: table.clone(),
+                    row: adapter::PutRow {
+                        bound_debits: Default::default(),
+                        id: mutated_place.clone(),
+                        place: mutated_place.clone(),
+                        units: Default::default(),
+                        valid_from: None,
+                        valid_to: None,
+                        expires: None,
+                        columns: cols,
+                    },
+                };
+                let r = submit_one(&world, database_id, next_retry(), Vec::new(), vec![put]).await;
+                assert!(matches!(r.adapter, Some(Evidence::Applied { .. })));
+                place_versions.entry(mutated_place.clone()).or_default().push(r.basis.position());
+
+                // Build 1-or-2 Unchanged guards referencing stale `since` positions and verify exact earliest `(competitor, guard_index)`.
+                let guard_count = 1 + (rng.below(2) as usize);
+                let mut guards = Vec::with_capacity(guard_count);
+                let mut expected: Option<(u64, usize)> = None;
+                for g_idx in 0..guard_count {
+                    let p_idx = if g_idx == 0 {
+                        mutated_idx
+                    } else {
+                        rng.below(places.len() as u64) as usize
+                    };
+                    let place = &places[p_idx];
+                    let versions = &place_versions[place];
+                    let pick = rng.below(versions.len() as u64) as usize;
+                    let since = versions[pick];
+                    let earliest = versions.iter().copied().find(|&v| v > since);
+                    if let Some(comp) = earliest {
+                        expected = Some(match expected {
+                            Some((cur_v, cur_g)) if (cur_v, cur_g) <= (comp, g_idx) => (cur_v, cur_g),
+                            _ => (comp, g_idx),
+                        });
+                    }
+                    let pred = Predicate {
+                        table: table.clone(),
+                        places: BTreeSet::from([place.clone()]),
+                        families: BTreeSet::new(),
+                        valid: ValidSelect::All,
+                        filter: None,
+                    };
+                    guards.push(Guard::Unchanged { predicate: pred, since });
+                }
+
+                let probe = submit_one(&world, database_id, next_retry(), guards, Vec::new()).await;
+                match (expected, &probe.adapter) {
+                    (Some((exp_comp, exp_guard)), Some(Evidence::Refused(Refusal::AssertFailed { guard, competitor }) | Evidence::Unrecorded(Refusal::AssertFailed { guard, competitor }))) => {
+                        assert_eq!(
+                            (*guard, *competitor),
+                            (exp_guard, Some(exp_comp)),
+                            "seed {seed} step {step}: AssertFailed reported wrong (guard, competitor_version)",
+                        );
+                        conflicts_checked += 1;
+                        if guard_count == 2 {
+                            multi_guard_checked += 1;
+                        }
+                    }
+                    (None, Some(Evidence::Validated { .. })) => {}
+                    (exp, got) => panic!("seed {seed} step {step}: expected {exp:?}, got {got:?}"),
+                }
+            }
+            assert!(conflicts_checked >= 8, "seed {seed}: expected at least 8 verified AssertFailed conflicts, got {conflicts_checked}");
+            assert!(multi_guard_checked >= 1, "seed {seed}: expected multi-guard earliest-competitor tie-breaking coverage");
+            clock_stop.cancel();
+            let _ = clock_ticker.await;
+            let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
+            world.placed.stop().await;
+        }
+    });
+}
+
+#[test]
+fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async move {
+        for seed in 1..=8u64 {
+            let mut rng = Rng::new(seed, 0xB008);
+            let principal = placed::eraser().await;
+            let started = Instant::now();
+            let world = Arc::new(World {
+                placed: Placed::start(local()).await,
+                principal,
+                started,
+                keeper_clock_us: AtomicI64::new(0),
+                seed,
+            });
+            let (clock_stop, clock_ticker) = world.start_clock_ticker();
+            let journal = Mutex::new(Journal::default());
+            setup(&world, &journal).await;
+
+            for cycle in 0..4u64 {
+                // Write rows, park to cold, wake on an empty segment, immediately failover (producing FlushCut::Boundary { through_tx: None }
+                // over the opened parked root), serve concurrent writes, flush, compact, and restart again.
+                for seq in 0..3u64 {
+                    let key = 1 + rng.below(KEYS as u64) as i64;
+                    let op = if seq == 2 && rng.chance(300) {
+                        Op::Increment { key, tag: format!("bw-{cycle}-{seq}") }
+                    } else {
+                        Op::Insert { key, tag: format!("bw-{cycle}-{seq}") }
+                    };
+                    for outcome in world.settle(&op).await {
+                        journal.lock().unwrap().attempts.push(Attempt { actor: "bw".into(), op: op.clone(), outcome });
+                    }
+                }
+                world.run_erasure_and_reclaim().await;
+                world.sync_keeper_clock();
+                world.placed.park_and_wake(DB).await;
+                // Empty wake segment -> failover -> FlushCut::Boundary { through_tx: None } republishing the parked root.
+                world.placed.restart(DB).await;
+
+                // Immediately write more rows + transfers after empty-wake failover and flush + restart.
+                let post_op = Op::Insert { key: 1 + (cycle as i64 % KEYS), tag: format!("post-bw-{cycle}") };
+                for outcome in world.settle(&post_op).await {
+                    journal.lock().unwrap().attempts.push(Attempt { actor: "bw-post".into(), op: post_op.clone(), outcome });
+                }
+                let xfer = Op::Transfer { from: 1, to: 2, amount: 2 };
+                for outcome in world.settle(&xfer).await {
+                    journal.lock().unwrap().attempts.push(Attempt { actor: "bw-xfer".into(), op: xfer.clone(), outcome });
+                }
+                world.flush_checked(&format!("bw-cycle-{cycle}")).await;
+                world.compact_traced(&format!("bw-cycle-{cycle}")).await;
+                world.placed.restart(DB).await;
+            }
+
+            final_checks(&world, &journal, "boundary-park-wake").await;
+            clock_stop.cancel();
+            let _ = clock_ticker.await;
+            let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
+            world.placed.stop().await;
+        }
+    });
+}
+
+#[test]
+fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
+    use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
+    use rtdb_value::coord::DatabaseId;
+    use uuid::Uuid;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async move {
+        for seed in 1..=6u64 {
+            let principal = placed::eraser().await;
+            let started = Instant::now();
+            let world = Arc::new(World {
+                placed: Placed::start(local()).await,
+                principal: Arc::clone(&principal),
+                started,
+                keeper_clock_us: AtomicI64::new(0),
+                seed,
+            });
+            let (clock_stop, clock_ticker) = world.start_clock_ticker();
+            let query_db = |db_name: &str, sql: &str| {
+                let node = &world.placed.node;
+                let principal = Arc::clone(&principal);
+                let db_name = db_name.to_owned();
+                let sql = sql.to_owned();
+                async move {
+                    let mut session = node.session(&db_name, principal).unwrap();
+                    let mut cursor = session.query_sql(&sql, vec![]).await.unwrap();
+                    let mut out = Vec::new();
+                    while let Some(batch) = cursor.next_batch().await.unwrap() {
+                        let rb = batch.as_record_batch();
+                        for r in 0..rb.num_rows() {
+                            out.push(
+                                rb.schema()
+                                    .fields()
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(c, f)| read_value(f, rb.column(c).as_ref(), r).unwrap())
+                                    .collect::<Vec<_>>(),
+                            );
+                        }
+                    }
+                    out
+                }
+            };
+            let exec_db = |db_name: &str, sql: &str| {
+                let node = &world.placed.node;
+                let principal = Arc::clone(&principal);
+                let db_name = db_name.to_owned();
+                let sql = sql.to_owned();
+                async move {
+                    let mut session = node.session(&db_name, principal).unwrap();
+                    let res = session
+                        .state_mut()
+                        .execute_tx(vec![TxOp::Sql { sql, args: None }], AutonomousTxOptions::default())
+                        .await
+                        .unwrap();
+                    assert!(res.committed(), "exec on {db_name} failed: {:?}", res.error());
+                    (res.tx_key().tx_id.0 as u64, res.tx_key().system_time)
+                }
+            };
+
+            // Seed parent state before fork.
+            world.sync_keeper_clock();
+            exec_db(DB, "CREATE INDEX docs_n ON docs (n, _id)").await;
+            let (v1, t1) = exec_db(DB, "INSERT INTO docs RECORDS {_id: 1, val: 'p-1', n: 10}, {_id: 2, val: 'p-2', n: 20}, {_id: 3, val: 'p-3', n: 30}").await;
+            world.sync_keeper_clock();
+            let (_v2, _t2) = exec_db(DB, "UPDATE docs SET val = 'p-2-v2', n = 21 WHERE _id = 2").await;
+            world.sync_keeper_clock();
+
+            let parent_id = world.placed.database_id(DB);
+            let parent_seat = world.placed.seat(DB);
+            let (at, root) = parent_seat.maintenance().retained_root(None).await.unwrap();
+
+            // 1. Head fork child.
+            let head_child_id = Uuid::from_u128(0xF000_0000 + u128::from(seed) * 10 + 1);
+            parent_seat.maintenance().fork_at(DatabaseId::from(head_child_id), at).await.unwrap();
+            world
+                .placed
+                .cell
+                .logs()
+                .bear_fork(head_child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW)
+                .await
+                .unwrap();
+            world.placed.attach_existing("child_head", head_child_id).await;
+
+            // 2. Exact historical bitemporal fork at (v1, t1) — must see _id=2 as 'p-2' (n=20), NOT 'p-2-v2' (n=21)!
+            let exact_child_id = Uuid::from_u128(0xF000_0000 + u128::from(seed) * 10 + 2);
+            parent_seat.maintenance().fork_at(DatabaseId::from(exact_child_id), at).await.unwrap();
+            world
+                .placed
+                .cell
+                .logs()
+                .bear_fork(
+                    exact_child_id,
+                    parent_id,
+                    at,
+                    root,
+                    ForkCut::Exact { position: v1, time: t1, cap: None, valid_time: None },
+                    DEFAULT_HISTORY_WINDOW,
+                )
+                .await
+                .unwrap();
+            world.placed.attach_existing("child_exact", exact_child_id).await;
+
+            // Verify immediate fork isolation and exact bitemporal cut before divergent writes.
+            let head_rows = query_db("child_head", "SELECT _id, val, n FROM docs ORDER BY _id").await;
+            assert_eq!(
+                head_rows,
+                vec![
+                    vec![Value::I64(1), Value::Utf8("p-1".into()), Value::I64(10)],
+                    vec![Value::I64(2), Value::Utf8("p-2-v2".into()), Value::I64(21)],
+                    vec![Value::I64(3), Value::Utf8("p-3".into()), Value::I64(30)],
+                ],
+                "seed {seed}: head fork mismatch",
+            );
+            let exact_rows = query_db("child_exact", "SELECT _id, val, n FROM docs ORDER BY _id").await;
+            assert_eq!(
+                exact_rows,
+                vec![
+                    vec![Value::I64(1), Value::Utf8("p-1".into()), Value::I64(10)],
+                    vec![Value::I64(2), Value::Utf8("p-2".into()), Value::I64(20)],
+                    vec![Value::I64(3), Value::Utf8("p-3".into()), Value::I64(30)],
+                ],
+                "seed {seed}: exact bitemporal fork saw post-cut version",
+            );
+
+            // Divergent writes on parent and both children.
+            world.sync_keeper_clock();
+            exec_db(DB, "INSERT INTO docs RECORDS {_id: 4, val: 'p-only', n: 40}").await;
+            exec_db("child_head", "INSERT INTO docs RECORDS {_id: 5, val: 'ch-only', n: 50}").await;
+            exec_db("child_exact", "UPDATE docs SET val = 'ce-upd', n = 22 WHERE _id = 2").await;
+
+            // Parent erases _id = 3 (inherited by both children!).
+            exec_db(DB, "ERASE FROM docs WHERE _id = 3").await;
+            // Child erases _id = 1 locally (must NOT erase _id = 1 in parent or sibling!).
+            exec_db("child_head", "ERASE FROM docs WHERE _id = 1").await;
+
+            // Flush, compact, run erasure & reclaim, and restart ALL THREE databases.
+            for name in [DB, "child_head", "child_exact"] {
+                world.sync_keeper_clock();
+                world.placed.flush(name).await;
+                world.placed.compact_all(name).await;
+                let id = world.placed.database_id(name);
+                let _ = world.placed.cell.collector().run_erasures(id).await;
+                world.placed.restart(name).await;
+            }
+
+            // Re-verify isolation + parent-to-child erase propagation + reclaim preservation after restart!
+            let p_after = query_db(DB, "SELECT _id, val FROM docs ORDER BY _id").await;
+            assert_eq!(
+                p_after,
+                vec![
+                    vec![Value::I64(1), Value::Utf8("p-1".into())],
+                    vec![Value::I64(2), Value::Utf8("p-2-v2".into())],
+                    vec![Value::I64(4), Value::Utf8("p-only".into())],
+                ],
+                "seed {seed}: parent state corrupted by child writes/erases or reclaim",
+            );
+            let ch_after = query_db("child_head", "SELECT _id, val FROM docs ORDER BY _id").await;
+            assert_eq!(
+                ch_after,
+                vec![
+                    vec![Value::I64(2), Value::Utf8("p-2-v2".into())],
+                    vec![Value::I64(5), Value::Utf8("ch-only".into())],
+                ],
+                "seed {seed}: child_head failed isolation or parent erase propagation",
+            );
+            let ce_after = query_db("child_exact", "SELECT _id, val FROM docs ORDER BY _id").await;
+            assert_eq!(
+                ce_after,
+                vec![
+                    vec![Value::I64(1), Value::Utf8("p-1".into())],
+                    vec![Value::I64(2), Value::Utf8("ce-upd".into())],
+                ],
+                "seed {seed}: child_exact failed isolation or parent erase propagation",
+            );
+
+            clock_stop.cancel();
+            let _ = clock_ticker.await;
+            let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
+            world.placed.stop().await;
+        }
+    });
+}
+
+#[test]
+fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async move {
+        for seed in 1..=4u64 {
+            let principal = placed::eraser().await;
+            let started = Instant::now();
+            // Configure immediate cold Parquet graduation + ColdManifest offload for historical runs aged past 1970-01-01.
+            let merge_config = MergeConfig::default()
+                .with_cold_tier(Some(ColdTierPolicy {
+                    warm_window: Duration::ZERO,
+                    ..ColdTierPolicy::default()
+                }))
+                .with_cold_promotion_now(Some(Timestamp(30 * 86_400_000_000)));
+            let world = Arc::new(World {
+                placed: Placed::start_with_merge_config(local(), merge_config).await,
+                principal: Arc::clone(&principal),
+                started,
+                keeper_clock_us: AtomicI64::new(0),
+                seed,
+            });
+            let (clock_stop, clock_ticker) = world.start_clock_ticker();
+
+            // Write finite valid-time historical rows (1970-01-01T00:00:00Z..00:00:10Z) PLUS live current rows across
+            // multiple flushes so compaction routes bounded historical versions into `r19700101` (FileClass::Historical),
+            // graduates them to cold Parquet, and offloads them into immutable ColdManifests.
+            let exec_sql = |sql: String| {
+                let node = &world.placed.node;
+                let principal = Arc::clone(&principal);
+                async move {
+                    let mut session = node.session(DB, principal).unwrap();
+                    let res = session
+                        .state_mut()
+                        .execute_tx(vec![TxOp::Sql { sql, args: None }], AutonomousTxOptions::default())
+                        .await
+                        .unwrap();
+                    assert!(res.committed(), "cold sql failed: {:?}", res.error());
+                    res.tx_key().system_time.0
+                }
+            };
+            let read_bitemporal = |sql: String| {
+                let node = &world.placed.node;
+                let principal = Arc::clone(&principal);
+                async move {
+                    let mut session = node.session(DB, principal).unwrap();
+                    let mut cursor = session.query_sql(&sql, vec![]).await.unwrap();
+                    let mut rows = Vec::new();
+                    while let Some(batch) = cursor.next_batch().await.unwrap() {
+                        let rb = batch.as_record_batch();
+                        for r in 0..rb.num_rows() {
+                            rows.push(Row {
+                                id: int(&read_value(rb.schema().field(0), rb.column(0).as_ref(), r).unwrap()),
+                                val: text(&read_value(rb.schema().field(1), rb.column(1).as_ref(), r).unwrap()),
+                                n: int(&read_value(rb.schema().field(2), rb.column(2).as_ref(), r).unwrap()),
+                            });
+                        }
+                    }
+                    rows
+                }
+            };
+            let mut cuts: Vec<(i64, Vec<Row>)> = Vec::new();
+            for round in 0..4i64 {
+                let mut cut_ts = 0i64;
+                for key in 1..=4i64 {
+                    let tag = format!("cold-s{seed}-r{round}-k{key}");
+                    let sql = if round < 2 {
+                        // Bounded valid-time rows on 1970-01-01 -> finite recency -> routes to `r19700105` Historical run!
+                        format!(
+                            "INSERT INTO docs RECORDS {{_id: {key}, val: '{tag}', n: {round}, _valid_from: TIMESTAMP '1970-01-01T00:00:0{round}Z', _valid_to: TIMESTAMP '1970-01-01T00:00:0{}Z'}}",
+                            round + 1
+                        )
+                    } else {
+                        // Unbounded current rows -> stay in `rc` Current run alongside offloaded historical cold runs.
+                        format!("INSERT INTO docs RECORDS {{_id: {key}, val: '{tag}', n: {round}}}")
+                    };
+                    cut_ts = cut_ts.max(exec_sql(sql).await);
+                }
+                world.flush_checked(&format!("cold-round-{round}")).await;
+                let ts = timestamp_literal(cut_ts);
+                let snap = read_bitemporal(format!(
+                    "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF {ts} FOR VALID_TIME AS OF {ts} ORDER BY _id"
+                )).await;
+                cuts.push((cut_ts, snap));
+            }
+
+            // Trigger compaction (graduating aged `r19700105` runs to cold Parquet) AND cold-manifest offload.
+            world.sync_keeper_clock();
+            let (total_jobs, offloads) = world.placed.compact_and_offload(DB).await;
+            assert!(total_jobs > 0, "seed {seed}: expected compaction/offload jobs to run");
+            world.flush_checked("post-cold-offload").await;
+            let (_, offloads_pass2) = world.placed.compact_and_offload(DB).await;
+            let total_offloads = offloads + offloads_pass2;
+            let head_after_offload = world.placed.head(DB).await;
+            let docs_table = rtdb_value::id::TableRef::new("public", "docs");
+            let archive = head_after_offload.meta.cold_archive(&docs_table);
+            assert!(
+                total_offloads > 0 || archive.is_some_and(|a| !a.manifests.is_empty()),
+                "seed {seed}: expected at least one ColdManifest offload (total_offloads={total_offloads}, cold_archive={archive:?})",
+            );
+
+            // Verify historical valid-time full scan AND point read served from offloaded cold Parquet / ColdManifests!
+            let read_valid = |valid_ts: &str| {
+                read_bitemporal(format!(
+                    "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '{valid_ts}' ORDER BY _id"
+                ))
+            };
+            let cold_v0 = read_valid("1970-01-01T00:00:00.500000Z").await;
+            assert_eq!(cold_v0.len(), 4, "seed {seed}: expected 4 bounded-valid-time cold rows at t=0.5s, got {cold_v0:?}");
+            let cold_point = read_bitemporal(
+                "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' WHERE _id = 1".to_owned(),
+            ).await;
+            assert_eq!(
+                cold_point,
+                vec![Row { id: 1, val: format!("cold-s{seed}-r0-k1"), n: 0 }],
+                "seed {seed}: point read over offloaded ColdManifest disagreed",
+            );
+
+            // Verify every historical bitemporal AS-OF cut reads accurately!
+            for (idx, (cut_ts, expected_rows)) in cuts.iter().enumerate() {
+                let ts = timestamp_literal(*cut_ts);
+                let actual = read_bitemporal(format!(
+                    "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF {ts} FOR VALID_TIME AS OF {ts} ORDER BY _id"
+                )).await;
+                assert_eq!(
+                    &actual, expected_rows,
+                    "seed {seed}: AS-OF cut #{idx} ({cut_ts}) disagreed after cold-manifest offload",
+                );
+            }
+
+            // Erase key 2 (residing in both offloaded cold Parquet and current runs), flush, compact/offload, reclaim, and restart!
+            let erase_out = world.execute(&Op::Erase { key: 2 }).await;
+            assert!(matches!(erase_out, Outcome::Committed(_)), "seed {seed}: erase failed: {erase_out:?}");
+            world.flush_checked("post-cold-erase").await;
+            let _ = world.placed.compact_and_offload(DB).await;
+            world.run_erasure_and_reclaim().await;
+            world.placed.restart(DB).await;
+
+            // Verify key 2 is absent across current, bounded-valid-time cold reads (scan + point), and ALL historical AS-OF cuts!
+            let current_after = world.rows_at(None).await;
+            assert!(
+                current_after.iter().all(|r| r.id != 2) && current_after.len() == 3,
+                "seed {seed}: erased key 2 resurrected or other keys lost after cold restart: {current_after:?}",
+            );
+            let cold_v0_after = read_valid("1970-01-01T00:00:00.500000Z").await;
+            assert!(
+                cold_v0_after.iter().all(|r| r.id != 2) && cold_v0_after.len() == 3,
+                "seed {seed}: erased key 2 resurrected in cold manifest valid-time read: {cold_v0_after:?}",
+            );
+            let cold_point_erased = read_bitemporal(
+                "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' WHERE _id = 2".to_owned(),
+            ).await;
+            assert!(
+                cold_point_erased.is_empty(),
+                "seed {seed}: erased key 2 resurrected in cold manifest point read: {cold_point_erased:?}",
+            );
+            let cold_point_survivor = read_bitemporal(
+                "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' WHERE _id = 1".to_owned(),
+            ).await;
+            assert_eq!(
+                cold_point_survivor,
+                vec![Row { id: 1, val: format!("cold-s{seed}-r0-k1"), n: 0 }],
+                "seed {seed}: surviving key 1 lost in cold manifest point read after restart",
+            );
+            for (idx, (cut_ts, expected_rows)) in cuts.iter().enumerate() {
+                let ts = timestamp_literal(*cut_ts);
+                let actual = read_bitemporal(format!(
+                    "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF {ts} FOR VALID_TIME AS OF {ts} ORDER BY _id"
+                )).await;
+                let expected_minus_erased: Vec<Row> = expected_rows.iter().filter(|r| r.id != 2).cloned().collect();
+                assert_eq!(
+                    actual, expected_minus_erased,
+                    "seed {seed}: AS-OF cut #{idx} ({cut_ts}) after cold erase + restart disagreed",
+                );
+            }
+
+            clock_stop.cancel();
+            let _ = clock_ticker.await;
+            let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
+            world.placed.stop().await;
         }
     });
 }

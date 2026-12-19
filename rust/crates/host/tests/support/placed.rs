@@ -149,6 +149,14 @@ impl Placed {
         placed
     }
 
+    /// A placed node with `rtdb` attached and a custom compaction / cold-tier `MergeConfig`.
+    pub async fn start_with_merge_config(local: NodeServices, merge_config: rtdb_maintenance::MergeConfig) -> Self {
+        let clock = TestClock::starting_at(1_000_000);
+        let placed = Self::open_with_merge(&Self::options(), Self::services(clock.clone(), local), clock, DEFAULT_MEMORY_BYTES, Some(merge_config)).await;
+        placed.attach("rtdb").await;
+        placed
+    }
+
     /// A placed node with nothing attached.
     pub async fn empty(local: NodeServices) -> Self {
         let clock = TestClock::starting_at(1_000_000);
@@ -156,19 +164,87 @@ impl Placed {
     }
 
     async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, memory_bytes: usize) -> Self {
+        Self::open_with_merge(options, services, clock, memory_bytes, None).await
+    }
+
+    async fn open_with_merge(
+        options: &NodeOptions,
+        services: NodeServices,
+        clock: Arc<TestClock>,
+        memory_bytes: usize,
+        merge_config: Option<rtdb_maintenance::MergeConfig>,
+    ) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
-        let cell = HostedCell::with_memory(
-            Arc::new({
-                let clock = clock.clone();
-                move || Timestamp(clock.now().as_micros())
-            }),
-            memory_bytes,
-        );
+        let clock_fn: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new({
+            let clock = clock.clone();
+            move || Timestamp(clock.now().as_micros())
+        });
+        let cell = match merge_config {
+            Some(config) => HostedCell::with_merge_config(clock_fn, memory_bytes, config),
+            None => HostedCell::with_memory(clock_fn, memory_bytes),
+        };
         let jobs = JobDispatcher::new(Arc::clone(cell.jobs()), Arc::new(InProcess));
         Self {
             node, cell, clock, jobs, driver: tokio::spawn(driver.run()),
             attached: Mutex::default(), epochs: AtomicI64::new(1), keys: AtomicI64::new(1),
         }
+    }
+
+    /// Attaches an already-created database (e.g. a fork child) under `name`.
+    pub async fn attach_existing(&self, name: &str, db_id: Uuid) -> Arc<Database> {
+        let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
+        let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
+        let seat = Arc::new(Seat::new(self.cell.writer(db_id, writer_node).await));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+        let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
+        let placement = AttachmentGeneration { database: db_id, writer_epoch: u64::try_from(epoch).unwrap() };
+        let database = self.node.attach_hosted(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
+        self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
+        database
+    }
+
+    /// Parks `name` to a cold head, detaches & shuts down the writer, then wakes it from cold storage.
+    pub async fn park_and_wake(&self, name: &str) -> Arc<Database> {
+        let parked = self.seat(name).maintenance().park_cold().await.unwrap();
+        assert!(matches!(parked.value, logkeeper_contract::Head::Cold(_)));
+        self.node.detach_local(name.into()).await.unwrap();
+        self.seat(name).shutdown().await.unwrap();
+        self.attach(name).await
+    }
+
+    /// Runs compaction, artefacts, sections, and cold-manifest offloads until no further job applies.
+    /// Returns `(total_applied, cold_offloads_applied)`.
+    pub async fn compact_and_offload(&self, name: &str) -> (usize, usize) {
+        let (seat, db_id) = (self.seat(name), self.database_id(name));
+        let cancellation = CancellationToken::new();
+        let mut total = 0usize;
+        let mut offloads = 0usize;
+        for _ in 0..64 {
+            let Some(root) = seat.maintenance().job_root().await.unwrap() else { break };
+            let mut requests = self.cell.jobs().compaction_requests(db_id, root).await.unwrap();
+            requests.extend(self.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
+            requests.extend(self.cell.jobs().section_requests(db_id, root).await.unwrap().complete().unwrap());
+            requests.extend(self.cell.jobs().cold_offload_requests(db_id, root).await.unwrap());
+            let mut applied = false;
+            for request in requests {
+                let is_offload = matches!(request.job, rtdb_maintenance::jobs::JobKind::ColdOffload { .. });
+                if let Some(reply) = self.jobs.dispatch(request.clone()).await.unwrap() {
+                    if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
+                        && seat.maintenance().accept_job(request, reply).await.unwrap() == Some(Decision::Applied)
+                    {
+                        applied = true;
+                        total += 1;
+                        if is_offload {
+                            offloads += 1;
+                        }
+                    }
+                }
+            }
+            if !applied {
+                break;
+            }
+        }
+        (total, offloads)
     }
 
     /// Attaches `name`, creating it in the cell on its first attachment and failing its writer over on a later one.
