@@ -1,3 +1,4 @@
+import Logkeeper.DurableTime
 import RTDB.Erase.Timed
 import RTDB.Serve.Lease
 import RTDB.System.Params
@@ -61,6 +62,25 @@ structure Authorization (Principal Capability Request : Type) where
   accepts : Capability → Request → Bool
   issuedFor : Capability → Principal → Request → Prop
 
+/-- One keeper time round the execution verified through `rtdb_log::Witnessed` (Logkeeper `DurableTime`): its selected
+answers under one nonce and fault budget, the policy floor and measured duration it was derived under, and the witnessed
+interval derived from them. `signedAt`, `bad`, `origin` and `finished` are the ghost truth the X-7 premise speaks of:
+each answer's true signing instant, which members are faulty, and the true span of the caller's round. -/
+structure KeeperRound where
+  members : List Nat
+  answers : List Logkeeper.DurableTime.Answer
+  nonce : Nat
+  faultBudget : Nat
+  floor : Logkeeper.DurableTime.ClockBounds
+  roundDurationUs : Nat
+  witnessed : Logkeeper.DurableTime.OnlineBounds
+  selected : Logkeeper.DurableTime.SelectedAnswers members answers nonce faultBudget
+  derived : Logkeeper.DurableTime.deriveOnlineBounds? answers faultBudget floor roundDurationUs = some witnessed
+  signedAt : Logkeeper.DurableTime.Answer → Int
+  bad : Nat → Bool
+  origin : Int
+  finished : Int
+
 structure Environment where
   Keeper : Type
   Zone : Type
@@ -77,7 +97,7 @@ structure Environment where
   stabilizedAt : Duration
   deliveries : List Delivery
   monotonicReading : Process → Nat → Nat
-  wallReading : Process → Nat → Int
+  keeperRounds : List KeeperRound
 
 /-- External premises over the composed execution's environment. Each field is
 the carrier of the `spec/rtdb.allium` Premise ledger row its comment names, and
@@ -111,10 +131,12 @@ structure Assumptions (params : Params) (env : Environment) : Prop where
     env.monotonicReading process start ≤ env.monotonicReading process finish ∧
     RateBound params.rateErrorPpm (finish - start)
       (env.monotonicReading process finish - env.monotonicReading process start)
-  /-- X-7 (keeper time), stated more strongly: every process's wall clock, with no faulty-keeper allowance (open ledger divergence); `spec/rtdb.allium` Premise ledger. -/
-  aClock : ∀ process (real : Nat),
-    (real : Int) - (params.uncertainty.microseconds : Int) ≤ env.wallReading process real ∧
-    env.wallReading process real ≤ (real : Int) + (params.uncertainty.microseconds : Int)
+  /-- X-7 (keeper time, per answer): in every verified keeper time round at most its fault budget of members answer
+  outside the `ClockBounds` each signed on its own answer; `spec/rtdb.allium` Premise ledger. No host wall clock is a
+  carrier: X-19 enters liveness only. -/
+  aKeeperTime : ∀ sample ∈ env.keeperRounds,
+    Logkeeper.DurableTime.BoundedRound sample.members sample.answers sample.nonce sample.signedAt sample.bad
+      sample.faultBudget sample.origin sample.finished
   /-- X-21 (eventual synchrony); `spec/rtdb.allium` Premise ledger. -/
   aSync : ∀ delivery ∈ env.deliveries, delivery.responsive = true →
     env.stabilizedAt.microseconds ≤ delivery.sent.microseconds →
@@ -241,31 +263,14 @@ theorem keeper_delivery_bound (assumptions : Assumptions params env)
   obtain ⟨received, receipt, ordered, bounded⟩ := assumptions.aSync delivery sent responsive after
   exact ⟨received, receipt, floorMillis_monotone ordered, floorMillis_delay bounded⟩
 
-theorem erasure_arm_precedes_late_lease
-    (assumptions : Assumptions params env) (writer reader : env.Process)
-    {sampled committed requested now : Nat} (sampleBeforeCommit : sampled ≤ committed)
-    (requestBeforeUse : requested ≤ now) (late : sampled + params.erasureDeadline.microseconds ≤ now)
-    (armMeasured : (env.monotonicReading writer committed - env.monotonicReading writer sampled) *
-      partsPerMillion ≤ params.armBudgetScaled)
-    (fresh : env.monotonicReading reader requested ≤ env.monotonicReading reader now ∧
-      env.monotonicReading reader now - env.monotonicReading reader requested < params.servingLease.microseconds) :
-    committed < requested := by
-  have fits := Nat.add_le_add_right armMeasured (params.servingLease.microseconds * partsPerMillion)
-  have within : params.servingLease.microseconds * partsPerMillion ≤
-      (params.erasureDeadline.microseconds - 2 * params.uncertainty.microseconds) *
-        (partsPerMillion - params.rateErrorPpm) := by
-    have room := params.arm_budget_positive
-    unfold Params.armBudgetScaled at room
-    omega
-  unfold Params.armBudgetScaled at fits
-  rw [Nat.sub_add_cancel within] at fits
-  exact Erase.Timed.late_rate_adjusted_lease_requests_follow_arm
-    (window := params.servingLease.microseconds) (skew := params.uncertainty.microseconds)
-    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading writer)
-      (fun start finish ordered => (assumptions.aRate writer start finish ordered).2))
-    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading reader)
-      (fun start finish ordered => (assumptions.aRate reader start finish ordered).2))
-    sampleBeforeCommit requestBeforeUse late fits fresh
+/-- X-7 per answer: a verified round's witnessed interval brackets the true span its caller measured, whichever members
+of its fault budget answered outside their signed bounds (Logkeeper `deriveOnlineBounds_sound`). -/
+theorem witnessed_round_sound (assumptions : Assumptions params env)
+    {sample : KeeperRound} (verified : sample ∈ env.keeperRounds) :
+    sample.witnessed.earliestEndUs ≤ sample.finished ∧ sample.origin ≤ sample.witnessed.latestBeginUs := by
+  obtain ⟨lower, upper, _⟩ := Logkeeper.DurableTime.deriveOnlineBounds_sound sample.selected
+    (assumptions.aKeeperTime sample verified) sample.derived
+  exact ⟨lower, upper⟩
 
 end Assumptions
 

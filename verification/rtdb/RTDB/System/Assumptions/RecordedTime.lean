@@ -7,69 +7,64 @@ namespace RTDB.System.Assumptions
 
 open Core.History.Time
 
-/-- An observed assignment is within the shared clock band exactly when the predecessor leaves room. -/
-theorem observed_assignment_within_clock_band
+/-- `rtdb_tx::time::assign`: a decision's system time is the least addressable time at or after its keeper round's
+witnessed upper bound and after its predecessor. It never precedes the true start of that round, and it stays within any
+ceiling at or above the witnessed upper bound exactly when the predecessor leaves room. No host wall clock enters. -/
+theorem witnessed_assignment_follows_round_start
     {params : Params} {env : Environment}
     (shared : Assumptions params env)
-    (process : env.Process) (atTime : Nat) {lead : Option Nat} {previous : Option Int} {assigned : Int}
-    (accepted : assign lead previous (.observed (env.wallReading process atTime)) = .ok assigned) :
-    let skew := (params.uncertainty.microseconds : Int)
-    ((atTime : Int) - skew ≤ assigned ∧ assigned ≤ (atTime : Int) + skew) ↔
-      ∀ prior, previous = some prior → prior < (atTime : Int) + skew := by
-  dsimp only
-  have clock := shared.aClock process atTime
+    {sample : KeeperRound} (verified : sample ∈ env.keeperRounds)
+    {lead : Option Nat} {previous : Option Int} {assigned : Int}
+    (accepted : assign lead previous (.observed sample.witnessed.latestBeginUs) = .ok assigned) :
+    sample.origin ≤ assigned ∧
+      ∀ ceiling, sample.witnessed.latestBeginUs ≤ ceiling →
+        (assigned ≤ ceiling ↔ ∀ prior, previous = some prior → prior < ceiling) := by
+  have upper := (shared.witnessed_round_sound verified).2
+  have exactTime := (finish_ok.mp accepted).2
   cases previous with
   | none =>
-    have exactTime := (finish_ok.mp accepted).2
-    exact iff_of_true ⟨exactTime ▸ clock.1, exactTime ▸ clock.2⟩ (by simp)
+    change sample.witnessed.latestBeginUs = assigned at exactTime
+    refine ⟨by omega, fun ceiling within => iff_of_true (by omega) (by simp)⟩
   | some prior =>
-    have exactTime := (finish_ok.mp accepted).2
-    change max (env.wallReading process atTime) (prior + 1) = assigned at exactTime
+    change max sample.witnessed.latestBeginUs (prior + 1) = assigned at exactTime
     rw [← exactTime]
+    refine ⟨Int.le_trans upper (Int.le_max_left ..), fun ceiling within => ?_⟩
     constructor
     · intro bounded earlier equal
       cases equal
-      have room := Int.le_trans (Int.le_max_right (env.wallReading process atTime) (prior + 1)) bounded.2
+      have room := Int.le_trans (Int.le_max_right sample.witnessed.latestBeginUs (prior + 1)) bounded
       omega
     · intro room
       have fits := room prior rfl
-      exact ⟨Int.le_trans clock.1 (Int.le_max_left ..), Int.max_le.mpr ⟨clock.2, by omega⟩⟩
+      exact Int.max_le.mpr ⟨within, by omega⟩
 
 theorem a_predecessor_at_the_clock_ceiling_forces_the_next_time_above_it :
     assign none (some 102) (.observed 100) = .ok 103 ∧
       ¬ ((100 : Int) - 2 ≤ 103 ∧ (103 : Int) ≤ 100 + 2) := by
   constructor <;> cbv
 
-/-- A keeper sample inside the call bounds the invocation and receipt after accounting for clock uncertainty. -/
+/-- A keeper round inside a call bounds the call: its witnessed lower bound is at or before the call returned and its
+upper bound at or after the call was invoked, with no slack beyond the signed bounds the round already applied. -/
 theorem keeper_witness_bounds_call_time
     {params : Params} {env : Environment}
     (shared : Assumptions params env)
-    (keeper : env.Process) {invoked sampled returned : Nat} {lo hi : Int}
-    (insideCall : invoked ≤ sampled ∧ sampled ≤ returned)
-    (included : lo ≤ env.wallReading keeper sampled ∧ env.wallReading keeper sampled ≤ hi) :
-    let skew := (params.uncertainty.microseconds : Int)
-    lo - skew ≤ (returned : Int) ∧ (invoked : Int) ≤ hi + skew := by
-  have accurate := shared.aClock keeper sampled
-  dsimp only
+    {sample : KeeperRound} (verified : sample ∈ env.keeperRounds) {invoked returned : Int}
+    (insideCall : invoked ≤ sample.origin ∧ sample.finished ≤ returned) :
+    sample.witnessed.earliestEndUs ≤ returned ∧ invoked ≤ sample.witnessed.latestBeginUs := by
+  obtain ⟨lower, upper⟩ := shared.witnessed_round_sound verified
   constructor <;> omega
 
-/-- A retained witness floor preserves the call bounds when it was qualified at an earlier time. -/
+/-- `rtdb_log::KeeperTime` keeps a monotone retained lower bound: joining a floor that was qualified no later than the
+round ended keeps the call bounds (`SafeLowerBound.maxFloor`). -/
 theorem keeper_witness_with_retained_floor_bounds_call_time
     {params : Params} {env : Environment}
     (shared : Assumptions params env)
-    (keeper : env.Process) {prior invoked sampled returned : Nat} {remembered lo hi : Int}
-    (insideCall : invoked ≤ sampled ∧ sampled ≤ returned) (earlier : prior ≤ sampled)
-    (qualifiedFloor : remembered ≤ (prior : Int) + params.uncertainty.microseconds)
-    (included : lo ≤ max (env.wallReading keeper sampled) remembered ∧
-      max (env.wallReading keeper sampled) remembered ≤ hi) :
-    let skew := (params.uncertainty.microseconds : Int)
-    lo - skew ≤ (returned : Int) ∧ (invoked : Int) ≤ hi + skew := by
-  have accurate := shared.aClock keeper sampled
-  have floorUpper : remembered ≤ (sampled : Int) + params.uncertainty.microseconds := by omega
-  have signedUpper := Int.max_le.mpr ⟨accurate.2, floorUpper⟩
-  have signedLower := Int.le_trans accurate.1 (Int.le_max_left (env.wallReading keeper sampled) remembered)
-  dsimp only
-  constructor <;> omega
+    {sample : KeeperRound} (verified : sample ∈ env.keeperRounds) {invoked returned remembered qualifiedAt : Int}
+    (insideCall : invoked ≤ sample.origin ∧ sample.finished ≤ returned)
+    (qualifiedFloor : remembered ≤ qualifiedAt) (earlier : qualifiedAt ≤ sample.finished) :
+    max sample.witnessed.earliestEndUs remembered ≤ returned ∧ invoked ≤ sample.witnessed.latestBeginUs := by
+  obtain ⟨lower, upper⟩ := shared.witnessed_round_sound verified
+  exact ⟨Int.max_le.mpr ⟨by omega, by omega⟩, by omega⟩
 
 theorem fast_keeper_witnesses_can_reach_a_future_deadline :
     let returned : Int := 100

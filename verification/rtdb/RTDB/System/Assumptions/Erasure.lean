@@ -11,62 +11,78 @@ namespace Assumptions
 
 variable {params : Params} {env : Environment}
 
-theorem erasure_wall_deadline_is_visible
-    (shared : Assumptions params env) (writer reader : env.Process)
-    {sampled now : Nat} {deadline : Int}
-    (anchored : env.wallReading writer sampled + (params.erasureDeadline.microseconds : Int) ≤ deadline)
-    (late : deadline + (params.uncertainty.microseconds : Int) ≤ (now : Int)) :
-    sampled + params.erasureDeadline.microseconds ≤ now ∧ deadline ≤ env.wallReading reader now := by
-  have atSample := (shared.aClock writer sampled).1
-  have atRead := (shared.aClock reader now).1
-  constructor <;> omega
+/-- `rtdb_fold_core::erasure::require_within`: work in flight whose masks miss an erase is served only while the
+witnessed upper bound of a fresh keeper round lies strictly before the erase's in-flight deadline. -/
+def inflightServed (deadline witnessedUpper : Int) : Bool :=
+  decide (witnessedUpper < deadline)
 
-/-- An earlier cached deadline is sufficient to enforce the confirmed deadline. -/
+/-- Served work was judged in a round that began before the deadline, whichever answering keepers of the round's fault
+budget are faulty (X-7 per answer). No host wall clock enters. -/
+theorem inflight_served_round_began_before_deadline
+    (shared : Assumptions params env)
+    {check : KeeperRound} (verified : check ∈ env.keeperRounds) {deadline : Int}
+    (served : inflightServed deadline check.witnessed.latestBeginUs = true) :
+    check.origin < deadline := by
+  have upper := (shared.witnessed_round_sound verified).2
+  unfold inflightServed at served
+  have before : check.witnessed.latestBeginUs < deadline := of_decide_eq_true served
+  omega
+
+/-- The in-flight deadline runs from the erase's system time `t_e`, assigned at or after its own round's witnessed upper
+bound (`rtdb_tx::time::assign`), so it lies at least `inflight` after the true start of that round. -/
+theorem erase_deadline_follows_its_round
+    (shared : Assumptions params env)
+    {admission : KeeperRound} (verified : admission ∈ env.keeperRounds) {tE inflight : Int}
+    (assigned : admission.witnessed.latestBeginUs ≤ tE) :
+    admission.origin + inflight ≤ tE + inflight := by
+  have upper := (shared.witnessed_round_sound verified).2
+  omega
+
+/-- A check whose round began at or after the deadline withholds exactly the reads the erase touches that its basis
+missed, with no clock slack. -/
 theorem late_erasure_gate_exact
-    (shared : Assumptions params env) (writer reader : env.Process)
-    {sampled committed requested now cut applied eraseAt : Nat} {deadline : Int}
-    {cachedDeadline : Option Int} {touches inherited : Bool}
-    (anchored : env.wallReading writer sampled + (params.erasureDeadline.microseconds : Int) ≤ deadline)
-    (late : deadline + (params.uncertainty.microseconds : Int) ≤ (now : Int))
-    (sampleBeforeCommit : sampled ≤ committed) (requestBeforeUse : requested ≤ now)
-    (armMeasured : (env.monotonicReading writer committed - env.monotonicReading writer sampled) *
-      Units.partsPerMillion ≤ params.armBudgetScaled)
-    (fresh : env.monotonicReading reader requested ≤ env.monotonicReading reader now ∧
-      env.monotonicReading reader now - env.monotonicReading reader requested < params.servingLease.microseconds)
-    (observesArm : committed < requested → ∃ observed ≤ deadline, cachedDeadline = some observed) :
+    (shared : Assumptions params env)
+    {check : KeeperRound} (verified : check ∈ env.keeperRounds)
+    {cut applied eraseAt : Nat} {deadline : Int} {touches inherited : Bool}
+    (late : deadline ≤ check.origin) :
     Erase.Views.withheld cut applied eraseAt touches
-      (cachedDeadline.any (fun due => decide (due ≤ env.wallReading reader now))) inherited = true ↔
+      (!inflightServed deadline check.witnessed.latestBeginUs) inherited = true ↔
       touches = true ∧ (inherited = true ∨ cut < eraseAt ∨ applied < eraseAt) := by
-  obtain ⟨afterWindow, clockReached⟩ := shared.erasure_wall_deadline_is_visible writer reader anchored late
-  have afterArm := shared.erasure_arm_precedes_late_lease writer reader sampleBeforeCommit requestBeforeUse
-    afterWindow armMeasured fresh
-  obtain ⟨observed, earlierDeadline, cached⟩ := observesArm afterArm
-  have observedDue := Int.le_trans earlierDeadline clockReached
-  rw [Erase.Views.withheld_iff]
-  simp [cached, observedDue]
+  have upper := (shared.witnessed_round_sound verified).2
+  have refused : inflightServed deadline check.witnessed.latestBeginUs = false := by
+    unfold inflightServed
+    exact decide_eq_false (by omega)
+  rw [Erase.Views.withheld_iff, refused]
+  simp
 
-/-- Later pulls of the same erasure keep its cached deadline at or before the confirmed deadline. -/
+/-- Work that missed several erases is judged against the earliest of their deadlines (`read_progress::Missed::deadline`),
+so a check late for any one of them withholds. -/
 theorem late_inherited_erasure_gate_exact
-    (shared : Assumptions params env) (writer reader : env.Process)
-    {sampled committed requested now cut applied eraseAt : Nat} {deadline : Int}
-    {firstObserved : Int} (laterObservations : List Int) {touches inherited : Bool}
-    (anchored : env.wallReading writer sampled + (params.erasureDeadline.microseconds : Int) ≤ deadline)
-    (late : deadline + (params.uncertainty.microseconds : Int) ≤ (now : Int))
-    (sampleBeforeCommit : sampled ≤ committed) (requestBeforeUse : requested ≤ now)
-    (armMeasured : (env.monotonicReading writer committed - env.monotonicReading writer sampled) *
-      Units.partsPerMillion ≤ params.armBudgetScaled)
-    (fresh : env.monotonicReading reader requested ≤ env.monotonicReading reader now ∧
-      env.monotonicReading reader now - env.monotonicReading reader requested < params.servingLease.microseconds)
-    (observesArm : committed < requested → firstObserved ≤ deadline) :
+    (shared : Assumptions params env)
+    {check : KeeperRound} (verified : check ∈ env.keeperRounds)
+    {cut applied eraseAt : Nat} {firstDeadline : Int} (laterDeadlines : List Int) {touches inherited : Bool}
+    (late : firstDeadline ≤ check.origin) :
     Erase.Views.withheld cut applied eraseAt touches
-      (decide (laterObservations.foldl min firstObserved ≤ env.wallReading reader now)) inherited = true ↔
-      touches = true ∧ (inherited = true ∨ cut < eraseAt ∨ applied < eraseAt) := by
-  refine shared.late_erasure_gate_exact writer reader
-    (cachedDeadline := some (laterObservations.foldl min firstObserved))
-    anchored late sampleBeforeCommit requestBeforeUse armMeasured fresh ?_
-  intro afterArm
-  exact ⟨laterObservations.foldl min firstObserved,
-    Erase.Forks.inherited_pulls_keep_refusal laterObservations (observesArm afterArm), rfl⟩
+      (!inflightServed (laterDeadlines.foldl min firstDeadline) check.witnessed.latestBeginUs) inherited = true ↔
+      touches = true ∧ (inherited = true ∨ cut < eraseAt ∨ applied < eraseAt) :=
+  shared.late_erasure_gate_exact verified
+    (Erase.Forks.inherited_pulls_keep_refusal laterDeadlines late)
+
+/-- Negative control for the lower-bound gate `check_erased_since` used before Phase 18: two answers of a 2-of-3 cell,
+one honest and one faulty an hour slow, give a lower bound (`sorted_lo[n - 1 - f]`, the faulty answer) before the
+deadline although the round began after it. The lower-bound gate serves; the upper-bound gate refuses. -/
+theorem a_slow_faulty_lower_bound_would_serve_past_the_deadline :
+    let deadline : Int := 3_600
+    let origin : Int := 5_000
+    let faultyLower : Int := 1_400
+    let upper : Int := 5_100
+    faultyLower ≤ deadline ∧ deadline < origin ∧ origin ≤ upper ∧
+      inflightServed deadline upper = false := by
+  decide
+
+/-- The deadline is exclusive: a witness whose upper bound reaches it is refused (`require_within` boundary). -/
+theorem a_witness_reaching_the_deadline_is_refused : inflightServed 100 100 = false ∧ inflightServed 100 99 = true := by
+  decide
 
 theorem later_pulls_keep_a_due_inherited_read_withheld :
     Erase.Views.withheld 9 9 9 true (decide (([12, 14] : List Int).foldl min 10 ≤ 11)) true = true := by
