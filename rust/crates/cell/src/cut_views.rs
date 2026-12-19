@@ -181,6 +181,11 @@ impl CutViews {
         }
         let view = self.open_cut_view(db_id, HeadSelector::Latest).await?;
         let handle = view.handle();
+        // Retired before ahead: a cut below the floor in force refuses `cut-retired` even when it is also above the
+        // view's head (`select`, `F > h`), so the floor is checked before the head admits the cut.
+        if let Some(cut) = basis {
+            view.admission().require_cut(cut.position())?;
+        }
         let (head, selector) = match basis {
             Some(cut) => (
                 handle.admitted_head(cut.position(), handle.monotonic().now()).await?,
@@ -188,9 +193,6 @@ impl CutViews {
             ),
             None => (handle.current_head().await?, rtdb_database::read_selector::ReadSelector::latest()),
         };
-        if let Some(cut) = basis {
-            view.admission().require_cut(cut.position())?;
-        }
         let masked = view.admission().mask(&head);
         let isolated = handle.files().isolated_for_analytics(self.cache_bytes);
         let admitted = rtdb_database::read_capture::admit(&masked, &isolated, selector).await?;

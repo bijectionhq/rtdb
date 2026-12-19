@@ -1498,6 +1498,7 @@ entity CutView {
     -- One decision selects the cut: retired below the floor in force, ahead past the replayed head, otherwise admitted (`rtdb_value::cut_selection::select_cut`, Lean `RTDB.Read.CutView.select`, Link and Verus area `cut_view`); every floor and head check of a cut read calls it.
     -- A database opened at no head register has no floor to admit under and refuses `rtdb/floor-unread` (Unavailable); no handle admits every cut for want of a floor.
     -- A cut below the floor refuses CutRetired; a cut above the captured head refuses BasisAhead at once, and the caller retries with a new view.
+    -- The floor is decided first: a cut below the floor refuses CutRetired even when it is also above the captured head, as it can be for a recorded or ended head below a floor raised since.
     -- A commit acknowledged before the open is covered: Logkeeper acknowledges an append only once it is durable in the segment, and the seat replays to the segment end the observation names.
     -- Every row is masked by the captured family masks, and delivery rechecks the floor and masks, refusing CutRetired or ErasedSinceBasis.
     -- A view counts against its opener's bound of open views until it is dropped, whatever its selector; one more refuses `rtdb.analytical/views-full` (Busy) and never queues.
@@ -1526,7 +1527,11 @@ entity CutView {
     }
 
     invariant NeverAboveTheCapturedHead {
-        cut > captured_head implies (not admitted and refused_basis_ahead)
+        cut > captured_head implies (not admitted and (refused_basis_ahead or refused_cut_retired))
+    }
+
+    invariant RetiredBeforeAhead {
+        (floor_in_force != null and cut < floor_in_force) implies not refused_basis_ahead
     }
 
     invariant AcknowledgedCommitsCovered {
