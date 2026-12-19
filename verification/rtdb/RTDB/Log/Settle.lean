@@ -282,27 +282,26 @@ theorem nothing_acknowledged_while_undecided {s : State} (h : s.Waits) : acknowl
 
 /-! ### The live answer is `Append.settle`'s, and is never retracted -/
 
-/-- The facts a live `Resumed` establishes for every sent claim: no loss, no installed cut, a quorum holding the
-    claim's own packet (K1 at the frontier). -/
-def liveFacts : Append.SettleFacts := ⟨false, false, false, false, true, true⟩
+/-- The evidence a live `Resumed` establishes for every sent claim (`law::AppendEvidence::Live(LiveQuorum::Own)`):
+    the head still names the origin and a quorum holds the claim's own packet (K1 at the frontier). -/
+def liveFacts : Append.Evidence := .live .own
 
-/-- An authorized `Resumed` decides exactly what `law::settle_append` decides from those facts. -/
+/-- An authorized `Resumed` decides exactly what `law::settle_append` decides from that evidence. -/
 theorem resumed_is_settle : (Append.settle liveFacts).verdict = (Answer.resumed true).verdict := by decide
 
 /-- Under quorum intersection, no later read of the claim lowers a live admission. -/
-theorem resumed_never_retracted (g : Append.SettleFacts) (hle : liveFacts.le g) (hc : Append.Coherent liveFacts g) :
+theorem resumed_never_retracted (g : Append.Evidence) (hle : liveFacts.le g)
+    (hc : Append.Coherent liveFacts g = true) :
     Verdict.le (Answer.resumed true).verdict (Append.settle g).verdict := by
   rw [← resumed_is_settle]
   exact Append.settle_mono liveFacts g hle hc
 
 /-- Scenario 2: a lost reply that landed is settled once. Every later read of a claim a live round admitted
     answers `admitted` or, after a declared loss, `lost` (the top): never `excluded` or `undecided`. -/
-theorem a_lost_reply_that_landed_settles_once (g : Append.SettleFacts) (hle : liveFacts.le g)
-    (hc : Append.Coherent liveFacts g) : Append.settle g = .admitted ∨ Append.settle g = .lost := by
+theorem a_lost_reply_that_landed_settles_once (g : Append.Evidence) (hle : liveFacts.le g)
+    (hc : Append.Coherent liveFacts g = true) : Append.settle g = .admitted ∨ Append.settle g = .lost := by
   revert hle hc
-  cases g with
-  | mk l i a b q p =>
-  cases l <;> cases i <;> cases a <;> cases b <;> cases q <;> cases p <;> decide
+  rcases g with _ | (_ | _ | (_ | _)) | (_ | _ | _) <;> decide
 
 /-! ### The recovered end, judged over the verdict (`seat.rs` `claim_verdict`, `end_agrees`) -/
 
@@ -488,8 +487,8 @@ theorem revokedAlwaysAgrees_accepts_a_short_end :
 /-- Without quorum intersection the live admission is retracted (`Append.control_incoherent_cut_retracts`): an
     installed cut ending before the claim excludes what a quorum held. -/
 theorem incoherent_cut_retracts_the_live_admission :
-    let cut : Append.SettleFacts := ⟨false, true, true, true, true, true⟩
-    liveFacts.le cut ∧ ¬ Append.Coherent liveFacts cut ∧ Append.settle cut = .excluded := by
+    let cut : Append.Evidence := .installed .beforeAt
+    liveFacts.le cut ∧ Append.Coherent liveFacts cut = false ∧ Append.settle cut = .excluded := by
   decide
 
 /-- The old disposing-child hold released on absence alone (b1eaf9dff8): it releases over a prepared, unsettled
