@@ -13,6 +13,7 @@
 -- Each guarantee's `class:` line says whether it is safety, liveness, or conditioned on an external provider beyond RTDB.Env's log, store and key premises.
 -- Each guarantee's `law:` line names the constitutional law it instantiates and the subsystem specs that own the mechanism.
 -- An `Open:` line names a production divergence from the law, the source symbol, and the lane that owns its closure; the guarantee is not claimed there until it closes.
+-- A `derivation:` line names a theorem that proves the conclusion, or the named clause of it, as a corollary of catalog shape laws (Logkeeper docs/endgame/SHAPES.md) and of premises on the `premises:` line only, with no shape unfolded and no induction of its own.
 -- A premise is a parameter of a theorem, never an axiom.
 
 ---- System conventions
@@ -1222,6 +1223,7 @@ guarantee RetentionSafety {
     -- premises: StoredObject.ReadableUntilRetired, LogSegment.PrefixDurable, WitnessedInstant.WitnessIsALowerBound, LossDeclaration.QuorumGoneAfterDeclaration.
     -- class: safety.
     -- law: C6 retention row and claim ends; reclamation, storage, log, history; 07 owns claim lifecycle, 06 the restore carry policy.
+    -- derivation: the lapse clause (a lease lapse judged by a keeper-witnessed lower bound): Lean RTDB.System.Guarantee_RetentionSafety.claim_never_lapses_before_its_retention, from Logkeeper Lease grant_fence_sound and expire_sound, WitnessedTime Stamp.ceiling_admitted and WitnessedInstant.WitnessIsALowerBound alone; the claim is tx receipt_expired, a Lease armed from the receipt's stamped time (an erase's t_e, a Logkeeper Stamp) and ended at the folded keeper floor (rtdb_value::lapse::lapsed). The durable-end and declared-loss clauses and the retention of dependencies are not yet derived.
     for c in Claim:
         c.end == null implies (for o in c.depends_on: o.readable and not o.retired)
 }
