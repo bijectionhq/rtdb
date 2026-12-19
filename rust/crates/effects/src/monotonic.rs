@@ -83,6 +83,18 @@ impl Sub<Tick> for Tick {
     }
 }
 
+/// What a transport cutoff counts a host suspend on, read beside its scheduling [`Tick`]: the host wall clock, or the
+/// port's suspend-counting clock ([`Monotonic::through_suspend`]). The scheduling tick stops while the host is
+/// suspended, so every cutoff keeps one of these arms. A relayed answer's cutoff is always `ThroughSuspend`
+/// (monotonic-only): no host wall clock reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuspendSample {
+    /// A host wall reading: the cutoff of an authority whose end is a wall-defined instant (a capability expiry).
+    Wall(crate::wall::WallTime),
+    /// A [`Monotonic::through_suspend`] reading of the same port as the tick.
+    ThroughSuspend(Duration),
+}
+
 /// A relay hop's own clock sample, taken before it sends the request a relayed answer replies to (Lean
 /// `Logkeeper.WitnessedTime.Relay`, the anchor `r`). The origin's keeper round begins after the request arrives, so the
 /// true time since this sample bounds the true time since that round began: what the hop carries the origin's witness

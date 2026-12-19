@@ -15,7 +15,7 @@ use std::{
 use parking_lot::Mutex;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Monotonic, RelayAnchor, Tick, WallClock, WallTime};
+use rtdb_effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 use rtdb_value::relay::RelayWitness;
 use rtdb_observe::CertifiedRead;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -107,10 +107,46 @@ impl DeliveryDeadline {
         })
     }
 
-    /// Tightens this deadline on its original clocks.
-    pub fn limited_to(&self, sampled: Tick, wall: WallTime, allowance: Duration) -> Option<Self> {
-        let (_, clock) = self.wall.as_ref()?;
-        let limit = Self::from_clock_sample(sampled, wall, allowance, Arc::clone(&self.monotonic), Arc::clone(clock))?;
+    /// Bound a transport by the allowance at one monotonic-only sample: the scheduling tick and the port's
+    /// suspend-counting clock read beside it. No wall clock reads this cutoff, and the suspend-counting arm, which
+    /// takes the place of the wall arm as the arm that counts a host suspend, is always present.
+    pub fn from_suspend_sample(
+        instant: Tick,
+        through_suspend: Duration,
+        allowance: Duration,
+        monotonic: Arc<dyn Monotonic>,
+    ) -> Option<Self> {
+        Some(Self {
+            instant: instant.checked_add(allowance)?,
+            wall: None,
+            through_suspend: Some(through_suspend.checked_add(allowance)?),
+            monotonic,
+        })
+    }
+
+    /// Bound a transport by the allowance at one sample of either kind ([`SuspendSample`]); a wall sample needs the
+    /// wall clock it was read on.
+    pub fn from_sample(
+        instant: Tick,
+        sample: SuspendSample,
+        allowance: Duration,
+        monotonic: Arc<dyn Monotonic>,
+        wall_clock: Option<&Arc<dyn WallClock>>,
+    ) -> Option<Self> {
+        match sample {
+            SuspendSample::Wall(wall) => {
+                Self::from_clock_sample(instant, wall, allowance, monotonic, Arc::clone(wall_clock?))
+            }
+            SuspendSample::ThroughSuspend(through_suspend) => {
+                Self::from_suspend_sample(instant, through_suspend, allowance, monotonic)
+            }
+        }
+    }
+
+    /// Tightens this deadline by a window sampled on the same port.
+    pub fn limited_to(&self, sampled: Tick, sample: SuspendSample, allowance: Duration) -> Option<Self> {
+        let clock = self.wall.as_ref().map(|(_, clock)| clock);
+        let limit = Self::from_sample(sampled, sample, allowance, Arc::clone(&self.monotonic), clock)?;
         Some(self.earlier(&limit))
     }
 
@@ -185,18 +221,21 @@ impl DeliveryDeadline {
 
     /// A relayed cutoff (Lean `Logkeeper.WitnessedTime.Relay`): the origin's `witness` carried forward by the true time
     /// this host's count since its `anchor` can stand for, judged by Logkeeper's rule, and the time left counted out on
-    /// every arm of this host's clocks at the slowest rate X-5 admits ([`rtdb_value::relay::hop_allowance`]), no
-    /// longer than one answer window. `None` unless the verdict is "not yet": no host wall clock judges a relayed
-    /// answer, and a hop with no witness has nothing to deliver.
-    pub fn relayed(
-        witness: &RelayWitness,
-        anchor: &RelayAnchor,
-        monotonic: Arc<dyn Monotonic>,
-        wall_clock: Arc<dyn WallClock>,
-    ) -> Option<Self> {
+    /// this host's monotonic clocks at the slowest rate X-5 admits ([`rtdb_value::relay::hop_allowance`]), no longer
+    /// than one answer window. Monotonic-only ([`Self::from_suspend_sample`]): no host wall clock judges or bounds a
+    /// relayed answer. `None` unless the verdict is "not yet", and on a port with no suspend-counting clock: a hop with
+    /// no witness has nothing to deliver, and absent evidence of a suspend never extends a window.
+    pub fn relayed(witness: &RelayWitness, anchor: &RelayAnchor, monotonic: Arc<dyn Monotonic>) -> Option<Self> {
+        let (sampled, through_suspend) = (monotonic.now(), monotonic.through_suspend()?);
         let allowance = rtdb_value::relay::hop_allowance(witness, anchor.counted(monotonic.as_ref())?)?.min(GRANT_WINDOW);
-        let wall = wall_clock.now();
-        Self::from_clock_sample(monotonic.now(), wall, allowance, monotonic, wall_clock)
+        Self::from_suspend_sample(sampled, through_suspend, allowance, monotonic)
+    }
+
+    /// One answer window from now on this port's monotonic clocks only: the local bound of a relayed answer, which
+    /// its witness and its peer's credential then shorten. `None` on a port with no suspend-counting clock.
+    pub fn relayed_window(monotonic: Arc<dyn Monotonic>) -> Option<Self> {
+        let (sampled, through_suspend) = (monotonic.now(), monotonic.through_suspend()?);
+        Self::from_suspend_sample(sampled, through_suspend, GRANT_WINDOW, monotonic)
     }
 
     pub async fn writing<T>(
@@ -575,9 +614,8 @@ impl PlaintextDelivery {
 
     /// The transport deadline a release authority sets: `allowance` from its own clock sample, on this delivery's
     /// clocks. None when this delivery has no wall clock to bound a wall-clock sample by.
-    pub fn release_deadline(&self, sampled: Tick, wall: WallTime, allowance: Duration) -> Option<DeliveryDeadline> {
-        let clock = self.wall.as_ref()?;
-        DeliveryDeadline::from_clock_sample(sampled, wall, allowance, Arc::clone(&self.monotonic), Arc::clone(clock))
+    pub fn release_deadline(&self, sampled: Tick, sample: SuspendSample, allowance: Duration) -> Option<DeliveryDeadline> {
+        DeliveryDeadline::from_sample(sampled, sample, allowance, Arc::clone(&self.monotonic), self.wall.as_ref())
     }
 
     pub fn transport_deadline(&self) -> Option<DeliveryDeadline> {
@@ -819,18 +857,11 @@ mod tests {
         assert!(!window.is_live(), "the suspend closed the window");
     }
 
-    /// Scenario 2 (Phase 20): the origin's keeper witness already places the deadline in the past while this host's
-    /// wall clock reads the epoch. The hop judges the carried witness, never its wall clock, and refuses. A hop whose
-    /// witness lost its ceiling to the timestamp range is refused too (`Relay.dropped_witness_refused`).
+    /// Scenario 2 (Phase 20): the origin's keeper witness already places the deadline in the past. The hop judges the
+    /// carried witness and refuses; it reads no wall clock at all. A hop whose witness lost its ceiling to the timestamp
+    /// range is refused too (`Relay.dropped_witness_refused`).
     #[test]
     fn a_relayed_answer_past_its_keeper_deadline_is_refused_whatever_the_wall_clock_says() {
-        struct EpochWall;
-        impl WallClock for EpochWall {
-            fn now(&self) -> WallTime {
-                WallTime::from_secs(0).unwrap()
-            }
-        }
-
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(2),
             rtdb_effects::deterministic::FaultPlan::empty(),
@@ -838,22 +869,54 @@ mod tests {
         let monotonic = Arc::clone(det.effects().monotonic());
         let anchor = RelayAnchor::sample(monotonic.as_ref());
         let late = RelayWitness { floor_us: 40_000_000, ceiling_us: 41_000_000, deadline_us: 35_000_000 };
-        assert!(DeliveryDeadline::relayed(&late, &anchor, Arc::clone(&monotonic), Arc::new(EpochWall)).is_none());
+        assert!(DeliveryDeadline::relayed(&late, &anchor, Arc::clone(&monotonic)).is_none());
         let unbounded = RelayWitness { floor_us: 0, ceiling_us: i64::MAX, deadline_us: i64::MAX };
-        assert!(DeliveryDeadline::relayed(&unbounded, &anchor, Arc::clone(&monotonic), Arc::new(EpochWall)).is_none());
+        assert!(DeliveryDeadline::relayed(&unbounded, &anchor, Arc::clone(&monotonic)).is_none());
         let fresh = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: 3_000_000 };
-        assert!(DeliveryDeadline::relayed(&fresh, &anchor, monotonic, Arc::new(EpochWall)).is_some());
+        let cutoff = DeliveryDeadline::relayed(&fresh, &anchor, monotonic).unwrap();
+        assert!(cutoff.wall.is_none() && cutoff.through_suspend.is_some(), "a relayed cutoff is monotonic-only");
+    }
+
+    /// History 3: a relayed cutoff has no wall arm, so it keeps the suspend-counting arm in its place. A host suspend
+    /// that stops the scheduling clock still closes it, and a port that cannot count a suspend relays nothing (the
+    /// wall arm it replaces counted one). Control: without the suspend the cutoff stays open.
+    #[test]
+    fn a_relayed_cutoff_is_monotonic_only_and_closes_across_a_host_suspend() {
+        struct Suspending {
+            ticks: Arc<dyn Monotonic>,
+            suspended_ms: AtomicU64,
+            counts_suspend: bool,
+        }
+        impl Monotonic for Suspending {
+            fn now(&self) -> Tick { self.ticks.now() }
+            fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> { self.ticks.sleep_until(deadline) }
+            fn yield_now(&self) -> rtdb_effects::Pause<'_> { self.ticks.yield_now() }
+            fn cooperate(&self) -> rtdb_effects::Pause<'_> { self.ticks.cooperate() }
+            fn through_suspend(&self) -> Option<Duration> {
+                self.counts_suspend.then(|| Duration::from_millis(self.suspended_ms.load(Ordering::SeqCst)))
+            }
+        }
+
+        let ticks = rtdb_effects::system::monotonic();
+        let wire = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: i64::MAX };
+        let suspending = Arc::new(Suspending { ticks: Arc::clone(&ticks), suspended_ms: AtomicU64::new(0), counts_suspend: true });
+        let monotonic: Arc<dyn Monotonic> = suspending.clone();
+        let cutoff = DeliveryDeadline::relayed(&wire, &RelayAnchor::sample(monotonic.as_ref()), Arc::clone(&monotonic)).unwrap();
+        let window = DeliveryDeadline::relayed_window(Arc::clone(&monotonic)).unwrap();
+        assert!(cutoff.is_live() && window.is_live());
+        assert!(cutoff.wall.is_none() && window.wall.is_none());
+        suspending.suspended_ms.store(u64::try_from(GRANT_WINDOW.as_millis()).unwrap(), Ordering::SeqCst);
+        assert!(monotonic.now() < cutoff.instant(), "the scheduling clock did not move");
+        assert!(!cutoff.is_live() && !window.is_live(), "the suspend closed both relayed cutoffs");
+
+        let blind: Arc<dyn Monotonic> =
+            Arc::new(Suspending { ticks, suspended_ms: AtomicU64::new(0), counts_suspend: false });
+        assert!(DeliveryDeadline::relayed(&wire, &RelayAnchor::sample(blind.as_ref()), Arc::clone(&blind)).is_none());
+        assert!(DeliveryDeadline::relayed_window(blind).is_none());
     }
 
     #[test]
     fn a_relayed_cutoff_counts_the_carried_window_at_the_slowest_clock_rate() {
-        struct FixedWall;
-        impl WallClock for FixedWall {
-            fn now(&self) -> WallTime {
-                WallTime::from_secs(0).unwrap()
-            }
-        }
-
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(3),
             rtdb_effects::deterministic::FaultPlan::empty(),
@@ -863,16 +926,16 @@ mod tests {
             let before = monotonic.now();
             let anchor = RelayAnchor::sample(monotonic.as_ref());
             let wire = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: 3_000_000 };
-            let window = DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic), Arc::new(FixedWall)).unwrap();
+            let window = DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic)).unwrap();
             assert!(window.instant() <= before.saturating_add(Duration::from_secs(2)));
             assert!(window.instant() > before.saturating_add(Duration::from_secs(1)));
             monotonic.sleep(Duration::from_secs(1)).await;
-            let later = DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic), Arc::new(FixedWall)).unwrap();
+            let later = DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic)).unwrap();
             assert!(later.instant() <= before.saturating_add(Duration::from_secs(2)), "the hop's elapsed count is carried");
             monotonic.sleep(Duration::from_secs(1)).await;
-            assert!(DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic), Arc::new(FixedWall)).is_none());
+            assert!(DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic)).is_none());
             let open = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: i64::MAX };
-            let capped = DeliveryDeadline::relayed(&open, &RelayAnchor::sample(monotonic.as_ref()), Arc::clone(&monotonic), Arc::new(FixedWall)).unwrap();
+            let capped = DeliveryDeadline::relayed(&open, &RelayAnchor::sample(monotonic.as_ref()), Arc::clone(&monotonic)).unwrap();
             assert!(capped.instant() <= monotonic.now().saturating_add(GRANT_WINDOW));
         });
     }

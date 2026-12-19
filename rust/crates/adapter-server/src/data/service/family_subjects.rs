@@ -480,7 +480,7 @@ impl FamilySubjects {
                 let release = capability.authorize_member_page(root.0, now)
                     .and_then(|permit| permit.into_answer_release(sampled, now)).map_err(member_error)?;
                 let witness = from_wire_witness(result.relay_witness.as_ref().ok_or_else(relay_read_deadline)?);
-                let cutoff = DeliveryCutoff::relayed(&witness, &anchor, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
+                let cutoff = DeliveryCutoff::relayed(&witness, &anchor, Arc::clone(&self.monotonic))
                     .and_then(|cutoff| cutoff.bounded_by(&release)).ok_or_else(relay_read_deadline)?;
                 return Ok(MemberPage { reply, delivery: Delivery::Remote { cutoff, release, witness } });
             }
@@ -792,7 +792,7 @@ impl FamilySubjects {
         &self, session: &rtdb_identity::network_caps::RelaySession, metadata: &MetadataMap, anchor: &RelayAnchor,
     ) -> Result<Delivery, Status> {
         let witness = relay_witness(metadata).ok_or_else(relay_read_deadline)?;
-        let RelayAnswer { cutoff, release, witness } = RelayAnswer::new(session, witness, anchor, &self.monotonic, &self.wall)
+        let RelayAnswer { cutoff, release, witness } = RelayAnswer::new(session, witness, anchor, &self.monotonic)
             .ok_or_else(relay_read_deadline)?;
         Ok(Delivery::Remote { cutoff, release, witness })
     }

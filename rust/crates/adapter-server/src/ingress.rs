@@ -219,7 +219,7 @@ impl RoutedIngress {
             return Err(refused());
         }
         let witness = value.to_str().ok().and_then(rtdb_database::delivery::parse_relay_witness_header).ok_or_else(refused)?;
-        let witness = RelayAnswer::new(peer, witness, anchor, self.effects.monotonic(), self.effects.wall())
+        let witness = RelayAnswer::new(peer, witness, anchor, self.effects.monotonic())
             .and_then(|answer| answer.admit(fence)).ok_or_else(refused)?;
         let value = rtdb_database::delivery::relay_witness_header(&witness).parse().map_err(|_| refused())?;
         response.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, value);

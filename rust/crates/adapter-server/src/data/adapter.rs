@@ -1816,8 +1816,8 @@ mod tests {
             let custody = view.grant().await.unwrap();
             let release = call.answer_release().await.unwrap();
             let [window] = release.windows() else { panic!("an exact read permit carries exactly its own window") };
-            let authority = rtdb_database::delivery::DeliveryCutoff::from_clock_sample(
-                window.sampled, window.wall, window.allowance, Arc::clone(&monotonic), Arc::clone(&wall),
+            let authority = rtdb_database::delivery::DeliveryCutoff::from_sample(
+                window.sampled, window.clock, window.allowance, Arc::clone(&monotonic), &wall,
             ).unwrap();
             let custody_end = custody.transport_deadline().unwrap();
             assert!(custody_end.covers(&authority) && !authority.covers(&custody_end));

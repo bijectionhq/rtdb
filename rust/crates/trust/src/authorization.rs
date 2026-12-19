@@ -245,7 +245,7 @@ fn bounded_release(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall:
     if allowance.is_zero() {
         return Err(invalid_grant());
     }
-    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, wall, allowance }))
+    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, clock: rtdb_effects::SuspendSample::Wall(wall), allowance }))
 }
 
 pub(crate) fn authorize_footprint(

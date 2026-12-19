@@ -38,6 +38,15 @@ pub fn hop_allowance(witness: &RelayWitness, counted: Duration) -> Option<Durati
     counted_within(witness.left_us(elapsed_bound_us(counted)?)?).filter(|allowance| !allowance.is_zero())
 }
 
+/// A catalog `Credential` held across the hop (Lean `Logkeeper.Catalog.Credential.relay_use_precedes_end`): a lease
+/// pending at `fence_us` (a relay peer certificate's `not_after`, µs since the Unix epoch), live on the same carried
+/// witness that judges the answer ([`RelayWitness::credential_margin_us`]). The count the hop may still use it for:
+/// within the largest margin it is live by, counted at the slowest rate X-5 admits. `None` once it is not live on the
+/// carried witness: no host wall clock reads the credential's end.
+pub fn credential_allowance(witness: &RelayWitness, counted: Duration, fence_us: i64) -> Option<Duration> {
+    counted_within(witness.credential_margin_us(elapsed_bound_us(counted)?, fence_us)?).filter(|allowance| !allowance.is_zero())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,6 +66,19 @@ mod tests {
         let late = RelayWitness { floor_us: 40_000_000, ceiling_us: 41_000_000, deadline_us: 35_000_000 };
         assert_eq!(late.judge(0), logkeeper_law::DeadlineVerdict::Past);
         assert_eq!(hop_allowance(&late, Duration::ZERO), None);
+    }
+
+    /// History 3: the peer certificate expires at true time 10 s. Round [0, 0], counted 3 s (4.5 s carried): the
+    /// credential is live for a count that stands for under 5.5 s. Counted 7 s (10.5 s carried) it is not live, whatever
+    /// a slow host wall clock would say of `not_after`.
+    #[test]
+    fn a_peer_certificate_is_judged_on_the_carried_witness_not_the_wall_clock() {
+        let wire = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: i64::MAX };
+        let not_after = 10_000_000;
+        let allowance = credential_allowance(&wire, Duration::from_secs(3), not_after).unwrap();
+        assert!(elapsed_bound_us(Duration::from_secs(3)).unwrap() + elapsed_bound_us(allowance).unwrap() < not_after as u64);
+        assert_eq!(credential_allowance(&wire, Duration::from_secs(7), not_after), None);
+        assert_eq!(credential_allowance(&wire, Duration::ZERO, 0), None);
     }
 
     #[test]

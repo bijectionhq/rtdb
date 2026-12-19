@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use rtdb_effects::{Tick, WallTime};
+use rtdb_effects::{SuspendSample, Tick};
 
 /// The authority to put one answer page on a client transport, bounded by each window its authorities carry.
 #[must_use = "an answer release is consumed by the handoff it authorizes"]
@@ -16,11 +16,13 @@ pub struct AnswerRelease {
     bounds: Vec<ReleaseWindow>,
 }
 
-/// The transport window one consumed authority leaves: `allowance` from one monotonic and wall clock sample.
+/// The transport window one consumed authority leaves: `allowance` from one scheduling tick and, read beside it, the
+/// clock that counts a host suspend ([`SuspendSample`]): the wall clock for an authority whose end is a wall-defined
+/// instant, the port's suspend-counting clock for a relayed answer, which no wall clock reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReleaseWindow {
     pub sampled: Tick,
-    pub wall: WallTime,
+    pub clock: SuspendSample,
     pub allowance: Duration,
 }
 
@@ -39,25 +41,26 @@ impl AnswerRelease {
     /// Consumes the serving connection's proof for this answer, judged by the keeper witness the answer carries
     /// (Lean `Logkeeper.WitnessedTime.Relay`): the origin's witness carried forward by the true time this host's count
     /// since its `anchor` (sampled before it sent the request) can stand for, released only while Logkeeper's rule
-    /// says "not yet" ([`rtdb_value::relay::hop_allowance`]). No host wall clock judges the answer, and no relay hop
-    /// re-arms its origin's window. The window is further bounded by the peer proof's own deadline, its certificate's
-    /// `not_after` (an identity lifetime, which can only shorten it) and one local thirty-second answer window.
+    /// says "not yet" ([`rtdb_value::relay::hop_allowance`]), and only while the peer's certificate, a catalog
+    /// `Credential` pending at its `not_after`, is live on that same carried witness
+    /// ([`rtdb_value::relay::credential_allowance`], Lean `Logkeeper.Catalog.Credential.relay_use_precedes_end`).
+    /// No host wall clock judges the answer or the certificate's end, and no relay hop re-arms its origin's window.
+    /// The window is monotonic-only (`SuspendSample::ThroughSuspend`), at most one local thirty-second answer window,
+    /// and `None` on a port that cannot count a host suspend.
     #[cfg(feature = "relay")]
     pub fn relayed(
         peer: rtdb_identity::network_caps::RelayPeer, witness: &rtdb_value::relay::RelayWitness,
-        anchor: &rtdb_effects::RelayAnchor, monotonic: &dyn rtdb_effects::Monotonic, wall: WallTime,
+        anchor: &rtdb_effects::RelayAnchor, monotonic: &dyn rtdb_effects::Monotonic,
     ) -> Option<Self> {
-        let sampled = monotonic.now();
-        let (deadline, not_after) = peer.into_bounds();
-        let held = rtdb_value::relay::hop_allowance(witness, anchor.counted(monotonic)?)?;
-        let allowance = held
-            .min(WallTime::from_system_time(not_after).duration_since(wall)?)
-            .min(deadline.checked_duration_since(sampled)?)
+        let (sampled, through_suspend) = (monotonic.now(), monotonic.through_suspend()?);
+        let counted = anchor.counted(monotonic)?;
+        let allowance = rtdb_value::relay::hop_allowance(witness, counted)?
+            .min(rtdb_value::relay::credential_allowance(witness, counted, peer.credential_fence_us())?)
             .min(Duration::from_secs(30));
-        if allowance.is_zero() || wall == WallTime::MIN || wall == WallTime::MAX {
+        if allowance.is_zero() {
             return None;
         }
-        Some(Self::bounded(ReleaseWindow { sampled, wall, allowance }))
+        Some(Self::bounded(ReleaseWindow { sampled, clock: SuspendSample::ThroughSuspend(through_suspend), allowance }))
     }
 
     /// The release of one page that reads under both `self` and `other`, bounded by every window of each.
@@ -81,12 +84,12 @@ impl AnswerRelease {
 mod tests {
     use std::time::Duration;
 
-    use rtdb_effects::{Tick, WallTime};
+    use rtdb_effects::{SuspendSample, Tick, WallTime};
 
     use super::{AnswerRelease, ReleaseWindow};
 
     fn window(sampled: Tick, allowance: u64) -> ReleaseWindow {
-        ReleaseWindow { sampled, wall: WallTime::from_micros(1), allowance: Duration::from_secs(allowance) }
+        ReleaseWindow { sampled, clock: SuspendSample::Wall(WallTime::from_micros(1)), allowance: Duration::from_secs(allowance) }
     }
 
     #[test]

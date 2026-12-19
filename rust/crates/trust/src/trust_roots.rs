@@ -703,7 +703,7 @@ mod tests {
         let fresh_until = read.fresh_until();
         let release = read.into_answer_release(&capability, sampled, now).unwrap();
         let [window] = release.windows() else { panic!("a read permit releases under exactly its own window") };
-        assert_eq!((window.sampled, window.wall), (sampled, now));
+        assert_eq!((window.sampled, window.clock), (sampled, rtdb_effects::SuspendSample::Wall(now)));
         assert!(window.allowance <= fresh_until.checked_duration_since(sampled).unwrap());
         assert!(window.allowance <= Duration::from_micros(9_999_999));
 

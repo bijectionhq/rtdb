@@ -272,7 +272,7 @@ impl RoutedIngress {
     fn fence_family_answer(
         &self, peer: &RelaySession, fence: &StreamEgress, witness: RelayWitness, anchor: &RelayAnchor,
     ) -> Result<RelayWitness, Status> {
-        RelayAnswer::new(peer, witness, anchor, self.effects.monotonic(), self.effects.wall())
+        RelayAnswer::new(peer, witness, anchor, self.effects.monotonic())
             .and_then(|answer| answer.admit(fence)).ok_or_else(unavailable)
     }
 }

@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 pub use cpu::CpuMeter;
 pub use entropy::Entropy;
-pub use monotonic::{Monotonic, Pause, RelayAnchor, Tick};
+pub use monotonic::{Monotonic, Pause, RelayAnchor, SuspendSample, Tick};
 pub use wall::{Skew, Skewed, WallClock, WallTime};
 
 /// Root-assembled bundle of passive host effects.

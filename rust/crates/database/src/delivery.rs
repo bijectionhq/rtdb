@@ -1,7 +1,7 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
 use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis, serving::SpeculativeReadRelease};
-use rtdb_effects::{Monotonic, RelayAnchor, Tick, WallClock, WallTime};
+use rtdb_effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 pub use rtdb_value::relay::RelayWitness;
 pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleaseHold};
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};
@@ -48,12 +48,24 @@ impl DeliveryCutoff {
         DeliveryDeadline::from_clock_sample(now, wall_now, allowance, monotonic, wall).map(Self)
     }
 
-    /// The cutoff of a relayed answer, judged by the keeper `witness` it carries and this hop's `anchor`
-    /// ([`DeliveryDeadline::relayed`], Lean `Logkeeper.WitnessedTime.Relay`).
-    pub fn relayed(
-        witness: &RelayWitness, anchor: &RelayAnchor, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+    /// The cutoff of one authority's release window on this cell's clocks: a wall sample needs `wall`, a monotonic-only
+    /// (relayed) sample reads no wall clock.
+    pub fn from_sample(
+        sampled: Tick, sample: SuspendSample, allowance: Duration, monotonic: Arc<dyn Monotonic>, wall: &Arc<dyn WallClock>,
     ) -> Option<Self> {
-        DeliveryDeadline::relayed(witness, anchor, monotonic, wall).map(Self)
+        DeliveryDeadline::from_sample(sampled, sample, allowance, monotonic, Some(wall)).map(Self)
+    }
+
+    /// The cutoff of a relayed answer, judged by the keeper `witness` it carries and this hop's `anchor`
+    /// ([`DeliveryDeadline::relayed`], Lean `Logkeeper.WitnessedTime.Relay`): monotonic-only.
+    pub fn relayed(witness: &RelayWitness, anchor: &RelayAnchor, monotonic: Arc<dyn Monotonic>) -> Option<Self> {
+        DeliveryDeadline::relayed(witness, anchor, monotonic).map(Self)
+    }
+
+    /// One answer window on this cell's monotonic clocks only, the local bound of a relayed answer
+    /// ([`DeliveryDeadline::relayed_window`]).
+    pub fn relayed_window(monotonic: Arc<dyn Monotonic>) -> Option<Self> {
+        DeliveryDeadline::relayed_window(monotonic).map(Self)
     }
 
     pub fn answer_window(monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Self {
@@ -63,7 +75,7 @@ impl DeliveryCutoff {
     /// The cutoff a relay may report downstream, including every authority window.
     pub fn bounded_by(&self, release: &AnswerRelease) -> Option<Self> {
         release.windows().iter().try_fold(self.clone(), |cutoff, window| {
-            cutoff.0.limited_to(window.sampled, window.wall, window.allowance).map(Self)
+            cutoff.0.limited_to(window.sampled, window.clock, window.allowance).map(Self)
         })
     }
 
@@ -133,7 +145,7 @@ impl DeliveryGrant {
     /// The earliest transport deadline the windows of `release` set on this grant's clocks, consuming it.
     fn release_deadline(&self, release: AnswerRelease) -> Result<Option<DeliveryDeadline>> {
         release.into_bounds().into_iter().try_fold(None, |earliest: Option<DeliveryDeadline>, window| {
-            let deadline = self.0.release_deadline(window.sampled, window.wall, window.allowance).ok_or_else(|| {
+            let deadline = self.0.release_deadline(window.sampled, window.clock, window.allowance).ok_or_else(|| {
                 Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer release window cannot bound this delivery")
             })?;
             Ok(Some(earliest.map_or_else(|| deadline.clone(), |earliest| earliest.earlier(&deadline))))

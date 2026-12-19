@@ -292,7 +292,7 @@ pub(crate) fn relayed_feed(
     mut replies: Replies<proto::ChangesReply>, session: RelaySession, anchor: RelayAnchor,
     monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, routed: bool,
 ) -> Replies<proto::ChangesReply> {
-    let (ticks, clock) = (Arc::clone(&monotonic), Arc::clone(&wall));
+    let ticks = Arc::clone(&monotonic);
     let feed = async_stream::try_stream! {
         let mut held: Option<RelayWitness> = None;
         while let Some(reply) = replies.next().await {
@@ -300,7 +300,7 @@ pub(crate) fn relayed_feed(
             let arrived = from_wire_witness(reply.relay_witness.as_ref().ok_or_else(relay_read_deadline)?);
             let judged = held.map_or(arrived, |held| held.meet(&arrived));
             held = Some(judged);
-            let release = AnswerRelease::relayed(session.answer(), &judged, &anchor, ticks.as_ref(), clock.now())
+            let release = AnswerRelease::relayed(session.answer(), &judged, &anchor, ticks.as_ref())
                 .ok_or_else(relay_read_deadline)?;
             yield FeedFrame::Released(vec![reply], release);
         }
@@ -339,8 +339,8 @@ async fn read_authority_cutoff(
     wall: &Arc<dyn WallClock>,
 ) -> Result<Option<DeliveryCutoff>, Status> {
     read_release(admitted, call).await?.windows().iter().try_fold(cutoff, |cutoff, window| {
-        let authority = DeliveryCutoff::from_clock_sample(
-            window.sampled, window.wall, window.allowance, Arc::clone(monotonic), Arc::clone(wall),
+        let authority = DeliveryCutoff::from_sample(
+            window.sampled, window.clock, window.allowance, Arc::clone(monotonic), wall,
         ).ok_or_else(|| unavailable_status("The Read authority window cannot bound the answer", RefusalEffect::NotApplied))?;
         Ok(Some(cutoff.map_or_else(|| authority.clone(), |cutoff| cutoff.earlier(&authority))))
     })
@@ -579,14 +579,15 @@ pub(crate) struct RelayAnswer {
 }
 
 impl RelayAnswer {
-    /// Judges `witness` carried forward from `anchor`, this hop's sample before it sent the request
-    /// ([`AnswerRelease::relayed`]); `None` unless Logkeeper's rule says "not yet".
+    /// Judges `witness` carried forward from `anchor`, this hop's sample before it sent the request, and the peer's
+    /// certificate as a credential on that same carried witness ([`AnswerRelease::relayed`]); `None` unless
+    /// Logkeeper's rule says "not yet" and the credential is live. The cutoff is monotonic-only: no host wall clock
+    /// bounds a relayed answer ([`DeliveryCutoff::relayed_window`]).
     pub(crate) fn new(
         peer: &RelaySession, witness: RelayWitness, anchor: &RelayAnchor, monotonic: &Arc<dyn Monotonic>,
-        wall: &Arc<dyn WallClock>,
     ) -> Option<Self> {
-        let release = AnswerRelease::relayed(peer.answer(), &witness, anchor, monotonic.as_ref(), wall.now())?;
-        let cutoff = DeliveryCutoff::answer_window(Arc::clone(monotonic), Arc::clone(wall)).bounded_by(&release)?;
+        let release = AnswerRelease::relayed(peer.answer(), &witness, anchor, monotonic.as_ref())?;
+        let cutoff = DeliveryCutoff::relayed_window(Arc::clone(monotonic))?.bounded_by(&release)?;
         Some(Self { release, cutoff, witness })
     }
 
@@ -835,7 +836,7 @@ impl DataService {
                 }).await?;
                 observe_wire_edep(report, reply.get_ref().edep_evidence.as_ref(), None)?;
                 let witness = relay_witness(reply.metadata()).ok_or_else(relay_read_deadline)?;
-                let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic, &self.0.wall)
+                let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic)
                     .and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;
                 reply.metadata_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
                 if admitted.routed_delivery() {
@@ -1508,7 +1509,7 @@ impl DataService {
             }
         }
         let witness = relay_witness(reply.metadata()).ok_or_else(relay_read_deadline)?;
-        let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic, &self.0.wall)
+        let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic)
             .and_then(|answer| answer.admit(egress))
             .ok_or_else(relay_read_deadline)?;
         reply.metadata_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
@@ -1705,7 +1706,7 @@ impl DataService {
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
         let wire_witness = if replies.metadata().contains_key(GATEWAY_RELAY_WITNESS_HEADER) {
             let witness = relay_witness(replies.metadata()).ok_or_else(relay_read_deadline)?;
-            let answer = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic, &self.0.wall).ok_or_else(relay_read_deadline)?;
+            let answer = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic).ok_or_else(relay_read_deadline)?;
             Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)
         } else {
             None
@@ -2311,29 +2312,38 @@ mod tests {
     }
 
     /// Scenario 2 (Phase 20, Lean `Logkeeper.WitnessedTime.Relay`): a relay releases an answer only while the origin's
-    /// keeper witness, carried forward from the relay's anchor, says "not yet", whatever the relay's wall clock reads.
-    /// The certificate clocks still bound the window.
+    /// keeper witness, carried forward from the relay's anchor, says "not yet". History 3 (Phase 21, Lean
+    /// `Logkeeper.Catalog.Credential.relay_use_precedes_end`): the peer certificate is a credential judged on that same
+    /// carried witness, so an origin witness at or past `not_after` refuses the answer and one just before it shortens
+    /// the window, whatever this host's wall clock reads. The window is monotonic-only.
     #[tokio::test]
-    async fn relay_requires_a_live_carried_witness_and_both_certificate_clocks() {
+    async fn relay_requires_a_live_carried_witness_and_a_live_peer_credential() {
         use std::time::Duration;
-        use rtdb_effects::WallTime;
+        use rtdb_effects::SuspendSample;
 
         let peer = relay_session().await;
         let monotonic = rtdb_effects::system::monotonic();
         let anchor = RelayAnchor::sample(monotonic.as_ref());
-        let wall = rtdb_effects::system::wall().now();
         let witness = |deadline_us| RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us };
-        let mint = |deadline_us| AnswerRelease::relayed(peer.answer(), &witness(deadline_us), &anchor, monotonic.as_ref(), wall);
+        let mint = |deadline_us| AnswerRelease::relayed(peer.answer(), &witness(deadline_us), &anchor, monotonic.as_ref());
         assert!(mint(0).is_none(), "a deadline at the floor is past");
         let late = RelayWitness { floor_us: 40_000_000, ceiling_us: 41_000_000, deadline_us: 35_000_000 };
-        assert!(AnswerRelease::relayed(peer.answer(), &late, &anchor, monotonic.as_ref(), wall).is_none());
+        assert!(AnswerRelease::relayed(peer.answer(), &late, &anchor, monotonic.as_ref()).is_none());
         let short = mint(5_000_000).unwrap().windows()[0].allowance;
         assert!(short <= Duration::from_millis(3_334) && short > Duration::from_secs(3));
-        assert_eq!(mint(i64::MAX).unwrap().windows()[0].allowance, Duration::from_secs(30));
+        let open = mint(i64::MAX).unwrap();
+        assert_eq!(open.windows()[0].allowance, Duration::from_secs(30));
+        assert!(matches!(open.windows()[0].clock, SuspendSample::ThroughSuspend(_)), "no wall clock bounds a relayed release");
         let unbounded = RelayWitness { floor_us: 0, ceiling_us: i64::MAX, deadline_us: i64::MAX };
-        assert!(AnswerRelease::relayed(peer.answer(), &unbounded, &anchor, monotonic.as_ref(), wall).is_none());
-        let (_, not_after) = peer.answer().into_bounds();
-        assert!(AnswerRelease::relayed(peer.answer(), &witness(i64::MAX), &anchor, monotonic.as_ref(), WallTime::from_system_time(not_after)).is_none());
+        assert!(AnswerRelease::relayed(peer.answer(), &unbounded, &anchor, monotonic.as_ref()).is_none());
+
+        let not_after = peer.answer().credential_fence_us();
+        let expired = RelayWitness { floor_us: not_after - 1, ceiling_us: not_after, deadline_us: i64::MAX };
+        assert!(AnswerRelease::relayed(peer.answer(), &expired, &anchor, monotonic.as_ref()).is_none(),
+            "a certificate whose end the carried witness does not place in the future releases nothing");
+        let ending = RelayWitness { floor_us: not_after - 3_000_000, ceiling_us: not_after - 3_000_000, deadline_us: i64::MAX };
+        let window = AnswerRelease::relayed(peer.answer(), &ending, &anchor, monotonic.as_ref()).unwrap().windows()[0].allowance;
+        assert!(window < Duration::from_secs(2) && window > Duration::from_secs(1), "the credential shortens the window: {window:?}");
     }
 
     #[tokio::test]

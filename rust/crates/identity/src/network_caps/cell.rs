@@ -98,7 +98,7 @@ impl CellChannel {
         if self.usage != Usage::Server || !route || !peer.scope.is_data() || peer.scope.pool() != pool {
             return Err(invalid("The relay did not authenticate a server of the requested data pool"));
         }
-        Ok(RelaySession { deadline: self.deadline(), not_after: peer.not_after })
+        Ok(RelaySession { fence_us: credential_fence_us(peer.not_after)? })
     }
 
     /// Hands the admitted stream to a protocol driver that keeps its own per-connection proof.
@@ -107,30 +107,41 @@ impl CellChannel {
     }
 }
 
-/// The server certificate lifetime on one authenticated pool connection.
+/// The server certificate on one authenticated pool connection, as a catalog `Credential` (Lean
+/// `Logkeeper.Catalog.Credential`): a lease pending at its fence, the certificate's `not_after` in µs since the Unix
+/// epoch (`Lease.pendingAt`). Its end is judged on the keeper witness each relayed answer carries
+/// (`rtdb_trust::release::AnswerRelease::relayed`), never on this host's wall clock nor on the handshake's wall-derived
+/// cutoff, which only closes the transport.
 #[derive(Clone)]
 pub struct RelaySession {
-    deadline: Tick,
-    not_after: SystemTime,
+    fence_us: i64,
 }
 
 impl RelaySession {
-    /// One answer on this connection, inheriting both exclusive handshake bounds.
+    /// One answer on this connection, under the same credential.
     pub fn answer(&self) -> RelayPeer {
-        RelayPeer { deadline: self.deadline, not_after: self.not_after }
+        RelayPeer { fence_us: self.fence_us }
     }
 }
 
-/// Move-only evidence for a single relayed release.
+/// Move-only evidence for a single relayed release: the peer certificate's credential.
 pub struct RelayPeer {
-    deadline: Tick,
-    not_after: SystemTime,
+    fence_us: i64,
 }
 
 impl RelayPeer {
-    pub fn into_bounds(self) -> (Tick, SystemTime) {
-        (self.deadline, self.not_after)
+    /// The credential's fence, µs since the Unix epoch: the instant its end is judged at.
+    pub fn credential_fence_us(self) -> i64 {
+        self.fence_us
     }
+}
+
+/// A certificate `not_after` as a credential fence in µs since the Unix epoch, rounded down (a fence never later than
+/// the certificate's own end); refused before the epoch or past the `i64` carrier.
+fn credential_fence_us(not_after: SystemTime) -> Result<i64> {
+    not_after.duration_since(SystemTime::UNIX_EPOCH).ok()
+        .and_then(|since| i64::try_from(since.as_micros()).ok())
+        .ok_or_else(|| invalid("The relay peer certificate lifetime is outside the credential range"))
 }
 
 impl AsyncRead for CellChannel {

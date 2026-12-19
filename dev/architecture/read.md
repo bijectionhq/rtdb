@@ -733,7 +733,7 @@ This section records how release is gated, the endgame in which every release sp
 ### The release authority
 
 - `rtdb_trust::release::AnswerRelease` is the authority to put one answer page on a client transport.
-  It is move-only and its fields are private: the windows its authorities leave, each `allowance` from one monotonic and wall clock sample.
+  It is move-only and its fields are private: the windows its authorities leave, each `allowance` from one scheduling tick and one suspend-counting sample beside it (`rtdb_effects::SuspendSample`): the wall clock for a permit whose chain expiry is a wall instant, the suspend-counting clock for a relayed answer.
   `AnswerRelease::and` joins the releases of a page that reads several databases, keeping every window of each.
 - The complete list of mints, each consuming a reviewed authority by value:
   1. `Authorized<DatabaseTarget>::into_answer_release`, which requires Read on the chain it was advanced for and is bounded by the earlier of the permit's freshness and the chain's expiry.
@@ -744,7 +744,9 @@ This section records how release is gated, the endgame in which every release sp
   5. `rtdb_auth::ConfiguredFootprint::into_answer_release` consumes a whole-database ReadFootprint grant admitted by `Principal::configured_footprint`.
      Both configured consumers call `AnswerRelease::for_configured_read` because configured grants carry no window of their own.
   6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection, the origin's keeper witness the answer carries (`rtdb_value::relay::RelayWitness`, Logkeeper's `law::RelayWitness`) and the hop's `rtdb_effects::RelayAnchor`, sampled before it sent the request.
-     It takes the earliest of the witness's allowance, the certificate's `not_after`, the peer deadline and 30 seconds from the local clock sample.
+     It takes the earliest of the witness's allowance, the peer certificate's credential allowance and 30 seconds from the local clock sample.
+     The certificate is a catalog `Credential` (a lease pending at its `not_after`, carried by `RelayPeer` as a fence in µs) judged live on the same carried witness (`rtdb_value::relay::credential_allowance`, Logkeeper `law::RelayWitness::credential_margin_us`), never against the host wall clock or the handshake's wall-derived cutoff.
+     The window is monotonic-only: it is sampled on the scheduling clock and the suspend-counting clock (`SuspendSample::ThroughSuspend`), and a port without a suspend-counting clock mints none.
      The allowance is Logkeeper's judgement of the witness carried forward by what the hop's count since its anchor can stand for at the slowest rate Premise ledger X-5 admits (`rtdb_value::relay::hop_allowance`), so a hop never re-arms its origin's window and no host wall clock judges it (spec/erasure.allium, Read-time family admission).
      The adapter enables Trust's `relay` feature to use the private proof owned by `rtdb-identity`.
   7. `Authorized<DirectoryPageTarget>::into_answer_release` consumes the permit that `AdmittedCapability::authorize_directory_page` issues for one selection at the current root observation.
