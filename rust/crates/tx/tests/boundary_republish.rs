@@ -221,6 +221,118 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
     assert_eq!(err.code, rtdb_tx::errors::MULTI_REPLAY);
     assert_eq!(
         err.message.as_deref(),
-        Some("The publication names a catalog root other than the applied one"),
+        Some("The re-published root is not the applied catalog"),
     );
+}
+
+#[tokio::test]
+async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
+    let database = Uuid::from_u128(78);
+    let catalogs = test_catalogs();
+    let empty = roots::empty(database, &catalogs);
+    let table = TableRef::new("public", "docs");
+    let schema = TableCatalog::from_schema(
+        vec![TableEntry { oid: 1, table: table.clone(), slug: TableSlug::for_oid(1) }],
+        BTreeMap::from([(table, TableMeta::default())]),
+    )
+    .unwrap();
+    let root_lsn = RootLsn(7);
+    // Realistic wall-clock timestamp so `with_published` strictly advances `readable_from` above `Timestamp::MIN`.
+    let system_time = Timestamp(1_766_000_000_000_000);
+    let meta = empty
+        .meta
+        .advance(TimedCut {
+            basis: Cut::new(database.into_bytes(), root_lsn.0),
+            system_time,
+        })
+        .unwrap();
+    let window = meta.readable_window();
+    // Root image written BEFORE its own `with_published` folds `readable_from = system_time - window`.
+    let seeded_catalog = empty.catalog().with_table_catalog(Arc::new(schema));
+    let image = seeded_catalog
+        .with_head_image_with(&meta, &BaseHead, &roots::base_inventory())
+        .unwrap();
+    let (root, sealed) = roots::write_root(&image, empty.catalog(), root_lsn, &catalogs.store)
+        .await
+        .unwrap();
+    let publish = RootPublish {
+        frontier: Version(root_lsn.0),
+        through: root_lsn,
+        root: root.digest,
+        codec: 1,
+        chain: [11; 32],
+        fold: sealed.fold_digest(root_lsn).unwrap(),
+        t_through: system_time,
+        reader_lease_floor: Timestamp::MIN,
+        writer_history_floor: 0,
+    };
+    let beacon = |sections| Entry {
+        epoch: WriterEpoch(2),
+        witnessed: Vec::new(),
+        fork: None,
+        coordinates: FrameCoordinates::default(),
+        record: Record::Beacon,
+        sections,
+    };
+
+    // Opening from R folds `with_published`, advancing live `readable_from` strictly above R's stored floor.
+    let mut state = Committed::from_root_object(database, &catalogs, window, publish.clone())
+        .await
+        .unwrap();
+    let advanced_floor = state.transactions.head().catalog().fold().readable_from;
+    assert!(
+        advanced_floor > image.fold().readable_from,
+        "opening R at wall-clock time must advance live readable_from above R's stored image floor"
+    );
+
+    // Empty boundary cut -> concurrent head.meta advance -> re-publish R must succeed and preserve both
+    // the advanced live floor and the immutable `root_catalog` image (so `names_newest_root` still holds if idle).
+    state
+        .apply(
+            Lsn(8),
+            beacon(rtdb_history::Entry::single(&FlushCut::Boundary { end: root_lsn, through_tx: None }).unwrap()),
+            0,
+        )
+        .await
+        .unwrap();
+    let edit = StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY)
+        .at_stage_decision(Timestamp(system_time.0 + 1_000), None)
+        .unwrap();
+    state
+        .apply(Lsn(9), beacon(rtdb_history::Entry::single(&edit).unwrap()), 0)
+        .await
+        .unwrap();
+    state
+        .apply(
+            Lsn(10),
+            beacon(rtdb_history::Entry::single(&RootPublishSection(publish.clone())).unwrap()),
+            0,
+        )
+        .await
+        .unwrap();
+    assert!(state.cut.is_none());
+    assert_eq!(state.newest_root().unwrap().at, Lsn(10));
+    assert_eq!(state.transactions.head().catalog().fold().readable_from, advanced_floor);
+
+    // Without post-cut head.meta advance, re-publishing R must ALSO keep `names_newest_root() == true`
+    // (proving `root_catalog` was not overwritten with the post-`with_published` floor).
+    let mut idle = Committed::from_root_object(database, &catalogs, window, publish.clone())
+        .await
+        .unwrap();
+    idle.apply(
+        Lsn(8),
+        beacon(rtdb_history::Entry::single(&FlushCut::Boundary { end: root_lsn, through_tx: None }).unwrap()),
+        0,
+    )
+    .await
+    .unwrap();
+    idle.apply(
+        Lsn(9),
+        beacon(rtdb_history::Entry::single(&RootPublishSection(publish)).unwrap()),
+        0,
+    )
+    .await
+    .unwrap();
+    assert!(idle.names_newest_root().unwrap());
+    assert_eq!(idle.transactions.head().catalog().fold().readable_from, advanced_floor);
 }
