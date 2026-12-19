@@ -245,10 +245,10 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn pin_feed(&self, request: FeedPinRequest, settlement: Option<rtdb_adapter_api::typed::FeedPinSettlement>) -> Outcome<proto::Cut> {
+    async fn pin_feed(&self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms) -> Outcome<proto::Cut> {
         use rtdb_value::{timestamp::Timestamp, coord::Version};
 
-        assert_eq!(settlement, None);
+        assert_eq!(terms, rtdb_adapter_api::typed::FeedPinTerms::default());
         assert_eq!(
             request,
             FeedPinRequest {

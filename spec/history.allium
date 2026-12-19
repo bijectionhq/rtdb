@@ -662,6 +662,19 @@ rule PinReceiptSettlement {
         pin.freed == ((settles_on == refusal and not applied) or (settles_on == commit and applied))
 }
 
+rule PinAccountQuota {
+    -- A PinFeed request may name the quota account its pin is charged to: the holder's name for it, scoped to the principal, and its installed quota.
+    -- The account's charge is the count of its live pins (rtdb_history::history_pin::PinAccount): there is no separate counter that could drift from the register.
+    -- A new pin that would take the account past its quota is refused CapacityExceeded naming the account (pin-account, pin-quota), before its class is judged.
+    -- A live pin the asking pin's own settling submission releases (armed on its commit) is not charged against it: a replacement within one submission takes the slot over.
+    -- Until that submission settles, the account holds both, so its live pins exceed its quota by at most its pending replacements.
+    -- A renewal that names no account keeps the pin's account.
+    -- Lean Bijection.Laws.Lease: Register.charged, installed_admits_within_quota, acquire_refused_names_account.
+    when: PinAccountAsked(account, pin, handed_over)
+    ensures:
+        pin.admitted == (account.live - handed_over < account.quota)
+}
+
 rule PinRefusalFence {
     -- A refusal answer is about one attempt: a later retry under the same key may still apply.
     -- So a definite refusal with no receipt frees what its refusal frees only together with a fence on its key.

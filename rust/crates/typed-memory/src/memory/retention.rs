@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
-    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, PinRegister, PinSettling, SettlesOn,
+    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, PinRegister, PinSettling, PinTerms, SettlesOn,
     check_window, feed_pin_name, feed_renewal, fold_pin, settle_pin, settling_key,
 };
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
@@ -198,7 +198,7 @@ impl MemoryDatabase {
         let held = HistoryPinState {
             time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at),
             after: Some(cursor.version().0), cursor_started: Some(started), class: PinClass::Read,
-            settling: None,
+            settling: None, account: None,
         };
         let held = fold_pin(&name, held, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
         self.retention.holds.insert(name.clone(), held);
@@ -284,10 +284,11 @@ impl MemoryDatabase {
 
     /// Records a named hold under the caller's stable principal identity.
     /// A repeat returns the original hold's cut, including when it extends the expiry.
-    /// `settling` arms the submission whose answer settles the hold, as the hosted register arms it: a repeat that arms
-    /// another settlement records it whatever its expiry, and one that arms nothing keeps the arming.
+    /// `terms` arm the submission whose answer settles the hold and name the quota account it is charged to, as the
+    /// hosted register takes them: a repeat that arms another settlement or names another account records it whatever
+    /// its expiry, and one that arms nothing keeps the arming.
     pub fn pin_feed(
-        &mut self, request: FeedPinRequest, principal: &[u8], settling: Option<PinSettling>, time: Timestamp,
+        &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp,
     ) -> Result<TimedCut> {
         self.require_live()?;
         if request.database != DatabaseId(self.id) {
@@ -299,7 +300,8 @@ impl MemoryDatabase {
         let held = self.retention.holds.get(&name).copied();
         let basis_time = match held {
             Some(held) => {
-                let arms = settling.is_some() && settling != held.settling;
+                let arms = terms.settling.is_some_and(|settling| Some(settling) != held.settling)
+                    || terms.account.is_some_and(|account| Some(account) != held.account);
                 if feed_renewal(&name, held, after, request.until, request.class)?.is_none() && !arms {
                     let at = held.at.expect("a logged hold has a position");
                     return Ok(self.timed_cut(at, &self.history[&at].state));
@@ -320,7 +322,7 @@ impl MemoryDatabase {
         let at = self.next_cut(time)?;
         let pin = HistoryPinState {
             time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
-            settling,
+            settling: terms.settling, account: terms.account,
         };
         check_window(pin)?;
         let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;

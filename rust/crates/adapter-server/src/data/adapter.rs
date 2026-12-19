@@ -1460,18 +1460,24 @@ impl WriteCall {
     /// The history pin runs from the feed cursor's batch until `until`, named by the authenticated
     /// principal and the client's pin id, so that a retry names the same pin. A settlement names its submission by
     /// the key that submission's receipt is recorded under, scoped to the same principal, so the register settles the
-    /// pin from that receipt.
+    /// pin from that receipt. An account is scoped to the principal the same way, so holders never share a quota.
     pub(crate) async fn pin_feed(
-        &self, request: FeedPinRequest, settlement: Option<rtdb_adapter_api::typed::FeedPinSettlement>,
+        &self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms,
     ) -> Outcome<proto::Cut> {
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, request.client_id);
-        let settling = settlement.map(|settlement| {
-            let key = rtdb_typed::submit::receipt_key(&crate::protocol::principal::submit_principal(&self.principal), &settlement.retry_key);
-            rtdb_history::history_pin::PinSettling { request: rtdb_history::history_pin::settling_key(key.as_bytes()), on: settlement.on }
-        });
+        let principal = crate::protocol::principal::submit_principal(&self.principal);
+        let terms = rtdb_history::history_pin::PinTerms {
+            settling: terms.settlement.map(|settlement| {
+                let key = rtdb_typed::submit::receipt_key(&principal, &settlement.retry_key);
+                rtdb_history::history_pin::PinSettling { request: rtdb_history::history_pin::settling_key(key.as_bytes()), on: settlement.on }
+            }),
+            account: terms.account.map(|account| {
+                rtdb_history::history_pin::PinAccount::of(&[principal.as_slice(), &account.holder].concat(), account.quota)
+            }),
+        };
         let recorded = self.lifecycle()
-            .pin_feed(name, request.after.0, request.until, request.class, settling, &self.cancellation).await
+            .pin_feed(name, request.after.0, request.until, request.class, terms, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         Ok(proto::Cut {
             database_id: to_wire(request.database),

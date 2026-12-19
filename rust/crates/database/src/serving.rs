@@ -733,9 +733,9 @@ impl AdapterLifecyclePort<'_> {
     /// register class its holder declared.
     pub async fn pin_feed(
         &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,
-        settling: Option<rtdb_history::history_pin::PinSettling>, cancellation: &CancellationToken,
+        terms: rtdb_history::history_pin::PinTerms, cancellation: &CancellationToken,
     ) -> Result<rtdb_value::coord::TimedCut> {
-        self.0.pin_feed(name, after, until, class, settling, cancellation).await
+        self.0.pin_feed(name, after, until, class, terms, cancellation).await
     }
 
     pub async fn update_cursor_pin(
@@ -2047,9 +2047,9 @@ impl HostedDatabase {
 impl HostedDatabase {
     async fn pin_feed(
         &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,
-        settling: Option<rtdb_history::history_pin::PinSettling>, _cancellation: &CancellationToken,
+        terms: rtdb_history::history_pin::PinTerms, _cancellation: &CancellationToken,
     ) -> Result<rtdb_value::coord::TimedCut> {
-        self.serve(async { self.handle.pin_feed(&name, after, until, class, settling).await }).await
+        self.serve(async { self.handle.pin_feed(&name, after, until, class, terms).await }).await
     }
 
     async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {

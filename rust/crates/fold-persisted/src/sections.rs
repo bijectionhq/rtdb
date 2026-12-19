@@ -45,6 +45,7 @@ pub struct HistoryPin {
     pub class: rtdb_history::history_pin::PinClass,
     /// The request whose receipt settles the pin ([`rtdb_history::history_pin::settle_pin`]).
     pub settling: Option<rtdb_history::history_pin::PinSettling>,
+    pub account: Option<rtdb_history::history_pin::PinAccount>,
 }
 
 impl Schema for HistoryPin {
@@ -62,6 +63,8 @@ impl Schema for HistoryPin {
             pin_class: Some(self.class.number()),
             settling_request: self.settling.map(|settling| settling.request.to_vec()),
             settles_on: self.settling.map(|settling| settling.on.number()),
+            account: self.account.map(|account| account.id.to_vec()),
+            account_quota: self.account.map(|account| account.quota),
         }.encode_to_vec())
     }
 
@@ -79,6 +82,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
         let expires = pin.expires.ok_or_else(|| invalid("A history pin requires its expiry"))?;
         let class = rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?;
         let settling = settling_of(pin.settling_request, pin.settles_on)?;
+        let account = account_of(pin.account, pin.account_quota)?;
         Ok(Self {
             name,
             time,
@@ -88,6 +92,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
             cursor_started: pin.cursor_started_at_micros,
             class,
             settling,
+            account,
         })
     }
 }
@@ -101,6 +106,17 @@ pub(crate) fn settling_of(request: Option<Vec<u8>>, on: Option<i32>) -> Result<O
             on: rtdb_history::history_pin::SettlesOn::from_number(on)?,
         })),
         _ => Err(invalid("A pin names its settling request and the receipt that frees it together")),
+    }
+}
+
+pub(crate) fn account_of(id: Option<Vec<u8>>, quota: Option<u32>) -> Result<Option<rtdb_history::history_pin::PinAccount>> {
+    match (id, quota) {
+        (None, None) => Ok(None),
+        (Some(id), Some(quota)) => Ok(Some(rtdb_history::history_pin::PinAccount {
+            id: id.try_into().map_err(|_| invalid("A pin's account is a 32-byte id"))?,
+            quota,
+        })),
+        _ => Err(invalid("A pin names its account and the account's quota together")),
     }
 }
 
@@ -440,7 +456,7 @@ mod tests {
         let pin = HistoryPin {
             name: "nightly".into(), time: 150, expires: 350,
             after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable,
-            settling: None,
+            settling: None, account: None,
         };
         let framed = Framed::encode(&pin)?.into_untyped();
         assert_eq!(framed.decode::<HistoryPin>()?, pin);
@@ -462,14 +478,14 @@ mod tests {
             original_at: Some(Version(8)),
             cursor_started: Some(33),
             class: rtdb_history::history_pin::PinClass::Read,
-            settling: None,
+            settling: None, account: None,
         };
         assert_eq!(HistoryPin::try_decode(&pin.encode().unwrap()).unwrap(), pin);
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, account: None, account_quota: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, account: None, account_quota: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, account: None, account_quota: None }.encode_to_vec()).is_err());
 
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None, settling_request: None, settles_on: None }.encode_to_vec()).is_err(),
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None, settling_request: None, settles_on: None, account: None, account_quota: None }.encode_to_vec()).is_err(),
             "a pin names its register class");
 
         let released = HistoryPinReleased { name: "nightly".into() };

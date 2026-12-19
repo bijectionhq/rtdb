@@ -603,6 +603,7 @@ impl IndexHead {
                     cursor_started: record.cursor_started.map(Timestamp),
                     class: record.class,
                     settling: record.settling,
+                    account: record.account,
                 };
                 if pin.cursor_started.is_some() {
                     self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;
@@ -1406,7 +1407,7 @@ mod tests {
             Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap().into_untyped(),
             Framed::encode(&HistoryPin {
                 name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
-                settling: None,
+                settling: None, account: None,
             }).unwrap().into_untyped(),
             Framed::encode(&Punctured {
                 issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2),
@@ -1632,7 +1633,7 @@ mod tests {
         let inventory = crate::catalog::roots::base_inventory();
         let limits = crate::meta::HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits);
-        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None })
+        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None })
             .unwrap().into_untyped();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();

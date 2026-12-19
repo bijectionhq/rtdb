@@ -167,7 +167,7 @@ mod tests {
 
     /// The head after folding the history pin `name` logged at `version`.
     fn pin_at(meta: &DbHead, version: u64, name: &str, time: i64, expires: i64, after: Option<u64>) -> Result<DbHead> {
-        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None };
+        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None };
         meta.fold_control(&control_section(&pin), version)
     }
 
@@ -194,7 +194,7 @@ mod tests {
         use rtdb_history::history_pin::{PinClass, PinSettling, SettlesOn, settling_key};
         let armed = |meta: &DbHead, name: &str, on| meta.fold_control(&control_section(&HistoryPin {
             name: name.into(), time: 5, expires: 100, after: None, original_at: None, cursor_started: None, class: PinClass::Durable,
-            settling: Some(PinSettling { request: settling_key(b"append"), on }),
+            settling: Some(PinSettling { request: settling_key(b"append"), on }), account: None,
         }), 1);
         let placed = armed(&DbHead::genesis([1; 16]), "placement", SettlesOn::Refusal)?;
         let both = armed(&placed, "released", SettlesOn::Commit)?;
@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(both.settle_pins(b"another append", false).pins().count(), 2, "another receipt settles nothing");
         let renewed = both.fold_control(&control_section(&HistoryPin {
             name: "placement".into(), time: 5, expires: 120, after: None, original_at: None, cursor_started: None,
-            class: PinClass::Durable, settling: None,
+            class: PinClass::Durable, settling: None, account: None,
         }), 2)?;
         assert!(renewed.pin("placement").is_some_and(|pin| pin.settling.is_some()), "a renewal keeps the arming");
         Ok(())
@@ -224,7 +224,7 @@ mod tests {
         use crate::sections::HistoryPinRequestRefused;
         let armed = |meta: &DbHead, name: &str, expires, on| meta.fold_control(&control_section(&HistoryPin {
             name: name.into(), time: 5, expires, after: None, original_at: None, cursor_started: None, class: PinClass::Durable,
-            settling: Some(PinSettling { request: settling_key(b"append"), on }),
+            settling: Some(PinSettling { request: settling_key(b"append"), on }), account: None,
         }), 1);
         let placed = armed(&armed(&DbHead::genesis([1; 16]), "early", 50, SettlesOn::Refusal)?, "late", 100, SettlesOn::Refusal)?;
         let released = armed(&placed, "released", 100, SettlesOn::Commit)?;
@@ -294,7 +294,7 @@ mod tests {
         let held = pin(&DbHead::genesis([1; 16]), "snapshot", 0, 10)?;
         let expired = held.witnessed(Timestamp(10));
         let reused = pin_at(&expired, 2, "snapshot", 5, 15, None)?;
-        assert_eq!(reused.pin("snapshot"), Some(HistoryPinState { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None }));
+        assert_eq!(reused.pin("snapshot"), Some(HistoryPinState { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None }));
 
         let cleaned = release(&expired, "other")?;
         assert!(cleaned.retention().pins.is_empty());
@@ -348,7 +348,7 @@ mod tests {
 
         let classed = |meta: &DbHead, version: u64, name: &str, class: PinClass| meta.fold_control(&control_section(&HistoryPin {
             name: name.into(), time: 1, expires: 1_000, after: None, original_at: None, cursor_started: None, class,
-            settling: None,
+            settling: None, account: None,
         }), version);
         let mut meta = DbHead::genesis([1; 16]);
         let budget = HeadLimits::default().pins;
@@ -382,7 +382,7 @@ mod tests {
         let initial = HistoryPin {
             name: "cursor".into(), time: 10, expires: expires.0, after: Some(Version(2)),
             original_at: None, cursor_started: Some(20), class: rtdb_history::history_pin::PinClass::Read,
-            settling: None,
+            settling: None, account: None,
         };
         let record = |head: &DbHead, at, pin: &HistoryPin| head.fold_control(&control_section(pin), at);
         let held = record(&head, 4, &initial)?;
@@ -416,7 +416,7 @@ mod tests {
         let first = CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?.expires;
         let enroll = |at: u64, after: u64, time: i64, started: i64, expires: Timestamp| HistoryPin {
             name: "cursor".into(), time, expires: expires.0, after: Some(Version(after)), original_at: None, cursor_started: Some(started), class: rtdb_history::history_pin::PinClass::Read,
-            settling: None,
+            settling: None, account: None,
         };
         let held = head.fold_control(&control_section(&enroll(4, 2, 10, 20, first)), 4)?;
         // The consumer acknowledged to 6, then enrolls again at 6 shortly before the first hold lapses.

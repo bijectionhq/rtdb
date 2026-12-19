@@ -128,31 +128,31 @@
   "rtdb.fold.HistoryFloorRaised": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryFloorRaised",
-   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
+   "schema_id": "proto:0673bc4d46e60da4e6439eaa24fb148a57ea1d53d96dc50c0d75c6d60cf92ca6",
    "proto_scope": "rtdb.fold.HistoryFloorRaised"
   },
   "rtdb.fold.HistoryPin": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPin",
-   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
+   "schema_id": "proto:0673bc4d46e60da4e6439eaa24fb148a57ea1d53d96dc50c0d75c6d60cf92ca6",
    "proto_scope": "rtdb.fold.HistoryPin"
   },
   "rtdb.fold.HistoryPinReleased": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPinReleased",
-   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
+   "schema_id": "proto:0673bc4d46e60da4e6439eaa24fb148a57ea1d53d96dc50c0d75c6d60cf92ca6",
    "proto_scope": "rtdb.fold.HistoryPinReleased"
   },
   "rtdb.fold.HistoryPinRequestRefused": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPinRequestRefused",
-   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
+   "schema_id": "proto:0673bc4d46e60da4e6439eaa24fb148a57ea1d53d96dc50c0d75c6d60cf92ca6",
    "proto_scope": "rtdb.fold.HistoryPinRequestRefused"
   },
   "rtdb.fold.HistoryWindow": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryWindow",
-   "schema_id": "proto:692db8cc8c0a48a81e2a26917a180077cc3bc00f5e19560f0961bb7944539550",
+   "schema_id": "proto:0673bc4d46e60da4e6439eaa24fb148a57ea1d53d96dc50c0d75c6d60cf92ca6",
    "proto_scope": "rtdb.fold.HistoryWindow"
   },
   "rtdb.fold.LineageMask": {
@@ -3874,9 +3874,12 @@
    "rtdb.data.v1.PendingRowDuesWatermark.after=3",
    "rtdb.data.v1.PendingRowDuesWatermark.selection_digest=1",
    "rtdb.data.v1.PendingRowDuesWatermark.through=2",
+   "rtdb.data.v1.PinAccount.holder=1",
+   "rtdb.data.v1.PinAccount.quota=2",
    "rtdb.data.v1.PinFeedReply.database_id=100",
    "rtdb.data.v1.PinFeedReply.recorded=1",
    "rtdb.data.v1.PinFeedReply.refusal=2",
+   "rtdb.data.v1.PinFeedRequest.account=8",
    "rtdb.data.v1.PinFeedRequest.after=3",
    "rtdb.data.v1.PinFeedRequest.database=5",
    "rtdb.data.v1.PinFeedRequest.database_id=1",
@@ -5188,6 +5191,8 @@
    "rtdb.fold.HeadWitnessSnapshot.witnessed_lo=1",
    "rtdb.fold.HistoryFloorRaised.position=1",
    "rtdb.fold.HistoryFloorRaised.time=2",
+   "rtdb.fold.HistoryPin.account=10",
+   "rtdb.fold.HistoryPin.account_quota=11",
    "rtdb.fold.HistoryPin.after=4",
    "rtdb.fold.HistoryPin.cursor_started_at_micros=6",
    "rtdb.fold.HistoryPin.expires=3",
@@ -7424,6 +7429,7 @@
    "rtdb.data.v1.PendingRowDuesReply",
    "rtdb.data.v1.PendingRowDuesRequest",
    "rtdb.data.v1.PendingRowDuesWatermark",
+   "rtdb.data.v1.PinAccount",
    "rtdb.data.v1.PinFeedReply",
    "rtdb.data.v1.PinFeedRequest",
    "rtdb.data.v1.PinSettlement",

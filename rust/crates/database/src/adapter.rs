@@ -142,9 +142,9 @@ impl DatabaseHandle {
 
     pub async fn pin_feed(
         &self, name: &str, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,
-        settling: Option<rtdb_history::history_pin::PinSettling>,
+        terms: rtdb_history::history_pin::PinTerms,
     ) -> Result<Cut> {
-        self.writes.pin_feed(name, after, until, class, settling).await
+        self.writes.pin_feed(name, after, until, class, terms).await
     }
 
     pub async fn update_cursor_pin(

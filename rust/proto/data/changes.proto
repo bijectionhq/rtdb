@@ -586,6 +586,17 @@ message PinFeedRequest {
   // it; an applied submission frees a pin armed on its commit, a refused one leaves it held. Arm a placement before
   // its submission is sent. Absent leaves a renewal's arming unchanged; a pin is never disarmed by a request.
   PinSettlement settlement = 7;
+  // The quota account the pin is charged to. A new pin that would take the account past its quota is refused
+  // CapacityExceeded naming the account, before its class is judged; a pin the same settling submission releases (armed
+  // on its commit) is not charged against its replacement. The account's charge is the count of its live pins: no
+  // separate counter. Absent charges no account; a renewal that names none keeps the pin's account.
+  PinAccount account = 8;
+}
+
+// A pin's quota account, scoped to the authenticated principal: the holder's own name for it and its installed quota.
+message PinAccount {
+  bytes holder = 1;
+  uint32 quota = 2;
 }
 
 // The submission a pin is settled by: its retry identity, scoped to the authenticated principal as its receipt is.

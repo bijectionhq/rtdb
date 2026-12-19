@@ -644,7 +644,7 @@ mod tests {
 
         let hold = |meta: &DbHead, name: &str, time: i64, after: Option<u64>, version: u64| meta.fold_control(&control_section(&HistoryPin {
             name: name.into(), time, expires: time + 10_000, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
-            settling: None,
+            settling: None, account: None,
         }), version);
         let mut meta = at(9, 900);
         for (name, time, after) in [

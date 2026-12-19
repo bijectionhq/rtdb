@@ -63,7 +63,7 @@ impl Runner for Memory {
         self.now = Timestamp(self.now.0 + 1);
         let request = FeedPinRequest { database: DatabaseId(self.parent.cut().basis.database_id()), client_id: pin, after: Version(after), until,
             class: rtdb_history::history_pin::PinClass::Read };
-        self.parent.pin_feed(request, &PRINCIPAL, None, self.now)?;
+        self.parent.pin_feed(request, &PRINCIPAL, rtdb_history::history_pin::PinTerms::default(), self.now)?;
         Ok(())
     }
 

@@ -34,13 +34,38 @@ pub struct FeedPinSettlement {
     pub on: SettlesOn,
 }
 
-/// The settlement a pin request arms, if any. A settlement names a retry identity and which receipt frees the pin.
-pub fn feed_pin_settlement(request: &PinFeedRequest) -> Result<Option<FeedPinSettlement>, Status> {
-    let Some(settlement) = &request.settlement else { return Ok(None) };
-    let retry_key = super::submit::retry_key_from_wire(settlement.retry_key.as_ref())?;
-    let on = SettlesOn::from_number(settlement.settles_on)
-        .map_err(|_| invalid_request_status("adapter feed pin settlement must name the receipt that frees it"))?;
-    Ok(Some(FeedPinSettlement { retry_key, on }))
+/// A feed pin's quota account, before scoping it to the authenticated principal: the holder's name for it and its quota.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FeedPinAccount {
+    pub holder: Vec<u8>,
+    pub quota: u32,
+}
+
+/// What a pin request arms: the submission whose receipt settles it and the quota account it is charged to.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct FeedPinTerms {
+    pub settlement: Option<FeedPinSettlement>,
+    pub account: Option<FeedPinAccount>,
+}
+
+/// The terms a pin request arms. A settlement names a retry identity and which receipt frees the pin; an account names
+/// a nonempty holder.
+pub fn feed_pin_terms(request: &PinFeedRequest) -> Result<FeedPinTerms, Status> {
+    let settlement = match &request.settlement {
+        None => None,
+        Some(settlement) => {
+            let retry_key = super::submit::retry_key_from_wire(settlement.retry_key.as_ref())?;
+            let on = SettlesOn::from_number(settlement.settles_on)
+                .map_err(|_| invalid_request_status("adapter feed pin settlement must name the receipt that frees it"))?;
+            Some(FeedPinSettlement { retry_key, on })
+        }
+    };
+    let account = match &request.account {
+        None => None,
+        Some(account) if account.holder.is_empty() => return Err(invalid_request_status("adapter feed pin account must name its holder")),
+        Some(account) => Some(FeedPinAccount { holder: account.holder.to_vec(), quota: account.quota }),
+    };
+    Ok(FeedPinTerms { settlement, account })
 }
 
 const CLASSES: [PinClass; 3] = [PinClass::Read, PinClass::Durable, PinClass::System];

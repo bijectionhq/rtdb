@@ -877,7 +877,7 @@ where
 pub async fn pin_feed<F>(
     bound: DatabaseId,
     request: DecodedPinFeed,
-    record: impl FnOnce(FeedPinRequest, Option<rtdb_adapter_api::typed::FeedPinSettlement>) -> F,
+    record: impl FnOnce(FeedPinRequest, rtdb_adapter_api::typed::FeedPinTerms) -> F,
 ) -> Result<Answered<proto::PinFeedReply>, Status>
 where
     F: Future<Output = Outcome<proto::Cut>>,

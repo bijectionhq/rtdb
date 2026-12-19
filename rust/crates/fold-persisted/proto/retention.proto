@@ -19,6 +19,10 @@ message HistoryPin {
   // Which receipt of the settling request frees the pin, numbered by rtdb_history::history_pin::SettlesOn::number:
   // 1 its refusal (a placement its append records), 2 its commit (a recorded pin that append releases).
   optional int32 settles_on = 9;
+  // The quota account the pin is charged to (rtdb_history::history_pin::PinAccount): its 32-byte id and installed quota,
+  // present together or not at all.
+  optional bytes account = 10;
+  optional uint32 account_quota = 11;
 }
 
 // Releases the named history pin.

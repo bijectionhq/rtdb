@@ -366,7 +366,7 @@ impl Runner for Adapter {
         let request = self.request(wire::PinFeedRequest {
             database_id: Bytes::copy_from_slice(&self.target.id), pin_id: pin, after,
             until_micros: Some(until.0), database: self.target.name.clone(),
-            pin_class: rtdb_history::history_pin::PinClass::Read.number(), settlement: None,
+            pin_class: rtdb_history::history_pin::PinClass::Read.number(), settlement: None, account: None,
         });
         let reply = self.data.pin_feed(request).await?.into_inner();
         match reply.outcome {
