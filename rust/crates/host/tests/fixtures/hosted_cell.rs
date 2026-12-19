@@ -37,6 +37,8 @@ pub struct HostedCell {
     leaf: Arc<MemoryBlobStore>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
+    /// The erasure incidents the domain's collection and writers record.
+    incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
 }
 
 impl HostedCell {
@@ -141,7 +143,8 @@ impl HostedCell {
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
         let (keys, key_retirement) = LocalKeyService::default().with_retirement();
         let domain = StorageDomain::new("test").unwrap();
-        let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let incidents: Arc<dyn rtdb_observe::IncidentSink> = recorder.clone();
         let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
         let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
             ByReachability::new(key_retirement),
@@ -189,7 +192,7 @@ impl HostedCell {
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store).with_limits(limits);
         logs.set_keeper_interval(0, 1);
-        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease }
+        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, incidents: recorder }
     }
 
     /// Creates and opens databases through the keeper's scoped head register.
@@ -203,7 +206,7 @@ impl HostedCell {
         let logs = self.logs.with_storage(self.logs.storage().reconfigured(|settings| settings.erase_inflight = erase_inflight));
         Self {
             memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection), leaf: Arc::clone(&self.leaf),
-            lease: Arc::clone(&self.lease),
+            lease: Arc::clone(&self.lease), incidents: Arc::clone(&self.incidents),
         }
     }
 
@@ -266,6 +269,17 @@ impl HostedCell {
     pub fn collector(&self) -> Collector {
         let storage = self.collection.erasure(self.logs.storage());
         Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
+    }
+
+    /// The erasure incidents recorded since the last call, taken.
+    pub fn take_incidents(&self) -> Vec<rtdb_observe::Incident> {
+        self.incidents.take()
+    }
+
+    /// The domain's collection audit of `db_id`, read at once: it never deletes or starts a pass.
+    pub async fn audit(&self, db_id: Uuid) -> Result<rtdb_erasure::Audit> {
+        let storage = self.collection.erasure(self.logs.storage());
+        rtdb_erasure::Reclamation::over(&storage, self.logs.keeper_time(db_id)).audit_for_test(db_id).await
     }
 
     /// The cell's databases' heads and segments, for their keepers' clocks and for a node that calls them through a

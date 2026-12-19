@@ -14,6 +14,8 @@ use rtdb_store::register::Db;
 use rtdb_cell_due::due::DuePurpose;
 mod cell_support;
 use cell_support as support;
+#[path = "support/storage_law.rs"]
+mod storage_law;
 
 use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::{
@@ -539,6 +541,8 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
 // 2. Write (2,"lost") at position q, which wakes D; stop two of its segment's keepers.
 // 3. The declaration answers the successor and the prefix D and it share: the checkpoint's position, in [p, q), and
 //    time t, since the park's own records are no batches.
+// 4. The successor serves exactly the writes at or below that cut, judged by `storage_law::declared_loss`
+//    (`DeclaredLoss`).
 // Must NOT happen: a prefix past the checkpoint, which the successor does not hold.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
@@ -559,12 +563,28 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
     };
-    let LifecycleOutcome::Lost { end_position: position, .. } = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap() else {
+    let LifecycleOutcome::Lost { successor, end_position: position, .. } = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap() else {
         panic!("the declaration made no successor")
     };
     let time_micros = node.seats().cut_time(db, rtdb_value::coord::Version(position)).await.unwrap();
     assert!((kept..lost_at).contains(&position), "the checkpoint's cut, {position}, holds {kept} and not {lost_at}");
     assert_eq!(time_micros, Some(kept_micros), "the last batch at or below the cut is the kept write");
+
+    let acknowledged = [
+        storage_law::LossWrite { key: 1, value: "kept".into(), position: kept },
+        storage_law::LossWrite { key: 2, value: "lost".into(), position: lost_at },
+    ];
+    let successor_rows = node.session(successor).await.unwrap().docs(None).await.unwrap();
+    let observed = storage_law::DeclaredLossObservation {
+        lost: db.0.as_u128(),
+        successor: successor.0.as_u128(),
+        cut: position,
+        acknowledged: &acknowledged,
+        successor_rows: &successor_rows,
+    };
+    if let Err(violation) = storage_law::declared_loss(&observed) {
+        panic!("{violation}");
+    }
     node.kill().await;
 }
 

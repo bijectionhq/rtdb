@@ -20,6 +20,13 @@
 //!   the reference answer over the base rows;
 //! - no resurrection: all of the above still hold after a final flush, compaction and restart.
 //!
+//! What the run does to storage is judged by `support/storage_law.rs` after every maintenance step and at both final
+//! phases: no erasure incident reports a missed keeper-witnessed deadline (`PhysicalErasure`), the cell's memory
+//! envelope never admitted past its limit (`BoundedResources`), a keyring newly names only units sealed under it
+//! (`publication_names_only_what_it_sealed`) and a retired keyring never reads live again
+//! (`retired_keyring_stays_retired`); after the final reclaim and restart, the collection audit names no stray
+//! (`ReclamationProgress`).
+//!
 //! `RTDB_SIM_MODEL_SEED=<n>` replays one seed; `RTDB_SIM_MODEL_SEEDS=<count>` sweeps seeds `1..=count`
 //! (default 4) and `RTDB_SIM_MODEL_FIRST=<n>` moves the sweep's first seed. Every failure names its seed.
 
@@ -41,12 +48,22 @@ use rtdb_value::{
 
 #[path = "support/history_law.rs"]
 mod history_law;
+#[path = "support/storage_law.rs"]
+mod storage_law;
 #[path = "support/placed.rs"]
 mod placed;
 use history_law::{Row, Version};
 use placed::Placed;
 
 const DB: &str = "rtdb";
+/// The erasure incidents that report a keeper-witnessed deadline missed, by `PhysicalErasure`'s deadline verdict.
+const DEADLINE_MISSED: [&str; 5] = [
+    rtdb_reclaim::IncidentKind::PunctureLate.metric(),
+    rtdb_reclaim::IncidentKind::ReachedPastDeadline.metric(),
+    rtdb_reclaim::IncidentKind::DropUnreadableLate.metric(),
+    rtdb_reclaim::IncidentKind::FramesHeldLate.metric(),
+    rtdb_reclaim::IncidentKind::ImagesHeldLate.metric(),
+];
 const KEYS: i64 = 6;
 const ACCOUNTS: i64 = 4;
 const OPENING_BALANCE: i64 = 100;
@@ -231,6 +248,8 @@ struct World {
     started: Instant,
     keeper_clock_us: AtomicI64,
     seed: u64,
+    /// The keyrings the storage oracles have met, and their judgement so far.
+    keyrings: Mutex<(BTreeSet<rtdb_keys::names::KeyringId>, storage_law::KeyringWatch)>,
 }
 
 impl World {
@@ -545,6 +564,62 @@ impl World {
         let _ = collector.run_erasures(db_id).await;
     }
 
+    /// Judges what the run has done to storage so far by `support/storage_law.rs`. `quiescent` adds the collection
+    /// audit, which only a run with no writer mid-upload can judge.
+    async fn judge_storage(&self, phase: &str, quiescent: bool) {
+        let cell = &self.placed.cell;
+        let incidents = cell.take_incidents();
+        let recorded: Vec<storage_law::ErasureIncident<'_>> = incidents
+            .iter()
+            .map(|incident| storage_law::ErasureIncident { kind: incident.kind, detail: incident.detail.as_str() })
+            .collect();
+        self.verdict(phase, storage_law::physical_erasure_deadlines(&recorded, &DEADLINE_MISSED));
+        self.verdict(
+            phase,
+            storage_law::bounded_resources("cell memory", cell.memory.peak_bytes(), cell.memory.limit_bytes()),
+        );
+        let sample = self.keyring_sample(phase).await;
+        let verdict = self.keyrings.lock().unwrap().1.observe(sample);
+        self.verdict(phase, verdict);
+        if quiescent {
+            let audit = cell
+                .audit(self.placed.database_id(DB))
+                .await
+                .unwrap_or_else(|error| panic!("seed {} [{phase}]: the collection audit does not read: {error}", self.seed));
+            let audit = storage_law::CollectionAudit {
+                strays: audit.strays.iter().map(|key| key.as_str().to_owned()).collect(),
+                readable: audit.unreadable.is_empty(),
+            };
+            self.verdict(phase, storage_law::reclamation_progress(&audit));
+        }
+    }
+
+    /// The keyring that seals every stored row unit, and the names every keyring met so far records. A unit or
+    /// keyring that does not read is left out of the sample, never judged.
+    async fn keyring_sample(&self, phase: &str) -> storage_law::KeyringSample {
+        let store = self.placed.cell.store();
+        let mut sample = storage_law::KeyringSample { label: phase.to_owned(), ..Default::default() };
+        let mut rings = self.keyrings.lock().unwrap().0.clone();
+        for unit in self.placed.cell.stored_units().await {
+            let Ok(seal) = store.seal_of(&unit).await else { continue };
+            rings.insert(seal.ring());
+            sample.sealed_by.insert(unit.as_str().to_owned(), format!("{:?}", seal.ring()));
+        }
+        for ring in &rings {
+            if let Ok(names) = store.keys().named_objects(*ring).await {
+                sample.names.insert(format!("{ring:?}"), names.map(|names| names.into_values().collect()));
+            }
+        }
+        self.keyrings.lock().unwrap().0 = rings;
+        sample
+    }
+
+    fn verdict(&self, phase: &str, verdict: storage_law::Verdict) {
+        if let Err(violation) = verdict {
+            panic!("seed {} [{phase}]: {violation}\n(replay: RTDB_SIM_MODEL_SEED={})", self.seed, self.seed);
+        }
+    }
+
     async fn balance_at(&self, at: Option<i64>) -> i64 {
         self.sync_keeper_clock();
         let sql = match at {
@@ -792,6 +867,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
                 steps.push("flush+compact".into());
             }
         }
+        world.judge_storage(&format!("maint#{step_idx}"), false).await;
     }
     steps
 }
@@ -904,6 +980,7 @@ fn run_seed(seed: u64) -> Journal {
             started,
             keeper_clock_us: AtomicI64::new(0),
             seed,
+            keyrings: Default::default(),
         });
         let journal = Arc::new(Mutex::new(Journal::default()));
         let clock_stop = tokio_util::sync::CancellationToken::new();
@@ -934,6 +1011,7 @@ fn run_seed(seed: u64) -> Journal {
         }
         eprintln!("sim_model: seed {seed}: maintenance {steps:?}");
         final_checks(&world, &journal, "live").await;
+        world.judge_storage("live", false).await;
 
         world.sync_keeper_clock();
         world.flush_checked("final").await;
@@ -942,6 +1020,7 @@ fn run_seed(seed: u64) -> Journal {
         world.sync_keeper_clock();
         world.placed.restart(DB).await;
         final_checks(&world, &journal, "after-reclaim-restart").await;
+        world.judge_storage("after-reclaim-restart", true).await;
 
         clock_stop.cancel();
         let _ = clock_ticker.await;
@@ -978,6 +1057,7 @@ fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
             started,
             keeper_clock_us: AtomicI64::new(0),
             seed: 70,
+            keyrings: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1025,6 +1105,7 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
             started,
             keeper_clock_us: AtomicI64::new(0),
             seed: 56,
+            keyrings: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1126,6 +1207,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 started,
                 keeper_clock_us: AtomicI64::new(0),
                 seed,
+                keyrings: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let db_id = world.placed.database_id(DB);
@@ -1296,6 +1378,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 started,
                 keeper_clock_us: AtomicI64::new(0),
                 seed,
+                keyrings: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let journal = Mutex::new(Journal::default());
@@ -1361,6 +1444,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 started,
                 keeper_clock_us: AtomicI64::new(0),
                 seed,
+                keyrings: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let query_db = |db_name: &str, sql: &str| {
@@ -1551,6 +1635,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 started,
                 keeper_clock_us: AtomicI64::new(0),
                 seed,
+                keyrings: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
 
