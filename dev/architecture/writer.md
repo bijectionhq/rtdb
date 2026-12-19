@@ -54,6 +54,16 @@ A caller missing the terminal or mark reply can retry only under its own receipt
 The application versions move from 42,43,52,53,54,55 to 42,44,56,57,58,59.
 Comparing a scoped request's operations across these placements never transports a packet opening, a grant or an exact receipt between them.
 
+### Every schedule
+
+`NativeHistory`, `NativePublication` and `Restart` follow chosen histories.
+`System.Multi.Schedule` quantifies over every interleaving of transactions, flushes, publications that land, fault or lose their reply, catalog roots, promotions, rolls, boundary cuts that land or fail, interrupted appends, retries, withdrawals, parks, wakes and claims at any wall clock.
+Replay is the writer's own entry fold behind a verifier, so replay completeness is one obligation per appended entry.
+The roll installs its fresh segment before the boundary cut, and any event may run in between.
+A root is its position, its floor, the metadata it froze and the oldest definition it keeps, which a raised floor prunes.
+Each writer fix since Phase 16 is a flag, and each pre-fix revision fails a named law on a concrete schedule (`Schedule.Control`).
+Catalog contents, sketch pages, time floors and Logkeeper packets stay with the chosen histories.
+
 ## Admission during publication
 
 The writer actor owns the submission queue and the single logged cut.

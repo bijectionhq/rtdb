@@ -603,6 +603,7 @@ rule GroupCommitQueuedWrites {
     -- A reservation advances neither the physical replay cut nor the acknowledged tail.
     -- An append outside a burst (a flush cut, its catalog-only root or a derived publication) that is interrupted leaves the writer recovering, and the writer recovers right after it.
     -- A recovery that does not finish is retried in the background while the writer holds its seat and before the next write batch is decided, so linearizable reads and idle writers do not stay wedged on an uncommitted tail and a recovering writer never refuses writes as having no writer while it still holds its seat.
+    -- On every schedule a recovering writer owes no boundary cut and has a retry armed that needs no client write, from which a recovered retry serves and a fenced one withdraws (RTDB.System.Multi.Schedule.recovering_armed, retry_progress; Schedule.Control.idle_unarmed, 5a7d4a81c4); that an armed retry eventually runs rests on X-17.
     -- A typed submit whose speculative decision the writer discards with a definitively absent append is refused Withdrawn with effect NOT_APPLIED and no recorded cut or receipt.
     -- The writer clears publication of the discarded suffix before returning Withdrawn.
     -- If the append may have landed, the reply remains MAY_HAVE_APPLIED and the caller resolves it by retry key before re-executing.
@@ -780,6 +781,7 @@ rule FlushOnBytesOrAge {
 -- A claim opens its writer in this order: catch up to the boundary its segment continues, install the writer, append the boundary cut as the segment's first record, then open fence enrollment and admit writes.
 -- A writer reopened on a segment that already holds records owes no boundary cut.
 -- A self-roll in place appends its boundary cut before any other record on the fresh segment; a boundary cut that does not land withdraws the writer.
+-- On every schedule, with any event between the fresh segment's install and its boundary cut, the writer's first append on it is that cut and a free writer owes none (RTDB.System.Multi.Schedule.opens_with_boundary, serving_not_owed; Schedule.Control.roll_strands, dff60dfc7d).
 
 rule ReactionToSegmentFenced {
     -- On a segment Fenced refusal, the writer tears down completely and re-wakes rather than rolling in place.
@@ -1108,6 +1110,7 @@ entity CensusFencedAppend {
 -- Each burst hands off between Resolve, Log, and Apply through checked stage values: Resolve emits a non-empty contiguous single-epoch group paired 1-to-1 with its waiters, Log confirms the landed batch against its writer epoch, frame digests, and confirmed tail LSN before Apply, and Apply returns receipts, log positions, and any deferred full-pack evidence while keeping rolled-segment and fork-birth archiving synchronous.
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
+-- On every schedule fence evidence leaves the writer withdrawn until a new claim (RTDB.System.Multi.Schedule.fence_withdraws; Schedule.Control.fence_stranded, 5a7d4a81c4).
 -- An expired segment retains its definite expired refusal across recovery until rolled by the caller or cell.
 -- Recovery of an unknown append withdraws the writer in the same pass when the seat gave up its capability, as when the recovered end disagrees with the unknown claim's settlement by request identity (spec/log.allium UnknownAppendResealsInPlace).
 

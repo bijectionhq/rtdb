@@ -1,0 +1,1233 @@
+set_option autoImplicit false
+
+/-!
+# Schedule-general writer, publication and replay
+
+`NativeHistory`, `NativePublication` and `Restart` follow chosen histories through
+Logkeeper's ideal system. This layer quantifies over schedules instead: every
+finite interleaving of transactions, flushes, publications (landed, faulted or
+with a lost reply), catalog roots, register promotions, segment rolls, boundary
+cuts that land or fail, interrupted appends, recovery retries, withdrawals,
+parks, wakes and claims at any wall clock.
+
+Replay is the same entry fold the writer applies to itself (`absorb`), gated by a
+verifier. Completeness (`replay_total`) is therefore one obligation per appended
+entry, discharged once for every event of the alphabet.
+
+`Fixes` names the behaviour of each post-Phase 16 writer fix; `fixed` is current
+RTDB. Each pre-fix revision flips only the flags of its fix, and `Control` gives
+a schedule on which it violates the law its fix restores. The replay fixes are
+verifiers: `verifyLiveHead` (before `06a35bec38`), `verifyLiveFloor` (before
+`c6204b4056`) and `verifyMaskFloor` (before `43790e6e2a`).
+
+Abstractions: a root is its position, its readable floor, the fold metadata
+stamp it froze and the end of the oldest definition its catalog keeps (`kept`,
+0 for none), which a raised floor prunes. Equal roots are equal digests (X-1,
+premise ledger of `spec/rtdb.allium`). Catalog mutations, sketch pages, time and
+lease floors, and Logkeeper packets are not modelled here; `NativeHistory` binds
+them. A lost reply leaves the writer recovering, and recovery settles the
+interrupted claim from the log (`Seat::recover_append`, `Seat::install_settled`,
+Logkeeper `AckBinding.settle`), so the writer goes on from what the log holds.
+-/
+
+namespace RTDB.System.Multi.Schedule
+
+/-- A root object: the position it covers, its readable floor, the fold metadata
+    stamp of its image and the end of the oldest definition it keeps. -/
+structure Root where
+  through : Nat
+  floor : Nat
+  stamp : Nat
+  kept : Nat
+  deriving DecidableEq, Repr
+
+/-- A pending cut: the position its root covers, the metadata stamp it froze,
+    and whether it is a boundary cut. -/
+structure Cut where
+  through : Nat
+  stamp : Nat
+  boundary : Bool
+  deriving DecidableEq, Repr
+
+/-- Log entries. `genesis` marks a fresh segment that continues a sealed one; it
+    occupies no position in the database's stream. -/
+inductive Entry where
+  | tx
+  | cut
+  | genesis
+  | boundary
+  | publish (root : Root)
+  deriving DecidableEq, Repr
+
+def Entry.isPublish : Entry → Bool
+  | .publish _ => true
+  | _ => false
+
+/-- Raising the floor prunes a definition that ended below it
+    (`BoundedCatalog::with_floor_raised`). -/
+def prune (floor kept : Nat) : Nat := if kept < floor then 0 else kept
+
+theorem prune_idem (f x : Nat) : prune f (prune f x) = prune f x := by
+  unfold prune
+  by_cases h : x < f
+  · simp [h]
+  · simp [h]
+
+/-- The replay state: the last position, the live head stamp, the live readable
+    floor, the applied catalog's oldest kept definition, the pending cut, the
+    immutable image of the newest root, whether a boundary cut is owed, and
+    whether rows wait to be frozen. -/
+structure RS where
+  lsn : Nat
+  stamp : Nat
+  floor : Nat
+  kept : Nat
+  cut : Option Cut
+  stored : Option Root
+  owed : Bool
+  dirty : Bool
+  deriving DecidableEq, Repr
+
+/-- A replica or writer opening a stored root object at a wall clock: the live
+    floor advances to the clock and prunes what ended below it; the stored image
+    does not change. -/
+def opened (r : Root) (wall : Nat) (owed : Bool) : RS :=
+  { lsn := r.through, stamp := r.stamp, floor := max r.floor wall, kept := prune (max r.floor wall) r.kept,
+    cut := none, stored := some r, owed := owed, dirty := false }
+
+def birth : Root := ⟨0, 0, 0, 0⟩
+
+/-- The cut a publication completes (`tx/src/replay.rs`, RootPublish arm): the
+    pending cut at the root's position, and only a boundary cut for a root that
+    re-names the newest one. -/
+def RS.pending (rs : RS) (r : Root) : Option Cut :=
+  match rs.cut with
+  | some c => if r.through = c.through ∧ (rs.stored ≠ some r ∨ c.boundary = true) then some c else none
+  | none => none
+
+/-- The fold metadata at the publication's cut point: the pending cut's frozen
+    stamp, else the head's. -/
+def RS.stampFor (rs : RS) (r : Root) : Nat :=
+  match rs.pending r with
+  | some c => c.stamp
+  | none => rs.stamp
+
+def absorb (rs : RS) : Entry → RS
+  | .tx => { rs with lsn := rs.lsn + 1, stamp := rs.stamp + 1, dirty := true }
+  | .cut => { rs with lsn := rs.lsn + 1, cut := some ⟨rs.lsn, rs.stamp, false⟩, dirty := false }
+  | .genesis => { rs with owed := true }
+  | .boundary =>
+    { rs with lsn := rs.lsn + 1, cut := some ⟨rs.lsn, rs.stamp, true⟩, owed := false, dirty := false }
+  | .publish r =>
+    { rs with lsn := rs.lsn + 1, cut := if (rs.pending r).isSome then none else rs.cut, stored := some r }
+
+/-- Current replay (`43790e6e2a`): a cutless publication names the position
+    before it; a re-published root is its immutable stored image, whose stamp is
+    the cut point's and which, raised to the live floor, is the applied catalog
+    (`images_unchanged_since`); any other root is the image at the cut point. -/
+def RS.accepts (rs : RS) (r : Root) : Bool :=
+  decide ((rs.pending r).isSome = true ∨ r.through = rs.lsn) &&
+    (if rs.stored = some r then decide (r.stamp = rs.stampFor r ∧ prune rs.floor r.kept = rs.kept)
+     else decide (r = ⟨r.through, rs.floor, rs.stampFor r, rs.kept⟩))
+
+/-- Replay at `c6204b4056`, before `43790e6e2a`: a re-published root is compared
+    modulo the live floor alone (`is_unchanged_since`), without the pruning the
+    raised floor did. -/
+def RS.acceptsMaskFloor (rs : RS) (r : Root) : Bool :=
+  decide ((rs.pending r).isSome = true ∨ r.through = rs.lsn) &&
+    (if rs.stored = some r then decide (r.stamp = rs.stampFor r ∧ r.kept = rs.kept)
+     else decide (r = ⟨r.through, rs.floor, rs.stampFor r, rs.kept⟩))
+
+/-- Replay at `83995cab00`, before `c6204b4056`: every root is checked as the
+    image at its cut point under the live floor. -/
+def RS.acceptsLiveFloor (rs : RS) (r : Root) : Bool :=
+  decide ((rs.pending r).isSome = true ∨ r.through = rs.lsn) &&
+    decide (r = ⟨r.through, rs.floor, rs.stampFor r, rs.kept⟩)
+
+/-- Replay at `2412bb4e28`, before `06a35bec38`: a re-published root is checked
+    against the live head, with no position check. -/
+def RS.acceptsLiveHead (rs : RS) (r : Root) : Bool :=
+  if rs.stored = some r then decide (r.stamp = rs.stamp)
+  else decide ((rs.pending r).isSome = true ∨ r.through = rs.lsn) &&
+    decide (r = ⟨r.through, rs.floor, rs.stampFor r, rs.kept⟩)
+
+/-- A segment continuing a sealed one admits only its boundary cut first; this
+    refusal predates every fix here. -/
+def verifyWith (accepts : RS → Root → Bool) (rs : RS) : Entry → Bool
+  | .tx => !rs.owed
+  | .cut => !rs.owed
+  | .genesis => true
+  | .boundary => true
+  | .publish r => !rs.owed && accepts rs r
+
+def verify (rs : RS) (e : Entry) : Bool := verifyWith RS.accepts rs e
+def verifyMaskFloor (rs : RS) (e : Entry) : Bool := verifyWith RS.acceptsMaskFloor rs e
+def verifyLiveFloor (rs : RS) (e : Entry) : Bool := verifyWith RS.acceptsLiveFloor rs e
+def verifyLiveHead (rs : RS) (e : Entry) : Bool := verifyWith RS.acceptsLiveHead rs e
+
+/-- Replay refuses permanently (`rtdb/multi-replay`) at the first entry its
+    verifier rejects. -/
+def replay (v : RS → Entry → Bool) : RS → List Entry → Option RS
+  | rs, [] => some rs
+  | rs, e :: es => if v rs e then replay v (absorb rs e) es else none
+
+theorem replay_append (v : RS → Entry → Bool) (rs : RS) (xs ys : List Entry) :
+    replay v rs (xs ++ ys) = (replay v rs xs).bind (fun r => replay v r ys) := by
+  induction xs generalizing rs with
+  | nil => rfl
+  | cons e es ih =>
+    by_cases h : v rs e = true
+    · simp [replay, h, ih]
+    · simp [replay, h]
+
+theorem replay_snoc {v : RS → Entry → Bool} {base rs : RS} {log : List Entry} {e : Entry}
+    (h : replay v base log = some rs) (ok : v rs e = true) :
+    replay v base (log ++ [e]) = some (absorb rs e) := by
+  rw [replay_append, h]
+  simp [replay, ok]
+
+/-- Whether every continuing segment in a log opens with its boundary cut. -/
+def opens : Bool → List Entry → Bool
+  | _, [] => true
+  | owed, e :: es =>
+    match e with
+    | .genesis => opens true es
+    | .boundary => opens false es
+    | .tx => !owed && opens owed es
+    | .cut => !owed && opens owed es
+    | .publish _ => !owed && opens owed es
+
+theorem owed_false_of_verify {rs : RS} {e : Entry} (ok : verify rs e = true)
+    (plain : e ≠ .genesis ∧ e ≠ .boundary) : rs.owed = false := by
+  cases ho : rs.owed with
+  | false => rfl
+  | true =>
+    cases e with
+    | tx => simp [verify, verifyWith, ho] at ok
+    | cut => simp [verify, verifyWith, ho] at ok
+    | genesis => exact absurd rfl plain.1
+    | boundary => exact absurd rfl plain.2
+    | publish _ => simp [verify, verifyWith, ho] at ok
+
+/-- A log replay accepts opens every continuing segment with its boundary cut. -/
+theorem replay_opens : ∀ (log : List Entry) (rs r : RS), replay verify rs log = some r →
+    opens rs.owed log = true
+  | [], _, _, _ => rfl
+  | e :: es, rs, r, h => by
+    have ok : verify rs e = true := by
+      by_cases v : verify rs e = true
+      · exact v
+      · simp [replay, v] at h
+    have rest : replay verify (absorb rs e) es = some r := by
+      simpa [replay, ok] using h
+    have ih := replay_opens es (absorb rs e) r rest
+    cases e with
+    | genesis =>
+      show opens true es = true
+      exact ih
+    | boundary =>
+      show opens false es = true
+      exact ih
+    | tx =>
+      have o := owed_false_of_verify ok ⟨fun h => nomatch h, fun h => nomatch h⟩
+      have ih' : opens rs.owed es = true := ih
+      show (!rs.owed && opens rs.owed es) = true
+      rw [o] at ih' ⊢
+      simp [ih']
+    | cut =>
+      have o := owed_false_of_verify ok ⟨fun h => nomatch h, fun h => nomatch h⟩
+      have ih' : opens rs.owed es = true := ih
+      show (!rs.owed && opens rs.owed es) = true
+      rw [o] at ih' ⊢
+      simp [ih']
+    | publish _ =>
+      have o := owed_false_of_verify ok ⟨fun h => nomatch h, fun h => nomatch h⟩
+      have ih' : opens rs.owed es = true := ih
+      show (!rs.owed && opens rs.owed es) = true
+      rw [o] at ih' ⊢
+      simp [ih']
+
+/-! ## The writer -/
+
+inductive Phase where
+  | serving
+  | recovering
+  | withdrawn
+  | parked
+  deriving DecidableEq, Repr
+
+/-- The outcome of one recovery attempt. `fenced` is positive fence evidence;
+    silence is `unfinished`. -/
+inductive Recovery where
+  | recovered
+  | unfinished
+  | fenced
+  deriving DecidableEq, Repr
+
+/-- The schedule alphabet. `fault` is a publication append that definitely did
+    not land; `lost` one that landed with its reply lost. `roll` installs a fresh
+    continuing segment on the seat and `claim` opens a root object; after any
+    interleaving, `boundaryCut` lands the boundary cut either owes, or
+    `boundaryFails` reports that keeping segment evidence, recovering or cutting
+    it failed. -/
+inductive Event where
+  | tx
+  | flush
+  | publish (republish : Bool)
+  | fault
+  | lost (republish : Bool)
+  | catalogRoot
+  | promote (root : Root)
+  | roll
+  | boundaryCut
+  | boundaryFails
+  | interrupt
+  | retry (outcome : Recovery)
+  | withdraw
+  | park (registered : Bool)
+  | wake (wall : Nat)
+  | claim (root : Root) (wall : Nat)
+  deriving DecidableEq, Repr
+
+/-- The behaviour each fix restores. -/
+structure Fixes where
+  /-- `9f760b4312`: a roll whose boundary cut fails withdraws, and the writer
+      appends nothing to a continuing segment before its boundary cut. -/
+  rollWithdraws : Bool
+  /-- `dff60dfc7d`: every unpublished basis candidate is withheld. -/
+  withholdAll : Bool
+  /-- `dff60dfc7d`: a withheld cold root is replaced by an idle writer. -/
+  replaceCold : Bool
+  /-- `7b1fb9d5c8`: recovery retries in the background, not only before a write. -/
+  backgroundRetry : Bool
+  /-- `7b1fb9d5c8`: a fenced append recovery withdraws. -/
+  fenceWithdraws : Bool
+  /-- A lost reply is settled from the log by recovery, not taken as absence. -/
+  knowsOutcome : Bool
+  deriving DecidableEq, Repr
+
+def fixed : Fixes := ⟨true, true, true, true, true, true⟩
+
+/-- The writer: the opening replicas replay from (`base`), its own fold (`rs`),
+    what it appended since (`log`), its seat, whether a boundary cut is owed
+    and in flight (`rolling`), the opened root, the roots whose publications
+    landed, the register's published roots and the incarnation's withheld roots. -/
+structure W where
+  base : RS
+  rs : RS
+  log : List Entry
+  phase : Phase
+  rolling : Bool
+  armed : Bool
+  fenced : Bool
+  opening : Root
+  retained : List Root
+  register : List Root
+  withheld : List Root
+  parked : Option Root
+
+def init : W :=
+  { base := opened birth 0 false, rs := opened birth 0 false, log := [], phase := .serving,
+    rolling := false, armed := false, fenced := false, opening := birth, retained := [],
+    register := [birth], withheld := [], parked := none }
+
+def W.emit (w : W) (e : Entry) : W := { w with rs := absorb w.rs e, log := w.log ++ [e] }
+
+/-- The append guard (`Authority`, `writer/pipeline/writer/append.rs`): a seated
+    writer appends, and since `9f760b4312` never to a continuing segment before
+    its boundary cut. -/
+abbrev canAppend (fx : Fixes) (w : W) : Prop :=
+  w.phase = .serving ∧ (w.rs.owed = false ∨ fx.rollWithdraws = false)
+
+/-- The image at a cut point under the live floor. -/
+def RS.fresh (rs : RS) (c : Cut) : Root := ⟨c.through, rs.floor, c.stamp, rs.kept⟩
+
+/-- The root a writer names for a pending cut. It may re-name the newest root at
+    a boundary cut whose image is that root's (`names_newest_root`, the same
+    judgment as replay since `43790e6e2a`), or name a fresh image; which one is
+    writer policy, so both are schedules. -/
+def RS.rootFor (rs : RS) (c : Cut) (republish : Bool) : Root :=
+  match rs.stored with
+  | some s =>
+    if republish = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp ∧
+        prune rs.floor s.kept = rs.kept then s
+    else rs.fresh c
+  | none => rs.fresh c
+
+/-- The image at the head: a catalog-only or parked root. -/
+def RS.current (rs : RS) : Root := ⟨rs.lsn, rs.floor, rs.stamp, rs.kept⟩
+
+/-- Before `dff60dfc7d`: withholding is rebuilt from the newest root alone. -/
+def W.newestWithheld (w : W) : List Root :=
+  match w.rs.stored with
+  | some n => if n ∈ w.withheld then [n] else []
+  | none => []
+
+/-- A publication that landed: the root is withheld before the append and is a
+    basis candidate after it. -/
+def W.lands (fx : Fixes) (w : W) (r : Root) : W :=
+  { w.emit (.publish r) with
+    retained := w.retained ++ [r],
+    withheld := (if fx.withholdAll = true then w.withheld else w.newestWithheld) ++ [r] }
+
+def W.onTx (fx : Fixes) (w : W) : W :=
+  if canAppend fx w then w.emit .tx
+  else if w.phase = .recovering then { w with armed := true }
+  else w
+
+def W.onFlush (fx : Fixes) (w : W) : W :=
+  if canAppend fx w ∧ w.rs.cut = none ∧ w.rs.dirty = true then w.emit .cut else w
+
+def W.onPublish (fx : Fixes) (w : W) (republish : Bool) : W :=
+  match w.rs.cut with
+  | some c => if canAppend fx w then w.lands fx (w.rs.rootFor c republish) else w
+  | none => w
+
+/-- A publication that landed with its reply lost. A writer that knows the
+    outcome recovers and settles the claim from the log; one that takes it as
+    absent goes on serving with the cut still pending. -/
+def W.onLost (fx : Fixes) (w : W) (republish : Bool) : W :=
+  match w.rs.cut with
+  | some c =>
+    if canAppend fx w then
+      if fx.knowsOutcome = true then
+        { w.lands fx (w.rs.rootFor c republish) with phase := .recovering, armed := fx.backgroundRetry }
+      else { w with log := w.log ++ [Entry.publish (w.rs.rootFor c republish)] }
+    else w
+  | none => w
+
+/-- `FlushWriter::catalog_due` with no rows waiting: the newest root is withheld
+    or the head moved past it. Before `dff60dfc7d` a withheld root counted only
+    once a publication had replayed since the opening. -/
+def W.catalogDue (fx : Fixes) (w : W) : Bool :=
+  match w.rs.stored with
+  | some s => decide (s.stamp ≠ w.rs.stamp) ||
+      (decide (s ∈ w.withheld) && (fx.replaceCold || w.log.any Entry.isPublish))
+  | none => true
+
+def W.onCatalogRoot (fx : Fixes) (w : W) : W :=
+  if canAppend fx w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fx = true then
+    w.lands fx w.rs.current
+  else w
+
+/-- A successful register answer for that exact identity publishes it and clears
+    its withholding. -/
+def W.promoteOn (w : W) (r : Root) : W :=
+  { w with register := r :: w.register, withheld := w.withheld.filter (fun x => decide (x ≠ r)) }
+
+def W.onPromote (w : W) (r : Root) : W :=
+  if w.phase = .serving ∧ r ∈ w.retained then w.promoteOn r else w
+
+/-- `SeatLifecycle::roll`: the fresh continuing segment is installed on the seat
+    before its boundary cut is appended, and other events may run in between. -/
+def W.onRoll (fx : Fixes) (w : W) : W :=
+  if canAppend fx w ∧ w.rolling = false then { w.emit .genesis with rolling := true } else w
+
+def W.onBoundaryCut (w : W) : W :=
+  if w.phase = .serving ∧ w.rolling = true then { w.emit .boundary with rolling := false } else w
+
+/-- Keeping segment evidence, recovering or cutting the owed boundary failed.
+    Since `9f760b4312` the writer withdraws; a claim that cannot cut its boundary
+    never serves. -/
+def W.onBoundaryFails (fx : Fixes) (w : W) : W :=
+  if w.phase = .serving ∧ w.rolling = true then
+    if fx.rollWithdraws = true ∨ w.log.isEmpty = true then
+      { w with phase := .withdrawn, armed := false, rolling := false }
+    else { w with rolling := false }
+  else w
+
+def W.onInterrupt (fx : Fixes) (w : W) : W :=
+  if canAppend fx w then { w with phase := .recovering, armed := fx.backgroundRetry } else w
+
+/-- A retry fires only when armed; before `7b1fb9d5c8` only a client write arms it. -/
+def W.onRetry (fx : Fixes) (w : W) : Recovery → W
+  | .recovered =>
+    if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w
+  | .unfinished =>
+    if w.phase = .recovering ∧ w.armed = true then { w with armed := fx.backgroundRetry } else w
+  | .fenced =>
+    if w.phase = .recovering ∧ w.armed = true then
+      if fx.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
+      else { w with fenced := true, armed := fx.backgroundRetry }
+    else w
+
+def W.onWithdraw (w : W) : W :=
+  if w.phase = .serving ∨ w.phase = .recovering then
+    { w with phase := .withdrawn, armed := false, rolling := false }
+  else w
+
+def W.parkOn (w : W) (r : Root) (registered : Bool) : W :=
+  if registered = true then { w.promoteOn r with phase := .parked, parked := some r }
+  else { w with phase := .parked, parked := some r }
+
+/-- A park publishes the head's root, then registers it; between the seal and the
+    register answer the Cold head has no registered winner. -/
+def W.onPark (fx : Fixes) (w : W) (registered : Bool) : W :=
+  if canAppend fx w ∧ w.rs.cut = none ∧ w.rs.dirty = false then
+    (w.lands fx w.rs.current).parkOn w.rs.current registered
+  else w
+
+/-- `WriterCore::withhold_unpublished_root`: the incarnation withholds every
+    unpublished candidate; before `dff60dfc7d`, only the opened root. -/
+def W.claimWithheld (fx : Fixes) (w : W) (r : Root) : List Root :=
+  if fx.withholdAll = true then (r :: w.retained).filter (fun x => decide (x ∉ w.register))
+  else if r ∈ w.register then [] else [r]
+
+def W.reopen (fx : Fixes) (w : W) (r : Root) (o : RS) (rolling : Bool) : W :=
+  { w with base := o, rs := o, log := [], phase := .serving, rolling := rolling, armed := false,
+    fenced := false, opening := r, parked := none, withheld := w.claimWithheld fx r }
+
+/-- A wake opens the parked root; the parked segment owes no boundary cut. -/
+def W.onWake (fx : Fixes) (w : W) (wall : Nat) : W :=
+  match w.parked with
+  | some p => if w.phase = .parked then w.reopen fx p (opened p wall false) false else w
+  | none => w
+
+/-- A claim (or takeover) opens any root object at a wall clock and owes its
+    boundary cut before any other append. -/
+def W.onClaim (fx : Fixes) (w : W) (r : Root) (wall : Nat) : W :=
+  w.reopen fx r (opened r wall true) true
+
+def step (fx : Fixes) (w : W) : Event → W
+  | .tx => w.onTx fx
+  | .flush => w.onFlush fx
+  | .publish republish => w.onPublish fx republish
+  | .fault => w
+  | .lost republish => w.onLost fx republish
+  | .catalogRoot => w.onCatalogRoot fx
+  | .promote r => w.onPromote r
+  | .roll => w.onRoll fx
+  | .boundaryCut => w.onBoundaryCut
+  | .boundaryFails => w.onBoundaryFails fx
+  | .interrupt => w.onInterrupt fx
+  | .retry outcome => w.onRetry fx outcome
+  | .withdraw => w.onWithdraw
+  | .park registered => w.onPark fx registered
+  | .wake wall => w.onWake fx wall
+  | .claim r wall => w.onClaim fx r wall
+
+def exec (fx : Fixes) : W → List Event → W
+  | w, [] => w
+  | w, e :: es => exec fx (step fx w e) es
+
+def Reachable (fx : Fixes) (w : W) : Prop := ∃ es, exec fx init es = w
+
+/-- The basis candidates a fork, job or handover may select: the opened root and
+    every root whose publication landed (`ForkHistory::newest_retained`). -/
+def Candidates (w : W) : List Root := w.opening :: w.retained
+
+/-! ## Invariants -/
+
+structure Good (rs : RS) : Prop where
+  stored : ∀ s, rs.stored = some s → s.through ≤ rs.lsn
+  dirty : ∀ s, rs.stored = some s → rs.dirty = true → s.through < rs.lsn
+  cut : ∀ c, rs.cut = some c → c.through < rs.lsn
+  ordinary : ∀ c s, rs.cut = some c → c.boundary = false → rs.stored = some s → s.through < c.through
+  kept : prune rs.floor rs.kept = rs.kept
+
+/-- A free writer: serving with no boundary cut in flight, or recovering. -/
+abbrev Free (w : W) : Prop := (w.phase = .serving ∧ w.rolling = false) ∨ w.phase = .recovering
+
+structure Inv (w : W) : Prop where
+  replays : replay verify w.base w.log = some w.rs
+  good : Good w.rs
+  seated : Free w → w.rs.owed = false
+  withheld : ∀ x, x ∈ Candidates w → x ∈ w.register ∨ x ∈ w.withheld
+  armed : w.phase = .recovering → w.armed = true
+  fenced : w.fenced = true → w.phase = .withdrawn
+
+theorem good_opened (r : Root) (wall : Nat) (owed : Bool) : Good (opened r wall owed) where
+  stored := fun s h => by
+    have e : r = s := Option.some.inj h
+    rw [← e]
+    exact Nat.le_refl r.through
+  dirty := fun _ _ h => nomatch h
+  cut := fun _ h => nomatch h
+  ordinary := fun _ _ h => nomatch h
+  kept := prune_idem (max r.floor wall) r.kept
+
+theorem good_tx {rs : RS} (g : Good rs) : Good (absorb rs .tx) where
+  stored := fun s h => by
+    have := g.stored s h
+    show s.through ≤ rs.lsn + 1
+    omega
+  dirty := fun s h _ => by
+    have := g.stored s h
+    show s.through < rs.lsn + 1
+    omega
+  cut := fun c h => by
+    have := g.cut c h
+    show c.through < rs.lsn + 1
+    omega
+  ordinary := fun c s h b h' => g.ordinary c s h b h'
+  kept := g.kept
+
+theorem good_cut {rs : RS} (g : Good rs) (d : rs.dirty = true) : Good (absorb rs .cut) where
+  stored := fun s h => by
+    have := g.stored s h
+    show s.through ≤ rs.lsn + 1
+    omega
+  dirty := fun _ _ h => nomatch h
+  cut := fun c h => by
+    have e : (⟨rs.lsn, rs.stamp, false⟩ : Cut) = c := Option.some.inj h
+    rw [← e]
+    show rs.lsn < rs.lsn + 1
+    omega
+  ordinary := fun c s h _ h' => by
+    have e : (⟨rs.lsn, rs.stamp, false⟩ : Cut) = c := Option.some.inj h
+    rw [← e]
+    exact g.dirty s h' d
+  kept := g.kept
+
+theorem good_genesis {rs : RS} (g : Good rs) : Good (absorb rs .genesis) :=
+  ⟨g.stored, g.dirty, g.cut, g.ordinary, g.kept⟩
+
+theorem good_boundary {rs : RS} (g : Good rs) : Good (absorb rs .boundary) where
+  stored := fun s h => by
+    have := g.stored s h
+    show s.through ≤ rs.lsn + 1
+    omega
+  dirty := fun _ _ h => nomatch h
+  cut := fun c h => by
+    have e : (⟨rs.lsn, rs.stamp, true⟩ : Cut) = c := Option.some.inj h
+    rw [← e]
+    show rs.lsn < rs.lsn + 1
+    omega
+  ordinary := fun c _ h b _ => by
+    have e : (⟨rs.lsn, rs.stamp, true⟩ : Cut) = c := Option.some.inj h
+    rw [← e] at b
+    nomatch b
+  kept := g.kept
+
+theorem absorb_publish_cut {rs : RS} {r : Root} {c : Cut} (p : rs.pending r = some c) :
+    (absorb rs (.publish r)).cut = none := by
+  simp [absorb, p]
+
+theorem pending_none {rs : RS} {r : Root} (hc : rs.cut = none) : rs.pending r = none := by
+  simp [RS.pending, hc]
+
+theorem absorb_cutless_cut {rs : RS} {r : Root} (hc : rs.cut = none) :
+    (absorb rs (.publish r)).cut = none := by
+  simp [absorb, pending_none hc, hc]
+
+theorem good_publish {rs : RS} {r : Root} {c : Cut} (g : Good rs) (hc : rs.cut = some c)
+    (p : rs.pending r = some c) (through : r.through = c.through) :
+    Good (absorb rs (.publish r)) where
+  stored := fun s h => by
+    have e : r = s := Option.some.inj h
+    rw [← e]
+    have := g.cut c hc
+    show r.through ≤ rs.lsn + 1
+    rw [through]
+    omega
+  dirty := fun s h _ => by
+    have e : r = s := Option.some.inj h
+    rw [← e]
+    have := g.cut c hc
+    show r.through < rs.lsn + 1
+    rw [through]
+    omega
+  cut := fun _ h => by
+    rw [absorb_publish_cut p] at h
+    nomatch h
+  ordinary := fun _ _ h _ _ => by
+    rw [absorb_publish_cut p] at h
+    nomatch h
+  kept := g.kept
+
+theorem good_cutless {rs : RS} (g : Good rs) (hc : rs.cut = none) :
+    Good (absorb rs (.publish rs.current)) where
+  stored := fun s h => by
+    have e : rs.current = s := Option.some.inj h
+    rw [← e]
+    show rs.lsn ≤ rs.lsn + 1
+    omega
+  dirty := fun s h _ => by
+    have e : rs.current = s := Option.some.inj h
+    rw [← e]
+    show rs.lsn < rs.lsn + 1
+    omega
+  cut := fun _ h => by
+    rw [absorb_cutless_cut hc] at h
+    nomatch h
+  ordinary := fun _ _ h _ _ => by
+    rw [absorb_cutless_cut hc] at h
+    nomatch h
+  kept := g.kept
+
+/-! ## Every writer choice at a pending cut passes replay -/
+
+/-- The two roots a writer can name for a pending cut. -/
+inductive Named (rs : RS) (c : Cut) : Root → Prop where
+  | fresh : Named rs c (rs.fresh c)
+  | again (s : Root) (stored : rs.stored = some s) (boundary : c.boundary = true)
+      (through : s.through = c.through) (stamp : s.stamp = c.stamp)
+      (kept : prune rs.floor s.kept = rs.kept) : Named rs c s
+
+theorem Named.through_eq {rs : RS} {c : Cut} {r : Root} (n : Named rs c r) : r.through = c.through := by
+  cases n with
+  | fresh => rfl
+  | again _ _ _ through _ _ => exact through
+
+theorem Named.stamp_eq {rs : RS} {c : Cut} {r : Root} (n : Named rs c r) : r.stamp = c.stamp := by
+  cases n with
+  | fresh => rfl
+  | again _ _ _ _ stamp _ => exact stamp
+
+theorem Named.kept_eq {rs : RS} {c : Cut} {r : Root} (g : Good rs) (n : Named rs c r) :
+    prune rs.floor r.kept = rs.kept := by
+  cases n with
+  | fresh => exact g.kept
+  | again _ _ _ _ _ kept => exact kept
+
+theorem rootFor_named (rs : RS) (c : Cut) (rp : Bool) : Named rs c (rs.rootFor c rp) := by
+  unfold RS.rootFor
+  cases hs : rs.stored with
+  | none => exact Named.fresh
+  | some s =>
+    show Named rs c
+      (if rp = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp ∧
+          prune rs.floor s.kept = rs.kept then s else rs.fresh c)
+    by_cases g : rp = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp ∧
+        prune rs.floor s.kept = rs.kept
+    · rw [if_pos g]
+      exact Named.again s hs g.2.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2
+    · rw [if_neg g]
+      exact Named.fresh
+
+theorem pending_named {rs : RS} {c : Cut} {r : Root} (g : Good rs) (hc : rs.cut = some c)
+    (n : Named rs c r) : rs.pending r = some c := by
+  have h : r.through = c.through ∧ (rs.stored ≠ some r ∨ c.boundary = true) := by
+    cases n with
+    | fresh =>
+      refine ⟨rfl, ?_⟩
+      cases hb : c.boundary with
+      | false => exact Or.inl (fun hs => Nat.lt_irrefl c.through (g.ordinary c _ hc hb hs))
+      | true => exact Or.inr rfl
+    | again _ _ boundary through _ _ => exact ⟨through, Or.inr boundary⟩
+  unfold RS.pending
+  rw [hc]
+  exact if_pos h
+
+theorem stampFor_pending {rs : RS} {r : Root} {c : Cut} (p : rs.pending r = some c) :
+    rs.stampFor r = c.stamp := by
+  simp [RS.stampFor, p]
+
+/-- Histories 1a, 1b and 1c: whichever root the writer names for the pending cut,
+    after any transactions and at any opening floor, replay accepts it. -/
+theorem verify_named {rs : RS} {c : Cut} {r : Root} (g : Good rs) (hc : rs.cut = some c)
+    (o : rs.owed = false) (n : Named rs c r) : verify rs (.publish r) = true := by
+  have p := pending_named g hc n
+  have sf := stampFor_pending p
+  have st := n.stamp_eq
+  have kp := n.kept_eq g
+  show (!rs.owed && RS.accepts rs r) = true
+  unfold RS.accepts
+  rw [o, p, sf]
+  by_cases hs : rs.stored = some r
+  · rw [if_pos hs]
+    simp [st, kp]
+  · rw [if_neg hs]
+    cases n with
+    | fresh => simp [RS.fresh]
+    | again _ stored _ _ _ _ => exact absurd stored hs
+
+theorem verify_cutless {rs : RS} (g : Good rs) (hc : rs.cut = none) (o : rs.owed = false) :
+    verify rs (.publish rs.current) = true := by
+  have p : rs.pending rs.current = none := pending_none hc
+  have sf : rs.stampFor rs.current = rs.stamp := by
+    simp [RS.stampFor, p]
+  show (!rs.owed && RS.accepts rs rs.current) = true
+  unfold RS.accepts
+  rw [o, p, sf]
+  by_cases hs : rs.stored = some rs.current
+  · rw [if_pos hs]
+    simp [RS.current, g.kept]
+  · rw [if_neg hs]
+    simp [RS.current]
+
+theorem verify_tx {rs : RS} (o : rs.owed = false) : verify rs .tx = true := by
+  simp [verify, verifyWith, o]
+
+theorem verify_cut {rs : RS} (o : rs.owed = false) : verify rs .cut = true := by
+  simp [verify, verifyWith, o]
+
+/-! ## Each event preserves the invariant -/
+
+theorem appends {w : W} (a : canAppend fixed w) : w.phase = .serving ∧ w.rs.owed = false := by
+  have a' : w.phase = .serving ∧ (w.rs.owed = false ∨ fixed.rollWithdraws = false) := a
+  exact ⟨a'.1, a'.2.resolve_right (fun h => nomatch h)⟩
+
+theorem not_free {w : W} (h : w.phase = .withdrawn ∨ w.phase = .parked) : ¬ Free w := by
+  intro f
+  rcases f with ⟨s, _⟩ | s <;> rcases h with h | h <;> exact nomatch h.symm.trans s
+
+theorem rolling_not_free {w : W} (s : w.phase = .serving) (r : w.rolling = true) : ¬ Free w := by
+  intro f
+  rcases f with ⟨_, f⟩ | f
+  · exact nomatch r.symm.trans f
+  · exact nomatch s.symm.trans f
+
+theorem inv_emit {w : W} {e : Entry} (I : Inv w) (ok : verify w.rs e = true)
+    (g : Good (absorb w.rs e)) (o : Free w → (absorb w.rs e).owed = false) : Inv (w.emit e) :=
+  ⟨replay_snoc I.replays ok, g, o, I.withheld, I.armed, I.fenced⟩
+
+theorem cover_append {cands reg held : List Root} {r : Root}
+    (h : ∀ x, x ∈ cands → x ∈ reg ∨ x ∈ held) :
+    ∀ x, x ∈ cands ++ [r] → x ∈ reg ∨ x ∈ held ++ [r] := by
+  intro x hx
+  rcases List.mem_append.mp hx with hx | hx
+  · rcases h x hx with h' | h'
+    · exact Or.inl h'
+    · exact Or.inr (List.mem_append.mpr (Or.inl h'))
+  · exact Or.inr (List.mem_append.mpr (Or.inr hx))
+
+theorem cover_promote {cands reg held : List Root} {r : Root}
+    (h : ∀ x, x ∈ cands → x ∈ reg ∨ x ∈ held) :
+    ∀ x, x ∈ cands → x ∈ r :: reg ∨ x ∈ held.filter (fun y => decide (y ≠ r)) := by
+  intro x hx
+  by_cases e : x = r
+  · rw [e]
+    exact Or.inl List.mem_cons_self
+  · rcases h x hx with h' | h'
+    · exact Or.inl (List.mem_cons_of_mem r h')
+    · exact Or.inr (List.mem_filter.mpr ⟨h', decide_eq_true e⟩)
+
+theorem cover_claim {w : W} {r : Root} :
+    ∀ x, x ∈ r :: w.retained → x ∈ w.register ∨ x ∈ w.claimWithheld fixed r := by
+  intro x hx
+  have e : w.claimWithheld fixed r = (r :: w.retained).filter (fun y => decide (y ∉ w.register)) := rfl
+  rw [e]
+  by_cases m : x ∈ w.register
+  · exact Or.inl m
+  · exact Or.inr (List.mem_filter.mpr ⟨hx, decide_eq_true m⟩)
+
+/-- A landed publication the writer appends for itself. -/
+theorem inv_lands {w : W} {r : Root} (I : Inv w) (o : w.rs.owed = false)
+    (ok : verify w.rs (.publish r) = true) (g : Good (absorb w.rs (.publish r))) :
+    Inv (w.lands fixed r) :=
+  ⟨replay_snoc I.replays ok, g, fun _ => o,
+    cover_append (cands := Candidates w) (reg := w.register) (held := w.withheld) (r := r) I.withheld,
+    I.armed, I.fenced⟩
+
+theorem inv_named {w : W} {c : Cut} (I : Inv w) (o : w.rs.owed = false) (hc : w.rs.cut = some c)
+    (rp : Bool) : Inv (w.lands fixed (w.rs.rootFor c rp)) :=
+  have n := rootFor_named w.rs c rp
+  inv_lands I o (verify_named I.good hc o n) (good_publish I.good hc (pending_named I.good hc n) n.through_eq)
+
+theorem inv_tx {w : W} (I : Inv w) : Inv (w.onTx fixed) := by
+  unfold W.onTx
+  by_cases a : canAppend fixed w
+  · rw [if_pos a]
+    have o := (appends a).2
+    exact inv_emit I (verify_tx o) (good_tx I.good) (fun _ => o)
+  · rw [if_neg a]
+    by_cases r : w.phase = .recovering
+    · rw [if_pos r]
+      exact ⟨I.replays, I.good, I.seated, I.withheld, fun _ => rfl, I.fenced⟩
+    · rw [if_neg r]
+      exact I
+
+theorem inv_flush {w : W} (I : Inv w) : Inv (w.onFlush fixed) := by
+  unfold W.onFlush
+  by_cases a : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true
+  · rw [if_pos a]
+    have o := (appends a.1).2
+    exact inv_emit I (verify_cut o) (good_cut I.good a.2.2) (fun _ => o)
+  · rw [if_neg a]
+    exact I
+
+theorem inv_publish {w : W} (I : Inv w) (rp : Bool) : Inv (w.onPublish fixed rp) := by
+  unfold W.onPublish
+  cases hc : w.rs.cut with
+  | none => exact I
+  | some c =>
+    show Inv (if canAppend fixed w then w.lands fixed (w.rs.rootFor c rp) else w)
+    by_cases a : canAppend fixed w
+    · rw [if_pos a]
+      exact inv_named I (appends a).2 hc rp
+    · rw [if_neg a]
+      exact I
+
+theorem inv_lost {w : W} (I : Inv w) (rp : Bool) : Inv (w.onLost fixed rp) := by
+  unfold W.onLost
+  cases hc : w.rs.cut with
+  | none => exact I
+  | some c =>
+    show Inv (if canAppend fixed w then
+      (if fixed.knowsOutcome = true then
+        { w.lands fixed (w.rs.rootFor c rp) with phase := .recovering, armed := fixed.backgroundRetry }
+       else { w with log := w.log ++ [Entry.publish (w.rs.rootFor c rp)] }) else w)
+    by_cases a : canAppend fixed w
+    · rw [if_pos a]
+      show Inv { w.lands fixed (w.rs.rootFor c rp) with phase := .recovering, armed := fixed.backgroundRetry }
+      have sv := appends a
+      have L := inv_named I sv.2 hc rp
+      exact ⟨L.replays, L.good, fun _ => sv.2, L.withheld, fun _ => rfl,
+        fun h => nomatch sv.1.symm.trans (I.fenced h)⟩
+    · rw [if_neg a]
+      exact I
+
+theorem inv_catalogRoot {w : W} (I : Inv w) : Inv (w.onCatalogRoot fixed) := by
+  unfold W.onCatalogRoot
+  by_cases a : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true
+  · rw [if_pos a]
+    have o := (appends a.1).2
+    exact inv_lands I o (verify_cutless I.good a.2.1 o) (good_cutless I.good a.2.1)
+  · rw [if_neg a]
+    exact I
+
+theorem inv_promoteOn {w : W} (I : Inv w) (r : Root) : Inv (w.promoteOn r) :=
+  ⟨I.replays, I.good, I.seated,
+    cover_promote (cands := Candidates w) (reg := w.register) (held := w.withheld) (r := r) I.withheld,
+    I.armed, I.fenced⟩
+
+theorem inv_promote {w : W} (I : Inv w) (r : Root) : Inv (w.onPromote r) := by
+  unfold W.onPromote
+  by_cases a : w.phase = .serving ∧ r ∈ w.retained
+  · rw [if_pos a]
+    exact inv_promoteOn I r
+  · rw [if_neg a]
+    exact I
+
+theorem inv_roll {w : W} (I : Inv w) : Inv (w.onRoll fixed) := by
+  unfold W.onRoll
+  by_cases a : canAppend fixed w ∧ w.rolling = false
+  · rw [if_pos a]
+    have sv := appends a.1
+    exact ⟨replay_snoc (e := Entry.genesis) I.replays rfl, good_genesis I.good,
+      fun f => absurd f (rolling_not_free sv.1 rfl), I.withheld, fun h => nomatch sv.1.symm.trans h,
+      fun h => nomatch sv.1.symm.trans (I.fenced h)⟩
+  · rw [if_neg a]
+    exact I
+
+theorem inv_boundaryCut {w : W} (I : Inv w) : Inv w.onBoundaryCut := by
+  unfold W.onBoundaryCut
+  by_cases a : w.phase = .serving ∧ w.rolling = true
+  · rw [if_pos a]
+    exact ⟨replay_snoc (e := Entry.boundary) I.replays rfl, good_boundary I.good, fun _ => rfl,
+      I.withheld, I.armed, I.fenced⟩
+  · rw [if_neg a]
+    exact I
+
+theorem inv_boundaryFails {w : W} (I : Inv w) : Inv (w.onBoundaryFails fixed) := by
+  unfold W.onBoundaryFails
+  by_cases a : w.phase = .serving ∧ w.rolling = true
+  · rw [if_pos a]
+    show Inv { w with phase := .withdrawn, armed := false, rolling := false }
+    exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
+      fun h => nomatch h, fun _ => rfl⟩
+  · rw [if_neg a]
+    exact I
+
+theorem inv_interrupt {w : W} (I : Inv w) : Inv (w.onInterrupt fixed) := by
+  unfold W.onInterrupt
+  by_cases a : canAppend fixed w
+  · rw [if_pos a]
+    have sv := appends a
+    exact ⟨I.replays, I.good, fun _ => sv.2, I.withheld, fun _ => rfl,
+      fun h => nomatch sv.1.symm.trans (I.fenced h)⟩
+  · rw [if_neg a]
+    exact I
+
+theorem inv_retry {w : W} (I : Inv w) : ∀ o, Inv (w.onRetry fixed o)
+  | .recovered => by
+    show Inv (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w)
+    by_cases a : w.phase = .recovering ∧ w.armed = true
+    · rw [if_pos a]
+      exact ⟨I.replays, I.good, fun _ => I.seated (Or.inr a.1), I.withheld, fun h => nomatch h,
+        fun h => nomatch a.1.symm.trans (I.fenced h)⟩
+    · rw [if_neg a]
+      exact I
+  | .unfinished => by
+    show Inv (if w.phase = .recovering ∧ w.armed = true then { w with armed := fixed.backgroundRetry } else w)
+    by_cases a : w.phase = .recovering ∧ w.armed = true
+    · rw [if_pos a]
+      exact ⟨I.replays, I.good, I.seated, I.withheld, fun _ => rfl, I.fenced⟩
+    · rw [if_neg a]
+      exact I
+  | .fenced => by
+    show Inv (if w.phase = .recovering ∧ w.armed = true then
+      (if fixed.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
+       else { w with fenced := true, armed := fixed.backgroundRetry }) else w)
+    by_cases a : w.phase = .recovering ∧ w.armed = true
+    · rw [if_pos a]
+      show Inv { w with phase := .withdrawn, armed := false, fenced := true }
+      exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
+        fun h => nomatch h, fun _ => rfl⟩
+    · rw [if_neg a]
+      exact I
+
+theorem inv_withdraw {w : W} (I : Inv w) : Inv w.onWithdraw := by
+  unfold W.onWithdraw
+  by_cases a : w.phase = .serving ∨ w.phase = .recovering
+  · rw [if_pos a]
+    exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
+      fun h => nomatch h, fun _ => rfl⟩
+  · rw [if_neg a]
+    exact I
+
+theorem inv_parkOn {w : W} (I : Inv w) (s : w.phase = .serving) (r : Root) (reg : Bool) :
+    Inv (w.parkOn r reg) := by
+  unfold W.parkOn
+  cases reg with
+  | true =>
+    show Inv { w.promoteOn r with phase := .parked, parked := some r }
+    have P := inv_promoteOn I r
+    exact ⟨P.replays, P.good, fun f => absurd f (not_free (Or.inr rfl)), P.withheld,
+      fun h => nomatch h, fun h => nomatch s.symm.trans (I.fenced h)⟩
+  | false =>
+    show Inv { w with phase := .parked, parked := some r }
+    exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inr rfl)), I.withheld,
+      fun h => nomatch h, fun h => nomatch s.symm.trans (I.fenced h)⟩
+
+theorem inv_park {w : W} (I : Inv w) (reg : Bool) : Inv (w.onPark fixed reg) := by
+  unfold W.onPark
+  by_cases a : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false
+  · rw [if_pos a]
+    have sv := appends a.1
+    have L := inv_lands I sv.2 (verify_cutless I.good a.2.1 sv.2) (good_cutless I.good a.2.1)
+    exact inv_parkOn L sv.1 w.rs.current reg
+  · rw [if_neg a]
+    exact I
+
+theorem inv_wake {w : W} (I : Inv w) (wall : Nat) : Inv (w.onWake fixed wall) := by
+  unfold W.onWake
+  cases hp : w.parked with
+  | none => exact I
+  | some p =>
+    show Inv (if w.phase = .parked then w.reopen fixed p (opened p wall false) false else w)
+    by_cases k : w.phase = .parked
+    · rw [if_pos k]
+      exact ⟨rfl, good_opened p wall false, fun _ => rfl, cover_claim (w := w) (r := p),
+        fun h => nomatch h, fun h => nomatch h⟩
+    · rw [if_neg k]
+      exact I
+
+theorem inv_claim {w : W} (r : Root) (wall : Nat) : Inv (w.onClaim fixed r wall) :=
+  ⟨rfl, good_opened r wall true, fun f => absurd f (rolling_not_free rfl rfl), cover_claim (w := w) (r := r),
+    fun h => nomatch h, fun h => nomatch h⟩
+
+theorem inv_step {w : W} (I : Inv w) : ∀ e, Inv (step fixed w e)
+  | .tx => inv_tx I
+  | .flush => inv_flush I
+  | .publish rp => inv_publish I rp
+  | .fault => I
+  | .lost rp => inv_lost I rp
+  | .catalogRoot => inv_catalogRoot I
+  | .promote r => inv_promote I r
+  | .roll => inv_roll I
+  | .boundaryCut => inv_boundaryCut I
+  | .boundaryFails => inv_boundaryFails I
+  | .interrupt => inv_interrupt I
+  | .retry o => inv_retry I o
+  | .withdraw => inv_withdraw I
+  | .park reg => inv_park I reg
+  | .wake wall => inv_wake I wall
+  | .claim r wall => inv_claim r wall
+
+theorem inv_exec (w : W) (es : List Event) (I : Inv w) : Inv (exec fixed w es) := by
+  induction es generalizing w with
+  | nil => exact I
+  | cons e es ih => exact ih (step fixed w e) (inv_step I e)
+
+theorem inv_init : Inv init where
+  replays := rfl
+  good := good_opened birth 0 false
+  seated := fun _ => rfl
+  withheld := fun x hx => by
+    have e : x = birth := List.mem_singleton.mp hx
+    rw [e]
+    exact Or.inl List.mem_cons_self
+  armed := fun h => nomatch h
+  fenced := fun h => nomatch h
+
+/-! ## Laws -/
+
+/-- `Inv` holds at every state any schedule reaches. -/
+theorem settled {w : W} (h : Reachable fixed w) : Inv w := by
+  obtain ⟨es, rfl⟩ := h
+  exact inv_exec init es inv_init
+
+/-- Replay completeness (histories 1 and 2): what the writer appended since its
+    opening replays from that opening to the writer's own state. -/
+theorem replay_total {w : W} (h : Reachable fixed w) : replay verify w.base w.log = some w.rs :=
+  (settled h).replays
+
+/-- Both writer choices at any reachable pending cut pass replay. -/
+theorem republish_accepted {w : W} (h : Reachable fixed w) {c : Cut} (hc : w.rs.cut = some c)
+    (o : w.rs.owed = false) (rp : Bool) : verify w.rs (.publish (w.rs.rootFor c rp)) = true :=
+  verify_named (settled h).good hc o (rootFor_named w.rs c rp)
+
+/-- History 2: on every schedule, the first entry the writer appends on a
+    continuing segment is its boundary cut, whatever runs between the segment's
+    install and that cut. -/
+theorem opens_with_boundary {w : W} (h : Reachable fixed w) : opens w.base.owed w.log = true :=
+  replay_opens w.log w.base w.rs (replay_total h)
+
+/-- History 2: a free writer owes no boundary cut. -/
+theorem serving_not_owed {w : W} (h : Reachable fixed w) (f : Free w) : w.rs.owed = false :=
+  (settled h).seated f
+
+/-- History 3: a basis candidate that is not withheld is registered published. -/
+theorem basis_published {w : W} (h : Reachable fixed w) {x : Root} (hx : x ∈ Candidates w)
+    (free : x ∉ w.withheld) : x ∈ w.register :=
+  ((settled h).withheld x hx).resolve_right free
+
+/-- History 3: an opened root the register does not publish, still the newest
+    root, makes a catalog root due. -/
+theorem cold_replacement_due {w : W} (h : Reachable fixed w) (s : w.rs.stored = some w.opening)
+    (unregistered : w.opening ∉ w.register) : w.catalogDue fixed = true := by
+  have held : w.opening ∈ w.withheld :=
+    ((settled h).withheld w.opening List.mem_cons_self).resolve_left unregistered
+  unfold W.catalogDue
+  rw [s]
+  simp [held, fixed]
+
+/-- History 4: a recovering writer has a retry armed that needs no client write. -/
+theorem recovering_armed {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) : w.armed = true :=
+  (settled h).armed r
+
+/-- What `RTDB.Writer.SeatRoll.WriterSettled` takes for a recovering writer. -/
+theorem recovering_settled {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) :
+    w.rs.owed = false ∧ w.armed = true :=
+  ⟨serving_not_owed h (Or.inr r), recovering_armed h r⟩
+
+/-- History 4: from any recovering writer, a recovered retry serves and a fenced
+    retry withdraws. -/
+theorem retry_progress {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) :
+    (step fixed w (.retry .recovered)).phase = .serving ∧
+      (step fixed w (.retry .fenced)).phase = .withdrawn := by
+  have a : w.phase = .recovering ∧ w.armed = true := ⟨r, recovering_armed h r⟩
+  constructor
+  · show (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w).phase = .serving
+    rw [if_pos a] <;> rfl
+  · show (if w.phase = .recovering ∧ w.armed = true then
+      (if fixed.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
+       else { w with fenced := true, armed := fixed.backgroundRetry }) else w).phase = .withdrawn
+    rw [if_pos a] <;> rfl
+
+/-- History 4: fence evidence leaves the writer withdrawn until a new claim. -/
+theorem fence_withdraws {w : W} (h : Reachable fixed w) (f : w.fenced = true) : w.phase = .withdrawn :=
+  (settled h).fenced f
+
+/-! ## Negative controls
+
+Each schedule is run by the revision named; `decide` evaluates it. -/
+
+namespace Control
+
+def before9f760 : Fixes := { fixed with rollWithdraws := false }
+def beforeDff60 : Fixes := { fixed with withholdAll := false, replaceCold := false }
+def before7b1fb : Fixes := { fixed with backgroundRetry := false, fenceWithdraws := false }
+def blind : Fixes := { fixed with knowsOutcome := false }
+
+/-- A root object at position 5 with stamp 7, floor 0 and no kept definition. -/
+def opening : Root := ⟨5, 0, 7, 0⟩
+
+/-- The same root keeping a definition that ended at 3. -/
+def keeping : Root := ⟨5, 0, 7, 3⟩
+
+/-- History 1a: claim at E, empty boundary cut, publication fault, a concurrent
+    transaction, then the boundary root re-names the opened root. Rejected by
+    `2412bb4e28`. -/
+def faultThenTx : List Event := [.claim opening 0, .boundaryCut, .fault, .tx, .publish true]
+
+theorem live_head :
+    replay verifyLiveHead (exec fixed init faultThenTx).base (exec fixed init faultThenTx).log = none ∧
+      replay verify (exec fixed init faultThenTx).base (exec fixed init faultThenTx).log =
+        some (exec fixed init faultThenTx).rs := by
+  decide
+
+/-- History 1b: the opening's wall clock advances the live floor past the root's.
+    Rejected by `83995cab00`. -/
+def wallAhead : List Event := [.claim opening 9, .boundaryCut, .publish true]
+
+theorem live_floor :
+    replay verifyLiveFloor (exec fixed init wallAhead).base (exec fixed init wallAhead).log = none ∧
+      replay verifyMaskFloor (exec fixed init wallAhead).base (exec fixed init wallAhead).log =
+        some (exec fixed init wallAhead).rs ∧
+      replay verify (exec fixed init wallAhead).base (exec fixed init wallAhead).log =
+        some (exec fixed init wallAhead).rs := by
+  decide
+
+/-- History 1c: the raised floor also pruned a definition the root keeps.
+    Rejected by `c6204b4056`. -/
+def wallPrunes : List Event := [.claim keeping 9, .boundaryCut, .publish true]
+
+theorem floor_prune :
+    replay verifyMaskFloor (exec fixed init wallPrunes).base (exec fixed init wallPrunes).log = none ∧
+      replay verify (exec fixed init wallPrunes).base (exec fixed init wallPrunes).log =
+        some (exec fixed init wallPrunes).rs := by
+  decide
+
+/-- History 2: a roll's boundary cut fails, then a transaction; and a transaction
+    between the install and the boundary cut. Both appended by `dff60dfc7d`. -/
+def rollFails : List Event := [.roll, .boundaryFails, .tx]
+def rollRaced : List Event := [.roll, .tx, .boundaryCut]
+
+theorem roll_strands :
+    (exec before9f760 init [.roll, .boundaryFails]).phase = .serving ∧
+      (exec before9f760 init [.roll, .boundaryFails]).rolling = false ∧
+      (exec before9f760 init [.roll, .boundaryFails]).rs.owed = true ∧
+      replay verify (exec before9f760 init rollFails).base (exec before9f760 init rollFails).log = none ∧
+      opens (exec before9f760 init rollRaced).base.owed (exec before9f760 init rollRaced).log = false ∧
+      (exec fixed init [.roll, .boundaryFails]).phase = .withdrawn ∧
+      (exec fixed init rollRaced).log = [.genesis, .boundary] := by
+  decide
+
+/-- History 3: three publications land and none is promoted. Uncovered by
+    `e5513a6add`. -/
+def threePending : List Event :=
+  [.tx, .flush, .publish false, .tx, .flush, .publish false, .tx, .flush, .publish false]
+
+theorem newest_only :
+    ¬ (∀ x, x ∈ Candidates (exec beforeDff60 init threePending) →
+        x ∈ (exec beforeDff60 init threePending).register ∨
+          x ∈ (exec beforeDff60 init threePending).withheld) ∧
+      (∀ x, x ∈ Candidates (exec fixed init threePending) →
+        x ∈ (exec fixed init threePending).register ∨ x ∈ (exec fixed init threePending).withheld) := by
+  decide
+
+/-- History 3: a parked root whose registration failed, then a wake. Idle at
+    `e5513a6add`. -/
+def coldWake : List Event := [.tx, .flush, .publish false, .park false, .wake 0]
+
+theorem cold_idle :
+    (exec beforeDff60 init coldWake).opening ∉ (exec beforeDff60 init coldWake).register ∧
+      (exec beforeDff60 init coldWake).rs.stored = some (exec beforeDff60 init coldWake).opening ∧
+      (exec beforeDff60 init coldWake).catalogDue beforeDff60 = false ∧
+      (exec fixed init coldWake).catalogDue fixed = true := by
+  decide
+
+/-- History 4: an interrupted append on an idle writer. Unarmed at `5a7d4a81c4`. -/
+theorem idle_unarmed :
+    (exec before7b1fb init [.interrupt]).phase = .recovering ∧
+      (exec before7b1fb init [.interrupt]).armed = false ∧
+      (exec before7b1fb init [.interrupt, .retry .recovered]).phase = .recovering ∧
+      (exec fixed init [.interrupt, .retry .recovered]).phase = .serving := by
+  decide
+
+/-- History 4: a fenced append recovery. Stranded at `5a7d4a81c4`. -/
+def fencedRecovery : List Event := [.interrupt, .tx, .retry .fenced]
+
+theorem fence_stranded :
+    (exec before7b1fb init fencedRecovery).fenced = true ∧
+      (exec before7b1fb init fencedRecovery).phase = .recovering ∧
+      (exec fixed init fencedRecovery).phase = .withdrawn := by
+  decide
+
+/-- Why `knowsOutcome` is needed, with no pre-fix revision: a writer that took a
+    landed publication as absent would re-publish, and replay refuses the stale
+    cutless re-publication; settling the claim by recovery does not. -/
+def lostThenRetry : List Event := [.claim opening 0, .boundaryCut, .lost true, .publish true]
+
+theorem blind_republish :
+    replay verify (exec blind init lostThenRetry).base (exec blind init lostThenRetry).log = none ∧
+      replay verify (exec fixed init lostThenRetry).base (exec fixed init lostThenRetry).log =
+        some (exec fixed init lostThenRetry).rs := by
+  decide
+
+end Control
+
+end RTDB.System.Multi.Schedule
