@@ -287,12 +287,13 @@ pub fn settling_key(transaction_key: &[u8]) -> [u8; 32] {
 /// (Bijection.Laws.Lease `Register.step` on `settle`, and `store::port::pin_settlement::settle_pin_lease`):
 /// `None` frees it; otherwise the pin, disarmed once its own request settled. A pin settled by another request, or by
 /// none, is unchanged. A refusal-armed pin whose request applied is recorded: it holds until a later settlement or its
-/// expiry. A commit-armed pin whose request was refused keeps holding, disarmed.
+/// expiry. A commit-armed pin whose request was refused keeps holding, disarmed. Either way it stays charged to its
+/// account, which never changes while the pin lives.
 pub fn settle_pin(pin: HistoryPinState, request: &[u8; 32], committed: bool) -> Option<HistoryPinState> {
     match pin.settling {
         Some(settling) if settling.request == *request => match (settling.on, committed) {
             (SettlesOn::Refusal, false) | (SettlesOn::Commit, true) => None,
-            (SettlesOn::Refusal, true) | (SettlesOn::Commit, false) => Some(HistoryPinState { settling: None, account: None, ..pin }),
+            (SettlesOn::Refusal, true) | (SettlesOn::Commit, false) => Some(HistoryPinState { settling: None, ..pin }),
         },
         _ => Some(pin),
     }
@@ -645,6 +646,23 @@ mod tests {
         assert!(check_arm(pin.settling, Some(Timestamp(49))).is_ok());
         assert_eq!(check_arm(pin.settling, Some(Timestamp(50))).unwrap_err().code, OUT_OF_WINDOW, "an arming on a passed fence is refused");
         assert!(check_arm(None, Some(Timestamp(99))).is_ok());
+    }
+
+    #[test]
+    fn a_settled_pin_stays_charged_to_its_account() {
+        let table = PinAccount::of(b"orders", 1);
+        let request = settling_key(b"append");
+        let pin = |settling| HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
+            settling, account: Some(table),
+        };
+        for (on, committed) in [(SettlesOn::Refusal, true), (SettlesOn::Commit, false)] {
+            let settled = settle_pin(pin(Some(PinSettling { request, on, fence: Timestamp(50) })), &request, committed).unwrap();
+            assert_eq!(settled, pin(None), "settling disarms the pin and changes nothing else");
+            let held = BTreeMap::from([(String::from("old"), settled)]);
+            let refused = fold_pin("new", pin(None), &held, DEFAULT_PIN_LIMITS, None).unwrap_err();
+            assert_eq!(refused_account(&refused), Some(table.id), "a recorded pin still takes its account's slot");
+        }
     }
 
     #[test]

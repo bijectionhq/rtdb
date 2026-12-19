@@ -690,7 +690,7 @@ rule PinAccountQuota {
     -- A new pin that would take the account past its quota is refused CapacityExceeded naming the account (pin-account, pin-quota), before its class is judged.
     -- A live pin the asking pin's own settling submission releases (armed on its commit) is not charged against it: a replacement within one submission takes the slot over.
     -- Until that submission settles, the account holds both, so its live pins exceed its quota by at most its pending replacements.
-    -- A renewal that names no account keeps the pin's account.
+    -- A renewal that names no account keeps the pin's account, and so does a settlement: a recorded pin stays charged until it ends.
     -- Lean Bijection.Laws.Lease: Register.charged, installed_admits_within_quota, acquire_refused_names_account.
     when: PinAccountAsked(account, pin, handed_over)
     ensures:
