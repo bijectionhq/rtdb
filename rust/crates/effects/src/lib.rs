@@ -2,6 +2,7 @@
 //! (`Skew`, `Skewed`), the production effects (`system::SystemEffects`), and the sole paused-runtime builder
 //! (`deterministic::DeterministicEffects`).
 
+pub mod buggify;
 pub mod cpu;
 pub mod deterministic;
 pub mod entropy;

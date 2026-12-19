@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
+use rtdb_effects::deterministic::{CallEffect, CallSite, Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, Code, Kind, UnavailableKind};
 
 const ACK_LOST: Code = Code::new("rtdb.blob/ack-lost", Kind::Unavailable(UnavailableKind::OutcomeUnknown));
@@ -44,6 +44,21 @@ impl<B> Faulty<B> {
     async fn before(&self, operation: &'static str, detail: String) -> Result<bool> {
         let site = CallSite::new("blob", operation, detail);
         self.consultation.consult_call_async(&self.process, &site).await.map_err(Error::from)
+    }
+
+    async fn before_effect(&self, operation: &'static str, detail: String) -> Result<CallEffect> {
+        let site = CallSite::new("blob", operation, detail);
+        self.consultation.consult_call_effect_async(&self.process, &site).await.map_err(Error::from)
+    }
+
+    fn corrupt_payload(bytes: Bytes) -> Bytes {
+        if bytes.is_empty() {
+            return Bytes::from_static(&[0xFF]);
+        }
+        let mut buf = bytes.to_vec();
+        let idx = buf.len() / 2;
+        buf[idx] ^= 0x5A;
+        Bytes::from(buf)
     }
 
     fn lost_ack(operation: &'static str, detail: String) -> Error {
@@ -89,12 +104,13 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
     }
 
     async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
-        let lose_ack = self.before("read", key.to_string()).await?;
+        let effect = self.before_effect("read", key.to_string()).await?;
         let out = self.inner.read(key, range, ctx).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("read", key.to_string()));
+        match effect {
+            CallEffect::Proceed => Ok(out),
+            CallEffect::LoseAck => Err(Self::lost_ack("read", key.to_string())),
+            CallEffect::CorruptBytes => Ok(Self::corrupt_payload(out)),
         }
-        Ok(out)
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
@@ -107,12 +123,13 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
     }
 
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
-        let lose_ack = self.before("get_tagged", key.to_string()).await?;
+        let effect = self.before_effect("get_tagged", key.to_string()).await?;
         let out = self.inner.get_tagged(key, ctx).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("get_tagged", key.to_string()));
+        match effect {
+            CallEffect::Proceed => Ok(out),
+            CallEffect::LoseAck => Err(Self::lost_ack("get_tagged", key.to_string())),
+            CallEffect::CorruptBytes => Ok(out.map(|(bytes, tag)| (Self::corrupt_payload(bytes), tag))),
         }
-        Ok(out)
     }
 
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {

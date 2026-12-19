@@ -32,3 +32,39 @@ impl<E: Entropy + ?Sized> Entropy for Arc<E> {
         (**self).draw_u64()
     }
 }
+
+/// Returns `true` when executing inside a [`crate::deterministic::DeterministicEffects::block_on`]
+/// thread scope.
+pub fn is_deterministic_thread() -> bool {
+    #[cfg(any(test, feature = "deterministic"))]
+    {
+        crate::deterministic::is_thread_entropy_active()
+    }
+    #[cfg(not(any(test, feature = "deterministic")))]
+    {
+        false
+    }
+}
+
+/// Fills `dest` using the active deterministic simulation thread's seeded entropy when running
+/// inside [`crate::deterministic::DeterministicEffects::block_on`], or the host CSPRNG otherwise.
+pub fn fill_random_bytes(dest: &mut [u8]) {
+    #[cfg(any(test, feature = "deterministic"))]
+    if crate::deterministic::try_fill_thread_entropy(dest) {
+        return;
+    }
+    crate::system::entropy()
+        .fill_bytes(dest)
+        .expect("system entropy is available");
+}
+
+/// Returns 16 random bytes formatted as an RFC 4122 version-4 UUID, drawn deterministically
+/// when running inside [`crate::deterministic::DeterministicEffects::block_on`] and from the
+/// host CSPRNG otherwise.
+pub fn random_uuid_bytes() -> [u8; 16] {
+    let mut bytes = [0u8; 16];
+    fill_random_bytes(&mut bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    bytes
+}

@@ -143,7 +143,9 @@ struct FaultyStream {
 enum Operation { Read, Write }
 
 impl FaultyStream {
-    fn check(&mut self, cx: &mut Context<'_>, operation: Operation) -> Poll<io::Result<()>> {
+    /// Consults the stream fault plan, awaiting any delay and returning an optional byte cap
+    /// (`Some(max_bytes)`) when a `StreamDecision::Fragment` fault fires.
+    fn check(&mut self, cx: &mut Context<'_>, operation: Operation) -> Poll<io::Result<Option<usize>>> {
         if self.severed {
             return Poll::Ready(Err(severed()));
         }
@@ -154,7 +156,8 @@ impl FaultyStream {
         if delay.is_none() {
             let site = StreamSite::new("network", name, self.peer_label.clone());
             match self.consultation.consult_stream(&self.process, &site) {
-                StreamDecision::Proceed => return Poll::Ready(Ok(())),
+                StreamDecision::Proceed => return Poll::Ready(Ok(None)),
+                StreamDecision::Fragment(max_bytes) => return Poll::Ready(Ok(Some(max_bytes.max(1)))),
                 StreamDecision::Delay(within) => {
                     let clock = self.clock.clone();
                     *delay = Some(Box::pin(async move { clock.sleep(within).await }));
@@ -169,7 +172,7 @@ impl FaultyStream {
             ready!(wait.as_mut().poll(cx));
             *delay = None;
         }
-        Poll::Ready(Ok(()))
+        Poll::Ready(Ok(None))
     }
 }
 
@@ -183,7 +186,18 @@ impl AsyncRead for FaultyStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        ready!(self.check(cx, Operation::Read))?;
+        let cap = ready!(self.check(cx, Operation::Read))?;
+        if let Some(max_bytes) = cap
+            && buf.remaining() > max_bytes
+        {
+            let mut limited = buf.take(max_bytes);
+            let poll = Pin::new(&mut *self.inner).poll_read(cx, &mut limited);
+            let filled = limited.filled().len();
+            if filled > 0 {
+                buf.advance(filled);
+            }
+            return poll;
+        }
         Pin::new(&mut *self.inner).poll_read(cx, buf)
     }
 }
@@ -194,8 +208,12 @@ impl AsyncWrite for FaultyStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        ready!(self.check(cx, Operation::Write))?;
-        Pin::new(&mut *self.inner).poll_write(cx, buf)
+        let cap = ready!(self.check(cx, Operation::Write))?;
+        let slice = match cap {
+            Some(max_bytes) if buf.len() > max_bytes => &buf[..max_bytes],
+            _ => buf,
+        };
+        Pin::new(&mut *self.inner).poll_write(cx, slice)
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

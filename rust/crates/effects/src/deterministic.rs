@@ -141,6 +141,8 @@ pub enum CallFault {
     Refuse(Anomaly),
     Delay(Duration),
     LoseAck,
+    /// Corrupts returned payload bytes (negative control verifying cryptographic fail-closed checks).
+    CorruptBytes,
 }
 
 /// Fault injectable at a [`StreamSite`].
@@ -148,6 +150,8 @@ pub enum CallFault {
 pub enum StreamFault {
     Delay(Duration),
     Sever,
+    /// Caps a single read or write poll to at most `usize` bytes (e.g. `1` for 1-byte fragmentation).
+    Fragment(usize),
 }
 
 /// Decision returned by [`Consultation::consult_call`].
@@ -157,6 +161,15 @@ pub enum CallDecision {
     Delay(Duration),
     Refuse(Anomaly),
     LoseAck,
+    CorruptBytes,
+}
+
+/// Post-delay effect returned by [`Consultation::consult_call_effect_async`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallEffect {
+    Proceed,
+    LoseAck,
+    CorruptBytes,
 }
 
 /// Decision returned by [`Consultation::consult_stream`].
@@ -165,6 +178,7 @@ pub enum StreamDecision {
     Proceed,
     Delay(Duration),
     Sever,
+    Fragment(usize),
 }
 
 /// Scheduled fault injection rule for request/reply [`CallSite`]s.
@@ -264,9 +278,14 @@ pub struct CallPolicy {
     pub delay_ppm: u32,
     pub delay_min: Duration,
     pub delay_max: Duration,
+    /// Rare tail / gray-latency spike window (e.g. slow S3/register/keeper stalls racing timeouts & leases).
+    pub gray_delay_ppm: u32,
+    pub gray_delay_min: Duration,
+    pub gray_delay_max: Duration,
     pub refuse_ppm: u32,
     pub refuse_anomaly: Option<Anomaly>,
     pub lose_ack_ppm: u32,
+    pub corrupt_ppm: u32,
 }
 
 impl CallPolicy {
@@ -276,9 +295,13 @@ impl CallPolicy {
             delay_ppm: 0,
             delay_min: Duration::ZERO,
             delay_max: Duration::ZERO,
+            gray_delay_ppm: 0,
+            gray_delay_min: Duration::ZERO,
+            gray_delay_max: Duration::ZERO,
             refuse_ppm: 0,
             refuse_anomaly: None,
             lose_ack_ppm: 0,
+            corrupt_ppm: 0,
         }
     }
 
@@ -286,6 +309,13 @@ impl CallPolicy {
         self.delay_ppm = rate_ppm;
         self.delay_min = min;
         self.delay_max = max.max(min);
+        self
+    }
+
+    pub fn with_gray_delay(mut self, rate_ppm: u32, min: Duration, max: Duration) -> Self {
+        self.gray_delay_ppm = rate_ppm;
+        self.gray_delay_min = min;
+        self.gray_delay_max = max.max(min);
         self
     }
 
@@ -297,6 +327,11 @@ impl CallPolicy {
 
     pub fn with_lose_ack(mut self, rate_ppm: u32) -> Self {
         self.lose_ack_ppm = rate_ppm;
+        self
+    }
+
+    pub fn with_corrupt(mut self, rate_ppm: u32) -> Self {
+        self.corrupt_ppm = rate_ppm;
         self
     }
 
@@ -312,7 +347,15 @@ impl CallPolicy {
         if roll < lose_end {
             return CallDecision::LoseAck;
         }
-        let delay_end = lose_end.saturating_add(self.delay_ppm);
+        let corrupt_end = lose_end.saturating_add(self.corrupt_ppm);
+        if roll < corrupt_end {
+            return CallDecision::CorruptBytes;
+        }
+        let gray_end = corrupt_end.saturating_add(self.gray_delay_ppm);
+        if roll < gray_end {
+            return CallDecision::Delay(rng.duration_in(self.gray_delay_min, self.gray_delay_max));
+        }
+        let delay_end = gray_end.saturating_add(self.delay_ppm);
         if roll < delay_end {
             return CallDecision::Delay(rng.duration_in(self.delay_min, self.delay_max));
         }
@@ -328,6 +371,9 @@ pub struct StreamPolicy {
     pub delay_min: Duration,
     pub delay_max: Duration,
     pub sever_ppm: u32,
+    pub fragment_ppm: u32,
+    pub fragment_min: usize,
+    pub fragment_max: usize,
 }
 
 impl StreamPolicy {
@@ -338,6 +384,9 @@ impl StreamPolicy {
             delay_min: Duration::ZERO,
             delay_max: Duration::ZERO,
             sever_ppm: 0,
+            fragment_ppm: 0,
+            fragment_min: 1,
+            fragment_max: 1,
         }
     }
 
@@ -353,6 +402,13 @@ impl StreamPolicy {
         self
     }
 
+    pub fn with_fragment(mut self, rate_ppm: u32, min_bytes: usize, max_bytes: usize) -> Self {
+        self.fragment_ppm = rate_ppm;
+        self.fragment_min = min_bytes.max(1);
+        self.fragment_max = max_bytes.max(self.fragment_min);
+        self
+    }
+
     fn sample(&self, rng: &mut FaultRng) -> StreamDecision {
         let roll = (rng.next_u64() % u64::from(PPM_SCALE)) as u32;
         if roll < self.sever_ppm {
@@ -361,6 +417,12 @@ impl StreamPolicy {
         let delay_end = self.sever_ppm.saturating_add(self.delay_ppm);
         if roll < delay_end {
             return StreamDecision::Delay(rng.duration_in(self.delay_min, self.delay_max));
+        }
+        let frag_end = delay_end.saturating_add(self.fragment_ppm);
+        if roll < frag_end {
+            let span = (self.fragment_max - self.fragment_min) as u64;
+            let bytes = self.fragment_min + if span == 0 { 0 } else { (rng.next_u64() % (span + 1)) as usize };
+            return StreamDecision::Fragment(bytes.max(1));
         }
         StreamDecision::Proceed
     }
@@ -504,7 +566,8 @@ impl FaultPlan {
                         TraceOutcome::Delay(d) => CallFault::Delay(*d),
                         TraceOutcome::Refuse(code) => CallFault::Refuse(refuse_anomaly(code)),
                         TraceOutcome::LoseAck => CallFault::LoseAck,
-                        TraceOutcome::Sever => continue,
+                        TraceOutcome::CorruptBytes => CallFault::CorruptBytes,
+                        TraceOutcome::Sever | TraceOutcome::Fragment(_) => continue,
                     };
                     plan.call_rules.push(CallRule {
                         process: Some(entry.process.clone()),
@@ -520,7 +583,8 @@ impl FaultPlan {
                         TraceOutcome::Proceed => continue,
                         TraceOutcome::Delay(d) => StreamFault::Delay(*d),
                         TraceOutcome::Sever => StreamFault::Sever,
-                        TraceOutcome::Refuse(_) | TraceOutcome::LoseAck => continue,
+                        TraceOutcome::Fragment(n) => StreamFault::Fragment(*n),
+                        TraceOutcome::Refuse(_) | TraceOutcome::LoseAck | TraceOutcome::CorruptBytes => continue,
                     };
                     plan.stream_rules.push(StreamRule {
                         process: Some(entry.process.clone()),
@@ -555,7 +619,9 @@ pub enum TraceOutcome {
     Delay(Duration),
     Refuse(String),
     LoseAck,
+    CorruptBytes,
     Sever,
+    Fragment(usize),
 }
 
 /// One recorded decision in the deterministic replay trace owned by [`DeterministicEffects`].
@@ -646,6 +712,7 @@ impl SchedulerState {
             CallFault::Refuse(anomaly) => CallDecision::Refuse(anomaly.clone()),
             CallFault::Delay(duration) => CallDecision::Delay(*duration),
             CallFault::LoseAck => CallDecision::LoseAck,
+            CallFault::CorruptBytes => CallDecision::CorruptBytes,
         }
     }
 
@@ -653,6 +720,7 @@ impl SchedulerState {
         match fault {
             StreamFault::Delay(duration) => StreamDecision::Delay(*duration),
             StreamFault::Sever => StreamDecision::Sever,
+            StreamFault::Fragment(bytes) => StreamDecision::Fragment(*bytes),
         }
     }
 
@@ -860,6 +928,7 @@ impl Consultation {
             CallDecision::Delay(d) => TraceOutcome::Delay(*d),
             CallDecision::Refuse(a) => TraceOutcome::Refuse(a.code.name.to_owned()),
             CallDecision::LoseAck => TraceOutcome::LoseAck,
+            CallDecision::CorruptBytes => TraceOutcome::CorruptBytes,
         };
         state.trace.push(TraceEntry {
             tick_micros,
@@ -882,14 +951,28 @@ impl Consultation {
         process: &ProcessIdentity,
         site: &CallSite,
     ) -> Result<bool> {
+        Ok(matches!(
+            self.consult_call_effect_async(process, site).await?,
+            CallEffect::LoseAck
+        ))
+    }
+
+    /// Consults a call site, awaits any [`CallDecision::Delay`], and returns the post-call [`CallEffect`]
+    /// (`Proceed`, `LoseAck`, or `CorruptBytes`).
+    pub async fn consult_call_effect_async(
+        &self,
+        process: &ProcessIdentity,
+        site: &CallSite,
+    ) -> Result<CallEffect> {
         match self.consult_call(process, site) {
-            CallDecision::Proceed => Ok(false),
+            CallDecision::Proceed => Ok(CallEffect::Proceed),
             CallDecision::Delay(duration) => {
                 self.monotonic.sleep(duration).await;
-                Ok(false)
+                Ok(CallEffect::Proceed)
             }
             CallDecision::Refuse(anomaly) => Err(anomaly),
-            CallDecision::LoseAck => Ok(true),
+            CallDecision::LoseAck => Ok(CallEffect::LoseAck),
+            CallDecision::CorruptBytes => Ok(CallEffect::CorruptBytes),
         }
     }
 
@@ -908,6 +991,7 @@ impl Consultation {
             StreamDecision::Proceed => TraceOutcome::Proceed,
             StreamDecision::Delay(d) => TraceOutcome::Delay(*d),
             StreamDecision::Sever => TraceOutcome::Sever,
+            StreamDecision::Fragment(bytes) => TraceOutcome::Fragment(*bytes),
         };
         state.trace.push(TraceEntry {
             tick_micros,
@@ -936,6 +1020,7 @@ impl Consultation {
                 false
             }
             StreamDecision::Sever => true,
+            StreamDecision::Fragment(_) => false,
         }
     }
 
@@ -1071,6 +1156,56 @@ impl Entropy for SeededEntropy {
 }
 
 #[cfg(any(test, feature = "deterministic"))]
+/// Domain-separation component index for thread-scoped deterministic UUID/random-byte calls inside
+/// [`DeterministicEffects::block_on`].
+const THREAD_ENTROPY_COMPONENT: u64 = 0xE470_0000_0000_0002;
+
+#[cfg(any(test, feature = "deterministic"))]
+thread_local! {
+    static THREAD_ENTROPY: std::cell::RefCell<Option<Arc<SeededEntropy>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(any(test, feature = "deterministic"))]
+pub(crate) fn is_thread_entropy_active() -> bool {
+    THREAD_ENTROPY.with(|cell| cell.borrow().is_some())
+}
+
+#[cfg(any(test, feature = "deterministic"))]
+pub(crate) fn try_fill_thread_entropy(dest: &mut [u8]) -> bool {
+    THREAD_ENTROPY.with(|cell| {
+        let borrow = cell.borrow();
+        let Some(entropy) = borrow.as_ref() else {
+            return false;
+        };
+        let _ = entropy.fill_bytes(dest);
+        true
+    })
+}
+
+#[cfg(any(test, feature = "deterministic"))]
+struct ThreadEntropyGuard {
+    previous: Option<Arc<SeededEntropy>>,
+}
+
+#[cfg(any(test, feature = "deterministic"))]
+impl ThreadEntropyGuard {
+    fn enter(entropy: Arc<SeededEntropy>) -> Self {
+        let previous = THREAD_ENTROPY.with(|cell| cell.borrow_mut().replace(entropy));
+        Self { previous }
+    }
+}
+
+#[cfg(any(test, feature = "deterministic"))]
+impl Drop for ThreadEntropyGuard {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        THREAD_ENTROPY.with(|cell| {
+            *cell.borrow_mut() = previous;
+        });
+    }
+}
+
+#[cfg(any(test, feature = "deterministic"))]
 /// Active Object owning the sole paused single-threaded Tokio runtime, the [`FaultPlan`],
 /// per-site occurrence counts, and the replay trace, and handing out a coherent virtual [`Effects`].
 /// Virtual time advances only through that runtime's auto-advance while futures sleep on [`Monotonic::sleep_until`].
@@ -1081,6 +1216,7 @@ pub struct DeterministicEffects {
     origin: tokio::time::Instant,
     state: Arc<Mutex<SchedulerState>>,
     effects: Effects,
+    thread_entropy: Arc<SeededEntropy>,
 }
 
 #[cfg(any(test, feature = "deterministic"))]
@@ -1134,6 +1270,7 @@ impl DeterministicEffects {
             origin,
             state: Arc::new(Mutex::new(SchedulerState::new(seed, faults))),
             effects,
+            thread_entropy: Arc::new(SeededEntropy::new(seed.component(THREAD_ENTROPY_COMPONENT))),
         })
     }
 
@@ -1168,6 +1305,7 @@ impl DeterministicEffects {
     }
 
     pub fn block_on<F: Future>(&self, future: F) -> F::Output {
+        let _entropy_guard = ThreadEntropyGuard::enter(Arc::clone(&self.thread_entropy));
         self.runtime.block_on(future)
     }
 }
@@ -1515,7 +1653,7 @@ mod tests {
                 match c.consult_call(&p, &CallSite::new("keeper", "append", format!("seg-{i}"))) {
                     CallDecision::Refuse(_) => saw_refuse = true,
                     CallDecision::LoseAck => saw_lose_ack = true,
-                    CallDecision::Proceed | CallDecision::Delay(_) => {}
+                    CallDecision::Proceed | CallDecision::Delay(_) | CallDecision::CorruptBytes => {}
                 }
             }
             let failure = (saw_refuse && saw_lose_ack).then_some("double-fault");

@@ -62,7 +62,7 @@ impl<P: IdentityPort + Send + Sync> IdentityPort for Faulty<P> {
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified> {
         let site = CallSite::new("identity", "verify", "");
         match self.consultation.consult_call(&self.process, &site) {
-            CallDecision::Proceed | CallDecision::Delay(_) => self.inner.verify(chain, now),
+            CallDecision::Proceed | CallDecision::Delay(_) | CallDecision::CorruptBytes => self.inner.verify(chain, now),
             CallDecision::Refuse(anomaly) => Err(anomaly),
             CallDecision::LoseAck => {
                 let _ = self.inner.verify(chain, now)?;
