@@ -45,6 +45,7 @@ pub use rtdb_index::section::HeadSection;
 pub async fn materialize_total_clearance(
     snapshot: &Snapshot, storage: &BufferPool, key: &SectionKey, cut: u64, budget: &Arc<MemoryBudget>,
 ) -> Result<ClearanceSection> {
+    if cold_unsectioned(snapshot, key) != 0 { return Err(section_missing(&key.table)); }
     let erased = snapshot.lineage_erasures();
     let mut sections = Vec::new();
     let mut admit = |section: Section| -> Result<()> {
@@ -290,6 +291,7 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
             }
         }
     }
+    missing += cold_unsectioned(snapshot, key);
     let (live_held, live_missing) = snapshot.live().section_coverage(key, cut);
     // A speculative overlay with rows of the generation that did not derive the projection owes the section too.
     let overlay = u64::from(!snapshot.covers_overlay_sections(key));
@@ -319,6 +321,17 @@ pub fn file_section<'a>(
     } else {
         FileSection::Missing
     }
+}
+
+/// How many of `key`'s table's offloaded cold runs may hold rows of the key's generation. Offload never moves a run that
+/// carries a section or a table whose indexes maintain one, so such a run carries none of the key's entries and section
+/// maintenance cannot reach it: every reader of the key counts it as missing coverage and refuses rather than omit its
+/// rows. A manifest whose newest run ends below the generation holds no row of it.
+pub fn cold_unsectioned(snapshot: &Snapshot, key: &SectionKey) -> u64 {
+    snapshot.cold_archive(&key.table).map_or(0, |archive| archive.manifests.iter()
+        .filter(|summary| summary.max_through.0 >= key.generation)
+        .map(|summary| u64::from(summary.run_count))
+        .fold(0, u64::saturating_add))
 }
 
 /// Immutable decoded persisted index section cached inside [`BufferPool`]'s sharded `DecodedBatchCache`.
@@ -650,6 +663,7 @@ pub async fn visit_occupancy_runs(
     let erased = snapshot.lineage_erasures();
     let uncovered = || Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
         format!("Retained occupancy of {table} is awaiting complete index coverage"));
+    if cold_unsectioned(snapshot, &key) != 0 { return Err(uncovered()); }
     let admitted = |entry: &SignedEntry| -> Result<bool> {
         Ok(entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
                 && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?)
@@ -699,6 +713,7 @@ pub async fn repaired_sections_at(
     if crate::erasure::masked_router_sections(erased).contains(&key.identity) {
         return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, "The requested vector router has an erased model"));
     }
+    if cold_unsectioned(snapshot, key) != 0 { return Err(section_missing(&key.table)); }
     let mut memory = Admission::read(repair.memory)?;
     let mut sections = Vec::new();
     let mut resident = Vec::new();
@@ -883,6 +898,35 @@ mod tests {
         assert!(matches!(file_section(&file(None), &key), FileSection::Missing));
         assert!(matches!(file_section(&file(Some(4)), &key), FileSection::Missing));
         assert!(matches!(file_section(&file(Some(3)), &key), FileSection::Predates));
+    }
+
+    #[test]
+    fn offloaded_runs_reaching_a_keys_generation_leave_its_coverage_incomplete() {
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, TableCatalog, TrieCatalog};
+        use rtdb_value::{coord::Version, timestamp::Timestamp};
+
+        let table = TableRef::new("public", "docs");
+        let summary = |name: &str, through: u64| ColdManifestSummary {
+            manifest_sha256: [7; 32], manifest_key: ObjectKey::new(format!("tables/1/cold/{name}.rcm")).unwrap(),
+            min_system_from: Timestamp(1), max_system_from: Timestamp(2), min_recency: Timestamp(2), max_recency: Timestamp(3),
+            run_count: 3, byte_len: 1024, erase_settled_through: Version(0), compartment: None, max_through: Version(through),
+        };
+        let mut root = ColdArchiveRoot::default();
+        root.push_summary(summary("old", 3)).unwrap();
+        root.push_summary(summary("new", 9)).unwrap();
+        let snapshot = Snapshot::new(
+            Arc::new(TrieCatalog::default().with_cold_archive(table.clone(), root).unwrap()),
+            Arc::new(TableCatalog::default().with_entries_for([table.clone()]).unwrap()),
+            Arc::new(crate::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let key = SectionKey { table: table.clone(), identity: [1; 32], generation: 4 };
+
+        assert_eq!(cold_unsectioned(&snapshot, &key), 3, "only the manifest reaching the generation can hold its rows");
+        let coverage = section_coverage(&snapshot, &key, 9);
+        assert!(coverage.missing >= 3 && !coverage.complete());
+        assert_eq!(cold_unsectioned(&snapshot, &SectionKey { generation: 10, ..key }), 0);
     }
 
     #[test]

@@ -102,6 +102,7 @@ value PurgeLine {
 -- An unreadable table leaves its section plan outstanding while other tables can publish their admitted plans.
 -- Activation requires complete section coverage at the same planned basis and admitted training units.
 -- Section reads, coverage and backfill enumerate the hot catalog's files only, so a run that carries or owes a section is never offloaded to a cold manifest.
+-- A table offloaded before it gained an index keeps cold runs no section covers: each cold run whose manifest reaches the key's generation counts as missing coverage, and every section read of the key refuses until no such run remains.
 -- Taint precludes activation and retirement requires removal of the learned model.
 -- The owner orders these transactions under its writer authority and its current lineage erase marks.
 -- Training uses normalized vectors from one place and learns splits with a minimum leaf population.
