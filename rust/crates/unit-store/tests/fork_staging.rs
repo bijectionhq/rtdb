@@ -1068,7 +1068,8 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
             self.inner.allocate_fork(key, id, size).await
         }
         async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
-            if let Some(mode) = self.inject_before_transfer.lock().unwrap().take() {
+            let injected = self.inject_before_transfer.lock().unwrap().take();
+            if let Some(mode) = injected {
                 let older_bytes = match mode {
                     OlderBytes::Identical => match &payload {
                         StagePayload::Bytes(bytes) => bytes.clone(),

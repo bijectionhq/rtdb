@@ -1233,8 +1233,10 @@ async fn fire(registers: &DueStore, logs: &PoolLog, marker: &DueMarker) -> Resul
     fire_due(registers, logs, &marker.pool, db, &(&due).into(), &MemoryBudget::new(1 << 20)).await
 }
 
-fn sealed_reader(pool: &Pool, log: &PoolLog, storage: &rtdb_writer::DatabaseOpener) -> SealedChangesReader {
-    SealedChangesReader::new(crate::cut_views::CutViews::new(
+fn sealed_reader(
+    pool: &Pool, log: &PoolLog, storage: &rtdb_writer::DatabaseOpener,
+) -> crate::head_access::SealedChangesReader {
+    crate::head_access::SealedChangesReader::new(crate::cut_views::CutViews::new(
         pool.clone(), log.clone(), storage.clone(), MemoryBudget::new(64 << 20), 1 << 20, 64,
     ))
 }

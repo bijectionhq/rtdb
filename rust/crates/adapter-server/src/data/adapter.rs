@@ -1975,7 +1975,7 @@ mod tests {
             cell.create(DATABASE).await;
             let raw = Arc::new(cell.logs().writer(DATABASE, 1).await.unwrap());
             let epoch = raw.adapter_writer().await.unwrap().epoch;
-            let send = |retry, ops, guards| raw.adapter_submit(
+            let send = |retry: u8, ops, guards| raw.adapter_submit(
                 epoch, [7; 32],
                 typed::Submit { fence_lineage: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
                     guards, ops, alternative: None, within: None },
@@ -2196,7 +2196,7 @@ mod tests {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
-            let decide = |retry, op: Option<typed::Mutation>, guard: Option<typed::Guard>| {
+            let decide = |retry: u8, op: Option<typed::Mutation>, guard: Option<typed::Guard>| {
                 let writer = Arc::clone(&writer);
                 async move {
                     let request = typed::Submit {
@@ -2306,7 +2306,7 @@ mod tests {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
-            let decide = |retry, op: typed::Mutation| {
+            let decide = |retry: u8, op: typed::Mutation| {
                 let writer = Arc::clone(&writer);
                 async move {
                     let request = typed::Submit {
@@ -2617,7 +2617,7 @@ mod tests {
             let (writer, epoch, _) = writer(&cell, &registers).await;
             let watched = TableName::new("app", "rows").unwrap();
             let other = TableName::new("app", "other").unwrap();
-            let order = |key, ops| {
+            let order = |key: u8, ops| {
                 let writer = Arc::clone(&writer);
                 async move {
                     let change = typed::Submit {
@@ -3155,7 +3155,7 @@ mod tests {
 
         #[tokio::test]
         async fn ordinary_committed_read_emits_conservative_fleet_clock_bounds_without_idle_beacons() {
-            let registers = rtdb_store::register::RegisterStore::memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let clock = Arc::new(std::sync::atomic::AtomicI64::new(10));
             let now = Arc::clone(&clock);
             let cell = HostedCell::new(Arc::new(move || Timestamp(now.load(std::sync::atomic::Ordering::Relaxed))));

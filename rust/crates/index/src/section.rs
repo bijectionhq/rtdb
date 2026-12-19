@@ -2016,7 +2016,8 @@ mod tests {
         ]);
         let mask = EraseMask::default();
         let us_range = prefix_range(ordered_place(b"us"));
-        let reader = read(&[section], 5, &mask);
+        let sections = [section];
+        let reader = read(&sections, 5, &mask);
 
         // At at=100, live_at=100: earliest live edge is expiry 170 (not retracted 120, not expired-before-start 150/180).
         assert_eq!(reader.next_valid_boundary(&us_range, 100, 100), Some(170));

@@ -1469,7 +1469,7 @@ mod tests {
             async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
         }
 
-        let blob = Arc::new(MemoryBlobStore::new());
+        let blob = Arc::new(MemoryBlobStore::new("test"));
         let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
         let target: Arc<Mutex<Option<ObjectKey>>> = Arc::new(Mutex::new(None));
         let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {

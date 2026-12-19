@@ -3629,7 +3629,7 @@ mod tests {
     async fn segment_collection_frontier_never_fabricates_begins_log_and_blocks_empty_unsettled_and_lease_boundary() {
         use logkeeper_contract::{CellId, ClockBounds, DomainId, Lsn, PoolId, PoolName, Scope};
         use rtdb_log::WitnessedDeadline;
-        use rtdb_value::coord::Timestamp;
+        use rtdb_value::timestamp::Timestamp;
 
         let db = Uuid::from_u128(911);
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));

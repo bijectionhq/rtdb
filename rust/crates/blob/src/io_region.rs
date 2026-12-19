@@ -631,7 +631,7 @@ mod tests {
         owner.close_and_wait().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn raw_read_retains_its_opened_provider_and_exact_target_after_cancellation() {
         let region = IoRegion::new();
         let owner = Arc::new(String::from("root"));
@@ -661,7 +661,7 @@ mod tests {
         assert!(ownership.upgrade().is_none());
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn drain_waits_for_cancelled_result_destruction() {
         let region = IoRegion::new();
         let retained = Arc::new(());
@@ -696,7 +696,7 @@ mod tests {
         drop(result); assert!(weak.upgrade().is_none());
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn panicking_worker_releases_the_region_and_reports_the_join_failure() {
         let region = IoRegion::new();
         let ctx = ReadContext::foreground();
@@ -777,7 +777,7 @@ mod tests {
         parent_close.await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn combined_admissions_retain_cancelled_result_destruction_in_both_regions() {
         let first = IoRegion::new();
         let second = IoRegion::new();

@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 
 //! The guard scenarios of the predicate vectors in `rtdb-typed` (`src/predicate_vectors.json`), judged by a real
 //! writer: each scenario commits its steps, then a write-free batch carrying its guard either applies or refuses

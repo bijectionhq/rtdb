@@ -1071,6 +1071,10 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("maintain:{db}"));
         Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
     }
+    async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
+        self.ops.lock().push(format!("destroy_frames:{issuer}:{position}:{member}"));
+        Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
+    }
     async fn erase(&self, db: Db) -> Result<()> {
         self.ops.lock().push(format!("erase:{db}"));
         if *self.staging_held.lock() {
