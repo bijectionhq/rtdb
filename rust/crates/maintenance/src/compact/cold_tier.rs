@@ -571,7 +571,7 @@ pub fn cold_manifest_ref(summary: &ColdManifestSummary) -> ColdManifestRef {
 
 /// Selects aged historical (`r<date>`, level > 0) hot runs from `tries` eligible to offload out of
 /// the active `CatalogTrie` into an immutable [`rtdb_catalog::ColdManifest`] (capped at
-/// [`MAX_COLD_MANIFEST_RUNS`] runs per manifest).
+/// [`MAX_COLD_MANIFEST_RUNS`] runs per manifest). A run carrying index sections stays hot.
 pub fn select_offloadable_cold_runs(
     tries: &[&CatalogTrie],
     policy: &ColdTierPolicy,
@@ -585,7 +585,8 @@ pub fn select_offloadable_cold_runs(
         if entries.len() >= MAX_COLD_MANIFEST_RUNS {
             break;
         }
-        if trie.key.level() <= 0 {
+        // Index readers enumerate the hot catalog only: a run carrying signed index sections stays there.
+        if trie.key.level() <= 0 || !trie.index_sections().sections.is_empty() {
             continue;
         }
         let Some(date) = trie.key.recency() else {
@@ -1086,6 +1087,38 @@ mod tests {
         let remaining_archive = after_retire.cold_archive(&table).unwrap();
         assert_eq!(remaining_archive.len(), 1);
         assert_eq!(remaining_archive.manifests[0].manifest_key, manifest_b_key);
+    }
+
+    #[test]
+    fn an_aged_historical_run_carrying_index_sections_is_never_offloaded() {
+        use rtdb_catalog::proto::publication;
+        use rtdb_value::object::PhysicalObjectName;
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let phys_obj = |seq: u64, len: u64| Some(publication::PhysicalObject {
+            sealed: None,
+            name: Some(PhysicalObjectName { sequence: seq, ..producer }.history_name().into()),
+            sha256: Some(vec![seq as u8; 32]),
+            length: Some(len),
+            version: None,
+        });
+        let old_date = CivilDate::from_epoch_day(10).unwrap();
+        let plain_key = TrieKey::new(2, Some(old_date), vec![0], Version(10)).unwrap();
+        let sectioned_key = TrieKey::new(2, Some(old_date), vec![1], Version(12)).unwrap();
+        let plain = CatalogTrie::published(&publication::File {
+            data: phys_obj(1, 1024), metadata: phys_obj(2, 256), trie_key: Some(plain_key.to_string()), ..Default::default()
+        }).unwrap();
+        let sectioned = CatalogTrie::published(&publication::File {
+            data: phys_obj(3, 1024), metadata: phys_obj(4, 256), trie_key: Some(sectioned_key.to_string()),
+            sections: vec![publication::IndexSection { identity: Some(vec![9; 32]), generation: Some(1), object: phys_obj(5, 64) }],
+            ..Default::default()
+        }).unwrap();
+        assert!(!sectioned.index_sections().sections.is_empty());
+
+        let selected = select_offloadable_cold_runs(
+            &[&plain, &sectioned], &ColdTierPolicy::default(), Timestamp(100 * DAY_MICROS), &BTreeMap::new(), Version(0),
+        ).unwrap();
+        assert_eq!(selected.iter().map(|entry| entry.trie_key.clone()).collect::<Vec<_>>(), vec![plain_key]);
     }
 
     #[test]

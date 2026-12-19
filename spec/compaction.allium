@@ -153,6 +153,7 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Offload checks the descriptor against the immutable name, keyring and uploaded header before carrying ownership into the manifest.
 -- Compaction reads mixed Arrow IPC and Parquet inputs behind the unified `EventFile` boundary and normalizes outputs through `EventFileWriter`, sealing Arrow IPC outputs under `ARROW_FILE` and cold Parquet outputs under `PARQUET_FILE`.
 -- Aged historical runs offload from the hot `CatalogTrie` into immutable sealed `ColdManifest` objects on object storage before their summaries enter `ColdArchiveRoot`.
+-- Offload withholds every run of a table whose indexes maintain sections, and every run that carries an index section, because index sections are read from the hot catalog only.
 -- Live `DomainJobs` compaction passes default to `ColdTierPolicy::default()`, choose `ColdTableProfile::Indexed` (16,384 rows) for tables with accelerators or staged side indexes and `ColdTableProfile::Archive` (65,536 rows) for unindexed archive tables, and judge cold eligibility solely from keeper-witnessed `DbHead::witnessed_lo` (never wall clock).
 -- The receipt rewrite planner offers up to four otherwise untaken eligible files above level zero whose bounded minimum the published floor reaches.
 -- Even a file withheld from this plan retains its scheduling obligation until a later root no longer names that bounded minimum.

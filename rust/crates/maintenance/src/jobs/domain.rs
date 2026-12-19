@@ -443,6 +443,12 @@ impl DomainJobs {
         if catalog.retirement(table).is_some() {
             return Ok(None);
         }
+        // Index sections, their coverage and their backfill read the hot catalog only. A table whose indexes maintain
+        // sections keeps every run hot, so no ranked, ordered or occupancy answer loses an offloaded run's signs.
+        let storage = self.section_storage();
+        if self.maintained(head, &storage, table).await?.keys.iter().any(|key| key.table == *table) {
+            return Ok(None);
+        }
         let tries = catalog.tries(table).await?;
         let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
         let mut compartment_units = std::collections::BTreeMap::new();
