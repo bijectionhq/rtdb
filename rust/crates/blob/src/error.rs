@@ -37,6 +37,8 @@ pub const UNSEALED_KEY_FAMILY: Code = Code::new("rtdb/unsealed-key-family", Kind
 pub const UNTAGGED_UPLOAD: Code = Code::new("rtdb/untagged-upload", Kind::Fault(FaultKind::Internal));
 /// The code of [`Error::SuccessorMoved`].
 pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind::Conflict(ConflictKind::SuccessorMoved));
+/// The code of [`Error::SwapGenerationClosed`].
+pub const SWAP_GENERATION_CLOSED: Code = Code::new("rtdb.storage/swap-generation-closed", Kind::Busy(BusyKind::Busy));
 /// A held view reaches a key or object its database erased: the data the view names no longer exists.
 pub const ERASED_UNDER_VIEW: Code = Code::new("rtdb/erased-under-view", Kind::NotFound(NotFoundKind::NotFound));
 pub const READ_LEASE_EXPIRED: Code =
@@ -123,6 +125,8 @@ pub enum Error {
     UntaggedUpload { key: String },
     #[error("page {page} of {key} gained a successor since the erase that would replace it read it")]
     SuccessorMoved { key: String, page: u32 },
+    #[error("swap generation closed through {closed_through} for {key}")]
+    SwapGenerationClosed { key: String, closed_through: u64 },
     #[error("storage operation unsupported: {0}")]
     Unsupported(String),
     #[error("{upload}; multipart abort also failed: {abort}")]
@@ -189,6 +193,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::UnsealedKeyFamily { key } => (UNSEALED_KEY_FAMILY, serde_json::json!({"key": key})),
             Error::UntaggedUpload { key } => (UNTAGGED_UPLOAD, serde_json::json!({"key": key})),
             Error::SuccessorMoved { key, page } => (SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
+            Error::SwapGenerationClosed { key, closed_through } => (SWAP_GENERATION_CLOSED, serde_json::json!({"key": key, "closed_through": closed_through})),
             Error::ErasedUnderView => (ERASED_UNDER_VIEW, serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (READ_LEASE_EXPIRED, serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => (CLOSED, serde_json::json!({})),

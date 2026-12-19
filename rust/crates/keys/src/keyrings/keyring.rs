@@ -36,6 +36,14 @@ pub(super) enum Mutation {
     Swap(NonZeroU64),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UpdateOutcome {
+    Committed(KeyringCommit),
+    /// Definite pre-commit refusal (`!sends.preserves_doubt()`): the keyring's closed swap floor
+    /// already covers the attempted swap generation.
+    SwapClosed { closed_through: u64 },
+}
+
 /// A keyring's name within its lineage: one path segment.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyringName(String);
@@ -205,7 +213,7 @@ impl Keyrings {
         name: &KeyringName,
         mutation: Mutation,
         mut change: impl FnMut(&mut Keyring) -> Result<()>,
-    ) -> Result<KeyringCommit> {
+    ) -> Result<UpdateOutcome> {
         let home = self.lineages.home();
         let path = path(lineage, name);
         let missing = || Error::NotFound(name.as_str().to_owned());
@@ -223,8 +231,10 @@ impl Keyrings {
             // The slot lock serializes local edits only. Never renew a swap when a
             // competing primary write supplied a newer base, even after unknown delivery.
             if let Mutation::Swap(generation) = mutation && generation.get() <= stored.closed_through() {
-                let closed = Error::Busy(format!("Swap generation {generation} is closed for {}", name.as_str()));
-                return Err(preserve_doubt(&sends, &unsettled_msg, closed));
+                if sends.preserves_doubt() {
+                    return Err(Error::Unsettled(unsettled_msg.clone().unwrap_or_default()));
+                }
+                return Ok(UpdateOutcome::SwapClosed { closed_through: stored.closed_through() });
             }
             let current = self
                 .open(lineage, name, stored.payload())
@@ -260,7 +270,7 @@ impl Keyrings {
                     Held::Live(latest) => {
                         if latest.payload() == expected {
                             sends.record(Sent::Committed);
-                            return Ok(KeyringCommit::InStep);
+                            return Ok(UpdateOutcome::Committed(KeyringCommit::InStep));
                         }
                         sends.record(Sent::Refused);
                         (latest, KeyringCommit::InStep)
@@ -287,7 +297,7 @@ impl Keyrings {
             };
             if latest.payload() == expected {
                 sends.record(Sent::Committed);
-                return Ok(regions);
+                return Ok(UpdateOutcome::Committed(regions));
             }
             stored = latest;
             tokio::time::sleep(jitter(attempt)).await;
@@ -302,12 +312,16 @@ impl Keyrings {
     pub async fn update_in_step(
         &self, lineage: LineageId, name: &KeyringName, change: impl FnMut(&mut Keyring) -> Result<()>,
     ) -> Result<()> {
-        if self.update(lineage, name, Mutation::Maintenance, change).await? == KeyringCommit::Behind {
+        if self.update(lineage, name, Mutation::Maintenance, change).await? == UpdateOutcome::Committed(KeyringCommit::Behind) {
             if self.settle(lineage, name).await? == Settled::Retired {
                 return Err(Error::Punctured);
             }
         }
         Ok(())
+    }
+
+    pub(super) async fn closed_through(&self, lineage: LineageId, name: &KeyringName) -> Result<Option<u64>> {
+        Ok(self.lineages.home().read(&path(lineage, name)).await?.map(|stored| stored.closed_through()))
     }
 
     pub(super) async fn close_swaps(

@@ -29,7 +29,7 @@ pub use ggm::{Leaf, PAGE_BITS};
 pub use keyring::{Keyring, Successor};
 pub use lineage_secrets::{LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
 pub use page::PageKey;
-use keyring::{KeyringName, Keyrings, Mutation, Settled};
+use keyring::{KeyringName, Keyrings, Mutation, Settled, UpdateOutcome};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
@@ -188,6 +188,19 @@ impl UnitKeyrings {
         Self::regions(ring, self.keyrings.settle(ring.lineage, &keyring_name(ring.keyring)).await)
     }
 
+    /// Current closed swap generation floor for `ring` in the key home, or `0` if none is set or the ring is absent.
+    pub async fn swap_closed_through(&self, ring: KeyringId) -> Result<u64> {
+        let name = keyring_name(ring.keyring);
+        match self.keyrings.closed_through(ring.lineage, &name).await {
+            Ok(Some(floor)) => Ok(floor),
+            Ok(None) | Err(keyhome::Error::NotFound(_) | keyhome::Error::Punctured) => Ok(0),
+            Err(keyhome::Error::Unavailable(message) | keyhome::Error::Unsettled(message) | keyhome::Error::Busy(message)) => {
+                Err(Error::Remote { key: format!("keyring {}", hex(&ring.keyring)), message })
+            }
+            Err(error) => Err(Error::Task(format!("Keyring {} read failed: {error}", hex(&ring.keyring)))),
+        }
+    }
+
     /// Fence registered swaps without waiting on the very lease slot a paused sender may hold.
     /// Only a completed follow yields evidence. None leaves the same closure owed on restart.
     pub async fn close_swaps(
@@ -342,7 +355,10 @@ impl UnitKeyrings {
         let committed = match (updated, moved) {
             (Err(keyhome::Error::Conflict), Some((object, page))) => return Err(Error::SuccessorMoved { key: object.to_string(), page }),
             (Err(error), _) => return Err(key_error(&edits[0].object, error)),
-            (Ok(committed), _) => committed,
+            (Ok(UpdateOutcome::SwapClosed { closed_through }), _) => {
+                return Err(Error::SwapGenerationClosed { key: edits[0].object.to_string(), closed_through });
+            }
+            (Ok(UpdateOutcome::Committed(committed)), _) => committed,
         };
         Ok(committed)
     }
@@ -1002,8 +1018,8 @@ mod tests {
         let closure = restarted.close_swaps(seal.ring(), generation).await.unwrap().unwrap();
         assert!(matches!(closure.state(), keyhome::Closed::Live { closed_through: 15, .. }));
         bucket.resume.notify_one();
-        assert!(matches!(pending.await.unwrap(), Err(Error::Remote { .. })));
-        assert!(matches!(keys.erase(seal.ring(), generation, &edits).await, Err(Error::Remote { .. })));
+        assert!(matches!(pending.await.unwrap(), Err(Error::SwapGenerationClosed { closed_through: 15, .. })));
+        assert!(matches!(keys.erase(seal.ring(), generation, &edits).await, Err(Error::SwapGenerationClosed { closed_through: 15, .. })));
         let leaf = Leaf { object: u32::from(seal.object), page: 0 };
         assert!(!keys.fresh(&object, seal).await.unwrap().is_punctured(leaf));
         let later = NonZeroU64::new(16).unwrap();

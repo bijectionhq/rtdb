@@ -94,6 +94,14 @@ struct Attempt {
     swapped: bool,
 }
 
+enum SwapAttempt {
+    Done(EraseOutcome),
+    /// Definite pre-commit refusal (`!sends.preserves_doubt()`) because a target ring's closed swap floor
+    /// already covers this attempt's generation. Carry the maximum closed floor observed across target rings
+    /// so the next attempt picks a generation strictly above it.
+    Closed { closed_through: u64, error: rtdb_blob::error::Error },
+}
+
 pub(super) struct EraseSwap<'a> {
     storage: &'a ErasureStorage,
     time: &'a KeeperTime,
@@ -110,16 +118,18 @@ impl<'a> EraseSwap<'a> {
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>,
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
+        let mut min_generation: u64 = 0;
         Ok(loop {
             let now = self.time.witness_scope().await?;
             let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
-                std::time::Duration::from_secs(60).min(ERASE_ATTEMPT_LEASE)
+                (SWAP_LEASE_MARGIN + std::time::Duration::from_secs(30)).min(ERASE_ATTEMPT_LEASE)
             } else {
                 ERASE_ATTEMPT_LEASE
             };
-            let lease_until = u64::try_from(WitnessedDeadline::after(now, lease_duration)?.as_micros())
+            let natural_lease = u64::try_from(WitnessedDeadline::after(now, lease_duration)?.as_micros())
                 .ok().filter(|deadline| *deadline > 0)
                 .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Invalid erase lease deadline"))?;
+            let lease_until = natural_lease.max(min_generation);
             let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
             let mut attempt = Attempt { uploads, swapped: false };
             let done = self.erase(erased, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
@@ -129,8 +139,20 @@ impl<'a> EraseSwap<'a> {
                     "Could not discard the uploads of a failed erase attempt");
             }
             match done {
+                Ok(SwapAttempt::Done(outcome)) => break outcome,
+                Ok(SwapAttempt::Closed { closed_through, error }) => {
+                    let Some(next_generation) = closed_through.checked_add(1).filter(|g| i64::try_from(*g).is_ok()) else {
+                        return Err(error.into());
+                    };
+                    if rebuilds < MOVED_REBUILDS {
+                        min_generation = min_generation.max(next_generation);
+                        rebuilds += 1;
+                    } else {
+                        return Err(error.into());
+                    }
+                }
                 Err(moved) if moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) && rebuilds < MOVED_REBUILDS => rebuilds += 1,
-                done => break done?,
+                Err(error) => return Err(error),
             }
         })
     }
@@ -324,7 +346,7 @@ impl<'a> EraseSwap<'a> {
     async fn erase(
         &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt,
-    ) -> Result<EraseOutcome> {
+    ) -> Result<SwapAttempt> {
         let plan = ErasePlan::over(&self.storage);
         let patcher = Patcher::over(&self.storage);
         let (issuer, subjects) = (erased.issuer, erased.subjects);
@@ -334,7 +356,7 @@ impl<'a> EraseSwap<'a> {
             .filter(|member| covered.get(&member.database).is_none_or(|through| rtdb_value::coord::Lsn(*through) < member.through))
             .collect();
         let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
-        if due.is_empty() { return Ok(outcome); }
+        if due.is_empty() { return Ok(SwapAttempt::Done(outcome)); }
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?
             .ordering(&self.storage, issuer, erased.position, members, family)?;
@@ -506,6 +528,18 @@ impl<'a> EraseSwap<'a> {
                     // claim until collection can close and follow before probing reach.
                     ambiguous.insert(*ring);
                 }
+                Err(error @ rtdb_blob::error::Error::SwapGenerationClosed { closed_through, .. }) => {
+                    let mut max_floor = closed_through;
+                    for (other, _) in &ring_edits {
+                        if other != ring && !landed.contains(other) {
+                            if let Ok(floor) = self.storage.units().keys().swap_closed_through(*other).await {
+                                max_floor = max_floor.max(floor);
+                            }
+                        }
+                    }
+                    self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
+                    return Ok(SwapAttempt::Closed { closed_through: max_floor, error });
+                }
                 Err(error) => {
                     if !matches!(error, rtdb_blob::error::Error::SuccessorMoved { .. }) {
                         if matches!(self.ring_landed(edits).await, Ok(true))
@@ -526,7 +560,7 @@ impl<'a> EraseSwap<'a> {
         } else {
             self.try_settle_partial_swap(issuer, &attempt.uploads, &ring_edits, &landed, &ambiguous).await?;
         }
-        Ok(outcome)
+        Ok(SwapAttempt::Done(outcome))
     }
 
     /// The derived files each file view carries, by its data and metadata keys, across every member of `reading` whose
