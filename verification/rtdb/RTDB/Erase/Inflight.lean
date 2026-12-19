@@ -20,11 +20,20 @@ structure Entry where
 def Entry.cutoff (entry : Entry) : Time := deadline entry.time entry.recordedMicros
 
 /-- `EraseInflight::deadline` is Logkeeper's armed deadline on `t_e` (`arm_deadline` through `rtdb_value::lapse::deadline`),
-saturating where the rule refuses past the timestamp range. -/
+saturating to the end of the timestamp range exactly where the rule refuses (`map_or(Timestamp::MAX, …)`): Logkeeper's
+`Witness.arm` refuses past `i64Max` as the Rust rule does (Phase 19 F3), so the saturation is the `getD`, not a second
+rule. -/
 theorem deadline_is_arm (time : Time) (micros : Nat) :
-    canon.arm ⟨none, some time⟩ micros = some (time + (micros : Int)) ∧
-      deadline time micros = min 9223372036854775807 (time + (micros : Int)) := by
-  simp [canon, Witness.arm, deadline]
+    deadline time micros = (canon.arm ⟨none, some time⟩ micros).getD Logkeeper.DurableTime.i64Max := by
+  show min 9223372036854775807 (time + (micros : Int)) =
+    (Witness.arm ⟨none, some time⟩ micros).getD Logkeeper.DurableTime.i64Max
+  by_cases hle : time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max
+  · rw [Witness.arm_some hle, Option.getD_some]
+    unfold Logkeeper.DurableTime.i64Max at hle
+    omega
+  · rw [Witness.arm_past_carrier hle, Option.getD_none]
+    unfold Logkeeper.DurableTime.i64Max at hle ⊢
+    omega
 
 def recordEarlier (prior : Option Time) (cutoff : Time) : Time :=
   prior.elim cutoff (min cutoff)

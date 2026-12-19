@@ -133,7 +133,8 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
 
 /// The deadline of a lease taken at `start` for `duration`, saturating at the end of time: Logkeeper's armed deadline
 /// (`logkeeper_law::arm_deadline`, Lean `Logkeeper.WitnessedTime.Witness.arm`) on `start` as the ceiling, `duration` in
-/// whole microseconds rounded down, and [`Timestamp::MAX`] where the rule refuses past the timestamp range.
+/// whole microseconds rounded down, and [`Timestamp::MAX`] where the rule refuses past the timestamp range (Lean
+/// `RTDB.Erase.Inflight.deadline_is_arm`: the deadline is `(canon.arm ⟨none, some start⟩ n).getD i64Max`).
 pub fn deadline(start: Timestamp, duration: Duration) -> Timestamp {
     logkeeper_law::arm_deadline(Some(start.0), micros_down(duration)).map_or(Timestamp::MAX, Timestamp)
 }
