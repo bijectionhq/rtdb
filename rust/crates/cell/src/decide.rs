@@ -430,12 +430,11 @@ pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence
 ///
 /// The certificate's signed `Fenced` positions account for every member the evidence does not name, each signed by the
 /// store incarnation its member joined with. The named members are accounted by the attestation alone (X-4,
-/// `spec/rtdb.allium` Premise ledger), never by their silence, and the certificate revokes their stores
-/// (`LossCertificate::revoked`): its members are the genesis's own, stores included, so it revokes exactly the stores the
-/// lost segment named and no holder of it counts a later answer of one (`LossCertificate::counts`). The
-/// certificate establishes neither the keepers' termination nor any provider cancellation, and a certificate of
-/// another segment, membership or round admits nothing here. Withdrawal never waits for it: a writer gives up its seat
-/// on any fence signal.
+/// `spec/rtdb.allium` Premise ledger), never by their silence. A holder of the certificate counts no answer of the lost
+/// segment: it reads the segment only through the `End`, and a claim read without it settles by the loss frontier
+/// (`LostClaim::covered`, read by `rtdb_log::seat`'s settlement). The certificate establishes neither the keepers' termination nor any
+/// provider cancellation, and a certificate of another segment, membership or round admits nothing here. Withdrawal
+/// never waits for it: a writer gives up its seat on any fence signal.
 pub fn certified_loss(
     name: &str, db: Db, head: &Head, genesis: &SegmentGenesis, round: HeadVersion, evidence: &LossEvidence,
     verifier: &dyn IdentityVerifier,

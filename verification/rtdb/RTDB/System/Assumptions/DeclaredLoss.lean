@@ -1,3 +1,5 @@
+import Logkeeper.Settlement
+import RTDB.Log.Logkeeper
 import RTDB.Serve.Lease
 import RTDB.System.Assumptions
 
@@ -24,42 +26,99 @@ theorem no_quorum_after_declared_loss {role : StreamRole} {Keeper Zone : Type} [
   rw [permanentlySilent atTime afterDeclaration keeper member gone] at responding
   contradiction
 
-/-- Logkeeper `LossCertificate::counts` for one member at `atTime`: the member answered, signing its bound `store`
-(`law::store_answer_counts`), and the certificate does not revoke that store. `signedAt atTime keeper` is the store a
-signed answer of `keeper` at `atTime` names, if it answered. -/
-def countedAnswer {Keeper Store : Type} [DecidableEq Store] (store : Keeper → Store) (revoked : Keeper → Bool)
-    (signedAt : Nat → Keeper → Option Store) (atTime : Nat) (keeper : Keeper) : Bool :=
-  match signedAt atTime keeper with
-  | some signed => decide (store keeper = signed) && !revoked keeper
-  | none => false
+/-! ## The X-4 residue (R-04a), a Settlement theorem
 
-/-- A process that verified the declared loss's certificate, which revokes the named members' stores, counts no
-quorum of the displaced ensemble's answers, whenever they are signed and whatever store they name.
-`no_quorum_after_declared_loss` with `permanentlySilent` discharged by revocation: no hypothesis says that a named
-keeper is gone, so this holder takes no X-4. -/
-theorem certificate_holder_counts_no_quorum {role : StreamRole} {Keeper Zone Store : Type}
-    [DecidableEq Zone] [DecidableEq Store] {members : List Keeper} {zoneOf : Keeper → Zone}
-    (admitted : AdmittedEnsemble role members zoneOf) {named : Keeper → Bool}
-    (lostMajority : role.faultBudget < members.countP named)
-    (store : Keeper → Store) (signedAt : Nat → Keeper → Option Store) (declaredAt : Nat) :
-    ∀ atTime ≥ declaredAt, members.countP (countedAnswer store named signedAt atTime) ≤ role.faultBudget :=
-  no_quorum_after_declared_loss (responds := countedAnswer store named signedAt) admitted lostMajority
-    fun atTime _ keeper _ isNamed => by
-      unfold countedAnswer
-      cases signedAt atTime keeper with
-      | none => rfl
-      | some signed => simp [isNamed]
+A process that counts keepers' answers for the lost segment without having verified the `End`'s
+`LossCertificate` (the segment's writer before it reads the `End`, a reader of its unended tail) may count a
+named member's store that returned with its old disk. No premise says this does not happen. What such a process
+read is a written `Logkeeper.Settlement` record whose line `i` claims the record `x` at position `p`; the `End`'s
+durable point (`rtdb_log::lost_end::LostEnd::durable`, Logkeeper `DurablePoint::through`) is the loss frontier, and
+the loss observes every line by it. A holder of the certificate counts no answer of the lost segment at all: it reads
+the segment only through the `End`, whose settlement answers `Lost` (`LostClaim.covered`). -/
 
-/-- Control: count a revoked store's answer. Keepers 0 and 1 are named and return with their original stores; the
-mutant that ignores revocation counts their two answers, a quorum of the three-member application ensemble and over
-its fault budget of one; `countedAnswer` counts none. -/
-theorem control_revoked_store_is_counted :
-    let named : Nat → Bool := fun keeper => decide (keeper < 2)
-    let signedAt : Nat → Nat → Option Nat := fun _ keeper => if keeper < 2 then some keeper else none
-    StreamRole.application.faultBudget < ([0, 1, 2] : List Nat).countP
-        (fun keeper => match signedAt 0 keeper with | some signed => decide (keeper = signed) | none => false) ∧
-      ([0, 1, 2] : List Nat).countP (countedAnswer id named signedAt 0) = 0 := by
+/-- **R-04a as a theorem.** After the declared loss, the reader's record is never retracted; the claim at `p` keeps
+its decision iff the restart image holds it, which for a claim the log held is exactly `p ≤ durable`
+(`Settlement.Frontier.survives_iff`); otherwise it is revoked, and the reader lists exactly one incident for it.
+Rust: `law::claim_survives_loss` computes `LostClaim.covered`, which `rtdb_log::seat::settlement_agrees` reads. -/
+theorem unended_tail_reader_settles_by_frontier {Statement Rec : Type} [DecidableEq Rec]
+    (spec : Logkeeper.Settlement.Spec (Nat × Rec)) (reader : Logkeeper.Settlement.Writer Statement (Nat × Rec))
+    {read : Logkeeper.Settlement.Record Statement (Nat × Rec)} (served : reader.record = some read)
+    (log : List Rec) (durable i p : Nat) (x : Rec) (inLog : Logkeeper.Settlement.Frontier.Holds log p x)
+    (claimed : reader.lines[i]? = some (.decided (p, x))) (fresh : i ∉ reader.incidents) :
+    (reader.step spec i (Logkeeper.Settlement.Frontier.lossVerdict durable (p, x))).record = some read ∧
+    ((reader.step spec i (Logkeeper.Settlement.Frontier.lossVerdict durable (p, x))).lines[i]? =
+        some (.decided (p, x)) ↔
+      Logkeeper.Settlement.Frontier.Holds (Logkeeper.Settlement.Frontier.restart log durable) p x) ∧
+    ((reader.step spec i (Logkeeper.Settlement.Frontier.lossVerdict durable (p, x))).lines[i]? = some .revoked ↔
+      ¬ p ≤ durable) ∧
+    (reader.step spec i (Logkeeper.Settlement.Frontier.lossVerdict durable (p, x))).incidents =
+      (if p ≤ durable then reader.incidents else i :: reader.incidents) :=
+  Logkeeper.Settlement.Frontier.loss_settles spec reader served log durable i p x inLog claimed fresh
+
+/-- Control: the residue is not empty, so it is no premise to be discharged. A reader served `(2, 20)` and
+`(3, 30)` from the unended tail; the loss's durable point is 2. The claim at 3 raises one incident; the claim at 2
+raises none. -/
+theorem control_residue_raises_an_incident_above_the_frontier :
+    let reader : Logkeeper.Settlement.Writer Unit (Nat × Nat) :=
+      ⟨(), [.decided (2, 20), .decided (3, 30)], some ⟨(), [(2, 20), (3, 30)], 0⟩, []⟩
+    let spec : Logkeeper.Settlement.Spec (Nat × Nat) := ⟨fun _ => true, fun _ => 0⟩
+    (reader.step spec 1 (Logkeeper.Settlement.Frontier.lossVerdict 2 (3, 30))).incidents = [1] ∧
+      (reader.step spec 0 (Logkeeper.Settlement.Frontier.lossVerdict 2 (2, 20))).incidents = [] := by
   decide
+
+/-! ## X-10, composed: `aLoss` keeps an acknowledged segment unlost -/
+
+/-- **X-10's `unlost` from the wipe budget.** An acknowledged append on a segment whose members are an admitted
+ensemble of a governed fault window survives in every later history, with no `unlost` hypothesis: `aLoss` leaves a
+live majority of the window (`AdmittedEnsemble.live_majority`), the window covers every member wiped through `later`
+(`wiped`), so a quorum of the segment's members is not wiped, and Logkeeper `Ideal.unlost_of_wipe_budget` gives
+`later.lost op.seg = none` for `RTDB.Log.Logkeeper.acknowledged_range_survives`. The first composed reader of `aLoss`.
+Without the budget a declared loss is admitted (`Ideal.control_wipe_beyond_budget_admits_loss`,
+`a_window_beyond_its_budget_leaves_no_majority`). -/
+theorem acknowledged_range_survives_within_budget [DecidableEq env.Zone]
+    (assumptions : Assumptions params env)
+    {window : FaultWindow env.Keeper env.Zone} (governing : window ∈ env.faultWindows)
+    (admitted : AdmittedEnsemble window.role window.members window.zoneOf)
+    {W R D X : Type} {H : D → R → D} {d0 : D}
+    (injective : _root_.Logkeeper.Ideal.ChainInjective H)
+    {before later : _root_.Logkeeper.Ideal.Sys Nat W R X}
+    {tenure : _root_.Logkeeper.Ideal.Export.WriterFaithfulTenure before}
+    {op : _root_.Logkeeper.Composition.AppendOp D}
+    {syncTime : _root_.Logkeeper.Composition.AppendOp D → Nat → Option Nat} {stepTime : Nat → Int}
+    {fact : _root_.Logkeeper.Ideal.Fact Nat}
+    (ack : _root_.Logkeeper.Composition.OperationAckBinding H d0 before tenure op syncTime stepTime fact)
+    {sent : Nat → R} (digest : _root_.Logkeeper.Ideal.chainTo H d0 sent op.pos = op.chainDigest)
+    (run : _root_.Logkeeper.Ideal.Steps H d0 before later)
+    (keeper : env.Keeper → Nat) (roster : ack.gen.members = window.members.map keeper)
+    (wiped : ∀ k ∈ window.members, later.gone (keeper k) op.seg = true → window.unavailable k = true)
+    {p : Nat} (localSlot : ack.gen.base ≤ p) (covered : p ≤ op.pos) :
+    _root_.Logkeeper.Ideal.history later p = sent p := by
+  have reached := run.reachable ack.trace.reachable
+  have live := admitted.live_majority (assumptions.aLoss window governing)
+  have size := admitted.size
+  unfold StreamRole.ensembleSize at size
+  have unwiped : window.members.countP (fun k => !window.unavailable k) ≤
+      window.members.countP (fun k => !later.gone (keeper k) op.seg) := by
+    apply List.countP_mono_left
+    intro k member up
+    show (!later.gone (keeper k) op.seg) = true
+    have up' : (!window.unavailable k) = true := up
+    cases gone : later.gone (keeper k) op.seg with
+    | false => rfl
+    | true =>
+      rw [wiped k member gone] at up'
+      exact absurd up' (by decide)
+  have unlost : later.lost op.seg = none := by
+    apply _root_.Logkeeper.Ideal.unlost_of_wipe_budget reached
+    intro g' hg
+    have same : g' = ack.gen := Option.some.inj (hg.symm.trans (run.keeps_genesis ack.hasGen))
+    subst same
+    unfold _root_.Logkeeper.Ideal.Quorum
+    rw [roster, List.length_map, List.countP_map]
+    have bridge : window.members.countP ((fun k => !later.gone k op.seg) ∘ keeper) =
+        window.members.countP (fun k => !later.gone (keeper k) op.seg) := rfl
+    omega
+  exact RTDB.Log.Logkeeper.acknowledged_range_survives injective ack digest run unlost localSlot covered
 
 theorem a_partition_can_lose_then_recover_a_majority :
     let members : List Nat := [0, 1, 2]
