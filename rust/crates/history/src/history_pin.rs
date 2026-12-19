@@ -12,10 +12,11 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectK
 /// (up to 100 years / 36,525 days) while hot/warm Arrow tries stay bounded.
 pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(36_525 * 24 * 60 * 60);
 /// The capacity budget of a database's pin register (R45): each class has its own slots, so a holder of one class
-/// never occupies, and is never refused for, a slot of the other. `read` is the read headroom: concurrent live
-/// readers. `durable` matches the scoped-hold cap (256): one slot per live application version pin, which an
-/// application can hold for the whole history window.
-pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits { read: 64, durable: 256 };
+/// never occupies, and is never refused for, a slot of another. `read` is the read headroom: concurrent live
+/// readers. `durable` holds the application's own version pins, which a holder admits by its own quotas before it
+/// asks. `system` is the reserve for the holds a database's host takes for its machinery, so they never take an
+/// application pin's slot. Together the durable and system classes match the scoped-hold cap (256).
+pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits { read: 64, durable: 192, system: 64 };
 pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
 
@@ -32,6 +33,10 @@ pub enum PinClass {
     Read,
     /// A hold that outlives its requester's process until its own expiry: a version pin or a workflow-retained hold.
     Durable,
+    /// A hold the database's host takes for its own machinery (a deployment, a fork reservation, a lagging reaction,
+    /// a copy), outliving its requester's process until its own expiry. Its class is the host's reserve: no
+    /// application pin occupies it, and no system hold takes an application pin's slot.
+    System,
 }
 
 impl PinClass {
@@ -40,6 +45,7 @@ impl PinClass {
         match self {
             Self::Read => "read",
             Self::Durable => "durable",
+            Self::System => "system",
         }
     }
 
@@ -48,6 +54,7 @@ impl PinClass {
         match self {
             Self::Read => 1,
             Self::Durable => 2,
+            Self::System => 3,
         }
     }
 
@@ -56,6 +63,7 @@ impl PinClass {
         match number {
             1 => Ok(Self::Read),
             2 => Ok(Self::Durable),
+            3 => Ok(Self::System),
             _ => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A history pin names its register class")
                 .with_context("pin-class", i64::from(number).into())),
         }
@@ -67,6 +75,7 @@ impl PinClass {
 pub struct PinLimits {
     pub read: usize,
     pub durable: usize,
+    pub system: usize,
 }
 
 impl PinLimits {
@@ -74,6 +83,7 @@ impl PinLimits {
         match class {
             PinClass::Read => self.read,
             PinClass::Durable => self.durable,
+            PinClass::System => self.system,
         }
     }
 }
@@ -83,6 +93,7 @@ impl PinLimits {
 pub struct PinOccupancy {
     pub read: usize,
     pub durable: usize,
+    pub system: usize,
 }
 
 impl PinOccupancy {
@@ -92,6 +103,7 @@ impl PinOccupancy {
             match pin.class {
                 PinClass::Read => occupancy.read += 1,
                 PinClass::Durable => occupancy.durable += 1,
+                PinClass::System => occupancy.system += 1,
             }
             occupancy
         })
@@ -101,6 +113,7 @@ impl PinOccupancy {
         match class {
             PinClass::Read => self.read,
             PinClass::Durable => self.durable,
+            PinClass::System => self.system,
         }
     }
 }
@@ -322,6 +335,7 @@ pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
     match refusal.context.get("pin-class").and_then(|class| class.as_str()) {
         Some("read") => Some(PinClass::Read),
         Some("durable") => Some(PinClass::Durable),
+        Some("system") => Some(PinClass::System),
         _ => None,
     }
 }
@@ -362,7 +376,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    const ONE_EACH: PinLimits = PinLimits { read: 1, durable: 1 };
+    const ONE_EACH: PinLimits = PinLimits { read: 1, durable: 1, system: 1 };
 
     #[test]
     fn the_pin_membership_total_counts_live_keys_once_at_the_ordered_witness() {
@@ -392,6 +406,19 @@ mod tests {
     }
 
     #[test]
+    fn system_holds_and_application_pins_never_take_each_others_slots() {
+        let version = HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable };
+        let reservation = HistoryPinState { class: PinClass::System, at: Some(4), ..version };
+        let full_durable = BTreeMap::from([(String::from("version"), version)]);
+        assert_eq!(fold_pin("fork", reservation, &full_durable, ONE_EACH, None).unwrap(), reservation, "application pins leave the system reserve whole");
+        let full_system = BTreeMap::from([(String::from("fork"), reservation)]);
+        assert_eq!(fold_pin("version", version, &full_system, ONE_EACH, None).unwrap(), version, "system holds never take an application pin's slot");
+        let refused = fold_pin("reaction", HistoryPinState { at: Some(5), ..reservation }, &full_system, ONE_EACH, None).unwrap_err();
+        assert_eq!(refused_class(&refused), Some(PinClass::System));
+        assert_eq!(fold_pin("fork", HistoryPinState { class: PinClass::Durable, ..reservation }, &full_system, ONE_EACH, None).unwrap_err().code, CONFLICT);
+    }
+
+    #[test]
     fn a_full_class_never_takes_or_refuses_for_the_other_class() {
         let durable = HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable };
         let read = HistoryPinState { class: PinClass::Read, at: Some(4), ..durable };
@@ -407,21 +434,21 @@ mod tests {
             "a live key keeps the class that admitted it");
 
         let both = BTreeMap::from([(String::from("census"), read), (String::from("version"), durable)]);
-        assert_eq!(PinOccupancy::of(both.values(), None), PinOccupancy { read: 1, durable: 1 });
+        assert_eq!(PinOccupancy::of(both.values(), None), PinOccupancy { read: 1, durable: 1, system: 0 });
         let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(both.values(), None) };
-        assert_eq!((register.free(PinClass::Read), register.free(PinClass::Durable)),
-            (DEFAULT_PIN_LIMITS.read - 1, DEFAULT_PIN_LIMITS.durable - 1));
-        assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1 } }.free(PinClass::Durable), 0);
+        assert_eq!((register.free(PinClass::Read), register.free(PinClass::Durable), register.free(PinClass::System)),
+            (DEFAULT_PIN_LIMITS.read - 1, DEFAULT_PIN_LIMITS.durable - 1, DEFAULT_PIN_LIMITS.system));
+        assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1, system: 0 } }.free(PinClass::Durable), 0);
         assert_eq!(PinOccupancy::of(both.values(), Some(Timestamp(100))), PinOccupancy::default());
     }
 
     #[test]
     fn a_class_number_round_trips_and_no_class_is_refused() {
-        for class in [PinClass::Read, PinClass::Durable] {
+        for class in [PinClass::Read, PinClass::Durable, PinClass::System] {
             assert_eq!(PinClass::from_number(class.number()).unwrap(), class);
         }
         assert!(PinClass::from_number(0).is_err());
-        assert!(PinClass::from_number(3).is_err());
+        assert!(PinClass::from_number(4).is_err());
     }
 
     #[test]

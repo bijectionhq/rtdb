@@ -560,7 +560,7 @@ message SealedChangesRegistryChanged {
 }
 
 // A feed pin durably retains the log suffix after a feed cursor.
-// R45: the pin is counted in the register class it names, and each class holds at most its own budget (DEFAULT_PIN_LIMITS: 64 read, 256 durable).
+// R45: the pin is counted in the register class it names, and each class holds at most its own budget (DEFAULT_PIN_LIMITS: 64 read, 192 durable, 64 system).
 // One more in a full class is refused CapacityExceeded naming that class; the other class is unaffected.
 
 message PinFeedRequest {
@@ -630,7 +630,7 @@ message PinRegisterClass {
 }
 
 message PinRegister {
-  // Exactly one entry per class, read then durable.
+  // Exactly one entry per class: read, durable, system.
   repeated PinRegisterClass classes = 1;
 }
 

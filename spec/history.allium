@@ -567,38 +567,45 @@ entity PinRegister {
     -- read: holds of live readers, renewed while an owner lives: every cursor enrollment and every feed pin naming read.
     -- The whole read class is the read headroom: no durable holder occupies it.
     -- durable: holds that outlive their requester's process until their own expiry: version pins, workflow-retained holds and named time pins.
+    -- system: holds the database's host takes for its own machinery (deployments, fork reservations, lagging reactions, copies), until their own expiry.
+    -- The system class is the host's reserve: an application pin never occupies it, and a system hold never takes an application pin's slot, so a holder that admits its application pins against its own quotas within the durable budget is never refused by the class.
     -- A pin names its class on the request (PinFeed pin_class) and records it in its HistoryPin record and the retention snapshot.
     -- A record or snapshot without a class is invalid.
     database: DatabaseId
     read_budget: Integer
     durable_budget: Integer
+    system_budget: Integer
     read_live: Integer
     durable_live: Integer
+    system_live: Integer
 
     invariant EachClassStaysWithinItsBudget {
         read_live <= read_budget
         and durable_live <= durable_budget
+        and system_live <= system_budget
     }
 }
 
 rule PinRegisterBudget {
     -- R45. The one capacity law of the pin register.
     -- A new key is admitted only while its own class has a free slot, counted at the keeper-witnessed lower bound after expiring lapsed pins.
-    -- Its admission never reads, consumes or frees a slot of the other class, so durable pins alone never refuse a read hold, and read holds alone never refuse a durable pin.
+    -- Its admission never reads, consumes or frees a slot of another class, so durable or system pins never refuse a read hold, read holds never refuse a durable or system pin, and system holds never refuse a durable pin.
     -- A renewal, acknowledgement or superseding cursor enrollment of a live key keeps that key's slot and class and is never refused for capacity.
     -- A request naming another class than its live key's is refused PinConflict.
     -- A full class refuses CapacityExceeded naming that class and the requesting holder only.
     -- Release, witnessed expiry, disposal and an in-place restore's ended claims free the key's slot in its own class.
-    -- The default budget is 64 read and 256 durable slots per database (DEFAULT_PIN_LIMITS).
+    -- The default budget is 64 read, 192 durable and 64 system slots per database (DEFAULT_PIN_LIMITS).
     -- A holder composes its own quotas inside a class before it asks (Bijection admits a program's table quotas against the durable class at install); the register is the backstop that names the class.
     when: PinRequested(register, class, is_new_key)
     requires: is_new_key implies (
         (class == read and register.read_live < register.read_budget)
-        or (class == durable and register.durable_live < register.durable_budget))
+        or (class == durable and register.durable_live < register.durable_budget)
+        or (class == system and register.system_live < register.system_budget))
 
     ensures:
         register.read_live <= register.read_budget
         register.durable_live <= register.durable_budget
+        register.system_live <= register.system_budget
 }
 
 rule ReadPinRegister {
@@ -611,7 +618,8 @@ rule ReadPinRegister {
     ensures:
         PinRegisterAnswered(
             read_budget: register.read_budget, read_live: register.read_live,
-            durable_budget: register.durable_budget, durable_live: register.durable_live)
+            durable_budget: register.durable_budget, durable_live: register.durable_live,
+            system_budget: register.system_budget, system_live: register.system_live)
 }
 
 rule SelectRecoveryBase {

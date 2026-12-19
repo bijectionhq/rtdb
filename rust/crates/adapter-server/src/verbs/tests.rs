@@ -4285,7 +4285,7 @@ async fn read_pin_register_answers_the_bound_register_and_refuses_another_databa
     use rtdb_history::history_pin::{DEFAULT_PIN_LIMITS, PinOccupancy, PinRegister};
     use proto::read_pin_register_reply::Outcome;
 
-    let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy { read: 1, durable: 256 } };
+    let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy { read: 1, durable: 192, system: 2 } };
     let bound = proto::ReadPinRegisterRequest { database_id: Bytes::copy_from_slice(&DATABASE), database: String::new() };
     let read = verbs::read_pin_register(BOUND, &bound, || async { Ok(register) }).await.unwrap();
     assert_eq!(read.outcome, Some(Outcome::Register(register.into())));

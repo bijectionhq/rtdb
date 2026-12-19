@@ -13,6 +13,9 @@ enum PinClass {
   PIN_CLASS_READ = 1;
   // A hold that outlives its requester's process until its own expiry: a version pin or a workflow-retained hold.
   PIN_CLASS_DURABLE = 2;
+  // A hold the database's host takes for its own machinery (a deployment, a fork reservation, a lagging reaction, a copy).
+  // Its class is the host's reserve: no application pin occupies it, and it never takes an application pin's slot.
+  PIN_CLASS_SYSTEM = 3;
 }
 
 message Refusal {

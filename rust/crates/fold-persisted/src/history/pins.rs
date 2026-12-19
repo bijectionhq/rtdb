@@ -200,8 +200,8 @@ mod tests {
     fn the_ordered_pin_quota_reports_capacity_and_reuses_released_or_expired_slots() -> Result<()> {
         use rtdb_value::error::{ConflictKind, Kind};
 
-        assert_eq!(HeadLimits::default().pins, rtdb_history::history_pin::PinLimits { read: 64, durable: 256 });
-        let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1 }, ..HeadLimits::default() };
+        assert_eq!(HeadLimits::default().pins, rtdb_history::history_pin::PinLimits { read: 64, durable: 192, system: 64 });
+        let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..HeadLimits::default() };
         let meta = pin(&DbHead::genesis([1; 16]).with_limits(limits), "first", 1, 100)?;
         let error = pin(&meta, "second", 2, 100).unwrap_err();
         assert_eq!(error.kind, Kind::Conflict(ConflictKind::CapacityExceeded));
@@ -234,7 +234,7 @@ mod tests {
         for read in 0..budget.read as u64 {
             meta = classed(&meta, 200 + read, &format!("census-{read}"), PinClass::Read)?;
         }
-        assert_eq!(meta.pin_register(None), PinRegister { limits: budget, occupancy: PinOccupancy { read: budget.read, durable: budget.durable } });
+        assert_eq!(meta.pin_register(None), PinRegister { limits: budget, occupancy: PinOccupancy { read: budget.read, durable: budget.durable, system: 0 } });
         let full = classed(&meta, 300, "census-overflow", PinClass::Read).unwrap_err();
         assert_eq!(refused_class(&full), Some(PinClass::Read), "only the read class's own members refuse a read hold");
         let freed = release(&meta, "version-0")?;
@@ -249,7 +249,7 @@ mod tests {
         use rtdb_history::history_pin::CursorPinWindow;
         use rtdb_value::{coord::Version, error::{ConflictKind, Kind}};
 
-        let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1 }, ..HeadLimits::default() };
+        let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..HeadLimits::default() };
         let head = DbHead::genesis([1; 16]).with_limits(limits).witnessed(Timestamp(20));
         let expires = CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?.expires;
         let initial = HistoryPin {

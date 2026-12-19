@@ -1622,7 +1622,7 @@ mod tests {
     #[test]
     fn a_pin_past_the_register_cap_refuses_capacity_and_keeps_the_head() {
         let inventory = crate::catalog::roots::base_inventory();
-        let limits = crate::meta::HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1 }, ..crate::meta::HeadLimits::default() };
+        let limits = crate::meta::HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits);
         let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read })
             .unwrap().into_untyped();

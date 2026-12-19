@@ -27,7 +27,7 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
     }
 }
 
-const CLASSES: [PinClass; 2] = [PinClass::Read, PinClass::Durable];
+const CLASSES: [PinClass; 3] = [PinClass::Read, PinClass::Durable, PinClass::System];
 
 impl From<PinRegister> for WirePinRegister {
     fn from(register: PinRegister) -> Self {
@@ -48,16 +48,16 @@ impl TryFrom<&WirePinRegister> for PinRegister {
     /// Exactly one entry per class, in class order, never more live keys than its budget.
     fn try_from(register: &WirePinRegister) -> Result<Self, Self::Error> {
         let malformed = || invalid_request_status("a pin register names each class once, within its budget");
-        let [read, durable] = register.classes.as_slice() else { return Err(malformed()) };
-        for (entry, class) in [read, durable].into_iter().zip(CLASSES) {
+        let [read, durable, system] = register.classes.as_slice() else { return Err(malformed()) };
+        for (entry, class) in [read, durable, system].into_iter().zip(CLASSES) {
             if PinClass::from_number(entry.pin_class).ok() != Some(class) || entry.live > entry.budget {
                 return Err(malformed());
             }
         }
         let size = |n: u32| n as usize;
         Ok(Self {
-            limits: PinLimits { read: size(read.budget), durable: size(durable.budget) },
-            occupancy: PinOccupancy { read: size(read.live), durable: size(durable.live) },
+            limits: PinLimits { read: size(read.budget), durable: size(durable.budget), system: size(system.budget) },
+            occupancy: PinOccupancy { read: size(read.live), durable: size(durable.live), system: size(system.live) },
         })
     }
 }
@@ -98,7 +98,7 @@ mod tests {
     fn the_pin_register_round_trips_and_refuses_a_malformed_class_list() {
         let register = PinRegister {
             limits: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
-            occupancy: PinOccupancy { read: 3, durable: 256 },
+            occupancy: PinOccupancy { read: 3, durable: 192, system: 1 },
         };
         let wire = WirePinRegister::from(register);
         assert_eq!(PinRegister::try_from(&wire).unwrap(), register);
