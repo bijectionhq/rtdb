@@ -1396,6 +1396,8 @@ impl rtdb_catalog::derived::DerivedPublisher for PlannedPublisher<'_> {
 }
 
 mod append;
+#[cfg(test)]
+mod future_size_tests;
 pub(super) use append::{Append, AppendFailed, Appended, Authority, FrameEncoding, Prepared, Sending, Sent};
 
 pub fn record_min_census_moment(

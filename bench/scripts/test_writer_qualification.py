@@ -199,6 +199,49 @@ class QualificationTests(unittest.TestCase):
                 q.counter_worker(conn, "docs", 0, role)(q.Batch())
             conn.execute.assert_called_once()
 
+    def test_zipf_sampler_and_workload_flag_enforce_skew_and_conservation(self):
+        sampler = q.ZipfSampler(1000, alpha=1.1)
+        rng = q.random.Random(42)
+        draws = [sampler.sample(rng) for _ in range(5000)]
+        self.assertTrue(all(0 <= d < 1000 for d in draws))
+        top_one_pct = sum(1 for d in draws if d < 10)
+        self.assertGreater(top_one_pct / len(draws), 0.35)
+
+        rows = {}
+        clock = threading.local()
+        lock = threading.Lock()
+        ops = [0]
+
+        def execute(sql):
+            with lock:
+                if sql.startswith("INSERT"):
+                    rows.update((int(k), 0) for k in re.findall(r"\((\d+),0\)", sql))
+                elif sql.startswith("SELECT COUNT(*)"):
+                    return Mock(fetchall=lambda: [(len(rows), sum(rows.values()))])
+                else:
+                    key = int(re.search(r"WHERE _id = (\d+)", sql)[1])
+                    if sql.startswith("UPDATE"):
+                        rows[key] += 1
+                    ops[0] += 1
+                    if ops[0] >= 4:
+                        clock.now = q.NS
+                    return Mock(fetchall=Mock(return_value=[(key, rows[key])]))
+
+        args = ["writer_qualification.py", "test", "--workload", "zipf99"]
+        env = dict(RTDB_QUALIFY_CLIENTS="2", RTDB_QUALIFY_SECONDS="1",
+                   RTDB_QUALIFY_ZIPF_KEYS="100", RTDB_QUALIFY_ZIPF_READ_PCT="50")
+        with (patch.dict(os.environ, env, clear=True), patch("sys.argv", args),
+              patch("sys.stdout", new_callable=io.StringIO) as out,
+              patch.object(q, "connect", side_effect=lambda env: nullcontext(Mock(execute=execute))),
+              patch.object(q.time, "perf_counter_ns", side_effect=lambda: getattr(clock, "now", 0))):
+            q.main()
+        report, = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(report["workload"], "zipf99")
+        self.assertEqual(report["key_count"], 100)
+        self.assertEqual(report["zipf_alpha"], 1.1)
+        self.assertEqual(report["total_counter_sum"], report["writes"])
+        self.assertGreater(report["writes"], 0)
+
 
 class Conflict(SerializationFailure):
     @property

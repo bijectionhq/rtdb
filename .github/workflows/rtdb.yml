@@ -96,8 +96,11 @@ jobs:
         run: python3 -I -B tools/crate-graph/ideal.py --check
         env:
           RUSTUP_TOOLCHAIN: '1.94.1'
+      # Includes deterministic cost-counter gates (`rtdb-host` alloc_and_io_budgets and `rtdb-writer` future_size_tests).
       - name: Test every workspace crate
         run: cargo +1.94.1 test --locked --workspace --no-fail-fast
+      - name: Verify allocation & I/O budget gate single-threaded
+        run: cargo +1.94.1 test --locked -p rtdb-host --test alloc_and_io_budgets -- --test-threads=1
 
   typed-wasi:
     name: Typed engine on WASI
