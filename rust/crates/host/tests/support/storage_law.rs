@@ -377,8 +377,8 @@ impl<D: Clone + PartialEq + fmt::Debug> SettlementWatch<D> {
     }
 }
 
-/// One tail a process served before its segment's end: the database, the highest position served (the kept claim,
-/// which implies every lower one), and the frontier of the database's declared loss, if one was declared.
+/// The tail a process served of one database before its end: the database, the highest position served (the kept
+/// claim, which implies every lower one), and the frontier of the database's declared loss, if one was declared.
 pub struct ServedTailObservation {
     pub db: u128,
     pub served_through: u64,
@@ -387,16 +387,18 @@ pub struct ServedTailObservation {
 
 /// One incident per revocation (history 3, Phase 19 F15 item 2): `RTDB.System.Sim.settlementWatch` over the tails a
 /// process served and the incidents it raised through its one sink (`rtdb_log::served::Revocations::raised`, as
-/// `(database, claim position)`). Each served tail is a decided line; a declared loss reads it again, revoked exactly
-/// when the claim is above the frontier (`logkeeper_contract::claim_survives_loss`, Lean
-/// `Settlement.Frontier.survives_iff`); and every raised incident must be owed by one such revocation, once
-/// (`Settlement.Frontier.served_settles`, `Writer.incident_once`). Zero incidents for a revoked tail and two for one
-/// are both violations, and so is an incident for a claim the loss kept.
+/// `(database, incident frontier)`). Each served tail is a decided line, named by its database and the loss that
+/// judges it; a declared loss reads it again, revoked exactly when the claim is above the frontier
+/// (`logkeeper_contract::claim_survives_loss`, Lean `Settlement.Frontier.survives_iff`); and every raised incident must
+/// be owed by one such revocation, once (`Settlement.Frontier.served_settles`, `Writer.incident_once`). Zero incidents
+/// for a revoked tail and two for one are both violations, and so is an incident for a tail the loss kept. A second
+/// incident for the same loss at a lower claim (a tail served again after its revocation, 09 G9) is a second incident
+/// for one revocation, not a new one: the line is the loss's, not the claim position's.
 pub fn revocations(served: &[ServedTailObservation], raised: &[(u128, u64)]) -> Verdict {
-    let claim = |db: u128, position: u64| format!("{db:032x}@{position}");
+    let line_of = |db: u128, frontier: Option<u64>| format!("{db:032x}@loss{frontier:?}");
     let mut watch = SettlementWatch::default();
     for tail in served {
-        let line = claim(tail.db, tail.served_through);
+        let line = line_of(tail.db, tail.frontier);
         watch.observe(&line, Settled::Decided(tail.served_through))?;
         if let Some(frontier) = tail.frontier {
             let read = if claim_survives_loss(frontier, tail.served_through) {
@@ -407,8 +409,8 @@ pub fn revocations(served: &[ServedTailObservation], raised: &[(u128, u64)]) -> 
             watch.observe(&line, read)?;
         }
     }
-    for (db, position) in raised {
-        watch.incident(&claim(*db, *position))?;
+    for (db, frontier) in raised {
+        watch.incident(&line_of(*db, Some(*frontier)))?;
     }
     watch.settled()
 }
@@ -951,14 +953,14 @@ mod controls {
     fn a_revocation_with_zero_or_two_incidents_rejected() {
         let served = [
             ServedTailObservation { db: 1, served_through: 7, frontier: Some(5) },
-            ServedTailObservation { db: 1, served_through: 4, frontier: Some(5) },
-            ServedTailObservation { db: 2, served_through: 9, frontier: None },
+            ServedTailObservation { db: 2, served_through: 4, frontier: Some(5) },
+            ServedTailObservation { db: 3, served_through: 9, frontier: None },
         ];
-        assert_eq!(law_of(revocations(&served, &[(1, 7)])), None);
+        assert_eq!(law_of(revocations(&served, &[(1, 5)])), None);
         assert_eq!(law_of(revocations(&served, &[])), Some(Law::Settlement));
-        assert_eq!(law_of(revocations(&served, &[(1, 7), (1, 7)])), Some(Law::Settlement));
-        assert_eq!(law_of(revocations(&served, &[(1, 7), (1, 4)])), Some(Law::Settlement));
-        assert_eq!(law_of(revocations(&served, &[(1, 7), (2, 9)])), Some(Law::Settlement));
+        assert_eq!(law_of(revocations(&served, &[(1, 5), (1, 5)])), Some(Law::Settlement));
+        assert_eq!(law_of(revocations(&served, &[(1, 5), (2, 5)])), Some(Law::Settlement));
+        assert_eq!(law_of(revocations(&served, &[(1, 5), (3, 9)])), Some(Law::Settlement));
     }
 
     /// The Rust image of `split_disagreement_rejected`.

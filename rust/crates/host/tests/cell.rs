@@ -601,18 +601,22 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     // One incident per revocation (`storage_law::revocations`, `RTDB.System.Sim.settlementWatch`): the writer served the
     // unended tail through `lost_at` before the loss, so once a checked head of D is read the process raises exactly one
     // incident for it through its one sink (`Revocations::raised`), since `lost_at` lies above the frontier `position`.
-    let _ = node.log().lost_end(db.0).await;
+    // A second checked head read must raise none: a tail served again after its revocation is the same revocation
+    // (09 G9), so the feed is judged after each read.
     let served = [storage_law::ServedTailObservation { db: db.0.as_u128(), served_through: lost_at, frontier: Some(position) }];
-    let raised: Vec<(u128, u64)> = node
-        .log()
-        .revocations()
-        .raised()
-        .into_iter()
-        .filter(|(raised_db, _)| *raised_db == db.0)
-        .map(|(raised_db, incident)| (raised_db.as_u128(), incident.claim.position.0))
-        .collect();
-    if let Err(violation) = storage_law::revocations(&served, &raised) {
-        panic!("{violation}");
+    for _read in 0..2 {
+        let _ = node.log().lost_end(db.0).await;
+        let raised: Vec<(u128, u64)> = node
+            .log()
+            .revocations()
+            .raised()
+            .into_iter()
+            .filter(|(raised_db, _)| *raised_db == db.0)
+            .map(|(raised_db, incident)| (raised_db.as_u128(), incident.frontier.0))
+            .collect();
+        if let Err(violation) = storage_law::revocations(&served, &raised) {
+            panic!("{violation}");
+        }
     }
     node.kill().await;
 }
