@@ -61,7 +61,7 @@ theorem AdmittedEnsemble.majorities_overlap {role : StreamRole} {Keeper Zone : T
 
 /-- Shared clock bounds and role-indexed deployment constraints.
 
-No time uncertainty, serving lease or erasure deadline is a deployment parameter: every deadline is judged and armed on
+No clock error band, serving lease or erasure deadline is a deployment parameter: every deadline is judged and armed on
 keeper witnesses by Logkeeper's rule (`Logkeeper.WitnessedTime`; `RTDB.System.Assumptions.{inflightServed,
 keeper_time_lapse_sound, armed_wait_lapses_after_its_length}`, `RTDB.Erase.Inflight.acknowledgeable`), whose only
 premise is X-7 per round, and a holder's lease is the parameter of the theorem that reads it (`KeeperQuiet`,
