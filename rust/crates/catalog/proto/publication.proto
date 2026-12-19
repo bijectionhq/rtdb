@@ -212,6 +212,9 @@ message Publication {
     message ColdRunBackfill {
         optional string trie_key = 1;
         optional IndexBackfill backfill = 2;
+        // The metadata object the run's descriptor resolved to, through the successors the planning database follows,
+        // when its section was derived.
+        optional string view = 3;
     }
     optional ColdSections cold_sections = 16;
     reserved 12, 15, 1000;

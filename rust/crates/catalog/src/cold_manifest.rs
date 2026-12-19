@@ -47,7 +47,7 @@ use crate::{Admission, CatalogTrie, ForkCap, TrieCatalog};
 pub const MAX_COLD_MANIFEST_RUNS: usize = 256;
 
 /// Canonical wire version tag for `rtdb.cold-manifest.v2`.
-pub const COLD_MANIFEST_VERSION: u8 = 2;
+pub const COLD_MANIFEST_VERSION: u8 = 3;
 
 const COLD_MANIFEST_MAGIC: &[u8; 4] = b"RCM1";
 
@@ -62,11 +62,34 @@ pub struct ColdSource {
     pub source_catalog: rtdb_value::coord::SpaceId,
     pub producer: rtdb_value::coord::SpaceId,
     pub admitted: Version,
+    /// The metadata object the descriptor resolved to, through the successors of the database that derived them, when
+    /// the index sections a successor manifest recorded on it were derived (S6 in `spec/index.allium`). `None` until a
+    /// successor manifest records one.
+    pub sections_view: Option<ObjectKey>,
 }
 
 impl ColdSource {
     pub fn file(&self) -> Result<crate::proto::publication::File> {
         crate::proto::publication::File::decode_descriptor_body(&self.descriptor)
+    }
+
+    /// The descriptor a database reads this run through, given `followed`, the published descriptor resolved through the
+    /// successors the database follows. Following a successor clears the descriptor's recorded backfills, whose sections
+    /// the successor's patch carries rewritten. A section a successor manifest recorded after the run's newest successor
+    /// is no patch's: while `followed` still resolves to the view it was derived through, it is read from the descriptor,
+    /// for each key the patch does not carry. A later successor folds it into its own patch, since its erase reads the run
+    /// through this same view, so a section is never read from a view it was not derived through.
+    pub fn read_through(&self, followed: Arc<crate::proto::publication::File>) -> Result<Arc<crate::proto::publication::File>> {
+        let Some(view) = &self.sections_view else { return Ok(followed) };
+        let original = self.file()?;
+        if followed.metadata == original.metadata { return Ok(followed); }
+        let trie = CatalogTrie::published(&followed)?;
+        if &trie.metadata_key() != view { return Ok(followed); }
+        let carried: BTreeSet<([u8; 32], u64)> = trie.index_sections().sections.iter().map(|(key, _)| *key).collect();
+        let mut file = followed.as_ref().clone();
+        file.index_backfills.extend(original.index_backfills.into_iter()
+            .filter(|backfill| backfill.key().is_ok_and(|key| !carried.contains(&key))));
+        Ok(Arc::new(file))
     }
 
     fn objects(&self) -> Result<Vec<ObjectKey>> {
@@ -206,13 +229,14 @@ impl ColdRunEntry {
 
     /// This run with `backfill` of one index section key recorded on its descriptor, replacing any earlier outcome of
     /// the same key, as the hot catalog records a backfill on a live file's descriptor.
-    fn with_index_backfill(mut self, backfill: &crate::proto::publication::IndexBackfill) -> Result<Self> {
+    fn with_index_backfill(mut self, backfill: &crate::proto::publication::IndexBackfill, view: &ObjectKey) -> Result<Self> {
         let source = self.source.as_mut().ok_or_else(|| corrupt("a run without its source descriptor holds no section"))?;
         let mut file = source.file()?;
         let key = backfill.key()?;
         file.index_backfills.retain(|held| held.key().ok() != Some(key));
         file.index_backfills.push(backfill.clone());
         source.descriptor = file.descriptor_body();
+        source.sections_view = Some(view.clone());
         self.validate()?;
         Ok(self)
     }
@@ -475,16 +499,17 @@ impl ColdManifest {
     }
 
     /// The successor manifest recording `backfills`, each the outcome of one index section key for the run its trie key
-    /// names, on that run's descriptor: every run, bound and source stays as it is, so the successor reads exactly the
-    /// rows this manifest does and advertises one more section (S3 in `spec/index.allium`).
+    /// names, on that run's descriptor, derived through the metadata object `view` names: every run, bound and source
+    /// stays as it is, so the successor reads exactly the rows this manifest does and advertises one more section (S3 in
+    /// `spec/index.allium`).
     pub fn with_index_backfills<'a>(
-        &self, backfills: impl IntoIterator<Item = (&'a TrieKey, &'a crate::proto::publication::IndexBackfill)>,
+        &self, backfills: impl IntoIterator<Item = (&'a TrieKey, &'a crate::proto::publication::IndexBackfill, &'a ObjectKey)>,
     ) -> Result<Self> {
         let mut next = self.entries.clone();
-        for (trie_key, backfill) in backfills {
+        for (trie_key, backfill, view) in backfills {
             let position = next.iter().position(|entry| &entry.trie_key == trie_key)
                 .ok_or_else(|| corrupt(format!("cold manifest does not hold run {trie_key}")))?;
-            next[position] = next[position].clone().with_index_backfill(backfill)?;
+            next[position] = next[position].clone().with_index_backfill(backfill, view)?;
         }
         Self::new(next)
     }
@@ -879,6 +904,13 @@ fn encode_entry(out: &mut Vec<u8>, entry: &ColdRunEntry) -> Result<()> {
             out.extend_from_slice(&source.admitted.0.to_le_bytes());
             write_varint(out, source.descriptor.len() as u64);
             out.extend_from_slice(&source.descriptor);
+            match &source.sections_view {
+                None => out.push(0),
+                Some(view) => {
+                    out.push(1);
+                    write_str(out, view.as_str());
+                }
+            }
         }
     }
     Ok(())
@@ -922,7 +954,12 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
             let len = usize::try_from(read_varint(rest)?).map_err(corrupt)?;
             let (body, tail) = rest.split_at_checked(len).ok_or_else(|| corrupt("truncated source"))?;
             *rest = tail;
-            Some(ColdSource { descriptor: body.to_vec(), source_catalog, producer, admitted })
+            let sections_view = match read_u8(rest)? {
+                0 => None,
+                1 => Some(ObjectKey::new(read_str(rest)?).map_err(|error| corrupt(format!("invalid sections view: {error}")))?),
+                tag => return Err(corrupt(format!("invalid sections view option tag {tag}"))),
+            };
+            Some(ColdSource { descriptor: body.to_vec(), source_catalog, producer, admitted, sections_view })
         }
         _ => return Err(corrupt("invalid source tag")),
     };
@@ -1178,6 +1215,33 @@ mod tests {
     }
 
     #[test]
+    fn a_followed_cold_run_reads_the_sections_recorded_through_its_view_and_no_other() {
+        let mut original = hot_descriptor(&hist_key(1, 10), 1);
+        original.index_backfills.push(publication::IndexBackfill {
+            identity: Some(vec![4; 32]), generation: Some(7),
+            outcome: Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects: Vec::new() })),
+            planned: None,
+        });
+        let followed = Arc::new(hot_descriptor(&hist_key(1, 10), 2));
+        let view = CatalogTrie::published(&followed).unwrap().metadata_key();
+        let source = |sections_view: Option<ObjectKey>| ColdSource {
+            descriptor: original.descriptor_body(), source_catalog: rtdb_value::coord::SpaceId([1; 32]),
+            producer: rtdb_value::coord::SpaceId([1; 32]), admitted: Version(3), sections_view,
+        };
+
+        let read = source(Some(view.clone())).read_through(Arc::clone(&followed)).unwrap();
+        assert_eq!(read.metadata, followed.metadata);
+        assert_eq!(read.index_backfills, original.index_backfills, "a section derived through the view is read through it");
+
+        let earlier = CatalogTrie::published(&original).unwrap().metadata_key();
+        assert!(source(Some(earlier)).read_through(Arc::clone(&followed)).unwrap().index_backfills.is_empty(),
+            "a later successor's patch, not the descriptor, carries a section derived through an earlier view");
+        assert!(source(None).read_through(Arc::clone(&followed)).unwrap().index_backfills.is_empty());
+        let unfollowed = Arc::new(original.clone());
+        assert_eq!(source(Some(view)).read_through(Arc::clone(&unfollowed)).unwrap(), unfollowed);
+    }
+
+    #[test]
     fn cold_source_survives_restart_and_refuses_a_substituted_data_key() {
         let file = hot_descriptor(&hist_key(1, 10), 1);
         let trie = CatalogTrie::published(&file).unwrap().with_first(Version(2));
@@ -1187,6 +1251,7 @@ mod tests {
         run.source = Some(ColdSource {
             descriptor: file.descriptor_body(), source_catalog: rtdb_value::coord::SpaceId([1; 32]),
             producer: rtdb_value::coord::SpaceId([2; 32]), admitted: Version(11),
+            sections_view: Some(ObjectKey::new("~objects/view.arrow").unwrap()),
         });
         let manifest = ColdManifest::new(vec![run.clone()]).unwrap();
         assert_eq!(ColdManifest::decode(&manifest.encode().unwrap()).unwrap(), manifest);

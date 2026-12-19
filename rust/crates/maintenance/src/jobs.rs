@@ -630,7 +630,7 @@ use std::sync::Mutex;
             Timestamp(0), Timestamp(864_000_000_000), None, Version(0)).unwrap();
         let space = rtdb_fold_persisted::catalog::database_id(uuid::Uuid::from_bytes([1; 16]));
         run.source = Some(rtdb_catalog::ColdSource {
-            descriptor: file.descriptor_body(), producer: space, source_catalog: space, admitted: Version(2),
+            descriptor: file.descriptor_body(), producer: space, source_catalog: space, admitted: Version(2), sections_view: None,
         });
         let manifest = ColdManifest::new(vec![run]).unwrap();
         let replacement = publication::ColdReplacement {

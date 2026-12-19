@@ -152,7 +152,7 @@ pub async fn cold_run_trie(snapshot: &Snapshot, table: &TableRef, entry: &ColdRu
     let cap = snapshot.inherited_cold_cap(table, entry.trie_key.through());
     let Some(source) = &entry.source else { return entry.to_catalog_trie(cap) };
     let original = Arc::new(source.file()?);
-    let file = snapshot.cold_successors.follow(&original).await?;
+    let file = source.read_through(snapshot.cold_successors.follow(&original).await?)?;
     file.require_held_unit_evidence(table)?;
     let mut trie = CatalogTrie::published(&file)?.with_fork_cap(cap);
     if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {

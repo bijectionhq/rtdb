@@ -474,7 +474,7 @@ impl BoundedCatalog {
             for entry in manifest.entries {
                 let source = entry.source.ok_or_else(|| corrupt("Missing cold erasure source"))?;
                 let original = Arc::new(source.file()?);
-                let descriptor = self.successors.follow(&original).await?;
+                let descriptor = source.read_through(self.successors.follow(&original).await?)?;
                 descriptor.require_held_unit_evidence(table)?;
                 all.files.push(super::CatalogFile {
                     meta: rtdb_catalog::file_meta(&original)?,

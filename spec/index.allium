@@ -110,7 +110,10 @@ value PurgeLine {
 -- The successor applies iff the archive holds the predecessor's exact summary, no restore follows its planning frontier, it was planned after the table's latest erase and the predecessor's erasure settlement reaches that erase; it is already applied iff the archive holds the successor.
 -- S4 Fail closed: a manifest that reaches a key's generation without recording the key counts its runs as missing coverage, and every section read of the key refuses `rtdb.index/section-missing` until its successor lands.
 -- S5 Caps: a cold run's sections are read under the cap and coordinate its rows are, and no publication re-admits a run under another coordinate, so fork-capped and restore-capped manifests need no rule of their own.
--- S6 Erase overlays: an erase never edits a manifest; it records successors on the run's sealed metadata, whose view (the overlay and the rewritten section set) every reader of the run follows wherever the run lives.
+-- S6 Erase overlays: an erase never edits a manifest; it records successors on the run's sealed metadata, whose view (the overlay and the rewritten section set) every reader of the run follows wherever the run lives, and the successor is the only owner of a cold run's erase overlay.
+-- Following a successor drops the sections the descriptor records, which its patch carries rewritten.
+-- A section a manifest's successor records names the metadata view it was derived through; readers and the erasure pass read it from the descriptor while the run still resolves to that view, for each key the view's patch does not carry, and a later successor's patch carries it rewritten.
+-- A manifest's successor is planned only once the manifest's erase settlement reaches the table's latest erase, so it is derived through the view every settled erase left; a successor manifest and any other change of the archive serialize on the predecessor's exact summary.
 -- Offload carries a run's sections into the archive on its descriptor; a run that still owes a maintained key's section stays hot until its backfill lands.
 -- Planning offers the successors of at most four manifests per table and key per pass, each deriving at most 256 runs' sections.
 -- Taint precludes activation and retirement requires removal of the learned model.

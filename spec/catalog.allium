@@ -216,7 +216,7 @@ rule PublishColdReplacement {
 }
 
 -- A cold manifest's successor carries one manifest of the table's archive, its canonical bytes, its planning root, a fresh successor key and, for each run that owed it, one index section outcome of a single key, and no other catalog change.
--- The successor is derived from the predecessor and the outcomes: every run, bound, source and erase settlement stays, and each named run's descriptor records its outcome, carrying the job's planning ledger mark.
+-- The successor is derived from the predecessor and the outcomes: every run, bound, source and erase settlement stays, and each named run's descriptor records its outcome, carrying the job's planning ledger mark, with the metadata view the outcome was derived through.
 -- The publication changes no live file; the head fold replaces the predecessor's summary in `ColdArchiveRoot` by the successor's in the same step, after checking that the predecessor summary is its archive's own and that no restore follows the planning root.
 -- It is refused when planned at or after its position, when the table's latest erase follows its plan, or when the predecessor's erasure settlement lags that erase.
 -- It names its section objects and the successor manifest as objects its publication adds, so the tail holds them until a root names them.

@@ -604,12 +604,13 @@ impl ColdSections {
             let trie_key: rtdb_format::table_keys::TrieKey =
                 run.trie_key.as_deref().ok_or_else(|| missing("cold sections run trie key"))?.parse()?;
             let backfill = run.backfill.clone().ok_or_else(|| missing("cold sections run backfill"))?;
+            let view = rtdb_blob::key::ObjectKey::new(run.view.clone().ok_or_else(|| missing("cold sections run view"))?)?;
             let held = backfill.check()?;
             if key.is_some_and(|key| key != held) {
                 return Err(invalid_publication("A cold manifest's sections carry one projection and generation"));
             }
             key = Some(held);
-            if runs.iter().any(|(named, _)| named == &trie_key) {
+            if runs.iter().any(|(named, _, _)| named == &trie_key) {
                 return Err(invalid_publication("A cold manifest's sections name one run twice"));
             }
             let entry = manifest.entries.iter().find(|entry| entry.trie_key == trie_key)
@@ -627,11 +628,11 @@ impl ColdSections {
             {
                 return Err(invalid_publication("A cold manifest's sections name an object twice"));
             }
-            runs.push((trie_key, backfill.clone()));
+            runs.push((trie_key, backfill.clone(), view));
             backfills.push(backfill);
         }
         let key = key.expect("at least one run");
-        let successor = manifest.with_index_backfills(runs.iter().map(|(trie_key, backfill)| (trie_key, backfill)))?;
+        let successor = manifest.with_index_backfills(runs.iter().map(|(trie_key, backfill, view)| (trie_key, backfill, view)))?;
         let successor_summary = successor.summary(successor_key.clone())?;
         if successor_key == manifest_key || manifest.referenced_objects()?.contains(&successor_key)
             || successor.referenced_objects()?.contains(&successor_key)
@@ -658,13 +659,14 @@ impl PublishRecord {
     }
 
     /// The successor of `manifest` of `table`, the `oid`, stored under `successor_key`, recording each of `runs`' index
-    /// section outcome on the run its trie key names, planned at the root `root` covering `through` and `frontier` of the
-    /// catalog at `base`.
+    /// section outcome on the run its trie key names, derived through the metadata object its view names, planned at the
+    /// root `root` covering `through` and `frontier` of the catalog at `base`.
     #[expect(clippy::too_many_arguments, reason = "the planning root's three coordinates and the manifest's, from one planner")]
     pub fn cold_sections_of(
         table_oid: u32, base: Version, database: [u8; 16], table: &rtdb_value::id::TableRef, root: [u8; 32], through: u64,
         frontier: u64, manifest_key: &rtdb_blob::key::ObjectKey, manifest: &crate::ColdManifest,
-        successor_key: &rtdb_blob::key::ObjectKey, runs: Vec<(rtdb_format::table_keys::TrieKey, publication::IndexBackfill)>,
+        successor_key: &rtdb_blob::key::ObjectKey,
+        runs: Vec<(rtdb_format::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey)>,
     ) -> Result<Self> {
         Self::try_from(proto::Publication {
             table_oid: Some(table_oid),
@@ -675,8 +677,8 @@ impl PublishRecord {
                 root: Some(root.to_vec()), through: Some(through), frontier: Some(frontier),
                 manifest_key: Some(manifest_key.to_string()), manifest: Some(manifest.encode()?),
                 successor_key: Some(successor_key.to_string()),
-                runs: runs.into_iter().map(|(trie_key, backfill)| publication::ColdRunBackfill {
-                    trie_key: Some(trie_key.to_string()), backfill: Some(backfill),
+                runs: runs.into_iter().map(|(trie_key, backfill, view)| publication::ColdRunBackfill {
+                    trie_key: Some(trie_key.to_string()), backfill: Some(backfill), view: Some(view.to_string()),
                 }).collect(),
             }),
             ..Default::default()

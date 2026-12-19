@@ -533,6 +533,7 @@ impl DomainJobs {
                 source_catalog: file.source_catalog,
                 producer: file.producer,
                 admitted: file.admitted,
+                sections_view: None,
             });
             if !run.fits_offload(&mut remaining)? { continue; }
             inputs.push(file.meta.object.name);
@@ -735,7 +736,7 @@ impl DomainJobs {
             runs.push((run.trie_key.clone(), publication::IndexBackfill {
                 identity: Some(key.identity.to_vec()), generation: Some(key.generation), outcome: Some(outcome),
                 planned: Some(planned.clone()),
-            }));
+            }, trie.metadata_key()));
         }
         if runs.is_empty() { return Ok(None); }
         let successor_key = rtdb_blob::key::ObjectKey::new(names.next().to_string()).map_err(crate::invalid)?;
@@ -1558,13 +1559,15 @@ mod tests {
         let successor_key = ObjectKey::new(names.next().to_string())?;
         let sectioned = PublishRecord::cold_sections_of(
             oid, Version(4), *database.as_bytes(), &archive_table, top.digest, 4, root4.frontier(), &cold.summary.manifest_key,
-            &manifest, &successor_key, vec![(manifest.entries[0].trie_key.clone(), backfill.clone())],
+            &manifest, &successor_key,
+            vec![(manifest.entries[0].trie_key.clone(), backfill.clone(), manifest.entries[0].meta_key.clone())],
         )?;
         let successor = sectioned.cold_sections().unwrap();
         assert_eq!(successor.successor_summary.sections, vec![(reached.identity, reached.generation)]);
         assert_eq!(successor.successor.entries.len(), manifest.entries.len());
         assert_eq!((successor.successor.entries[0].first, &successor.successor.entries[0].trie_key),
             (manifest.entries[0].first, &manifest.entries[0].trie_key));
+        assert_eq!(successor.successor.entries[0].source.as_ref().unwrap().sections_view.as_ref(), Some(&manifest.entries[0].meta_key));
         assert!(sectioned.clone().planned_under(&offloads[0].ledger.0).is_ok());
         assert!(sectioned.clone().planned_under(&[(*database.as_bytes(), Some(99))]).is_err());
         let request = JobRequest::cold_sections(*database.as_bytes(), root4, offloads[0].ledger.clone(), reached.clone(), cold.summary.manifest_key.to_string());
