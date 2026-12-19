@@ -52,8 +52,7 @@ Lean oracle with the Lean name in its `Law`:
 namespace RTDB.System.Sim
 
 open Logkeeper.Settlement (Verdict)
-open Logkeeper.WitnessedTime (Witness canon)
-open Logkeeper.DurableTime (DeadlineVerdict)
+open Logkeeper.WitnessedTime (Witness canon DeadlineVerdict)
 
 /-! ## Settlement: never retracts, one incident per revocation -/
 
