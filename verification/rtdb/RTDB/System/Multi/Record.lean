@@ -55,14 +55,14 @@ def Producer.orders (p : Producer V A) : Retained.Orders A :=
   fun v => (p.input v).map Input.turn
 
 def Item.events : Item V A C → List (Retained.Event A)
-  | .tx tx _ => [.tx tx]
+  | .tx t _ => [.tx t]
   | .control _ (.floor t) => [.floor t]
   | .control _ (.erase unit _) => [.erase unit]
   | .control _ (.restore cap last) => [.restore cap last]
   | .control _ .noop | .control _ (.material _) => []
 
 def Item.version : Item V A C → Nat
-  | .tx tx _ => tx.pos
+  | .tx t _ => t.pos
   | .control v _ => v
 
 def Item.command : Item V A C → Option C
@@ -114,7 +114,7 @@ theorem transaction (read : codec.read basis f = some (.tx tx ops)) :
       cases body with
       | control c =>
         cases e : f.stored.entry <;> simp only [Codec.interpret, d, e] at read <;> try contradiction
-        all_goals split at read <;> contradiction
+        all_goals first | cases read | (split at read <;> cases read)
       | tx t =>
         cases e : f.stored.entry <;> simp only [Codec.interpret, d, e] at read
         all_goals try contradiction
@@ -136,7 +136,7 @@ private theorem projected {r : Item V A C} (read : codec.read basis f = some r) 
     unfold streamEvents
     rw [h]
     have emitted : codec.events v f = some r.events := by simp [Codec.events, ok]
-    simp only [Option.bind_some, emitted]
+    simp only [Option.bind_eq_bind, Option.bind_some, emitted]
     cases r with
     | control _ c => cases c <;> rfl
     | tx t writes =>
@@ -232,10 +232,13 @@ private theorem count (k : Retained.Slot) (items : List (Item V A C)) :
   | nil => rfl
   | cons r items ih =>
     unfold Retained.decisionsAt at ih ⊢
+    rw [List.map_cons, List.flatten_cons, List.filterMap_append, List.length_append, ← ih]
     cases r with
-    | control _ c => cases c <;> simp [operationsAt, Item.events, ih]
+    | control _ c => cases c <;> exact (Nat.zero_add _).symm
     | tx t effects =>
-      by_cases same : t.request.slot = k <;> simp [operationsAt, Item.events, same, ih]
+      by_cases same : t.request.slot = k
+      · simp [operationsAt, Item.events, same, Nat.add_comm]
+      · simp [operationsAt, Item.events, same]
 
 /-- The full ordered contribution, counting even empty applications.
     The input is the list actually read, with no writes-from-answer oracle. -/
@@ -481,8 +484,8 @@ theorem interpreted (C : Type) :
     writesAt (req 5).slot (front C ++ back C) = [effect 11] := by
   have prior : JournalPrefix (line row) basis openFrame (codec C).events producer.orders 0 3
       ((front C).map Item.events).flatten :=
-    .extend (i := 0) (j := 0) (xs := []) («prefix» row) .empty (Nat.le_refl _) early
-      (decoded (read_front C)) (first C).serialized
+    .extend (i := 0) (j := 0) (xs := []) (groups := (front C).map Item.events) («prefix» row) .empty (Nat.le_refl _) early
+      (decoded (rs := front C) (read_front C)) (first C).serialized
   have full := (valid_append producer (Retained.project []) (front C) (back C)).mpr
     ⟨first C, second C⟩
   refine ⟨.extend (i := 0) (j := 15) (xs := ((front C).map Item.events).flatten)
