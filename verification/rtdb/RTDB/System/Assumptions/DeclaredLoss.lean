@@ -70,13 +70,13 @@ theorem a_partition_can_lose_then_recover_a_majority :
 /-- A predecessor lease requested before closure expires before the drained successor is published. -/
 theorem predecessor_lease_precedes_successor
     (shared : Assumptions params env)
-    (predecessor declarer : env.Process) {request closure observed published now : Nat}
+    (predecessor declarer : env.Process) {lease : Units.Duration} {request closure observed published now : Nat}
     (requestedBeforeClosure : request ≤ closure) (observedAfterClosure : closure ≤ observed)
     (observedBeforePublish : observed ≤ published) (requestBeforeUse : request ≤ now)
     (leased : Serve.Lease.valid (env.monotonicReading predecessor request)
-      (env.monotonicReading predecessor now) params.servingLease.microseconds)
+      (env.monotonicReading predecessor now) lease.microseconds)
     (drained : Serve.Lease.drainElapsed (env.monotonicReading declarer observed)
-      (env.monotonicReading declarer published) params.servingLease.microseconds params.rateErrorPpm) :
+      (env.monotonicReading declarer published) lease.microseconds params.rateErrorPpm) :
     now < published :=
   Serve.Lease.declared_successor_closes_acks
     (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading predecessor)

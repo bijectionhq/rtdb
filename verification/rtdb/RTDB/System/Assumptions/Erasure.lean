@@ -2,6 +2,7 @@ import RTDB.Erase.Forks
 import RTDB.Erase.Physical
 import RTDB.Erase.Views
 import RTDB.System.Assumptions
+import Logkeeper.WitnessedTime
 
 set_option autoImplicit false
 
@@ -11,10 +12,18 @@ namespace Assumptions
 
 variable {params : Params} {env : Environment}
 
+open Logkeeper.WitnessedTime in
 /-- `rtdb_fold_core::erasure::require_within`: work in flight whose masks miss an erase is served only while the
-witnessed upper bound of a fresh keeper round lies strictly before the erase's in-flight deadline. -/
+witnessed upper bound of a fresh keeper round lies strictly before the erase's in-flight deadline. It is Logkeeper's
+"not yet" judgement at the ceiling (`canon.before`, `logkeeper_law::witness_before` through `rtdb_value::lapse::before`),
+not an RTDB comparison. -/
 def inflightServed (deadline witnessedUpper : Int) : Bool :=
-  decide (witnessedUpper < deadline)
+  canon.before ⟨none, some witnessedUpper⟩ deadline
+
+open Logkeeper.WitnessedTime in
+theorem inflightServed_iff {deadline witnessedUpper : Int} :
+    inflightServed deadline witnessedUpper = true ↔ witnessedUpper < deadline := by
+  simp [inflightServed, canon, Witness.before]
 
 /-- Served work was judged in a round that began before the deadline, whichever answering keepers of the round's fault
 budget are faulty (X-7 per answer). No host wall clock enters. -/
@@ -24,8 +33,7 @@ theorem inflight_served_round_began_before_deadline
     (served : inflightServed deadline check.witnessed.latestBeginUs = true) :
     check.origin < deadline := by
   have upper := (shared.witnessed_round_sound verified).2
-  unfold inflightServed at served
-  have before : check.witnessed.latestBeginUs < deadline := of_decide_eq_true served
+  have before : check.witnessed.latestBeginUs < deadline := inflightServed_iff.mp served
   omega
 
 /-- The in-flight deadline runs from the erase's system time `t_e`, assigned at or after its own round's witnessed upper
@@ -50,8 +58,10 @@ theorem late_erasure_gate_exact
       touches = true ∧ (inherited = true ∨ cut < eraseAt ∨ applied < eraseAt) := by
   have upper := (shared.witnessed_round_sound verified).2
   have refused : inflightServed deadline check.witnessed.latestBeginUs = false := by
-    unfold inflightServed
-    exact decide_eq_false (by omega)
+    cases served : inflightServed deadline check.witnessed.latestBeginUs
+    · rfl
+    · have := inflightServed_iff.mp served
+      omega
   rw [Erase.Views.withheld_iff, refused]
   simp
 

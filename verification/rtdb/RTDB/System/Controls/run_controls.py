@@ -34,13 +34,6 @@ CONTROLS_TO_RUN = (
         PARAMS, "custody_quiet_covers_writer",
         "Type mismatch: After simplification, term",
     ),
-    Control(
-        "short-erasure-deadline", PARAMS,
-        "+ 2 * uncertainty.microseconds * minimumRate",
-        "+ 0 * uncertainty.microseconds * minimumRate",
-        PARAMS, "arm_budget_positive",
-        "omega could not prove the goal",
-    ),
 
 )
 

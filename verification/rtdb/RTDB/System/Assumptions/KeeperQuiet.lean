@@ -22,14 +22,14 @@ theorem genesis_quiet_covers_lease {lease : Duration} {rateErrorPpm cellQuietMs 
 /-- The keeper rounds its local samples while the shared event instants retain microsecond precision. -/
 theorem keeper_quiet_samples_expire_the_predecessor
     (shared : Assumptions params env)
-    (predecessor keeper : env.Process) {request quietSince grant now quietMs : Nat}
+    (predecessor keeper : env.Process) {lease : Duration} {request quietSince grant now quietMs : Nat}
     (requestBeforeQuiet : request ≤ quietSince) (quietBeforeGrant : quietSince ≤ grant)
     (requestBeforeUse : request ≤ now)
     (leased : Serve.Lease.valid (env.monotonicReading predecessor request)
-      (env.monotonicReading predecessor now) params.servingLease.microseconds)
+      (env.monotonicReading predecessor now) lease.microseconds)
     (observed : quietMs ≤ floorMillis ⟨env.monotonicReading keeper grant⟩ -
       floorMillis ⟨env.monotonicReading keeper quietSince⟩)
-    (floor : KeeperQuietCoversLease params.servingLease params.rateErrorPpm quietMs) : now < grant := by
+    (floor : KeeperQuietCoversLease lease params.rateErrorPpm quietMs) : now < grant := by
   have elapsed := floorMillis_elapsed_lower_bound observed
   exact Serve.Lease.quiet_claim_excludes_prior_service
     (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading predecessor)
@@ -42,34 +42,37 @@ theorem keeper_quiet_samples_expire_the_predecessor
 /-- The measured keeper quiet interval covers the prior serving lease after endpoint rounding. -/
 theorem keeper_quiet_claim_expires_the_predecessor
     (shared : Assumptions params env)
-    (predecessor keeper : env.Process) {request now quietSinceMs grantMs quietMs : Nat}
+    (predecessor keeper : env.Process) {lease : Duration} {request now quietSinceMs grantMs quietMs : Nat}
     (requestBeforeQuiet : request ≤ (ofMillis quietSinceMs).microseconds)
     (quietBeforeGrant : quietSinceMs ≤ grantMs) (requestBeforeUse : request ≤ now)
     (leased : Serve.Lease.valid (env.monotonicReading predecessor request)
-      (env.monotonicReading predecessor now) params.servingLease.microseconds)
+      (env.monotonicReading predecessor now) lease.microseconds)
     (observed : quietMs ≤ keeperReading (env.monotonicReading keeper) grantMs -
       keeperReading (env.monotonicReading keeper) quietSinceMs)
-    (floor : KeeperQuietCoversLease params.servingLease params.rateErrorPpm quietMs) :
+    (floor : KeeperQuietCoversLease lease params.rateErrorPpm quietMs) :
     now < (ofMillis grantMs).microseconds :=
   keeper_quiet_samples_expire_the_predecessor shared predecessor keeper requestBeforeQuiet
     (ofMillis_le_ofMillis.mpr quietBeforeGrant) requestBeforeUse leased observed floor
 
+/-- The thirty-second lease the controls below are stated for. -/
+private def thirtySecondLease : Duration := ofMillis 30000
+
 theorem whole_millisecond_keeper_floor_accounts_for_rounding :
-    Serve.Lease.quietFloorCoversLease Params.defaultServingLease.microseconds Params.defaultRateErrorPpm
+    Serve.Lease.quietFloorCoversLease thirtySecondLease.microseconds Params.defaultRateErrorPpm
         (ofMillis 30061).microseconds ∧
-      ¬ KeeperQuietCoversLease Params.defaultServingLease Params.defaultRateErrorPpm 30061 ∧
-      KeeperQuietCoversLease Params.defaultServingLease Params.defaultRateErrorPpm 30062 := by
+      ¬ KeeperQuietCoversLease thirtySecondLease Params.defaultRateErrorPpm 30061 ∧
+      KeeperQuietCoversLease thirtySecondLease Params.defaultRateErrorPpm 30062 := by
   unfold KeeperQuietCoversLease Serve.Lease.quietFloorCoversLease
-    Params.defaultRateErrorPpm Params.defaultServingLease ofMillis
+    Params.defaultRateErrorPpm thirtySecondLease ofMillis
   decide
 
 theorem ten_second_keeper_floor_can_leave_default_lease_live :
     let quietMs := 10000
-    ¬ KeeperQuietCoversLease Params.defaultServingLease Params.defaultRateErrorPpm quietMs ∧
+    ¬ KeeperQuietCoversLease thirtySecondLease Params.defaultRateErrorPpm quietMs ∧
       keeperReading id quietMs - keeperReading id 0 = quietMs ∧
-      Serve.Lease.valid 0 (ofMillis quietMs).microseconds Params.defaultServingLease.microseconds := by
+      Serve.Lease.valid 0 (ofMillis quietMs).microseconds thirtySecondLease.microseconds := by
   unfold KeeperQuietCoversLease Serve.Lease.quietFloorCoversLease Serve.Lease.valid
-    Params.defaultRateErrorPpm Params.defaultServingLease
+    Params.defaultRateErrorPpm thirtySecondLease
   decide
 
 end RTDB.System.Assumptions

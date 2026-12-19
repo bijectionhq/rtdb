@@ -1,6 +1,9 @@
 import Std
+import Logkeeper.WitnessedTime
 
 namespace RTDB.Erase.Inflight
+
+open Logkeeper.WitnessedTime
 
 abbrev Time := Int
 
@@ -15,6 +18,13 @@ structure Entry where
   recordedMicros : Nat
 
 def Entry.cutoff (entry : Entry) : Time := deadline entry.time entry.recordedMicros
+
+/-- `EraseInflight::deadline` is Logkeeper's armed deadline on `t_e` (`arm_deadline` through `rtdb_value::lapse::deadline`),
+saturating where the rule refuses past the timestamp range. -/
+theorem deadline_is_arm (time : Time) (micros : Nat) :
+    canon.arm ⟨none, some time⟩ micros = some (time + (micros : Int)) ∧
+      deadline time micros = min 9223372036854775807 (time + (micros : Int)) := by
+  simp [canon, Witness.arm, deadline]
 
 def recordEarlier (prior : Option Time) (cutoff : Time) : Time :=
   prior.elim cutoff (min cutoff)
@@ -81,29 +91,9 @@ theorem combined_cutoff_bounds_each_missed_own_erase
 theorem combined_cutoff_bounds_the_ledger (ledger : Time) (own : List Entry) :
     aggregate ledger (own.map Entry.cutoff) ≤ ledger := aggregate_le_first _ _
 
-def accepted (cutoff : Time) (witnessLower : Option Time) : Prop :=
-  ∃ lower, witnessLower = some lower ∧ lower ≤ cutoff
-
-theorem fresh_witness_uses_inclusive_aggregate_bound (cutoff lower : Time) :
-    accepted cutoff (some lower) ↔ lower ≤ cutoff := by simp [accepted]
-
-theorem unavailable_witness_refuses (cutoff : Time) : ¬ accepted cutoff none := by simp [accepted]
-
-theorem passing_any_missed_deadline_refuses {cutoff recorded lower : Time}
-    (bounded : cutoff ≤ recorded) (late : recorded < lower) : ¬ accepted cutoff (some lower) := by
-  rw [fresh_witness_uses_inclusive_aggregate_bound]
-  exact Int.not_le.mpr (Int.lt_of_le_of_lt bounded late)
-
 theorem recorded_bound_matches_receipt (entry : Entry) (receiptMicros : Nat)
     (receipt : receiptMicros = entry.recordedMicros) :
     entry.cutoff = deadline entry.time receiptMicros := by simp [Entry.cutoff, receipt]
-
-theorem a_closed_miss_forces_refusal {lower : Time} {bound : Nat}
-    (legal : bound ≤ 86400000000) (keeper : -9223372036854775808 + 86400000000 < lower) :
-    ¬ accepted (deadline (-9223372036854775808) bound) (some lower) := by
-  apply passing_any_missed_deadline_refuses (recorded := -9223372036854775808 + 86400000000)
-  · exact Int.le_trans (Int.min_le_right _ _) (by omega)
-  · exact keeper
 
 theorem accepted_config_is_within_legal_bound {bound rewrite : Nat} (valid : withinBounds bound rewrite) :
     60000000 ≤ bound ∧ bound ≤ 86400000000 ∧ bound + rewrite ≤ 2592000000000 := valid
@@ -117,17 +107,25 @@ def deliveryWindow : Nat := 30000000
 /-- `EraseInflight::acknowledge_by`: the recorded in-flight cutoff less the delivery margin. -/
 def acknowledgeBy (entry : Entry) (margin : Nat) : Time := entry.cutoff - (margin : Int)
 
-/-- `EraseInflight::require_acknowledged` on a fresh keeper witness: refused when no witness is
-available, and passed only when its upper bound lies strictly before `acknowledgeBy`. -/
+/-- `EraseInflight::require_acknowledged` on a fresh keeper witness: Logkeeper's "not yet" judgement at
+the witness's ceiling (`canon.before`, `logkeeper_law::witness_before` through `rtdb_value::lapse::before`)
+of `acknowledgeBy`. No witness has no ceiling, so it is refused. -/
 def acknowledgeable (entry : Entry) (margin : Nat) (witnessUpper : Option Time) : Prop :=
-  ∃ upper, witnessUpper = some upper ∧ upper < acknowledgeBy entry margin
+  canon.before ⟨none, witnessUpper⟩ (acknowledgeBy entry margin) = true
+
+theorem acknowledgeable_iff {entry : Entry} {margin : Nat} {upper : Time} :
+    acknowledgeable entry margin (some upper) ↔ upper < acknowledgeBy entry margin := by
+  simp [acknowledgeable, canon, Witness.before]
 
 /-- The erase acknowledgement bound (formerly Premise ledger X-16), discharged by the check. The
 writer takes the witness round after the erase's entry, mark and ledger refresh made it visible,
-so visibility precedes the round's start, which the round's upper bound bounds (X-7). An answer
-captured before visibility is released within the delivery window, at most the margin in true time
-(X-5, asserted in `rtdb-database` `delivery.rs`). Every such answer is then released strictly before
-the erase's recorded in-flight cutoff. -/
+so visibility precedes the round's start, which the round's upper bound bounds (X-7: the witness is
+true of a span starting at `roundStart`, `Bounds`). The check is `before`, so by Logkeeper's
+`BeforeSound` the round began before `acknowledgeBy`. An answer captured before visibility is
+released within the delivery window, at most the margin in true time (X-5, asserted in
+`rtdb-database` `delivery.rs`). Every such answer is then released strictly before the erase's
+recorded in-flight cutoff. The composed form, with X-7 read from `aKeeperTime`, is
+`RTDB.System.Assumptions.delivered_missed_answer_precedes_inflight_cutoff` (G-05-4). -/
 theorem acknowledged_erase_releases_every_missed_answer_before_its_cutoff
     {entry : Entry} {margin window : Nat} {upper roundStart visibleAt capturedAt releasedAt : Time}
     (checked : acknowledgeable entry margin (some upper))
@@ -135,21 +133,20 @@ theorem acknowledged_erase_releases_every_missed_answer_before_its_cutoff
     (missed : capturedAt < visibleAt) (delivered : releasedAt ≤ capturedAt + (window : Int))
     (fits : window ≤ margin) :
     releasedAt < entry.cutoff := by
-  obtain ⟨bound, same, early⟩ := checked
-  have equal := Option.some.inj same
+  have bounds : canon.Bounds (⟨none, some upper⟩ : Witness) roundStart roundStart := by
+    simpa [canon, Witness.Bounds] using witnessed
+  have began : roundStart < acknowledgeBy entry margin := canon_laws.beforeSound _ _ _ _ bounds checked
   simp only [acknowledgeBy, Time] at *
   omega
 
 theorem unavailable_witness_refuses_acknowledgement (entry : Entry) (margin : Nat) :
     ¬ acknowledgeable entry margin none := by
-  rintro ⟨_, never, _⟩
-  cases never
+  simp [acknowledgeable, canon, Witness.before]
 
 theorem a_witness_at_or_past_the_bound_refuses_acknowledgement {entry : Entry} {margin : Nat} {upper : Time}
     (late : acknowledgeBy entry margin ≤ upper) : ¬ acknowledgeable entry margin (some upper) := by
-  rintro ⟨bound, same, early⟩
-  have equal := Option.some.inj same
-  exact Int.lt_irrefl _ (Int.lt_of_le_of_lt late (equal ▸ early))
+  intro checked
+  exact Int.lt_irrefl _ (Int.lt_of_le_of_lt late (acknowledgeable_iff.mp checked))
 
 /-- Negative control: an erase with `T_INFLIGHT = MIN` that becomes visible at 35 s, after its
 15 s acknowledgement bound, lets an answer captured just before visibility be released past the
@@ -166,17 +163,13 @@ theorem a_margin_below_the_window_admits_a_late_release :
     acknowledgeable ⟨0, 60000000⟩ 20000000 (some 39999999) ∧
       (39999998 : Time) < 39999999 ∧
       (⟨0, 60000000⟩ : Entry).cutoff < 39999998 + (deliveryWindow : Int) := by
-  refine ⟨?_, by decide, by decide⟩
-  unfold acknowledgeable
-  exact ⟨39999999, rfl, by decide⟩
+  exact ⟨acknowledgeable_iff.mpr (by decide), by decide, by decide⟩
 
 theorem the_delivery_window_fits_the_margin_and_the_margin_the_least_bound :
     deliveryWindow * 3 ≤ deliveryMargin * 2 ∧ deliveryMargin < 60000000 := by decide
 
 #print axioms ledger_deadline_bounds_every_record_in_a_missed_range
 #print axioms combined_cutoff_bounds_each_missed_own_erase
-#print axioms passing_any_missed_deadline_refuses
-#print axioms a_closed_miss_forces_refusal
 #print axioms acknowledged_erase_releases_every_missed_answer_before_its_cutoff
 
 end RTDB.Erase.Inflight

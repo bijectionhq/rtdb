@@ -12,7 +12,7 @@ import unittest
 PACKAGE = Path(__file__).resolve().parent
 BUILD = PACKAGE / ".lake/build/lib/lean"
 CLOCK_TYPES = {"Micros", "Instant", "Rate", "RealTime"}
-CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Serve.ScopedDelivery", "RTDB.Erase.Timed", "RTDB.Writer.Policy"}
+CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Serve.ScopedDelivery", "RTDB.Writer.Policy"}
 TEMPORAL = "RTDB.Core.Temporal"
 SYSTEM = "RTDB.System"
 TEMPORAL_TERMS = re.compile(r"owned(?:write|tx|transaction|publication)|archiv|clockslot|fund(?:ed|ing)")
@@ -39,7 +39,7 @@ run_cmd do
     let extra := uses.filter fun n => n != `propext && n != `Classical.choice && n != `Quot.sound
     unless extra.isEmpty do
       errors := errors.push s!"{mod}: {decl} depends on forbidden axioms {extra}"
-    let hasClock := #[`RTDB.Serve.Lease, `RTDB.Serve.ScopedDelivery, `RTDB.Erase.Timed, `RTDB.Writer.Policy].contains mod ||
+    let hasClock := #[`RTDB.Serve.Lease, `RTDB.Serve.ScopedDelivery, `RTDB.Writer.Policy].contains mod ||
       (mod != `RTDB.Liveness && (`RTDB.Liveness).isPrefixOf mod)
     for dependency in info.getUsedConstantsAsSet do
       let parts := dependency.toString.splitOn "."

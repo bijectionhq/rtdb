@@ -3793,7 +3793,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - note: Phase 7 lane 04 (`ade8643bc3`), normalized and reconciled in Phase 8 lane 12 with Lane 01 (`38147f97`/`2d83056b63`), Lane 04 + Cut 2 (`fc7c0b02`, `dcf5060bf4`, `1091224031`, Bijection `17361c2a547`: keeper-signed per-answer `ClockBounds`, `observe_clock_bounds`, `has_head_lease_with_rate`, `seat_refused_with_rate`, `through_suspend()` `claim_elapsed`, retiring `D-clock-config` on RTDB), Lane 05 (`8a82a62d15`, four-tier `WitnessedLower`/`lapsed_deadline` single-widening fold deleting `safe_folded_lower`/`lapsed_with_margin`/`safe_expiry_lower` and closing `F15-P8-2`..`F15-P8-4`), Phase 1Q 03 (`eab8a63da1`), and `P7-11-authenticated-time-and-x7-composition` item 5 (retired duplicate). Codex-owned RTDB proof implementation.
 - depends-on: `P7-03-clock-uncertainty`, `P8-01-basis-independence`, `P8-04-universal-clock-contract`, `P8-05-temporal-evidence-types`, `P6-08-bounded-identity-reclaims-its-row`, `One lapse law`
 - files:
-  - `verification/rtdb/RTDB/Serve/Lease.lean`, `verification/rtdb/RTDB/Erase/Timed.lean`, `verification/rtdb/RTDB/System/Params.lean`
+  - `verification/rtdb/RTDB/Serve/Lease.lean`, `verification/rtdb/RTDB/System/Params.lean` (`RTDB.Erase.Timed` archived by Phase 19 lane 04: its arm/withhold design is deleted, and deadlines are `Logkeeper.WitnessedTime` arm and before)
   - `rust/crates/value/src/lapse.rs`: `lapsed`, `lapsed_deadline`, `RawSignedLower`, `WitnessedLower`, `rate_inflated`, `deadline_with_rate_margin`, `holder_lease_holds`, `renewal_notice_sufficient` (`2d83056b63`, `8a82a62d15`)
   - `rust/crates/deploy/src/{config.rs, deployment.rs}` (`ClockBoundsConfig`, `resolved_clock_bounds`) & `rust/crates/host/src/logkeeper_logs.rs` (`dcf5060bf4`)
   - `rust/crates/log/src/restorable_floor.rs` (`record_release`) & `rust/crates/log/src/database_scope.rs` (`segment_key_lease_deadline`, `clock_bounds`, `observe_clock_bounds`)
@@ -3826,7 +3826,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - `rust/crates/writer/src/pipeline/writer/append.rs` `tests::{witnessed_lower_subtracts_seat_max_ahead_us_before_admit_before_refusal, pending_lower_prediction_matches_deterministic_fold_across_x7_margin}` (`8a82a62d15`)
   - `rust/crates/tx/src/transact/tests.rs` `anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin` (`8a82a62d15`)
 - maps-to: `spec/reclamation.allium` `ClaimEnd`; `spec/history.allium` `DurableCursorPin`; `spec/rtdb.allium` X-5, X-7.
-- Verify: `lake build RTDB.Serve.Lease RTDB.Erase.Timed RTDB.System.Params` from `verification/rtdb` (after Codex implements these obligations).
+- Verify: `lake build RTDB.Serve.Lease RTDB.System.Params` from `verification/rtdb` (after Codex implements these obligations).
 
 ## P7-07-abandoned-birth-completion Abandoned admitted births and unsealed forks settle durably without ever retiring a born child
 

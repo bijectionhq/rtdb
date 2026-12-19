@@ -106,6 +106,24 @@ theorem keeper_time_lapse_sound
   passed_true_at_decision canon_laws sched t₀ deadline (keeperSchedule_honest shared t₀ sched schedule) passed
 
 open Logkeeper.WitnessedTime in
+/-- **An armed wait lapses no earlier than its length after its first round began.** `rtdb_log::seat`'s
+`UNDECIDED_WAIT`: the deadline is armed on the first `Undecided` round's ceiling (`WitnessedDeadline::after`,
+`arm_deadline`) and a fence waits for `judge_witness` to say `Past` on a later round. By `ArmSound` and
+`judge_past_sound` over both rounds' X-7 `Bounds`, the later round ended at least `wait` after the first began, for
+every value of `wait`: the constant decides when the fence comes (liveness), never whether it is sound. Countermodel:
+Logkeeper `Independence.independent_armSound` (`earlyArm`, armed one microsecond early). -/
+theorem armed_wait_lapses_after_its_length
+    {params : Params} {env : Environment} (shared : Assumptions params env)
+    {first later : KeeperRound} (firstVerified : first ∈ env.keeperRounds) (laterVerified : later ∈ env.keeperRounds)
+    {wait : Nat} {deadline : Int}
+    (armed : canon.arm (Discharge.ofOnline first.witnessed) wait = some deadline)
+    (fenced : canon.judge (Discharge.ofOnline later.witnessed) deadline = .past) :
+    first.origin + (wait : Int) ≤ later.finished := by
+  have armedAfter := canon_laws.armSound _ _ _ _ _ (keeper_round_bounds shared firstVerified) armed
+  have lapsed := judge_past_sound canon_laws (keeper_round_bounds shared laterVerified) fenced
+  omega
+
+open Logkeeper.WitnessedTime in
 /-- `rtdb_log::time::advance_retained`, total: the retained floor survives drift and meets the fresh round's enclosing
 interval `[lo, hi]`; when the merged floor passes `hi` the ceiling rises to it, keeping `Witnessed`'s `lower ≤ upper`
 (which `rtdb_tx::time::assign`, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
