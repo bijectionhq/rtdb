@@ -5726,12 +5726,26 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
 }
 
 #[test]
+fn a_cursor_enrollment_is_charged_to_its_account_and_refused_by_its_quota_before_the_class() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "first", b"unit/one")]);
+    let after = ChangeCursor::Commit(Version(1));
+    let census = rtdb_history::history_pin::PinAccount::of(b"census", 1);
+    db.enroll_cursor(after, 1, b"reader", Timestamp(3), Some(census)).unwrap();
+    let refused = db.enroll_cursor(after, 2, b"reader", Timestamp(3), Some(census)).unwrap_err();
+    assert_eq!(rtdb_history::history_pin::refused_account(&refused), Some(census.id), "the account's quota refuses, naming the account");
+    assert_eq!(rtdb_history::history_pin::refused_class(&refused), None, "the read class is not what refused");
+    db.enroll_cursor(after, 3, b"reader", Timestamp(3), Some(rtdb_history::history_pin::PinAccount::of(b"query", 1))).unwrap();
+}
+
+#[test]
 fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "first", b"unit/one"), put(2, "second", b"unit/two")]);
     let after = ChangeCursor::Commit(Version(1));
-    let mut pin = db.enroll_cursor(after, 7, b"reader", Timestamp(3)).unwrap();
+    let mut pin = db.enroll_cursor(after, 7, b"reader", Timestamp(3), None).unwrap();
     let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let limits = ChangeLimits { events: 1, ..ChangeLimits::default() };
     let scope = ReaderScope::Unrestricted;
@@ -5775,8 +5789,8 @@ fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
     let progress = progress.advance(two, &progress.lane(two, 0).unwrap(), later, Version(3)).unwrap();
     let lane = progress.lane(joined, 0).unwrap();
     let selection = KeyedSelection::row_id(table(), b"one".to_vec(), full, false).unwrap();
-    let pin = db.enroll_cursor(lane.retained_after(), 1, b"reader", Timestamp(3)).unwrap();
-    let ahead_pin = db.enroll_cursor(later, 2, b"reader", Timestamp(4)).unwrap();
+    let pin = db.enroll_cursor(lane.retained_after(), 1, b"reader", Timestamp(3), None).unwrap();
+    let ahead_pin = db.enroll_cursor(later, 2, b"reader", Timestamp(4), None).unwrap();
     assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(1));
     let read = |db: &MemoryDatabase, pin| db.keyed_lane_changes_held(
         pin, &lane, Some(2), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,

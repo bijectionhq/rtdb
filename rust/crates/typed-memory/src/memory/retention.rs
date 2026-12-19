@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
-    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinAccountAsked, PinClass,
+    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinAccount, PinAccountAsked, PinClass,
     PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, closed_victim, closed_pin_holds,
     closed_refusal, feed_pin_name, feed_renewal, fold_pin, merge_closed_until, past_fence, refused_request_refusal,
     settle_pin, settling_key,
@@ -251,9 +251,11 @@ impl MemoryDatabase {
         PinRegister::read(DEFAULT_PIN_LIMITS, &self.retention.holds, asked, self.retention.witnessed_lo)
     }
 
-    /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62).
+    /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62), charged to
+    /// `account` when the holder names one: a reader composes its enrollments inside the read class as a quota account,
+    /// refused by its own quota before the class (`Budget.quotas_compose`).
     pub fn enroll_cursor(
-        &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp,
+        &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp, account: Option<PinAccount>,
     ) -> Result<CursorPin> {
         let name = format!("cursor:{}", feed_pin_name(principal, client_id));
         if self.retention.is_closed(&name) {
@@ -270,7 +272,7 @@ impl MemoryDatabase {
         let held = HistoryPinState {
             time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at),
             after: Some(cursor.version().0), cursor_started: Some(started), class: PinClass::Read,
-            settling: None, account: None,
+            settling: None, account,
         };
         let held = fold_pin(&name, held, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
         self.retention.holds.insert(name.clone(), held);

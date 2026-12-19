@@ -464,13 +464,25 @@ pub fn fold_pin<'a>(
         Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
             .with_context("pin", name.into())),
         None => {
-            if let Some(account) = pin.account
-                && !count_admits_one(account_charge(account, pin.settling, pins.iter().copied(), witnessed), account.quota as usize)
-            {
-                return Err(account_refusal(account, name));
-            }
+            admit_account(name, &pin, pins.iter().copied(), witnessed)?;
             admit_new_pin(name, pin, count, limits, witnessed)
         }
+    }
+}
+
+/// Admits a key new to the register against its quota account, if it names one: the account's pins [`charged`] against
+/// it, beside one more, within the quota (`Budget.slots quota`, [`count_admits_one`]). Judged before the class, so a pin
+/// past its account's quota is refused naming the account. The one account admission of every new key: a feed pin
+/// ([`fold_pin`]) and a cursor enrollment ([`fold_cursor_pin`]) alike.
+fn admit_account<'a>(
+    name: &str, pin: &HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
+    witnessed: Option<Timestamp>,
+) -> Result<()> {
+    match pin.account {
+        Some(account) if !count_admits_one(account_charge(account, pin.settling, pins, witnessed), account.quota as usize) => {
+            Err(account_refusal(account, name))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -530,7 +542,8 @@ pub fn fold_cursor_pin<'a>(
     if pin.class != PinClass::Read || after >= position || enrolled > position || !pin.holds(witnessed) {
         return Err(conflict());
     }
-    let (held, count) = live_membership(name, pin.class, pin.settling, pins, witnessed);
+    let pins: Vec<_> = pins.into_iter().collect();
+    let (held, count) = live_membership(name, pin.class, pin.settling, pins.iter().copied(), witnessed);
     match (enrolled == position, held) {
         (true, held) => {
             let window = CursorPinWindow::starting(started, (after != 0).then_some(pin.time))?;
@@ -538,7 +551,10 @@ pub fn fold_cursor_pin<'a>(
                 return Err(conflict());
             }
             match held {
-                None => admit_new_pin(name, pin, count, limits, witnessed),
+                None => {
+                    admit_account(name, &pin, pins.iter().copied(), witnessed)?;
+                    admit_new_pin(name, pin, count, limits, witnessed)
+                }
                 // SHARD-v2 R62: a consumer near its pin's lapse enrolls a fresh hold at its current cursor, which supersedes the old one
                 // in the same slot. The new hold starts above the old one's cut, so the floor never moves down and no gap opens, and it
                 // is a new enrollment with its own fixed window: the old hold's deadline is dropped with it, never extended.
@@ -708,6 +724,13 @@ mod tests {
         let durable_enrollment = HistoryPinState { class: PinClass::Durable, ..enrollment };
         assert_eq!(fold_cursor_pin("cursor", durable_enrollment, &pins, ONE_EACH, 4, Some(Timestamp(20))).unwrap_err().code, CONFLICT,
             "a cursor enrollment is always a read hold");
+
+        let census = PinAccount::of(b"census", 1);
+        let charged = HistoryPinState { account: Some(census), ..enrollment };
+        let wide = PinLimits { read: 8, durable: 8, system: 8 };
+        let enrolled = BTreeMap::from([(String::from("cursor"), fold_cursor_pin("cursor", charged, &pins, wide, 4, Some(Timestamp(20))).unwrap())]);
+        let refused = fold_cursor_pin("another cursor", charged, &enrolled, wide, 4, Some(Timestamp(20))).unwrap_err();
+        assert_eq!(refused_account(&refused), Some(census.id), "a cursor enrollment is charged to its account, as a feed pin is");
     }
 
     #[test]
