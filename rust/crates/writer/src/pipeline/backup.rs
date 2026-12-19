@@ -29,6 +29,9 @@ impl Forks<'_> {
         let witnessed = self.database.keeper_time().await?;
         let (after, original_at, existing) = match command {
             CursorPinCommand::Enroll { after } => {
+                if self.database.head().meta.pin_closed(&name, Some(witnessed.lower())) {
+                    return Err(rtdb_history::history_pin::closed_refusal(&name));
+                }
                 if let Some(pin) = self.database.head().meta.pin(&name)
                     && let (Some(enrollment), Some(_)) = (pin.at, pin.cursor_started)
                     && pin.after == Some(after.0) && pin.holds(Some(witnessed.lower()))
@@ -144,6 +147,15 @@ impl Forks<'_> {
             if cut < floor.position { return Err(basis_retired()); }
             // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
             let meta = &self.database.state().transactions.head().meta;
+            if meta.pin_closed(name, None) {
+                return Err(rtdb_history::history_pin::closed_refusal(name));
+            }
+            if let Some(settling) = terms.settling
+                && settling.on == rtdb_history::history_pin::SettlesOn::Refusal
+                && meta.request_refused(&settling.request, None)
+            {
+                return Err(rtdb_history::history_pin::refused_request_refusal(name));
+            }
             let original_at = meta.pin(name).filter(|held| held.time == time && held.after == after && held.class == class).and_then(|held| held.at);
             let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
@@ -220,6 +232,15 @@ impl Forks<'_> {
         self.database.refresh().await?;
         // An arming whose fence the folded witnessed lower bound has reached would arm nothing (`PinFenceSettlement`).
         rtdb_history::history_pin::check_arm(terms.settling, self.database.head().meta.index().witnessed_lo())?;
+        if self.database.head().meta.pin_closed(name, None) {
+            return Err(rtdb_history::history_pin::closed_refusal(name));
+        }
+        if let Some(settling) = terms.settling
+            && settling.on == rtdb_history::history_pin::SettlesOn::Refusal
+            && self.database.head().meta.request_refused(&settling.request, None)
+        {
+            return Err(rtdb_history::history_pin::refused_request_refusal(name));
+        }
         let existing = self.database.head().meta.pin(name);
         let held = match existing {
             Some(held) => {

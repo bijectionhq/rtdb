@@ -2,12 +2,26 @@ use super::*;
 
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
-/// Head reads use the live index, L0, the current files, and each historical file that may hold a version current at the
-/// cut's time or at an earlier valid time a key names; an older exact cut reads every live file under the system-time cap.
+/// Without an explicit valid-time bound, `Point`, `Range` and `Seek` keys read complete history (including aged
+/// historical runs), while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
+/// knows a tighter valid-time lower bound that soundly excludes aged runs.
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
 pub async fn prefetch(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
+) -> Result<ReadSet> {
+    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
+        Timestamp::MIN
+    } else {
+        at.system_time
+    };
+    prefetch_from(head, storage, keys, at, valid_from, admission).await
+}
+
+/// Fetches `keys` at `at`, reading the live index, L0, current files, and every historical run (hot or cold) whose
+/// recency passes the earlier of `at.system_time`, `valid_from`, and any earlier `valid_at` named by a `Count` key.
+pub async fn prefetch_from(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, valid_from: Timestamp, admission: &mut Admission,
 ) -> Result<ReadSet> {
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
@@ -33,9 +47,10 @@ pub async fn prefetch(
     let valid_from = keys.iter().filter_map(|key| match key {
         ReadKey::Count { range, .. } => range.valid_at(),
         _ => None,
-    }).min().unwrap_or(at.system_time);
+    }).fold(valid_from, Timestamp::min);
     let reader = Reader::new(head, storage, at, memory)?.from_valid(valid_from);
     let mut set = ReadSet::new(at);
+    set.valid_from = (!keys.is_empty()).then_some(valid_from.min(at.system_time));
     let mut charge = Charge { admission, bytes: 0 };
     let mut keys = keys.iter().peekable();
     while let Some(key) = keys.next() {

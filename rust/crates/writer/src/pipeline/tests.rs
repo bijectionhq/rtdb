@@ -5357,3 +5357,63 @@ async fn a_page_between_two_restores_uses_frame_ten_for_owner_time() {
     assert_eq!(frame.open().unwrap().version, 10);
     assert_ne!(page.owner.time, Some(commits[&11]));
 }
+
+#[tokio::test]
+async fn persist_census_snapshot_refuses_expiring_or_expired_upload_lease_without_mutating_claims() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "census-row")).await.unwrap();
+    let authority = writer.authority().unwrap();
+    let census = writer.head().meta.census_fold().clone();
+    let records = CollectionRecords::new(cell.store.as_ref());
+
+    // An expired upload lease (`1`) and an expiring lease within `UPLOAD_COMMIT_MARGIN` must both refuse
+    // without creating a `LogTail` claim and while keeping the leased `WriterEpoch` claim intact.
+    let now = writer.keeper_time().await.unwrap();
+    let margin = rtdb_log::WitnessedDeadline::after(now, super::flush::UPLOAD_COMMIT_MARGIN)
+        .unwrap()
+        .as_micros();
+    let expiring = u64::try_from(margin).unwrap();
+    for bad_expires in [1u64, expiring] {
+        let error = writer
+            .persist_census_snapshot_leased(authority, Lsn(99), &census, bad_expires)
+            .await
+            .err()
+            .expect("upload lease without margin must fail closed");
+        assert_eq!(error.code, crate::errors::ROOT_OVERTAKEN);
+        assert!(
+            records.log_tail_claims(DATABASE).await.unwrap().is_empty(),
+            "refused census snapshot must not write any LogTail claim",
+        );
+        let claims = records.claims(DATABASE).await.unwrap();
+        assert!(
+            claims.values().flatten().any(|claim| matches!(
+                claim.claimant,
+                Claimant::WriterEpoch { epoch, expires, .. } if epoch == authority.epoch.0 && expires == bad_expires
+            )),
+            "refused census snapshot must keep its leased WriterEpoch tag for orphan collection",
+        );
+    }
+
+    // A fresh upload lease succeeds, hands custody to `LogTail`, and releases its `WriterEpoch` tag.
+    let stored = writer.persist_census_snapshot(authority, Lsn(100), &census).await.unwrap();
+    assert!(!stored.keys.is_empty());
+    let tail_claims = records.log_tail_claims(DATABASE).await.unwrap();
+    for key in &stored.keys {
+        assert!(tail_claims.iter().any(|claim| {
+            claim.object == *key
+                && matches!(claim.claimant, Claimant::LogTail { position: 100, projected: 0 })
+        }));
+    }
+    let remaining = records.claims(DATABASE).await.unwrap();
+    for key in &stored.keys {
+        assert!(
+            !remaining.get(key).into_iter().flatten().any(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. })),
+            "committed census handoff releases the temporary WriterEpoch tag",
+        );
+    }
+}

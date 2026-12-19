@@ -1009,12 +1009,17 @@ async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_b
 
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let deadline = fixtures::lineage::erase_deadline(t_e);
-    cell.set_keeper_interval(deadline.0 - 2, deadline.0 - 1);
-    writer.placed().check_erased_since(&basis, &cancellation).await.expect("a read witnessed wholly before the deadline is served");
-    cell.set_keeper_interval(deadline.0 - 1, deadline.0);
+    let cutoff = fixtures::lineage::erase_serve_cutoff(t_e);
+    cell.set_keeper_interval(cutoff.0 - 2, cutoff.0 - 1);
+    writer.placed().check_erased_since(&basis, &cancellation).await.expect("a read witnessed wholly before the cutoff is served");
+    cell.set_keeper_interval(cutoff.0 - 1, cutoff.0);
     let refused = writer.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
-        "a witness whose lower bound is before the deadline but whose upper bound reaches it is refused");
+        "a witness whose lower bound is before the cutoff but whose upper bound reaches it is refused");
+    cell.set_keeper_interval(deadline.0 - 2, deadline.0 - 1);
+    let inside_margin = writer.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
+    assert_eq!((inside_margin.code.name, inside_margin.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
+        "a witness inside the delivery margin before the deadline is refused");
 
     let rebased = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     writer.placed().check_erased_since(&InflightBasis::of(&rebased), &cancellation).await
@@ -1036,10 +1041,10 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     let basis = InflightBasis::of(&fixtures::fold::with_own_writes(opened.engine_read(), own, &cell.memory));
 
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-    let deadline = fixtures::lineage::erase_deadline(t_e);
-    cell.set_keeper_interval(deadline.0 - 2, deadline.0 - 1);
-    writer.placed().check_erased_since(&basis, &cancellation).await.expect("a transaction read witnessed before the deadline is served");
-    cell.set_keeper_interval(deadline.0 - 1, deadline.0);
+    let cutoff = fixtures::lineage::erase_serve_cutoff(t_e);
+    cell.set_keeper_interval(cutoff.0 - 2, cutoff.0 - 1);
+    writer.placed().check_erased_since(&basis, &cancellation).await.expect("a transaction read witnessed before the cutoff is served");
+    cell.set_keeper_interval(cutoff.0 - 1, cutoff.0);
     let refused = writer.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
 }
@@ -1058,7 +1063,7 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
 
     let raised = cell.with_erase_inflight(fixtures::lineage::widest_erase_inflight());
     let failed_over = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(raised.writer(id, 2).await)), Arc::clone(&cell.memory)));
-    let recorded = fixtures::lineage::erase_deadline(t_e);
+    let recorded = fixtures::lineage::erase_serve_cutoff(t_e);
     cell.set_keeper_interval(recorded.0 - 2, recorded.0 - 1);
     failed_over.placed().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
     cell.set_keeper_interval(recorded.0 - 1, recorded.0);

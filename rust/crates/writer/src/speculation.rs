@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch}};
+use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch, prefetch_from}};
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_log::{deadline::RowDeadlineHead, segment_log::{Entry, SegmentLog}};
@@ -142,17 +142,19 @@ impl DecisionSnapshot {
     ) -> Result<(ReadSet, Option<PreResolved>)> {
         let kernel = Request::Write(Box::new(request.clone()));
         let cut = self.head.cut();
+        let valid_from = rtdb_tx::decide::read_valid_from(&self.head, &kernel);
         let mut keys = dispatch_read_keys(&self.head, &kernel, authority)?;
+        let repair = repair.filter(|(prior, _)| !prior.valid_from().is_some_and(|fetched| fetched > valid_from));
         let mut reads = match repair {
             Some((prior, mut missing)) => {
                 missing.extend(keys.iter().filter(|key| !prior.contains(key)).cloned());
-                let fresh = prefetch(&self.head, buffers, &missing, cut, admission).await?;
+                let fresh = prefetch_from(&self.head, buffers, &missing, cut, valid_from, admission).await?;
                 tracing::debug!(target: "rtdb::writer::commit", repaired_preparations = 1u64);
                 prior.rebase(cut, fresh)?
             }
             None => {
                 tracing::debug!(target: "rtdb::writer::commit", full_preparations = 1u64);
-                prefetch(&self.head, buffers, &keys, cut, admission).await?
+                prefetch_from(&self.head, buffers, &keys, cut, valid_from, admission).await?
             }
         };
         let mut replay_admission = Admission::read(&self.memory)?;
@@ -195,7 +197,7 @@ impl DecisionSnapshot {
             };
             keys.extend(more.iter().cloned());
             if let Some(replays) = &replays { replays.read_at(&self.head, buffers, &mut replay_admission).await?; }
-            reads.merge(prefetch(&self.head, buffers, &more, cut, admission).await?)?;
+            reads.merge(prefetch_from(&self.head, buffers, &more, cut, valid_from, admission).await?)?;
         }
     }
 }

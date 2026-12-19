@@ -3,8 +3,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
-    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinClass, PinOccupancy, PinRegister, PinSettling, PinTerms,
-    check_arm, check_window, feed_pin_name, feed_renewal, fold_pin, past_fence, settle_pin, settling_key,
+    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, MAX_CLOSED_PINS, PinClass, PinOccupancy,
+    PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, closed_eviction_victim, closed_pin_holds,
+    closed_refusal, feed_pin_name, feed_renewal, fold_pin, merge_closed_until, past_fence, refused_request_refusal,
+    settle_pin, settling_key,
 };
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{
@@ -71,6 +73,9 @@ pub(super) struct Retention {
     witnessed_lo: Option<Timestamp>,
     /// Requests a definite refusal fenced, by settling digest, until the latest expiry among the placements it freed.
     refused: BTreeMap<[u8; 32], Timestamp>,
+    /// Pins released before their acquire arrived (out-of-order `[close, acquire]`), bounded by
+    /// [`MAX_CLOSED_PINS`] and pruned once their witnessed expiry lapses.
+    closed: BTreeMap<String, Option<Timestamp>>,
     forks: Mutex<Vec<(u64, Weak<()>)>>,
     parent_link: Option<Arc<()>>,
 }
@@ -78,6 +83,38 @@ pub(super) struct Retention {
 impl Retention {
     pub(super) fn live_pin(&self, name: &str) -> Option<HistoryPinState> {
         self.holds.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
+    }
+
+    pub(super) fn is_closed(&self, name: &str) -> bool {
+        self.closed.get(name).copied().is_some_and(|until| closed_pin_holds(until, self.witnessed_lo))
+    }
+
+    pub(super) fn is_request_refused(&self, request: &[u8; 32]) -> bool {
+        self.refused.get(request).is_some_and(|until| !rtdb_value::lapse::lapsed(*until, self.witnessed_lo))
+    }
+
+    fn extend_refused(&mut self, request: [u8; 32], until: Timestamp) {
+        let fence = self.refused.entry(request).or_insert(until);
+        *fence = (*fence).max(until);
+    }
+
+    fn prune_closed(&mut self) {
+        let lo = self.witnessed_lo;
+        self.closed.retain(|_, until| closed_pin_holds(*until, lo));
+    }
+
+    fn record_closed(&mut self, name: &str, until: Option<Timestamp>) {
+        self.prune_closed();
+        if let Some(existing) = self.closed.get_mut(name) {
+            *existing = merge_closed_until(*existing, until);
+            return;
+        }
+        if self.closed.len() >= MAX_CLOSED_PINS
+            && let Some(victim) = closed_eviction_victim(self.closed.iter()).map(str::to_owned)
+        {
+            self.closed.remove(&victim);
+        }
+        self.closed.insert(name.to_owned(), until);
     }
 
     pub(super) fn at(floor: u64) -> Self {
@@ -93,9 +130,10 @@ impl Retention {
     }
 
     /// Folds the witnessed lower bound into the register as the durable fold does: unarmed pins past their expiry end,
-    /// and every armed request past its fence settles as refused (`PinFenceSettlement`).
+    /// closed tombstones past their expiry compact, and every armed request past its fence settles as refused (`PinFenceSettlement`).
     fn expire(&mut self) {
         self.holds.retain(|_, pin| pin.holds(self.witnessed_lo));
+        self.prune_closed();
         let past: BTreeSet<[u8; 32]> = self.holds.values().filter_map(|pin| pin.settling)
             .filter(|settling| past_fence(*settling, self.witnessed_lo)).map(|settling| settling.request).collect();
         for request in past {
@@ -219,6 +257,9 @@ impl MemoryDatabase {
         &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp,
     ) -> Result<CursorPin> {
         let name = format!("cursor:{}", feed_pin_name(principal, client_id));
+        if self.retention.is_closed(&name) {
+            return Err(closed_refusal(&name));
+        }
         if self.retention.holds.contains_key(&name) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PinConflict).code(),
                 "The cursor pin identity is already enrolled"));
@@ -328,6 +369,17 @@ impl MemoryDatabase {
                 "The hold names another database"));
         }
         let name = feed_pin_name(principal, request.client_id);
+        if self.retention.is_closed(&name) {
+            self.retention.record_closed(&name, Some(request.until));
+            return Err(closed_refusal(&name));
+        }
+        if let Some(settling) = terms.settling
+            && settling.on == SettlesOn::Refusal
+            && self.retention.is_request_refused(&settling.request)
+        {
+            self.retention.extend_refused(settling.request, request.until);
+            return Err(refused_request_refusal(&name));
+        }
         let after = request.after.0;
         let held = self.retention.holds.get(&name).copied();
         let basis_time = match held {
@@ -392,18 +444,22 @@ impl MemoryDatabase {
 
     /// Whether a definite refusal fenced the submission's key and the fence still holds.
     pub(super) fn pin_request_refused(&self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) -> bool {
-        self.retention.refused.get(&Self::settling_request(principal, retry_key))
-            .is_some_and(|until| !rtdb_value::lapse::lapsed(*until, self.retention.witnessed_lo))
+        self.retention.is_request_refused(&Self::settling_request(principal, retry_key))
     }
 
-    /// Releases the named hold. An absent hold succeeds without recording anything.
+    /// Releases the named hold. Releasing an absent hold records a bounded closed tombstone so a late
+    /// out-of-order acquire for that token is refused and never held (`[close, acquire]`).
     pub fn release_feed_pin(&mut self, client_id: u64, principal: &[u8], time: Timestamp) -> Result<()> {
         self.require_live()?;
         let name = feed_pin_name(principal, client_id);
-        if self.retention.holds.contains_key(&name) {
+        let was_live = self.retention.live_pin(&name).is_some();
+        if was_live {
             let at = self.next_cut(time)?;
             self.retention.holds.remove(&name);
             self.publish_control(at, time);
+        } else {
+            self.retention.holds.remove(&name);
+            self.retention.record_closed(&name, None);
         }
         Ok(())
     }

@@ -3,14 +3,14 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_catalog::{Limits, UnpublishedBudget};
-use rtdb_fold_persisted::{meta::{CountRange as Range, IndexDefinition}, persisted::{CountRange, ReadKey, prefetch}};
+use rtdb_fold_persisted::{meta::{CountRange as Range, IndexDefinition}, persisted::{CountRange, ReadKey, prefetch, prefetch_from}};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_session::node_runtime::NodeServices;
+use rtdb_session::{ServingScope, node_runtime::NodeServices};
 use rtdb_tx::transact::{CatalogEffect, Declaration, Effects, Guard, GuardedWrite, RowEffect, Version, Window};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::valid_time::{ValidTime, ValidTimeBound};
-use rtdb_value::{error::Result, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::Result, id::{EntityId, TableRef}, labels::{LabelScope, Visibility}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 #[path = "support/placed.rs"]
@@ -71,14 +71,15 @@ async fn runs(placed: &Placed, name: &str) -> Vec<String> {
     placed.trie_catalog("rtdb", &table).await.current_tries(&table).iter().map(|trie| trie.key.to_string()).collect()
 }
 
-/// The files a point read of `id` at the head opens, as an I/O observer of its own counts them.
+/// The files a present-bounded point read of `id` at the head opens, as an I/O observer of its own counts them.
 async fn files_opened(placed: &Placed, name: &str, id: i64) -> u64 {
     let table = table(name);
     let head = placed.head_with_table("rtdb", &table).await;
     let iid = head.snapshot().iids(&table).of(&EntityId::Integer(id));
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: u32::MAX }).unwrap();
     let (buffers, io) = placed.cell.buffers.observe_io();
-    prefetch(&head, &buffers, &[ReadKey::Point { table, iid }].into(), head.cut(), &mut budget.admit(0, 0).unwrap()).await.unwrap();
+    let cut = head.cut();
+    prefetch_from(&head, &buffers, &[ReadKey::Point { table, iid }].into(), cut, cut.system_time, &mut budget.admit(0, 0).unwrap()).await.unwrap();
     io.routed_files()
 }
 
@@ -153,5 +154,89 @@ async fn a_head_point_read_opens_no_run_whose_date_has_passed() {
     let most = (runs.len() - dated) as u64 + 2;
     assert!(opened.iter().all(|&files| files <= most), "{opened:?} of {runs:?}");
     assert_eq!(shown(&placed, "busy", &[1, 2]).await, [2; 4]);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and_visibility_declarations() {
+    let placed = Placed::start(services()).await;
+    let declare = |name: &str, change| Effects::from(CatalogEffect::Declare { table: table(name), change });
+    let labelled_doc = |id: i64, label: &[u8], value: &str| -> StructFields<Value> {
+        [
+            ("_id".to_owned(), Value::I64(id)),
+            ("label".to_owned(), Value::Binary(label.to_vec())),
+            ("v".to_owned(), Value::Utf8(value.into())),
+        ].into_iter().collect()
+    };
+
+    // Declare visibility on `secret` before writing it, then write aged rows (valid [0, 10*DAY)) to `aged` and `secret`.
+    placed.transact("rtdb", vec![declare("secret", Declaration::Visibility(Visibility { column: "label".into() }))]).await;
+    placed.put_valid("rtdb", "aged", vec![document(1, "old")], valid(0, 10 * DAY)).await;
+    placed.put_valid("rtdb", "secret", vec![labelled_doc(1, b"top", "classified")], valid(0, 10 * DAY)).await;
+    // Also give `secret` row 1 a later `public` version so skipping aged runs would see `{public}` and admit an erase.
+    placed.put_valid("rtdb", "secret", vec![labelled_doc(1, b"public", "later")], valid(35 * DAY, 50 * DAY)).await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+
+    // Advance well past the rows' valid time so their dated runs are strictly aged relative to head.system_time.
+    placed.clock.set(40 * DAY);
+    placed.put("rtdb", "tick", vec![document(40, "t")]).await;
+    assert!(runs(&placed, "aged").await.iter().any(|run| run.contains("-r19")));
+    assert!(runs(&placed, "secret").await.iter().any(|run| run.contains("-r19")));
+
+    // 1. Past valid-time guard sees the compacted aged row at day 5.
+    let witness = RowEffect::Put { table: table("witness"), rows: vec![placed::row(document(1, "w"), None)], if_absent: false };
+    let absent_past = Guard::Version { table: table("aged"), id: EntityId::Integer(1), valid_at: Some(Timestamp(5 * DAY)), expect: Version::Absent };
+    assert!(matches!(write(&placed, 10, vec![absent_past], witness.clone().into()).await, Outcome::Refused { .. }),
+        "past valid-time guard must see the aged compacted row");
+    let present_past = Guard::Version { table: table("aged"), id: EntityId::Integer(1), valid_at: Some(Timestamp(5 * DAY)), expect: Version::Present };
+    assert!(matches!(write(&placed, 11, vec![present_past], witness.into()).await, Outcome::Then),
+        "past valid-time Present guard must succeed against the aged compacted row");
+
+    // 2. Insert-if-absent over a past interval overlapping [0, 10*DAY) is refused ALREADY_PRESENT.
+    let overlap_past = RowEffect::Put { table: table("aged"), rows: vec![placed::row(document(1, "dup"), valid(2 * DAY, 8 * DAY))], if_absent: true };
+    match write(&placed, 12, vec![], overlap_past.into()).await {
+        Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::ALREADY_PRESENT),
+        other => panic!("insert-if-absent over an aged compacted interval must be refused, got {other:?}"),
+    }
+
+    // 3. A label-limited writer scoped only to `public` cannot overwrite over a past interval or erase the aged `top` row.
+    let public_scope = ServingScope {
+        labels: LabelScope { read: BTreeSet::from([b"public".to_vec()]), write: BTreeSet::from([b"public".to_vec()]) },
+        receipt_namespace: [9; 32],
+        hold: None,
+    };
+    let scoped_write = |key: u8, then: Effects| GuardedWrite {
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap(),
+        require: Vec::new(), window: Window::default(), guards: Vec::new(), then, otherwise: Effects::default(), requires: Vec::new(),
+        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+    };
+    let past_overwrite = RowEffect::Put {
+        table: table("secret"),
+        rows: vec![placed::row(labelled_doc(1, b"public", "hijack"), valid(2 * DAY, 8 * DAY))],
+        if_absent: false,
+    };
+    match placed.serving("rtdb").write()
+        .transact_scoped(scoped_write(13, past_overwrite.into()).into(), public_scope.clone(), &CancellationToken::new())
+        .await.unwrap().into_kernel_receipt().outcome
+    {
+        Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
+        other => panic!("label-limited past overwrite over aged `top` row must be refused WRITE_SCOPE, got {other:?}"),
+    }
+    let erase_aged = RowEffect::Erase { table: table("secret"), ids: vec![EntityId::Integer(1)], permit_digest: None };
+    match placed.serving("rtdb").write()
+        .transact_scoped(scoped_write(14, erase_aged.into()).into(), public_scope, &CancellationToken::new())
+        .await.unwrap().into_kernel_receipt().outcome
+    {
+        Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
+        other => panic!("label-limited erase of aged `top` row must be refused WRITE_SCOPE, got {other:?}"),
+    }
+
+    // 4. Declaring a visibility column over `aged` (which holds only aged compacted rows) is refused.
+    match write(&placed, 15, vec![], declare("aged", Declaration::Visibility(Visibility { column: "label".into() }))).await {
+        Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::VISIBILITY_DECLARATION),
+        other => panic!("declaring visibility on a table with aged compacted rows must be refused, got {other:?}"),
+    }
+
     placed.stop().await;
 }

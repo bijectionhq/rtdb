@@ -1176,6 +1176,156 @@ async fn lapsed_live_epoch_writer_upload_is_reclaimed_while_active_lease_is_kept
 }
 
 #[tokio::test]
+async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_publish_is_kept() {
+    use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
+    use rtdb_blob::{
+        BlobStore, Tag, TaggedObject,
+        error::Result as BlobResult,
+        namespace::NamespaceId,
+        object::{
+            AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome,
+            ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
+            ReplaceOutcome, StagePayload, UploadToken,
+        },
+    };
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    struct AfterClaimsList {
+        inner: Arc<dyn BlobStore>,
+        claims_prefix: String,
+        armed: Arc<AtomicBool>,
+        fired: Arc<AtomicBool>,
+        store: Arc<OnceLock<Arc<UnitStore>>>,
+        world: Arc<Mutex<MemoryLogWorld>>,
+        published: ObjectKey,
+    }
+
+    #[async_trait::async_trait]
+    impl BlobStore for AfterClaimsList {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        fn certifies_tagged_absence(&self) -> bool { self.inner.certifies_tagged_absence() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> BlobResult<TaggedObject> { self.inner.get_if_changed(key, known, ctx).await }
+        async fn list_page(
+            &self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext,
+        ) -> BlobResult<ListPage> {
+            let page = self.inner.list_page(prefix, continuation, limit, ctx).await?;
+            if continuation.is_none()
+                && prefix.is_some_and(|key| key.as_str().contains(&self.claims_prefix))
+                && self.armed.swap(false, Ordering::SeqCst)
+            {
+                // Simulate a writer handing off custody to `LogTail` (committing a `Publish`) right after
+                // the collector's claim listing completes, followed by the upload lease lapsing past `expires`.
+                let store = self.store.get().expect("unit store initialized");
+                CollectionRecords::new(store.as_ref())
+                    .claim(CHILD, Claimant::LogTail { position: 7, projected: 0 }, None, self.published.clone())
+                    .await
+                    .unwrap();
+                self.world.lock().unwrap().set_time(20_000_000);
+                self.fired.store(true, Ordering::SeqCst);
+            }
+            Ok(page)
+        }
+        async fn list_children(&self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext) -> BlobResult<ChildPage> { self.inner.list_children(prefix, request, ctx).await }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &UploadToken) -> BlobResult<AbortOutcome> { self.inner.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+        async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> BlobResult<ForkUploadToken> { self.inner.allocate_fork(key, id, size).await }
+        async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> BlobResult<ForkReply<CreateOutcome>> { self.inner.transfer_fork(token, payload, expected).await }
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> BlobResult<ForkReply<logkeeper_proto::ForkCancellation, ()>> { self.inner.cancel_fork(token).await }
+        async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> BlobResult<ForkReply<Option<BlobMeta>>> { self.inner.completed_fork(token, expected).await }
+    }
+
+    let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+    let keyrings = rtdb_keys::memory::memory_keyrings(lease).await.unwrap();
+    let world = MemoryLog::world(Duration::from_millis(100));
+    world.lock().unwrap().set_time(1_000_000);
+
+    let published = ObjectKey::new(format!("~objects/{}/committed-publish", CHILD.simple())).unwrap();
+    let armed = Arc::new(AtomicBool::new(false));
+    let fired = Arc::new(AtomicBool::new(false));
+    let store_slot = Arc::new(OnceLock::new());
+    let claims_prefix = CollectionRecords::claims_prefix(CHILD);
+
+    let blob = MemoryBlobStore::new("ns-collection-race");
+    let (opened, retirement) = blob.open_decorated(&StorageRoot::root(), {
+        let armed = Arc::clone(&armed);
+        let fired = Arc::clone(&fired);
+        let store_slot = Arc::clone(&store_slot);
+        let world = Arc::clone(&world);
+        let published = published.clone();
+        move |inner| {
+            Arc::new(AfterClaimsList {
+                inner,
+                claims_prefix: claims_prefix.clone(),
+                armed: Arc::clone(&armed),
+                fired: Arc::clone(&fired),
+                store: Arc::clone(&store_slot),
+                world: Arc::clone(&world),
+                published: published.clone(),
+            }) as Arc<dyn BlobStore>
+        }
+    }).unwrap();
+    let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
+    let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
+    let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
+    let store = Arc::new(units.clone());
+    store_slot.set(Arc::clone(&store)).unwrap();
+    let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
+    let options = crate::ErasureOptions {
+        cache_bytes: 1 << 20,
+        memory: rtdb_budget::memory::MemoryBudget::new(64 << 20),
+        buffer_bytes: 1 << 20,
+        monotonic: rtdb_effects::system::monotonic(),
+        wall: rtdb_effects::manual::SharedWall::over(Arc::new(AtomicI64::new(10))),
+        disposal_pace: Duration::from_secs(60),
+        lineage_secrets,
+        erase_ledger_bytes: 64 << 20,
+        erase_audit_pages: 1024,
+    };
+    let erasure = crate::ErasureStorage::new(
+        StorageDomain::new("test").unwrap(),
+        Arc::clone(&store),
+        keys,
+        options,
+        families,
+        units,
+        rtdb_log::terminal_register::Registers::new(spaces.registers),
+        Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
+        Arc::new(NoopParkedFloor),
+        ObjectRetirement::new(Arc::new(retirement)),
+    );
+    let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
+    roots.read_objects(Arc::clone(&store));
+    let cell = Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, erasure };
+
+    cell.create(CHILD).await;
+    let collection = CollectionRecords::new(store.as_ref());
+    collection.write_root_register(CHILD, 4, [], None).await.unwrap();
+    cell.publish_unit(CHILD, CHILD, &published, Bytes::from_static(b"committed")).await;
+    // Lease expires at 10_000_000 while current witness is 1_000_000.
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 4, projected: 1, expires: 10_000_000 }, None, published.clone()).await.unwrap();
+
+    armed.store(true, Ordering::SeqCst);
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    let first = reclamation.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert!(fired.load(Ordering::SeqCst), "the claim listing hook must have run");
+    assert_eq!(first.deleted, 0, "witness sampled before listing keeps the concurrently published object");
+    assert!(cell.raw.holds(&published).await, "concurrently published object must not be deleted on pass 1");
+
+    // A subsequent pass sees the post-expiry clock (20_000_000) AND the LogTail claim, so the object stays protected.
+    let second = reclamation.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!(second.deleted, 0);
+    assert!(cell.raw.holds(&published).await, "LogTail claim must keep the published object on later passes");
+}
+
+#[tokio::test]
 async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
     use rtdb_keys::{keyrings::PublicationKeys, names::LineageId};
 

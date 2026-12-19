@@ -19,6 +19,9 @@ pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(36_525 * 24 * 60 * 
 pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits { read: 64, durable: 192, system: 64 };
 pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
+/// The maximum number of early-close tombstones retained per database pin register to prevent out-of-order
+/// `[close, acquire]` races from growing unboundedly.
+pub const MAX_CLOSED_PINS: usize = 4096;
 
 const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::PinConflict));
 const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
@@ -521,6 +524,42 @@ pub fn capacity_refusal(class: PinClass, holder: &str) -> Anomaly {
         .with_context("pin", holder.into())
 }
 
+/// Refuses a late acquire for a pin token whose release already folded (out-of-order `[close, acquire]`).
+pub fn closed_refusal(name: &str) -> Anomaly {
+    Anomaly::from_code(CONFLICT, "The pin was already closed").with_context("pin", name.into())
+}
+
+/// Refuses a late placement armed on a request whose refusal fence is already active.
+pub fn refused_request_refusal(name: &str) -> Anomaly {
+    Anomaly::from_code(CONFLICT, "The pin's settling request was already refused").with_context("pin", name.into())
+}
+
+/// Whether a closed-pin tombstone with optional witnessed expiry `until` still holds at `witnessed_lo`.
+pub fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<Timestamp>) -> bool {
+    until.is_none_or(|until| !rtdb_value::lapse::lapsed(until, witnessed_lo))
+}
+
+/// Merges a closed-pin tombstone's existing expiry with a newly observed expiry (from a rejected late acquire or repeat close).
+pub fn merge_closed_until(existing: Option<Timestamp>, observed: Option<Timestamp>) -> Option<Timestamp> {
+    match (existing, observed) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, b) => b,
+    }
+}
+
+/// Deterministic eviction victim when a closed-pin tombstone map reaches [`MAX_CLOSED_PINS`]: prefers the earliest
+/// bounded expiry (`Some(until)`), then deterministic key order.
+pub fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a Option<Timestamp>)>) -> Option<&'a str> {
+    closed
+        .into_iter()
+        .min_by(|(ka, ua), (kb, ub)| {
+            (ua.is_none(), ua.unwrap_or(Timestamp::MAX), *ka)
+                .cmp(&(ub.is_none(), ub.unwrap_or(Timestamp::MAX), *kb))
+        })
+        .map(|(key, _)| key.as_str())
+}
+
 /// The register class a capacity refusal names, if it came from the pin register.
 pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
     match refusal.context.get("pin-class").and_then(|class| class.as_str()) {
@@ -750,5 +789,32 @@ mod tests {
             CursorPinWindow::starting_for(started, Timestamp(started.0 + 2_000_000), None, invalid).unwrap_err().code,
             OUT_OF_WINDOW
         );
+    }
+
+    #[test]
+    fn closed_pin_tombstones_merge_lapse_and_evict_deterministically() {
+        assert!(closed_pin_holds(None, None));
+        assert!(closed_pin_holds(None, Some(Timestamp(1_000))));
+        assert!(closed_pin_holds(Some(Timestamp(50)), Some(Timestamp(49))));
+        assert!(!closed_pin_holds(Some(Timestamp(50)), Some(Timestamp(50))));
+
+        assert_eq!(merge_closed_until(None, Some(Timestamp(50))), Some(Timestamp(50)));
+        assert_eq!(merge_closed_until(Some(Timestamp(50)), None), Some(Timestamp(50)));
+        assert_eq!(merge_closed_until(Some(Timestamp(50)), Some(Timestamp(80))), Some(Timestamp(80)));
+        assert_eq!(merge_closed_until(Some(Timestamp(80)), Some(Timestamp(50))), Some(Timestamp(80)));
+
+        let closed = BTreeMap::from([
+            (String::from("unbounded-a"), None),
+            (String::from("bounded-late"), Some(Timestamp(90))),
+            (String::from("bounded-early"), Some(Timestamp(40))),
+        ]);
+        assert_eq!(closed_eviction_victim(&closed), Some("bounded-early"));
+        let unbounded = BTreeMap::from([
+            (String::from("z"), None),
+            (String::from("a"), None),
+        ]);
+        assert_eq!(closed_eviction_victim(&unbounded), Some("a"));
+        assert_eq!(closed_refusal("tok").code, CONFLICT);
+        assert_eq!(refused_request_refusal("tok").code, CONFLICT);
     }
 }

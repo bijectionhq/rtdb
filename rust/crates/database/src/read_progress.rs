@@ -303,7 +303,8 @@ impl Missed {
 }
 
 /// Checks outstanding in-flight erasures against fresh signed keeper time: the work is served only while the witnessed
-/// upper bound lies before the earliest missed deadline, so its round provably began before it (X-7, per answer).
+/// upper bound lies strictly before the earliest missed deadline less [`EraseInflight::DELIVERY_MARGIN`], so its round
+/// provably began with enough margin to finish delivery before the deadline (X-7, per answer).
 pub(crate) async fn check_erased_since(
     writes: &WriterHandle, head: &HeadState, basis: &InflightBasis,
 ) -> Result<()> {

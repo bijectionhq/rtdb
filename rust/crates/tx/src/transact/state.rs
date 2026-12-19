@@ -2358,6 +2358,12 @@ pub fn read_keys_for_write(
     read_keys(meta, snapshot, request, authority)
 }
 
+/// The least valid time a decision of `request` at `cut` over `meta` may inspect, bounding which historical runs
+/// prefetch may skip.
+pub fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -> Timestamp {
+    super::candidate::read_valid_from(meta, request, cut)
+}
+
 fn router_reads(snapshot: &rtdb_fold_persisted::snapshot::Snapshot, keys: &mut BTreeSet<ReadKey>) {
     let routers = crate::typed::routers::router_generations_table();
     if snapshot.contains_table(&routers) {

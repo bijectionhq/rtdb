@@ -3968,6 +3968,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn read_retained_prefix_crosses_multiple_segments_to_the_actual_log_head() {
+        use logkeeper_contract::{CellId, Next, NodeId, NoRoots, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+        use std::time::Duration;
+
+        let db = Uuid::from_u128(902);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let inner = MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let db_log = crate::PoolLog::over(
+            Arc::new(inner), world.lock().unwrap().segment_keys(), verifier, crate::CellLimits::TEST_DEFAULT, scope,
+        ).database(db);
+
+        let cold = db_log.heads.birth(
+            &db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head: h1, writer: w1 } = db_log.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s1 = h1.value.segment().unwrap();
+        w1.send(Lsn(1), vec![
+            logkeeper_contract::Record::plain(Bytes::from_static(b"r1"), [0; 32]),
+            logkeeper_contract::Record::plain(Bytes::from_static(b"r2"), [0; 32]),
+        ]).unwrap().await.unwrap();
+
+        // Single-frame intermediate segment s2 at Lsn(3).
+        let Sealed::Hot { head: h2, writer: w2 } = db_log.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log.db, h1.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s2 = h2.value.segment().unwrap();
+        assert_eq!(s2.genesis.base, Lsn(3));
+        w2.send(Lsn(3), vec![
+            logkeeper_contract::Record::plain(Bytes::from_static(b"r3"), [0; 32]),
+        ]).unwrap().await.unwrap();
+
+        // Third segment s3 holding Lsn(4) and Lsn(5) (e.g., where a later RootPublish lives).
+        let Sealed::Hot { head: h3, writer: w3 } = db_log.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log.db, h2.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s3 = h3.value.segment().unwrap();
+        assert_eq!(s3.genesis.base, Lsn(4));
+        w3.send(Lsn(4), vec![
+            logkeeper_contract::Record::plain(Bytes::from_static(b"r4"), [0; 32]),
+            logkeeper_contract::Record::plain(Bytes::from_static(b"r5"), [0; 32]),
+        ]).unwrap().await.unwrap();
+
+        let log = SegmentLog::new(db).seated(SeatedLog {
+            log: db_log.clone(),
+            writer: Arc::new(crate::seat::Seat::new(w3, vec![s1.clone(), s2.clone()], std::time::Instant::now)),
+            epoch: WriterEpoch(h3.version.0),
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        });
+
+        let expected = vec![Lsn(1), Lsn(2), Lsn(3), Lsn(4), Lsn(5)];
+        for target in [Lsn(1), Lsn(2), Lsn(3), Lsn(4), Lsn(5)] {
+            let (floor, frames, end) = log.read_retained_prefix(target, |at, _| Ok(at)).await.unwrap();
+            assert_eq!(floor, Lsn(1));
+            assert!(matches!(end, RetainedEnd::Complete));
+            assert_eq!(
+                frames.iter().map(|frame| frame.entry).collect::<Vec<_>>(),
+                expected,
+                "target {target:?} must still read through the newest segment's head",
+            );
+        }
+
+        // An empty rolled active segment s4 at Lsn(6) stops cleanly on Gap after reading s1..s3.
+        let Sealed::Hot { head: h4, writer: w4 } = db_log.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log.db, h3.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        assert_eq!(h4.value.segment().unwrap().genesis.base, Lsn(6));
+        let with_empty_tail = SegmentLog::new(db).seated(SeatedLog {
+            log: db_log,
+            writer: Arc::new(crate::seat::Seat::new(w4, vec![s1, s2, s3], std::time::Instant::now)),
+            epoch: WriterEpoch(h4.version.0),
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        });
+        let (floor, frames, end) = with_empty_tail.read_retained_prefix(Lsn(1), |at, _| Ok(at)).await.unwrap();
+        assert_eq!(floor, Lsn(1));
+        assert!(matches!(end, RetainedEnd::Complete));
+        assert_eq!(frames.iter().map(|frame| frame.entry).collect::<Vec<_>>(), expected);
+    }
+
+    #[tokio::test]
     async fn idle_beacon_c05_9_mixed_fleet_in_flight_widening_and_pending_intervals() {
         use logkeeper_contract::{CellId, ClockBounds, Next, NodeId, NoRoots, Scope, Sealed};
         use logkeeper_testkit::{FaultLog, MemoryLog};

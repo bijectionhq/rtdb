@@ -525,7 +525,7 @@ impl Writes<'_> {
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
-        let reads = first_reads(&writer.pipeline, &head, keys, prefetched, &mut admission)?;
+        let reads = first_reads(&writer.pipeline, &head, &kernel, keys, prefetched, &mut admission)?;
         let context = rtdb_tx::decide::DecisionContext::for_write(
             grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment), now,
             write_ctx.with_counter_epoch(writer_epoch.epoch));
@@ -647,7 +647,7 @@ impl Writes<'_> {
                 }
                 let kernel = kernel.unwrap_or_else(|| Request::Write(Box::new(request.clone())));
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
-                let reads = first_reads(&writer.pipeline, &head, keys, prefetched.take(), &mut admission)?;
+                let reads = first_reads(&writer.pipeline, &head, &kernel, keys, prefetched.take(), &mut admission)?;
                 let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
                 let context = rtdb_tx::decide::DecisionContext::for_write(frame, member_clock.now, write.with_answer_replays(&answer_replays));
                 let resolution = resolve_reads(
@@ -1058,6 +1058,7 @@ impl ReadRound {
 fn first_reads(
     pipeline: &SpeculativeHead,
     head: &HeadState,
+    kernel: &Request,
     keys: BTreeSet<ReadKey>,
     prefetched: Option<Prefetched>,
     admission: &mut Admission,
@@ -1070,6 +1071,10 @@ fn first_reads(
         return Ok(ReadRound::missing(head, keys));
     };
     if reads.cut().basis.position() != mark.position || (written.is_empty() && reads.cut() != cut) {
+        return Ok(ReadRound::missing(head, keys));
+    }
+    let valid_from = rtdb_tx::decide::read_valid_from(head, kernel);
+    if reads.valid_from().is_some_and(|fetched| fetched > valid_from) {
         return Ok(ReadRound::missing(head, keys));
     }
     let touched = reads.touched(mark.position, &written);
@@ -1120,11 +1125,12 @@ async fn resolve_reads(
             let base = head.clone();
             let storage = Arc::clone(buffers);
             let answers = replay.take();
+            let valid_from = rtdb_tx::decide::read_valid_from(&base, kernel);
             (reads, admission) = read_task(async move {
                 if let Some(replays) = answers {
                     replays.read_at(&base, &storage, &mut admission).await?;
                 }
-                let fresh = prefetch(&base, &storage, &missing, cut, &mut admission).await?;
+                let fresh = rtdb_fold_persisted::persisted::prefetch_from(&base, &storage, &missing, cut, valid_from, &mut admission).await?;
                 let mut complete = reads.rebase(cut, fresh)?;
                 if let Some(deadlines) = deadlines {
                     deadlines.settle(&base, &mut complete, &mut admission).await?;

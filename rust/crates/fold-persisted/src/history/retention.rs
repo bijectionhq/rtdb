@@ -23,6 +23,9 @@ pub(crate) struct Retention {
     /// Requests a definite refusal fenced (`HistoryPinRequestRefused`), by settling digest, each until the latest expiry
     /// among the placements that refusal freed: no attempt under the request's key applies before then.
     pub(crate) refused: Map<[u8; 32], Timestamp>,
+    /// Pins released before their acquire folded (out-of-order `[close, acquire]`), bounded by
+    /// [`rtdb_history::history_pin::MAX_CLOSED_PINS`] and pruned once their witnessed expiry lapses.
+    pub(crate) closed: Map<String, Option<Timestamp>>,
 }
 
 /// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.

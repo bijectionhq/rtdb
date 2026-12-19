@@ -72,6 +72,9 @@ pub struct ReadSet {
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
     /// adopted was read complete through `below`, and every cut time on every shard.
     across: Option<u64>,
+    /// The tightest valid-time lower bound across every key prefetched into this set (`None` while empty): every
+    /// `Point`, `Range` and `Seek` entry read all runs whose recency passes `min(valid_from, cut.system_time)`.
+    valid_from: Option<Timestamp>,
     bytes: usize,
 }
 
@@ -79,13 +82,16 @@ impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
-            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), across: None, bytes: 0,
+            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), across: None, valid_from: None, bytes: 0,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
 
     pub fn cut(&self) -> Cut { self.cut }
+
+    /// The valid-time lower bound the entries of this set were prefetched with, or `None` when empty.
+    pub fn valid_from(&self) -> Option<Timestamp> { self.valid_from }
 
     /// Marks the set as read across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): the reader read every
     /// other shard complete through `below`, and every [`ReadKey::CutTime`] on every shard, whose times
@@ -201,6 +207,10 @@ impl ReadSet {
         self.markers.extend(other.markers);
         self.binding_premises.extend(other.binding_premises);
         self.across = self.across.or(other.across);
+        self.valid_from = match (self.valid_from, other.valid_from) {
+            (Some(left), Some(right)) => Some(left.max(right)),
+            (left, right) => left.or(right),
+        };
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
     }
@@ -280,6 +290,10 @@ impl ReadSet {
             *self.markers.entry(key).or_insert(false) |= marked;
         }
         self.binding_premises.extend(other.binding_premises);
+        self.valid_from = match (self.valid_from, other.valid_from) {
+            (Some(left), Some(right)) => Some(left.max(right)),
+            (left, right) => left.or(right),
+        };
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
     }

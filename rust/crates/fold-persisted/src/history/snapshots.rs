@@ -342,6 +342,9 @@ impl Schema for Retention {
             refused_pin_requests: self.refused.iter().map(|(request, until)| proto::RefusedPinRequest {
                 request: Some(request.to_vec()), until: Some(until.0),
             }).collect(),
+            closed_pins: self.closed.iter().map(|(name, until)| proto::ClosedPin {
+                name: Some(name.clone()), until: until.map(|until| until.0),
+            }).collect(),
         }.encode_to_vec())
     }
 
@@ -396,7 +399,14 @@ impl Schema for Retention {
                 return Err(invalid("A retention snapshot names a refused pin request twice"));
             }
         }
-        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised, refused })
+        let mut closed = Map::new();
+        for entry in snapshot.closed_pins {
+            let name = required(entry.name, "a closed pin's name")?;
+            if closed.insert(name, entry.until.map(Timestamp)).is_some() {
+                return Err(invalid("A retention snapshot names a closed pin twice"));
+            }
+        }
+        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised, refused, closed })
     }
 }
 
@@ -1203,6 +1213,8 @@ mod tests {
         let mut retention = Retention::default();
         retention.set_window(60_000_000)?;
         retention.refused.insert([4; 32], Timestamp(90));
+        retention.closed.insert("early-closed".into(), Some(Timestamp(120)));
+        retention.closed.insert("unbounded-closed".into(), None);
         retention.apply_pin("nightly".into(), HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable, settling: None, account: None }, None, rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
         let window = rtdb_history::history_pin::CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?;
         retention.apply_cursor_pin("cursor".into(), HistoryPinState {
@@ -1217,6 +1229,7 @@ mod tests {
         let decoded = Retention::try_decode(&retention.encode()?)?;
         assert_eq!((decoded.scoped, decoded.pins, decoded.window_micros), (retention.scoped.clone(), retention.pins.clone(), retention.window_micros));
         assert_eq!(decoded.refused, retention.refused);
+        assert_eq!(decoded.closed, retention.closed);
 
         let mut erasure = Erasure::default();
         erasure.deadlines.insert(4, crate::history::erasure::Due { deadline: Timestamp(400), admitted: Timestamp(100) });

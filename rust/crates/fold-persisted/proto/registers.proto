@@ -120,10 +120,17 @@ message RetentionSnapshot {
   optional sint64 raised_time = 5;
   // The requests a definite refusal fenced (HistoryPinRequestRefused), each until the instant its fence holds to.
   repeated RefusedPinRequest refused_pin_requests = 6;
+  // Pins released before their acquire folded (out-of-order `[close, acquire]`), each until its witnessed expiry once known.
+  repeated ClosedPin closed_pins = 7;
 }
 
 message RefusedPinRequest {
   optional bytes request = 1;
+  optional sint64 until = 2;
+}
+
+message ClosedPin {
+  optional string name = 1;
   optional sint64 until = 2;
 }
 

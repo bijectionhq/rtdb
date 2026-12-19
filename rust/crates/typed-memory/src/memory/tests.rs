@@ -8418,3 +8418,57 @@ fn an_embedded_pin_whose_submission_never_answers_settles_at_its_fence_not_its_e
         "another submission waits for its own fence");
     assert!(db.pin_feed(hold(3), b"holder", armed(4, 40), Timestamp(41)).is_err(), "an arming on a passed fence is refused");
 }
+
+#[test]
+fn an_embedded_pin_released_before_acquire_stays_closed_and_refuses_late_acquire() {
+    use rtdb_history::history_pin::{
+        FeedPinRequest, PIN_EXPIRY, PinClass, PinOccupancy, PinSettling, PinTerms, SettlesOn, feed_pin_name, settling_key,
+    };
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let after = db.cut().basis.version();
+    let id = db.id;
+    let hold = |client_id| FeedPinRequest {
+        database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable,
+    };
+    let name = feed_pin_name(b"holder", 1);
+
+    // Out-of-order `[close, acquire]`: releasing before acquire tombstones the token so the delayed acquire fails and is not held.
+    db.release_feed_pin(1, b"holder", Timestamp(2)).unwrap();
+    assert!(db.retention.is_closed(&name));
+    let late = db.pin_feed(hold(1), b"holder", PinTerms::default(), Timestamp(3)).unwrap_err();
+    assert_eq!(late.code.name, rtdb_value::error::PIN_CONFLICT);
+    assert!(db.retention.live_pin(&name).is_none(), "a closed token must never be held by a late acquire");
+    assert_eq!(db.pin_register().occupancy, PinOccupancy::default());
+
+    // A second delayed acquire before expiry is also refused and not held.
+    db.witness_time(Timestamp(50));
+    let repeated = db.pin_feed(hold(1), b"holder", PinTerms::default(), Timestamp(51)).unwrap_err();
+    assert_eq!(repeated.code.name, rtdb_value::error::PIN_CONFLICT);
+    assert!(db.retention.live_pin(&name).is_none());
+
+    // Witnessed expiry compacts the closed tombstone, and the same expired acquire is still refused (`PIN_EXPIRY`).
+    db.witness_time(Timestamp(100));
+    assert!(!db.retention.is_closed(&name));
+    let expired = db.pin_feed(hold(1), b"holder", PinTerms::default(), Timestamp(101)).unwrap_err();
+    assert_eq!(expired.code, PIN_EXPIRY);
+    assert!(db.retention.live_pin(&name).is_none());
+
+    // A late placement armed on a request whose refusal fence is already active is also refused and not held.
+    let armed = PinTerms {
+        settling: Some(PinSettling {
+            request: settling_key(rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(9)).as_bytes()),
+            on: SettlesOn::Refusal,
+            fence: Timestamp(200),
+        }),
+        account: None,
+    };
+    let placed = FeedPinRequest { until: Timestamp(300), ..hold(2) };
+    db.pin_feed(placed, b"holder", armed, Timestamp(102)).unwrap();
+    db.refuse_pin_request(&[4; 32], &perpetual_key(9));
+    assert!(db.pin_request_refused(&[4; 32], &perpetual_key(9)));
+    let late_sibling = db.pin_feed(FeedPinRequest { until: Timestamp(300), ..hold(3) }, b"holder", armed, Timestamp(103)).unwrap_err();
+    assert_eq!(late_sibling.code.name, rtdb_value::error::PIN_CONFLICT);
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 3)).is_none());
+}

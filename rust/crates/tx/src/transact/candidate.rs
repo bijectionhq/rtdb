@@ -1044,6 +1044,94 @@ fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval
     Ok(valid)
 }
 
+/// Sound lower bound on `valid`'s resolved start instant for any decision time at or after `cut`.
+fn valid_lower(valid: Option<ValidTime>, cut: Timestamp) -> Timestamp {
+    match valid {
+        None => cut,
+        Some(ValidTime::Literal(interval)) => interval.lower(),
+        Some(ValidTime::Relative { from: crate::valid_time::ValidTimeBound::Instant(at), .. }) => at,
+        Some(ValidTime::Relative { from: crate::valid_time::ValidTimeBound::TransactionMicros(offset), .. }) => {
+            if offset < 0 { Timestamp(cut.0.saturating_add(offset)) } else { cut }
+        }
+    }
+}
+
+/// The least valid time a decision of `request` at `cut` over `meta` may inspect.
+///
+/// A decision defaults to complete history (`Timestamp::MIN`) whenever any guard, write, erase, visibility check, or
+/// catalog declaration can inspect aged historical runs (for example: `Erase` / `ErasePlaced`, `Guard::Unchanged`,
+/// `Declaration::Visibility` / `Schema` / `Index` / `Place`, or typed adapter submissions). When every guard, write
+/// and constraint explicitly stays at or above a tighter bound, the run selector may soundly skip dated historical
+/// runs whose recency does not pass `min(floor, cut.system_time)`.
+pub(super) fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -> Timestamp {
+    if request.adapter.is_some() {
+        return Timestamp::MIN;
+    }
+    let mut floor = cut.system_time;
+    for guard in request.requires.iter().chain(&request.guards) {
+        match guard {
+            Guard::Unchanged(_) => return Timestamp::MIN,
+            Guard::Version { valid_at, .. } => {
+                if let Some(at) = *valid_at { floor = floor.min(at); }
+            }
+            Guard::CountAtMost { range, .. } => {
+                if let Some(at) = range.valid_at { floor = floor.min(at); }
+            }
+        }
+    }
+    let fold_table_constraints = |table: &TableRef, floor: &mut Timestamp| {
+        if let Some(definition) = meta.table(table) {
+            for range in definition.constraints.values() {
+                if let Some(at) = range.valid_at { *floor = (*floor).min(at); }
+            }
+            for rule in definition.grouped_constraints.values() {
+                if let Some(at) = rule.valid_at { *floor = (*floor).min(at); }
+            }
+        }
+    };
+    for branch in [&request.then, &request.otherwise] {
+        for effect in &branch.catalog {
+            match effect {
+                CatalogEffect::Declare {
+                    change: Declaration::Schema(_)
+                        | Declaration::Index(_)
+                        | Declaration::Visibility(_)
+                        | Declaration::Place(_),
+                    ..
+                } => return Timestamp::MIN,
+                CatalogEffect::Declare { table, change } => {
+                    fold_table_constraints(table, &mut floor);
+                    match change {
+                        Declaration::Constraint { range: Some(range), .. } => {
+                            if let Some(at) = range.valid_at { floor = floor.min(at); }
+                        }
+                        Declaration::GroupedConstraint { rule, .. } => {
+                            if let Some(at) = rule.valid_at { floor = floor.min(at); }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        for effect in &branch.rows {
+            match effect {
+                RowEffect::Put { table, rows, .. } => {
+                    fold_table_constraints(table, &mut floor);
+                    for row in rows {
+                        floor = floor.min(valid_lower(row.valid, cut.system_time));
+                    }
+                }
+                RowEffect::Delete { table, valid, .. } | RowEffect::DeletePlaced { table, valid, .. } => {
+                    fold_table_constraints(table, &mut floor);
+                    floor = floor.min(valid_lower(*valid, cut.system_time));
+                }
+                RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => return Timestamp::MIN,
+            }
+        }
+    }
+    floor
+}
+
 fn validate_table(table: &TableRef) -> Result<()> {
     if crate::transaction_api::submission::is_reserved_write_schema(&table.schema) {
         return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "System tables cannot be written by Transact"));
@@ -1211,4 +1299,74 @@ fn declared_numeric_index_counts_present_values_without_accepting_byte_bounds() 
     assert!(range.check(&index, &definition.schema).is_err());
     range.check(&index, &Default::default()).unwrap();
     assert!(range.counts(&index, &StructFields::from([("score".into(), Value::Utf8("b".into()))])));
+}
+
+#[test]
+fn read_valid_from_keeps_complete_history_unless_the_decision_bounds_it() {
+    use crate::valid_time::ValidTimeBound;
+
+    let table = TableRef::new("public", "docs");
+    let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 10), system_time: Timestamp(1_000) };
+    let meta = DbHead::genesis([1; 16]).advance(cut).unwrap();
+    let request = |guards, then: Effects| GuardedWrite {
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
+        require: Vec::new(),
+        window: Window::default(),
+        guards,
+        then,
+        otherwise: Effects::default(),
+        requires: Vec::new(),
+        adapter: None,
+        request_digest: None,
+        request_memory: None,
+        client_admission_tag: None,
+        write_admission: None,
+        anchor: Default::default(),
+    };
+    let put = |valid, if_absent| Effects::rows(vec![RowEffect::Put {
+        table: table.clone(),
+        rows: vec![Row { id: EntityId::Integer(1), valid, cells: StructFields::default() }],
+        if_absent,
+    }]);
+
+    // Present-time put and present-time guard can soundly skip aged runs before cut.system_time.
+    assert_eq!(read_valid_from(&meta, &request(vec![], put(None, false)), cut), Timestamp(1_000));
+    assert_eq!(
+        read_valid_from(
+            &meta,
+            &request(vec![Guard::Version { table: table.clone(), id: EntityId::Integer(1), valid_at: None, expect: crate::transact::Version::Absent }], Effects::default()),
+            cut,
+        ),
+        Timestamp(1_000),
+    );
+
+    // Past valid-time guard lowers the bound to that instant.
+    assert_eq!(
+        read_valid_from(
+            &meta,
+            &request(vec![Guard::Version { table: table.clone(), id: EntityId::Integer(1), valid_at: Some(Timestamp(50)), expect: crate::transact::Version::Absent }], Effects::default()),
+            cut,
+        ),
+        Timestamp(50),
+    );
+
+    // Insert-if-absent (or labelled write) over a past literal interval lowers the bound to interval.lower().
+    let past = Some(ValidTime::new(ValidTimeBound::Instant(Timestamp(20)), ValidTimeBound::Instant(Timestamp(40))).unwrap());
+    assert_eq!(read_valid_from(&meta, &request(vec![], put(past, true)), cut), Timestamp(20));
+
+    // Negative transaction-relative valid time lowers the bound conservatively against cut.system_time.
+    let relative = Some(ValidTime::Relative {
+        from: ValidTimeBound::TransactionMicros(-300),
+        to: ValidTimeBound::TransactionMicros(0),
+    });
+    assert_eq!(read_valid_from(&meta, &request(vec![], put(relative, false)), cut), Timestamp(700));
+
+    // Erase and visibility declarations require complete history (Timestamp::MIN).
+    let erase = Effects::rows(vec![RowEffect::Erase { table: table.clone(), ids: vec![EntityId::Integer(1)], permit_digest: None }]);
+    assert_eq!(read_valid_from(&meta, &request(vec![], erase), cut), Timestamp::MIN);
+    let declare_vis = Effects::catalog(vec![CatalogEffect::Declare {
+        table: table.clone(),
+        change: Declaration::Visibility(Visibility { column: "label".into() }),
+    }]);
+    assert_eq!(read_valid_from(&meta, &request(vec![], declare_vis), cut), Timestamp::MIN);
 }

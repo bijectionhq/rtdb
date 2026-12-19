@@ -172,6 +172,15 @@ pub fn read_keys(
     }
 }
 
+/// The least valid time dispatching `request` at `head` may inspect. Defaults to [`Timestamp::MIN`] (complete history)
+/// unless the decision explicitly bounds every read to a tighter valid time.
+pub fn read_valid_from(head: &HeadState, request: &Request) -> Timestamp {
+    match request {
+        Request::Write(write) => state::read_valid_from(&head.meta, write, head.cut()),
+        Request::Publication(_) | Request::Resolve(_) | Request::Router(_) | Request::RouterCalibration(_) => Timestamp::MIN,
+    }
+}
+
 /// Dispatches any closed [`Request`] against `head` and `reads` through one exhaustive `match`.
 pub fn dispatch_request(
     head: &HeadState,

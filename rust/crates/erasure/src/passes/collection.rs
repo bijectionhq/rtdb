@@ -1683,10 +1683,15 @@ impl Reclamation<'_> {
     ) -> Result<usize> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let tags = collection.claims(db).await?;
+        // Sample the keeper lower bound strictly BEFORE listing upload claims: any upload lease whose
+        // deadline is at or below `witnessed_lower` had already lapsed before the listing began, so no
+        // writer can pass its pre-append lease margin check afterwards to commit a `Publish` or hand
+        // custody to a new `LogTail` claim that the listing missed.
+        let witnessed_lower = self.witnessed_lower(db).await;
         if rtdb_effects::buggify!("erasure.collector.yield_before_orphans", 150_000) {
             rtdb_effects::yield_now().await;
         }
+        let tags = collection.claims(db).await?;
         let rooted_through = if tags.values().flatten().any(|claim| matches!(claim.claimant, Claimant::LogTail { .. })) {
             self.rooted_through(db).await?
         } else {
@@ -1700,17 +1705,9 @@ impl Reclamation<'_> {
         let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, archive_floor)).cloned());
         let mut active_erases = BTreeSet::new();
-        let mut has_leased_claim = false;
         let erase_issuers: BTreeSet<Uuid> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {
-                Claimant::EraseJob { issuer, expires, .. } => {
-                    has_leased_claim |= expires > 0;
-                    Some(issuer)
-                }
-                Claimant::WriterEpoch { expires, .. } => {
-                    has_leased_claim |= expires > 0;
-                    None
-                }
+                Claimant::EraseJob { issuer, .. } => Some(issuer),
                 _ => None,
             })
             .collect();
@@ -1719,11 +1716,6 @@ impl Reclamation<'_> {
                 active_erases.insert((issuer, position));
             }
         }
-        let witnessed_lower = if has_leased_claim {
-            self.witnessed_lower(db).await
-        } else {
-            None
-        };
         family.root_set.registered_epoch = registered;
         family.root_set.has_live_roots = has_live_roots;
         let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {

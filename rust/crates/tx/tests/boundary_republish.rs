@@ -255,6 +255,7 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     let (root, sealed) = roots::write_root(&image, empty.catalog(), root_lsn, &catalogs.store)
         .await
         .unwrap();
+    let unpinned_floor = Timestamp(system_time.0 - i64::try_from(window.as_micros()).unwrap());
     let publish = RootPublish {
         frontier: Version(root_lsn.0),
         through: root_lsn,
@@ -263,7 +264,7 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
         chain: [11; 32],
         fold: sealed.fold_digest(root_lsn).unwrap(),
         t_through: system_time,
-        reader_lease_floor: Timestamp::MIN,
+        reader_lease_floor: unpinned_floor,
         writer_history_floor: 0,
     };
     let beacon = |sections| Entry {
@@ -280,9 +281,10 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
         .await
         .unwrap();
     let advanced_floor = state.transactions.head().catalog().fold().readable_from;
+    assert_eq!(state.transactions.head().catalog().fold().read_floor(), unpinned_floor);
     assert!(
-        advanced_floor > image.fold().readable_from,
-        "opening R at wall-clock time must advance live readable_from above R's stored image floor"
+        state.transactions.head().catalog().fold().read_floor() > image.fold().read_floor(),
+        "opening R at wall-clock time must advance live read_floor above R's stored image floor"
     );
 
     // Empty boundary cut -> concurrent head.meta advance -> re-publish R must succeed and preserve both
@@ -375,6 +377,7 @@ async fn republished_root_accepts_definitions_its_own_publication_pruned() {
     let (root, sealed) = roots::write_root(&image, empty.catalog(), root_lsn, &catalogs.store)
         .await
         .unwrap();
+    let unpinned_floor = Timestamp(system_time.0 - i64::try_from(window.as_micros()).unwrap());
     let publish = RootPublish {
         frontier: Version(root_lsn.0),
         through: root_lsn,
@@ -383,7 +386,7 @@ async fn republished_root_accepts_definitions_its_own_publication_pruned() {
         chain: [12; 32],
         fold: sealed.fold_digest(root_lsn).unwrap(),
         t_through: system_time,
-        reader_lease_floor: Timestamp::MIN,
+        reader_lease_floor: unpinned_floor,
         writer_history_floor: 0,
     };
     let beacon = |sections| Entry {

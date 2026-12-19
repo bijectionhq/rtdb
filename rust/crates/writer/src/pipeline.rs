@@ -445,11 +445,19 @@ impl WriterCore {
     /// Writes `census`, the state the record at `at` leaves, for that record to name. Hands claim custody from the
     /// temporary leased writer-epoch upload tag over to `LogTail { position: at, projected: 0 }` carrying the
     /// publication keyring so once a root covers `at` collection reclaims superseded snapshots without waiting for
-    /// the writer epoch to end.
+    /// the writer epoch to end. Fails closed if the upload lease no longer retains `UPLOAD_COMMIT_MARGIN`, leaving
+    /// no log-tail claim and keeping the leased writer-epoch tag for orphan collection.
     pub(in crate::pipeline) async fn persist_census_snapshot(
         &self, writer_epoch: AppendAuthority, at: Lsn, census: &rtdb_fold_persisted::census::CensusFold,
     ) -> Result<StoredCensus> {
         let upload_expires = self.flush_read().upload_lease_expires().await;
+        self.persist_census_snapshot_leased(writer_epoch, at, census, upload_expires).await
+    }
+
+    async fn persist_census_snapshot_leased(
+        &self, writer_epoch: AppendAuthority, at: Lsn, census: &rtdb_fold_persisted::census::CensusFold,
+        upload_expires: u64,
+    ) -> Result<StoredCensus> {
         let tag = self.flush_read()
             .publications_under_leased(writer_epoch, upload_expires)
             .tracked_tag();
@@ -459,9 +467,32 @@ impl WriterCore {
         ).await?;
         keys_ring.publish().await?;
         let ring = keys_ring.ring();
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
+        if !self.flush_read().has_upload_lease_margin(upload_expires).await? {
+            return Err(Anomaly::from_code(
+                crate::errors::ROOT_OVERTAKEN,
+                "The census upload lease is too close to expiry to commit; retry with a fresh upload",
+            ));
+        }
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref());
+        records
             .claim_log_tail_with_ring(self.options.database, at, Some(ring), &keys)
             .await?;
+        if !self.flush_read().has_upload_lease_margin(upload_expires).await? {
+            for key in &keys {
+                if let Ok(placeholder) = (rtdb_reclaim_ledger::collection::CollectionKey::Claim {
+                    database: self.options.database,
+                    claimant: rtdb_unit_store::publication::claims::Claimant::LogTail { position: at.0, projected: 0 },
+                    ring: Some(ring),
+                    object: key.clone(),
+                }).encode() {
+                    let _ = records.release_claim_key(&placeholder).await;
+                }
+            }
+            return Err(Anomaly::from_code(
+                crate::errors::ROOT_OVERTAKEN,
+                "The census upload lease lost its margin while claiming the log tail; retry with a fresh upload",
+            ));
+        }
         tag.release_all().await?;
         Ok(StoredCensus { digest, keys, ring, at })
     }
