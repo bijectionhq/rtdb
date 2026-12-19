@@ -12,10 +12,10 @@ use std::{
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
     BoxFuture, Caller, CellId, DomainId, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
-    KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SignKind, Signer, Zone,
+    KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SignKind, Signer, StoreIncarnation, Zone,
     verify_signature,
 };
-use logkeeper_keeper::{Held, KeeperIdentity, KeeperStore, StoreSettings};
+use logkeeper_keeper::{Held, KeeperIdentity, KeeperStore, StoreMint, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use parking_lot::RwLock;
 use rtdb_effects::{Effects, Skew, Skewed, WallClock};
@@ -106,7 +106,9 @@ struct SharedKeepers {
     cell: CellId,
     quiet_ms: u64,
     clock_bounds: logkeeper_contract::ClockBounds,
-    members: Vec<Member>,
+    /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
+    /// (STORE-INCARNATION) and replaces its entry.
+    members: RwLock<Vec<Member>>,
     signers: HashMap<KeeperId, Arc<KeeperSigningKey>>,
     writer_authority: Signer,
     verifier: Arc<dyn IdentityVerifier>,
@@ -117,6 +119,12 @@ struct SharedKeepers {
 }
 
 impl SharedKeepers {
+    fn members(&self) -> Vec<Member> {
+        self.members.read().clone()
+    }
+
+    /// Opens `member`'s store and records the incarnation it runs under. A store created here draws the incarnation
+    /// after `member`'s, deterministically, so a seed replays and a wiped keeper is never its predecessor's store.
     fn open_one(&self, member: &Member, media: KeeperMedia, skew: Skew) -> Result<KeeperStore> {
         let dir = self.root.join(member.keeper.0.to_string());
         if media == KeeperMedia::Fresh && dir.exists() {
@@ -133,12 +141,18 @@ impl SharedKeepers {
             self.signers[&member.keeper].clone(),
             Arc::clone(&self.verifier),
         );
-        let mut settings = StoreSettings::new(identity, self.quiet_ms);
+        let next = StoreIncarnation(member.store.0.wrapping_add(1 << 64));
+        let mut settings = StoreSettings::new(identity, self.quiet_ms).with_mint(StoreMint::Given(next));
         settings.clock_bounds = self.clock_bounds;
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
-        KeeperStore::open_with_clock(&dir, settings, Arc::new(move || clock.now().as_micros())).map_err(|err| {
+        let store = KeeperStore::open_with_clock(&dir, settings, Arc::new(move || clock.now().as_micros())).map_err(|err| {
             Anomaly::from_code(crate::errors::KEEPER_OPEN, format!("Could not open in-process keeper {}: {err}", member.keeper.0))
-        })
+        })?;
+        let incarnation = store.segments.incarnation();
+        if let Some(entry) = self.members.write().iter_mut().find(|entry| entry.keeper == member.keeper) {
+            entry.store = incarnation;
+        }
+        Ok(store)
     }
 }
 
@@ -152,7 +166,7 @@ pub struct KeeperSet {
 
 impl KeeperSet {
     pub fn members(&self) -> Vec<Member> {
-        self.shared.members.clone()
+        self.shared.members()
     }
 
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
@@ -174,10 +188,9 @@ impl KeeperSet {
     pub fn start(&self, keeper: KeeperId, media: KeeperMedia, skew: Skew) -> Result<()> {
         let member = self
             .shared
-            .members
-            .iter()
+            .members()
+            .into_iter()
             .find(|m| m.keeper == keeper)
-            .cloned()
             .ok_or_else(|| {
                 Anomaly::from_code(crate::errors::UNKNOWN_KEEPER, format!("Unknown in-process keeper {}", keeper.0))
             })?;
@@ -203,7 +216,7 @@ impl KeeperPorts {
     }
 
     pub fn members(&self) -> Vec<Member> {
-        self.shared.members.clone()
+        self.shared.members()
     }
 
     /// Builds one process's [`KeeperBoundary`] over this in-process keeper set.
@@ -217,7 +230,9 @@ impl KeeperPorts {
                 role: Role::Pool(pool),
             },
         });
-        KeeperBoundary::standard(port, Placement::Static(self.shared.members.clone()))
+        // A snapshot, as a placement learns stores from hints it last read: a keeper started over `Fresh` media
+        // after this joins no segment this boundary places until the boundary is rebuilt.
+        KeeperBoundary::standard(port, Placement::Static(self.shared.members()))
     }
 }
 
@@ -253,7 +268,8 @@ impl KeeperPort for InProcessKeeperPort {
         member: &Member,
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        if !self.shared.members.contains(member) {
+        // The keeper and its certified zone route the call; the keeper itself judges the store a request names.
+        if !self.shared.members().iter().any(|known| known.keeper == member.keeper && known.zone == member.zone) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
         self.call(member.keeper, request)
@@ -385,7 +401,8 @@ fn open_keepers(
         let keeper = KeeperId(u128::try_from(idx + 1).expect("keeper index fits u128"));
         let zone_idx = (idx % zone_count) + 1;
         let zone = Zone::new(format!("euw1-az{zone_idx}")).expect("valid in-process AZ ID");
-        members.push(Member { keeper, zone });
+        // Generation 0: each keeper's first store is drawn from it when `open_one` creates it below.
+        members.push(Member { keeper, zone, store: StoreIncarnation::volatile(keeper) });
     }
     let signers: HashMap<_, _> = members.iter().map(|member| {
         let keeper = member.keeper;
@@ -404,15 +421,15 @@ fn open_keepers(
         cell,
         quiet_ms,
         clock_bounds,
-        members,
+        members: RwLock::new(members),
         signers,
         writer_authority,
         verifier,
         wall,
         slots: HashMap::with_capacity(keeper_count),
     };
-    for member in &shared.members {
-        let store = shared.open_one(member, KeeperMedia::Retained, Skew::NONE)?;
+    for member in shared.members() {
+        let store = shared.open_one(&member, KeeperMedia::Retained, Skew::NONE)?;
         shared.slots.insert(member.keeper, RwLock::new(Some(Arc::new(store))));
     }
     let shared = Arc::new(shared);
@@ -476,6 +493,22 @@ mod held_read_tests {
             assert!(matches!(old.blocking(|_| Ok(())).await, Err(PortError::Unreachable)));
             KeeperCall::admit(&keepers.shared, keeper).unwrap().blocking(|_| Ok(())).await.unwrap();
         }
+    }
+
+    #[test]
+    fn a_keeper_over_fresh_media_is_a_new_store_and_over_retained_media_the_same_store() {
+        let cell = CellId::new("cell").unwrap();
+        let (keepers, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let first = keepers.members().remove(0);
+        assert_ne!(first.store, StoreIncarnation::volatile(first.keeper));
+        assert!(keepers.stop(first.keeper));
+        keepers.start(first.keeper, KeeperMedia::Retained, Skew::NONE).unwrap();
+        assert_eq!(keepers.members()[0].store, first.store);
+        assert!(keepers.stop(first.keeper));
+        keepers.start(first.keeper, KeeperMedia::Fresh, Skew::NONE).unwrap();
+        let replaced = keepers.members().remove(0);
+        assert_eq!((replaced.keeper, &replaced.zone), (first.keeper, &first.zone));
+        assert_ne!(replaced.store, first.store);
     }
 
     #[test]

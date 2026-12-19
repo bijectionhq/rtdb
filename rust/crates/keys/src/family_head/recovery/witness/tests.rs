@@ -461,7 +461,7 @@ mod tenures {
             segment_key: SegmentSigner::from_seed(&[5; 32]).public_key(),
             base: Lsn(11),
             predecessor: Predecessor::Root { digest: [0; 32], through: Lsn(10), chain: EMPTY_CHAIN, basis: RootBasis::Empty },
-            members: (1..=3).map(|k| Member { keeper: KeeperId(k), zone: zone(k) }).collect(),
+            members: (1..=3).map(|k| Member { keeper: KeeperId(k), zone: zone(k), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)) }).collect(),
             masking_base: Lsn(0),
             nonce: 42,
             last_allowed: Lsn(100),
@@ -471,7 +471,7 @@ mod tenures {
     /// Keepers 1 and 2 hold through `held`; keeper 3 holds nothing past the base.
     fn evidence(ids: &TestIdentities, segment: &SegmentRef, held: u64) -> TenureEvidence {
         let stamp = |k: u128, accepted: u64| SignedPosition::sign(
-            &ids.issue(KeeperId(k), zone(k)), segment.id, PositionState::Open, Lsn(accepted), [0; 32], 1_000, logkeeper_contract::ClockBounds::DEFAULT, ZERO_NONCE,
+            &ids.issue(KeeperId(k), zone(k)), logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)), segment.id, PositionState::Open, Lsn(accepted), [0; 32], 1_000, logkeeper_contract::ClockBounds::DEFAULT, ZERO_NONCE,
         ).unwrap();
         TenureEvidence::of(segment, Stamps {
             segment: segment.id, nonce: None, stamps: vec![stamp(1, held), stamp(2, held + 3), stamp(3, 10)],

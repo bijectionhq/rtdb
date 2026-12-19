@@ -453,6 +453,7 @@ pub(crate) mod tests {
             .map(|id| Member {
                 keeper: KeeperId(id),
                 zone: Zone::new(format!("euw1-az{id}")).unwrap(),
+                store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)),
             })
             .collect();
         logkeeper_testkit::bind_writer(SegmentGenesis {

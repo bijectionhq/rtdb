@@ -107,7 +107,7 @@ impl ClosedFixture {
             format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db,
             writer: [1; 32], writer_node: NodeId(1), segment_key: writer.public_key(), base: Lsn(1),
             predecessor: Predecessor::Empty,
-            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
             masking_base: Lsn(0), nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
@@ -121,7 +121,7 @@ impl ClosedFixture {
         let identities = TestIdentities::new();
         let fence = FenceCertificate {
             replies: genesis.members.iter().take(2).map(|member| {
-                SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), segment.id, PositionState::Fenced, end, chain, 1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
+                SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), member.store, segment.id, PositionState::Fenced, end, chain, 1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
             }).collect(),
         };
         let predecessor = Predecessor::Segment {

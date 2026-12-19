@@ -867,6 +867,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> KeeperHint {
     KeeperHint::of(
         KeeperId(keeper),
         logkeeper_contract::Zone::new(zone).unwrap(),
+        logkeeper_contract::StoreIncarnation::volatile(KeeperId(keeper)),
         addresses(keeper),
         HintState::Active,
         expires_at_ms,

@@ -181,7 +181,7 @@ fn a_loss_needs_distinct_named_members_confirmed_terminated() {
 /// it follows the log's replication rather than a fixed pair.
 #[test]
 fn a_loss_naming_the_sealed_predecessors_quorum_was_sealed_onward_by_logkeepers_cover() {
-    let member = |keeper, zone| logkeeper_contract::Member { keeper: KeeperId(keeper), zone: logkeeper_contract::Zone::new(zone).unwrap() };
+    let member = |keeper, zone| logkeeper_contract::Member { keeper: KeeperId(keeper), zone: logkeeper_contract::Zone::new(zone).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(keeper)) };
     let sealed = |members: Vec<logkeeper_contract::Member>| Predecessor::Segment {
         id: SegmentId(9), base: Lsn(5), end: Lsn(10), members, chain: [6; 32], seal: None, fence: Default::default(), checkpoint: None,
     };
@@ -200,6 +200,7 @@ fn a_loss_naming_the_sealed_predecessors_quorum_was_sealed_onward_by_logkeepers_
 fn hot_after(before: &[u128], members: &[u128]) -> Head {
     let member = |keeper: &u128| logkeeper_contract::Member {
         keeper: KeeperId(*keeper), zone: logkeeper_contract::Zone::new(format!("zone-{keeper}")).unwrap(),
+        store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(*keeper)),
     };
     let predecessor = Predecessor::Segment {
         id: SegmentId(7), base: Lsn(1), end: Lsn(10), members: before.iter().map(member).collect(), chain: [6; 32],
@@ -262,7 +263,7 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
     }
     let fence = |keeper: u128, of: SegmentId| {
         SignedPosition::sign(
-            &ids.issue(KeeperId(keeper), zone(keeper)), of, PositionState::Fenced, Lsn(10),
+            &ids.issue(KeeperId(keeper), zone(keeper)), logkeeper_contract::StoreIncarnation::volatile(KeeperId(keeper)), of, PositionState::Fenced, Lsn(10),
             logkeeper_contract::chain_base(of), 1_000_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
         )
         .unwrap()
@@ -290,6 +291,28 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
         rtdb_cell_records::errors::LOSS_EVIDENCE,
         "a named keeper that signed refutes the attestation",
     );
+    let replacement = SignedPosition::sign(
+        &ids.issue(KeeperId(3), zone(3)), logkeeper_contract::StoreIncarnation(!3), segment.id, PositionState::Fenced, Lsn(10),
+        logkeeper_contract::chain_base(segment.id), 1_000_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+    )
+    .unwrap();
+    assert_eq!(
+        refused(sealed(certificate(4, &evidence(), vec![replacement]))),
+        rtdb_cell_records::errors::LOSS_EVIDENCE,
+        "a fence signed by a store that replaced the member's is no fence of the member",
+    );
+    let mut other_stores = certificate(4, &evidence(), vec![fence(3, segment.id)]);
+    other_stores.members[0].store = logkeeper_contract::StoreIncarnation(!1);
+    assert_eq!(
+        refused(sealed(other_stores)),
+        rtdb_cell_records::errors::LOSS_EVIDENCE,
+        "a certificate revoking another store than the lost segment named",
+    );
+    let admitted = certificate(4, &evidence(), vec![fence(3, segment.id)]);
+    let revoked: Vec<_> = admitted.revoked().cloned().collect();
+    assert_eq!(revoked, genesis.members[..2].to_vec(), "the certificate revokes exactly the named members' stores");
+    assert!(!admitted.counts(&fence(1, segment.id)), "no holder counts a named member returning with its original store");
+    assert!(admitted.counts(&fence(3, segment.id)));
     let other_names = LossEvidence { keepers: vec![1, 3], ..evidence() };
     assert_eq!(refused(sealed(certificate(4, &other_names, vec![fence(2, segment.id)]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "another attestation");
     assert_eq!(refused(ended(None, true).value), rtdb_cell_records::errors::LOSS_EVIDENCE, "a loss without its certificate");

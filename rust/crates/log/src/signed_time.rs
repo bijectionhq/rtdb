@@ -565,7 +565,7 @@ pub(crate) fn test_stamps(through: Lsn, lo: i64, hi: i64) -> Stamps {
     let stamps = [lo, hi].into_iter().enumerate().map(|(i, time)| {
         let keeper = KeeperId(i as u128 + 1);
         let zone = Zone::new(format!("az{i}")).unwrap();
-        SignedPosition::sign(&identities.issue(keeper, zone), segment, PositionState::Open,
+        SignedPosition::sign(&identities.issue(keeper, zone), logkeeper_contract::StoreIncarnation::volatile(keeper), segment, PositionState::Open,
             through, [7; 32], time, ClockBounds::DEFAULT, [0; 32]).unwrap()
     }).collect();
     Stamps { segment, nonce: None, stamps }

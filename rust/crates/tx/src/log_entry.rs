@@ -1675,6 +1675,7 @@ mod idle_witness_tests {
                 };
                 SignedPosition::sign(
                     &signer,
+                    logkeeper_contract::StoreIncarnation::volatile_for(&signer),
                     segment,
                     PositionState::Open,
                     Lsn(at.0.saturating_sub(1)),

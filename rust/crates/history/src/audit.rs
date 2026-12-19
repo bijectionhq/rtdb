@@ -565,7 +565,7 @@ mod tests {
             base: Lsn(1),
             predecessor: Predecessor::Empty,
             members: (1..=3)
-                .map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("euw1-az{n}")).unwrap() })
+                .map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("euw1-az{n}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(n)) })
                 .collect(),
             masking_base: Lsn(0),
             nonce: 1,

@@ -3366,6 +3366,7 @@ mod tests {
                 .map(|(id, zone, signer)| {
                     logkeeper_contract::SignedWitness::sign(
                         &TestKeeperSigner { id: *id, signer },
+                        logkeeper_contract::StoreIncarnation::volatile(*id),
                         &scope.cell,
                         zone,
                         at_us,

@@ -24,6 +24,42 @@ theorem no_quorum_after_declared_loss {role : StreamRole} {Keeper Zone : Type} [
   rw [permanentlySilent atTime afterDeclaration keeper member gone] at responding
   contradiction
 
+/-- Logkeeper `LossCertificate::counts` for one member at `atTime`: the member answered, signing its bound `store`
+(`law::store_answer_counts`), and the certificate does not revoke that store. `signedAt atTime keeper` is the store a
+signed answer of `keeper` at `atTime` names, if it answered. -/
+def countedAnswer {Keeper Store : Type} [DecidableEq Store] (store : Keeper → Store) (revoked : Keeper → Bool)
+    (signedAt : Nat → Keeper → Option Store) (atTime : Nat) (keeper : Keeper) : Bool :=
+  match signedAt atTime keeper with
+  | some signed => decide (store keeper = signed) && !revoked keeper
+  | none => false
+
+/-- A process that verified the declared loss's certificate, which revokes the named members' stores, counts no
+quorum of the displaced ensemble's answers, whenever they are signed and whatever store they name.
+`no_quorum_after_declared_loss` with `permanentlySilent` discharged by revocation: no hypothesis says that a named
+keeper is gone, so this holder takes no X-4. -/
+theorem certificate_holder_counts_no_quorum {role : StreamRole} {Keeper Zone Store : Type}
+    [DecidableEq Zone] [DecidableEq Store] {members : List Keeper} {zoneOf : Keeper → Zone}
+    (admitted : AdmittedEnsemble role members zoneOf) {named : Keeper → Bool}
+    (lostMajority : role.faultBudget < members.countP named)
+    (store : Keeper → Store) (signedAt : Nat → Keeper → Option Store) (declaredAt : Nat) :
+    ∀ atTime ≥ declaredAt, members.countP (countedAnswer store named signedAt atTime) ≤ role.faultBudget :=
+  no_quorum_after_declared_loss (responds := countedAnswer store named signedAt) admitted lostMajority
+    fun atTime _ keeper _ isNamed => by
+      unfold countedAnswer
+      cases signedAt atTime keeper with
+      | none => rfl
+      | some signed => simp [isNamed]
+
+/-- Control: count a revoked store's answer. Keepers 0 and 1 are named and return with their original stores; the
+mutant that ignores revocation counts a quorum of three, `countedAnswer` counts none. -/
+theorem control_revoked_store_is_counted :
+    let named : Nat → Bool := fun keeper => decide (keeper < 2)
+    let signedAt : Nat → Nat → Option Nat := fun _ keeper => if keeper < 2 then some keeper else none
+    StreamRole.application.faultBudget < ([0, 1, 2] : List Nat).countP
+        (fun keeper => match signedAt 0 keeper with | some signed => decide (keeper = signed) | none => false) ∧
+      ([0, 1, 2] : List Nat).countP (countedAnswer id named signedAt 0) = 0 := by
+  decide
+
 theorem a_partition_can_lose_then_recover_a_majority :
     let members : List Nat := [0, 1, 2]
     let responds := fun time keeper : Nat => decide (0 < time ∨ keeper = 2)

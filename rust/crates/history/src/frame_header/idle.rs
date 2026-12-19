@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{
     IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
-    SignedPosition, Stamps, ZERO_NONCE,
+    SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
 };
 use sha2::{Digest, Sha256};
 
@@ -180,6 +180,7 @@ pub(super) fn decode(
 
 fn put_stamp(out: &mut Vec<u8>, stamp: &SignedPosition) -> Result<()> {
     out.extend(stamp.keeper.0.to_be_bytes());
+    out.extend(stamp.store.0.to_be_bytes());
     out.push(stamp.state.byte());
     out.extend(stamp.accepted.0.to_be_bytes());
     out.extend(stamp.chain);
@@ -201,6 +202,7 @@ fn take_stamp(
     remaining: &mut usize,
 ) -> Result<SignedPosition> {
     let keeper = KeeperId(u128::from_be_bytes(take(bytes)?));
+    let store = StoreIncarnation(u128::from_be_bytes(take(bytes)?));
     let state = PositionState::from_byte(take::<1>(bytes)?[0]).ok_or_else(malformed)?;
     let accepted = Lsn(u64::from_be_bytes(take(bytes)?));
     let chain = take(bytes)?;
@@ -219,7 +221,7 @@ fn take_stamp(
     let (signature, rest) = bytes.split_at_checked(length).ok_or_else(malformed)?;
     *bytes = rest;
     let signature = IdentitySignature::new(chain_der, scheme, signature.to_vec()).map_err(|_| malformed())?;
-    Ok(SignedPosition { keeper, state, accepted, chain, at_us, clock_bounds, nonce, signature })
+    Ok(SignedPosition { keeper, store, state, accepted, chain, at_us, clock_bounds, nonce, signature })
 }
 
 fn cert_digest(certificate: &[u8]) -> Digest32 {

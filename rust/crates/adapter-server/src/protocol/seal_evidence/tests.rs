@@ -14,7 +14,7 @@ use rtdb_history::writer_evidence::{BatchEnd, WriterSegment};
 use super::*;
 
 fn members() -> Vec<Member> {
-    (1..=3).map(|n| Member { keeper: KeeperId(n), zone: logkeeper_contract::Zone::new(format!("euw1-az{n}")).unwrap() }).collect()
+    (1..=3).map(|n| Member { keeper: KeeperId(n), zone: logkeeper_contract::Zone::new(format!("euw1-az{n}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(n)) }).collect()
 }
 
 pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {
@@ -110,6 +110,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let replies = first.members.iter().take(2).map(|member| {
         SignedPosition::sign(
             &identities.issue(member.keeper, member.zone.clone()),
+            member.store,
             first.id(),
             logkeeper_contract::PositionState::Fenced,
             Lsn(3),
@@ -193,7 +194,7 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
     let prior_seal = seal(&prior_writer, &prior, 0, 3, prior_base, prior_chain, 3);
     let identities = TestIdentities::new();
     let replies = prior.members.iter().take(2).map(|member| {
-        SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), prior.id(),
+        SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), member.store, prior.id(),
             logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
     }).collect();
     let segment = genesis(&writer, 4, Predecessor::Segment {

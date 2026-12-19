@@ -190,6 +190,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64, addresses: &[&str]) -> Kee
     KeeperHint::of(
         logkeeper_contract::KeeperId(keeper),
         logkeeper_contract::Zone::new(zone).unwrap(),
+        logkeeper_contract::StoreIncarnation::volatile(logkeeper_contract::KeeperId(keeper)),
         addresses.iter().copied(),
         HintState::Active,
         expires_at_ms,

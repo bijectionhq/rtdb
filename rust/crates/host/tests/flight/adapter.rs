@@ -1457,7 +1457,7 @@ mod pool_desk {
         use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
         let signer = Signer::from_seed(&[7; 32]);
         let db = DbId(u128::from_be_bytes(*database.as_bytes()));
-        let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect();
+        let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect();
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,

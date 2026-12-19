@@ -255,7 +255,7 @@ pub(crate) mod tests {
 
     pub(crate) fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
         let members = (1..=3)
-            .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() })
+            .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) })
             .collect();
         logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),

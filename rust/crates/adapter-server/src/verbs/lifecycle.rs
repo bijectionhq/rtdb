@@ -691,11 +691,11 @@ mod seal_terminal_tests {
         let at = Lsn(4);
         let chain = chain_base(segment.id());
         let reply = |keeper, signer: &Signer| SignedPosition {
-            keeper, state: logkeeper_contract::PositionState::Fenced, accepted: at, chain, at_us: 100_000,
+            keeper, store: logkeeper_contract::StoreIncarnation::volatile(keeper), state: logkeeper_contract::PositionState::Fenced, accepted: at, chain, at_us: 100_000,
             clock_bounds: logkeeper_contract::ClockBounds::DEFAULT, nonce: [0; 32],
             signature: IdentitySignature::new(
                 vec![signer.public_key().to_vec()], ED25519,
-                signer.sign(SignKind::Position, &SignedPosition::message(segment.id(), keeper, logkeeper_contract::PositionState::Fenced, at, &chain, 100_000, logkeeper_contract::ClockBounds::DEFAULT, &[0; 32])).to_vec(),
+                signer.sign(SignKind::Position, &SignedPosition::message(segment.id(), keeper, logkeeper_contract::StoreIncarnation::volatile(keeper), logkeeper_contract::PositionState::Fenced, at, &chain, 100_000, logkeeper_contract::ClockBounds::DEFAULT, &[0; 32])).to_vec(),
             ).unwrap(),
         };
         let checkpoint = Checkpoint {

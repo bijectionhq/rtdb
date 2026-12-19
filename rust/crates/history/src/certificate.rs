@@ -419,7 +419,7 @@ mod tests {
         fn members(&self) -> Vec<Member> {
             self.keepers[..3]
                 .iter()
-                .map(|keeper| Member { keeper: keeper.id, zone: keeper.zone.clone() })
+                .map(|keeper| Member { keeper: keeper.id, zone: keeper.zone.clone(), store: logkeeper_contract::StoreIncarnation::volatile(keeper.id) })
                 .collect()
         }
 
@@ -437,6 +437,7 @@ mod tests {
             let keeper = &self.keepers[keeper_index];
             SignedPosition::sign(
                 &TestKeeperSigner { id: keeper.id, signer: &keeper.signer },
+                logkeeper_contract::StoreIncarnation::volatile(keeper.id),
                 segment,
                 state,
                 accepted,

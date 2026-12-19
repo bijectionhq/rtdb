@@ -2638,6 +2638,7 @@ mod tests {
                 stamps: self.segment.genesis.members.iter().zip(times.iter().copied()).map(|(member, at_us)| {
                     SignedPosition::sign(
                         &self.identities.issue(member.keeper, member.zone.clone()),
+                        member.store,
                         self.segment.id,
                         PositionState::Open,
                         last,
@@ -3288,13 +3289,14 @@ mod tests {
             format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db,
             writer: [1; 32], writer_node: NodeId(1), segment_key: [2; 32], base: Lsn(3),
             predecessor_digest: [3; 32], masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(100),
-            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap() }).collect(),
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
         };
         let signers: Vec<_> = genesis.members[..2].iter().map(|member| identities.issue(member.keeper, member.zone.clone())).collect();
         let round = |segment: &SegmentHeader, through, accepted, nonce: Option<[u8; 32]>, lo| {
             let stamps = signers.iter().zip([lo, lo + 300]).map(|(signer, time)| {
                 SignedPosition::sign(
                     signer,
+                    logkeeper_contract::StoreIncarnation::volatile_for(signer),
                     segment.id(),
                     PositionState::Open,
                     accepted,
@@ -3409,7 +3411,7 @@ mod tests {
             nonce: 1,
             last_allowed: Lsn(100),
             members: (1..=3)
-                .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap() })
+                .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) })
                 .collect(),
         };
         let signers: Vec<_> = genesis
@@ -3427,6 +3429,7 @@ mod tests {
                 .map(|&(idx, at_us, bounds)| {
                     SignedPosition::sign(
                         &signers[idx],
+                        logkeeper_contract::StoreIncarnation::volatile_for(&signers[idx]),
                         segment.id(),
                         PositionState::Open,
                         accepted,
@@ -4252,6 +4255,7 @@ mod tests {
                 .map(|signer| {
                     logkeeper_contract::SignedPosition::sign(
                         signer,
+                        logkeeper_contract::StoreIncarnation::volatile_for(signer),
                         hdr.id(),
                         logkeeper_contract::PositionState::Open,
                         Lsn(1),
