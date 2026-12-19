@@ -2938,10 +2938,11 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    assert!(!writer.seat_status().handed_off());
+    let Role::Writer(writer_epoch) = writer.role() else { panic!("a serving writer") };
+    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::Occupied(writer_epoch));
 
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
-    assert!(writer.seat_status().handed_off());
+    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::HandedOff);
     let head = cell.logs.head(DATABASE).await.unwrap();
     assert_eq!(head.version, HeadVersion(handed.version), "the head still names the handed-off writer");
     let segment = head.value.segment().expect("awake");
@@ -2952,7 +2953,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
         .seal(logkeeper_contract::SealEnvelope::new(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None })).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
     assert_eq!(claimed.head().version, HeadVersion(handed.version + 1));
-    assert!(writer.seat_status().handed_off(), "a successor's seal elsewhere leaves this database handed off");
+    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::HandedOff, "a successor's seal elsewhere leaves this database handed off");
 }
 
 #[tokio::test]
@@ -2967,7 +2968,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     else { panic!("a seal to Hot returns the writer") };
     let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.seat_lifecycle().open_writer(won).await.unwrap();
-    assert!(!writer.seat_status().handed_off());
+    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::Occupied(rtdb_value::coord::WriterEpoch(handed.version + 1)));
     assert_eq!(writer.role(), Role::Writer(rtdb_value::coord::WriterEpoch(handed.version + 1)));
 }
 

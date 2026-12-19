@@ -264,5 +264,5 @@ impl LifecycleActs {
 /// Whether a wake keeps the writer this node holds: one that `drops_withdrawn` drops a writer storage withdrew on
 /// its own (an adapter handoff whose successor never sealed) and seals the head onward.
 fn keeps_writer(tenancy: &Tenancy, drops_withdrawn: bool) -> bool {
-    tenancy.held().is_some_and(|seated| decide::keeps_writer(drops_withdrawn, seated.seat.writer().status().handed_off))
+    tenancy.held().is_some_and(|seated| decide::keeps_writer(drops_withdrawn, crate::residency::occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff))
 }

@@ -6,7 +6,7 @@ use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::{JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
-use crate::residency::{active_writer, handed_off};
+use crate::residency::occupancy;
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
 use rtdb_maintenance::jobs::JobDispatcher;
 use tokio::{sync::watch::Receiver, time::Instant};
@@ -269,7 +269,7 @@ impl NodeServing {
                 let mut holdings = self.residency.holdings.lock();
                 let entered = holdings.enter(db_id, matches!(kind, WakeKind::Erasure));
                 let (seated, current) = holdings.get(&db_id)?;
-                (entered, current.usage, handed_off(&seated.seat), seated.writer_epoch, Arc::clone(&seated.seat))
+                (entered, current.usage, occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff, seated.writer_epoch, Arc::clone(&seated.seat))
             };
             if let Some(entered) = entered {
                 let hold = match entered {
@@ -279,7 +279,7 @@ impl NodeServing {
                 match self.seats.observe(db).await {
                     Ok(Some(observed))
                         if self.seats.in_tenure(&observed, &serving, writer_epoch)
-                            && active_writer(&serving, writer_epoch)
+                            && occupancy(&serving).holds(writer_epoch)
                             && self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| {
                                 Arc::ptr_eq(&current.seat, &serving) && current.writer_epoch == writer_epoch
                             }) =>
@@ -666,7 +666,7 @@ impl NodeServing {
             .is_some_and(|seated| {
                 Arc::ptr_eq(&seated.seat, &serving)
                     && seated.writer_epoch == writer_epoch
-                    && active_writer(&serving, writer_epoch)
+                    && occupancy(&serving).holds(writer_epoch)
             });
         if !still_held {
             return Err(not_held());

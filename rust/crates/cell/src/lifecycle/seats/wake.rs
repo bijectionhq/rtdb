@@ -25,8 +25,7 @@ impl Seats {
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
             let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             let status = held.seat.writer().status();
-            if !status.handed_off
-                && matches!(status.role, Role::Writer(WriterEpoch(epoch)) if epoch == held.writer_epoch)
+            if status.occupancy.holds(held.writer_epoch)
                 && self.in_tenure(&observed, &held.seat, held.writer_epoch)
             {
                 let version = observed.head.version.0;
@@ -270,7 +269,7 @@ impl Seats {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
         let Some(Seated { writer_epoch: prior_epoch, grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
         let status = serving.writer().status();
-        match decide::reseal(status.needs_reseal, status.handed_off) {
+        match decide::reseal(status.needs_reseal, !status.occupancy.holds(prior_epoch)) {
             Reseal::Keep => return Ok(Rolled::Kept),
             Reseal::Drop => {
                 self.release(db).await;
@@ -278,7 +277,19 @@ impl Seats {
             }
             Reseal::Reseal => {}
         }
-        match serving.writer().roll().await? {
+        let rolled = match serving.writer().roll().await {
+            Ok(rolled) => rolled,
+            Err(error) => {
+                // A roll that failed after installing its fresh segment withdrew its writer (the boundary cut is
+                // owed): the seat is vacated, so release it under this turn instead of leaving it to the next hygiene.
+                // A roll that failed before any fence keeps its writer, which the next tick rolls again.
+                if serving.writer().status().occupancy.releases(prior_epoch) {
+                    self.release(db).await;
+                }
+                return Err(error);
+            }
+        };
+        match rolled {
             Roll::InPlace(_) => return Ok(Rolled::InPlace),
             Roll::NotDue => return Ok(Rolled::Kept),
             Roll::Lost => {

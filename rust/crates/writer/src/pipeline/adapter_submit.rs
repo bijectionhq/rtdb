@@ -55,7 +55,7 @@ impl SeatLifecycle<'_> {
     /// the head, fences this writer's own segment as [`SeatLifecycle::fence_for_move`] does, then withdraws this
     /// database's writer so no submission bound to the departing epoch applies here again. The successor seals its
     /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
-    /// than after the keepers find this writer silent. The database is then [`crate::SeatStatus::handed_off`].
+    /// than after the keepers find this writer silent. The database is then [`crate::SeatOccupancy::HandedOff`].
     pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.database.refresh().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;

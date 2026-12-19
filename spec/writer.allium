@@ -792,6 +792,64 @@ rule ReactionToSegmentFenced {
         writer.staged_bytes = 0
 }
 
+---- Seat lifecycle
+
+-- The writer seat has one lifecycle, `SeatPhase` in writer/src/pipeline/seat.rs: Unseated, Vacant (opened, no writer), Writing (serving or recovering), Parked and HandedOff; every transition replaces the whole phase.
+-- The node residency that seated the writer reads that lifecycle only through its projection `SeatOccupancy` (`WriterStatus::occupancy`), never by re-deriving it from the serving role.
+-- Every failure on the seat ends in withdrawal or in an explicit retry: a definite fence or authorization refusal, a recovery that observes the fence or a moved head, a roll that installed its fresh segment and then failed before its boundary cut, a park's fence and a shutdown withdraw the writer; an interrupted append leaves it recovering with its background retry armed.
+-- No phase strands a seat: a vacated seat is released by the residency holding it, a handed-off seat redirects to its successor, and a recovering writer keeps its seat while its retry is armed.
+-- Publication-facing steps (the boundary cut a roll owes, the roots a replay accepts) are lane 01's writer, publication and replay laws; this section speaks only of who holds the seat.
+
+enum SeatOccupancy {
+    -- A writer at the seat's epoch holds it: serving, or recovering an interrupted write that it retries itself.
+    occupied
+    -- An adapter handoff or a quarantine withdrew the writer; requests follow the successor the head names.
+    handed_off
+    -- No writer will append on the seat again without a fresh open.
+    vacated
+}
+
+entity WriterSeat {
+    occupancy: SeatOccupancy
+    serving: Boolean
+    recovering: Boolean
+    recovery_retry_armed: Boolean
+    boundary_owed: Boolean
+    held_by_residency: Boolean
+}
+
+invariant SeatLifecycleSettled {
+    -- A serving writer never appends on a segment that still owes its boundary cut, and a recovering writer always has its retry armed.
+    -- Serving and recovering are the two modes of an occupied seat, and only an occupied seat has either.
+    for s in WriterSeat:
+        (s.serving implies (s.occupancy == occupied and not s.boundary_owed))
+        and (s.recovering implies (s.occupancy == occupied and s.recovery_retry_armed))
+        and not (s.serving and s.recovering)
+}
+
+rule SeatLifecycleFailureSettles {
+    -- A failure on an occupied seat leaves it vacated, handed off, or recovering with its retry armed (writer/src/pipeline/seat.rs SeatLifecycle::roll, writer/src/pipeline/writer/recovery.rs SeatRecoveryMachine, writer/src/pipeline/writer.rs WriterRecoverySchedule).
+    -- A roll that installed its fresh segment and failed before its boundary cut withdraws the writer (9f760b4312): the boundary stays owed on a vacated seat, never on a serving one.
+    -- A recovery attempt that observes the fence or a moved head withdraws (7b1fb9d5c8); fence evidence is the premise of the canonical table in spec/rtdb.allium, and a locally inferred fence also only withdraws.
+    -- A recovery attempt that neither finishes nor observes a fence leaves the writer recovering and arms the next attempt with bounded backoff; that the timer eventually fires is a fairness premise, excluded by regression rather than by the law.
+    when: SeatFailureObserved(seat)
+    requires: seat.occupancy == occupied
+    ensures:
+        seat.occupancy == vacated
+            or seat.occupancy == handed_off
+            or (seat.recovering and seat.recovery_retry_armed)
+}
+
+rule SeatLifecycleResidencyVerdict {
+    -- Every residency verdict over a held seat is a function of its occupancy at the held epoch (cell/src/residency.rs occupancy): held_verdict and require_in_tenure accept, seat_from reuses and Seats::roll rolls only an occupied seat; hygiene and a failed roll release a vacated one (b6d4ca691a); entry, LRU eviction and wake redirect a handed-off one.
+    -- A recovering writer is occupied: residency neither releases it nor re-seals over it while it retries.
+    when: HeldSeatVerdict(seat, accepted, released)
+    requires: seat.held_by_residency
+    ensures:
+        accepted == (seat.occupancy == occupied)
+        released == (seat.occupancy == vacated)
+}
+
 rule AdmitDerivationWork {
     -- Before admission the caller reads the committed catalog pages and output sketches, checks index sections, computes the object keys and encodes the marked publication.
     -- The writer orders that entry only in the same epoch, after all earlier appends have settled and at the immediate successor of the applied head.

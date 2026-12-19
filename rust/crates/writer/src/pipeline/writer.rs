@@ -575,7 +575,8 @@ pub struct WriterStatus {
     pub unflushed_bytes: u64,
     pub needs_reseal: bool,
     pub roll_due: Option<tokio::time::Instant>,
-    pub handed_off: bool,
+    /// What the seat holds: the one projection of the writer's seat lifecycle every residency verdict reads.
+    pub occupancy: super::seat::SeatOccupancy,
 }
 
 impl WriterStatus {
@@ -590,7 +591,7 @@ impl WriterStatus {
             unflushed_bytes: database.write_view().unflushed_bytes(),
             needs_reseal: seat.needs_reseal(),
             roll_due: seat.roll_due(),
-            handed_off: seat.handed_off(),
+            occupancy: seat.occupancy(),
         }
     }
 }

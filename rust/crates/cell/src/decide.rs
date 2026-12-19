@@ -238,9 +238,10 @@ pub fn handed_off(current: &Versioned<Head>, handed: HeadVersion, last_writer: K
 pub enum Reseal {
     /// Its segment needs no reseal.
     Keep,
-    /// Storage withdrew it on its own (an adapter handoff) and its segment is fenced: resealing would take the head
-    /// back from under the successor's seal. Drop it; if the successor never seals, the `awake` timer seals the head
-    /// onward.
+    /// Its seat no longer holds it (`SeatOccupancy` is handed off or vacated: an adapter handoff, a fence, a failed roll
+    /// or recovery withdrew it) and its segment is fenced or owes a boundary cut: resealing would take the head back
+    /// from under a successor's seal or roll a writer that is gone. Drop it; if no successor seals, the `awake` timer
+    /// seals the head onward.
     Drop,
     /// Its segment must roll: in place when it is unfenced, else by a teardown onto fresh members with this node as
     /// writer.

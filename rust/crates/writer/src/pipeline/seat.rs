@@ -203,7 +203,44 @@ pub(super) enum SeatPhase {
     HandedOff { prefix: Health },
 }
 
+/// What the writer seat holds, as the node residency that seated it judges it: the one projection of [`SeatPhase`]
+/// every residency verdict reads (`spec/writer.allium` `SeatOccupancy`). Every failure on the seat ends in
+/// [`Self::Vacated`] or [`Self::HandedOff`], or keeps it [`Self::Occupied`] by a writer that retries its own recovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeatOccupancy {
+    /// A writer at this epoch holds the seat: serving, or recovering an interrupted write, which it retries in the
+    /// background while it holds the seat.
+    Occupied(WriterEpoch),
+    /// An adapter handoff or a quarantine withdrew the writer: requests follow the successor the head names.
+    HandedOff,
+    /// No writer will append on this seat again without a fresh open: a fence, a failed roll or recovery, a park, a
+    /// shutdown or an unseat withdrew it, or none was started.
+    Vacated,
+}
+
+impl SeatOccupancy {
+    /// Whether a writer at `epoch` holds the seat.
+    pub fn holds(self, epoch: u64) -> bool {
+        matches!(self, Self::Occupied(held) if held.0 == epoch)
+    }
+
+    /// Whether the residency holding this seat at `epoch` must release it: no writer at `epoch` holds it, and no
+    /// adapter handoff left it redirecting to a successor.
+    pub fn releases(self, epoch: u64) -> bool {
+        !self.holds(epoch) && self != Self::HandedOff
+    }
+}
+
 impl SeatPhase {
+    /// The seat's occupancy: the only place a phase is judged for residency.
+    pub(super) fn occupancy(&self) -> SeatOccupancy {
+        match self {
+            Self::Writing { occupant, .. } => SeatOccupancy::Occupied(occupant.writer.writer_epoch.epoch),
+            Self::HandedOff { .. } => SeatOccupancy::HandedOff,
+            Self::Unseated { .. } | Self::Vacant { .. } | Self::Parked { .. } => SeatOccupancy::Vacated,
+        }
+    }
+
     fn health(&self) -> Option<&Health> {
         match self {
             Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => Some(prefix),
@@ -1297,10 +1334,11 @@ impl SeatStatus<'_> {
         self.database.db_log.seat().map(|seat| seat.writer.roll_due())
     }
 
-    /// An adapter handoff ([`SeatLifecycle::adapter_handoff`]) fenced this database's segment and withdrew its writer,
-    /// and no writer was opened here since. A writer recovering an interrupted write is not handed off.
-    pub fn handed_off(&self) -> bool {
-        self.database.seat.phase.handed_off()
+    /// What the seat holds ([`SeatOccupancy`]): [`SeatOccupancy::HandedOff`] once an adapter handoff
+    /// ([`SeatLifecycle::adapter_handoff`]) fenced this database's segment and withdrew its writer, and no writer was
+    /// opened here since. A writer recovering an interrupted write still occupies its seat.
+    pub fn occupancy(&self) -> SeatOccupancy {
+        self.database.seat.phase.occupancy()
     }
 
     /// The log position through which the current writer reused a pre-warmed read-only prefix when it opened,
@@ -1384,6 +1422,51 @@ async fn a_regressed_seat_keeps_its_prefix_but_refuses_refresh_and_append_author
     assert_eq!(database.refresh().await.unwrap_err().code.name, "rtdb/log-regressed");
     assert_eq!(database.authority().err().unwrap().code.name, "rtdb/log-regressed");
     assert!(database.seat.phase.ready().is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_recovering_writer_occupies_its_seat_and_every_withdrawal_vacates_it() {
+    use super::test_support::{Cell, DATABASE};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut database = cell.writer(DATABASE, 1).await;
+    let epoch = database.authority().unwrap().epoch;
+    assert_eq!(database.seat_status().occupancy(), SeatOccupancy::Occupied(epoch));
+
+    database.seat.phase.set_mode(WriterMode::Recovering(RecoveryCause::Other));
+    assert_eq!(database.role(), super::Role::Follower);
+    assert_eq!(database.seat_status().occupancy(), SeatOccupancy::Occupied(epoch));
+    assert!(database.seat_status().occupancy().holds(epoch.0));
+    assert!(!database.seat_status().occupancy().releases(epoch.0));
+
+    database.seat.phase.withdraw();
+    assert_eq!(database.seat_status().occupancy(), SeatOccupancy::Vacated);
+    assert!(database.seat_status().occupancy().releases(epoch.0));
+
+    database.seat.phase.hand_off();
+    assert_eq!(database.seat_status().occupancy(), SeatOccupancy::HandedOff);
+    assert!(!database.seat_status().occupancy().holds(epoch.0));
+    assert!(!database.seat_status().occupancy().releases(epoch.0));
+
+    database.seat.phase.unseat();
+    assert_eq!(database.seat_status().occupancy(), SeatOccupancy::Vacated);
+}
+
+#[cfg(test)]
+#[test]
+fn a_seat_is_released_exactly_when_no_writer_at_its_epoch_holds_it_and_no_handoff_redirects() {
+    let held = WriterEpoch(7);
+    let cases = [
+        (SeatOccupancy::Occupied(held), true, false),
+        (SeatOccupancy::Occupied(WriterEpoch(8)), false, true),
+        (SeatOccupancy::HandedOff, false, false),
+        (SeatOccupancy::Vacated, false, true),
+    ];
+    for (occupancy, holds, releases) in cases {
+        assert_eq!((occupancy.holds(held.0), occupancy.releases(held.0)), (holds, releases), "{occupancy:?}");
+    }
 }
 
 #[cfg(test)]

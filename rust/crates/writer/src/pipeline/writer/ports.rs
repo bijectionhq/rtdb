@@ -995,7 +995,7 @@ impl WriterHandle {
         }
         {
             let status = self.status.borrow();
-            if !matches!(status.role, Role::Writer(_)) || status.failure.is_some() || status.handed_off {
+            if !matches!(status.role, Role::Writer(_)) || status.failure.is_some() {
                 return None;
             }
         }

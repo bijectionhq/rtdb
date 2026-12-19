@@ -181,21 +181,10 @@ pub(crate) fn needs_reseal(seated: &Seated, attached: &ServingAttachment) -> boo
     attached.erase_only.is_none() && seated.seat.writer().status().needs_reseal
 }
 
-pub(crate) fn handed_off(serving: &Seat) -> bool {
-    serving.writer().status().handed_off
-}
-
-/// Whether `serving` still holds an active writer at `writer_epoch` (neither handed off nor withdrawn to `Vacant`).
-pub(crate) fn active_writer(serving: &Seat, writer_epoch: u64) -> bool {
-    let status = serving.writer().status();
-    !status.handed_off && matches!(status.role, rtdb_writer::Role::Writer(epoch) if epoch.0 == writer_epoch)
-}
-
-/// Whether `serving` withdrew its writer without an adapter handoff (e.g., fenced or failed recovery),
-/// leaving a stale `Vacant` seat that residency hygiene must release so a fresh writer can be seated.
-pub(crate) fn withdrawn_vacant(serving: &Seat, writer_epoch: u64) -> bool {
-    let status = serving.writer().status();
-    !status.handed_off && !matches!(status.role, rtdb_writer::Role::Writer(epoch) if epoch.0 == writer_epoch)
+/// What `serving`'s writer seat holds: the writer's own seat lifecycle, which every residency verdict reads
+/// (`spec/writer.allium` `SeatOccupancy`). A recovering writer still occupies its seat.
+pub(crate) fn occupancy(serving: &Seat) -> rtdb_writer::SeatOccupancy {
+    serving.writer().status().occupancy
 }
 
 #[derive(PartialEq, Eq)]
@@ -298,7 +287,7 @@ impl Holdings {
         if let Some(suspended) = &attachment.erase_only && !erasure {
             return Some(Err(suspended.clone()));
         }
-        if handed_off(&seated.seat) { return None; }
+        if occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff { return None; }
         let Usage::Serving(requests) = &mut attachment.usage else { return None };
         *requests += 1;
         attachment.idle_since = None;
@@ -352,7 +341,7 @@ impl Holdings {
                 let attachment = entry.attachment.as_ref()?;
                 if attachment.usage != Usage::Serving(0)
                     || needs_reseal(seated, attachment)
-                    || handed_off(&seated.seat)
+                    || occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff
                 {
                     return None;
                 }

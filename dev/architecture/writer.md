@@ -436,6 +436,13 @@ An anchored peer request passes the seated node's placement check before enterin
 The writer checks the forwarded epoch at dequeue and decides under the caller's admitted visibility.
 Anchored receipt status reads the seated writer's fresh cut, and a forwarded erase still settles home's erase ledger before ingress releases its receipt.
 
+### Seat lifecycle
+
+The seat this database opened has one lifecycle, `SeatPhase` (`pipeline/seat.rs`), state the writer task (an Active Object) owns and publishes after every command.
+The cell's node residency reads it only through `SeatOccupancy` in the published `WriterStatus`: `Occupied(epoch)` while a writer serves or recovers, `HandedOff` after an adapter handoff, `Vacated` otherwise.
+`SeatOccupancy::holds` and `SeatOccupancy::releases` are the two residency verdicts; the cell keeps no predicate of its own over the serving role.
+Every failure on the seat withdraws the writer (to `Vacated` or `HandedOff`) or leaves it recovering with its background retry armed, so a held seat is serving, retrying, redirecting or released (`spec/writer.allium` Seat lifecycle, `RTDB.Writer.SeatRoll`).
+
 ### Staged publication
 
 Hosted Stage, Publish and Abandon carry one decoded target through routing, writer binding and the reply.
