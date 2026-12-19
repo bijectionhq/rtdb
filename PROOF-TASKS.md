@@ -2415,12 +2415,20 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/read.allium` `RedeemContinuation`, `RefuseContinuationAcrossErase`, guarantee `QueryContinuation`; `spec/erasure.allium` `FamilyReadAdmitsCommittedErase` and § Read-time family admission; constitution C3 (refusal form) and C7 logical erasure.
 - mutation-controls: `continued_erasure` that skips the check on resume; `require_erasure` that compares only `read_fingerprint` of the masks and drops own folded erases; a sealed page token without the erasure bytes that still opens; `FamilyReadRelease` replaced by no release check; `adapter_changes` returning before `require_current_family`; a delivery window of 61 s — each must fail.
 
-## Logical erasure cover by the four physical indexes (M7)
+## Logical erasure cover by the three physical indexes (M7)
 
 - status: todo
-- files: `rust/crates/fold-core/src/erasure/mask.rs` (`LineageErasures::hides`, `ErasedIids::hides`, `family_advanced_since`, `read_fingerprint`), `rust/crates/typed/src/erase.rs` (`Erased::is_erased`) with its persisted implementors and `rust/crates/typed-memory/src/memory/predecessor.rs`, `rust/crates/index/src/section.rs` (`EraseMask::hides`), `rust/crates/catalog/src/trie_catalog.rs` (fork cap `hides`, `TrieRead::hides`).
-- obligation: state `LogicalErasure(m, version)` once over row versions (iid mark, exact version, closed unit), then prove for each index `I` and every admitted family closure `m`: `I.hides(v) ⇔ LogicalErasure(m, v)` over the versions `I` serves (hide every erased version, mask no survivor). The fork cap half is `hides(e) ⇒ e.op ≠ Erase`. Index the statement by `m`, not by line, so fork children, restored incarnations and loss successors are covered through their lineage chain.
-- maps-to: `spec/erasure.allium` § Logical erasure cover and `FamilyReadAdmitsCommittedErase`; `spec/rtdb.allium` LogicalErasure guarantee; 12-matrix M7 (one logical law, four cover laws). Extends `Erase/Forks.inherited_erase_exact` and `Erase/Keys.key_never_recreated`.
+- files: `rust/crates/fold-core/src/erasure/mask.rs` (`LineageErasures::hides`, `ErasedIids::hides`, `family_advanced_since`, `read_fingerprint`), `rust/crates/typed/src/erase.rs` (`Erased::is_erased`) with its persisted implementors and `rust/crates/typed-memory/src/memory/predecessor.rs`, `rust/crates/index/src/section.rs` (`EraseMask::hides`), `rust/crates/catalog/src/trie_catalog.rs` (`ForkCap::hides`, `TrieRead::hides`).
+- shape: a cover is Mathlib's `Set.EqOn (I.hides m) (LogicalErasure m) (I.serves m)`, two-sided (hide every erased version, mask no survivor); no separate cover law is needed, and the inventory theorem over every answer path follows from (a)–(d) by `Set.EqOn.mono`.
+  Only `LineageErasures::hides`, `Erased::is_erased` and `EraseMask::hides` owe a cover.
+  `ForkCap::hides` owes no cover: it hides a put above the cap that no erase names, and owes only the one-sided law `hides(e) ⇒ e.op ≠ Erase`.
+  `TrieRead::hides` hides a cell outside its file's mask, erases included; that limits `serves`, the domain, and decides no erasure.
+- obligation: (a) define `LogicalErasure(m, v)` once in Lean over row versions (iid mark, exact version, closed unit); today it has no Lean definition.
+  (b) Model `LineageErasures::hides`, `Erased::is_erased` and `EraseMask::hides` in Lean and prove each `Set.EqOn` it on the versions it serves at every admitted family closure `m`; only the iid-mark arm is modelled today (`RTDB.Core.Temporal.EventAdmission.hidesVersion`), characterised against itself rather than against `LogicalErasure`.
+  (c) Close the inventory of answer paths: a closed type of answer producers, each mapped to the index it consults, with a shell rule that fails on a producer outside it (shared with "Read-time family admission completeness").
+  (d) Prove routing: the versions each answer path answers at `m` lie in the versions its index serves at `m`.
+  Index every statement by `m`, not by line, so fork children, restored incarnations and loss successors are covered through their lineage chain.
+- maps-to: `spec/erasure.allium` § Logical erasure cover and `FamilyReadAdmitsCommittedErase`; `spec/rtdb.allium` LogicalErasure guarantee; 12-matrix M7 (one logical predicate, three covers, one one-sided fork cap law). Extends `Erase/Forks.inherited_erase_exact` and `Erase/Keys.key_never_recreated`.
 - mutation-controls: `ErasedIids::hides` comparing the mark with `<` for `<=`; `EraseMask::hides` built from the head's own erases only (missing the family closure); `Erased::is_erased` over the predecessor's digests only; a fork cap that also hides `Erase` events; a projection that ignores the shared prefix on a divergent tie — each must fail.
 
 ## C4 witness support per question kind
