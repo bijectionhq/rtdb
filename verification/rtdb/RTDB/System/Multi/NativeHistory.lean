@@ -1128,25 +1128,27 @@ def order : List Accepted :=
 
 theorem originalLayout : Layout 40 0 items order [2,3,12,13,14,15] := by
   unfold order
-  refine .control .imported (.accept _ (.accept _ ?_))
+  refine .control .imported (.accept ⟨2,100,90,[effect 10,effect 20]⟩ (.accept ⟨3,120,90,[]⟩ ?_))
   refine .control (.boundary 3 43) ?_
   refine .control (.publish .batches 43) (.control (.publish .receipts 43) ?_)
   refine .control (.publish .deadlines 43) (.control (.publish .material 43) ?_)
   refine .control (.publish .changes 43) (.control (.publish .places 43) ?_)
   refine .control (.rootPublish 3 43) ?_
-  exact .accept _ (.accept _ (.accept _ (.accept _ (.done _))))
+  exact .accept ⟨12,200,190,[effect 11]⟩ (.accept ⟨13,220,190,[]⟩
+    (.accept ⟨14,260,260,[effect 14]⟩ (.accept ⟨15,300,300,[effect 15]⟩ (.done _))))
 
 theorem alternateLayout : Layout 40 0 alternateItems order [2,4,16,17,18,19] := by
   unfold order
-  refine .control .imported (.accept _ ?_)
-  refine .control (.boundary 2 42) (.accept _ ?_)
+  refine .control .imported (.accept ⟨2,100,90,[effect 10,effect 20]⟩ ?_)
+  refine .control (.boundary 2 42) (.accept ⟨3,120,90,[]⟩ ?_)
   refine .control (.publish .batches 42) (.control (.publish .receipts 42) ?_)
   refine .control (.publish .deadlines 42) (.control (.publish .material 42) ?_)
   refine .control (.publish .changes 42) (.control (.publish .places 42) ?_)
   refine .control (.rootPublish 2 42) (.control (.boundary 11 44) ?_)
   refine .control (.publish .batches 44) (.control (.publish .receipts 44) ?_)
   refine .control (.rootPublish 11 51) ?_
-  exact .accept _ (.accept _ (.accept _ (.accept _ (.done _))))
+  exact .accept ⟨12,200,190,[effect 11]⟩ (.accept ⟨13,220,190,[]⟩
+    (.accept ⟨14,260,260,[effect 14]⟩ (.accept ⟨15,300,300,[effect 15]⟩ (.done _))))
 
 /-- Correspondence is conditional on both producer judgements. Neither
 the physical through cut nor the answer carried in an applied receipt is

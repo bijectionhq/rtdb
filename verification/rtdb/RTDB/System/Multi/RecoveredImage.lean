@@ -41,8 +41,8 @@ structure Ledger where
   entries : List Resolution
 
 def pays (db through : Nat) (ledger : Ledger) (debt : Closure) (entry : Resolution) : Bool :=
-  entry.member == db && _root_.decide (entry.version ≤ through) &&
-    (ledger.marked db).any (fun mark => _root_.decide (entry.version ≤ mark)) &&
+  entry.member == db && Decidable.decide (entry.version ≤ through) &&
+    (ledger.marked db).any (fun mark => Decidable.decide (entry.version ≤ mark)) &&
     entry.resolves.contains (debt.issuer, debt.position)
 
 def outstanding (db through : Nat) (ledger : Ledger) (birth : List Closure) :=
@@ -232,13 +232,14 @@ theorem coherent_step {r : Retained.State A} (h : Coherent r) (e : Retained.Even
   | tx grant =>
     simp only [Retained.step] at found
     split at found
-    · split at found
+    · dsimp only at found
+      split at found
       · cases found
         cases body
         exact ⟨rfl, rfl⟩
       · exact h k row tx found body
     · exact h k row tx found body
-  | erase _ | restore .. =>
+  | erase _ | restore _ _ =>
     simp only [Retained.step, Retained.redact] at found
     cases present : r.rows k with
     | none => simp [present] at found
@@ -297,6 +298,7 @@ theorem directory_step (r : Retained.State A) (h : Coherent r) (e : Retained.Eve
     · unfold directory
       congr 1
       funext k
+      dsimp only
       split
       · rfl
       · unfold base
@@ -312,7 +314,7 @@ theorem directory_step (r : Retained.State A) (h : Coherent r) (e : Retained.Eve
       cases r.rows k with
       | none => rfl
       | some row => cases body : row.body <;> simp [keep, body]
-  | floor _ | erase _ | restore .. =>
+  | floor _ | erase _ | restore _ _ =>
     simp only [Retained.step, Retained.redact, directory]
     congr 1
     funext k
@@ -461,7 +463,7 @@ theorem Published.history (pub : Published line src store i n s ref) (inj : Chai
     CheckpointCovers H d0 (states i) n := by
   have reach := (line.prefixAt i).rooted.syncTrace.reachable
   have chain := ((reachable_inv inj reach).verified_history pub.verified).1
-  have cover := CheckpointCovers.of_verified inj reach pub.verified pub.through.ge
+  have cover := CheckpointCovers.of_verified inj reach pub.verified (Nat.le_of_eq pub.through.symm)
   rw [pub.through] at chain
   rw [pub.emitted]
   exact ⟨pub.through, rfl, chain, cover⟩
@@ -587,7 +589,7 @@ theorem Protected.inherited_exact [DecidableEq D]
       rw [floor] at ok
       cases ok
       exact ⟨exactRef, parent.symm.trans db, owner.symm.trans target, pinned,
-        rfl, rfl, pos, pos.le.trans inRange, congrArg Header.frontier bytes,
+        rfl, rfl, pos, Nat.le_trans (Nat.le_of_eq pos) inRange, congrArg Header.frontier bytes,
         (congrArg (fun c => c.time) same.symm).trans time, rfl, debts⟩
   · contradiction
 
@@ -670,7 +672,7 @@ theorem Placement.writes {E : Type} (p : Placement line src store i n xs s)
     (binding : Binding store) (writes : A → List E)
     {tx : Retained.Tx A} (member : Retained.Event.tx tx ∈ events xs) :
     (Retained.replayMutations writes (events xs)).filter
-      (fun pair => _root_.decide (pair.1.request.slot = tx.request.slot)) =
+      (fun pair => Decidable.decide (pair.1.request.slot = tx.request.slot)) =
         Retained.mutations writes tx :=
   ordered_mutations (p.sound binding).1.journal.ordered writes member
 
@@ -931,7 +933,7 @@ private def openedA (registration : Register (Token V)) (xs : Chunk V A) : Opene
   loss := none
   found := rfl
   checkedBasis :=
-    ⟨⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩, by intro h; cases h, rfl,
+    ⟨⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩, (by intro h; cases h), rfl,
      ⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩,
      True.intro, rfl, rfl, rfl, rfl, rfl⟩
   raised := Nat.le_refl _
@@ -1133,12 +1135,13 @@ private def opened (sample : Core.Time) : Option (Material × Directory Nat) := 
   let state := Retained.project [.tx (decision sample), .floor 100]
   return decodePages (writePages ⟨m, state⟩) m.owed
 
+set_option synthInstance.maxSize 1024 in
 theorem fork_and_debt :
     (opened 90).map (fun p => (p.1.catalog.archive, p.1.catalog.hot.live, p.1.catalog.hot.erased,
         p.1.catalog.hot.floor, p.1.pins.map Pin.held, p.1.owed, p.2.floor)) =
       some ([(71, [file])], [], [46], 42, [start.catalog], [debt], some 100) ∧
     (opened 90).bind (fun p => change 1 9 p.1 ⟨49, .offload { winner with key := 72 }⟩) = none := by
-  decide
+  constructor <;> decide
 
 private def parent : RootRef Nat Nat := ⟨1, 7, 81, 92, 3⟩
 private def heldBirth : Birth Nat := ⟨parent, ⟨2, 1, 47, some 120⟩, [debt]⟩
@@ -1213,7 +1216,7 @@ theorem inherited_restart :
     childRead 49 (some 48) = some (.opened file, debt.units, [debt]) ∧
     childRead 48 (some 49) = some (.opened file, debt.units, [debt]) ∧
     childRead 49 (some 49) = some (.opened file, debt.units, []) := by
-  decide
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> decide
 
 theorem separate_samples :
     decision 90 ≠ decision 100 ∧
