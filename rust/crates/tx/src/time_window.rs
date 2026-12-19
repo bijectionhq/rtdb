@@ -24,7 +24,7 @@ use crate::model::GuardedWrite;
 /// Checks a request's lower window bound `not_before` against the keeper-witnessed lower bound `witnessed_lo`.
 ///
 /// Returns `Some(retry_after)` (`not_before - witnessed_lo`) when `witnessed_lo < not_before`, admitting only when
-/// `witnessed_lo >= not_before`. Because `time::assign` returns at least `witnessed.upper() >= witnessed.lower()`,
+/// `witnessed_lo >= not_before`. Because the writer's witnessed grant assigns at least `witnessed.upper() >= witnessed.lower()`,
 /// a committed write is never before `not_before`.
 pub fn check_not_before(not_before: Option<Timestamp>, witnessed_lo: Timestamp) -> Option<Duration> {
     let start = not_before?;

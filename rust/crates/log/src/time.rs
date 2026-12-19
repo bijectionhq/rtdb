@@ -484,7 +484,7 @@ impl KeeperTime {
 /// The floor is the larger of the fresh `lo` and a retained floor whose policy covers `policy_floor`; a retained floor
 /// under a narrower policy is never relabelled under a wider one. When that floor passes `hi`, the ceiling rises to it:
 /// every span the meet admits began at or before `hi`, so the raised ceiling stays sound, and [`Witnessed`]'s
-/// `lower <= upper`, which `rtdb_tx::time::assign`, `time_window::check_not_before`, fork birth times and the decision
+/// `lower <= upper`, which the writer's witnessed grant (`rtdb_writer` `grant_witnessed`), `time_window::check_not_before`, fork birth times and the decision
 /// frame rely on, holds without refusing an honest overlapping round.
 fn advance_retained(retained: &mut Option<(i64, ClockBounds)>, lo: i64, hi: i64, policy_floor: ClockBounds) -> (i64, i64) {
     debug_assert!(lo <= hi, "an enclosing interval is ordered");

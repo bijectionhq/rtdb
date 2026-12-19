@@ -23,7 +23,6 @@ pub mod values;
 pub mod system_time;
 pub mod time_window;
 pub mod valid_time;
-pub mod time;
 
 pub use values::*;
 

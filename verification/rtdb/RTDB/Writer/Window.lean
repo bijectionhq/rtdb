@@ -85,7 +85,7 @@ def Dispatched.weight {Body : Type} : Dispatched Body → Nat
 
 variable {Key Body : Type} [DecidableEq Key] [DecidableEq Body]
 
-/-- `time::assign` over the witnessed upper bound: at least `hi`, strictly after the predecessor. -/
+/-- `system_time::assign` over the witnessed upper bound (the writer's witnessed grant): at least `hi`, strictly after the predecessor. -/
 def assign (predecessor : Option Int) (hi : Int) : Int :=
   match predecessor with
   | none => hi

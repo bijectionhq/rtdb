@@ -8,7 +8,7 @@ namespace RTDB.System.Assumptions
 
 open Core.History.Time
 
-/-- `rtdb_tx::time::assign`: a decision's system time is the least addressable time at or after its keeper round's
+/-- `rtdb_tx::system_time::assign` observing the round's witnessed upper bound (the writer's witnessed grant): a decision's system time is the least addressable time at or after its keeper round's
 witnessed upper bound and after its predecessor. It never precedes the true start of that round, and it stays within any
 ceiling at or above the witnessed upper bound exactly when the predecessor leaves room. No host wall clock enters. -/
 theorem witnessed_assignment_follows_round_start
@@ -126,7 +126,7 @@ theorem armed_wait_lapses_after_its_length
 open Logkeeper.WitnessedTime in
 /-- `rtdb_log::time::advance_retained`, total: the retained floor survives drift and meets the fresh round's enclosing
 interval `[lo, hi]`; when the merged floor passes `hi` the ceiling rises to it, keeping `Witnessed`'s `lower ≤ upper`
-(which `rtdb_tx::time::assign`, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
+(which the writer's witnessed grant, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
 refusing `Overlap.rtdbAdvance`. -/
 def keeperAdvance (retained : Option Int) (lo hi : Int) : Int × Int :=
   let merged := match retained with | some r => max r lo | none => lo
