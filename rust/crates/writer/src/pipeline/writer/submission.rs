@@ -1715,6 +1715,7 @@ mod tests {
         let status = Observations {
             status: watch::channel(WriterStatus::of(&writer)).0,
             fresh: Arc::new(std::sync::Mutex::new(None)),
+            register: Arc::new(std::sync::Mutex::new(None)),
             snapshot: watch::channel(None).0,
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
@@ -2052,6 +2053,7 @@ mod tests {
         let status = Observations {
             status: watch::channel(WriterStatus::of(&writer)).0,
             fresh: Arc::new(Mutex::new(None)),
+            register: Arc::new(Mutex::new(None)),
             snapshot: watch::channel(None).0,
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
@@ -2751,6 +2753,7 @@ mod tests {
         let status = Observations {
             status: watch::channel(WriterStatus::of(&database)).0,
             fresh: Arc::new(Mutex::new(None)),
+            register: Arc::new(Mutex::new(None)),
             snapshot: watch::channel(None).0,
         };
         let mut revocations = RevocationPoll::new(database.monotonic().now());
@@ -3002,6 +3005,7 @@ mod tests {
         let status = Observations {
             status: watch::channel(WriterStatus::of(&database)).0,
             fresh: Arc::new(Mutex::new(None)),
+            register: Arc::new(Mutex::new(None)),
             snapshot: watch::channel(None).0,
         };
         let mut revocations = RevocationPoll::new(database.monotonic().now());

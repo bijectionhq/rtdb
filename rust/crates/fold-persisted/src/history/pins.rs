@@ -133,7 +133,8 @@ impl Retention {
     /// the placements it freed (RTDB.Core.PinSettlement `step` on `refuse`).
     pub(crate) fn refuse_request(&mut self, request: &[u8; 32], witnessed_lo: Option<Timestamp>) {
         self.expire_pins(witnessed_lo);
-        self.refused.retain(|_, until| !rtdb_value::lapse::lapsed(*until, witnessed_lo));
+        self.refused = self.refused.iter().filter(|(_, until)| !rtdb_value::lapse::lapsed(**until, witnessed_lo))
+            .map(|(request, until)| (*request, *until)).collect();
         let freed = self.pins.values()
             .filter(|pin| pin.settling == Some(PinSettling { request: *request, on: SettlesOn::Refusal }))
             .map(|pin| pin.expires).max();
