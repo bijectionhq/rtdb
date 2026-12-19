@@ -37,6 +37,8 @@ struct Redemption {
     /// `(database_name, slice_spec, scan_confined_in_query)`.
     partition: Option<(String, PartitionSliceSpec, bool)>,
     analytical_memory: Option<Arc<MemoryBudget>>,
+    /// A stateless read's cut-view permit, held with the stream until its last batch (`CutView` CV4).
+    _view: Option<Box<dyn Send + Sync>>,
 }
 
 // Independently executing a sort and taking every Nth output row on
@@ -710,6 +712,7 @@ impl Service {
             deadline,
             partition: partition_meta,
             analytical_memory: Some(isolated),
+            _view: Some(opened.view),
         }))
     }
 
@@ -870,6 +873,7 @@ impl Service {
             deadline,
             partition: partition_meta,
             analytical_memory,
+            _view: None,
         })))
     }
 

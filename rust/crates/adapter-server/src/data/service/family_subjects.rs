@@ -729,7 +729,7 @@ impl FamilySubjects {
                 authority.check().await.map_err(member_error)?;
                 Ok(page)
             }
-            FamilyMemberTarget::Dormant(database) if !routed => {
+            FamilyMemberTarget::Dormant { database, hold: _view } if !routed => {
                 if database.database_id() != member.0 {
                     return Err(protected());
                 }

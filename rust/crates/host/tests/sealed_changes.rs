@@ -26,14 +26,14 @@ use rtdb_auth::{
     Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{PoolLogs, head_access::{HeadAccess, SealedChangesReader}};
+use rtdb_cell::{PoolLogs, head_access::HeadAccess};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, TerminalRegisters, cas_at};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
-use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, register_database, seal_with_hold}};
+use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, cut_views, register_database, sealed_changes_reader, seal_with_hold}};
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_value::{
@@ -265,7 +265,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
     let at = receipt.basis.version();
     let through = Version(at.0 + 1);
     let access = HeadAccess::new(DueStore::in_memory(), Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
-    let reader = || SealedChangesReader::new(Pool::new("pool"), cell.storage().clone());
+    let reader = || sealed_changes_reader(&cell);
     let passive = access.open_owner_archive(&reader(), "pool", database).await.unwrap();
     assert!(!access.advance_idle_owner_time("pool", &passive, at, through).await.unwrap());
 
@@ -321,7 +321,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     cell.logs().set_time(125);
     seal_with_hold(&logs, &registers, "orders", db, Db(Uuid::from_u128(0x4e32)), None, Some(Timestamp(1_000))).await;
     let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
-        sealed_changes_reader: Some(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone())), ..Default::default()
+        sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let authorized = route.bind(reader(&["orders"]).await, None);
     let mut request = sealed_request(db, after, Some(through), 10);
@@ -360,7 +360,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         None,
         Cell::new("cell"),
     ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
-        sealed_changes_reader: Some(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone())), ..Default::default()
+        sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let route = heads;
 
@@ -599,7 +599,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         None,
         Cell::new("cell"),
     ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
-        sealed_changes_reader: Some(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone())), ..Default::default()
+        sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let route = heads;
 
@@ -948,7 +948,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
 
     let runtime = rtdb_host::database_runtime::install();
     let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs, None, Cell::new("cell")), runtime.frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
-        sealed_changes_reader: Some(SealedChangesReader::new(pool.clone(), cell.storage().clone())), ..Default::default()
+        sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let read = RightSet::only(Right::Read);
     let (running, mut client) = serve_directory(heads, &[
@@ -1028,7 +1028,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         None,
         Cell::new("cell"),
     ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
-        sealed_changes_reader: Some(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone())), ..Default::default()
+        sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let route = heads;
 
@@ -1277,7 +1277,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let registers = DueStore::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
-        sealed_changes_reader: Some(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone())), ..Default::default()
+        sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let db = Db(Uuid::from_u128(61));
     let successor = Db(Uuid::from_u128(62));
@@ -1459,8 +1459,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let registers = DueStore::in_memory();
     register_database(&registers, "parent", Db(parent_id)).await;
     let reads = PoolReads::new(PoolReadsParts {
-        cell: Cell::new("cell"), pool, registers,
-        log: logs.clone(), opener: cell.storage().clone(), max_followed: 2,
+        cell: Cell::new("cell"), registers, views: cut_views(&cell), max_followed: 2,
     });
     let child_history = reads.family_subject_history(child_id.into());
     let root_history = reads.family_subject_history(parent_id.into());
@@ -1502,8 +1501,9 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     assert!(reads.admit_family_member(DatabaseId::from(parent_id), None, &root_only).await.is_ok());
     assert!(reads.admit_family_member(child, None, &root_only).await.is_err());
     let read_parked = async || {
-        let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
-        let attachment = HostedDatabase::new(handle, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
+        let FamilyMember::Dormant(view) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
+        let (attachment, _view) = view.into_hosted(Arc::clone(&cell.memory));
+        let attachment = attachment.with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
         let mut position = Default::default();
         let mut hits = Vec::new();
         for _ in 0..64 {

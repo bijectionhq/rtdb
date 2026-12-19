@@ -340,13 +340,15 @@ pub struct AgentParts {
     pub standing: Receiver<Standing>,
     pub options: AgentOptions,
     pub read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
+    /// The node's one cut-view opener, shared with its retained-history reads.
+    pub views: crate::cut_views::CutViews,
 }
 
 impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
             network, job_client, monotonic, wall, identity, registers, logs, databases,
-            attachments, addr, standing, options, read_placement,
+            attachments, addr, standing, options, read_placement, views,
         } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
@@ -396,7 +398,7 @@ impl Agent {
             ));
             NodeServing::new(
                 me.clone(), Arc::clone(&monotonic), acts, seats, presence.clone(), standing, databases.clone(),
-                jobs, attachments, route_control, &options,
+                jobs, attachments, route_control, &options, views,
             )
         });
         let exit = CancellationToken::new();

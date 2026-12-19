@@ -15,6 +15,7 @@ use rtdb_writer::DatabaseOpener;
 use std::sync::Arc;
 
 use rtdb_database::{DatabaseHandle, ReplicaRead};
+use crate::cut_views::CutViews;
 use crate::followers::{Followers, StandingScope, open_pool_follower};
 use crate::fresh::FreshProbes;
 use rtdb_database::read_capture::CapturedHead;
@@ -29,12 +30,10 @@ pub use family::{FamilyMember, FamilyRoster};
 /// What a pool member's reads are built over.
 pub struct PoolReadsParts {
     pub cell: Cell,
-    pub pool: Pool,
     pub registers: DueStore,
-    /// The pool's own log, whose databases the reads follow.
-    pub log: PoolLog,
-    /// Opens a followed database's read-only seat.
-    pub opener: DatabaseOpener,
+    /// The pool's one cut-view opener: its pool, its log, whose databases the reads follow, and the opener of their
+    /// read-only seats. A family member's one-off read opens a view through it.
+    pub views: CutViews,
     /// How many databases the member follows at once.
     pub max_followed: usize,
 }
@@ -45,15 +44,17 @@ pub struct PoolReads {
     registers: DueStore,
     log: PoolLog,
     opener: DatabaseOpener,
+    views: CutViews,
     followers: Followers<logkeeper_contract::HeadVersion>,
     probes: FreshProbes,
 }
 
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
-        let PoolReadsParts { cell, pool, registers, log, opener, max_followed } = parts;
+        let PoolReadsParts { cell, registers, views, max_followed } = parts;
+        let (pool, log, opener) = (views.pool().clone(), views.log().clone(), views.opener().clone());
         let probes = FreshProbes::new(log.clone());
-        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed), probes }
+        Self { cell, pool, registers, log, opener, views, followers: Followers::new(max_followed), probes }
     }
 
     pub fn pool(&self) -> &Pool { &self.pool }
@@ -215,12 +216,15 @@ mod tests {
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
     use rtdb_value::{id::{EntityId, TableRef}, value::Value};
 
+    fn views(pool: Pool, log: PoolLog, opener: &DatabaseOpener) -> CutViews {
+        CutViews::new(pool, log, opener.clone(), rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64)
+    }
+
     fn pool_reads(cell: &HostedCell) -> PoolReads {
         let scope = CellLogs::scope();
         PoolReads::new(PoolReadsParts {
-            cell: Cell::new(scope.cell.as_str()), pool: Pool::new(scope.pool.name.as_str()),
-            registers: DueStore::in_memory(), log: cell.logs().observer_pool(),
-            opener: cell.storage().clone(), max_followed: 2,
+            cell: Cell::new(scope.cell.as_str()), registers: DueStore::in_memory(),
+            views: views(Pool::new(scope.pool.name.as_str()), cell.logs().observer_pool(), cell.storage()), max_followed: 2,
         })
     }
 
@@ -335,8 +339,7 @@ mod tests {
             records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         }
         let reads = PoolReads::new(PoolReadsParts {
-            cell, pool, registers, log: host.logs().observer_pool(), opener: host.storage().clone(),
-            max_followed: 1,
+            cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
         let absent = reads.admit("absent", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err();
         assert!(absent.is_gone());
@@ -354,10 +357,8 @@ mod tests {
         let scope = CellLogs::scope();
         let reads = PoolReads::new(PoolReadsParts {
             cell: Cell::new(scope.cell.as_str()),
-            pool: Pool::new(scope.pool.to_string()),
             registers: DueStore::new(RegisterStore::in_memory().space().clone()),
-            log: cell.logs().observer_pool(),
-            opener: cell.storage().clone(),
+            views: views(Pool::new(scope.pool.to_string()), cell.logs().observer_pool(), cell.storage()),
             max_followed: 2,
         });
         let db_id = DatabaseId::from(id);

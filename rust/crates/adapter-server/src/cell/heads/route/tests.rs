@@ -2392,7 +2392,6 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
 
 #[tokio::test]
 async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming() {
-    use rtdb_cell::head_access::SealedChangesReader;
     use rtdb_lineage::lineage_secrets::write_birth;
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell_due::fired_dues::FiredDue;
@@ -2410,10 +2409,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
     let founder = Uuid::from_u128(101);
     write_birth(storage.storage().store(), founder, founder).await.unwrap();
-    let fixture = Fixture::with_root_fetch(DueStore::new(store.clone()), None, CellHeadsCollaborators {
-        sealed_changes_reader: Some(SealedChangesReader::new(pool.clone(), storage.storage().clone())),
-        ..Default::default()
-    });
+    let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
     let objects = fixture.registers.directory().shared().objects();
     let log = fixture.logs.of(&pool).await.unwrap();
     for (name, feed, ordinal) in [

@@ -135,7 +135,8 @@ pub trait FamilyMemberRouting: Send + Sync {
 
 pub enum FamilyMemberTarget {
     Writer(WriterTarget),
-    Dormant(HostedDatabase),
+    /// A parked or ended member read through a cut view, whose permit `hold` keeps until the page is served.
+    Dormant { database: HostedDatabase, hold: Box<dyn Send + Sync> },
 }
 
 /// Placement for the pool node that initiates and certifies head reads.

@@ -142,6 +142,8 @@ pub const ROW_DEADLINE_UNRESOLVED: Code = Code::new("rtdb.cell/row-deadline-unre
 /// enforced, so the fire fails loudly and the cell raises an incident. A row genuinely removed ends its slot first, and
 /// its due is forgotten, so it never reaches this.
 pub const ROW_DEADLINE_SLOT_MISSING: Code = Code::new("rtdb.cell/row-deadline-slot-missing", Kind::Fault(FaultKind::Internal));
+/// A cut view opened at a head-register version other than the one its caller observed and derived its read from.
+pub const VIEW_HEAD_MOVED: Code = Code::new("rtdb.cell/view-head-moved", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_READ_MOVED: Code = Code::new("rtdb.cell/row-deadline-read-moved", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SEAL: Code = Code::new("rtdb.multi/seal", Kind::Fault(FaultKind::Internal));
 pub const SEAL_TERMINAL: Code = Code::new("rtdb.multi/seal-terminal", Kind::Incorrect(IncorrectKind::Invalid));
@@ -190,7 +192,8 @@ pub const FOLLOWER_READS: Code = Code::new("rtdb.edge/follower-reads", Kind::Uns
 /// A draining read follower was relayed a read: it takes no new one, and the node relays it elsewhere.
 pub const FOLLOWER_DRAINING: Code = Code::new("rtdb.edge/follower-draining", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupported(UnsupportedKind::Unsupported));
-/// A stateless analytical reader already holds its bound of per-read views: the read takes no new one and may retry.
+/// The pool's one cut-view opener already holds its bound of open views, whatever their head selector: the read takes no
+/// new one, never queues, and may retry (`CutView` CV4).
 pub const ANALYTICAL_VIEWS_FULL: Code = Code::new("rtdb.analytical/views-full", Kind::Busy(BusyKind::Busy));
 /// A shard peer asked a node that holds no home of a database of more than one shard.
 pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));

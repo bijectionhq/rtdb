@@ -101,12 +101,12 @@ impl NodeServing {
         presence: Arc<NodePresence>, standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>,
         jobs: Arc<JobDispatcher>, attachments: Arc<dyn LocalAttachments>,
         control: Arc<crate::peer::control_client::ControlLifecycleClient>,
-        options: &AgentOptions,
+        options: &AgentOptions, views: crate::cut_views::CutViews,
     ) -> Self {
         let admission = Admission::new(options.admission, Arc::clone(&monotonic));
         let reads = crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
-            cell: seats.cell().clone(), pool: seats.pool().clone(), registers: seats.registers().clone(),
-            log: seats.pool_log().clone(), opener: databases.opener().clone(), max_followed: options.admission.max_followed,
+            cell: seats.cell().clone(), registers: seats.registers().clone(), views,
+            max_followed: options.admission.max_followed,
         });
         Self {
             residency: Arc::clone(acts.residency()),

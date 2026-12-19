@@ -2,14 +2,15 @@
 
 use std::sync::Arc;
 
+use crate::cut_views::CutView;
 use logkeeper_contract::{Head, PoolId};
-use rtdb_database::{DatabaseHandle, ReadAdmission, read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_history::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
 use rtdb_writer::{
-    DatabaseOpener, WriterHandle,
+    DatabaseOpener,
     cut_evidence::{CertifiedHomePage, HOME_OWNER, HomeArchive, owner_certificate_required, single_log_scope_owner},
 };
 use uuid::Uuid;
@@ -45,16 +46,14 @@ impl ArchiveOwnerCertificate {
     }
 }
 
-/// A passively opened Home and its retained sealed stream.
+/// A passively opened Home and its retained sealed stream, read through one cut view held for the archive's life.
 pub struct OwnerArchive {
     pub(super) home: CapturedHead,
     pub(super) home_pool: Pool,
     pub(super) applied: Version,
-    pub(super) stream: Arc<WriterHandle>,
-    pub(super) handle: DatabaseHandle,
+    pub(super) view: CutView,
     pub(super) opener: DatabaseOpener,
     pub(super) archive: HomeArchive,
-    pub(super) admission: ReadAdmission,
     pub(super) floor: RestorableFloor,
     pub(super) terminal: bool,
     pub(super) idle_beacon: Option<Arc<dyn IdleBeacon>>,
@@ -72,16 +71,16 @@ pub struct LiveOwner {
 impl OwnerArchive {
     pub fn home(&self) -> &CapturedHead { &self.home }
 
-    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.handle.read_tokens() }
+    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.view.handle().read_tokens() }
 
     pub async fn current_counter_owner(&self, owner: u32, database: Uuid) -> Result<CapturedHead> {
         if owner != HOME_OWNER || database != self.archive.log().database() {
             return Err(owner_certificate_required(self.home.cut().basis.version()));
         }
-        Ok(self.admission.admit_owner(&self.home))
+        Ok(self.view.admission().admit_owner(&self.home))
     }
 
-    pub fn files(&self) -> DatabaseFiles { self.handle.files() }
+    pub fn files(&self) -> DatabaseFiles { self.view.handle().files() }
 
     pub fn floor(&self) -> RestorableFloor { self.floor }
 
@@ -100,7 +99,7 @@ impl OwnerArchive {
         if owner != HOME_OWNER {
             return Err(owner_certificate_required(Version(cut.version)));
         }
-        Ok(self.admission.admit_owner(&self.home))
+        Ok(self.view.admission().admit_owner(&self.home))
     }
 
     pub async fn live_owner(&self, cells: &CellRange) -> Result<LiveOwner> {
@@ -121,6 +120,6 @@ impl OwnerArchive {
     }
 
     pub async fn check_family_closure(&self) -> Result<()> {
-        self.handle.require_current_family(&rtdb_database::read_progress::InflightBasis::of(&self.home)).await
+        self.view.handle().require_current_family(&rtdb_database::read_progress::InflightBasis::of(&self.home)).await
     }
 }

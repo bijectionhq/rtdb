@@ -348,7 +348,7 @@ impl World {
         use fixtures::sealed::{CellLogs, register_database, seal_with_hold};
         use rtdb_adapter_server::cell::heads::route::NodeHeads;
         use rtdb_adapter_server::verbs;
-        use rtdb_cell::head_access::{HeadAccess, SealedChangesReader};
+        use rtdb_cell::head_access::HeadAccess;
         use rtdb_cell_due::due_store::DueStore;
         use rtdb_store::register::{Cell, Db, Pool};
         use rtdb_value::timestamp::Timestamp;
@@ -368,7 +368,7 @@ impl World {
             Some(Timestamp(1_000_000_000))).await;
         let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")),
             &rtdb_history::frame_facts::AlignedFacts, rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
-        sealed_changes_reader: Some(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone())), ..Default::default()
+        sealed_changes_reader: Some(crate::fixtures::sealed::sealed_changes_reader(cell)), ..Default::default()
     });
         let auth = Authenticator::open(auth_config(), self.running.node.memory().clone(), self.running.node.monotonic(), None)
             .await.unwrap();

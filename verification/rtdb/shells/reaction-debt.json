@@ -69,7 +69,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "hosted checks live custody and returns the same slot root and cut that supplied both states": "let roots = read\\.roots;[\\s\\S]*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;\\s*read\\.confirm\\(\\)\\.await\\?;\\s*read\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(ReactionDebtRead \\{ holder, through: head\\.cut\\(\\), slots_root: roots\\.slots, debt \\}\\)"
+        "hosted checks live custody and returns the same slot root and cut that supplied both states": "let roots = read\\.roots;[\\s\\S]*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;\\s*read\\.confirm\\(\\)\\.await\\?;\\s*read\\.view\\.handle\\(\\)\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(ReactionDebtRead \\{ holder, through: head\\.cut\\(\\), slots_root: roots\\.slots, debt \\}\\)"
       }
     }
   ]

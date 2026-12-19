@@ -528,7 +528,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
         .filter(|marker| matches!(marker.kind, rtdb_cell_due::due_queue::DueKind::AfterErase))
         .collect::<Vec<_>>();
     assert_eq!(copied, [copied_follow_up]);
-    let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
+    let reader = sealed_reader(&to, &to_log, cell.storage());
     let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
         crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), None, 4);
     assert!(pending().await.is_err(), "the adopted head still carries its move fence");
@@ -733,7 +733,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     assert_eq!(log.head().await.unwrap(), suspended_head);
 
     let heads = HeadAccess::new(registers.clone(), logs, None, cell_name.clone());
-    let reader = SealedChangesReader::new(pool.clone(), cell.storage().clone());
+    let reader = sealed_reader(&pool, &pool_log, cell.storage());
     let selection = RowRange { table: None, start: b"", end: None };
     let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), db.0, crate::head_access::PendingScope::of_rows(selection), None, 4)
         .await.ok().expect("pending_row_dues succeeds while suspended");
@@ -956,7 +956,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &timer("armed_above", 30_000, armed_above_id))).await.unwrap());
 
     let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new(cell_id.as_str()));
-    let reader = SealedChangesReader::new(pool.clone(), storage.clone());
+    let reader = sealed_reader(&pool, &pool_log, &storage);
     let selection = || crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None });
     let pre_restore_page = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 1)
         .await.ok().expect("pre-restore pending_row_dues page 1");
@@ -1231,4 +1231,10 @@ async fn fire(registers: &DueStore, logs: &PoolLog, marker: &DueMarker) -> Resul
         return Err(invalid("The row deadline payload does not match the marker".into()));
     }
     fire_due(registers, logs, &marker.pool, db, &(&due).into(), &MemoryBudget::new(1 << 20)).await
+}
+
+fn sealed_reader(pool: &Pool, log: &PoolLog, storage: &rtdb_writer::DatabaseOpener) -> SealedChangesReader {
+    SealedChangesReader::new(crate::cut_views::CutViews::new(
+        pool.clone(), log.clone(), storage.clone(), MemoryBudget::new(64 << 20), 1 << 20, 64,
+    ))
 }

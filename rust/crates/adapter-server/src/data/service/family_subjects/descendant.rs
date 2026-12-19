@@ -115,7 +115,7 @@ impl FamilySubjects {
                 attachment.placed().authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
                 (None, Some(attachment), MemberRead::Writer, Some(hold))
             }
-            FamilyMemberTarget::Dormant(database) if !routed => (Some(database), None, MemberRead::Dormant, None),
+            FamilyMemberTarget::Dormant { database, hold } if !routed => (Some(database), None, MemberRead::Dormant, Some(hold)),
             _ => return Err(incomplete()),
         };
         let database = attached.as_ref().map(|attachment| attachment.placed()).or(database.as_ref()).ok_or_else(incomplete)?;

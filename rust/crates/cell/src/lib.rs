@@ -35,6 +35,7 @@ pub mod admin;
 pub mod agent;
 pub mod analytical_pool;
 pub mod control;
+pub mod cut_views;
 pub mod databases;
 pub mod decide;
 mod disposal;

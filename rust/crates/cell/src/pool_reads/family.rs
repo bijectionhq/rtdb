@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::standing::Standing;
 use super::*;
+use crate::cut_views::{CutView, HeadSelector};
 
 const CROSS_POOL: Code = Code::new(
     "typed.family-subject-scan.cross-pool",
@@ -21,7 +22,8 @@ const CROSS_POOL: Code = Code::new(
 
 pub enum FamilyMember {
     Hot,
-    Dormant(Arc<DatabaseHandle>),
+    /// A parked or ended member, read through one cut view held for the scan's page.
+    Dormant(CutView),
 }
 
 /// Passive progress collecting a fixed roster before opening member cuts.
@@ -257,23 +259,21 @@ impl PoolReads {
         Ok(())
     }
 
-    /// Inspect the local pool's head and open a checked read-only attachment if it has no writer.
+    /// Inspect the local pool's head and, if it has no writer, open a cut view of its recorded or ended prefix.
     pub async fn family_member(&self, member: DatabaseId) -> Result<FamilyMember> {
         let (log, head) = self.family_head(member).await?;
-        let reader = match &head.value {
+        let selector = match &head.value {
             Head::Hot { .. } => return Ok(FamilyMember::Hot),
             Head::Cold(image) => {
-                let fresh = FreshProbe::new(log.clone()).cut().await?;
+                let fresh = FreshProbe::new(log).cut().await?;
                 if !matches!(fresh, FreshCut::Cold { through, .. } if through == image.cut.through)
                 {
                     return Err(incomplete());
                 }
-                self.opener.recorded_reader_at_head(log, head).await?
+                HeadSelector::Recorded(head)
             }
-            Head::End { .. } => self.opener.ended_member_reader(log, head).await?,
+            Head::End { .. } => HeadSelector::Ended(head),
         };
-        Ok(FamilyMember::Dormant(Arc::new(DatabaseHandle::open(
-            Arc::new(reader),
-        ))))
+        Ok(FamilyMember::Dormant(self.views.open_cut_view(member, selector).await?))
     }
 }

@@ -111,7 +111,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "The node installs the owner-time client and protocol": "let beacon = Arc::new\\(RemoteIdleBeacon::new\\(route, dial\\)\\);\\s*let reader = SealedChangesReader::new\\(pool\\.clone\\(\\), databases\\.opener\\(\\)\\.clone\\(\\)\\)\\.with_idle_beacon\\(beacon\\);\\s*let heads = NodeHeads::new\\(settings\\.access, settings\\.runtime\\.frame_facts\\(\\), CellHeadsCollaborators \\{(?:(?!\\}\\);)[\\s\\S])*?sealed_changes_reader: Some\\(reader\\),(?:(?!\\}\\);)[\\s\\S])*?\\}\\);[\\s\\S]*?extension_protocols: vec!\\[\\s*Arc::new\\(IdleOwnerProtocol::new\\(Arc::clone\\(&agent\\)\\)\\),\\s*Arc::new\\(rtdb_adapter_server::admin::maintenance::Maintenance"
+        "The node installs the owner-time client and protocol": "let beacon = Arc::new\\(RemoteIdleBeacon::new\\(route, dial\\)\\);[\\s\\S]*?let reader = SealedChangesReader::new\\(views\\.clone\\(\\)\\)\\.with_idle_beacon\\(beacon\\);\\s*let heads = NodeHeads::new\\(settings\\.access, settings\\.runtime\\.frame_facts\\(\\), CellHeadsCollaborators \\{(?:(?!\\}\\);)[\\s\\S])*?sealed_changes_reader: Some\\(reader\\),(?:(?!\\}\\);)[\\s\\S])*?\\}\\);[\\s\\S]*?extension_protocols: vec!\\[\\s*Arc::new\\(IdleOwnerProtocol::new\\(Arc::clone\\(&agent\\)\\)\\),\\s*Arc::new\\(rtdb_adapter_server::admin::maintenance::Maintenance"
       }
     },
     {

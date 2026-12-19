@@ -695,7 +695,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_adapter_api::evidence::certificate::{verify_owner_change_page, verify_owner_pass_cut};
     use rtdb_adapter_server::cell::heads::route::NodeHeads;
     use rtdb_adapter_server::data::service::PoolData;
-    use rtdb_cell::head_access::{HeadAccess, SealedChangesReader};
+    use rtdb_cell::head_access::HeadAccess;
     use rtdb_adapter_api::evidence::certificate::ClientState;
     use rtdb_history::certificate::Selection;
     use rtdb_store::register::{Cell as CellId, Db, Pool};
@@ -735,7 +735,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), &AlignedFacts,
         CellHeadsCollaborators {
             pool_watch: Some(PoolWatch::new("pool".into(), monotonic, rtdb_effects::system::wall(), roots)),
-            sealed_changes_reader: Some(SealedChangesReader::new(pool, writer.cell.storage().clone())),
+            sealed_changes_reader: Some(crate::fixtures::sealed::sealed_changes_reader(&writer.cell)),
             ..Default::default()
         },
     );

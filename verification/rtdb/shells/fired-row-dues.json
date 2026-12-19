@@ -88,7 +88,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "pending due disclosure uses the selected owner image and its captured reader scope": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.handle\\.files\\(\\), row, scope\\)\\.await"
+        "pending due disclosure uses the selected owner image and its captured reader scope": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), row, scope\\)\\.await"
       }
     },
     {
@@ -96,7 +96,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "unrestricted pending dues check the captured Home row without requiring a declaration": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.handle\\.files\\(\\), row, scope\\)\\.await"
+        "unrestricted pending dues check the captured Home row without requiring a declaration": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), row, scope\\)\\.await"
       }
     },
     {

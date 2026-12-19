@@ -577,10 +577,10 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         match reads.family_member(member).await? {
-            FamilyMember::Dormant(handle) => {
+            FamilyMember::Dormant(view) => {
                 let access = reads.attachment_access(rtdb_store::register::Db(member.uuid())).await?;
-                Ok(FamilyMemberTarget::Dormant(
-                    rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&self.memory)).with_attachment_access(access)))
+                let (database, hold) = view.into_hosted(Arc::clone(&self.memory));
+                Ok(FamilyMemberTarget::Dormant { database: database.with_attachment_access(access), hold: Box::new(hold) })
             }
             FamilyMember::Hot => {
                 let origin = if origin.relayed { AdapterOrigin::Relay }
@@ -810,7 +810,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let session_state = session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
-    let ((server, server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy)) =
+    let ((server, server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, memory, session_state,
             effects.clone(), settings.network.clone(),
@@ -860,7 +860,15 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
                 let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
                 let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
-                let reader = SealedChangesReader::new(pool.clone(), databases.opener().clone()).with_idle_beacon(beacon);
+                // The node's one cut-view opener: retained-history reads, family member reads and every other one-off read
+                // share its floor, mask admission and `views-full` bound (`CutView` CV0, CV4).
+                let views = rtdb_cell::cut_views::CutViews::new(
+                    pool.clone(), own_log.clone(), databases.opener().clone(),
+                    Arc::clone(&databases.opener().settings().memory),
+                    usize::try_from(databases.opener().settings().cache_bytes).unwrap_or(usize::MAX),
+                    settings.agent.admission.max_open,
+                );
+                let reader = SealedChangesReader::new(views.clone()).with_idle_beacon(beacon);
                 let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
                     pool_watch: Some(PoolWatch::new(
                         pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
@@ -886,7 +894,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     analytical_directory: Some(Arc::clone(&analytical_directory)),
                     ..Default::default()
                 };
-                Ok((placed, (heads, databases, roots, demand_registration, (units, families), cold_tier_policy)))
+                Ok((placed, (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)))
             },
         )).await?;
     let pgwire = server.pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
@@ -956,6 +964,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         options: agent_options,
         read_placement: Some(Arc::new(move || demand.placement(read_clock.now()))),
+        views,
     }).await?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     agent.bind_pool_acts(&lifecycle_acts);
@@ -1098,7 +1107,7 @@ struct StatelessAnalyticalAdapter {
     node: rtdb_store::register::NodeId,
     pool: String,
     reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
-    views: std::sync::OnceLock<rtdb_cell::analytical_pool::CutViews>,
+    views: std::sync::OnceLock<rtdb_cell::cut_views::CutViews>,
 }
 
 impl StatelessAnalyticalAdapter {
@@ -1116,7 +1125,7 @@ impl StatelessAnalyticalAdapter {
 struct PoolStatelessAnalyticalPort {
     cell: rtdb_domain::names::CellName,
     pool: rtdb_domain::names::PoolName,
-    views: rtdb_cell::analytical_pool::CutViews,
+    views: rtdb_cell::cut_views::CutViews,
     reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
@@ -1208,7 +1217,7 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
         if let Some(requested) = member_scope {
             grant.reader_scope = grant.reader_scope.narrow_to_read_labels(requested)?;
         }
-        let (reader, read) = cancellation
+        let (reader, read, view) = cancellation
             .run_until_cancelled(self.views.open_at_basis(
                 grant.database_id,
                 cut,
@@ -1221,7 +1230,7 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
                     "Operation was cancelled",
                 )
             })??;
-        Ok(rtdb_session::OpenedStatelessRead { grant, reader, read })
+        Ok(rtdb_session::OpenedStatelessRead { grant, reader, read, view: Box::new(view) })
     }
 }
 
@@ -1246,9 +1255,12 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
         let views = self.views.get().ok_or_else(starting)?;
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         let feed_key = reads.feed_key(db_id).await?;
-        let (hosted, view) = views.open(db_id).await?;
+        let (hosted, view) = views
+            .open_cut_view(db_id, rtdb_cell::cut_views::HeadSelector::Latest)
+            .await?
+            .into_hosted(Arc::clone(views.memory()));
         let attachment = Arc::new(
-            hosted.with_attachment_access(access).with_capability_scope(self.pool.clone(), feed_key),
+            hosted.with_serving_role(rtdb_database::serving::ServingRole::StatelessAnalytical).with_attachment_access(access).with_capability_scope(self.pool.clone(), feed_key),
         );
         Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica { attachment, hold: Some(Box::new(view)) })
     }
@@ -1318,7 +1330,7 @@ async fn stateless_analytical_node(
     ));
     let session_state = staged_session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
-    let ((server, server_driver), (heads, opener, roots)) =
+    let ((server, server_driver), (heads, views, roots)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, Arc::clone(&settings.memory), session_state,
             effects.clone(), settings.network.clone(),
@@ -1345,7 +1357,7 @@ async fn stateless_analytical_node(
                 )?;
                 let opener = opener.with_replication(own_log.verifier.replication());
                 let cache_bytes = opener.settings().cache_bytes;
-                let views = rtdb_cell::analytical_pool::CutViews::new(
+                let views = rtdb_cell::cut_views::CutViews::new(
                     pool.clone(),
                     own_log.clone(),
                     opener.clone(),
@@ -1358,7 +1370,7 @@ async fn stateless_analytical_node(
                     Arc::new(PoolStatelessAnalyticalPort {
                         cell: realm.clone(),
                         pool: pool_name,
-                        views,
+                        views: views.clone(),
                         reads: Arc::clone(&pool_reads),
                         monotonic: Arc::clone(effects.monotonic()),
                         wall: Arc::clone(effects.wall()),
@@ -1379,16 +1391,14 @@ async fn stateless_analytical_node(
                     stateless_analytical: Some(stateless_analytical),
                     ..Default::default()
                 };
-                Ok((placed, (heads, opener, roots)))
+                Ok((placed, (heads, views, roots)))
             },
         )).await?;
     // The reader admits reads through `PoolReads` but follows no database: its reads open a cut view per read.
     let _ = adapter.reads.set(rtdb_cell::pool_reads::PoolReads::new(rtdb_cell::pool_reads::PoolReadsParts {
         cell,
-        pool: pool.clone(),
         registers: settings.registers.clone(),
-        log: settings.own_log.clone(),
-        opener,
+        views,
         max_followed: 1,
     }));
     let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())));

@@ -5,7 +5,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "OP2 a placed archive opens only the retained terminal or passive confirmed head": "reader\\.opener\\.reader_at_head\\(log\\.clone\\(\\),\\ observed,\\ buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\ None\\)\\.await\\?,\\ floor"
+        "OP2 a placed archive opens only the retained terminal or passive confirmed head": "let views = reader\\.views\\.in_pool\\(home\\.clone\\(\\), self\\.logs\\.of\\(&home\\)\\.await\\?\\);\\s*let view = views\\.open_cut_view\\(db_id, HeadSelector::Latest\\)\\.await\\?;\\s*view\\.require_register\\(&observed\\)\\?;"
       }
     },
     {

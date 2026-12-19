@@ -292,7 +292,12 @@ impl Fixture {
     pub(super) fn with_root_fetch(
         registers: DueStore, root_fetch: Option<Arc<dyn RootFetch>>, collaborators: CellHeadsCollaborators,
     ) -> Self {
-        Self::with_source(registers, root_fetch, Arc::new(EmptyAdvanceSource::default()), collaborators)
+        Self::with_source(registers, root_fetch, Arc::new(EmptyAdvanceSource::default()), collaborators, None)
+    }
+
+    /// A fixture whose retained-history reads open through a cut-view opener over the fixture's own pool log.
+    pub(super) fn with_sealed_changes(registers: DueStore, opener: rtdb_writer::DatabaseOpener) -> Self {
+        Self::with_source(registers, None, Arc::new(EmptyAdvanceSource::default()), CellHeadsCollaborators::default(), Some(opener))
     }
 
     pub(super) fn with_advance_source(
@@ -300,7 +305,7 @@ impl Fixture {
         root_fetch: Option<Arc<dyn RootFetch>>,
         source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
     ) -> Self {
-        Self::with_source(registers, root_fetch, source, CellHeadsCollaborators::default())
+        Self::with_source(registers, root_fetch, source, CellHeadsCollaborators::default(), None)
     }
 
     fn with_source(
@@ -308,7 +313,9 @@ impl Fixture {
         root_fetch: Option<Arc<dyn RootFetch>>,
         source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
         collaborators: CellHeadsCollaborators,
+        sealed_opener: Option<rtdb_writer::DatabaseOpener>,
     ) -> Self {
+        let mut collaborators = collaborators;
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
         let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default(), reads: Default::default() });
@@ -328,6 +335,13 @@ impl Fixture {
             log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),
             destination: Arc::clone(&destination),
         });
+        if let Some(opener) = sealed_opener {
+            let pool_log = PoolLog::new(Arc::clone(&log), memory.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id(), pool: pool_id() })
+                .with_scoped_heads(Arc::clone(&scoped_heads));
+            collaborators.sealed_changes_reader = Some(rtdb_cell::head_access::SealedChangesReader::new(rtdb_cell::cut_views::CutViews::new(
+                Pool::new("pool"), pool_log, opener, rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64,
+            )));
+        }
         let source = rtdb_cell_records::grant_roots::GrantSource::new(registers.directory().shared().clone(), Cell::new("cell"), Pool::new("pool"));
         let effects = rtdb_effects::system::effects();
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));

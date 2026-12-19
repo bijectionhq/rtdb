@@ -6,7 +6,7 @@ use rtdb_adapter_server::cell::heads::{
     route::{NodeHeads, PoolWatch},
 };
 use rtdb_adapter_server::verbs;
-use rtdb_cell::{PoolLogs, head_access::{HeadAccess, SealedChangesReader}};
+use rtdb_cell::{PoolLogs, head_access::HeadAccess};
 use rtdb_cell_records::records::{NameRecord, NamedRecord};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_crypto::{ConnectionProof, signed::Signed};
@@ -169,9 +169,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         )
     };
     let absent = heads(absent_records, Arc::clone(&before_access), None);
-    let private = heads(private_records.clone(), Arc::clone(&after_access), Some(SealedChangesReader::new(
-        pool.clone(), after.running.cell.storage().clone(),
-    )));
+    let private = heads(private_records.clone(), Arc::clone(&after_access), Some(crate::fixtures::sealed::sealed_changes_reader(&after.running.cell)));
     let request = cell::RouteRequest {
         database_id: db.0.as_bytes().to_vec().into(),
     };

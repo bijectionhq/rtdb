@@ -14,7 +14,8 @@ use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::PoolLogs;
-use rtdb_database::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
+use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
@@ -81,9 +82,11 @@ impl ForkFilterReader {
     }
 }
 
+/// The retained-history reads of one pool: sealed changes, owner archives and row deadlines. Each opens its seat
+/// through the pool's one cut-view opener, so it shares the floor, mask admission and `views-full` bound of every
+/// other one-off read (`CutView` CV0, CV4).
 pub struct SealedChangesReader {
-    pool: Pool,
-    opener: DatabaseOpener,
+    views: CutViews,
     idle_beacon: Option<Arc<dyn IdleBeacon>>,
 }
 
@@ -94,8 +97,8 @@ pub trait IdleBeacon: Send + Sync {
 }
 
 impl SealedChangesReader {
-    pub fn new(pool: Pool, opener: DatabaseOpener) -> Self {
-        Self { pool, opener, idle_beacon: None }
+    pub fn new(views: CutViews) -> Self {
+        Self { views, idle_beacon: None }
     }
 
     pub fn with_idle_beacon(mut self, idle_beacon: Arc<dyn IdleBeacon>) -> Self {
@@ -124,9 +127,14 @@ pub struct SealedHold {
     pub pinned_floor: RestorableFloor,
 }
 
+impl SealedHold {
+    /// The terminal head-register version the hold was confirmed at, which a cut view opens (`HeadSelector::Sealed`).
+    pub(crate) fn into_head(self) -> Versioned<Head> { self.head }
+}
+
 pub struct SealedDatabase {
     head: CapturedHead,
-    handle: DatabaseHandle,
+    view: CutView,
     log: DatabaseLog,
     seal: Option<WriterSeal>,
     end: u64,
@@ -140,12 +148,12 @@ impl SealedDatabase {
     /// An encoded page may have taken long enough for a new closure to overtake its read.
     pub async fn check_family_closure(&self, report: Option<&rtdb_typed::read::ReadReport>) -> Result<()> {
         let basis = rtdb_database::read_progress::InflightBasis::of(&self.head);
-        self.handle.check_current_family(&basis, report).await
+        self.view.handle().check_current_family(&basis, report).await
     }
 
-    pub fn files(&self) -> DatabaseFiles { self.handle.files() }
+    pub fn files(&self) -> DatabaseFiles { self.view.handle().files() }
 
-    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.handle.read_tokens() }
+    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.view.handle().read_tokens() }
 
     /// The latest row-fold cut the retained root serves to the adapter.
     pub fn terminal(&self) -> u64 { self.head.cut().basis.position() }
@@ -160,13 +168,13 @@ impl SealedDatabase {
 
     /// The SHA-256 of the stored frame committed at `position` of the sealed history.
     pub async fn frame_digest(&self, position: u64) -> Result<[u8; 32]> {
-        self.handle.adapter_frame_digest(position).await
+        self.view.handle().adapter_frame_digest(position).await
     }
 
     /// Exact writer batch seal holding `position` (inline genesis), checked against `self.log`.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
         if position == 0 { return Ok(None); }
-        if let Some(witness) = self.handle.adapter_exact_seal(position).await?
+        if let Some(witness) = self.view.handle().adapter_exact_seal(position).await?
             && let Some(verified) = verified_exact(&self.log, witness, position)
         {
             return Ok(Some(verified));
@@ -367,15 +375,15 @@ impl HeadAccess {
     pub async fn confirm_sealed_hold(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
     ) -> std::result::Result<SealedHold, SealedChangesError> {
-        if reader.pool.as_str() != pool {
+        if reader.views.pool().as_str() != pool {
             return Err(SealedChangesError::Read(keeper_refusal(Refusal::Unreachable)));
         }
         let db = Db(database);
         self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
-        if reader.opener.disposed(database).await? {
+        if reader.views.opener().disposed(database).await? {
             return Err(SealedChangesError::Disposed);
         }
-        let log = self.logs.of(&reader.pool).await?.database(database);
+        let log = self.logs.of(reader.views.pool()).await?.database(database);
         let head = match log.head().await {
             Ok(head) => head,
             Err(Refusal::NotFound) => return Err(SealedChangesError::Gone(NameGone::Unknown)),
@@ -384,7 +392,7 @@ impl HeadAccess {
         log.check_head(&head.value).map_err(keeper_refusal)?;
         if head.pool != log.db.pool {
                 return Err(SealedChangesError::Gone(
-                    match self.registers.control_records().departure(&self.cell, &reader.pool, db).await? {
+                    match self.registers.control_records().departure(&self.cell, reader.views.pool(), db).await? {
                         rtdb_cell_records::records::Departure::Moved(route) => {
                             NameGone::Moved { pool: route.pool, route_generation: route.generation }
                         }
@@ -414,7 +422,7 @@ impl HeadAccess {
         if rtdb_value::lapse::lapsed(retain_until, Some(now.lower())) {
             return Err(SealedChangesError::HoldExpired);
         }
-        if reader.opener.disposed(database).await? {
+        if reader.views.opener().disposed(database).await? {
             return Err(SealedChangesError::Disposed);
         }
         let pinned_floor = RestorableFloor::from_head(&head).map_err(keeper_refusal)?;
@@ -428,21 +436,15 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
     ) -> std::result::Result<SealedDatabase, SealedChangesError> {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
-        let log = self.logs.of(&reader.pool).await?.database(database);
-        let opened = reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?;
-        let (_, replayed) = opened.replayed_head().await?;
-        let handle = DatabaseHandle::open(Arc::new(opened));
-        let admission = handle.admit_replica_read(None).await?;
-        let head = admission.mask(&CapturedHead::from(replayed));
-        let mut pinned_floor = hold.pinned_floor;
-        let position = admission.floor_in_force();
+        let log = self.logs.of(reader.views.pool()).await?.database(database);
+        let (seal, end, mut pinned_floor) = (hold.seal.clone(), hold.terminal, hold.pinned_floor);
+        let view = reader.views.open_cut_view(DatabaseId::from(database), HeadSelector::Sealed(hold)).await?;
+        let head = view.admission().mask(&view.handle().current_head().await?);
+        let position = view.admission().floor_in_force();
         if position > pinned_floor.position {
             pinned_floor = RestorableFloor { position, time_micros: None };
         }
-        Ok(SealedDatabase {
-            head, handle, log, seal: hold.seal,
-            end: hold.terminal, pinned_floor,
-        })
+        Ok(SealedDatabase { head, view, log, seal, end, pinned_floor })
     }
 
     /// Checks pin expiry against a fresh keeper witness for a passive archive read.
@@ -482,7 +484,7 @@ impl HeadAccess {
     pub async fn open_owner_archive(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {
-        if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
+        if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
         self.open_owner_feed_archive(reader, pool, database).await
     }
 
@@ -492,33 +494,35 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, home_pool: &str, database: Uuid,
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {
         self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
-        if reader.opener.disposed(database).await? { return Err(SealedChangesError::Disposed); }
+        if reader.views.opener().disposed(database).await? { return Err(SealedChangesError::Disposed); }
         let log = self.logs.of(&Pool::new(home_pool)).await?.database(database);
         let observed = log.head().await.map_err(keeper_refusal)?;
         log.check_head(&observed.value).map_err(keeper_refusal)?;
         let terminal = matches!(observed.value, Head::End { .. });
-        let (opened, mut floor) = if terminal {
+        let db_id = DatabaseId::from(database);
+        let (view, mut floor) = if terminal {
             let hold = self.confirm_sealed_hold(reader, home_pool, database).await?;
-            (reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?, hold.pinned_floor)
+            let floor = hold.pinned_floor;
+            (reader.views.open_cut_view(db_id, HeadSelector::Sealed(hold)).await?, floor)
         } else {
             let floor = RestorableFloor::from_head(&observed).map_err(keeper_refusal)?;
-            let buffers = reader.opener.buffers();
-            (reader.opener.reader_at_head(log.clone(), observed, buffers.object_store().as_ref(), None).await?, floor)
+            let home = Pool::new(home_pool);
+            let views = reader.views.in_pool(home.clone(), self.logs.of(&home).await?);
+            let view = views.open_cut_view(db_id, HeadSelector::Latest).await?;
+            view.require_register(&observed)?;
+            (view, floor)
         };
-        let opened = Arc::new(opened);
-        let handle = DatabaseHandle::open(Arc::clone(&opened));
-        let admission = handle.admit_replica_read(None).await?;
-        let position = admission.floor_in_force();
+        let position = view.admission().floor_in_force();
         if position > floor.position {
             floor = RestorableFloor { position, time_micros: None };
         }
-        let (applied, home) = opened.replayed_head().await?;
-        let home = admission.mask(&CapturedHead::from(home));
-        let source = reader.opener.archive_source(database).await?;
+        let (applied, home) = view.seat().replayed_head().await?;
+        let home = view.admission().mask(&CapturedHead::from(home));
+        let source = reader.views.opener().archive_source(database).await?;
         let archive = rtdb_writer::cut_evidence::HomeArchive::new(log, source);
         Ok(OwnerArchive {
-            home, home_pool: Pool::new(home_pool), applied, stream: opened, handle, opener: reader.opener.clone(),
-            archive, admission, floor, terminal,
+            home, home_pool: Pool::new(home_pool), applied, view, opener: reader.views.opener().clone(),
+            archive, floor, terminal,
             idle_beacon: reader.idle_beacon.clone(),
         })
     }

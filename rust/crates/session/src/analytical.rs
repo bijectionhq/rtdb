@@ -46,6 +46,9 @@ pub struct OpenedStatelessRead {
     pub grant: StatelessDatabaseGrant,
     pub reader: rtdb_database::read_capture::StatelessAnalyticalReader,
     pub read: rtdb_database::held_read::HeldRead,
+    /// The permit of the cut view the read was opened from (`CutView` CV4). Whoever delivers the statement holds it
+    /// until the statement's last batch, so Flight reads count against the reader's bound of open views.
+    pub view: Box<dyn Send + Sync>,
 }
 
 /// Narrow Passive Object port allowing a `StatelessAnalytical` node to authorize and open any

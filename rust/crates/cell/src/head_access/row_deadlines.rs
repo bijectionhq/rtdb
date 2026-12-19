@@ -153,7 +153,7 @@ fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAdd
 struct RowDeadlineRead {
     observed: HeadObservation,
     log: DatabaseLog,
-    handle: DatabaseHandle,
+    view: CutView,
     terminal: bool,
     roots: RowDeadlineRoots,
 }
@@ -328,9 +328,9 @@ impl HeadAccess {
     async fn row_deadline_read(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid, admit_terminal: bool,
     ) -> std::result::Result<Option<RowDeadlineRead>, SealedChangesError> {
-        if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
+        if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
         self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
-        let log = self.logs.of(&reader.pool).await?.database(database);
+        let log = self.logs.of(reader.views.pool()).await?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
             Err(Refusal::NotFound) => return Ok(None),
@@ -345,15 +345,17 @@ impl HeadAccess {
         if !terminal {
             Standing::read_live(&log, &observed.head).await?.require_unquarantined(Db(database))?;
         }
-        let opened = if terminal {
+        let db_id = rtdb_value::coord::DatabaseId::from(database);
+        let selector = if terminal {
             let hold = self.confirm_sealed_hold(reader, pool, database).await?;
             if hold.head != observed.head { return Err(changed().into()); }
-            reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?
+            HeadSelector::Sealed(hold)
         } else {
-            let buffers = reader.opener.buffers();
-            reader.opener.reader_at_head(log.clone(), observed.head.clone(), buffers.object_store().as_ref(), None).await?
+            HeadSelector::Latest
         };
-        Ok(Some(RowDeadlineRead { log, observed, handle: DatabaseHandle::open(std::sync::Arc::new(opened)), terminal, roots }))
+        let view = reader.views.open_cut_view(db_id, selector).await?;
+        if view.head_register() != &observed.head { return Err(changed().into()); }
+        Ok(Some(RowDeadlineRead { log, observed, view, terminal, roots }))
     }
 
     pub async fn pending_row_dues(
@@ -370,17 +372,17 @@ impl HeadAccess {
         let Some(read) = self.row_deadline_read(reader, pool, database, false).await? else {
             return Err(SealedChangesError::Gone(NameGone::Unknown));
         };
-        let head = read.handle.current_head().await?;
-        let admission = read.handle.admit_replica_read(Some(head.cut().basis.position())).await?;
+        let head = read.view.handle().current_head().await?;
+        let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
         let holder = Db(database);
         let tables = std::slice::from_ref(&place.ordinary().table);
         head.check_erasure_pending(head.cut(), tables).await?;
         let roots = read.roots;
-        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &reader.opener.settings().memory, &reader.pool, holder);
+        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &reader.views.opener().settings().memory, reader.views.pool(), holder);
         let debt = index.reaction_debt(roots, place).await?;
         read.confirm().await?;
-        read.handle.require_current_family(&InflightBasis::of(&head)).await?;
+        read.view.handle().require_current_family(&InflightBasis::of(&head)).await?;
         Ok(ReactionDebtRead { holder, through: head.cut(), slots_root: roots.slots, debt })
     }
 
@@ -390,8 +392,8 @@ impl HeadAccess {
         let Some(read) = self.row_deadline_read(reader, pool, database, true).await? else {
             return Err(SealedChangesError::Gone(NameGone::Unknown).into());
         };
-        let head = read.handle.current_head().await?;
-        let admission = read.handle.admit_replica_read(Some(head.cut().basis.position())).await?;
+        let head = read.view.handle().current_head().await?;
+        let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
         let suspended = !read.terminal && Standing::read_live(&read.log, &read.observed.head).await?.is_suspended();
         Ok(PendingDuesRead { access: self, reader, database, scope, read, head, suspended })
@@ -411,7 +413,7 @@ pub struct PendingDuesRead<'a> {
 }
 
 impl PendingDuesRead<'_> {
-    pub fn read_tokens(&self) -> ReadTokens { self.read.handle.read_tokens() }
+    pub fn read_tokens(&self) -> ReadTokens { self.read.view.handle().read_tokens() }
 
     /// The stable part of a paging context, independent of data advances at any selected owner.
     pub fn paging_context(&self) -> [u8; 32] {
@@ -422,18 +424,18 @@ impl PendingDuesRead<'_> {
     }
 
     pub async fn check_delivery(&self) -> std::result::Result<(), PendingRowDuesError> {
-        self.read.handle.require_current_family(&InflightBasis::of(&self.head)).await?;
+        self.read.view.handle().require_current_family(&InflightBasis::of(&self.head)).await?;
         // The confirmed head includes the annex that supplied suspension standing.
         self.read.confirm().await?;
         if self.read.terminal {
-            self.access.confirm_sealed_hold(self.reader, self.reader.pool.as_str(), self.database).await?;
+            self.access.confirm_sealed_hold(self.reader, self.reader.views.pool().as_str(), self.database).await?;
         }
         Ok(())
     }
 
     async fn row_visible(&self, row: &RowAddress) -> Result<bool> {
         let scope = (*self.scope.reader != ReaderScope::Unrestricted).then_some(self.scope.reader);
-        row_is_visible(&self.head, &self.read.handle.files(), row, scope).await
+        row_is_visible(&self.head, &self.read.view.handle().files(), row, scope).await
     }
 
     pub async fn page(
@@ -483,7 +485,7 @@ impl PendingDuesRead<'_> {
         {
             return Err(PendingRowDuesError::CursorExpired { last_restore });
         }
-        let memory = &reader.opener.settings().memory;
+        let memory = &reader.views.opener().settings().memory;
         let start_after = resume.map(|resume| match resume {
             PendingResume::Cursor(position) => position.after,
             PendingResume::Watermark(watermark) => watermark.after,
@@ -491,7 +493,7 @@ impl PendingDuesRead<'_> {
         let list = |row| FiredRowDue { db: Db(database), writer_epoch, owner: HOME_OWNER, row };
         let mut rows = Vec::new();
         if let Some(roots) = home_roots {
-            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, &reader.pool, Db(database));
+            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, reader.views.pool(), Db(database));
             let mut fired_after = start_after.clone();
             while rows.len() <= limit {
                 let mut scanned = Vec::new();
@@ -563,7 +565,7 @@ impl PendingDuesRead<'_> {
         } else { None };
         let watermark = rows.last().map(|last| PendingWatermark { cut: progress, after: last.row.key() });
         let seal = if !raw_progress || cut == 0 { None } else {
-            let exact = read.handle.adapter_exact_seal(cut).await?;
+            let exact = read.view.handle().adapter_exact_seal(cut).await?;
             Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)
         };
         self.check_delivery().await?;

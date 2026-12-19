@@ -662,6 +662,12 @@ impl Cell {
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let installation = rtdb_host::database_runtime::install();
         let job_network: Arc<dyn rtdb_net::Network> = network.clone();
+        let views = rtdb_cell::cut_views::CutViews::new(
+            pool.clone(), logs.of(&pool).await?, databases.opener.clone(),
+            Arc::clone(&databases.opener.settings().memory),
+            usize::try_from(databases.opener.settings().cache_bytes).unwrap_or(usize::MAX),
+            options.admission.max_open,
+        );
         let agent = Agent::new(AgentParts {
             network,
             job_client: rtdb_identity::network_caps::bind(
@@ -680,6 +686,7 @@ impl Cell {
             addr,
             standing,
             read_placement: None,
+            views,
             options: AgentOptions {
                 member_ttl: MEMBER_TTL, admission: options.admission,
                 reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),

@@ -593,8 +593,8 @@ class ReadShellTests(ShellCase):
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "if now.lower() >= retain_until {", "if now.upper() >= retain_until {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool).await?",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool).await?"),
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(reader.views.pool()).await?",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(reader.views.pool()).await?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
              sealed, sealed.replace("image.last_masking", "Lsn(0)")),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
@@ -633,8 +633,8 @@ class ReadShellTests(ShellCase):
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;",
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Covering)?;"),
             ("production node attaches sealed changes reader from the configured writer storage",
-             "SealedChangesReader::new(pool.clone(), databases.opener().clone())",
-             "SealedChangesReader::new(pool.clone(), opener.clone())"),
+             "pool.clone(), own_log.clone(), databases.opener().clone(),",
+             "pool.clone(), own_log.clone(), opener.clone(),"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 

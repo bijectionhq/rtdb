@@ -74,7 +74,11 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
 
     let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
     let access = reader.head_access();
-    let changes = SealedChangesReader::new(pool.clone(), reader.storage().clone()).with_idle_beacon(beacon.clone());
+    let views = rtdb_cell::cut_views::CutViews::new(
+        pool.clone(), reader.log().clone(), reader.storage().clone(),
+        rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64,
+    );
+    let changes = SealedChangesReader::new(views).with_idle_beacon(beacon.clone());
     let archive = access.open_owner_archive(&changes, pool.as_str(), db.0).await.unwrap();
     let before = archive.home().cut();
     let at = before.basis.version();

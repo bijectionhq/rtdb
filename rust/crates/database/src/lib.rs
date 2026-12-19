@@ -160,10 +160,11 @@ impl DatabaseHandle {
     /// Opens a cut view over `writes`, a read-only seat a [`ReaderScope`] authority opened at one checked head-register
     /// version: the head is captured once here and never advances, and no replica task follows the log for it
     /// (`CutView` CV2). A seat replayed to the log head it observed covers every commit acknowledged before it opened
-    /// (CV3), so a cut above the view's head refuses `rtdb/basis-ahead` at once. Every scoped read rechecks `scope`.
-    pub async fn view(writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>) -> Result<Self> {
+    /// (CV3), so a cut above the view's head refuses `rtdb/basis-ahead` at once. Every scoped read rechecks `scope`; a
+    /// view of a recorded, sealed or ended head has none and checks its seat's own pool scope.
+    pub async fn view(writes: Arc<WriterHandle>, scope: Option<Arc<dyn ReaderScope>>) -> Result<Self> {
         let (_, head) = writes.replayed_head().await?;
-        Ok(Self::assembled(writes, Some(scope), Source::Viewed(CapturedHead::from(head))))
+        Ok(Self::assembled(writes, scope, Source::Viewed(CapturedHead::from(head))))
     }
 
     /// The replica this handle reads from, when it follows its database.

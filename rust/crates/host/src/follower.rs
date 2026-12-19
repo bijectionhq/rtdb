@@ -204,8 +204,13 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             return Err(error);
         }
     };
+    // A follower's one cut-view opener, for its family member reads; its bound is the databases it may follow at once.
+    let views = rtdb_cell::cut_views::CutViews::new(
+        pool.clone(), own_log, opener.clone(), Arc::clone(&opener.settings().memory),
+        usize::try_from(opener.settings().cache_bytes).unwrap_or(usize::MAX), max_followed,
+    );
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
-        cell: cell.clone(), pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
+        cell: cell.clone(), registers: registers.clone(), views, max_followed,
     }));
     let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())) as Arc<dyn AdapterIngress>);
     let listener = network.bind(peer.into()).await?;

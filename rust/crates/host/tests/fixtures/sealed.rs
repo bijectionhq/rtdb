@@ -98,3 +98,16 @@ pub async fn seal_with_hold(
     assert!(matches!(cas_at(registers.directory().shared().objects(), &key, None, &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
     through.0
 }
+
+/// The pool's one cut-view opener over `cell`'s pool log and storage, bounded as a test node's.
+pub fn cut_views(cell: &super::hosted_cell::HostedCell) -> rtdb_cell::cut_views::CutViews {
+    rtdb_cell::cut_views::CutViews::new(
+        Pool::new("pool"), cell.logs().observer(uuid::Uuid::nil()).pool(), cell.storage().clone(),
+        rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64,
+    )
+}
+
+/// The pool's retained-history reads, opened through [`cut_views`].
+pub fn sealed_changes_reader(cell: &super::hosted_cell::HostedCell) -> rtdb_cell::head_access::SealedChangesReader {
+    rtdb_cell::head_access::SealedChangesReader::new(cut_views(cell))
+}

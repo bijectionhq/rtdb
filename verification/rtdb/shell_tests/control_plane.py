@@ -318,16 +318,16 @@ class ControlPlaneShellTests(ShellCase):
         """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
         self.check_rejected_replacements(
             "fired-row-dues", "pending due disclosure uses the selected owner image and its captured reader scope",
-            "row_is_visible(&self.head, &self.read.handle.files(), row, scope).await",
-            ("row_is_visible(&self.head, &self.read.handle.files(), row, None).await",),
+            "row_is_visible(&self.head, &self.read.view.handle().files(), row, scope).await",
+            ("row_is_visible(&self.head, &self.read.view.handle().files(), row, None).await",),
         )
         for law, original, mutants in (
             ("a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)",
              "self.owner.is_none_or(|owner| owner == HOME_OWNER)",
              ("true",)),
             ("never-placed deadline reads open no shard roots",
-             "if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, &reader.pool, Db(database));",
-             ("if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, &reader.pool, Db(other));",)),
+             "if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, reader.views.pool(), Db(database));",
+             ("if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, reader.views.pool(), Db(other));",)),
             ("a snapshot checks the visibility of each pending home slot before keeping it",
              "scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.row_visible(&row.row).await?",
              ("true", "scope.admits_coordinate(due_coordinate(head, &row.row)?)")),
@@ -4441,8 +4441,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_owner_archive_uses_only_sealed_sources_and_a_certified_cell_window(self):
         for shell, law, original, mutants in (
             ("owner-archive-passive", "OP2 a placed archive opens only the retained terminal or passive confirmed head",
-             "reader.opener.reader_at_head(log.clone(), observed, buffers.object_store().as_ref(), None).await?, floor",
-             ("write_current_head_on_seat().await?, floor",)),
+             "let view = views.open_cut_view(db_id, HeadSelector::Latest).await?;\n            view.require_register(&observed)?;",
+             ("let view = views.open_cut_view(db_id, HeadSelector::Latest).await?;",)),
             ("owner-archive-passive", "OP2 clipped erase markers require a signed routing cell",
              "|| cells.is_some_and(|cells| !cells.contains(row.cell))", ("|| false",)),
             ("owner-archive-passive", "OP2 the archive rechecks custody and lineage before emitting a page",
