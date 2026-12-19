@@ -1143,15 +1143,38 @@ impl<'a> Reader<'a> {
         };
         let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
             && header.position.is_none_or(|position| position.transaction.0 <= self.position);
-        for segment in self.snapshot.iter_segments(table) {
+        // Where the live segments alone settle a key for the read's window, the read examines only the window's closure
+        // among them (`rtdb_typed::changes::window_closure`): each live header is in memory, so choosing decodes no row,
+        // and only the versions kept are charged. The key's persisted pages are older and not wanted.
+        let live_closures = iids.iter().zip(&histories).map(|(&iid, history)| {
+            let SoughtHistory::Visible(history) = history else { return Ok(None); };
+            let mut headers = Vec::new();
+            for (segment_at, segment) in self.snapshot.iter_segments(table).enumerate() {
+                for (ordinal, source) in segment.iid_sources(iid, &self.memory)?.enumerate() {
+                    let (header, _) = source?;
+                    if admitted(header) { headers.push((header, (segment_at, ordinal))); }
+                }
+            }
+            headers.sort_by(|(left, _), (right, _)| {
+                visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
+            });
+            let newest_first: Vec<_> = headers.iter().map(|(header, _)| *header).collect();
+            Ok(history.live_closure(&newest_first).map(|kept| {
+                kept.into_iter().map(|position| headers[position].1).collect::<std::collections::BTreeSet<_>>()
+            }))
+        }).collect::<Result<Vec<_>>>()?;
+        for (segment_at, segment) in self.snapshot.iter_segments(table).enumerate() {
             for (index, &iid) in iids.iter().enumerate() {
                 // Headers are ordered newest first from the segment's index, which decodes no row. Each one examined
                 // is charged; once the history no longer wants a version, every older one is left unexamined.
-                let mut located = segment.iid_sources(iid, &self.memory)?.collect::<Result<Vec<_>>>()?;
-                located.sort_by(|(left, _), (right, _)| {
+                let mut located = segment.iid_sources(iid, &self.memory)?.enumerate()
+                    .map(|(ordinal, source)| source.map(|(header, row)| (header, row, ordinal)))
+                    .collect::<Result<Vec<_>>>()?;
+                located.sort_by(|(left, ..), (right, ..)| {
                     visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
                 });
-                for (header, row) in located {
+                for (header, row, ordinal) in located {
+                    if live_closures[index].as_ref().is_some_and(|kept| !kept.contains(&(segment_at, ordinal))) { continue; }
                     if let Some(allowance) = allowance.as_deref_mut() { allowance.examine_history_header()?; }
                     if !histories[index].wants(&header) { break; }
                     if !admitted(header) { continue; }

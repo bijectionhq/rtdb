@@ -228,10 +228,11 @@ impl SectionSource for MemorySections<'_> {
             for (key, history) in ordered {
                 if window.candidates == wanted { break; }
                 window.set_frontier(key.clone());
-                let history = table.visible_history(history, rtdb_typed::changes::HistoryWindow::of(valid), window.max_history_edits(def.def.valid_time));
-                window.admit_history(history.len(), def.def.valid_time)?;
+                // A read charges only the versions the window's closure keeps, however long the row's history.
+                let kept = table.window_versions(history, valid);
+                window.admit_history(kept.len(), def.def.valid_time)?;
                 let mut live = false;
-                for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
+                for (row, event) in table.kept_images(&kept, |event| event.erased(self.erased)) {
                     if live_at.is_none_or(|at| row.live_at(at.0)) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.held_bytes() as u64)?;
                         window.push(event.version, (row, event.origin(self.database.id)))?;

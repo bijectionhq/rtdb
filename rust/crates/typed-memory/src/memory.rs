@@ -509,6 +509,30 @@ struct Effects {
     kept_totals: BTreeSet<KeptTotalIdentity>,
 }
 
+/// One row's events, oldest first, as the newest-first [`rtdb_typed::changes::ValidTimeIndex`] a read asks. The embedded
+/// store examines their valid times in memory; a read charges and decodes only the versions it keeps.
+struct EventsByValid<'e>(&'e [Event]);
+
+impl EventsByValid<'_> {
+    fn newest_first(&self, than: usize, from: i64, to: i64) -> impl Iterator<Item = (usize, ValidTime)> + '_ {
+        self.0.iter().rev().take(than).map(|event| event.valid).enumerate()
+            .filter(move |(_, valid)| from < to && valid.from < to && valid.to.is_none_or(|end| end > from))
+    }
+}
+
+impl rtdb_typed::changes::ValidTimeIndex for EventsByValid<'_> {
+    fn valid(&self, position: usize) -> ValidTime { self.0[self.0.len() - 1 - position].valid }
+    fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
+        self.newest_first(usize::MAX, from, to).map(|(position, _)| position).collect()
+    }
+    fn earliest_newer_start(&self, than: usize, from: i64, to: i64) -> Option<usize> {
+        self.newest_first(than, from, to).min_by_key(|(_, valid)| valid.from.max(from)).map(|(position, _)| position)
+    }
+    fn latest_newer_end(&self, than: usize, from: i64, to: i64) -> Option<usize> {
+        self.newest_first(than, from, to).max_by_key(|(_, valid)| valid.to.unwrap_or(i64::MAX).min(to)).map(|(position, _)| position)
+    }
+}
+
 #[derive(Clone)]
 struct Event {
     version: VersionId,
@@ -1515,6 +1539,28 @@ impl Table {
             max_edits.saturating_add(1),
         );
         &events[events.len() - len..]
+    }
+
+    /// The versions of one row a read over `valid` examines, newest first: the window's closure
+    /// ([`rtdb_typed::changes::window_closure`]) for a table with valid time, the newest version otherwise.
+    pub(crate) fn window_versions<'e>(&self, events: &'e [Event], valid: rtdb_typed::filter::ValidSelect) -> Vec<&'e Event> {
+        if !self.def.def.valid_time {
+            return self.visible_history(events, rtdb_typed::changes::HistoryWindow::of(valid), usize::MAX).iter().rev().collect();
+        }
+        let window = valid.section_window();
+        let kept = rtdb_typed::changes::window_closure(&EventsByValid(events), window.from, window.to);
+        kept.into_iter().map(|position| &events[events.len() - 1 - position]).collect()
+    }
+
+    /// The slices `kept` shows, newest first: those meeting the window it was kept for are exact.
+    pub(crate) fn kept_images<'e>(&self, kept: &[&'e Event], hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
+        let edits = kept.iter().map(|event| {
+            (event.valid, (!hidden(event)).then(|| event.stored_row(&self.def)).flatten().map(|row| (row, *event)))
+        });
+        prior_images(edits, ValidTime::ALWAYS).into_iter().map(|(valid, (mut row, event))| {
+            row.valid = valid;
+            (row, event)
+        }).collect()
     }
 
     fn visible<'e>(&self, events: &'e [Event], hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {

@@ -59,6 +59,17 @@ impl<E: HistoryEvent> VisibleHistory<E> {
         self.events.last().filter(|_| self.settled).map(|event| event.header().system_from)
     }
 
+    /// The positions, in `headers` (newest first, every one admitted at the cut), of the versions a read over this
+    /// history's window keeps when they alone settle it: the window's closure (`RTDB.Read.VisibleWindow.closure_sound`).
+    /// `None` when they do not settle it, or the window is all of valid time: the read then takes the newest-first prefix.
+    pub(super) fn live_closure(&self, headers: &[EventHeader]) -> Option<std::collections::BTreeSet<usize>> {
+        let (from, to) = self.window.bounds();
+        if from == i64::MIN && to == i64::MAX { return None; }
+        let edits = headers.iter().map(|header| (valid_time(header.valid_time), header.op == EventOp::Erase));
+        if !rtdb_typed::changes::HistoryWindow::settles(self.window.clone(), edits) { return None; }
+        Some(rtdb_typed::changes::window_closure(&HeadersByValid(headers), from, to))
+    }
+
     /// Whether a version with `header` could still be seen at the cut: any version while the history is unsettled, and
     /// after, only one newer than the version that settled it.
     pub(super) fn wants(&self, header: &EventHeader) -> bool {
@@ -112,6 +123,33 @@ fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
         }
     }
     *covered = merged;
+}
+
+/// Live headers newest first as a [`rtdb_typed::changes::ValidTimeIndex`]; an erase defines every instant.
+struct HeadersByValid<'h>(&'h [EventHeader]);
+
+impl HeadersByValid<'_> {
+    fn valid_of(header: &EventHeader) -> rtdb_typed::model::ValidTime {
+        if header.op == EventOp::Erase { rtdb_typed::model::ValidTime::ALWAYS } else { valid_time(header.valid_time) }
+    }
+
+    fn newest_first(&self, than: usize, from: i64, to: i64) -> impl Iterator<Item = (usize, rtdb_typed::model::ValidTime)> + '_ {
+        self.0.iter().take(than).map(Self::valid_of).enumerate()
+            .filter(move |(_, valid)| from < to && valid.from < to && valid.to.is_none_or(|end| end > from))
+    }
+}
+
+impl rtdb_typed::changes::ValidTimeIndex for HeadersByValid<'_> {
+    fn valid(&self, position: usize) -> rtdb_typed::model::ValidTime { Self::valid_of(&self.0[position]) }
+    fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
+        self.newest_first(usize::MAX, from, to).map(|(position, _)| position).collect()
+    }
+    fn earliest_newer_start(&self, than: usize, from: i64, to: i64) -> Option<usize> {
+        self.newest_first(than, from, to).min_by_key(|(_, valid)| valid.from.max(from)).map(|(position, _)| position)
+    }
+    fn latest_newer_end(&self, than: usize, from: i64, to: i64) -> Option<usize> {
+        self.newest_first(than, from, to).max_by_key(|(_, valid)| valid.to.unwrap_or(i64::MAX).min(to)).map(|(position, _)| position)
+    }
 }
 
 /// A stored interval as the typed model spells it.

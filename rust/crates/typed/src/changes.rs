@@ -488,6 +488,15 @@ impl HistoryWindow {
 
     pub fn settled(&self) -> bool { self.settled }
 
+    /// The window `[from, to)`.
+    pub fn bounds(&self) -> (i64, i64) { (self.from, self.to) }
+
+    /// Whether `edits`, newest first, settle the window.
+    pub fn settles(window: Self, edits: impl IntoIterator<Item = (ValidTime, bool)>) -> bool {
+        let mut window = window;
+        edits.into_iter().any(|(valid, erases)| window.take(valid, erases))
+    }
+
     /// The length of the newest-first prefix of `edits` the window needs: through the version that settles it, or
     /// all of them.
     pub fn needed(window: Self, edits: impl IntoIterator<Item = (ValidTime, bool)>) -> usize {
