@@ -325,6 +325,8 @@ pub struct WriterCore {
     read_pins: Arc<read_pins::ReadPins>,
     /// The Home reservation book.
     turns: Arc<turns::LocalTurns>,
+    /// Where grouped appends seal their frames, chosen by the writer actor's host runtime.
+    frame_encoding: writer::FrameEncoding,
 }
 
 /// A census snapshot the writer stored before the log record that names it.
@@ -411,6 +413,7 @@ impl WriterCore {
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             read_pins: Arc::default(),
             turns,
+            frame_encoding: writer::FrameEncoding::Inline,
         })
     }
 

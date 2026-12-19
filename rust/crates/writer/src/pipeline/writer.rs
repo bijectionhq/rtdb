@@ -491,9 +491,10 @@ enum WriterActor {
 }
 
 impl WriterActor {
-    fn spawn(database_id: [u8; 16], writer: Writer) -> Self {
-        let multi_thread = tokio::runtime::Handle::try_current()
-            .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+    fn spawn(database_id: [u8; 16], mut writer: Writer) -> Self {
+        // An isolated actor runs on a single-threaded runtime, but its host can still drive offloaded frame sealing.
+        writer.database.frame_encoding = FrameEncoding::hosted_on(tokio::runtime::Handle::try_current().ok().as_ref());
+        let multi_thread = matches!(writer.database.frame_encoding, FrameEncoding::Offloaded(_));
         if !multi_thread {
             return Self::Shared(AbortOnDropHandle::new(tokio::spawn(writer.run())));
         }
@@ -1385,7 +1386,7 @@ impl rtdb_catalog::derived::DerivedPublisher for PlannedPublisher<'_> {
 }
 
 mod append;
-pub(super) use append::{Append, AppendFailed, Appended, Authority, Prepared, Sending, Sent};
+pub(super) use append::{Append, AppendFailed, Appended, Authority, FrameEncoding, Prepared, Sending, Sent};
 
 pub fn record_min_census_moment(
     record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
@@ -2762,6 +2763,7 @@ impl WriteView<'_> {
             budget: self.log_budget(),
             wal_schemas: Arc::clone(self.database.state().wal_schemas()),
             wal_emitted: Arc::clone(self.database.state().wal_emitted()),
+            encoding: self.database.frame_encoding.clone(),
         })
     }
 }

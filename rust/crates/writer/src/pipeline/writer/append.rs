@@ -63,6 +63,33 @@ pub(in crate::pipeline) struct Authority {
     pub(super) budget: LogBudget,
     pub(super) wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
     pub(super) wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
+    pub(super) encoding: FrameEncoding,
+}
+
+/// Where a grouped append seals its frames, as chosen by the runtime that hosts the writer actor.
+///
+/// A blocking thread cannot drive a single-threaded runtime's timer or I/O driver, and a running blocking task inhibits
+/// paused-clock auto-advance there, so sealing that awaits key assignment would deadlock. Only a multi-threaded runtime
+/// can drive the sealing it hands to its blocking threads. The writer actor itself may run on an isolated
+/// single-threaded runtime, so the actor's host runtime decides, not the runtime the append happens to run on.
+#[derive(Clone, Debug)]
+pub(in crate::pipeline) enum FrameEncoding {
+    /// Seal on the writer's own task.
+    Inline,
+    /// Seal large groups on the blocking threads of this multi-threaded runtime.
+    Offloaded(tokio::runtime::Handle),
+}
+
+impl FrameEncoding {
+    /// The encoding a writer actor hosted on `host` may use.
+    pub(in crate::pipeline) fn hosted_on(host: Option<&tokio::runtime::Handle>) -> Self {
+        match host {
+            Some(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+                Self::Offloaded(handle.clone())
+            }
+            Some(_) | None => Self::Inline,
+        }
+    }
 }
 
 /// Keep the physical writer and its revocation state through the Log → Apply handoff.
@@ -121,9 +148,9 @@ async fn encode_one_captured(
 }
 
 /// Join contiguous chunks in submission order, even when a later seal finishes first.
-/// Record protection can await key assignment, so drive it on the existing runtime.
+/// Record protection can await key assignment, so each offloaded chunk is driven by the multi-threaded runtime it runs on.
 async fn encode_group(
-    inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+    encoding: &FrameEncoding, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     let count = inputs.len();
     if count == 0 {
@@ -131,14 +158,16 @@ async fn encode_group(
     }
     const MAX_WORKERS: usize = 8;
     const MIN_FRAMES_PER_WORKER: usize = 4;
-    let runtime = tokio::runtime::Handle::current();
-    if count < MIN_FRAMES_PER_WORKER || runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-        let mut sealed = Vec::with_capacity(count);
-        for (write, capture) in inputs {
-            sealed.push(encode_one_captured(write, capture, last).await?);
+    let runtime = match encoding {
+        FrameEncoding::Offloaded(runtime) if count >= MIN_FRAMES_PER_WORKER => runtime,
+        FrameEncoding::Offloaded(_) | FrameEncoding::Inline => {
+            let mut sealed = Vec::with_capacity(count);
+            for (write, capture) in inputs {
+                sealed.push(encode_one_captured(write, capture, last).await?);
+            }
+            return Ok(sealed);
         }
-        return Ok(sealed);
-    }
+    };
     let available = std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_WORKERS));
     let workers = (count / MIN_FRAMES_PER_WORKER).clamp(1, available);
     let chunk_size = count.div_ceil(workers);
@@ -146,8 +175,8 @@ async fn encode_group(
     let mut tasks = Vec::new();
     while !inputs.as_slice().is_empty() {
         let chunk = inputs.by_ref().take(chunk_size).collect::<Vec<_>>();
-        let runtime = tokio::runtime::Handle::current();
-        tasks.push(tokio::task::spawn_blocking(move || runtime.block_on(async move {
+        let driver = runtime.clone();
+        tasks.push(runtime.spawn_blocking(move || driver.block_on(async move {
             let mut sealed = Vec::with_capacity(chunk.len());
             for (write, capture) in chunk {
                 sealed.push(encode_one_captured(write, capture, last).await?);
@@ -345,7 +374,7 @@ impl Authority {
             async {
                 match special {
                     Some(frame) => Ok(vec![frame]),
-                    None => encode_group(captures, expected).await,
+                    None => encode_group(&self.encoding, captures, expected).await,
                 }
             },
             async {
@@ -957,6 +986,15 @@ mod tests {
     use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
     use rtdb_history::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening};
     use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
+
+    #[test]
+    fn only_a_multi_threaded_host_offloads_frame_sealing() {
+        let isolated = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        assert!(matches!(FrameEncoding::hosted_on(Some(isolated.handle())), FrameEncoding::Inline));
+        assert!(matches!(FrameEncoding::hosted_on(None), FrameEncoding::Inline));
+        let host = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
+        assert!(matches!(FrameEncoding::hosted_on(Some(host.handle())), FrameEncoding::Offloaded(_)));
+    }
 
     struct RecordedSeal {
         address: FrameAddress,

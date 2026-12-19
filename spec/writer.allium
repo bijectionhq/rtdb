@@ -2,7 +2,8 @@
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.
 -- A grouped append measures its own send through observation of its ordered outcome.
--- Grouped frame encoding drives sealing directly on a single-threaded runtime instead of calling `block_on` from blocking worker threads, avoiding paused-clock auto-advance deadlocks when key assignment awaits timers.
+-- Grouped frame encoding offloads sealing only to the blocking threads of the multi-threaded runtime that hosts the writer actor, which drives the key assignment they await.
+-- An isolated single-threaded writer runtime still offloads to its multi-threaded host, and a writer hosted on a single-threaded runtime seals on its own task, avoiding paused-clock auto-advance deadlocks.
 -- Materialization observations map a pending cut through the stream coordinates and report the newest covered root in log coordinates.
 -- The first retained record and known retained record bytes describe local replay state and confer no reclamation rights.
 -- As touched tables consume their level-zero file allowance, the early byte trigger approaches half the unpublished budget.
