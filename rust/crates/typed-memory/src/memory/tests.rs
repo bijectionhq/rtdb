@@ -1777,6 +1777,73 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
 }
 
 #[test]
+fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility() {
+    use rtdb_typed::submit::UniqueCondition;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut current) = definition() else { unreachable!() };
+    current.indexes.clear();
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def: current.clone(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    apply(&mut db, 2, vec![put(1, "fox", b"fixture/u1")]);
+
+    let unique_of = |body: &str| Mutation::RequireUnique(UniqueCondition {
+        table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8(body.into())],
+    });
+    let submit = |db: &mut MemoryDatabase, time, ops, visibility: &DecisionVisibility| {
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], visibility, Timestamp(i64::from(time)))
+    };
+    let writer = DecisionVisibility::unrestricted();
+
+    // Unstaged index is rejected before PrepareIndex.
+    assert_eq!(submit(&mut db, 3, vec![unique_of("fox")], &writer), Err(Refusal::InvalidMutation { mutation: 0 }));
+
+    // Stage `by_body` with a live lease through time 10 (covered in MemoryDatabase).
+    let mut target = current;
+    target.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+    let stage = Mutation::PrepareIndex {
+        def: target, lease: rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: 10 },
+    };
+    assert!(matches!(apply(&mut db, 4, vec![stage]), Evidence::Applied { .. }));
+
+    // Visibility enforcement applies to staged unique checks just like active indexes.
+    assert_eq!(
+        submit(&mut db, 5, vec![unique_of("fox")], &ReaderScope::PublicOnly.for_decision()),
+        Err(Refusal::ConstraintAboveWriter),
+    );
+    // Duplicate against committed row refuses with Duplicate.
+    assert_eq!(
+        submit(&mut db, 6, vec![unique_of("fox"), put(2, "fox", b"fixture/u2")], &writer),
+        Err(Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(0) }),
+    );
+    // Distinct value commits cleanly against the covered staged index.
+    assert!(matches!(
+        submit(&mut db, 7, vec![unique_of("owl"), put(2, "owl", b"fixture/u2")], &writer),
+        Ok(Evidence::Applied { .. }),
+    ));
+    // In-batch duplicate refuses with Duplicate.
+    assert_eq!(
+        submit(&mut db, 8, vec![unique_of("hawk"), put(3, "hawk", b"fixture/u3"), put(4, "hawk", b"fixture/u4")], &writer),
+        Err(Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(0) }),
+    );
+    // Atomic handoff (delete existing holder + insert replacement) commits cleanly.
+    let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
+    assert!(matches!(
+        submit(&mut db, 9, vec![unique_of("fox"), put(5, "fox", b"fixture/u5"), remove], &writer),
+        Ok(Evidence::Applied { .. }),
+    ));
+    // Expired stage lease (time >= 10) refuses as InvalidMutation.
+    assert_eq!(
+        submit(&mut db, 10, vec![unique_of("fox")], &writer),
+        Err(Refusal::InvalidMutation { mutation: 0 }),
+    );
+}
+
+#[test]
 fn uniqueness_selects_and_replays_the_receipt_arm_at_ordering() {
     use rtdb_typed::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition};
 

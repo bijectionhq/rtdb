@@ -755,6 +755,33 @@ fn definition_coverage(
         keys.extend(rtdb_typed::index_projection::unmaintained(&next, &defined.def)
             .map(|(_, identity)| (table, identity, generation)));
     }
+    for condition in submit
+        .all_ops()
+        .filter_map(|op| match op {
+            adapter::Mutation::RequireUnique(condition) => Some(condition),
+            _ => None,
+        })
+        .chain(submit.alternative.iter().flat_map(|alt| alt.condition.unique_conditions()))
+    {
+        let Some(defined) = definitions.get(&condition.table) else { continue };
+        if defined.def.index(&condition.index).is_some() {
+            continue;
+        }
+        let Some(staged) = defined
+            .live_staged(time.0)
+            .find(|stage| stage.index.name == condition.index)
+        else {
+            continue;
+        };
+        if !matches!(staged.index.kind, rtdb_typed::model::IndexKind::Ordered { .. }) {
+            continue;
+        }
+        let generation = view.meta().definition_at(&condition.table.table_ref(), time).map_or(0, |definition| definition.generation);
+        keys.extend(
+            rtdb_typed::index_projection::staged_projections(&defined.def, staged)
+                .map(|projection| (&condition.table, projection.identity(), generation)),
+        );
+    }
     let answers = all_read(keys.into_iter().map(|(table, identity, generation)| {
         let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;
         Ok(((table.clone(), identity), coverage.counts()))

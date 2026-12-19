@@ -1619,7 +1619,32 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
     let UniqueCondition { table, index, place, values } = condition;
     let invalid = || Refusal::InvalidMutation { mutation };
     let def = overlay.defined(table)?;
-    let index = def.index(index).ok_or_else(invalid)?;
+    let time = overlay.view.time;
+    let (index, projection, sliced) = if let Some(active) = def.index(index) {
+        if !matches!(active.kind, IndexKind::Ordered { .. }) {
+            return Err(invalid());
+        }
+        let projection = index_projection::projection(&def, active, &[]).ok_or_else(invalid)?.identity();
+        (active.clone(), projection, def.valid_time || def.expires)
+    } else if !overlay.defs.contains_key(table)
+        && let Some(committed) = overlay.view.definition(table)?
+        && let Some(staged) = committed.live_staged(time).find(|stage| stage.index.name == *index)
+    {
+        if !matches!(staged.index.kind, IndexKind::Ordered { .. }) {
+            return Err(invalid());
+        }
+        let projection = index_projection::staged_projections(&def, staged)
+            .next()
+            .ok_or_else(invalid)?
+            .identity();
+        let coverage = overlay.view.view.coverage(table, &projection)?;
+        if !Preparation::MatchingLiveStage.allows_activation(coverage) {
+            return Err(Refusal::IndexBuilding { mutation, coverage });
+        }
+        (staged.index.clone(), projection, def.valid_time || staged.target_expires)
+    } else {
+        return Err(invalid());
+    };
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
     if place.is_empty() || place.len() > MAX_KEY_BYTES || values.len() != columns.len() {
         return Err(invalid());
@@ -1641,11 +1666,9 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
         None => None,
     };
     overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;
-    let time = overlay.view.time;
     let fresh_table = overlay.fresh.contains(table);
     let mut count = if fresh_table { 0 } else {
-        let projection = index_projection::projection(&def, index, &[]).ok_or_else(invalid)?.identity();
-        overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix, time: Timestamp(time), sliced: def.valid_time || def.expires })?
+        overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix, time: Timestamp(time), sliced })?
     };
     let matches = |rows: &[Row]| rows.iter().any(|row| row.valid.contains(time) && row.live_at(time) && row.place == *place
         && columns.iter().zip(values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value));
