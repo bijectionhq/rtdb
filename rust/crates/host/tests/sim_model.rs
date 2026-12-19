@@ -649,6 +649,7 @@ impl World {
         self.verdict(phase, verdict);
         let verdict = self.lease.lock().unwrap().observe(
             phase,
+            "generation",
             witness.lower().0,
             witness.upper().0,
             host,
@@ -658,7 +659,44 @@ impl World {
             |fence| rtdb_log::WitnessedDeadline::from_micros(fence).judge(witness) == logkeeper_contract::DeadlineVerdict::Past,
         );
         self.verdict(phase, verdict);
-        let verdict = self.lease.lock().unwrap().observe_monotonic(phase, begun, storage_law::head_lease_rule);
+        let verdict = self.lease.lock().unwrap().observe(
+            phase,
+            "pin",
+            witness.lower().0,
+            witness.upper().0,
+            host,
+            begun,
+            decided_at,
+            |fence| rtdb_value::lapse::before(Timestamp(fence), witness.upper()),
+            |fence| {
+                let settling = rtdb_history::history_pin::PinSettling {
+                    request: [0; 32],
+                    on: rtdb_history::history_pin::SettlesOn::Refusal,
+                    fence: Timestamp(fence),
+                };
+                rtdb_history::history_pin::past_fence(settling, Some(witness.lower()))
+            },
+        );
+        self.verdict(phase, verdict);
+        let head = |count| storage_law::head_lease_rule(count, storage_law::PROBE_LEASE_US, storage_law::PROBE_RATE_PPM);
+        let verdict =
+            self.lease.lock().unwrap().observe_monotonic(phase, "head", begun, storage_law::PROBE_LEASE_US, head);
+        self.verdict(phase, verdict);
+        let holder = |count| {
+            rtdb_value::lapse::holder_lease_holds(
+                std::time::Duration::from_micros(count),
+                std::time::Duration::from_micros(storage_law::PROBE_LEASE_US),
+                std::time::Duration::from_micros(storage_law::PROBE_SKEW_US),
+                storage_law::PROBE_RATE_PPM,
+            )
+        };
+        let verdict = self.lease.lock().unwrap().observe_monotonic(
+            phase,
+            "holder",
+            begun,
+            storage_law::PROBE_LEASE_US - storage_law::PROBE_SKEW_US,
+            holder,
+        );
         self.verdict(phase, verdict);
     }
 

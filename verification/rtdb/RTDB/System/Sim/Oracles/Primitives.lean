@@ -211,7 +211,10 @@ theorem split_disagreement_rejected :
 /-! ## Witnessed time: sound against true time, `past` never retracts -/
 
 /-- One deadline judgement: the accumulating witness (`holder`) it read, its bounds, the verdict
-taken, the true instant the witness's earliest round began, and the true instant of the verdict. -/
+taken, the true instant the witness's earliest round began, and the true instant of the verdict.
+A deadline armed from a stamp (`Logkeeper.WitnessedTime.Stamp.assign`, `logkeeper_law::stamp`)
+carries its `origin`: the true instant the stamp's witness span began and the length armed after
+the stamp. -/
 structure TimeJudgement where
   holder : Nat
   deadline : Int
@@ -220,12 +223,23 @@ structure TimeJudgement where
   verdict : DeadlineVerdict
   begun : Int
   decidedAt : Int
+  origin : Option (Int × Nat)
 
-/-- The shipped rule, sound in both directions against true time. -/
+/-- A deadline armed `n` after a stamp of a span begun at `b` is passed no earlier than `b + n` in
+true time (`Logkeeper.WitnessedTime.Stamp.cutoff_not_early`). -/
+def TimeJudgement.originSound (j : TimeJudgement) : Bool :=
+  match j.origin with
+  | some (b, n) => decide (b + (n : Int) ≤ j.decidedAt)
+  | none => true
+
+/-- The shipped rule, sound in both directions against true time, and a stamped deadline not passed
+early. The last clause is the one a stamp below its witness ceiling breaks (`NC-STAMP`): the early
+deadline it arms is judged `past` soundly against itself, so only the origin catches it. -/
 def TimeJudgement.Lawful (j : TimeJudgement) : Prop :=
   j.verdict = canon.judge ⟨j.floor, j.ceiling⟩ j.deadline ∧
   (j.verdict = .past → j.deadline ≤ j.decidedAt) ∧
-  (j.verdict = .notYet → j.begun < j.deadline)
+  (j.verdict = .notYet → j.begun < j.deadline) ∧
+  (j.verdict = .past → j.originSound = true)
 
 instance (j : TimeJudgement) : Decidable j.Lawful := by
   unfold TimeJudgement.Lawful
@@ -269,7 +283,7 @@ theorem canon_judgement_lawful (w : Witness) (b e d : Int) (hb : canon.Bounds w 
   ⟨fun h => Logkeeper.WitnessedTime.judge_past_sound Logkeeper.WitnessedTime.canon_laws hb h,
    fun h => Logkeeper.WitnessedTime.judge_notYet_sound Logkeeper.WitnessedTime.canon_laws hb h⟩
 
-private def lapse : TimeJudgement := ⟨1, 10, some 12, some 4, .past, 3, 13⟩
+private def lapse : TimeJudgement := ⟨1, 10, some 12, some 4, .past, 3, 13, none⟩
 
 example : timeWatch.check [lapse, { lapse with floor := some 15, decidedAt := 16 }] = true := by decide
 
@@ -281,7 +295,16 @@ theorem retracted_lapse_rejected :
     timeWatch.check [lapse, { lapse with floor := none, ceiling := none, verdict := .undetermined }] = false := by decide
 
 theorem early_not_yet_rejected :
-    timeWatch.check [⟨1, 10, none, some 4, .notYet, 10, 11⟩] = false := by decide
+    timeWatch.check [⟨1, 10, none, some 4, .notYet, 10, 11, none⟩] = false := by decide
+
+/-- `NC-STAMP`: a stamp taken at the witness floor (2) instead of its ceiling arms `2 + 8 = 10`, which
+the rule judges `past` at floor 12 and true instant 13; the stamp's span began at 6, so the cutoff
+is not passed before 14. -/
+theorem early_cutoff_rejected :
+    timeWatch.check [⟨1, 10, some 12, some 15, .past, 11, 13, some (6, 8)⟩] = false := by decide
+
+/-- The same deadline, armed from the ceiling-stamped origin of a span begun at 2: lawful. -/
+example : timeWatch.check [⟨1, 10, some 12, some 15, .past, 11, 13, some (2, 8)⟩] = true := by decide
 
 /-! ## Lease: a WitnessedTime fence and a Settlement end, judged against true time
 
@@ -516,5 +539,83 @@ example : reclaimCheck [⟨3, 1⟩, ⟨1, 0⟩, ⟨0, 0⟩] = true := by decide
 theorem garbage_kept_rejected : reclaimCheck [⟨3, 1⟩, ⟨0, 1⟩] = false := by decide
 
 theorem unsettled_collection_rejected : reclaimCheck [⟨3, 0⟩] = false := by decide
+
+/-! ## Planted families: each seeded plant is rejected for every parameter
+
+`rust/crates/host/tests/fault_sweep.rs` plants each `NC-*` fault at a step its seed draws. The
+literal negative controls above fix one history; these state the rejection over every history the
+plant can produce, so a seed is only a choice of parameters. Each proof reads the oracle's own
+definitions (RTDB's, not a shape's): no shape is unfolded. -/
+
+/-- `NC-STAMP`, every seed: a `past` judgement of a stamped deadline taken before true time reached
+the stamp's span start plus its length is rejected, whatever the witness and the deadline. -/
+theorem early_cutoff_rejected_all (j : TimeJudgement) (b : Int) (n : Nat)
+    (past : j.verdict = .past) (origin : j.origin = some (b, n)) (early : j.decidedAt < b + n) :
+    timeWatch.check [j] = false := by
+  simp only [timeWatch, decide_eq_false_iff_not]
+  intro holds
+  unfold TimeHolds at holds
+  have lawful : j.Lawful := holds.1 j (by simp)
+  unfold TimeJudgement.Lawful at lawful
+  have sound := lawful.2.2.2 past
+  simp only [TimeJudgement.originSound, origin, decide_eq_true_eq] at sound
+  omega
+
+/-- `NC-LEASE`, `NC-RELEASE`, `NC-L4`, `NC-ACTIVATE-UNADDRESSED-DIRECT`, every seed: once a granter
+judged a lease ended, any later holder judgement of it that uses it is rejected, whatever the
+witnesses, fences and clocks. -/
+theorem used_after_end_rejected_all {g h : LeaseJudgement} (gside : g.side = .granter)
+    (ended : g.verdict = true) (hside : h.side = .holder) (used : h.verdict = true)
+    (same : h.lease = g.lease) : leaseWatch.check [g, h] = false := by
+  simp only [leaseWatch, decide_eq_false_iff_not]
+  intro holds
+  unfold LeaseHolds at holds
+  have order := holds.2
+  simp only [LeaseOrder] at order
+  have unused := order.2.1 gside ended h (by simp) same hside
+  rw [used] at unused
+  exact Bool.noConfusion unused
+
+/-- `NC-PARKTRIM`, `NC-SP4-EARLYACK`, every seed: a successor that does not serve one acknowledged
+write at or below the frontier is rejected. -/
+theorem truncated_prefix_rejected_all (o : LossObservation) (w : Nat × Nat × Nat)
+    (acked : w ∈ o.acknowledged) (below : w.2.2 ≤ o.frontier) (missing : (w.1, w.2.1) ∉ o.served) :
+    survivingPrefix.check [o] = false := by
+  simp only [survivingPrefix, List.all_cons, List.all_nil, Bool.and_true, decide_eq_false_iff_not]
+  intro lawful
+  unfold LossObservation.Lawful at lawful
+  exact missing (lawful.2.1 w acked below)
+
+/-- `NC-SP4-LAZYEXTEND`, every seed: a successor that serves a row no write at or below the
+frontier wrote is rejected. -/
+theorem resurrected_write_rejected_all (o : LossObservation) (r : Nat × Nat) (served : r ∈ o.served)
+    (unwritten : ∀ w ∈ o.acknowledged, w.1 = r.1 → w.2.1 = r.2 → o.frontier < w.2.2) :
+    survivingPrefix.check [o] = false := by
+  simp only [survivingPrefix, List.all_cons, List.all_nil, Bool.and_true, decide_eq_false_iff_not]
+  intro lawful
+  unfold LossObservation.Lawful at lawful
+  obtain ⟨w, acked, key, value, below⟩ := lawful.2.2.1 r served
+  have above := unwritten w acked key value
+  omega
+
+/-- `NC-FORGET`, every seed: a lost database that answers once its successor served is rejected. -/
+theorem forgotten_loss_rejected_all (o : LossObservation) (answered : o.lostAnsweredAfter = true) :
+    survivingPrefix.check [o] = false := by
+  simp only [survivingPrefix, List.all_cons, List.all_nil, Bool.and_true, decide_eq_false_iff_not]
+  intro lawful
+  unfold LossObservation.Lawful at lawful
+  rw [answered] at lawful
+  exact Bool.noConfusion lawful.2.2.2
+
+/-- `NC-OVERWRITE`, `NC-OBJ-FAKE`, `NC-FLOOR`, `NC-WALK`, `NC-PUBLISH`, every seed: two reads of one
+section at one cut that answer differently are rejected, whichever split each read through. -/
+theorem split_disagreement_rejected_all {K M : Type} [DecidableEq K] [DecidableEq M]
+    (a b : SplitRead K M) (section_ : a.section_ = b.section_) (cut : a.cut = b.cut)
+    (differs : a.answer ≠ b.answer) : (splitReads K M).check [a, b] = false := by
+  apply Bool.eq_false_iff.mpr
+  intro checked
+  have agrees : SplitAgrees [a, b] := ((splitReads K M).decides [a, b]).mp checked
+  unfold SplitAgrees at agrees
+  exact differs (agrees a (by simp) b (by simp) section_ cut)
 
 end RTDB.System.Sim
