@@ -82,6 +82,24 @@ pub struct MemoryRead {
 
 pub struct RegisteredWitness(WitnessInterest);
 
+/// A live witness judged at one observation time: the version at which it was first invalidated, or the first instant at
+/// which time alone can invalidate it with no commit (`recheck_at`), the embedded twin of the hosted
+/// `rtdb_tx::transact::LiveWitness`. A live feed with no commit wakes at the earliest `recheck_at` of its interests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WitnessVerdict {
+    Invalidated(Version),
+    Stable { recheck_at: Option<Timestamp> },
+}
+
+impl WitnessVerdict {
+    pub fn invalidated(self) -> Option<Version> {
+        match self {
+            Self::Invalidated(at) => Some(at),
+            Self::Stable { .. } => None,
+        }
+    }
+}
+
 /// A positioned interest drains its row page through the first invalidating observation before ending.
 pub enum WitnessChanges {
     Page(Changes),
@@ -1048,9 +1066,14 @@ impl MemoryDatabase {
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
     pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
+        self.witness_verdict(registration, scope, now).map(WitnessVerdict::invalidated)
+    }
+
+    /// Judge an existing registration at `now` and, while it holds, name the first instant time alone can invalidate it.
+    pub fn witness_verdict(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<WitnessVerdict> {
         let witness = &registration.0.evidence;
         witness.check_context(self.id, self.state.incarnation, scope)?;
-        self.match_witness(witness, Use::Live, scope, now, false)
+        self.judge_witness(witness, Use::Live, scope, now, false)
     }
 
     pub fn positioned_witness_changes(
@@ -1077,6 +1100,13 @@ impl MemoryDatabase {
         &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp,
         aggregate_page: bool,
     ) -> Result<Option<Version>> {
+        self.judge_witness(witness, use_as, scope, now, aggregate_page).map(WitnessVerdict::invalidated)
+    }
+
+    fn judge_witness(
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp,
+        aggregate_page: bool,
+    ) -> Result<WitnessVerdict> {
         let since = witness.cut().basis.position();
         let basis = self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
         let mut matcher = witness.footprint().matcher(use_as);
@@ -1158,22 +1188,29 @@ impl MemoryDatabase {
                 matcher.commit(&writes, admitted, |_| true)
             };
             if matched == Effect::Recheck {
-                return Ok(Some(Version(at)));
+                return Ok(WitnessVerdict::Invalidated(Version(at)));
             }
         }
+        // Time alone can still invalidate the witness at the judged head; a stable verdict names the first such instant.
         if let Some(clock) = &mut clock {
             let grouped_admission = time.filter(|time| time.frame.moving_valid_time)
-                .and_then(|time| time.recheck_at).is_some_and(|at| at <= now)
-                && basis.tables.get(&selection.table).is_some_and(|table| {
+                .and_then(|time| time.recheck_at)
+                .filter(|_| basis.tables.get(&selection.table).is_some_and(|table| {
                     maintained_keys(&table.def, table.generation, witness.cut().system_time.0).any(|(_, projection, _, key)| {
                         witness.footprint().summary_section() == Some(&key)
                             && rtdb_typed::index_projection::groups_kept_erasures(&projection)
                     })
-                });
-            return Ok((clock.advance(now, &mut matcher) == Effect::Recheck || grouped_admission).then_some(Version(self.head)));
+                }));
+            if clock.advance(now, &mut matcher) == Effect::Recheck || grouped_admission.is_some_and(|at| at <= now) {
+                return Ok(WitnessVerdict::Invalidated(Version(self.head)));
+            }
+            return Ok(WitnessVerdict::Stable { recheck_at: clock.next().into_iter().chain(grouped_admission).min() });
         }
         let boundary = time.and_then(|time| time.recheck_at).or_else(|| row_scope.and_then(|(_, expiry)| expiry));
-        Ok(boundary.filter(|&boundary| boundary <= now).map(|_| Version(self.head)))
+        Ok(match boundary {
+            Some(boundary) if boundary <= now => WitnessVerdict::Invalidated(Version(self.head)),
+            recheck_at => WitnessVerdict::Stable { recheck_at },
+        })
     }
 
     fn summary_clock(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, scope: &ReaderScope) -> Option<SummaryClock> {

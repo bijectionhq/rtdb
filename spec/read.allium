@@ -1147,6 +1147,8 @@ entity TypedChangeFeed {
     -- A data-only commit can deliver rows without ending the indexed selection.
     -- Witnesses are indexed by the tables and places of their row, section, summary and membership premises.
     -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.
+    -- A stable judgment names the first instant at which time alone can invalidate the witness, its recheck_at; the hosted driver and the embedded engine (`MemoryDatabase::witness_verdict`) name it from the same footprint clock, so an idle feed wakes at its earliest interest recheck_at with no commit.
+    -- A clock-due witness is judged at the non-folding stamp max(ordered time, witnessed now): the witnessed clock never advances the ordered time.
     -- A table-scoped router transition or calibration can select a router-dependent witness without a data-row touch.
     -- A calibration committed after a router-dependent vector witness invalidates it like an activation, in live and ordered judgments alike, because it changes how many cells an approximate read opens.
     -- Explicitly exact vector reads and label-scoped vector reads never consult a learned router, so their footprints omit router sections and stay quiet on router-only commits.

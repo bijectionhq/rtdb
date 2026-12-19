@@ -6026,11 +6026,18 @@ fn total_witness_rechecks_when_only_frame_time_changes() {
         assert_eq!(before.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
         let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(9)).unwrap(), None);
+        // An idle feed wakes at the first instant time alone can change the answer, with no commit.
+        assert_eq!(db.witness_verdict(&registration, &scope, Timestamp(5)).unwrap(),
+            WitnessVerdict::Stable { recheck_at: Some(Timestamp(10)) });
+        assert_eq!(db.witness_verdict(&registration, &scope, Timestamp(9)).unwrap(),
+            WitnessVerdict::Stable { recheck_at: Some(Timestamp(10)) });
 
         let after = read(10, if moving { ValidSelect::At(8) } else { ValidSelect::All });
         assert_eq!(after.result.answers[0].answer, Answer::Total { count: 0, sums: Vec::new() });
         assert_eq!(db.cut(), cut);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), Some(Version(cut.basis.position())));
+        assert_eq!(db.witness_verdict(&registration, &scope, Timestamp(10)).unwrap(),
+            WitnessVerdict::Invalidated(Version(cut.basis.position())));
     }
 }
 
