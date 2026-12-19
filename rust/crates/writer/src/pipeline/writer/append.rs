@@ -131,7 +131,8 @@ async fn encode_group(
     }
     const MAX_WORKERS: usize = 8;
     const MIN_FRAMES_PER_WORKER: usize = 4;
-    if count < MIN_FRAMES_PER_WORKER {
+    let runtime = tokio::runtime::Handle::current();
+    if count < MIN_FRAMES_PER_WORKER || runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
         let mut sealed = Vec::with_capacity(count);
         for (write, capture) in inputs {
             sealed.push(encode_one_captured(write, capture, last).await?);

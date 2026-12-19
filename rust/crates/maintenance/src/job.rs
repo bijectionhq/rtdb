@@ -38,7 +38,7 @@ impl CompactionInput {
             .map(|input| input.with_owned(file.serving_cells.clone()))
     }
 
-    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, admitted: Version, cap: Option<ForkCap>) -> Result<Self> {
+    pub(crate) fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, admitted: Version, cap: Option<ForkCap>) -> Result<Self> {
         let metadata = descriptor.metadata.as_ref()
             .ok_or_else(|| crate::invalid("A compaction input must name its metadata object"))?;
         let metadata_name: ObjectName = metadata.name.clone()

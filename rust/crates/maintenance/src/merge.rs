@@ -195,9 +195,13 @@ impl SegmentCompactor {
             executor.execute_job(&job, snapshot, &cancellation).await
         };
         let runtime = tokio::runtime::Handle::current();
-        tokio::task::spawn_blocking(move || runtime.block_on(work)).await.map_err(|error| {
-            rtdb_value::error::Anomaly::from_code(crate::errors::COMPACTION_WORKER, format!("Compaction worker failed: {error}"))
-        })?
+        if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+            work.await
+        } else {
+            tokio::task::spawn_blocking(move || runtime.block_on(work)).await.map_err(|error| {
+                rtdb_value::error::Anomaly::from_code(crate::errors::COMPACTION_WORKER, format!("Compaction worker failed: {error}"))
+            })?
+        }
     }
 
     async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<PublishRecord> {

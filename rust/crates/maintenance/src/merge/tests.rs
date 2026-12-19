@@ -1984,3 +1984,175 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn execute_on_paused_current_thread_runtime_does_not_deadlock_on_timers() -> Result<()> {
+    use rtdb_blob::{
+        AbortOutcome, BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage,
+        NamespaceId, ReadContext, ReplaceOutcome, StagePayload, Tag, UploadToken,
+    };
+    use rtdb_value::coord::Version;
+    use std::ops::Range;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct DelayedBlobStore {
+        inner: Arc<dyn BlobStore>,
+        sleeps: Arc<AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl BlobStore for DelayedBlobStore {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_blob::Result<CreateOutcome> {
+            self.sleeps.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.inner.create(key, bytes).await
+        }
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> rtdb_blob::Result<ReplaceOutcome> {
+            self.inner.replace(key, tag, bytes).await
+        }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::Result<DeleteOutcome> {
+            self.inner.delete_tagged(key, tag).await
+        }
+        async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> rtdb_blob::Result<Bytes> {
+            self.sleeps.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.inner.read(key, range, ctx).await
+        }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<BlobMeta> {
+            self.sleeps.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.inner.head(key, ctx).await
+        }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<Option<(Bytes, Tag)>> {
+            self.inner.get_tagged(key, ctx).await
+        }
+        async fn list_page(
+            &self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext,
+        ) -> rtdb_blob::Result<ListPage> {
+            self.inner.list_page(prefix, continuation, limit, ctx).await
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> rtdb_blob::Result<UploadToken> {
+            self.sleeps.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.inner.stage(key, payload).await
+        }
+        async fn complete(&self, token: &UploadToken) -> rtdb_blob::Result<CreateOutcome> {
+            self.inner.complete(token).await
+        }
+        async fn abort(&self, token: &UploadToken) -> rtdb_blob::Result<AbortOutcome> {
+            self.inner.abort(token).await
+        }
+        async fn completed(&self, token: &UploadToken) -> rtdb_blob::Result<Option<BlobMeta>> {
+            self.inner.completed(token).await
+        }
+    }
+
+    let units = rtdb_unit_store::memory::MemoryUnits::new();
+    let sleeps = Arc::new(AtomicUsize::new(0));
+    let sleeps_ref = Arc::clone(&sleeps);
+    let delayed_store = Arc::new(units.reader(move |inner| {
+        Arc::new(DelayedBlobStore { inner, sleeps: sleeps_ref }) as Arc<dyn BlobStore>
+    }));
+
+    // Build a minimal real input file in `units` and run `SegmentCompactor::execute` through `delayed_store`.
+    let table = TableRef::new("public", "docs");
+    let state = Arc::new(rtdb_fold_persisted::PartitionState::empty(
+        rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    )?);
+    let memory = MemoryBudget::new(16 << 20);
+    let mut tx = rtdb_fold_persisted::live::TransactionBuffer::new(
+        state.value().snapshot(),
+        rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(100) },
+        Arc::clone(&memory),
+    )?;
+    tx.put(
+        table.clone(),
+        StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(42))]),
+        Interval::ALL,
+    )?;
+    state.apply(&tx.stage()?)?;
+    let frozen = state.freeze()?;
+    let (_, live) = frozen.tables().next().unwrap();
+    let events: Vec<_> = live.ordered_events()?.iter().map(|e| e.source.event()).collect::<Result<_>>()?;
+    let batch = build_event_batch(&events, Some(live.column_types().clone()), None)?;
+    let data_bytes = rtdb_format::ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch))?;
+    let mut meta_builder = rtdb_format::metadata::MetadataBuilder::new(false, false, state.snapshot().stats_seed());
+    meta_builder.write_leaf(&batch)?;
+    let (meta_file, stats) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+    let directory = rtdb_format::page_directory::PageDirectory::capture_bytes(&data_bytes, &memory)?;
+    let meta_bytes = meta_file.with_page_directory(&directory)?.write()?;
+
+    let data_name: rtdb_value::object::PhysicalObjectName = "~objects/00000000000040008000000000000001/01".parse().unwrap();
+    let meta_name: rtdb_value::object::PhysicalObjectName = "~objects/00000000000040008000000000000001/02".parse().unwrap();
+    let stored_data = rtdb_unit_store::memory::put(units.writer(), &ObjectKey::new(data_name.to_string())?, &rtdb_format::ipc::pages::ARROW_FILE, data_bytes.into()).await?;
+    let stored_meta = rtdb_unit_store::memory::put(units.writer(), &ObjectKey::new(meta_name.to_string())?, &rtdb_format::ipc::pages::ARROW_FILE, meta_bytes.into()).await?;
+
+    let trie_key = TrieKey::l0(Version(1))?;
+    let file_pb = rtdb_catalog::proto::publication::File {
+        data: Some(rtdb_catalog::proto::publication::PhysicalObject {
+            name: Some(data_name.history_name().into()),
+            length: Some(stored_data.length),
+            sha256: Some(stored_data.sha256.to_vec()),
+            ..Default::default()
+        }),
+        metadata: Some(rtdb_catalog::proto::publication::PhysicalObject {
+            name: Some(meta_name.history_name().into()),
+            length: Some(stored_meta.length),
+            sha256: Some(stored_meta.sha256.to_vec()),
+            ..Default::default()
+        }),
+        trie_key: Some(trie_key.to_string()),
+        summary: Some(rtdb_catalog::proto::publication::Summary { metadata: Some(stats), ..Default::default() }),
+        ..Default::default()
+    };
+    let trie = rtdb_catalog::CatalogTrie::published(&file_pb)?;
+    let mut table_stats = BTreeMap::new();
+    table_stats.insert(table.clone(), live.block_metadata(state.snapshot().stats_seed())?.0);
+    let schema = state.snapshot().table_catalog().fold(&table_stats)?;
+    let catalog = rtdb_fold_persisted::catalog::BoundedCatalog::empty(
+        rtdb_value::coord::SpaceId([1; 32]),
+        schema,
+        Arc::clone(units.writer()),
+        state.snapshot().lineage_keys().object_names().clone(),
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)),
+    );
+    let tries = state.snapshot().trie_catalog().clone().with_live_tries(table.clone(), [trie.clone()])?;
+    state.install_head(Arc::new(catalog), Arc::new(rtdb_fold_persisted::history::DbHead::genesis([1; 16])), Arc::new(tries));
+
+    let input_meta = rtdb_catalog::file_meta(&file_pb)?;
+    let input = crate::job::CompactionInput::from_descriptor(&input_meta, &file_pb, Version(1), None)?;
+    let job = CompactionJob {
+        table: table.clone(),
+        base: Version(1),
+        inputs: vec![input],
+        part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&trie_key])?,
+        recency_mode: RecencyMode::Partition,
+        absorbs_erase: None,
+        horizon: None,
+        certifies_pruning: false,
+        retry_floor: None,
+        mask: None,
+        purge: None,
+    };
+
+    // Before the fix, `spawn_blocking(|| runtime.block_on(work))` inhibited Tokio's paused-clock
+    // auto-advance and permanently deadlocked the first timer awaited inside `DelayedBlobStore`!
+    let compactor = SegmentCompactor::new(delayed_store, state, memory, MergeConfig::default())?;
+    let cancel = CancellationToken::new();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let watchdog = std::thread::spawn(move || {
+        assert!(
+            done_rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "SegmentCompactor::execute deadlocked on paused current_thread runtime",
+        );
+    });
+    let _result = compactor.execute(&job, &cancel).await;
+    let _ = done_tx.send(());
+    watchdog.join().unwrap();
+    assert!(sleeps.load(Ordering::Relaxed) > 0, "expected delayed store timer to be awaited");
+    Ok(())
+}
