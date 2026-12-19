@@ -432,14 +432,6 @@ where
     images
 }
 
-/// The most versions one row of a table with valid time may keep in the history a whole-history read examines
-/// ([`HistoryWindow::always`]). A one-row page allows `1 + 1024` slices and edits, and a temporal history of `e` edits
-/// costs `2e - 1` ([`crate::read::RowWindow::admit_history`]), so 513 edits is the longest every read can serve. Until a
-/// read finds a row's versions by valid time, a write that would take a row past it is refused
-/// ([`crate::submit::Refusal::HistoryFull`]). A put over all of valid time settles the history at itself, so it is always
-/// admitted; on the hosted Store an erase of the row, or retention, shortens the history too.
-pub const MAX_ROW_HISTORY: usize = 513;
-
 /// The stop rule of a row read: how much of one row's history, newest first, a read over `window` needs.
 ///
 /// A row's history is a fold of its versions newest first, each version defining the instants of its valid time that no
@@ -799,15 +791,6 @@ mod tests {
         let unbounded = (0..1_500).map(|i| partial(i * 10, i * 10 + 5));
         assert_eq!(visible_history_len(unbounded, HistoryWindow::always(), 514), 514);
     }
-    #[test]
-    fn every_one_row_read_serves_the_longest_admitted_history() {
-        let mut window = crate::read::RowWindow::new(std::num::NonZeroUsize::MIN);
-        assert!(window.max_history_edits(true) >= MAX_ROW_HISTORY);
-        window.admit_history(MAX_ROW_HISTORY, true).expect("the longest admitted history fits one row's page");
-        let mut window = crate::read::RowWindow::new(std::num::NonZeroUsize::MIN);
-        assert!(window.admit_history(MAX_ROW_HISTORY + 1, true).is_err(), "the bound is exact");
-    }
-
     #[test]
     fn a_read_at_an_instant_stops_at_the_newest_version_defining_it() {
         let open = |from| ValidTime { from, to: None };

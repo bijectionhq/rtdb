@@ -128,13 +128,6 @@ message Refusal {
     uint32 mutation_index = 1;
     Table table = 2;
   }
-  // DEFINITE (NOT_APPLIED): the write would take one row of `table`, which has valid time, past `limit` versions in
-  // the history a whole-history read examines. Erasing the row's versions, or retention, shortens it.
-  message HistoryFull {
-    uint32 mutation_index = 1;
-    Table table = 2;
-    uint32 limit = 3;
-  }
   // DEFINITE (NOT_APPLIED): the define needs a live stage and complete coverage.
   message IndexBuilding {
     uint32 mutation_index = 1;
@@ -697,7 +690,6 @@ message Refusal {
     // NOT_APPLIED: the read's expect_epochs differs from the structural epochs in force at its cut.
     // Refresh what the changed epochs cover, then retry with the observed epochs.
     EpochMismatch epoch_mismatch = 159;
-    HistoryFull history_full = 160;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

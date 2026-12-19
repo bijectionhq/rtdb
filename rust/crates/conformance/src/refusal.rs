@@ -27,7 +27,6 @@ pub enum RefusalKind {
     StageHeld,
     InvalidMutation,
     IncompatibleDefinition,
-    HistoryFull,
     RetryUnverifiable,
     KeyConflict,
     KeyExpired,
@@ -80,7 +79,6 @@ impl From<&Refusal> for RefusalKind {
             Refusal::StageHeld { .. } => Self::StageHeld,
             Refusal::InvalidMutation { .. } => Self::InvalidMutation,
             Refusal::IncompatibleDefinition { .. } => Self::IncompatibleDefinition,
-            Refusal::HistoryFull { .. } => Self::HistoryFull,
             Refusal::RetryUnverifiable { .. } => Self::RetryUnverifiable,
             Refusal::KeyConflict => Self::KeyConflict,
             Refusal::KeyExpired => Self::KeyExpired,
@@ -202,14 +200,6 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
             Refusal::IncompatibleDefinition {
                 mutation: 2,
                 table: table.clone(),
-            },
-        ),
-        (
-            Kind::HistoryFull,
-            Refusal::HistoryFull {
-                mutation: 2,
-                table: table.clone(),
-                limit: 512,
             },
         ),
         (

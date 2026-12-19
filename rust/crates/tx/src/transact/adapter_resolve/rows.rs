@@ -40,20 +40,6 @@ pub(super) fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Resu
     cells::visible_rows(defined, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter().map(Cow::as_ref))
 }
 
-/// How many of the entity's recorded events, newest first, a whole-history read of it examines
-/// ([`rtdb_typed::changes::HistoryWindow::always`]): every event a row read's seek charges, erased or not.
-pub(super) fn entity_history_len(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<usize> {
-    let table = defined.def.table.table_ref();
-    let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    let edits = view.reads.point(&table, iid)?.iter().map(|event| {
-        let header = event.header();
-        let to = header.valid_time.upper().0;
-        let valid = typed::ValidTime { from: header.valid_time.lower().0, to: (to != i64::MAX).then_some(to) };
-        (valid, header.op == rtdb_value::time::EventOp::Erase)
-    });
-    Ok(rtdb_typed::changes::HistoryWindow::needed(rtdb_typed::changes::HistoryWindow::always(), edits))
-}
-
 /// The entries of each of `ranges` of `table`, sought through its key index.
 pub(super) fn seeks<'v>(view: &'v View<'_>, table: &TableRef, ranges: impl IntoIterator<Item = KeyRange>) -> Result<Vec<&'v [(Vec<u8>, Vec<StoredEvent>)]>> {
     all_read(ranges.into_iter().map(|(lo, hi)| view.reads.seek(table, &lo, &hi)))

@@ -79,10 +79,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
                 Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index, table: Some(typed_wire::table_to_wire(table)) })
             }),
-        tx::Refusal::HistoryFull { mutation, ref table, limit } => index(mutation)
-            .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
-                Reason::HistoryFull(refusal::HistoryFull { mutation_index, table: Some(typed_wire::table_to_wire(table)), limit })
-            }),
         tx::Refusal::IndexBuilding { mutation, coverage } => index(mutation)
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
                 Reason::IndexBuilding(refusal::IndexBuilding { mutation_index, coverage: Some(typed_wire::coverage_to_wire(coverage)) })

@@ -7851,11 +7851,16 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
     }
 }
 
+/// A long append-style timeline: 10,000 hourly intervals of one row. A write at the present, a read at the present, a read
+/// at an old hour and an overlap probe all succeed and examine a handful of versions (the window's closure); only a
+/// whole-history read, which returns every slice, refuses its row window.
 #[test]
-fn a_write_past_the_row_history_limit_is_refused_and_a_settling_overwrite_is_admitted() {
-    let timeline = TableName::new("app", "timeline").unwrap();
+fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
+    const HOUR: i64 = 3_600_000_000;
+    const HOURS: i64 = 10_000;
+    let timeline = TableName::new("app", "prices").unwrap();
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let try_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| {
+    let submit_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| {
         let mut payload = [0u8; 16];
         payload[0] = 1;
         payload[8..].copy_from_slice(&step.to_be_bytes());
@@ -7868,9 +7873,100 @@ fn a_write_past_the_row_history_limit_is_refused_and_a_settling_overwrite_is_adm
             within: None,
             ops,
         };
-        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(step as i64))
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(step as i64)).unwrap()
     };
-    let submit_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| try_step(db, step, ops).unwrap();
+    submit_step(&mut db, 1, vec![Mutation::Define(TableDef {
+        table: timeline.clone(),
+        columns: vec![ColumnDef { name: "price".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
+        indexes: Vec::new(),
+        valid_time: true,
+        expires: false,
+        place_by: None,
+        domain: None,
+    })]);
+    let hourly = |hour: i64| Mutation::Put {
+        table: timeline.clone(),
+        row: PutRow {
+            bound_debits: Default::default(),
+            id: b"k".to_vec(),
+            place: b"p".to_vec(),
+            units: BTreeSet::new(),
+            valid_from: Some(Instant::At(hour * HOUR)),
+            valid_to: Some(Instant::At((hour + 1) * HOUR)),
+            expires: None,
+            columns: BTreeMap::from([("price".into(), Term::Value(Value::Int64(hour)))]),
+        },
+    };
+    let mut step = 2u64;
+    for hours in (0..HOURS).collect::<Vec<_>>().chunks(250) {
+        submit_step(&mut db, step, hours.iter().map(|&hour| hourly(hour)).collect());
+        step += 1;
+    }
+    // The write at the present.
+    submit_step(&mut db, step, vec![hourly(HOURS)]);
+
+    let read = |db: &MemoryDatabase, valid: ValidSelect| complete(db.read(
+        &[Query {
+            predicate: Predicate {
+                table: timeline.clone(),
+                places: BTreeSet::from([b"p".to_vec()]),
+                families: BTreeSet::new(),
+                valid,
+                filter: None,
+            },
+            staged: Default::default(),
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+            section_after: None,
+        }],
+        None,
+        &ReaderScope::Unrestricted,
+        1 << 20,
+        Timestamp(1_000_000),
+        None,
+    ));
+    let price = |db: &MemoryDatabase, valid: ValidSelect| {
+        let read = read(db, valid).expect("a read by valid time is served");
+        let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("expected rows answer") };
+        rows.iter().map(|(row, _)| (row.valid.from / HOUR, row.columns.get("price").cloned())).collect::<Vec<_>>()
+    };
+    assert_eq!(price(&db, ValidSelect::At(HOURS * HOUR + 7)), vec![(HOURS, Some(Value::Int64(HOURS)))]);
+    assert_eq!(price(&db, ValidSelect::At(12 * HOUR + 7)), vec![(12, Some(Value::Int64(12)))]);
+    assert_eq!(price(&db, ValidSelect::Overlaps(ValidTime { from: 500 * HOUR + 1, to: Some(500 * HOUR + 2) })),
+        vec![(500, Some(Value::Int64(500)))]);
+
+    // Each read examines a handful of versions however long the history.
+    let table = &db.state.tables[&timeline];
+    let events = table.rows.values().next().expect("the row's history");
+    assert_eq!(events.len() as i64, HOURS + 1);
+    for valid in [ValidSelect::At(HOURS * HOUR + 7), ValidSelect::At(12 * HOUR + 7),
+        ValidSelect::Overlaps(ValidTime { from: 500 * HOUR + 1, to: Some(500 * HOUR + 2) })]
+    {
+        assert!(table.window_versions(events, valid).len() <= 3, "{valid:?} examines a handful of versions");
+    }
+
+    let whole = read(&db, ValidSelect::All).err().expect("a whole-history read of the row exceeds one row window");
+    assert_eq!(whole.reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+}
+
+#[test]
+fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_settling_overwrite() {
+    let timeline = TableName::new("app", "timeline").unwrap();
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let submit_step = |db: &mut MemoryDatabase, step: u64, ops: Vec<Mutation>| {
+        let mut payload = [0u8; 16];
+        payload[0] = 1;
+        payload[8..].copy_from_slice(&step.to_be_bytes());
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
+            guards: Vec::new(),
+            alternative: None,
+            within: None,
+            ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(step as i64)).unwrap()
+    };
 
     submit_step(&mut db, 1, vec![Mutation::Define(TableDef {
         table: timeline.clone(),
@@ -7927,23 +8023,17 @@ fn a_write_past_the_row_history_limit_is_refused_and_a_settling_overwrite_is_adm
         None,
     )).is_ok());
 
-    // The 514th unsettled temporal slice would cost 1027 > 1025: the write is refused, naming the table and the limit,
-    // so the row stays readable.
-    let refused = try_step(&mut db, step, vec![slice_put(513)]).expect_err("a 514th unsettled slice must be refused");
-    let (_, cause) = refused.site_and_cause();
-    assert_eq!(*cause, Refusal::HistoryFull {
-        mutation: 0, table: timeline.clone(), limit: rtdb_typed::changes::MAX_ROW_HISTORY as u32,
-    });
-    assert!(complete(db.read(
+    // The 514th unsettled temporal slice costs 1027 > 1025 and must refuse with ROW_PAGE_UNBOUNDED.
+    submit_step(&mut db, step, vec![slice_put(513)]);
+    let refused = complete(db.read(
         &[query.clone()],
         None,
         &ReaderScope::Unrestricted,
         1 << 20,
         Timestamp(50_000),
         None,
-    )).is_ok());
-
-    // A put over all of valid time settles the history, so it is admitted at the limit.
+    )).err().expect("514 unsettled valid-time slices must refuse");
+    assert_eq!(refused.reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
 
     submit_step(&mut db, 2_000, vec![Mutation::Put {
         table: timeline.clone(),

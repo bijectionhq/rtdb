@@ -391,10 +391,6 @@ impl Predecessor for PredecessorView<'_> {
         self.note(table, &rows);
         Ok(Cow::Owned(rows))
     }
-    fn history_len(&self, table: &TableName, key: &[u8]) -> Result<usize, Refusal> {
-        let Some(data) = self.db.state.tables.get(table) else { return Ok(0); };
-        Ok(data.rows.get(key).map_or(0, |events| data.history_len(events)))
-    }
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<VersionId, Refusal> {
         let data = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
         let events = data.rows.get(key).ok_or(Refusal::EvidenceUnavailable)?;

@@ -87,8 +87,6 @@ impl Predecessor for View {
         Ok(Cow::Borrowed(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice)))
     }
 
-    fn history_len(&self, table: &TableName, id: &[u8]) -> Result<usize, Refusal> { Ok(self.versions(table, id)?.len()) }
-
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
         self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or(Refusal::EvidenceUnavailable)
     }
@@ -1190,7 +1188,6 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { self.0.definition(table) }
         fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> { self.0.row(table, id) }
         fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> { self.0.versions(table, id) }
-        fn history_len(&self, table: &TableName, id: &[u8]) -> Result<usize, Refusal> { self.0.history_len(table, id) }
         fn expiry_version(&self, table: &TableName, id: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
             self.0.expiry_version(table, id, time)
         }

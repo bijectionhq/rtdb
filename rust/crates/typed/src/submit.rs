@@ -1316,10 +1316,6 @@ pub enum Refusal {
     InvalidMutation { mutation: usize },
     /// A definition changes a defined table in a way that would discard or reinterpret its stored values.
     IncompatibleDefinition { mutation: usize, table: TableName },
-    /// Operation `mutation` would take one row of `table`, which has valid time, past `limit` versions in the history a
-    /// whole-history read examines ([`crate::changes::MAX_ROW_HISTORY`]). Erasing the row's versions, or retention,
-    /// shortens it.
-    HistoryFull { mutation: usize, table: TableName, limit: u32 },
     RetryUnverifiable { position: Version },
     KeyConflict,
     KeyExpired,
@@ -1664,9 +1660,6 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
     fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal>;
-    /// How many of the row's recorded versions, newest first, a whole-history read examines
-    /// ([`crate::changes::HistoryWindow::always`]).
-    fn history_len(&self, table: &TableName, id: &[u8]) -> Result<usize, Refusal>;
     /// Physical identity of the predecessor event visible at `time`, even after its expiry.
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal>;
     /// Live holders of one complete logical key prefix of a signed ordered index.

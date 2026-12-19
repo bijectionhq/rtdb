@@ -4699,3 +4699,110 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     assert_eq!(cuts[1..].iter().map(|(d, m)| (durable.contains(d), embedded.contains(m))).collect::<Vec<_>>(), vec![(true, true), (true, true)]);
     assert_eq!(durable.len(), embedded.len());
 }
+
+/// A long append-style timeline on the hosted Store: 10,000 hourly intervals of one row, written across flushes,
+/// compacted and offloaded to cold runs. A write at the present, a read at the present, a read at an old hour and an
+/// overlap probe all succeed: each reads the row by valid time (the window's closure), so it fits one row window
+/// however long the history. Only a whole-history read, which returns every slice, refuses its row window.
+#[tokio::test]
+async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes_compaction_and_offload() {
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy, jobs::{JobBuilder, JobKind, JobReply}};
+    use rtdb_typed::{filter::ValidSelect, model::ValidTime, query::{Projection, Shape}, submit::{Mutation, PutRow, Term}};
+    const HOUR: i64 = 3_600_000_000;
+    const HOURS: i64 = 10_000;
+
+    let wall = Arc::new(AtomicI64::new(100));
+    let current = Arc::clone(&wall);
+    let merge = MergeConfig::default()
+        .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
+        .with_cold_promotion_now(Some(Timestamp(2 * HOURS * HOUR)));
+    let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
+    let clock = HostedClock { wall, logs: cell.logs().clone() };
+    clock.advance_to(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let mut sent = 0u32;
+    let mut submit = |ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        sent += 1;
+        let mut request = typed_submit(writer.database_id(), 0, ops);
+        request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([vec![0; 12], sent.to_be_bytes().to_vec()].concat()).unwrap();
+        let writer = Arc::clone(&writer);
+        async move {
+            writer.adapter_submit(epoch, [4; 32], request, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+                .await.map(drop).map_err(|error| format!("{error:?}"))
+        }
+    };
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.valid_time = true;
+    submit(vec![Mutation::Define(definition)]).await.unwrap();
+    let hourly = |hour: i64| Mutation::Put {
+        table: notes(),
+        row: PutRow {
+            bound_debits: Default::default(),
+            id: b"price".to_vec(),
+            place: b"public".to_vec(),
+            units: BTreeSet::new(),
+            valid_from: Some(rtdb_typed::submit::Instant::At(hour * HOUR)),
+            valid_to: Some(rtdb_typed::submit::Instant::At((hour + 1) * HOUR)),
+            expires: None,
+            columns: std::collections::BTreeMap::from([("text".into(), Term::Value(rtdb_typed::model::Value::Utf8(hour.to_string())))]),
+        },
+    };
+    for (batch, hours) in (0..HOURS).collect::<Vec<_>>().chunks(200).enumerate() {
+        submit(hours.iter().map(|&hour| hourly(hour)).collect()).await.unwrap();
+        if batch % 10 == 9 {
+            clock.advance_by(61_000_000);
+            writer.flush().await.unwrap();
+        }
+    }
+    clock.advance_by(61_000_000);
+    writer.flush().await.unwrap();
+
+    // Compact and offload until no job is offered.
+    let cancellation = CancellationToken::new();
+    let mut offloads = 0usize;
+    for _ in 0..64 {
+        let Some(root) = writer.job_root().await.unwrap() else { break };
+        let mut requests = cell.jobs().compaction_requests(id, root).await.unwrap();
+        requests.extend(cell.jobs().cold_offload_requests(id, root).await.unwrap());
+        let mut applied = false;
+        for request in requests {
+            let offload = matches!(request.job, JobKind::ColdOffload { .. });
+            let reply = cell.jobs().build_reply(&request, &cancellation).await.unwrap();
+            if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
+                && writer.accept_job(request, reply).await.unwrap() == Some(rtdb_catalog::Decision::Applied)
+            {
+                applied = true;
+                offloads += usize::from(offload);
+            }
+        }
+        if !applied { break; }
+    }
+    assert!(offloads > 0, "the timeline's history is offloaded to cold runs");
+
+    // The write at the present, after the history went cold.
+    submit(vec![hourly(HOURS)]).await.expect("a write at the present is admitted however long the history");
+
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let read = |valid: ValidSelect| {
+        let mut query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None });
+        query.predicate.valid = valid;
+        let driver = &driver;
+        async move {
+            driver.adapter_read(vec![query], None, rtdb_database::feeds::AdapterReadEvidence::None,
+                &ReaderScope::Unrestricted, &CancellationToken::new(), false).await
+                .map(|(page, _)| answered_rows(&page).0.into_iter()
+                    .map(|(row, _)| (row.valid.from / HOUR, note_text(&row).map(str::to_owned))).collect::<Vec<_>>())
+                .map_err(|error| format!("{error:?}"))
+        }
+    };
+    assert_eq!(read(ValidSelect::At(HOURS * HOUR + 7)).await.unwrap(), vec![(HOURS, Some(HOURS.to_string()))]);
+    assert_eq!(read(ValidSelect::At(12 * HOUR + 7)).await.unwrap(), vec![(12, Some("12".to_owned()))]);
+    assert_eq!(read(ValidSelect::Overlaps(ValidTime { from: 500 * HOUR + 1, to: Some(500 * HOUR + 2) })).await.unwrap(),
+        vec![(500, Some("500".to_owned()))]);
+    let whole = read(ValidSelect::All).await.expect_err("a whole-history read of the row exceeds one row window");
+    assert!(whole.contains(rtdb_value::errors::ROW_PAGE_UNBOUNDED.name), "{whole}");
+}

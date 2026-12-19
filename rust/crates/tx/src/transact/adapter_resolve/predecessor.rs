@@ -145,8 +145,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
-    /// The history length of each submitted row of a table with valid time ([`Predecessor::history_len`]).
-    histories: BTreeMap<(TableName, Vec<u8>), usize>,
     bindings: BTreeMap<rtdb_typed::erase::binding::BindingRef, rtdb_typed::erase::binding::BindingEvidence>,
     pub(super) binding_time: rtdb_typed::erase::binding::BindingTime,
     binding_adoption: Option<std::sync::Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
@@ -183,7 +181,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest,
-            definitions: std::sync::Arc::new(BTreeMap::new()), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), histories: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            definitions: std::sync::Arc::new(BTreeMap::new()), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
@@ -371,9 +369,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             if self.rows.contains_key(&(table.clone(), id.clone())) { continue; }
             let Some(def) = self.definitions.get(&table) else { continue };
             let rows = entity_rows(view, def, &id)?;
-            if def.def.valid_time {
-                self.histories.insert((table.clone(), id.clone()), entity_history_len(view, def, &id)?);
-            }
             if let Some(time) = assigned
                 && rtdb_typed::index_projection::expiry_fold_projections(def, time.0).next().is_some()
                 && rows.iter().any(|row| row.valid.contains(time.0) && !row.live_at(time.0))
@@ -635,11 +630,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn versions(&self, table: &TableName, id: &[u8]) -> std::result::Result<Cow<'_, [typed::Row]>, Refusal> {
         if !self.definitions.contains_key(table) { return Ok(Cow::Borrowed(&[])); }
         self.rows.get(&(table.clone(), id.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice())).ok_or(Refusal::EvidenceUnavailable)
-    }
-
-    fn history_len(&self, table: &TableName, id: &[u8]) -> std::result::Result<usize, Refusal> {
-        if !self.definitions.contains_key(table) { return Ok(0); }
-        self.histories.get(&(table.clone(), id.to_vec())).copied().ok_or(Refusal::EvidenceUnavailable)
     }
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {

@@ -279,11 +279,6 @@ fn cause(reason: Reason) -> Result<Refusal> {
             mutation: reason.mutation_index as usize,
             table: typed::table(reason.table.as_ref())?,
         },
-        Reason::HistoryFull(reason) => Refusal::HistoryFull {
-            mutation: reason.mutation_index as usize,
-            table: typed::table(reason.table.as_ref())?,
-            limit: reason.limit,
-        },
         Reason::RetryUnverifiable(reason) => Refusal::RetryUnverifiable {
             position: Version(reason.position),
         },
