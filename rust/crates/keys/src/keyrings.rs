@@ -66,11 +66,23 @@ pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
         keyhome::Error::Denied { operation, object } => Error::PermissionDenied {
             key: object, message: format!("The key home denied {operation}"),
         },
-        keyhome::Error::Unavailable(message) | keyhome::Error::Unsettled(message) | keyhome::Error::Busy(message) => Error::Remote { key, message },
-        keyhome::Error::Conflict => Error::Remote { key, message: "the key home changed under a write".into() },
+        keyhome::Error::Unavailable(message) => Error::Remote { key, message },
+        keyhome::Error::Unsettled(message) => Error::KeyHomeUnsettled { key, message },
+        keyhome::Error::Busy(message) => Error::KeyHomeBusy { key, message },
+        keyhome::Error::Conflict => Error::KeyHomeConflict { key },
         keyhome::Error::Corrupt(reason) | keyhome::Error::Diverged(reason) | keyhome::Error::Unsupported(reason) => Error::CorruptUnit { key, reason },
         error @ (keyhome::Error::Versioned(_) | keyhome::Error::Invalid(_) | keyhome::Error::NotFound(_)
             | keyhome::Error::Refused { .. }) => Error::Task(format!("{key}: {error}")),
+    }
+}
+
+/// [`key_error`] for a keyring named by its id rather than by an object it seals.
+fn keyring_error(ring: KeyringId, error: keyhome::Error) -> Error {
+    match error {
+        keyhome::Error::Unavailable(message) => Error::Remote { key: format!("keyring {}", hex(&ring.keyring)), message },
+        keyhome::Error::Unsettled(message) => Error::KeyHomeUnsettled { key: format!("keyring {}", hex(&ring.keyring)), message },
+        keyhome::Error::Busy(message) => Error::KeyHomeBusy { key: format!("keyring {}", hex(&ring.keyring)), message },
+        error => Error::Task(format!("Keyring {} read failed: {error}", hex(&ring.keyring))),
     }
 }
 
@@ -188,16 +200,15 @@ impl UnitKeyrings {
         Self::regions(ring, self.keyrings.settle(ring.lineage, &keyring_name(ring.keyring)).await)
     }
 
-    /// Current closed swap generation floor for `ring` in the key home, or `0` if none is set or the ring is absent.
+    /// Current closed swap generation floor for `ring` in the key home: `0` where no floor is set or the ring is
+    /// absent or retired, since no floor then refuses a swap generation. A key home that cannot answer keeps its own
+    /// refusal ([`key_error`]): busy, unsettled and unavailable stay distinct.
     pub async fn swap_closed_through(&self, ring: KeyringId) -> Result<u64> {
         let name = keyring_name(ring.keyring);
         match self.keyrings.closed_through(ring.lineage, &name).await {
             Ok(Some(floor)) => Ok(floor),
             Ok(None) | Err(keyhome::Error::NotFound(_) | keyhome::Error::Punctured) => Ok(0),
-            Err(keyhome::Error::Unavailable(message) | keyhome::Error::Unsettled(message) | keyhome::Error::Busy(message)) => {
-                Err(Error::Remote { key: format!("keyring {}", hex(&ring.keyring)), message })
-            }
-            Err(error) => Err(Error::Task(format!("Keyring {} read failed: {error}", hex(&ring.keyring)))),
+            Err(error) => Err(keyring_error(ring, error)),
         }
     }
 
@@ -531,9 +542,9 @@ impl UnitKeyrings {
             let name = hex(&ring.keyring);
             match error {
                 keyhome::Error::Punctured => Error::KeyPunctured { key: name },
-                keyhome::Error::Unavailable(message)
-                | keyhome::Error::Unsettled(message)
-                | keyhome::Error::Busy(message) => Error::Remote { key: name, message },
+                keyhome::Error::Unavailable(message) => Error::Remote { key: name, message },
+                keyhome::Error::Unsettled(message) => Error::KeyHomeUnsettled { key: name, message },
+                keyhome::Error::Busy(message) => Error::KeyHomeBusy { key: name, message },
                 other => Error::Task(format!("Keyring {name} does not create: {other}")),
             }
         };
@@ -983,6 +994,18 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
+
+    #[test]
+    fn key_home_refusals_keep_their_decision_through_key_error() {
+        let object = ObjectKey::new("~objects/refused/0").unwrap();
+        assert!(matches!(key_error(&object, keyhome::Error::Busy("throttled".into())), Error::KeyHomeBusy { .. }));
+        assert!(matches!(key_error(&object, keyhome::Error::Unsettled("lost reply".into())), Error::KeyHomeUnsettled { .. }));
+        assert!(matches!(key_error(&object, keyhome::Error::Conflict), Error::KeyHomeConflict { .. }));
+        assert!(matches!(key_error(&object, keyhome::Error::Unavailable("down".into())), Error::Remote { .. }));
+        assert!(!key_error(&object, keyhome::Error::Busy("throttled".into())).is_unknown_write());
+        assert!(!key_error(&object, keyhome::Error::Conflict).is_unknown_write());
+        assert!(key_error(&object, keyhome::Error::Unsettled("lost reply".into())).is_unknown_write());
+    }
 
     struct PausedBucket {
         inner: MemoryKeyBucket,

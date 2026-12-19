@@ -37,8 +37,17 @@ pub const UNSEALED_KEY_FAMILY: Code = Code::new("rtdb/unsealed-key-family", Kind
 pub const UNTAGGED_UPLOAD: Code = Code::new("rtdb/untagged-upload", Kind::Fault(FaultKind::Internal));
 /// The code of [`Error::SuccessorMoved`].
 pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind::Conflict(ConflictKind::SuccessorMoved));
-/// The code of [`Error::SwapGenerationClosed`].
-pub const SWAP_GENERATION_CLOSED: Code = Code::new("rtdb.storage/swap-generation-closed", Kind::Busy(BusyKind::Busy));
+/// The code of [`Error::SwapGenerationClosed`]: a decided refusal, not contention. The same generation is refused
+/// again, so a retry must choose a generation above the floor the error carries (`closed_through` in its context).
+pub const SWAP_GENERATION_CLOSED: Code =
+    Code::new("rtdb.storage/swap-generation-closed", Kind::Conflict(ConflictKind::Conflict));
+/// The code of [`Error::KeyHomeBusy`]: the key home throttled the request and nothing was written.
+pub const KEY_HOME_BUSY: Code = Code::new("rtdb.storage/key-home-busy", Kind::Busy(BusyKind::Busy));
+/// The code of [`Error::KeyHomeUnsettled`]: a key-home write may or may not have landed.
+pub const KEY_HOME_UNSETTLED: Code =
+    Code::new("rtdb.storage/key-home-unsettled", Kind::Unavailable(UnavailableKind::OutcomeUnknown));
+/// The code of [`Error::KeyHomeConflict`]: a key-home compare-and-swap lost to a concurrent write.
+pub const KEY_HOME_CONFLICT: Code = Code::new("rtdb.storage/key-home-conflict", Kind::Conflict(ConflictKind::Conflict));
 /// A held view reaches a key or object its database erased: the data the view names no longer exists.
 pub const ERASED_UNDER_VIEW: Code = Code::new("rtdb/erased-under-view", Kind::NotFound(NotFoundKind::NotFound));
 pub const READ_LEASE_EXPIRED: Code =
@@ -127,6 +136,15 @@ pub enum Error {
     SuccessorMoved { key: String, page: u32 },
     #[error("swap generation closed through {closed_through} for {key}")]
     SwapGenerationClosed { key: String, closed_through: u64 },
+    /// The key home throttled the request: definite, nothing was written; the same request may succeed later.
+    #[error("the key home is busy at {key}: {message}")]
+    KeyHomeBusy { key: String, message: String },
+    /// A key-home send whose outcome is unresolved: the write may or may not have landed.
+    #[error("the key home has not settled {key}: {message}")]
+    KeyHomeUnsettled { key: String, message: String },
+    /// A key-home compare-and-swap lost to a concurrent write: definite, nothing of this write landed.
+    #[error("the key home changed under a write of {key}")]
+    KeyHomeConflict { key: String },
     #[error("storage operation unsupported: {0}")]
     Unsupported(String),
     #[error("{upload}; multipart abort also failed: {abort}")]
@@ -151,7 +169,7 @@ impl Error {
     pub fn is_unknown_write(&self) -> bool {
         match self {
             Self::Io { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => false,
-            Self::Remote { .. } | Self::Io { .. } => true,
+            Self::Remote { .. } | Self::Io { .. } | Self::KeyHomeUnsettled { .. } => true,
             Self::Anomaly(anomaly) => matches!(
                 anomaly.kind,
                 Kind::Unavailable(UnavailableKind::OutcomeUnknown)
@@ -194,6 +212,9 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::UntaggedUpload { key } => (UNTAGGED_UPLOAD, serde_json::json!({"key": key})),
             Error::SuccessorMoved { key, page } => (SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
             Error::SwapGenerationClosed { key, closed_through } => (SWAP_GENERATION_CLOSED, serde_json::json!({"key": key, "closed_through": closed_through})),
+            Error::KeyHomeBusy { key, .. } => (KEY_HOME_BUSY, serde_json::json!({"key": key})),
+            Error::KeyHomeUnsettled { key, .. } => (KEY_HOME_UNSETTLED, serde_json::json!({"key": key})),
+            Error::KeyHomeConflict { key } => (KEY_HOME_CONFLICT, serde_json::json!({"key": key})),
             Error::ErasedUnderView => (ERASED_UNDER_VIEW, serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (READ_LEASE_EXPIRED, serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => (CLOSED, serde_json::json!({})),
@@ -274,6 +295,28 @@ mod tests {
             length: 4,
         });
         assert!(short.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)));
+    }
+
+    #[test]
+    fn a_closed_swap_generation_is_a_decided_conflict_carrying_its_floor() {
+        let closed = Error::SwapGenerationClosed { key: "k".into(), closed_through: 15 };
+        assert!(!closed.is_unknown_write());
+        let anomaly = rtdb_value::error::Anomaly::from(closed);
+        assert_eq!(anomaly.code.name, SWAP_GENERATION_CLOSED.name);
+        assert!(anomaly.is(&Kind::Conflict(ConflictKind::Conflict)));
+        assert!(!anomaly.is(&Kind::Busy(BusyKind::Busy)));
+        assert_eq!(anomaly.context["closed_through"], serde_json::json!(15));
+    }
+
+    #[test]
+    fn key_home_refusals_keep_busy_unsettled_and_conflict_apart() {
+        let busy = Error::KeyHomeBusy { key: "k".into(), message: "throttled".into() };
+        let unsettled = Error::KeyHomeUnsettled { key: "k".into(), message: "lost reply".into() };
+        let conflict = Error::KeyHomeConflict { key: "k".into() };
+        assert_eq!((busy.is_unknown_write(), unsettled.is_unknown_write(), conflict.is_unknown_write()), (false, true, false));
+        assert!(rtdb_value::error::Anomaly::from(busy).is(&Kind::Busy(BusyKind::Busy)));
+        assert!(rtdb_value::error::Anomaly::from(unsettled).is(&Kind::Unavailable(UnavailableKind::OutcomeUnknown)));
+        assert!(rtdb_value::error::Anomaly::from(conflict).is(&Kind::Conflict(ConflictKind::Conflict)));
     }
 
     #[test]

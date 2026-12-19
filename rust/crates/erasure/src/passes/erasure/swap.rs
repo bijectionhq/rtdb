@@ -105,11 +105,15 @@ enum SwapAttempt {
 pub(super) struct EraseSwap<'a> {
     storage: &'a ErasureStorage,
     time: &'a KeeperTime,
+    /// The lowest swap generation this job may still use: one above the highest closed floor any target keyring
+    /// refused under ([`rtdb_blob::error::Error::SwapGenerationClosed`]). A floor only rises, so it holds for every later
+    /// erase of the job: a consecutive erase starts above it instead of spending a refused attempt to learn it again.
+    above_closed: std::sync::atomic::AtomicU64,
 }
 
 impl<'a> EraseSwap<'a> {
     pub(super) fn over(storage: &'a ErasureStorage, time: &'a KeeperTime) -> Self {
-        Self { storage, time }
+        Self { storage, time, above_closed: std::sync::atomic::AtomicU64::new(0) }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -118,8 +122,9 @@ impl<'a> EraseSwap<'a> {
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>,
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
-        let mut min_generation: u64 = 0;
+        let mut closed_retries = 0;
         Ok(loop {
+            let min_generation = self.above_closed.load(std::sync::atomic::Ordering::Acquire);
             let now = self.time.witness_scope().await?;
             let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
                 (SWAP_LEASE_MARGIN + std::time::Duration::from_secs(30)).min(ERASE_ATTEMPT_LEASE)
@@ -140,16 +145,18 @@ impl<'a> EraseSwap<'a> {
             }
             match done {
                 Ok(SwapAttempt::Done(outcome)) => break outcome,
+                // A decided refusal with a typed floor, not contention: the same generation is refused again, so the
+                // next attempt leases strictly above the floor. Its own retry budget, so a lost successor race and a
+                // closed floor never starve each other.
                 Ok(SwapAttempt::Closed { closed_through, error }) => {
                     let Some(next_generation) = closed_through.checked_add(1).filter(|g| i64::try_from(*g).is_ok()) else {
                         return Err(error.into());
                     };
-                    if rebuilds < MOVED_REBUILDS {
-                        min_generation = min_generation.max(next_generation);
-                        rebuilds += 1;
-                    } else {
+                    if closed_retries >= MOVED_REBUILDS {
                         return Err(error.into());
                     }
+                    self.above_closed.fetch_max(next_generation, std::sync::atomic::Ordering::AcqRel);
+                    closed_retries += 1;
                 }
                 Err(moved) if moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) && rebuilds < MOVED_REBUILDS => rebuilds += 1,
                 Err(error) => return Err(error),
