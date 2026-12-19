@@ -265,7 +265,7 @@ theorem folded_equality {A : Type} (head : RTDB.Core.FoldMetaLaws.State) (s : St
     (folded : head.witnessLower = some t) (horizon : q.slot.horizon = some t)
     (monotone : s.floor.getD t ≤ t) :
     observe (applyRetryFloor head s) q d available true = .expired := by
-  apply bounded_equality _ q d available t horizon
-  simp [applyRetryFloor, folded, step, Int.max_eq_left monotone]
+  refine (expired_without_row _ [] q d available ?_).1
+  simp [folded, step, horizon, reached, Int.max_eq_left monotone]
 
 end RTDB.Read.Fresh.WireClock

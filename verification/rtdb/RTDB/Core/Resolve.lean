@@ -1440,10 +1440,25 @@ theorem different_slot (s : State A) (tx : Tx A) (other : Slot) (ne : other ≠ 
     (step s (.tx tx)).rows other = s.rows other := by
   by_cases h : admissible s tx.request.slot <;> simp [step, h, ne]
 
-theorem bounded_equality (s : State A) (q : Query) (d : Nat) (available : Bool)
-    (t : Time) (bound : q.slot.horizon = some t) (floor : s.floor = some t) :
-    observe s q d available true = .expired := by
-  simp [observe, bound, floor, reached]
+theorem reached_step (s : State A) (deadline : Option Time) (e : Event A)
+    (passed : reached s.floor deadline = true) : reached (step s e).floor deadline = true := by
+  cases e with
+  | tx tx => by_cases h : admissible s tx.request.slot <;> simpa [step, h] using passed
+  | erase _ | restore _ _ => exact passed
+  | floor t =>
+    cases floor : s.floor <;> cases deadline <;> simp [reached, floor] at passed
+    simp only [step, floor, reached, Option.getD_some, decide_eq_true_eq]
+    exact Int.le_trans passed (Int.le_max_right ..)
+
+/-- Once the floor reaches its horizon, a key answers `expired` and never executes again, whatever
+    `s.rows` holds. So a committed key whose row compaction dropped is refused, not decided afresh. -/
+theorem expired_without_row (s : State A) (es : List (Event A)) (q : Query) (d : Nat)
+    (available : Bool) (passed : reached s.floor q.slot.horizon = true) :
+    observe (es.foldl step s) q d available true = .expired ∧
+      ¬ admissible (es.foldl step s) q.slot := by
+  induction es generalizing s with
+  | nil => simp [observe, admissible, passed]
+  | cons e es ih => exact ih (step s e) (reached_step s _ e passed)
 
 theorem key_only_after_lapse (s : State A) (tx : Tx A) (d : Nat)
     (fresh : admissible s tx.request.slot) (late : lapsed s.floor tx.request.slot tx.time d = true) :
