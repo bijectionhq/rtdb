@@ -642,7 +642,7 @@ mod tests {
         let narrowed = reader.clone().with_narrowed_reader_scope(&covered)?;
         assert_eq!(narrowed.reader_scope_digest(), reader.reader_scope_digest());
         let widened = BTreeSet::from([vec![7], vec![8]]);
-        let widen_err = reader.with_narrowed_reader_scope(&widened).unwrap_err();
+        let widen_err = reader.with_narrowed_reader_scope(&widened).err().expect("a widened scope is refused");
         assert_eq!(
             widen_err.code.kind,
             rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::OutOfScope),

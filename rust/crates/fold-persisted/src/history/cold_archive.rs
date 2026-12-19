@@ -248,10 +248,11 @@ mod tests {
         Ok(())
     }
 
-    fn wire_summary(key: &str, run_count: u32, min_recency: u64, max_recency: u64) -> wire::Summary {
+    fn wire_summary(key: &str, run_count: u32, min_recency: i64, max_recency: i64) -> wire::Summary {
         wire::Summary {
             manifest_sha256: vec![7; 32], manifest_key: key.to_owned(), min_system_from: 100, max_system_from: 500,
             min_recency, max_recency, run_count, byte_len: 1024, erase_settled_through: 0, compartment: None, max_through: 9,
+            sections: Vec::new(),
         }
     }
 
