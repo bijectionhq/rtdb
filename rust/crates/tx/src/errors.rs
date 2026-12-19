@@ -157,6 +157,10 @@ pub const WINDOW_PENDING: Code = Code::new("rtdb/window-pending", Kind::Busy(Bus
 pub const ERASE_STAMP_PENDING: Code = Code::new("rtdb.tx/erase-stamp-pending", Kind::Busy(BusyKind::Busy));
 /// An erase decided with no keeper-witnessed ceiling, or below it: the writer did not grant it at a witness.
 pub const ERASE_UNWITNESSED: Code = Code::new("rtdb.tx/erase-unwitnessed", Kind::Fault(FaultKind::Internal));
+/// An erase whose legal deadline would pass the timestamp range: the one arming rule refuses it
+/// ([`crate::time_window::erase_by`]). Only a time near the end of the range produces it, which no keeper-witnessed
+/// stamp reaches.
+pub const ERASE_BY_UNARMED: Code = Code::new("rtdb.tx/erase-by-unarmed", Kind::Fault(FaultKind::Internal));
 pub const WRITE_INTENT_DIGEST: Code = Code::new("rtdb.tx/write-intent-digest", Kind::Fault(FaultKind::Internal));
 pub const WRITE_SCOPE: Code = Code::new("rtdb/write-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const WRITTEN_BASIS: Code = Code::new("rtdb/written-basis", Kind::Incorrect(IncorrectKind::Invalid));

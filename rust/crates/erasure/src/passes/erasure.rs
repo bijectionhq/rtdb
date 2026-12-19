@@ -783,7 +783,8 @@ impl Collector {
             };
             if let Some(follow_ups) = &self.follow_ups {
                 let due = paging_from(entry.erase_by);
-                let review = due.min(rtdb_history::erasure_time::purge_target(entry.t_e));
+                // No purge target armed (past the timestamp range) leaves the paging deadline as the review: liveness only.
+                let review = rtdb_history::erasure_time::purge_target(entry.t_e).map_or(due, |target| due.min(target));
                 // Armed before coverage is recorded, so no covered member lacks the review of its frames and images.
                 let mut reviews = outcome.reached.clone();
                 // A failed pass may have registered another target after the previous review ended.

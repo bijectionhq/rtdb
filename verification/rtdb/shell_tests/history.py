@@ -457,9 +457,10 @@ class HistoryShellTests(ShellCase):
             ('a planning round evaluates the removal once, and a pruning round never does (K11)',
              'self.plan_compactions(db_id, root, |job| job.certifies_pruning, false).await',
              ('self.plan_compactions(db_id, root, |job| job.certifies_pruning, true).await',)),
-            ('the legal deadline of an erase is its admission plus the stated legal bound (K11)',
-             'pub fn erase_by(&self, t_e: Timestamp) -> Timestamp { add(t_e, self.legal_bound) }',
-             ('pub fn erase_by(&self, t_e: Timestamp) -> Timestamp { add(t_e, LEGAL_ERASURE_BOUND) }',)),
+            ('the legal deadline of an erase is its stamp armed by the one rule under the stated legal bound, refused past the range (K11, G3)',
+             'rtdb_value::lapse::arm(system_time, bound)',
+             ('rtdb_value::lapse::arm(system_time, LEGAL_ERASURE_BOUND)',
+              'Some(Timestamp(system_time.0.saturating_add(i64::try_from(bound.as_micros()).unwrap_or(i64::MAX))))')),
             ("a regime's bounds must fit inside its legal bound (K11)",
              'reserved.is_none_or(|reserved| reserved > legal_bound)',
              ('reserved.is_none_or(|reserved| reserved > Duration::MAX)',)),
@@ -542,12 +543,12 @@ class HistoryShellTests(ShellCase):
             ("with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)",
              '.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;',
              ('.scan(catalog, erased, &self.store, &self.memory, Some(rtdb_value::timestamp::Timestamp::MIN)).await?;',)),
-            ("an erase's receipt states the deadline of the bound its decision ran under (K11)",
-             '.then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),',
-             ('.then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND)),',)),
-            ("a family resolution's receipt states the deadline of the bound its decision ran under (K11)",
-             'erasure: Some(rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),',
-             ('erasure: Some(rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, std::time::Duration::ZERO)),',)),
+            ("an erase's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)",
+             '.then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,',
+             ('.then(|| crate::time_window::erase_by(cut.system_time, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND)).transpose()?,',)),
+            ("a family resolution's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)",
+             'erasure: Some(crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?),',
+             ('erasure: Some(crate::time_window::erase_by(cut.system_time, std::time::Duration::ZERO)?),',)),
             ("a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)",
              'Some(deadline) => records_erasure && deadline >= receipt.system_time,',
              ('Some(deadline) => records_erasure,', 'Some(deadline) => deadline >= receipt.system_time,')),
@@ -591,8 +592,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, 'erasure deadlines and the throttle read no wall clock (K11, X20)', original, (mutant,))
         for path_original, mutant in (
-            ('erasure: Some(rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),',
-             'erasure: Some(rtdb_history::erasure_time::legal_erase_by(cut.system_time)),'),
+            ('erasure: Some(crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?),',
+             'erasure: rtdb_history::erasure_time::legal_erase_by(cut.system_time),'),
         ):
             self.check_forbidden_replacements(shell, "an erase's receipt and ledger entry never carry the default bound where a configured one is in force (K11)", path_original, (mutant,))
 

@@ -491,7 +491,7 @@ mod tests {
 
     fn erase_bounded(meta: &DbHead, position: u64, micros: i64, bound: std::time::Duration) -> DbHead {
         meta.advance(Cut { basis: Basis::new(INC, position), system_time: Timestamp(micros) }).unwrap()
-            .record_erase(rtdb_history::erasure_time::legal_erase_by_bound(Timestamp(micros), bound)).unwrap()
+            .record_erase(rtdb_history::erasure_time::legal_erase_by_bound(Timestamp(micros), bound).unwrap()).unwrap()
     }
 
     #[test]

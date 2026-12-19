@@ -76,9 +76,7 @@ theorem delivered_missed_answer_precedes_inflight_cutoff
     releasedAt < entry.time + (entry.recordedMicros : Int) := by
   have released := Erase.Inflight.acknowledged_erase_releases_every_missed_answer_before_its_cutoff checked
     sequenced (shared.witnessed_round_sound verified).2 missed delivered fits
-  have capped : entry.cutoff ≤ entry.time + (entry.recordedMicros : Int) := by
-    simp only [Erase.Inflight.Entry.cutoff, Erase.Inflight.deadline]
-    exact Int.min_le_right _ _
+  have capped : entry.cutoff ≤ entry.time + (entry.recordedMicros : Int) := Erase.Inflight.deadline_le _ _
   exact Int.lt_of_lt_of_le released capped
 
 end RTDB.System.Assumptions

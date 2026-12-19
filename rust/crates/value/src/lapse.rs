@@ -11,7 +11,9 @@
 //! A leased claim is an instance of Logkeeper's lease composition (`logkeeper_law::Lease`, Lean `Logkeeper.Lease`): its
 //! deadline is the first arming ([`arm`], `Lease::grant`), a holder uses it only while the holder's half holds
 //! ([`before`], `Lease::usable`), and its lapse is the end's half on a witnessed floor ([`lapsed`], `Lease::expire`).
-//! [`deadline`] saturates and is not a lease arming (erase stamps, lane 01's).
+//! [`arm`] is RTDB's one arming rule: every deadline (a lease, an erase's legal and in-flight bounds, a receipt's
+//! retention, a review) arms through it and is refused, never saturated, past the timestamp range; each caller states
+//! what a refusal means for it (Phase 20 G3, owner decision 3 of Phase 21).
 //!
 //! Every scalar rule here is Logkeeper's (`logkeeper_law::lease`, `logkeeper_law::clock`), the one copy of each X-7
 //! lease and clock judgment (Kernel8 lane 01, C15-02). This module only converts RTDB's [`Timestamp`] and
@@ -139,14 +141,6 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
     armed.expire(witnessed_lo.map(|lo| lo.0), ()).end != Verdict::Pending
 }
 
-/// The deadline of a lease taken at `start` for `duration`, saturating at the end of time: Logkeeper's armed deadline
-/// (`logkeeper_law::arm_deadline`, Lean `Logkeeper.WitnessedTime.Witness.arm`) on `start` as the ceiling, `duration` in
-/// whole microseconds rounded down, and [`Timestamp::MAX`] where the rule refuses past the timestamp range (Lean
-/// `RTDB.Erase.Inflight.deadline_is_arm`: the deadline is `(canon.arm ⟨none, some start⟩ n).getD i64Max`).
-pub fn deadline(start: Timestamp, duration: Duration) -> Timestamp {
-    logkeeper_law::arm_deadline(Some(start.0), micros_down(duration)).map_or(Timestamp::MAX, Timestamp)
-}
-
 /// The deadline `duration` after `ceiling`, a keeper-witnessed upper bound on the start of the span it arms from:
 /// `logkeeper_law::arm_deadline` (Lean `Logkeeper.WitnessedTime.Witness.arm`, law `ArmSound`), so it lies at least
 /// `duration` after every start the witness admits and cannot expire early. `duration` rounds up to whole microseconds.
@@ -244,13 +238,6 @@ mod tests {
         assert!(before(Timestamp(10), Timestamp(9)));
         assert!(!before(Timestamp(10), Timestamp(10)));
         assert!(!before(Timestamp(10), Timestamp(11)));
-    }
-
-    #[test]
-    fn a_lease_deadline_saturates_at_the_end_of_time() {
-        assert_eq!(deadline(Timestamp(5), Duration::from_micros(3)), Timestamp(8));
-        assert_eq!(deadline(Timestamp(i64::MAX - 1), Duration::from_secs(1)), Timestamp(i64::MAX));
-        assert_eq!(deadline(Timestamp(0), Duration::MAX), Timestamp(i64::MAX));
     }
 
     #[test]

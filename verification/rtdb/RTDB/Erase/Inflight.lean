@@ -10,8 +10,11 @@ abbrev Time := Int
 def withinBounds (bound rewrite : Nat) : Prop :=
   60000000 ≤ bound ∧ bound ≤ 86400000000 ∧ bound + rewrite ≤ 2592000000000
 
+/-- `EraseInflight::deadline`: `T_INFLIGHT` armed on `t_e` by the one arming rule (`rtdb_value::lapse::arm`, Logkeeper
+`arm_deadline`, `Witness.arm`), and where the rule refuses, past the `i64` carrier, the window is refused: the cutoff is
+`t_e` itself (`unwrap_or(t_e)`). It never saturates to the end of the range (Phase 20 G3, Phase 21 owner decision 3). -/
 def deadline (time : Time) (micros : Nat) : Time :=
-  min Logkeeper.DurableTime.i64Max (time + (micros : Int))
+  (canon.arm ⟨none, some time⟩ micros).getD time
 
 structure Entry where
   time : Time
@@ -19,17 +22,22 @@ structure Entry where
 
 def Entry.cutoff (entry : Entry) : Time := deadline entry.time entry.recordedMicros
 
-/-- `EraseInflight::deadline` is Logkeeper's armed deadline on `t_e` (`arm_deadline` through `rtdb_value::lapse::deadline`),
-saturating to the end of the timestamp range exactly where the rule refuses (`map_or(Timestamp::MAX, …)`): Logkeeper's
-`Witness.arm` refuses past `i64Max` as the Rust rule does (Phase 19 F3), so the saturation is the `getD`, not a second
-rule. -/
-theorem deadline_is_arm (time : Time) (micros : Nat) :
-    deadline time micros = (canon.arm ⟨none, some time⟩ micros).getD Logkeeper.DurableTime.i64Max := by
-  by_cases hle : time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max
-  · rw [canon_arm_some hle, Option.getD_some]
-    exact Int.min_eq_right hle
-  · rw [canon_arm_past_carrier hle, Option.getD_none]
-    exact Int.min_eq_left (Int.le_of_lt (Int.not_le.mp hle))
+/-- Inside the carrier the deadline is exactly the bound after `t_e` (`canon_arm_some`). -/
+theorem deadline_of_fit {time : Time} {micros : Nat} (hfit : time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max) :
+    deadline time micros = time + (micros : Int) := by
+  rw [deadline, canon_arm_some hfit, Option.getD_some]
+
+/-- Past the carrier the window is refused: the cutoff is `t_e` (`canon_arm_past_carrier`). Countermodel to a
+saturating reading, under which work that missed the erase would be served to the end of the range. -/
+theorem deadline_past_carrier {time : Time} {micros : Nat} (hgt : ¬ time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max) :
+    deadline time micros = time := by
+  rw [deadline, canon_arm_past_carrier hgt, Option.getD_none]
+
+/-- The deadline never passes the bound after `t_e`, armed or refused. -/
+theorem deadline_le (time : Time) (micros : Nat) : deadline time micros ≤ time + (micros : Int) := by
+  by_cases hfit : time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max
+  · rw [deadline_of_fit hfit]; exact Int.le_refl _
+  · rw [deadline_past_carrier hfit]; omega
 
 /-- **The cutoff is judged from a bounded origin (R17, Phase 20 lane 01).** An admitted erase's `t_e` is a Logkeeper
 `Stamp` (`rtdb_tx::time_window::erase_stamp`), so its cutoff is at most the ceiling it was assigned under plus the
@@ -42,13 +50,13 @@ theorem cutoff_from_stamp {w : Witness} {floor b e : Int} {s : Stamp} (entry : E
         b + (entry.recordedMicros : Int) ≤ entry.cutoff) := by
   have hle := stamp_le_ceiling s
   have horigin := Stamp.origin_sound hb stamped
-  have hcap : entry.cutoff ≤ entry.time + (entry.recordedMicros : Int) := Int.min_le_right _ _
+  have hcap : entry.cutoff ≤ entry.time + (entry.recordedMicros : Int) := deadline_le _ _
   rw [isStamp] at hcap
   refine ⟨Int.le_trans hcap (Int.add_le_add_right hle _), fun hfit => ?_⟩
   have hexact : entry.cutoff = s.time + (entry.recordedMicros : Int) := by
     show deadline entry.time entry.recordedMicros = _
     rw [isStamp]
-    exact Int.min_eq_right hfit
+    exact deadline_of_fit hfit
   rw [hexact]
   exact Int.add_le_add_right horigin _
 
@@ -180,8 +188,12 @@ cutoff, and the check refuses its acknowledgement. -/
 theorem a_late_visibility_releases_past_the_cutoff_and_is_refused :
     (34999999 : Time) < 35000000 ∧
       (⟨0, 60000000⟩ : Entry).cutoff < 34999999 + (deliveryWindow : Int) ∧
-      ¬ acknowledgeable ⟨0, 60000000⟩ deliveryMargin (some 35000000) :=
-  ⟨by decide, by decide, a_witness_at_or_past_the_bound_refuses_acknowledgement (by decide)⟩
+      ¬ acknowledgeable ⟨0, 60000000⟩ deliveryMargin (some 35000000) := by
+  have hcut : (⟨0, 60000000⟩ : Entry).cutoff = (0 : Int) + ((60000000 : Nat) : Int) :=
+    deadline_of_fit (time := 0) (micros := 60000000) (by decide)
+  refine ⟨by decide, ?_, a_witness_at_or_past_the_bound_refuses_acknowledgement ?_⟩
+  · rw [hcut]; decide
+  · rw [acknowledgeBy, hcut]; decide
 
 /-- Negative control: with a margin shorter than the delivery window, a passing check still admits a
 release past the cutoff, which is why `rtdb-database` asserts that the window fits inside the margin. -/
@@ -189,7 +201,11 @@ theorem a_margin_below_the_window_admits_a_late_release :
     acknowledgeable ⟨0, 60000000⟩ 20000000 (some 39999999) ∧
       (39999998 : Time) < 39999999 ∧
       (⟨0, 60000000⟩ : Entry).cutoff < 39999998 + (deliveryWindow : Int) := by
-  exact ⟨acknowledgeable_iff.mpr (by decide), by decide, by decide⟩
+  have hcut : (⟨0, 60000000⟩ : Entry).cutoff = (0 : Int) + ((60000000 : Nat) : Int) :=
+    deadline_of_fit (time := 0) (micros := 60000000) (by decide)
+  refine ⟨acknowledgeable_iff.mpr ?_, by decide, ?_⟩
+  · rw [acknowledgeBy, hcut]; decide
+  · rw [hcut]; decide
 
 theorem the_delivery_window_fits_the_margin_and_the_margin_the_least_bound :
     deliveryWindow * 3 ≤ deliveryMargin * 2 ∧ deliveryMargin < 60000000 := by decide

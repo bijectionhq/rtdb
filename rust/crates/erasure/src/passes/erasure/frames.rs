@@ -31,8 +31,9 @@ pub type FrameStanding = Standing<FramesHeld>;
 impl<H> Standing<H> {
     pub(super) fn owed(held: H, erase_by: Timestamp, now: Witnessed) -> Self {
         let paging = paging_from(erase_by);
-        let next = rtdb_value::lapse::deadline(now.upper(), REVIEW);
-        Self::Owed { held, erase_by, review: next.min(paging), late: !rtdb_value::lapse::before(paging, now.upper()) }
+        // The next review is armed by the one rule; refused past the timestamp range, the paging deadline is the review.
+        let review = rtdb_value::lapse::arm(now.upper(), REVIEW).map_or(paging, |next| next.min(paging));
+        Self::Owed { held, erase_by, review, late: !rtdb_value::lapse::before(paging, now.upper()) }
     }
 }
 

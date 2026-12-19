@@ -64,10 +64,6 @@ impl ErasurePolicy {
         Ok(Self { legal_bound, rewrite_bound, window, rewrite_throughput, ..self })
     }
 
-    /// The legal deadline of an erase admitted at `t_e`: the legal bound armed on `t_e` ([`lapse::deadline`], Logkeeper
-    /// `arm_deadline`), saturating at the end of time.
-    pub fn erase_by(&self, t_e: Timestamp) -> Timestamp { lapse::deadline(t_e, self.legal_bound) }
-
     /// The time by which the removal job must have taken up every file holding a unit closed by an erase due at `erase_by`
     /// and ordered its rewrite: the legal deadline less the rewrite bound. Rewrites run in the order of it.
     /// A planning instant for the removal job's progress, never judged against keeper time: it decides when work starts,
@@ -80,8 +76,10 @@ impl ErasurePolicy {
 
     /// Whether an erase due at `erase_by` belongs to the window that starts at `now`: its collection deadline falls at or
     /// before the window's end, so an erase already late belongs to every window.
+    /// The window's end is armed by the one rule ([`lapse::arm`]); a window whose end passes the timestamp range collects
+    /// every erase.
     pub fn collected_in_window(&self, erase_by: Timestamp, now: Timestamp) -> bool {
-        self.collection_deadline(erase_by) <= add(now, self.window)
+        lapse::arm(now, self.window).is_none_or(|end| self.collection_deadline(erase_by) <= end)
     }
 
     pub fn valid_time_grain_micros(&self) -> i64 {
@@ -136,21 +134,23 @@ impl EraseInflight {
 
     /// The keeper-witnessed instant from which work whose masks miss the erase admitted at `t_e` is no longer served: it is
     /// served only while a witness places its round strictly before this instant less [`Self::DELIVERY_MARGIN`]
-    /// ([`require_within`]). `T_INFLIGHT` armed on the erase's history stamp `t_e` ([`lapse::deadline`], Logkeeper
-    /// `arm_deadline`), saturating at the end of time (Lean `RTDB.Erase.Inflight.deadline`). The window is measured from
+    /// ([`require_within`]). `T_INFLIGHT` armed on the erase's history stamp `t_e` by the one arming rule ([`lapse::arm`],
+    /// Logkeeper `arm_deadline`, rounded up; Lean `RTDB.Erase.Inflight.deadline`). Where the rule refuses, past the
+    /// timestamp range, the in-flight window is refused: the cutoff is `t_e` itself, so work that misses the erase is
+    /// served by no witness at all. A refusal never holds the window open to the end of time (Phase 20 G3). The window is measured from
     /// the stamp `t_e`, which is a Logkeeper `Stamp`: the upper bound of the keeper witness the erase was granted under,
     /// admitted only at that ceiling (`rtdb_tx::time_window::erase_stamp`). So the deadline is never early and never later
     /// than the ceiling plus `T_INFLIGHT` (Lean `RTDB.Erase.Inflight.cutoff_from_stamp`, Logkeeper `Stamp.cutoff_bounded`):
     /// a fast writer clock delays an erase's admission, never its cutoff.
     pub fn deadline(self, t_e: Timestamp) -> Timestamp {
-        lapse::deadline(t_e, self.0)
+        lapse::arm(t_e, self.0).unwrap_or(t_e)
     }
 
     /// The keeper time strictly before which the erase admitted at `t_e` must have become visible to every capture for
     /// it to be acknowledged: `T_INFLIGHT` less [`Self::DELIVERY_MARGIN`] armed on `t_e` ([`lapse::arm`], Logkeeper
     /// `arm_deadline`). The subtraction is of two budgets, never of a time: [`Self::MIN`] exceeds the margin, so it never
-    /// underflows. The budget is taken in whole microseconds rounded down, as [`Self::deadline`] takes `T_INFLIGHT`, so
-    /// the bound never passes the deadline less the margin. `None` past the timestamp range, which refuses the
+    /// underflows. The budget is taken in whole microseconds rounded down, and [`Self::deadline`] rounds `T_INFLIGHT` up,
+    /// so the bound never passes the deadline less the margin. `None` past the timestamp range, which refuses the
     /// acknowledgement.
     pub fn acknowledge_by(self, t_e: Timestamp) -> Option<Timestamp> {
         let budget = u64::try_from(self.0.saturating_sub(Self::DELIVERY_MARGIN).as_micros()).ok()?;
@@ -177,8 +177,6 @@ impl EraseInflight {
 const _: () = assert!(EraseInflight::DELIVERY_MARGIN.as_micros() < EraseInflight::MIN.as_micros());
 
 fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
-
-fn add(time: Timestamp, duration: Duration) -> Timestamp { lapse::deadline(time, duration) }
 
 fn sub(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.saturating_sub(micros(duration))) }
 
@@ -359,7 +357,24 @@ mod tests {
         assert_eq!(policy.legal_bound, LEGAL_ERASURE_BOUND);
         assert!(policy.with_bounds(policy.legal_bound, policy.rewrite_bound, policy.window, policy.rewrite_throughput).is_ok(), "the default is itself admissible");
         let regime = policy.with_bounds(90 * 24 * HOUR, ERASE_REWRITE_BOUND, ERASE_WINDOW, 1).unwrap();
-        assert_eq!(regime.erase_by(Timestamp(5)), Timestamp(5 + 90 * 24 * 3_600_000_000));
+        assert_eq!(
+            rtdb_history::erasure_time::legal_erase_by_bound(Timestamp(5), regime.legal_bound),
+            Some(Timestamp(5 + 90 * 24 * 3_600_000_000)),
+        );
+    }
+
+    /// Phase 20 G3: the in-flight deadline arms by the one rule and is refused, not saturated, past the timestamp range.
+    /// A refused window is empty: the cutoff is the erase's own stamp, so nothing that misses the erase is served, where
+    /// a saturated deadline would have served it to the end of time.
+    #[test]
+    fn an_in_flight_window_past_the_range_is_refused_not_held_open() {
+        let inflight = EraseInflight::DEFAULT;
+        let hour = i64::try_from(HOUR.as_micros()).unwrap();
+        assert_eq!(inflight.deadline(Timestamp(5)), Timestamp(5 + hour));
+        assert_eq!(inflight.deadline(Timestamp(i64::MAX - hour)), Timestamp(i64::MAX));
+        let late = Timestamp(i64::MAX - hour + 1);
+        assert_eq!(inflight.deadline(late), late);
+        assert_eq!(require_within(inflight.deadline(late), late).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
     }
 
     #[test]

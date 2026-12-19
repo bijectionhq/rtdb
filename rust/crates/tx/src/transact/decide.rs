@@ -131,7 +131,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let receipt = Receipt {
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
-            .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
+            .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
         adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
     };
     if validation {

@@ -288,6 +288,12 @@ impl Family {
         &mut self, erased: TimedCut, ids: &[[u8; 16]], units: BTreeSet<UnitDigest>, tables: BTreeSet<TableName>, held: u64,
         kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::unit_digest::PurgedGenerations, cover: Option<u64>,
     ) -> Result<()> {
+        // The one arming rule refuses past the timestamp range; an erase that cannot state its legal deadline is not
+        // recorded, and its purge target is the legal deadline when it has no earlier one.
+        let erase_by = legal_erase_by(erased.system_time).ok_or_else(|| Anomaly::from_code(
+            Kind::Fault(FaultKind::Internal).code(), "An erase's legal deadline would pass the timestamp range",
+        ))?;
+        let target = purge_target(erased.system_time).unwrap_or(erase_by);
         let issuer = DatabaseId(erased.basis.database_id());
         let issuer_member = self.members.get_mut(&issuer).expect("an erase issuer is registered");
         issuer_member.mask_cover = issuer_member.mask_cover.max(cover);
@@ -299,7 +305,7 @@ impl Family {
         let receipt = CommittedErase {
             sequence: self.erases.len() + 1,
             erased, ids: ids.iter().copied().collect(), units, tables, held, kept_totals, members,
-            target: purge_target(erased.system_time), erase_by: legal_erase_by(erased.system_time),
+            target, erase_by,
         };
         self.erases.insert((issuer, Version(erased.basis.position())), receipt);
         Ok(())

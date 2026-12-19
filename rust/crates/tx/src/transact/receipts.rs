@@ -415,7 +415,8 @@ impl TransactState {
             if let (Retained::Redacted { system_time, .. }, ReceiptMatch::AdapterFingerprint(_)) = (&retained, wanted)
                 && expired
             {
-                let deadline = rtdb_value::lapse::deadline(*system_time, retention);
+                // Expired only past an armed deadline, so one is there to report.
+                let deadline = super::adapter_resolve::receipt_deadline(*system_time, retention).ok_or_else(invalid_record)?;
                 return Err(crate::ledger::expired_key(deadline));
             }
             let stored = retained.body()?;
@@ -426,7 +427,8 @@ impl TransactState {
                             || retired_sources_evidence(&stored.receipt).is_some() => {}
                         ReceiptStep::Replay(()) => return Err(conflicting_key()),
                         ReceiptStep::KeyExpired => {
-                            let deadline = rtdb_value::lapse::deadline(stored.receipt.system_time, retention);
+                            let deadline = super::adapter_resolve::receipt_deadline(stored.receipt.system_time, retention)
+                                .ok_or_else(invalid_record)?;
                             return Err(crate::ledger::expired_key(deadline));
                         }
                         ReceiptStep::KeyConflict => return Err(conflicting_key()),

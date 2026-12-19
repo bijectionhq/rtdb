@@ -93,7 +93,9 @@ impl<'a> ErasureRecords<'a> {
         let entry = committed.entry();
         let position = erased.position();
         let erased = TimedCut { basis: erased, system_time: entry.t_e };
-        let (target, erase_by) = (rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by);
+        // A purge target the arming rule refuses is no earlier than the legal deadline: it reports that alone.
+        let erase_by = entry.erase_by;
+        let target = rtdb_history::erasure_time::purge_target(entry.t_e).unwrap_or(erase_by);
         // The issuer's committed entry is the family mask: every member's reads admit it without resolving the erase.
         let family_masked = true;
         let Settled { routers, kept_totals, purge, settlement, family_mask_digest } = match self.settlement(position, entry).await? {

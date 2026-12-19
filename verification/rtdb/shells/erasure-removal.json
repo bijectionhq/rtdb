@@ -184,8 +184,15 @@
         "rust/crates/fold-core/src/erasure/policy.rs"
       ],
       "require": {
-        "the legal deadline of an erase is its admission plus the stated legal bound (K11)": "pub\\ fn\\ erase_by\\(\\&self,\\ t_e:\\ Timestamp\\)\\ \\->\\ Timestamp\\ \\{\\ add\\(t_e,\\ self\\.legal_bound\\)\\ \\}",
         "a regime's bounds must fit inside its legal bound (K11)": "reserved\\.is_none_or\\(\\|reserved\\|\\ reserved\\ >\\ legal_bound\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/erasure_time.rs"
+      ],
+      "require": {
+        "the legal deadline of an erase is its stamp armed by the one rule under the stated legal bound, refused past the range (K11, G3)": "pub fn legal_erase_by_bound\\(system_time: Timestamp, bound: Duration\\) -> Option<Timestamp> \\{\\s*rtdb_value::lapse::arm\\(system_time, bound\\)\\s*\\}"
       }
     },
     {
@@ -234,7 +241,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "an erase's receipt states the deadline of the bound its decision ran under (K11)": "\\.then\\(\\|\\|\\ rtdb_history::erasure_time::legal_erase_by_bound\\(cut\\.system_time,\\ legal_erasure_bound\\)\\),"
+        "an erase's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)": "\\.then\\(\\|\\| crate::time_window::erase_by\\(cut\\.system_time, legal_erasure_bound\\)\\)\\.transpose\\(\\)\\?,"
       }
     },
     {
@@ -242,7 +249,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "a family resolution's receipt states the deadline of the bound its decision ran under (K11)": "erasure:\\ Some\\(rtdb_history::erasure_time::legal_erase_by_bound\\(cut\\.system_time,\\ legal_erasure_bound\\)\\),"
+        "a family resolution's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)": "erasure: Some\\(crate::time_window::erase_by\\(cut\\.system_time, legal_erasure_bound\\)\\?\\),"
       }
     },
     {

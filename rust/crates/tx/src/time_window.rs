@@ -68,6 +68,16 @@ pub fn erase_stamp(time: Timestamp, ceiling: Option<Timestamp>) -> Result<rtdb_v
     }
 }
 
+/// The legal deadline of an erase stamped at `t_e` under `bound`: the one arming rule
+/// ([`rtdb_history::erasure_time::legal_erase_by_bound`], `rtdb_value::lapse::arm`, Logkeeper `Stamp.arm`). Refuses
+/// [`crate::errors::ERASE_BY_UNARMED`] where it would pass the timestamp range: an erase owes a deadline it can state, so
+/// it is not admitted with none, and never with a saturated one (Phase 20 G3).
+pub fn erase_by(t_e: Timestamp, bound: Duration) -> Result<Timestamp, Anomaly> {
+    rtdb_history::erasure_time::legal_erase_by_bound(t_e, bound).ok_or_else(|| Anomaly::from_code(
+        crate::errors::ERASE_BY_UNARMED, "An erase's legal deadline would pass the timestamp range: it is refused, not saturated",
+    ))
+}
+
 /// How an instant sits against a window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowFit {

@@ -307,7 +307,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
-            .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
+            .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
         adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
     };
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
