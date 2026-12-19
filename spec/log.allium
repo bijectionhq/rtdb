@@ -370,28 +370,28 @@ rule SeatWriterAppendsFrame {
         seat.next_position.value = frame.position.value + 1
 }
 
-rule AdaptiveAppendDepth {
-    -- A pool node starts at depth one and uses the same current slot and in-flight byte budgets for admission on each of its seats.
+rule AdaptiveAppendByteBudget {
+    -- A pool node starts with a 256 KiB per-seat in-flight byte budget and enforces configured pipeline_depth strictly as a hard protocol slot ceiling.
     -- An empty seat always admits one group regardless of byte size so large groups never starve.
-    -- An overlapping send is admitted only when the seat's claimed groups stay below effective_depth and its claimed encoded bytes stay below the current byte budget.
-    -- A send that would exceed either budget waits for previously claimed rounds to return, including after the budget falls.
-    -- A writer can sample the effective depth and byte budget to size and gate groups, but only a successful claim occupies a slot and its bytes.
-    -- The controller tracks the minimum observed positive round time as its unloaded baseline and refreshes it after ten seconds without a new minimum by probing once at depth one.
-    -- It tracks the peak delivered byte rate over the same ten-second window and computes the bandwidth-delay product against that baseline, floored at 256 KiB.
-    -- A successful positive-time round that filled the slot or byte budget expands the saturating limit, up to pipeline_depth for slots and a five-quarters BDP target for bytes, while its round time stays at most three halves of that baseline.
-    -- At twice the baseline round time or on Unknown, halve both the depth (to at least one) and the byte budget (to at least 256 KiB) without raising the baseline to the queued sample.
-    -- Outcomes sent at a superseded budget cannot adjust the new budget.
-    when: LogAppendDepthAdjusted(tier, effective_depth)
+    -- An overlapping send is admitted only when the seat is not probing unloaded round time, its claimed groups stay below pipeline_depth, and its claimed encoded bytes stay below the current byte budget.
+    -- A send that would exceed either bound waits for previously claimed rounds to return, including during ProbeRTT or after the byte budget falls.
+    -- A writer can sample the byte budget and dispatch gate to size and coalesce groups, but only a successful claim occupies a slot and its bytes.
+    -- The controller tracks the minimum observed positive round time as its unloaded baseline and refreshes it after ten seconds without a new minimum by draining once to a single unloaded probe group.
+    -- It tracks the peak delivered byte rate over the same ten-second window and computes the bandwidth-delay product against that baseline, bounded between 256 KiB and pipeline_depth times the 4 MiB append limit.
+    -- A successful positive-time round that filled the byte budget expands the budget to the greater of five quarters of the measured BDP and five quarters of the current budget, up to that ceiling, while its round time stays at most three halves of the baseline.
+    -- At twice the baseline round time or on Unknown, halve the byte budget to at least 256 KiB without raising the baseline to the queued sample.
+    -- Outcomes sent at a superseded budget or probe generation cannot adjust the new budget.
+    when: LogAppendByteBudgetAdjusted(tier, byte_budget)
     requires: tier.open
     ensures:
-        effective_depth >= 1 and effective_depth <= tier.pipeline_depth
+        byte_budget >= 262144 and byte_budget <= tier.pipeline_depth * 4194304
 }
 
 rule WriterAppendCapacityEstimated {
     -- For each node's own pool, sample one round per successful nonempty Logkeeper send whose Pending returns an acknowledgement to the seat.
     -- Measure from just before send to the observed acknowledgement on the node's monotonic clock, including ordered delivery.
-    -- Use positive round times in the current one-second completion bucket and the 59 preceding buckets.
-    -- Divide the pool node's effective per-seat depth by their arithmetic mean in seconds and round down to whole Logkeeper batches per second.
+    -- Use positive round times and encoded group bytes in the current one-second completion bucket and the 59 preceding buckets.
+    -- Derive per-seat concurrency from the current byte budget divided by the mean acknowledged group bytes, rounded up and clamped to one through pipeline_depth, then divide by the mean round time in seconds and round down to whole Logkeeper batches per second.
     -- With no samples in the window the estimate is absent.
     when: AppendCapacityRead(tier, appends_per_second, acknowledged_rounds)
     requires: tier.open

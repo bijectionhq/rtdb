@@ -2150,7 +2150,7 @@ mod tests {
         det.block_on(async move {
             let (world, _, capability) = hot_writer().await;
             let verifier = identities(&world);
-            let capacity = Arc::new(AppendCapacity::new(std::num::NonZeroUsize::new(4).unwrap(), Arc::clone(&monotonic)));
+            let capacity = Arc::new(AppendCapacity::new(std::num::NonZeroUsize::new(2).unwrap(), Arc::clone(&monotonic)));
             let now = {
                 let monotonic = Arc::clone(&monotonic);
                 move || monotonic.now().into_std()
@@ -2165,20 +2165,26 @@ mod tests {
             );
             assert_eq!(capacity.estimate(), None);
 
-            let pending = writer.send(at, [record(), record()].concat(), AppendKind::Submits, Arc::clone(&verifier)).await.unwrap();
+            let first = writer.send(at, [record(), record()].concat(), AppendKind::Submits, Arc::clone(&verifier)).await.unwrap();
             assert_eq!(capacity.estimate(), None);
-            assert!(matches!(writer.send(Lsn(at.0 + 2), record(), AppendKind::Submits, Arc::clone(&verifier)).await, Err(WriteError::Definite(Refusal::Busy))));
+            let second = writer.send(Lsn(at.0 + 2), record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
+            assert!(matches!(writer.send(Lsn(at.0 + 3), record(), AppendKind::Other, Arc::clone(&verifier)).await, Err(WriteError::Definite(Refusal::Busy))));
             assert!(!writer.room().await);
-            pending.await.unwrap();
+            first.await.unwrap();
             let estimate = capacity.estimate().unwrap();
             assert_eq!(capacity.try_totals().unwrap().groups, 1);
             assert_eq!(estimate.appends_per_second, 20);
             assert_eq!(estimate.grouping.unwrap().submits_per_batch_milli, 2_000);
-            let first = writer.send(Lsn(at.0 + 2), record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-            let second = writer.send(Lsn(at.0 + 3), record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-            assert!(matches!(writer.send(Lsn(at.0 + 4), record(), AppendKind::Other, verifier).await, Err(WriteError::Definite(Refusal::Busy))));
-            first.await.unwrap();
             second.await.unwrap();
+
+            let large = vec![Record::plain(
+                vec![0u8; crate::append_capacity::MIN_INFLIGHT_BYTES as usize],
+                [9; 32],
+            )];
+            let full = writer.send(Lsn(at.0 + 3), large, AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
+            assert!(matches!(writer.send(Lsn(at.0 + 4), record(), AppendKind::Other, verifier).await, Err(WriteError::Definite(Refusal::Busy))));
+            assert!(!writer.room().await);
+            full.await.unwrap();
             assert_eq!(capacity.try_totals(), Some(crate::append_capacity::AppendTotals {
                 groups: 3, overlapping_groups: 1, submit_groups: 1, submits: 2, elapsed: Duration::from_millis(400),
             }));
@@ -2259,10 +2265,6 @@ mod tests {
             });
             let writer = Seat::new(Box::new(delayed), Vec::new(), std::time::Instant::now)
                 .with_append_capacity(Some(Arc::clone(&capacity)));
-            let base = writer.segment().genesis.base;
-            writer.append(base, record(), AppendKind::Other, Arc::clone(&log.verifier)).await.unwrap();
-            assert_eq!(capacity.effective_depth(), 2);
-
             let header = FrameHeader::Continuing(ContinuingHeader {
                 segment: writer.segment().id, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
                 coordinates: Default::default(), digest: [3; 32], commitment: None,
@@ -2270,6 +2272,12 @@ mod tests {
             let opening = FrameOpening { header, record_leaf: [7; 32] };
             let commitment = opening.commitment().unwrap();
             let stored = StoredFrame { opening, ciphertext: b"frame" }.encode().unwrap();
+            let base = writer.segment().genesis.base;
+            let split_bytes = stored.len() * logkeeper_contract::MAX_APPEND_RECORDS;
+            writer.append(base, vec![Record::plain(vec![0u8; split_bytes], [1; 32])], AppendKind::Other, Arc::clone(&log.verifier))
+                .await.unwrap();
+            assert_eq!(capacity.pipeline_depth().get(), 2);
+            assert!(capacity.in_flight_byte_budget() > split_bytes as u64);
             let segment = SegmentLog::new(database).seated(SeatedLog {
                 log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
             });

@@ -561,7 +561,7 @@ rule GroupCommitQueuedWrites {
     -- With no cut in progress the oldest request can always attempt exact admission.
     -- The log still splits encoded records at physical byte and record limits.
     -- Only a successfully published new write frees a resident slot during the turn.
-    -- An ordinary turn admits at most the initial target depth in resident windows, capped by the number of resident slots.
+    -- An ordinary turn admits at most the configured pipeline_depth in resident windows, capped by the number of resident slots.
     -- A turn before a waiting publication admits at most one window.
     -- Refusals, replays and joined retries consume one admission and do not renew it.
     -- A ready checkpoint or due flush policy closes foreground refill, and a ready oldest outcome takes precedence over intake.
@@ -574,7 +574,7 @@ rule GroupCommitQueuedWrites {
     -- An intake never sleeps to gather a larger group.
     -- Neither pass crosses an ordered barrier, and a pending control or due row expiry prevents the extra pass.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
-    -- While in-flight groups already occupy the seat's current effective depth or its in-flight byte budget, the burst holds preparing and sending the next group while continuing to admit arrivals into the staged queue so they coalesce into one batch when capacity opens.
+    -- While in-flight groups already fill the seat's hard pipeline_depth ceiling, its current in-flight byte budget, or a single-group ProbeRTT drain, the burst holds preparing and sending the next group while continuing to admit arrivals into the staged queue so they coalesce into one batch when capacity opens.
     -- Both dispatch and claim compare occupied bytes before adding the next group, so one group can cross the budget.
     -- A free slot alone cannot authorize overlap at byte equality.
     -- An ordinary singleton sent behind another can name that predecessor in its signed span while advertising the earlier committed prefix.

@@ -126,5 +126,5 @@ async fn placed_profile_uses_a_shared_adaptive_window_at_the_actual_keeper_depth
     let controller = a.append_capacity().unwrap();
     assert!(std::sync::Arc::ptr_eq(controller, b.append_capacity().unwrap()));
     assert_eq!(controller.pipeline_depth().get(), logs.handle(1).config().pipeline_depth);
-    assert_eq!(controller.effective_depth(), 1);
+    assert_eq!(controller.in_flight_byte_budget(), rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
 }

@@ -391,13 +391,6 @@ impl GroupBudget {
     fn full(&self) -> bool { self.bytes == 0 || self.mutations == 0 }
 }
 
-fn target_depth(database: &WriterCore, configured: usize) -> usize {
-    if configured <= 1 { return 1; }
-    // Permit another resident window even while the seat probes its second slot.
-    database.db_log.seat().and_then(|seat| seat.log.append_capacity())
-        .map_or(1, |capacity| capacity.effective_depth().max(2))
-}
-
 /// Decides a bounded stream of batchable writes starting with `first`, in decision order on
 /// the speculative head, and keeps several of their batches in flight (Logkeeper API-v1 §5.4): each batch claims its
 /// positions when it is sent, in position order, and is published when it lands, oldest first, each write answered
@@ -451,7 +444,7 @@ async fn drive(
     let capacity = database.write_view().burst_capacity();
     let clock = database.monotonic();
     let deciding = clock.now();
-    let depth = target_depth(database, pipeline_depth);
+    let depth = pipeline_depth.max(1);
     // A request sent to side refresh may own no unpublished reservation yet.
     // Bind the entire resident population, including those requests, to the
     // opening byte window. Only successful publication renews a resident slot.
@@ -531,10 +524,10 @@ async fn drive(
                 .map(|(_, record)| record.bytes.len() as u64)
                 .fold(0u64, u64::saturating_add);
             if tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG) {
-                let effective_depth = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
-                    .map_or(0, |capacity| capacity.effective_depth());
+                let in_flight_byte_budget = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+                    .map_or(0, |capacity| capacity.in_flight_byte_budget());
                 tracing::debug!(target: "rtdb::writer::commit", encoded_group_bytes,
-                    effective_depth = effective_depth as u64, pending_groups = flight.len() as u64);
+                    in_flight_byte_budget, pending_groups = flight.len() as u64);
             }
             let submitting = clock.now();
             let (writer_epoch, sending) = {
@@ -2612,7 +2605,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn burst_coalesces_arrivals_while_effective_depth_is_occupied() {
+    async fn burst_pipelines_small_groups_up_to_pipeline_depth_and_coalesces_at_cap() {
         use std::num::NonZeroUsize;
         use std::sync::Mutex;
         use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -2711,7 +2704,7 @@ mod tests {
             offset_ms: AtomicU64::new(0),
         });
         let capacity = Arc::new(AppendCapacity::new(
-            NonZeroUsize::new(16).unwrap(),
+            NonZeroUsize::new(2).unwrap(),
             Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>,
         ));
         let log = PoolLog::over(
@@ -2742,8 +2735,8 @@ mod tests {
         database.seat_lifecycle().open_writer(crate::recovery::Won {
             log, writer: gated, version: head.version, root, tail: Vec::new(),
         }).await.unwrap();
-        assert_eq!(capacity.effective_depth(), 1);
-        assert_eq!(capacity.pipeline_depth().get(), 16);
+        assert_eq!(capacity.pipeline_depth().get(), 2);
+        assert_eq!(capacity.in_flight_byte_budget(), rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
         gate.armed.store(true, Ordering::Release);
 
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
@@ -2761,7 +2754,7 @@ mod tests {
 
         let mut replies = Vec::new();
         let mut items = VecDeque::new();
-        for i in 1..=9u8 {
+        for i in 1..=5u8 {
             let (item, reply) = work(put(i, i64::from(i), "coalesced"), epoch, basis);
             items.push_back(item);
             replies.push(reply);
@@ -2779,43 +2772,25 @@ mod tests {
                     }
                 }
             };
-            // Group 1 (size 1) fills effective_depth = 1.
+            // Cold start: W1 dispatches as group 1, and W2 immediately pipelines as group 2 without +1/RTT warmup.
             sent_rx.wait_for(|count| *count >= 1).await.unwrap();
-            // Send W2..W5 individually while group 1 is in flight; they must stay in staged and coalesce.
-            for _ in 0..4 {
-                input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
-                wait_drained(&input).await;
-            }
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1]);
-            // Advance deterministic clock so effective_depth expands 1 -> 2 when group 1 lands.
-            driver_clock.advance_ms(10);
-            driver_gate.release_oldest();
-
-            // Group 2 must carry all 4 coalesced writes (W2..W5) as one single append group.
-            sent_rx.wait_for(|count| *count >= 2).await.unwrap();
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 4]);
-            assert_eq!(capacity.effective_depth(), 2);
-
-            // With effective_depth = 2 and 1 in flight, W6 immediately fills slot 2 (double buffering).
             input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
-            sent_rx.wait_for(|count| *count >= 3).await.unwrap();
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1]);
+            sent_rx.wait_for(|count| *count >= 2).await.unwrap();
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1]);
 
-            // Now flight.len() == 2 == effective_depth (still << pipeline_depth = 16).
-            // Send W7..W9 individually; they must coalesce in staged instead of freezing W7 as a size-1 batch.
+            // Now flight.len() == 2 == hard pipeline_depth; W3..W5 must stay in staged and coalesce.
             for _ in 0..3 {
                 input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
                 wait_drained(&input).await;
             }
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1]);
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1]);
 
-            // Release group 2 -> group 4 must carry all 3 coalesced writes (W7..W9) in one group.
+            // Releasing group 1 dispatches W3..W5 as one coalesced group.
             driver_clock.advance_ms(10);
             driver_gate.release_oldest();
-            sent_rx.wait_for(|count| *count >= 4).await.unwrap();
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1, 3]);
+            sent_rx.wait_for(|count| *count >= 3).await.unwrap();
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1, 3]);
 
-            // Release remaining groups 3 and 4; drop input so burst finishes cleanly.
             driver_gate.release_oldest();
             driver_gate.release_oldest();
             drop(input);
@@ -2839,7 +2814,7 @@ mod tests {
             assert!(pos > prev);
             prev = pos;
         }
-        assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1, 3]);
+        assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 1, 3]);
 
         let basis = database.seat.phase.writer().unwrap().pipeline.generation();
         let (terminal, lost) = work(put(10, 10, "terminal"), epoch, basis);
@@ -2847,10 +2822,10 @@ mod tests {
         let (input, mut receive) = mpsc::channel(1);
         let mut sent = gate.sent.subscribe();
         let split = async {
-            sent.wait_for(|count| *count == 5).await.unwrap();
+            sent.wait_for(|count| *count == 4).await.unwrap();
             input.send(Submission::Write(sibling)).await.unwrap();
-            sent.wait_for(|count| *count == 6).await.unwrap();
-            assert_eq!(&gate.group_sizes.lock().unwrap()[4..], &[1, 1]);
+            sent.wait_for(|count| *count == 5).await.unwrap();
+            assert_eq!(&gate.group_sizes.lock().unwrap()[3..], &[1, 1]);
             gate.releases.lock().unwrap().pop_back().unwrap().send(()).unwrap();
             tokio::task::yield_now().await;
             assert!(matches!(received.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
@@ -2863,7 +2838,7 @@ mod tests {
                     terminal, Turn::Foreground(None)),
                 split,
             ).await;
-        }).await.expect("two small appends can overlap after depth growth");
+        }).await.expect("two small appends can overlap within byte budget");
         drop(lost);
         assert_eq!(received.await.unwrap().unwrap().0.basis.position(), prev + 2);
         let retried = database.apply_transaction(&put(10, 10, "terminal")).await.unwrap();
@@ -3018,13 +2993,13 @@ mod tests {
             char::from(b'!' + ((rng >> 32) % 90) as u8)
         }).collect();
 
-        let (first, r1) = work(put(1, 1, "warm"), epoch, basis);
-        let (heavy, r2) = work(put(2, 2, &heavy_text), epoch, basis);
+        let (heavy, r1) = work(put(1, 1, &heavy_text), epoch, basis);
+        let (w2, r2) = work(put(2, 2, "coalesced"), epoch, basis);
         let (w3, r3) = work(put(3, 3, "coalesced"), epoch, basis);
         let (w4, r4) = work(put(4, 4, "coalesced"), epoch, basis);
-        let (w5, r5) = work(put(5, 5, "coalesced"), epoch, basis);
+        let (w5, r5) = work(put(5, 5, "pipelined"), epoch, basis);
         let replies = vec![r1, r2, r3, r4, r5];
-        let mut tail = VecDeque::from([w3, w4, w5]);
+        let mut tail = VecDeque::from([w2, w3, w4]);
 
         let driver_gate = Arc::clone(&gate);
         let driver_clock = Arc::clone(&step_clock);
@@ -3037,41 +3012,42 @@ mod tests {
                     }
                 }
             };
+            // Cold start: single oversized group (> 256 KiB) dispatches immediately on empty seat.
             sent_rx.wait_for(|count| *count >= 1).await.unwrap();
-            driver_clock.advance_ms(10);
-            driver_gate.release_oldest();
+            assert_eq!(capacity.in_flight_byte_budget(), rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1]);
 
-            // Send heavy write on empty seat once effective_depth = 2 and byte_budget = 256 KiB.
-            input.send(Submission::Write(heavy)).await.unwrap();
-            sent_rx.wait_for(|count| *count >= 2).await.unwrap();
-            assert_eq!(capacity.effective_depth(), 2);
-            assert_eq!(capacity.in_flight_byte_budget(), Some(rtdb_log::append_capacity::MIN_INFLIGHT_BYTES));
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1]);
-
-            // While the >256 KiB group fills the byte budget, W3..W5 must coalesce despite a free slot.
+            // While the >256 KiB group fills the byte budget, W2..W4 must coalesce despite flight.len() == 1 << 16.
             while let Some(item) = tail.pop_front() {
                 input.send(Submission::Write(item)).await.unwrap();
                 wait_drained(&input).await;
             }
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1]);
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1]);
 
-            // Releasing the heavy group dispatches W3..W5 as one coalesced group.
+            // Releasing the heavy group grows the BDP byte budget and dispatches W2..W4 as one coalesced group.
             driver_clock.advance_ms(10);
             driver_gate.release_oldest();
-            sent_rx.wait_for(|count| *count >= 3).await.unwrap();
-            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 1, 3]);
+            sent_rx.wait_for(|count| *count >= 2).await.unwrap();
+            assert!(capacity.in_flight_byte_budget() > rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 3]);
 
+            // With the small coalesced group in flight (< byte_budget), W5 pipelines immediately behind it.
+            input.send(Submission::Write(w5)).await.unwrap();
+            sent_rx.wait_for(|count| *count >= 3).await.unwrap();
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 3, 1]);
+
+            driver_gate.release_oldest();
             driver_gate.release_oldest();
             drop(input);
         };
 
         let mut pending = None;
         tokio::time::timeout(
-            Duration::from_secs(10),
+            Duration::from_secs(30),
             async {
                 logkeeper_contract::effects::join2(
                     burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
-                        first, Turn::Foreground(None)),
+                        heavy, Turn::Foreground(None)),
                     driver,
                 ).await;
             },
@@ -3083,7 +3059,7 @@ mod tests {
             assert!(pos > prev);
             prev = pos;
         }
-        assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 1, 3]);
+        assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 3, 1]);
     }
 
     #[test]

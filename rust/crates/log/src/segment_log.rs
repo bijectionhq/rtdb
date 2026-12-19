@@ -184,7 +184,7 @@ impl std::error::Error for SegmentLogError {}
 const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
 const APPEND_RECORDS: usize = 4096;
-const APPEND_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const APPEND_BYTES: usize = 4 * 1024 * 1024;
 pub mod commitment;
 mod record_frame;
 pub mod replay_order;

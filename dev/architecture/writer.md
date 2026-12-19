@@ -45,8 +45,8 @@ Keep both predecessor segments available for recovery and pack their evidence be
 After retirement one branch can park at 15 under a fresh fence and Cold head.
 The continuing branch appends through 19 without that park.
 
-On the continuing seat a positive first saturated round can raise depth from one to two.
-With short steady rounds, spare intake, no deadline or deferred suffix and less than 256 KiB occupied, a second singleton can be sent while the first is outstanding.
+On the continuing seat small groups can pipeline immediately within the 256 KiB starting byte budget up to the configured `pipelineDepth` ceiling.
+With no active ProbeRTT drain, spare intake, no deadline or deferred suffix and less than 256 KiB occupied, a second singleton can be sent while the first is outstanding.
 Choose both sends before the first quorum reply.
 The packet at 17 follows 16 and advertises commit 15.
 The actor observes 16 first even if the second result is ready.
@@ -312,8 +312,8 @@ The speculative pipeline adopts the committed fold with its catalog, shared eras
 Control records and overlapping replay still require ordered anchor processing, and records that replace the writer fold rebuild the pipeline.
 The applied watch and placement callback run after installation of the prefix and exact mirror.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
-The seat adapts the number of Logkeeper appends and encoded bytes in flight beneath the configured `pipelineDepth` cap.
-While in-flight groups already fill the seat's current effective depth or in-flight byte budget, the burst holds preparing and sending the next batch while still admitting arrivals into the staged queue so they coalesce instead of freezing into small unclaimed groups.
+The seat adapts its per-seat in-flight byte budget beneath the configured `pipelineDepth` hard slot ceiling.
+While in-flight groups already fill `pipelineDepth`, the seat's current in-flight byte budget, or a single-group ProbeRTT drain, the burst holds preparing and sending the next batch while still admitting arrivals into the staged queue so they coalesce instead of freezing into small unclaimed groups.
 The ordered writer uses the free resident slots and remaining turn budget to limit admission.
 Increasing append depth does not reduce the number of immediately ready writes eligible for one group.
 The staged queue is the open group until ready arrivals run out, a resident or cost limit is reached, or a barrier, control or expiry requires a yield.
@@ -324,9 +324,9 @@ Neither estimate replaces exact memory admission, the seat's encoded limits or k
 The writer keeps the last transaction whole and leaves the next queued request in place until the group can drain.
 No batching timer delays a lone write.
 Only contiguous positions leave the queue together and the log enforces encoded byte and record limits.
-The commit stream reports the seal reason, queued and staged counts, encoded bytes, effective depth and pending groups.
+The commit stream reports the seal reason, queued and staged counts, encoded bytes, in-flight byte budget and pending groups.
 It also counts receipt misses needing refresh, requests deferred after obtaining time, residual keys, retained preparations, incremental repairs and full worker preparations.
-The first target depth, capped at the resident capacity, also bounds the number of resident windows admitted in the turn.
+The configured `pipelineDepth`, capped at the resident capacity, also bounds the number of resident windows admitted in the turn.
 After a successful publication the ordered writer can refill its freed slots while other groups remain outstanding.
 Replays, refusals and joined retries retain their admission charge through the end of the turn.
 A ready outcome takes priority over new intake.

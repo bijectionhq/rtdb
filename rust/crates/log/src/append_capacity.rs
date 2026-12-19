@@ -31,6 +31,7 @@ pub enum AppendKind {
 struct Bucket {
     second: u64,
     count: u64,
+    bytes: u64,
     elapsed: Duration,
     submit_batches: u64,
     submits: u64,
@@ -59,8 +60,6 @@ pub struct AppendTotals {
 struct BaseRtt {
     rtt: Duration,
     observed_at: Tick,
-    /// When set, the controller is draining to depth one to re-measure unloaded round time before restoring depth.
-    probing_restore_depth: Option<usize>,
 }
 
 struct MaxBandwidth {
@@ -70,8 +69,8 @@ struct MaxBandwidth {
 
 struct CapacityState {
     totals: AppendTotals,
-    depth: usize,
-    byte_budget: Option<u64>,
+    byte_budget: u64,
+    probing_rtt: bool,
     delivered_bytes: u64,
     max_bw: Option<MaxBandwidth>,
     generation: u64,
@@ -81,20 +80,20 @@ struct CapacityState {
 }
 
 impl CapacityState {
-    fn set_limits(&mut self, depth: usize, byte_budget: Option<u64>) {
-        if depth != self.depth || byte_budget != self.byte_budget {
-            self.depth = depth;
+    fn set_limits(&mut self, probing_rtt: bool, byte_budget: u64) {
+        if probing_rtt != self.probing_rtt || byte_budget != self.byte_budget {
+            self.probing_rtt = probing_rtt;
             self.byte_budget = byte_budget;
             self.generation += 1;
         }
     }
 
     /// Whether another group may be claimed beside `groups` in flight holding `bytes`: always the first, so an append
-    /// never waits on an empty pipe; otherwise one more slot under `depth` and room left under the byte budget
-    /// (Logkeeper `Budget.slots`, [`slot_admits`] each). The byte budget is admitted before the group's size is known, so
-    /// in-flight bytes may pass it by the last admitted group: a pacing bound, not a hard cap.
-    fn allows(&self, groups: usize, bytes: u64) -> bool {
-        groups == 0 || (count_admits_one(groups, self.depth) && self.byte_budget.is_none_or(|budget| slot_admits(bytes, budget)))
+    /// never waits on an empty pipe; otherwise not in ProbeRTT, one more slot under the hard `cap`, and room left under
+    /// the byte budget (Logkeeper `Budget.slots`, [`slot_admits`] each). The byte budget is admitted before the group's
+    /// size is known, so in-flight bytes may pass it by the last admitted group: a pacing bound, not a hard cap.
+    fn allows(&self, cap: NonZeroUsize, groups: usize, bytes: u64) -> bool {
+        groups == 0 || (!self.probing_rtt && count_admits_one(groups, cap.get()) && slot_admits(bytes, self.byte_budget))
     }
 }
 
@@ -127,7 +126,6 @@ pub(crate) struct Round {
     generation: u64,
     bytes: u64,
     delivered_at_claim: u64,
-    slot_saturated: bool,
     byte_saturated: bool,
     overlapping: bool,
     sent: Tick,
@@ -164,8 +162,13 @@ impl AppendCapacity {
     pub fn new(cap: NonZeroUsize, clock: Arc<dyn Monotonic>) -> Self {
         let state = CapacityState {
             totals: AppendTotals::default(),
-            depth: 1, byte_budget: None, delivered_bytes: 0, max_bw: None,
-            generation: 0, base_rtt: None, buckets: [Bucket::default(); WINDOW_SECONDS],
+            byte_budget: MIN_INFLIGHT_BYTES,
+            probing_rtt: false,
+            delivered_bytes: 0,
+            max_bw: None,
+            generation: 0,
+            base_rtt: None,
+            buckets: [Bucket::default(); WINDOW_SECONDS],
             demand: RecentCounts::default(),
         };
         Self { cap, burst_capacity: DEFAULT_BURST_CAPACITY, origin: clock.now(), clock, state: Mutex::new(state) }
@@ -180,11 +183,14 @@ impl AppendCapacity {
 
     pub fn pipeline_depth(&self) -> NonZeroUsize { self.cap }
 
-    /// Current per-seat slot limit for grouping. Only a claim reserves a slot.
-    pub fn effective_depth(&self) -> usize { self.state.lock().depth }
+    fn max_byte_budget(&self) -> u64 {
+        (self.cap.get() as u64)
+            .saturating_mul(crate::segment_log::APPEND_BYTES as u64)
+            .max(MIN_INFLIGHT_BYTES)
+    }
 
-    /// Current per-seat in-flight byte budget once a positive-time round has established BDP.
-    pub fn in_flight_byte_budget(&self) -> Option<u64> { self.state.lock().byte_budget }
+    /// Current per-seat in-flight byte budget, initialized to [`MIN_INFLIGHT_BYTES`] and adapted by BDP.
+    pub fn in_flight_byte_budget(&self) -> u64 { self.state.lock().byte_budget }
 
     /// Whether another group may dispatch behind `in_flight_groups` carrying `in_flight_bytes`.
     /// An empty seat always admits one group regardless of size.
@@ -192,13 +198,13 @@ impl AppendCapacity {
         if in_flight_groups == 0 {
             return true;
         }
-        self.state.lock().allows(in_flight_groups, in_flight_bytes)
+        self.state.lock().allows(self.cap, in_flight_groups, in_flight_bytes)
     }
 
     pub(crate) fn has_room(&self, occupancy: &PipelineOccupancy) -> bool {
         let state = self.state.lock();
         let counts = occupancy.counts.lock();
-        state.allows(counts.groups, counts.bytes)
+        state.allows(self.cap, counts.groups, counts.bytes)
     }
 
     pub(crate) async fn ready(&self, occupancy: &PipelineOccupancy) {
@@ -216,7 +222,7 @@ impl AppendCapacity {
     pub(crate) fn claim(&self, occupancy: &Arc<PipelineOccupancy>, bytes: u64) -> Option<Round> {
         let state = self.state.lock();
         let mut counts = occupancy.counts.lock();
-        if !state.allows(counts.groups, counts.bytes) {
+        if !state.allows(self.cap, counts.groups, counts.bytes) {
             return None;
         }
         let claimed = counts.groups;
@@ -228,8 +234,7 @@ impl AppendCapacity {
             generation: state.generation,
             bytes,
             delivered_at_claim: state.delivered_bytes,
-            slot_saturated: claimed + 1 == state.depth,
-            byte_saturated: state.byte_budget.is_some_and(|budget| next_bytes >= budget),
+            byte_saturated: next_bytes >= state.byte_budget,
             overlapping: claimed != 0,
             sent: self.clock.now(),
         })
@@ -238,15 +243,11 @@ impl AppendCapacity {
     pub(crate) fn unknown(&self, round: &Round) {
         let mut state = self.state.lock();
         if round.generation == state.generation {
-            let depth = (state.depth / 2).max(1);
-            let byte_budget = state.byte_budget.map(|budget| (budget / 2).max(MIN_INFLIGHT_BYTES));
-            state.depth = depth;
+            let byte_budget = (state.byte_budget / 2).max(MIN_INFLIGHT_BYTES);
+            state.probing_rtt = false;
             state.byte_budget = byte_budget;
-            // A suffix of one failed round must not keep reducing the limit, even at depth one.
+            // A suffix of one failed round must not keep reducing the limit, even at the floor.
             state.generation += 1;
-            if let Some(base) = &mut state.base_rtt {
-                base.probing_restore_depth = None;
-            }
         }
     }
 
@@ -273,6 +274,7 @@ impl AppendCapacity {
             *bucket = Bucket { second, ..Bucket::default() };
         }
         bucket.count = bucket.count.saturating_add(1);
+        bucket.bytes = bucket.bytes.saturating_add(round.bytes);
         bucket.elapsed = bucket.elapsed.saturating_add(elapsed);
         if let Some(submits) = submits {
             bucket.submit_batches = bucket.submit_batches.saturating_add(1);
@@ -294,58 +296,51 @@ impl AppendCapacity {
         if round.generation != state.generation {
             return;
         }
-        let current_depth = state.depth;
+        let max_budget = self.max_byte_budget();
         let current_budget = state.byte_budget;
+        let probing_rtt = state.probing_rtt;
         let Some(base) = &mut state.base_rtt else {
-            state.base_rtt = Some(BaseRtt { rtt: elapsed, observed_at: now, probing_restore_depth: None });
+            state.base_rtt = Some(BaseRtt { rtt: elapsed, observed_at: now });
             let bdp = bdp_bytes(max_bw, elapsed);
-            let next_depth = if round.slot_saturated { (current_depth + 1).min(self.cap.get()) } else { current_depth };
-            let next_budget = Some(bdp.saturating_mul(5).div_euclid(4).max(MIN_INFLIGHT_BYTES));
-            state.set_limits(next_depth, next_budget);
+            let next_budget = bdp.saturating_mul(5).div_euclid(4).clamp(MIN_INFLIGHT_BYTES, max_budget);
+            state.set_limits(false, next_budget);
             return;
         };
-        if let Some(restore_depth) = base.probing_restore_depth.take() {
+        if probing_rtt {
             base.rtt = elapsed;
             base.observed_at = now;
             let bdp = bdp_bytes(max_bw, elapsed);
-            let next_budget = Some(bdp.saturating_mul(5).div_euclid(4).max(MIN_INFLIGHT_BYTES));
-            state.set_limits(restore_depth.min(self.cap.get()), next_budget);
+            let next_budget = bdp.saturating_mul(5).div_euclid(4).clamp(MIN_INFLIGHT_BYTES, max_budget);
+            state.set_limits(false, next_budget);
             return;
         }
         if elapsed <= base.rtt {
             base.rtt = elapsed;
             base.observed_at = now;
         } else if now - base.observed_at >= BASE_RTT_WINDOW {
-            if current_depth == 1 {
+            if self.cap.get() == 1 {
                 base.rtt = elapsed;
                 base.observed_at = now;
             } else {
-                let restore = if elapsed >= base.rtt.saturating_mul(2) {
-                    (current_depth / 2).max(1)
+                let next_budget = if elapsed >= base.rtt.saturating_mul(2) {
+                    (current_budget / 2).max(MIN_INFLIGHT_BYTES)
                 } else {
-                    current_depth
+                    current_budget
                 };
-                base.probing_restore_depth = Some(restore);
-                state.set_limits(1, current_budget);
+                state.set_limits(true, next_budget);
                 return;
             }
         }
         let baseline = base.rtt;
         let bdp = bdp_bytes(max_bw, baseline);
         if elapsed >= baseline.saturating_mul(2) {
-            let depth = (current_depth / 2).max(1);
-            let budget = current_budget.unwrap_or(bdp).div_euclid(2).max(MIN_INFLIGHT_BYTES);
-            state.set_limits(depth, Some(budget));
-        } else if (round.slot_saturated || round.byte_saturated) && elapsed.saturating_mul(2) <= baseline.saturating_mul(3) {
-            let depth = if round.slot_saturated { (current_depth + 1).min(self.cap.get()) } else { current_depth };
+            let budget = (current_budget / 2).max(MIN_INFLIGHT_BYTES);
+            state.set_limits(false, budget);
+        } else if round.byte_saturated && elapsed.saturating_mul(2) <= baseline.saturating_mul(3) {
             let bdp_target = bdp.saturating_mul(5).div_euclid(4);
-            let budget = if round.byte_saturated {
-                let grown = current_budget.unwrap_or(MIN_INFLIGHT_BYTES).saturating_mul(5).div_euclid(4);
-                bdp_target.max(grown).max(MIN_INFLIGHT_BYTES)
-            } else {
-                bdp_target.max(MIN_INFLIGHT_BYTES)
-            };
-            state.set_limits(depth, Some(budget));
+            let grown = current_budget.saturating_mul(5).div_euclid(4);
+            let budget = bdp_target.max(grown).clamp(MIN_INFLIGHT_BYTES, max_budget);
+            state.set_limits(false, budget);
         }
     }
 
@@ -358,19 +353,20 @@ impl AppendCapacity {
         self.state.lock().demand.observe((self.clock.now() - self.origin).as_secs())
     }
 
-    /// Effective-depth capacity and mean grouping from the current and previous 59 completion-second buckets.
+    /// Per-seat batch capacity and mean grouping from the current and previous 59 completion-second buckets.
     pub fn estimate(&self) -> Option<Estimate> {
         let state = self.state.lock();
         let age = self.clock.now() - self.origin;
         let mut newest = None;
         let mut newest_submit_batch = None;
-        let (mut count, mut elapsed_nanos) = (0u128, 0u128);
+        let (mut count, mut bytes, mut elapsed_nanos) = (0u128, 0u128, 0u128);
         let (mut submit_batches, mut submits) = (0u128, 0u128);
         for bucket in state.buckets.iter().filter(|bucket| {
             bucket.count > 0 && age.as_secs().saturating_sub(bucket.second) < WINDOW_SECONDS as u64
         }) {
             newest = newest.max(Some(bucket.second));
             count += u128::from(bucket.count);
+            bytes += u128::from(bucket.bytes);
             elapsed_nanos += bucket.elapsed.as_nanos();
             if bucket.submit_batches > 0 {
                 newest_submit_batch = newest_submit_batch.max(Some(bucket.second));
@@ -382,7 +378,14 @@ impl AppendCapacity {
             Duration::from_secs(second.saturating_add(WINDOW_SECONDS as u64)).saturating_sub(age)
         };
         let valid_for_rate = valid_for(newest?);
-        let rate = count * state.depth as u128 * 1_000_000_000 / elapsed_nanos;
+        let concurrency = u128::from(state.byte_budget)
+            .saturating_mul(count)
+            .div_ceil(bytes.max(1))
+            .clamp(1, self.cap.get() as u128);
+        let rate = count
+            .saturating_mul(concurrency)
+            .saturating_mul(1_000_000_000)
+            / elapsed_nanos;
         let grouping = newest_submit_batch.map(|second| {
             let mean = submits * u128::from(SUBMITS_PER_BATCH_SCALE) / submit_batches;
             Grouping { submits_per_batch_milli: mean.min(u128::from(u64::MAX)) as u64, valid_for: valid_for(second) }
@@ -397,33 +400,67 @@ mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     #[test]
-    fn a_new_seat_learns_overlap_from_controls_but_stops_at_the_exact_byte_limit() {
+    fn small_batches_pipeline_immediately_within_byte_budget_up_to_hard_cap() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
         effects.block_on(async move {
-            let capacity = AppendCapacity::new(NonZeroUsize::new(2).unwrap(), clock);
+            let capacity = AppendCapacity::new(NonZeroUsize::new(8).unwrap(), clock);
             let seat = Arc::new(PipelineOccupancy::default());
-            for bytes in [1024, 2048, 1024] {
-                let control = capacity.claim(&seat, bytes).unwrap();
-                tokio::time::advance(Duration::from_millis(1)).await;
-                capacity.acknowledge(&control, 1, None);
+            assert_eq!(capacity.in_flight_byte_budget(), MIN_INFLIGHT_BYTES);
+
+            // Cold start immediately pipelines small batches up to pipeline_depth without +1/RTT ramp-up.
+            let mut rounds = Vec::new();
+            for i in 0..8 {
+                assert!(capacity.can_dispatch(i, i as u64 * 1024));
+                let round = capacity.claim(&seat, 1024).expect("within byte budget and hard cap");
+                assert_eq!(round.overlapping, i > 0);
+                rounds.push(round);
             }
-            assert_eq!(capacity.effective_depth(), 2);
-            assert_eq!(capacity.in_flight_byte_budget(), Some(MIN_INFLIGHT_BYTES));
+            // Hard pipeline_depth cap bounds simultaneous groups even for tiny 1-byte groups.
+            assert!(!capacity.can_dispatch(8, 8));
+            assert!(capacity.claim(&seat, 1).is_none());
+
+            tokio::time::advance(Duration::from_millis(10)).await;
+            for round in &rounds {
+                capacity.acknowledge(round, 1, Some(NonZeroUsize::MIN));
+            }
+            drop(rounds);
+            let totals = capacity.try_totals().unwrap();
+            assert_eq!((totals.groups, totals.overlapping_groups, totals.submits), (8, 7, 8));
+            assert_eq!(capacity.estimate().unwrap().appends_per_second, 800);
+        });
+    }
+
+    #[test]
+    fn oversized_group_never_deadlocks_empty_seat_and_coalesces_arrivals_at_byte_budget() {
+        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
+        let clock = effects.effects().monotonic().clone();
+        effects.block_on(async move {
+            let capacity = AppendCapacity::new(NonZeroUsize::new(8).unwrap(), clock);
+            let seat = Arc::new(PipelineOccupancy::default());
+            assert_eq!(capacity.in_flight_byte_budget(), MIN_INFLIGHT_BYTES);
+
+            // Exact byte limit stops overlap.
             let at_limit = capacity.claim(&seat, MIN_INFLIGHT_BYTES).unwrap();
             assert!(!capacity.can_dispatch(1, MIN_INFLIGHT_BYTES));
             assert!(capacity.claim(&seat, 1).is_none());
             drop(at_limit);
 
+            // Single oversized group (> byte_budget) dispatches immediately on empty seat.
+            assert!(capacity.can_dispatch(0, 0));
+            let oversized = capacity.claim(&seat, 512 << 10).expect("empty seat never starves");
+            assert!(!capacity.can_dispatch(1, 512 << 10));
+            assert!(capacity.claim(&seat, 1).is_none());
+            drop(oversized);
+
+            // Below byte budget admits an overlapping group, then stops once occupied bytes reach the budget.
             let first = capacity.claim(&seat, MIN_INFLIGHT_BYTES - 1).unwrap();
             assert!(capacity.can_dispatch(1, MIN_INFLIGHT_BYTES - 1));
             let second = capacity.claim(&seat, 1024).unwrap();
             assert!(second.overlapping);
+            assert!(!capacity.can_dispatch(2, MIN_INFLIGHT_BYTES - 1 + 1024));
             assert!(capacity.claim(&seat, 1).is_none());
-            capacity.acknowledge(&first, 1, Some(NonZeroUsize::MIN));
-            capacity.acknowledge(&second, 1, Some(NonZeroUsize::MIN));
-            let totals = capacity.try_totals().unwrap();
-            assert_eq!((totals.groups, totals.overlapping_groups, totals.submits), (5, 1, 2));
+            drop((first, second));
         });
     }
 
@@ -479,45 +516,6 @@ mod tests {
         });
     }
 
-    #[test]
-    fn adaptive_append_depth_uses_saturation_latency_and_unknown_at_the_current_depth() {
-        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
-        let clock = effects.effects().monotonic().clone();
-        let capacity = AppendCapacity::new(NonZeroUsize::new(4).unwrap(), clock.clone());
-        let seat = Arc::new(PipelineOccupancy::default());
-        effects.block_on(async move {
-            for depth in 1..=4 {
-                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-                assert!(capacity.claim(&seat, 1024).is_none());
-                clock.sleep(Duration::from_millis(20)).await;
-                for round in &rounds {
-                    capacity.acknowledge(round, 1, None);
-                }
-                assert_eq!(capacity.effective_depth(), (depth + 1).min(4));
-                assert_eq!(capacity.estimate().unwrap().appends_per_second, (depth + 1).min(4) as u64 * 50);
-            }
-
-            let stalled: Vec<_> = (0..4).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-            clock.sleep(Duration::from_millis(40)).await;
-            capacity.acknowledge(&stalled[0], 1, None);
-            assert_eq!(capacity.state.lock().depth, 2);
-            assert!(capacity.claim(&seat, 1024).is_none());
-            capacity.unknown(&stalled[1]);
-            assert_eq!(capacity.state.lock().depth, 2);
-            drop(stalled);
-
-            let unknown = capacity.claim(&seat, 1024).unwrap();
-            let behind = capacity.claim(&seat, 1024).unwrap();
-            capacity.unknown(&unknown);
-            capacity.unknown(&behind);
-            assert_eq!(capacity.state.lock().depth, 1);
-            assert_eq!(capacity.estimate().unwrap().appends_per_second, 45);
-            assert!(capacity.claim(&seat, 1024).is_none());
-            drop((unknown, behind));
-            assert!(capacity.claim(&seat, 1024).is_some());
-        });
-    }
-
     #[tokio::test]
     async fn ready_registers_waiter_before_checking_occupancy_so_drop_wakeup_is_never_lost() {
         use std::future::Future;
@@ -554,206 +552,140 @@ mod tests {
     }
 
     #[test]
-    fn serial_queueing_keeps_effective_depth_bounded_without_ratcheting_baseline() {
-        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
-        let clock = effects.effects().monotonic().clone();
-        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
-        let seat = Arc::new(PipelineOccupancy::default());
-        effects.block_on(async move {
-            let service = Duration::from_millis(10);
-            let mut max_depth = 0;
-            // Strict serial fsync queueing: each additional in-flight batch adds one full service time.
-            for _ in 0..40 {
-                let depth = capacity.effective_depth();
-                max_depth = max_depth.max(depth);
-                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-                assert!(capacity.claim(&seat, 1024).is_none());
-                for round in rounds {
-                    clock.sleep(service).await;
-                    capacity.acknowledge(&round, 1, NonZeroUsize::new(16));
-                    drop(round);
-                }
-            }
-            assert!(max_depth <= 2, "serial queueing must never ratchet depth past double buffering: {max_depth}");
-            assert!(capacity.effective_depth() <= 2);
-
-            // Moderate overlap at depth 2 (17ms vs 10ms base) holds steady at 2 even across multiple BASE_RTT_WINDOW expiries.
-            let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
-            let first = capacity.claim(&seat, 1024).unwrap();
-            clock.sleep(Duration::from_millis(10)).await;
-            capacity.acknowledge(&first, 1, NonZeroUsize::new(8));
-            drop(first);
-            assert_eq!(capacity.effective_depth(), 2);
-
-            let mut saw_probe_drain = false;
-            for _ in 0..1_500 {
-                let depth = capacity.effective_depth();
-                assert!(depth <= 2, "depth ratcheted past 2 across window expiry: {depth}");
-                if depth == 1 {
-                    saw_probe_drain = true;
-                    let probe = capacity.claim(&seat, 1024).unwrap();
-                    clock.sleep(Duration::from_millis(10)).await;
-                    capacity.acknowledge(&probe, 1, NonZeroUsize::new(8));
-                    drop(probe);
-                    assert_eq!(capacity.effective_depth(), 2);
-                } else {
-                    let a = capacity.claim(&seat, 1024).unwrap();
-                    let b = capacity.claim(&seat, 1024).unwrap();
-                    assert!(capacity.claim(&seat, 1024).is_none());
-                    clock.sleep(Duration::from_millis(17)).await;
-                    capacity.acknowledge(&a, 1, NonZeroUsize::new(8));
-                    capacity.acknowledge(&b, 1, NonZeroUsize::new(8));
-                    drop((a, b));
-                }
-            }
-            assert!(saw_probe_drain, "stale baseline must trigger a depth-one re-probe after BASE_RTT_WINDOW");
-            assert_eq!(capacity.effective_depth(), 2);
-        });
-    }
-
-    #[test]
-    fn parallel_high_bdp_pipe_expands_to_pipeline_depth_and_adapts_to_higher_rtt() {
-        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
-        let clock = effects.effects().monotonic().clone();
-        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
-        let seat = Arc::new(PipelineOccupancy::default());
-        effects.block_on(async move {
-            for expected in 1..=16 {
-                assert_eq!(capacity.effective_depth(), expected);
-                let rounds: Vec<_> = (0..expected).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-                assert!(capacity.claim(&seat, 1024).is_none());
-                clock.sleep(Duration::from_millis(20)).await;
-                for round in rounds {
-                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
-                    drop(round);
-                }
-            }
-            assert_eq!(capacity.effective_depth(), 16);
-
-            // Permanent parallel RTT shift from 20ms -> 50ms contracts initially, then recovers to 16 after BASE_RTT_WINDOW.
-            for _ in 0..4 {
-                let depth = capacity.effective_depth();
-                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-                clock.sleep(Duration::from_millis(50)).await;
-                for round in rounds {
-                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
-                    drop(round);
-                }
-            }
-            assert_eq!(capacity.effective_depth(), 1);
-
-            clock.sleep(BASE_RTT_WINDOW).await;
-            for _ in 0..16 {
-                let depth = capacity.effective_depth();
-                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-                clock.sleep(Duration::from_millis(50)).await;
-                for round in rounds {
-                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
-                    drop(round);
-                }
-            }
-            assert_eq!(capacity.effective_depth(), 16);
-        });
-    }
-
-    #[test]
-    fn finite_bdp_knee_holds_steady_in_deadband_and_contracts_under_congestion() {
-        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
-        let clock = effects.effects().monotonic().clone();
-        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
-        let seat = Arc::new(PipelineOccupancy::default());
-        effects.block_on(async move {
-            // BDP = 4 (unloaded RTT = 20ms, service = 5ms => T(k) = max(20ms, 5ms * k)).
-            // Expands while T(k) <= 30ms (k = 1..=6 -> depth 7), then holds at depth 7 where T(7) = 35ms.
-            for _ in 0..12 {
-                let depth = capacity.effective_depth();
-                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-                let rtt = Duration::from_millis((depth as u64 * 5).max(20));
-                clock.sleep(rtt).await;
-                for round in rounds {
-                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
-                    drop(round);
-                }
-            }
-            assert_eq!(capacity.effective_depth(), 7);
-
-            // Congestion spike (>= 2x base_rtt = 40ms) halves depth without raising base_rtt.
-            let spike: Vec<_> = (0..7).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-            clock.sleep(Duration::from_millis(40)).await;
-            for round in spike {
-                capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
-                drop(round);
-            }
-            assert_eq!(capacity.effective_depth(), 3);
-
-            // Unknown during a depth-one ProbeRTT cancels restoration to the prior depth.
-            clock.sleep(BASE_RTT_WINDOW).await;
-            let stale: Vec<_> = (0..3).map(|_| capacity.claim(&seat, 1024).unwrap()).collect();
-            clock.sleep(Duration::from_millis(25)).await;
-            for round in stale {
-                capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
-                drop(round);
-            }
-            assert_eq!(capacity.effective_depth(), 1);
-            let probe = capacity.claim(&seat, 1024).unwrap();
-            capacity.unknown(&probe);
-            drop(probe);
-            assert_eq!(capacity.effective_depth(), 1);
-            let after = capacity.claim(&seat, 1024).unwrap();
-            clock.sleep(Duration::from_millis(20)).await;
-            capacity.acknowledge(&after, 1, NonZeroUsize::new(4));
-            drop(after);
-            assert_eq!(capacity.effective_depth(), 2);
-        });
-    }
-
-    #[test]
-    fn byte_budget_holds_large_group_behind_full_pipe_and_adapts_to_measured_bdp() {
+    fn byte_budget_grows_to_bdp_halves_once_per_generation_on_congestion_or_unknown_and_respects_floor() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
         let capacity = AppendCapacity::new(NonZeroUsize::new(8).unwrap(), clock.clone());
         let seat = Arc::new(PipelineOccupancy::default());
         effects.block_on(async move {
-            // Warm up depth 1 -> 3 with small batches at 10ms RTT; byte budget starts at MIN_INFLIGHT_BYTES (256 KiB).
-            for _ in 0..2 {
-                let depth = capacity.effective_depth();
-                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat, 4 << 10).unwrap()).collect();
-                clock.sleep(Duration::from_millis(10)).await;
-                for round in rounds {
-                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
-                    drop(round);
-                }
-            }
-            assert_eq!(capacity.effective_depth(), 3);
-            assert_eq!(capacity.in_flight_byte_budget(), Some(MIN_INFLIGHT_BYTES));
-
-            // An empty seat admits a 512 KiB group even though it exceeds the 256 KiB byte budget.
-            let large = capacity.claim(&seat, 512 << 10).expect("empty seat never starves");
-            // While 512 KiB is in flight (>= 256 KiB budget), no second group overlaps despite depth = 3.
+            // 512 KiB in 10ms => ~51.2 MiB/s => BDP = 512 KiB => budget = 640 KiB.
+            let large = capacity.claim(&seat, 512 << 10).expect("empty seat admits oversized group");
             assert!(!capacity.can_dispatch(1, 512 << 10));
-            assert!(capacity.claim(&seat, 4 << 10).is_none());
-
-            // The 512 KiB group completes at unloaded 10ms RTT (~51.2 MiB/s => BDP = 512 KiB => budget = 640 KiB).
             clock.sleep(Duration::from_millis(10)).await;
             capacity.acknowledge(&large, 1, NonZeroUsize::new(32));
             drop(large);
-            let grown = capacity.in_flight_byte_budget().unwrap();
-            assert!(grown >= 640 << 10, "expected budget >= 640 KiB, got {grown}");
+            let grown = capacity.in_flight_byte_budget();
+            assert_eq!(grown, 640 << 10);
+            // Mean group size 512 KiB, budget 640 KiB => concurrency ceil(640/512) = 2 => 200 appends/s at 10ms.
+            assert_eq!(capacity.estimate().unwrap().appends_per_second, 200);
 
-            // Now a 512 KiB group leaves headroom below 640 KiB so a second group pipelines cleanly.
+            // Two 512 KiB groups now overlap cleanly; third blocks at 1024 KiB >= 640 KiB.
             let a = capacity.claim(&seat, 512 << 10).unwrap();
             assert!(capacity.can_dispatch(1, 512 << 10));
             let b = capacity.claim(&seat, 512 << 10).unwrap();
             assert!(!capacity.can_dispatch(2, 1024 << 10));
             assert!(capacity.claim(&seat, 4 << 10).is_none());
 
-            // Congestion (>= 2x base_rtt = 20ms) halves both depth and byte budget (floored at MIN_INFLIGHT_BYTES).
-            clock.sleep(Duration::from_millis(25)).await;
+            // Both complete in 10ms => 1024 KiB delivered in 10ms => 102.4 MiB/s => BDP = 1024 KiB => budget = 1280 KiB.
+            clock.sleep(Duration::from_millis(10)).await;
             capacity.acknowledge(&a, 1, NonZeroUsize::new(32));
             capacity.acknowledge(&b, 1, NonZeroUsize::new(32));
             drop((a, b));
-            assert_eq!(capacity.effective_depth(), 1);
-            assert_eq!(capacity.in_flight_byte_budget(), Some((grown / 2).max(MIN_INFLIGHT_BYTES)));
+            assert_eq!(capacity.in_flight_byte_budget(), 1280 << 10);
+
+            // Congestion (>= 2 * base_rtt = 20ms) halves budget ONCE across the whole congested generation.
+            let c1 = capacity.claim(&seat, 512 << 10).unwrap();
+            let c2 = capacity.claim(&seat, 512 << 10).unwrap();
+            clock.sleep(Duration::from_millis(25)).await;
+            capacity.acknowledge(&c1, 1, NonZeroUsize::new(32));
+            assert_eq!(capacity.in_flight_byte_budget(), 640 << 10);
+            // Second round from the same superseded generation must not halve again, even on unknown().
+            capacity.unknown(&c2);
+            assert_eq!(capacity.in_flight_byte_budget(), 640 << 10);
+            drop((c1, c2));
+
+            // Unknown on a fresh generation halves once, floored at MIN_INFLIGHT_BYTES.
+            let u1 = capacity.claim(&seat, 512 << 10).unwrap();
+            let u2 = capacity.claim(&seat, 512 << 10).unwrap();
+            capacity.unknown(&u1);
+            assert_eq!(capacity.in_flight_byte_budget(), 320 << 10);
+            capacity.unknown(&u2);
+            assert_eq!(capacity.in_flight_byte_budget(), 320 << 10);
+            drop((u1, u2));
+
+            let u3 = capacity.claim(&seat, 512 << 10).unwrap();
+            capacity.unknown(&u3);
+            assert_eq!(capacity.in_flight_byte_budget(), MIN_INFLIGHT_BYTES);
+            drop(u3);
+        });
+    }
+
+    #[test]
+    fn finite_bdp_knee_holds_steady_in_deadband_and_probe_rtt_refreshes_baseline() {
+        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
+        let clock = effects.effects().monotonic().clone();
+        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
+        let seat = Arc::new(PipelineOccupancy::default());
+        effects.block_on(async move {
+            // Bandwidth ceiling = 100 MiB/s, unloaded RTT = 10ms => real BDP = 1 MiB.
+            // With 256 KiB groups, RTT(bytes) = max(10ms, bytes / 100 MiB/s).
+            let group_bytes: u64 = 256 << 10;
+            let mut steady_budget = 0;
+            for _ in 0..16 {
+                let mut rounds = Vec::new();
+                while let Some(round) = capacity.claim(&seat, group_bytes) {
+                    rounds.push(round);
+                }
+                let in_flight = rounds.len() as u64 * group_bytes;
+                let service_us = (in_flight * 1_000_000) / (100 << 20);
+                let rtt = Duration::from_micros(service_us.max(10_000));
+                clock.sleep(rtt).await;
+                for round in rounds {
+                    capacity.acknowledge(&round, 1, NonZeroUsize::new(8));
+                    drop(round);
+                }
+                steady_budget = capacity.in_flight_byte_budget();
+            }
+            // Must grow past 1 MiB BDP and settle in the deadband without ratcheting to the ceiling.
+            assert!(steady_budget >= (1024 << 10), "expected budget >= 1 MiB, got {steady_budget}");
+            assert!(steady_budget <= (2048 << 10), "expected budget bounded near 1.5x BDP, got {steady_budget}");
+
+            // After BASE_RTT_WINDOW without a new minimum, ProbeRTT drains to 1 group, measures fresh RTT, and restores BDP.
+            clock.sleep(BASE_RTT_WINDOW).await;
+            let mut stale = Vec::new();
+            while let Some(round) = capacity.claim(&seat, group_bytes) {
+                stale.push(round);
+            }
+            assert!(stale.len() >= 2);
+            let stale_in_flight = stale.len() as u64 * group_bytes;
+            let stale_rtt = Duration::from_micros(((stale_in_flight * 1_000_000) / (100 << 20)).max(16_000));
+            clock.sleep(stale_rtt).await;
+            capacity.acknowledge(&stale[0], 1, NonZeroUsize::new(8));
+            assert!(capacity.state.lock().probing_rtt, "stale baseline must enter ProbeRTT");
+            assert!(!capacity.can_dispatch(1, 1), "ProbeRTT must allow only a single unloaded group");
+            // Superseded rounds from prior generation still update delivered_bytes/max_bw but must not end ProbeRTT.
+            for round in &stale[1..] {
+                capacity.acknowledge(round, 1, NonZeroUsize::new(8));
+                assert!(capacity.state.lock().probing_rtt);
+            }
+            drop(stale);
+
+            // Single unloaded probe group at new permanent 20ms RTT updates base_rtt and recomputes BDP budget.
+            let probe = capacity.claim(&seat, 4 << 10).unwrap();
+            assert!(!capacity.can_dispatch(1, 4 << 10));
+            assert!(capacity.claim(&seat, 4 << 10).is_none());
+            clock.sleep(Duration::from_millis(20)).await;
+            capacity.acknowledge(&probe, 1, NonZeroUsize::new(1));
+            drop(probe);
+            assert!(!capacity.state.lock().probing_rtt, "ProbeRTT must exit after unloaded sample");
+            assert_eq!(capacity.state.lock().base_rtt.as_ref().unwrap().rtt, Duration::from_millis(20));
+            // Restored BDP budget uses retained max_bw (~100 MiB/s) * fresh 20ms base_rtt * 5/4 (~2.5 MiB).
+            assert!(capacity.in_flight_byte_budget() >= (2048 << 10));
+            assert!(capacity.can_dispatch(1, 4 << 10));
+
+            // Unknown during ProbeRTT exits probing cleanly and halves byte_budget.
+            clock.sleep(BASE_RTT_WINDOW).await;
+            let trigger = capacity.claim(&seat, group_bytes).unwrap();
+            clock.sleep(Duration::from_millis(25)).await;
+            capacity.acknowledge(&trigger, 1, NonZeroUsize::new(8));
+            drop(trigger);
+            assert!(capacity.state.lock().probing_rtt);
+            let before_unknown = capacity.in_flight_byte_budget();
+            let failed_probe = capacity.claim(&seat, 4 << 10).unwrap();
+            capacity.unknown(&failed_probe);
+            drop(failed_probe);
+            assert!(!capacity.state.lock().probing_rtt);
+            assert_eq!(capacity.in_flight_byte_budget(), (before_unknown / 2).max(MIN_INFLIGHT_BYTES));
         });
     }
 }
