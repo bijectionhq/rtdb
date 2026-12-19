@@ -1,120 +1,124 @@
 import RTDB.System.Multi.AuthenticatedHistory
 import RTDB.System.Multi.RecoveredImage
+import RTDB.Writer.Schedule
 
 set_option autoImplicit false
 
 namespace RTDB.System.Multi.NativeHistory
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export _root_.Logkeeper.Plain
+open Schedule (Table Kind Frame Change predecessorChanges files)
 
 noncomputable section
 
 /-! A reseal with a nonempty boundary. HistoryA remains the lower-level
-checkpoint and trim control. Here every entry consumes a physical slot. -/
+checkpoint and trim control. Here every entry consumes a physical slot.
 
-inductive Table where
-  | batches | receipts | deadlines | material | changes | places
-  deriving DecidableEq
+The native writer has no step of its own. Each chosen history is a run of `Schedule`, the one writer model
+(`Writes.Primary`, `Writes.Alternate`), and its frames are what that run recorded (`Schedule.W.frames`, a view of the
+writer by `Schedule.recorderView`), placed in the imported stream by the import basis' offset (`Frame.shift`). -/
 
-inductive Kind where
-  | imported | authorization | sibling
-  | boundary (endLsn throughTx : Nat)
-  | publish (table : Table) (throughTx : Nat)
-  | sketchesDropped
-  | rootPublish (through frontier : Nat)
-  | terminal | claim | mark
-  deriving DecidableEq
+/-- The changes a history's decisions leave for its next cut to publish. -/
+def frozen (fs : List Frame) : List Change := fs.flatMap fun f => predecessorChanges f.kind
 
-structure Frame where
-  segment : Nat
-  lsn : Nat
-  version : Nat
-  kind : Kind
-  priorRow : Nat
-  priorTime : Nat
-  globalThrough : Nat
-  time : Nat
-  packetEnd : Nat
-  deriving DecidableEq
+/-- Whether a frame is a decision with its own time. -/
+def timed : Kind → Bool
+  | .authorization | .sibling | .terminal | .claim | .mark => true
+  | _ => false
 
-/-- Two puts share a table and a place. A local deadline is a folded row
-even without an expiry. Both keyed decisions write receipts and batch times. -/
-inductive Change where
-  | putAuthorization | putRecovery | armRecovery | receipt | batch
-  deriving DecidableEq
+/-- The version of the newest timed decision among `fs`: the row a cut through them freezes. -/
+def lastRow (fs : List Frame) : Nat := (((fs.filter fun f => timed f.kind).getLast?).map Frame.version).getD 0
 
-def predecessorChanges : Kind → List Change
-  | .authorization => [.putAuthorization, .putRecovery, .armRecovery, .receipt, .batch]
-  | .sibling => [.receipt, .batch]
-  | .terminal | .claim | .mark | .imported | .boundary .. | .publish ..
-  | .sketchesDropped | .rootPublish .. => []
+/-- Once all the frozen tables have applied, absorb through that transaction
+only. Replaying a cut with a missing table may not discard even one row. -/
+def absorbed (cut tail : List Frame) : Option (List Change) := do
+  let expected := (files (frozen cut)).map fun t => Kind.publish t (lastRow cut)
+  let actual := tail.filterMap fun f => match f.kind with
+    | .publish .. => some f.kind
+    | _ => none
+  guard (actual = expected)
+  return tail.flatMap fun f => predecessorChanges f.kind
 
-def Change.tables : Change → List Table
-  | .putAuthorization | .putRecovery => [.material, .places, .changes]
-  | .armRecovery => [.deadlines]
-  | .receipt => [.receipts]
-  | .batch => [.batches]
+namespace Writes
 
-/-- flush_cut emits the stream-local batch file first, then the nonempty
-unflushed tables in TableRef order (rtdb before sys). -/
-def files (frozen : List Change) : List Table :=
-  let dirty := frozen.flatMap Change.tables
-  [Table.batches, .receipts, .deadlines, .material, .changes, .places].filter dirty.contains
+/-! ### The primary history -/
 
-private structure Writer where
-  stream : StreamBasis
-  tip : Nat
-  lastRow : Nat
-  time : Nat
-  entries : List Frame
+namespace Primary
 
-private def record (seg last : Nat) (w : Writer) (kind : Kind) : Writer :=
-  let p := w.tip + 1
-  let v := p + w.stream.offset
-  let stamp := match kind with
-    | .authorization => some 100
-    | .sibling => some (w.time + 20)
-    | .terminal => some 200
-    | .claim => some 260
-    | .mark => some 300
-    | .imported | .boundary .. | .publish .. | .sketchesDropped | .rootPublish .. => none
-  let t := stamp.getD w.time
-  let f : Frame := ⟨seg, p, v, kind, w.lastRow, w.time, v - 1, t, last⟩
-  ⟨w.stream, p, if stamp.isSome then v else w.lastRow, t, w.entries ++ [f]⟩
+/-- The image the successor writer (Logkeeper writer 2) opens: the import and two decisions through 3, the newest
+    timed one the sibling at 3, time 120. -/
+def opening : Schedule.Root := ⟨3, 0, ⟨3, 3, 120⟩, 0⟩
 
-private def group (w : Writer) (seg : Nat) (entries : List Kind) : Writer :=
-  entries.foldl (record seg (w.tip + entries.length)) w
+/-- The predecessor on segment 1: the import, then the authorization (100) and a sibling (120) in one packet. -/
+def oldEvents : List Schedule.Event :=
+  [.tx .imported, .packet 2, .tx (.at .authorization 100), .tx (.at .sibling 120)]
 
-private def imported (stream : StreamBasis) : Writer :=
-  let cold : Writer := ⟨stream, 0, stream.offset, 0, []⟩
-  group cold 1 [.imported]
+def old : Schedule.W := Schedule.exec Schedule.fixed Schedule.init oldEvents
 
-private def predecessor (stream : StreamBasis) : Writer :=
-  group (imported stream) 1 [.authorization, .sibling]
+/-- The successor on segment 2: the claim, its boundary cut at 4, the table files of the predecessor's frozen
+    changes in one packet (and the dropped-sketch control when sketches are dropped), the root publication covering
+    3, its promotion, then the terminal (200) and a sibling (220) in one packet, the claim (260) and the mark (300). -/
+def liveEvents (dropSketches : Bool) : List Schedule.Event :=
+  ([.claim opening 0, .boundaryCut, .packet 6] : List Schedule.Event) ++
+    (files (frozen old.frames)).map Schedule.Event.file ++
+    (if dropSketches then [Schedule.Event.dropSketches] else []) ++
+    ([.publish false, .promote opening, .packet 2, .tx (.at .terminal 200), .tx (.at .sibling 220),
+      .tx (.at .claim 260), .tx (.at .mark 300)] : List Schedule.Event)
 
-private def frozen (w : Writer) := w.entries.flatMap fun f => predecessorChanges f.kind
+def run (dropSketches : Bool) : Schedule.W := Schedule.exec Schedule.fixed old (liveEvents dropSketches)
 
-/-- The nonempty boundary path. The file frontier stays on the last row,
-and root coverage stays on the fenced tip even as appends advance the writer. -/
-private def boundary (w : Writer) (seg : Nat) :=
-  group w seg [.boundary w.tip w.lastRow]
+def live : Schedule.W := run false
 
-private def publishCut (w current : Writer) (seg : Nat) (rows : List Change)
-    (dropSketches : Bool) : Writer :=
-  let tables := group current seg ((files rows).map fun t => .publish t w.lastRow)
-  let clean := if dropSketches then group tables seg [.sketchesDropped] else tables
-  group clean seg [.rootPublish w.tip (w.tip + w.stream.offset)]
+end Primary
 
-private def complete (w : Writer) (dropSketches : Bool) : Writer :=
-  publishCut w (boundary w 2) 2 (frozen w) dropSketches
+/-! ### The alternate history -/
+
+namespace Alternate
+
+/-- The image at 2 that the first successor (Logkeeper writer 2) opens; its root publication at 11 names it. -/
+def middle : Schedule.Root := ⟨2, 0, ⟨2, 2, 100⟩, 0⟩
+
+/-- The predecessor on segment 1: the import and the authorization (100). -/
+def firstEvents : List Schedule.Event := [.tx .imported, .tx (.at .authorization 100)]
+
+def first : Schedule.W := Schedule.exec Schedule.fixed Schedule.init firstEvents
+
+/-- The first successor on segment 2: the claim, its boundary cut at 3, a sibling (120) at 4, the table files of the
+    predecessor's frozen changes in one packet, and the root publication at 11 whose reply is lost. -/
+def middleEvents : List Schedule.Event :=
+  ([.claim middle 0, .boundaryCut, .tx (.at .sibling 120), .packet 6] : List Schedule.Event) ++
+    (files (frozen first.frames)).map Schedule.Event.file ++ [Schedule.Event.lost false]
+
+def lost : Schedule.W := Schedule.exec Schedule.fixed first middleEvents
+
+/-- What the takeover still owes the cut: the changes of the decisions after the predecessor, once every frozen
+    table has applied (`absorbed`). -/
+def remaining : Option (List Change) := absorbed first.frames (lost.frames.drop first.frames.length)
+
+/-- The image at 11 that the takeover (Logkeeper writer 3) opens and replaces at 15: the lost publication's replayed
+    image, whose newest timed decision is the sibling at 4. -/
+def taken : Schedule.Root := ⟨11, 0, ⟨3, 4, 120⟩, 0⟩
+
+/-- The takeover on segment 3: the claim, its boundary cut at 12, the owed table files in one packet, the
+    replacement root publication at 15, its promotion, then the terminal (200), a sibling (220), the claim (260) and
+    the mark (300). -/
+def liveEvents : List Schedule.Event :=
+  ([.claim taken 0, .boundaryCut, .packet 2] : List Schedule.Event) ++
+    (files (remaining.getD [])).map Schedule.Event.file ++
+    ([.publish false, .promote taken, .tx (.at .terminal 200), .tx (.at .sibling 220), .tx (.at .claim 260),
+      .tx (.at .mark 300)] : List Schedule.Event)
+
+def live : Schedule.W := Schedule.exec Schedule.fixed lost liveEvents
+
+end Alternate
+
+end Writes
 
 def produce (image : HistoryA.ImageBinding) (birth : Option HistoryA.Birth)
     (base : Nat) (dropSketches : Bool) : Option (List Frame) := do
   let stream ← birth.bind (HistoryA.importBasis HistoryA.source image 1 0 40 0)
-  let w := predecessor stream
-  guard (base = w.tip + 1)
-  let resumed := group (complete w dropSketches) 2 [.terminal, .sibling]
-  return (group (group resumed 2 [.claim]) 2 [.mark]).entries
+  guard (base = Writes.Primary.old.rs.lsn + 1)
+  return (Writes.Primary.run dropSketches).frames.map (Frame.shift stream.offset)
 
 def frames : List Frame :=
   (produce HistoryA.source (HistoryA.birthAt (HistoryA.digest 1)) 4 false).get (by exact rfl)
@@ -122,47 +126,21 @@ def frames : List Frame :=
 def atLsn (p : Nat) : Option Frame :=
   if p = 0 then none else frames[p - 1]?
 
-/-- Once all the frozen tables have applied, absorb through that transaction
-only. Replaying a cut with a missing table may not discard even one row. -/
-private def absorb (cut current : Writer) : Option (List Change) := do
-  let tail := current.entries.drop cut.tip
-  let expected := (files (frozen cut)).map fun t => Kind.publish t cut.lastRow
-  let actual := tail.filterMap fun f => match f.kind with
-    | .publish .. => some f.kind
-    | _ => none
-  guard (actual = expected)
-  return tail.flatMap fun f => predecessorChanges f.kind
-
-private def authorized (stream : StreamBasis) :=
-  group (imported stream) 1 [.authorization]
-
-private def interrupted (w : Writer) :=
-  let later := group (boundary w 2) 2 [.sibling]
-  publishCut w later 2 (frozen w) false
-
-private def afterTakeover (stream : StreamBasis) : Option (List Frame) := do
-  let first := authorized stream
-  let lost := interrupted first
-  let remaining ← absorb first lost
-  let promoted := publishCut lost (boundary lost 3) 3 remaining false
-  let terminal := group promoted 3 [.terminal]
-  let reopened := group terminal 3 [.sibling]
-  return (group (group reopened 3 [.claim]) 3 [.mark]).entries
-
 def alternate : List Frame :=
   let birth := HistoryA.birthAt (HistoryA.digest 1)
   let stream := birth.bind (HistoryA.importBasis HistoryA.source HistoryA.source 1 0 40 0)
-  (stream.bind afterTakeover).get (by exact rfl)
+  (stream.bind fun s => Writes.Alternate.remaining.map fun _ =>
+    Writes.Alternate.live.frames.map (Frame.shift s.offset)).get (by exact rfl)
 
 def alternateAt (p : Nat) : Option Frame :=
   if p = 0 then none else alternate[p - 1]?
 
 theorem takeover_files :
-    let first := authorized HistoryA.basis
-    let lost := interrupted first
-    absorb first { lost with entries := lost.entries.take 9 } = none ∧
-    absorb first lost = some [.receipt, .batch] ∧
-    (absorb first lost).map files = some [.batches, .receipts] ∧
+    let first := Writes.Alternate.first.frames
+    let lost := Writes.Alternate.lost.frames
+    absorbed first ((lost.take 9).drop 2) = none ∧
+    absorbed first (lost.drop 2) = some [.receipt, .batch] ∧
+    (absorbed first (lost.drop 2)).map files = some [.batches, .receipts] ∧
     alternateAt 11 = some ⟨2,11,51,.rootPublish 2 42,44,120,50,120,11⟩ ∧
     alternateAt 12 = some ⟨3,12,52,.boundary 11 44,44,120,51,120,12⟩ ∧
     alternateAt 15 = some ⟨3,15,55,.rootPublish 11 51,44,120,54,120,15⟩ :=
@@ -194,7 +172,7 @@ theorem distinct_predecessors :
     cases h
 
 theorem frozen_image :
-    let rows := frozen (predecessor HistoryA.basis)
+    let rows := frozen (frames.take 3)
     rows = [.putAuthorization, .putRecovery, .armRecovery, .receipt, .batch, .receipt, .batch] ∧
     files rows = [.batches, .receipts, .deadlines, .material, .changes, .places] ∧
     atLsn 4 = some ⟨2,4,44,.boundary 3 43,43,120,43,120,4⟩ ∧
@@ -221,14 +199,14 @@ def controls (rows : List Change) (endLsn throughTx frontier : Nat)
     (if sketches then [.sketchesDropped] else []) ++ [.rootPublish endLsn frontier]
 
 def admits (candidate : List Kind) (sketches : Bool) : Prop :=
-  candidate = controls (frozen (predecessor HistoryA.basis)) 3 43 43 sketches
+  candidate = controls (frozen (frames.take 3)) 3 43 43 sketches
 
 theorem required_controls :
     admits (((frames.drop 3).take 8).map Frame.kind) false ∧
     (∀ candidate : List Kind, candidate.length < 8 → ¬ admits candidate false) ∧
     (∀ candidate : List Kind, candidate.length < 9 → ¬ admits candidate true) ∧
     ¬ admits (controls [.putAuthorization, .receipt, .batch] 3 43 43 false) false ∧
-    ¬ admits (controls (frozen (predecessor HistoryA.basis)) 11 43 51 false) false := by
+    ¬ admits (controls (frozen (frames.take 3)) 11 43 51 false) false := by
   refine ⟨rfl, ?_, ?_, ?_, ?_⟩
   · intro xs short h
     unfold admits at h
@@ -1022,7 +1000,7 @@ private def decision (f : Frame) : Option (UInt8 × Core.Time × List (Core.Op N
   | .terminal => some (12, 190, [effect 11])
   | .claim => some (14, 260, [effect 14])
   | .mark => some (15, 300, [effect 15])
-  | .imported | .boundary .. | .publish .. | .sketchesDropped | .rootPublish .. => none
+  | .imported | .boundary .. | .publish .. | .sketchesDropped | .rootPublish .. | .cut .. | .beacon => none
 
 private def ordersFor (lookup : Nat → Option Frame) : Record.Producer Nat Nat where
   birth := (HistoryA.basis.offset, 0)
@@ -1187,6 +1165,7 @@ namespace RTDB.System.Multi.NativePublication
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open NativeHistory RecoveredImage
+open Schedule (Frame Kind)
 
 noncomputable section
 

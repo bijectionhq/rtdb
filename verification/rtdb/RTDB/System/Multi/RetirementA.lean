@@ -1073,7 +1073,7 @@ theorem named_retirement (row : Nat → R) (catalog other : D) (diff : other ≠
     `RootPublish` at 11 via `NativePublication.Names`, and confirms `(root atLsn)` is `none`
     beyond position 3. -/
 theorem concrete_atLsn_points :
-    let decodeAtLsn : Option NativeHistory.Frame → Option (Nat × Nat × Nat) := fun
+    let decodeAtLsn : Option Schedule.Frame → Option (Nat × Nat × Nat) := fun
       | some f => match f.kind with
         | .rootPublish through frontier => some (through, frontier, 43)
         | _ => none
@@ -1086,7 +1086,7 @@ theorem concrete_atLsn_points :
     suffix NativeHistory.atLsn = ((NativeHistory.frames.drop 3).take 10).map some ∧
     (NativeHistory.root NativeHistory.atLsn).root 12 = none ∧
     (NativeHistory.root NativeHistory.atLsn).root 15 = none := by
-  let decodeAtLsn : Option NativeHistory.Frame → Option (Nat × Nat × Nat) := fun
+  let decodeAtLsn : Option Schedule.Frame → Option (Nat × Nat × Nat) := fun
     | some f => match f.kind with
       | .rootPublish through frontier => some (through, frontier, 43)
       | _ => none

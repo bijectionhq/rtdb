@@ -62,7 +62,10 @@ Replay is the writer's own entry fold behind a verifier, so replay completeness 
 The roll installs its fresh segment before the boundary cut, and any event may run in between.
 A root is its position, its floor, the metadata it froze and the oldest definition it keeps, which a raised floor prunes.
 Each writer fix since Phase 16 is a flag, and each pre-fix revision fails a named law on a concrete schedule (`Schedule.Control`).
-Catalog contents, sketch pages, time floors and Logkeeper packets stay with the chosen histories.
+The writer records each entry it appends as a native frame: segment, position, version, kind, prior row and time, decision time and the end of its Logkeeper packet.
+File publications, the dropped-sketch control and the idle park beacon are entries of the schedule.
+The record is a view of the writer (`Schedule.recorderView`, a `Logkeeper.Fold.Morphism.machineView`), so the chosen histories' frames are recorded `Schedule` runs and there is one writer step.
+Catalog contents, sketch pages and time floors stay with the chosen histories.
 
 ## Admission during publication
 

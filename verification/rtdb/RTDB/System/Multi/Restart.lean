@@ -11,7 +11,7 @@ namespace RTDB.System.Multi.Restart
 open _root_.Logkeeper.Composition
 open RTDB.Core.Resolve
 open RecoveredImage
-open NativeHistory (Frame Table)
+open Schedule (Frame Table)
 
 variable {R A : Type}
 
@@ -200,7 +200,7 @@ def decisionOK (decode : R → Option (Retained.Tx A)) (f : Frame) (r : R) : Boo
     consumes order once, never installs its files or changes lastTx again.
     Keyed decisions may interleave after the boundary. -/
 def ordered (cut : Cut) (decode : R → Option (Retained.Tx A)) (head packet : Nat)
-    (prior : Nat × Core.Time) (expected : List NativeHistory.Kind) : Tape R → Bool
+    (prior : Nat × Core.Time) (expected : List Schedule.Kind) : Tape R → Bool
   | [] => expected.isEmpty && packet + cut.offset == head
   | (f,r) :: rest =>
     follows cut head packet prior f &&
@@ -215,8 +215,8 @@ def ordered (cut : Cut) (decode : R → Option (Retained.Tx A)) (head packet : N
             ordered cut decode f.version f.packetEnd prior ks rest
 
 def controls (cut : Cut) (v : View R A) (tables : List Table) :=
-  [NativeHistory.Kind.boundary cut.through v.lastTx.1] ++
-    (tables.map fun t => NativeHistory.Kind.publish t v.lastTx.1) ++
+  [Schedule.Kind.boundary cut.through v.lastTx.1] ++
+    (tables.map fun t => Schedule.Kind.publish t v.lastTx.1) ++
     [.rootPublish cut.through v.head]
 
 def admitted (cut : Cut) (decode : R → Option (Retained.Tx A)) (base : View R A × List Table)
@@ -272,8 +272,8 @@ theorem decompose (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
 
 /-- Historical construction of the files frozen at 43. The six descriptors
     are the file emissions of the producer, before the RootPublish record. -/
-def files := NativeHistory.files ((NativeHistory.frames.take 3).flatMap fun f =>
-  NativeHistory.predecessorChanges f.kind)
+def files := Schedule.files ((NativeHistory.frames.take 3).flatMap fun f =>
+  Schedule.predecessorChanges f.kind)
 
 def frozen (row : Nat → R) (decode : R → Option (Retained.Tx A)) : View R A :=
   uninterrupted row decode 3
@@ -428,13 +428,13 @@ def alternateReached (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
   alternateImage row decode 17
 
 def priorDigest (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
-  let tables := NativeHistory.files ((NativeHistory.alternate.take 2).flatMap fun f =>
-    NativeHistory.predecessorChanges f.kind)
+  let tables := Schedule.files ((NativeHistory.alternate.take 2).flatMap fun f =>
+    Schedule.predecessorChanges f.kind)
   commit (catalogOf tables (alternateImage row decode 2))
 
 def alternateFiles :=
-  NativeHistory.files (((NativeHistory.alternate.take 11).drop 2).flatMap fun f =>
-    NativeHistory.predecessorChanges f.kind)
+  Schedule.files (((NativeHistory.alternate.take 11).drop 2).flatMap fun f =>
+    Schedule.predecessorChanges f.kind)
 
 def alternateTop (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
   catalogOf alternateFiles (alternateImage row decode 11)
@@ -1061,7 +1061,7 @@ theorem by_slot (slot : Retained.Slot) :
   rw [both_readers.1, both_readers.2]
   let project := fun (version : Nat) => Record.writesAt slot
     ([.tx (issued 2 42 100 90) [effect 10,effect 20],
-      .tx (issued 12 version 200 190) [effect 11]] : List (Record.Item Nat Nat NativeHistory.Kind))
+      .tx (issued 12 version 200 190) [effect 11]] : List (Record.Item Nat Nat Schedule.Kind))
   have ok (version : Nat) : project version = NativeHistory.Interpretation.selected slot
       (NativeHistory.Interpretation.order.take 4) := by
     by_cases first : (req 2).slot = slot <;> by_cases last : (req 12).slot = slot <;>
@@ -1213,104 +1213,56 @@ end RTDB.System.Multi.Restart
 primary one (`NativeHistory.frames`: import, two decisions, a successor writer's nonempty boundary, six files and its
 root publication, four later decisions) and the alternate one (`NativeHistory.alternate`: a successor publication whose
 reply is lost, a takeover that replaces it, later decisions). Each is one run of `RTDB.System.Multi.Schedule` under
-`Schedule.fixed`, so every `Schedule` law holds of it, and the ideal-system evidence those modules carry is evidence
-about the same positions.
+`Schedule.fixed` (`NativeHistory.Writes.Primary`, `NativeHistory.Writes.Alternate`), so every `Schedule` law holds of
+it, and the ideal-system evidence those modules carry is evidence about the same positions.
 
-The embedding (`Primary.embedding`, `Alternate.embedding`) places every log entry of the run on the native frame at
-the same index of `places`, in order, with the same kind; the native frames left unplaced are exactly the file and
-sketch controls (`Kind.shape = none`) that `Schedule` does not model. A root's covered position maps through `places`
-to the covered position of its native `rootPublish` frame (`Primary.covers`, `Alternate.covers`). `evidence` binds the
-Logkeeper ideal system to the placed positions: the final ideal state is `Reachable`, each placed position holds the
-record of its frame in the frame's segment, and the positions are `Committed`.
+The native frames are not a second record placed against the run: they are the run's own record
+(`Schedule.W.frames`, a view of the writer by `Schedule.recorderView`), shifted into the imported stream
+(`Primary.embedding`, `Alternate.embedding`). Every native frame, the file publications and the dropped-sketch control
+included, is the frame of one entry of the run, at the run's own position, and every entry of the run records one
+frame. `evidence` binds the Logkeeper ideal system to every recorded position: the final ideal state is `Reachable`,
+each position holds the record of its frame in the frame's segment, and the positions are `Committed`.
 
 Phase 16's theorems keep their statements and proofs; this section adds the `Schedule` reading of them. Abstractions:
-the import is a transaction; a successor writer (Logkeeper writers 2 and 3) is a `Schedule` claim of the image at its
-boundary's cut (X-1: equal images are equal roots), all wall clocks are 0, and the takeover's opened image is the lost
-publication's replayed image (`Alternate.taken_over`).
+a successor writer (Logkeeper writers 2 and 3) is a `Schedule` claim of the image at its boundary's cut (X-1: equal
+images are equal roots), all wall clocks are 0, and the takeover's opened image is the lost publication's replayed
+image (`Alternate.taken_over`).
 -/
 
 namespace RTDB.System.Multi.Chosen
 
-open Schedule (Entry Event Root W RS fixed exec init verify replay opened)
-open NativeHistory (Frame Kind link seed)
-
-/-- What `Schedule` keeps of an entry. -/
-inductive Shape where
-  | tx
-  | cut
-  | genesis
-  | boundary
-  | publish
-  deriving DecidableEq, Repr
-
-def shape : Entry → Shape
-  | .tx => .tx
-  | .cut => .cut
-  | .genesis => .genesis
-  | .boundary => .boundary
-  | .publish _ => .publish
-
-/-- The `Schedule` entry a native frame is, if `Schedule` models it: the import and every decision are transactions;
-    file publications and dropped sketches are controls `Schedule` abstracts. -/
-def kindShape : Kind → Option Shape
-  | .imported | .authorization | .sibling | .terminal | .claim | .mark => some .tx
-  | .boundary .. => some .boundary
-  | .publish .. | .sketchesDropped => none
-  | .rootPublish .. => some .publish
-
-/-- The placed frames of a native history: position and `Schedule` shape, in log order. -/
-def placed (frames : List Frame) : List (Nat × Shape) :=
-  frames.filterMap fun f => (kindShape f.kind).map fun s => (f.lsn, s)
-
-/-- The native position of the `Schedule` position `p` under `places` (position 0 is the empty prefix). -/
-def place (places : List Nat) (p : Nat) : Option Nat :=
-  if p = 0 then some 0 else places[p - 1]?
+open Schedule (Entry Event Root W RS Frame fixed exec init verify replay opened)
+open NativeHistory (link seed)
 
 namespace Primary
 
-/-- The image at 3 that the successor writer (Logkeeper writer 2) opens. -/
-def opening : Root := ⟨3, 0, 3, 0⟩
-
-/-- The predecessor's import and two decisions on segment 1. -/
-def oldEvents : List Event := [.tx, .tx, .tx]
-
-/-- The successor: claim, boundary cut at 4, root publication at 11, promotion, decisions at 12 to 15. -/
-def liveEvents : List Event :=
-  [.claim opening 0, .boundaryCut, .publish false, .promote opening, .tx, .tx, .tx, .tx]
-
-def old : W := exec fixed init oldEvents
-def live : W := exec fixed old liveEvents
-
-/-- Native positions of `Schedule` positions 1 to 9. -/
-def places : List Nat := [1, 2, 3, 4, 11, 12, 13, 14, 15]
+open NativeHistory.Writes.Primary
 
 theorem runs : Schedule.Reachable fixed live :=
-  ⟨oldEvents ++ liveEvents, _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init oldEvents liveEvents⟩
+  ⟨oldEvents ++ liveEvents false,
+    _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init oldEvents (liveEvents false)⟩
 
-/-- The embedding: the native frames `Schedule` models are exactly the entries of the run, in order, at `places`. -/
+/-- The native frames are the run's record: every frame is recorded by one entry of the run, at its position, placed
+    in the stream imported at 40, and every entry records one frame. -/
 theorem embedding :
-    placed NativeHistory.frames = places.zip ((old.log ++ live.log).map shape) ∧
-      live.base = opened opening 0 true ∧ old.base = init.base := by
-  refine ⟨rfl, rfl, rfl⟩
-
-/-- The native frames left unplaced are the six file publications of the successor's boundary cut. -/
-theorem elided :
-    (NativeHistory.frames.filter fun f => !places.contains f.lsn).map (fun f => (f.lsn, kindShape f.kind)) =
-      [(5, none), (6, none), (7, none), (8, none), (9, none), (10, none)] :=
-  rfl
+    NativeHistory.frames = live.frames.map (Frame.shift 40) ∧
+      live.frames.length = (old.log ++ live.log).length ∧
+      live.frames.map Frame.lsn = List.range' 1 15 ∧
+      live.base = opened opening 0 true ∧ old.base = init.base :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- The published root covers 3, the position its native `rootPublish` frame covers. -/
 theorem covers :
-    live.retained = [opening] ∧ place places opening.through = some 3 ∧
+    live.retained = [opening] ∧ opening.through = 3 ∧
       (NativeHistory.atLsn 11).map Frame.kind = some (.rootPublish 3 43) :=
   ⟨rfl, rfl, rfl⟩
 
-/-- Logkeeper ideal-system evidence at the placed positions: the final state is reachable, every placed position
-    holds its frame's record in the frame's segment, and the run is committed through its last position. -/
+/-- Logkeeper ideal-system evidence at every recorded position: the final state is reachable, every position holds
+    its frame's record in the frame's segment, and the run is committed through its last position. -/
 theorem evidence {R : Type} (row : Nat → R) :
     _root_.Logkeeper.Ideal.Reachable link seed (NativeHistory.finalState row) ∧
-      (places.filterMap NativeHistory.atLsn).map (fun f => (NativeHistory.finalState row).log f.segment f.lsn) =
-        places.map row ∧
+      NativeHistory.frames.map (fun f => (NativeHistory.finalState row).log f.segment f.lsn) =
+        (List.range' 1 15).map row ∧
       _root_.Logkeeper.Ideal.Committed (NativeHistory.published row) 2 11 ∧
       _root_.Logkeeper.Ideal.Committed (NativeHistory.finalState row) 2 15 :=
   ⟨(NativeHistory.extension row).reachable (NativeHistory.reachable row), rfl,
@@ -1340,27 +1292,7 @@ end Primary
 
 namespace Alternate
 
-/-- The image at 2 that the first successor (Logkeeper writer 2) opens; its root publication at 11 names it. -/
-def middle : Root := ⟨2, 0, 2, 0⟩
-
-/-- The image at 11 that the takeover (Logkeeper writer 3) opens and replaces at 15. -/
-def taken : Root := ⟨5, 0, 3, 0⟩
-
-def firstEvents : List Event := [.tx, .tx]
-
-/-- Claim, boundary cut at 3, a decision at 4, and the root publication at 11 whose reply is lost. -/
-def middleEvents : List Event := [.claim middle 0, .boundaryCut, .tx, .lost false]
-
-/-- Takeover, boundary cut at 12, root publication at 15, promotion, decisions at 16 to 19. -/
-def liveEvents : List Event :=
-  [.claim taken 0, .boundaryCut, .publish false, .promote taken, .tx, .tx, .tx, .tx]
-
-def first : W := exec fixed init firstEvents
-def lost : W := exec fixed first middleEvents
-def live : W := exec fixed lost liveEvents
-
-/-- Native positions of `Schedule` positions 1 to 11. -/
-def places : List Nat := [1, 2, 3, 4, 11, 12, 15, 16, 17, 18, 19]
+open NativeHistory.Writes.Alternate
 
 theorem lost_runs : Schedule.Reachable fixed lost :=
   ⟨firstEvents ++ middleEvents,
@@ -1372,30 +1304,28 @@ theorem runs : Schedule.Reachable fixed live := by
   dsimp only [_root_.Logkeeper.Fold.machine]
   rw [List.foldl_append, List.foldl_append]
 
+/-- The native frames are the run's record, through the lost publication and the takeover's two owed files. -/
 theorem embedding :
-    placed NativeHistory.alternate = places.zip ((first.log ++ lost.log ++ live.log).map shape) ∧
-      lost.base = opened middle 0 true ∧ live.base = opened taken 0 true := by
-  refine ⟨rfl, rfl, rfl⟩
-
-/-- The unplaced native frames: six file publications of the first boundary cut and two of the takeover's. -/
-theorem elided :
-    (NativeHistory.alternate.filter fun f => !places.contains f.lsn).map (fun f => (f.lsn, kindShape f.kind)) =
-      [(5, none), (6, none), (7, none), (8, none), (9, none), (10, none), (13, none), (14, none)] :=
-  rfl
+    NativeHistory.alternate = live.frames.map (Frame.shift 40) ∧
+      live.frames.length = (first.log ++ lost.log ++ live.log).length ∧
+      live.frames.map Frame.lsn = List.range' 1 19 ∧
+      lost.base = opened middle 0 true ∧ live.base = opened taken 0 true :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Both roots cover the positions their native `rootPublish` frames cover: 2, and the lost publication at 11. -/
 theorem covers :
-    live.retained = [middle, taken] ∧ place places middle.through = some 2 ∧ place places taken.through = some 11 ∧
+    live.retained = [middle, taken] ∧ middle.through = 2 ∧ taken.through = 11 ∧
       (NativeHistory.alternateAt 11).map Frame.kind = some (.rootPublish 2 42) ∧
       (NativeHistory.alternateAt 15).map Frame.kind = some (.rootPublish 11 51) :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Logkeeper evidence: the lost publication at 11 was committed (so it is `.lost`, not `.fault`), the takeover's
-    replacement at 15 and the run through 19 are committed, and the final state is reachable. -/
+    replacement at 15 and the run through 19 are committed, every recorded position holds its frame's record, and
+    the final state is reachable. -/
 theorem evidence {R : Type} (row : Nat → R) :
     _root_.Logkeeper.Ideal.Reachable link seed (NativeHistory.Alt.finalState row) ∧
-      (places.filterMap NativeHistory.alternateAt).map
-          (fun f => (NativeHistory.Alt.finalState row).log f.segment f.lsn) = places.map row ∧
+      NativeHistory.alternate.map (fun f => (NativeHistory.Alt.finalState row).log f.segment f.lsn) =
+        (List.range' 1 19).map row ∧
       _root_.Logkeeper.Ideal.Committed (NativeHistory.Alt.published row) 2 11 ∧
       _root_.Logkeeper.Ideal.Committed (NativeHistory.Alt.applied row) 3 15 ∧
       _root_.Logkeeper.Ideal.Committed (NativeHistory.Alt.finalState row) 3 19 :=
@@ -1421,6 +1351,18 @@ theorem taken_over :
     (replay verify (opened middle 0 false) lost.log).map RS.current = some taken :=
   rfl
 
+/-- The takeover records the image it opens, not the writer it replaces: opening the middle image, whose newest timed
+    row is the authorization at 42, its boundary frame records 42, though the lost writer's own newest row is the
+    sibling at 44; opening the replayed image it records 44. A recorder that carried the replaced writer's state across
+    the takeover (the deleted private `NativeHistory.Writer`) records 44 for both. -/
+theorem takeover_reads_the_image :
+    lost.rs.stamp.row + 40 = 44 ∧
+      (exec fixed lost [.claim middle 0, .boundaryCut]).frames.getLast?.map (fun f => (f.shift 40).priorRow) =
+        some 42 ∧
+      (exec fixed lost [.claim taken 0, .boundaryCut]).frames.getLast?.map (fun f => (f.shift 40).priorRow) =
+        some 44 :=
+  ⟨rfl, rfl, rfl⟩
+
 /-- `NativePublication.takeover` at the `Schedule` level: the takeover withholds the lost publication's root with its
     own opening, promotion publishes only the replacement, and the lost root stays withheld, never registered. -/
 theorem withheld :
@@ -1434,8 +1376,11 @@ theorem withheld :
 theorem reopened : replay verify (opened taken 0 false) live.log = some live.rs :=
   rfl
 
-/-- The park branch's prefix: takeover, boundary cut at 12, replacement root publication at 15, promotion. -/
-def promotedEvents : List Event := [.claim taken 0, .boundaryCut, .publish false, .promote taken]
+/-- The park branch's prefix: takeover, boundary cut at 12, the two owed files, the replacement root publication at
+    15, promotion. -/
+def promotedEvents : List Event :=
+  ([.claim taken 0, .boundaryCut, .packet 2] : List Event) ++
+    (Schedule.files (remaining.getD [])).map Event.file ++ ([.publish false, .promote taken] : List Event)
 
 /-- `NativeHistory.Alt.cold` and `NativePublication.Park`: after the promotion the takeover parks, with or without
     the register's answer. -/
@@ -1450,18 +1395,19 @@ theorem parked_runs (registered : Bool) : Schedule.Reachable fixed (parked regis
       (congrArg (fun w => (parkEvents registered).foldl (Schedule.step fixed) w)
         (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents))⟩
 
-/-- The park branch is placed. The park appends nothing, so the run's log is exactly the native frames through the
-    replacement root at 15 that `Schedule` models (schedule positions 1 to 7), and the parked root is the image at
-    the head, covering 15: the position the native cold seal names (`Alt.coldRoot`, `NativePublication.Park.identity`).
-    Registration is its own step: a registered park registers the parked root, and a park stopped after the seal or
-    the stored object leaves it unregistered (`NativePublication.Park.transition` `.sealed`, `.stored`). -/
+/-- The park branch is recorded. The park appends nothing (its head is past the position the takeover opened at, so
+    it orders no beacon), so the run's record is exactly the native frames through the replacement root at 15, and
+    the parked root is the image at the head, covering 15: the position the native cold seal names
+    (`Alt.coldRoot`, `NativePublication.Park.identity`). Registration is its own step: a registered park registers
+    the parked root, and a park stopped after the seal or the stored object leaves it unregistered
+    (`NativePublication.Park.transition` `.sealed`, `.stored`). -/
 theorem parked_placed {R : Type} (row : Nat → R) (registered : Bool) :
-    placed (NativeHistory.alternate.filter fun f => decide (f.lsn ≤ 15)) =
-        (places.take 7).zip ((first.log ++ lost.log ++ (parked registered).log).map shape) ∧
+    (NativeHistory.alternate.filter fun f => decide (f.lsn ≤ 15)) =
+        (parked registered).frames.map (Frame.shift 40) ∧
       (parked registered).log = (exec fixed lost promotedEvents).log ∧
       (parked registered).phase = .parked ∧
       (parked registered).parked = some (parked registered).rs.current ∧
-      place places (parked registered).rs.current.through = some 15 ∧
+      (parked registered).rs.current.through = 15 ∧
       (NativeHistory.Alt.coldRoot row).through = 15 ∧
       ((parked registered).rs.current ∈ (parked registered).register ↔ registered = true) := by
   cases registered <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, by decide⟩
@@ -1475,11 +1421,12 @@ theorem parked_replays (registered : Bool) :
 
 /-- Control: the park before placement (Phase 18's `Schedule.onPark`) published the head's root before parking. On
     this history that is a publication the native cold seal does not have: the run is one entry longer than the
-    frames through 15, so no placement exists. -/
+    frames through 15, so it records a frame the native history does not have. -/
 theorem publishing_park_misplaced :
     let w := exec fixed lost promotedEvents
     ((w.lands fixed w.rs.current).parkOn w.rs.current true).log.length = (parked true).log.length + 1 ∧
-      (parked true).log.length = 2 := by
+      ((w.lands fixed w.rs.current).parkOn w.rs.current true).frames.length = (parked true).frames.length + 1 ∧
+      (parked true).log.length = 4 := by
   decide
 
 end Alternate
