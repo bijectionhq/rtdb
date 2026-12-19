@@ -165,7 +165,7 @@ impl Sealer<'_> {
     }
 
     /// Withdraws `key` from this publication's names once its upload adopted `stored`, a unit an earlier upload
-    /// sealed and `UnitStore::existing_stream` named on that unit's own keyring.
+    /// sealed under that unit's own keyring, which covers it.
     async fn adopted(&self, key: &ObjectKey, stored: &StoredUnit) {
         if let Some(sealed) = &stored.sealed {
             self.keys.adopted(key, sealed.seal).await;
@@ -1111,17 +1111,11 @@ impl UnitStore {
         if observed != expected {
             return Err(Error::ConflictingObject(key.to_string()));
         }
-        // Record `key` on the existing unit's keyring in the key home before returning: if an
-        // earlier writer crashed after uploading `key` and before calling `PublicationKeys::publish`,
-        // `key` is absent from `recorded_objects` and collection could otherwise retire its keyring
-        // while a successor commits a root referencing `key`. If the keyring is already retired,
-        // `publish_names` fails and prevents adopting an unreadable object.
-        self.keys
-            .publish_names(
-                header.seal.ring(),
-                &std::collections::BTreeMap::from([(header.seal.object, key.to_string())]),
-            )
-            .await?;
+        // Adoption only reads the keyring's liveness, past every lease: a keyring retired since an earlier lease refuses
+        // here, so no root adopts a unit whose keys are gone. It writes nothing: the unit's coverage stays with the upload
+        // claim that sealed it until collection, releasing that claim once a root reaches the unit, names it on this
+        // keyring (`UnitKeyrings::cover`, lane 14 census K1).
+        self.keys.fresh(key, header.seal).await?;
         Ok(StoredUnit {
             sha256: sealed_digest.finalize().into(), length,
             sealed: Some(SealedPages { seal: header.seal, pages: header.page_count() }),
@@ -2345,27 +2339,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn adopting_an_existing_unit_records_it_on_its_original_keyring_and_refuses_retired_rings() {
+    async fn adopting_an_existing_unit_writes_no_keyring_name_and_refuses_a_retired_keyring() {
         let (_, store, clock) = cached_store().await;
         let unit = ObjectKey::new("catalog/01/0000000000000008").unwrap();
         let plaintext = Bytes::from_static(b"deterministic-catalog-page-bytes");
 
-        // First writer uploads `unit` under keyring R1, then crashes BEFORE calling `keys.publish()`.
         let first_store = store.untagged_publication(LINEAGE);
         let first = first_store
             .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone())
             .await
             .unwrap();
         let r1 = first.sealed.expect("unit sealed").seal.ring();
-        assert_eq!(
-            store.keys().recorded_objects(r1).await.unwrap(),
-            Some(Vec::new()),
-            "before publish(), R1 has no recorded objects"
-        );
+        assert_eq!(store.keys().recorded_objects(r1).await.unwrap(), Some(Vec::new()));
 
-        // Second writer attempts to write the same deterministic key under a new keyring R2 and
-        // adopts the existing object sealed under R1: `existing_stream` must record `unit` on R1
-        // so collection cannot treat R1 as empty and retire it.
         let second_store = store.untagged_publication(LINEAGE);
         let adopted = second_store
             .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone())
@@ -2374,12 +2360,10 @@ mod tests {
         assert_eq!(adopted.sealed.expect("unit sealed").seal.ring(), r1);
         assert_eq!(
             store.keys().recorded_objects(r1).await.unwrap(),
-            Some(vec![unit.to_string()]),
-            "adopting an existing unit must record it on its original keyring"
+            Some(Vec::new()),
+            "adoption reads the keyring and names nothing: collection covers the unit when it releases its claim"
         );
 
-        // Once R1 is retired (even while cached under L_KEY), adopting `unit` must fail rather than
-        // returning Ok for an object whose keyring is already tombstoned.
         store.keys().retire(r1).await.unwrap();
         let third_store = store.untagged_publication(LINEAGE);
         assert!(
@@ -2387,7 +2371,7 @@ mod tests {
                 .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone())
                 .await
                 .is_err(),
-            "adopting a unit whose keyring is retired must be refused even within L_KEY"
+            "adopting a unit whose keyring is retired is refused within L_KEY of a cached lease"
         );
         clock.advance(keyhome::L_KEY);
         assert!(
@@ -2396,6 +2380,27 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn covering_names_a_unit_on_the_keyring_that_sealed_it_once_and_refuses_a_retired_keyring() {
+        let (_, store, _) = cached_store().await;
+        let unit = ObjectKey::new("catalog/01/0000000000000011").unwrap();
+        let plaintext = Bytes::from_static(b"deterministic-catalog-page-bytes");
+        let sealed = store.untagged_publication(LINEAGE)
+            .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext)
+            .await
+            .unwrap()
+            .sealed
+            .expect("unit sealed");
+        let r1 = sealed.seal.ring();
+
+        store.keys().cover(&unit, sealed.seal).await.unwrap();
+        store.keys().cover(&unit, sealed.seal).await.unwrap();
+        assert_eq!(store.keys().recorded_objects(r1).await.unwrap(), Some(vec![unit.to_string()]));
+
+        store.keys().retire(r1).await.unwrap();
+        assert!(matches!(store.keys().cover(&unit, sealed.seal).await, Err(Error::KeyPunctured { .. })));
     }
 
     #[tokio::test]

@@ -1347,13 +1347,13 @@ impl Reclamation<'_> {
                 certifications.push(key.clone());
             }
         }
-        for key in published.chain(certifications) {
-            if let Some(claims) = claims.get(&key) {
-                let writer_claims: Vec<Claim> = claims.iter()
-                    .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
-                    .cloned().collect();
-                collection.release_claims(&writer_claims).await?;
-            }
+        let rooted: Vec<ObjectKey> = published.chain(certifications).filter(|key| claims.contains_key(key)).collect();
+        let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&rooted).await?.into_iter().collect();
+        for key in &rooted {
+            let writer_claims: Vec<Claim> = claims[key].iter()
+                .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
+                .cloned().collect();
+            self.release_rooted(&collection, key, seals.get(key).copied(), &writer_claims).await?;
         }
         let mut collected = Collected::default();
         for (record_key, record) in records {
@@ -1492,7 +1492,7 @@ impl Reclamation<'_> {
             self.record_retired_key_leases(db, &[lease_scope]).await?;
             pre_recorded_lease = true;
         }
-        let retired_rings = self.puncture_retired(db, &punctured, BTreeSet::new(), &releasing_claim_keys, &BTreeSet::new()).await?;
+        let retired_rings = self.puncture_retired(db, &punctured, BTreeSet::new(), &releasing_claim_keys).await?;
         if retired_rings.any_key_retired() || pre_recorded_lease {
             self.record_retired_key_leases(db, &[lease_scope]).await?;
         }
@@ -1544,6 +1544,26 @@ impl Reclamation<'_> {
         }
     }
 
+    /// Releases `claims`, upload claims on `key`, which a root (or an erase's view) reaches: the one decision point of
+    /// keyring coverage (lane 14, census K1). A sealed unit's keyring is kept live by a live upload claim on that keyring
+    /// or by the name it records; this moves the unit from the first to the second, naming it on the keyring its `seal`
+    /// names ([`rtdb_keys::keyrings::UnitKeyrings::cover`]) before any claim is released, whoever's upload sealed it.
+    /// So an adoption by a later writer, whose claim names its own keyring, never leaves the sealing keyring covered by
+    /// nothing (RTDB #6). A crash between the two repeats the cover harmlessly. A keyring already retired refuses and keeps
+    /// the claims.
+    async fn release_rooted(
+        &self, collection: &CollectionRecords<'_>, key: &ObjectKey, seal: Option<UnitSeal>, claims: &[Claim],
+    ) -> Result<()> {
+        if claims.is_empty() {
+            return Ok(());
+        }
+        if let Some(seal) = seal {
+            self.storage.units().keys().cover(key, seal).await?;
+        }
+        collection.release_claims(claims).await?;
+        Ok(())
+    }
+
     /// The keyring step of IDEAL §5 GC: punctures, in its keyring, every page of each object this pass deleted, so that
     /// no copy of it opens once the keyring's leases end; then retires each keyring those objects, or the tags in
     /// `tagged`, name once nothing it covers is left.
@@ -1588,7 +1608,6 @@ impl Reclamation<'_> {
         deleted: &[(ObjectKey, Option<UnitSeal>)],
         tagged: BTreeSet<KeyringId>,
         releasing_claims: &BTreeSet<ObjectKey>,
-        reachable_rings: &BTreeSet<KeyringId>,
     ) -> Result<RetiredRings> {
         let keys = self.storage.units().keys();
         let mut rings: BTreeMap<KeyringId, Vec<(&ObjectKey, UnitSeal)>> = tagged.into_iter().map(|ring| (ring, Vec::new())).collect();
@@ -1603,21 +1622,6 @@ impl Reclamation<'_> {
         }
         let mut remaining_tags = None;
         for (ring, objects) in rings {
-            if reachable_rings.contains(&ring) {
-                let had_objects = !objects.is_empty();
-                for (key, seal) in objects {
-                    match self.storage.units().puncture_object(key, seal).await {
-                        Ok(()) | Err(StorageError::KeyPunctured { .. }) => {
-                            outcome.any_punctured = true;
-                        }
-                        Err(error) => return Err(error.into()),
-                    }
-                }
-                if had_objects {
-                    require_regional_collection(ring, KeyringCollection::PuncturedObjects, keys.settle(ring).await?)?;
-                }
-                continue;
-            }
             let Some(named) = keys.recorded_objects(ring).await? else {
                 if objects.is_empty() {
                     // X08-3: a fenced writer writes its claim before creating its keyring. Tombstone the absent
@@ -1761,7 +1765,7 @@ impl Reclamation<'_> {
             .collect();
         let keys: Vec<ObjectKey> = candidates.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&keys).await?.into_iter().collect();
-        let (mut deleted, mut rings, mut reachable_rings) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut deleted, mut rings) = (Vec::new(), BTreeSet::new());
         let mut pending_release: Vec<(&[Claim], Option<UnitSeal>)> = Vec::new();
         let mut pending_missing_release: Vec<&[Claim]> = Vec::new();
         let mut releasing_claim_keys = BTreeSet::new();
@@ -1783,18 +1787,14 @@ impl Reclamation<'_> {
             };
             match decision {
                 RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
-                    reachable_rings.extend(claims_of_key.iter().filter_map(|claim| claim.ring));
-                    if let Some(seal) = seals.get(key) {
-                        reachable_rings.insert(seal.ring());
-                    }
-                    collection.release_claims(claims_of_key).await?;
+                    self.release_rooted(&collection, key, seals.get(key).copied(), claims_of_key).await?;
                     continue;
                 }
                 RemovalDecision::Keep(_) => continue,
                 RemovalDecision::Delete => {}
             }
             if self.is_current_root_object(family, db, key).await? {
-                collection.release_claims(claims_of_key).await?;
+                self.release_rooted(&collection, key, seals.get(key).copied(), claims_of_key).await?;
                 continue;
             }
             let issuers: BTreeSet<Uuid> = claims_of_key.iter().filter_map(|claim| match claim.claimant {
@@ -1813,7 +1813,7 @@ impl Reclamation<'_> {
                 }
             }
             if read {
-                collection.release_claims(claims_of_key).await?;
+                self.release_rooted(&collection, key, seals.get(key).copied(), claims_of_key).await?;
                 continue;
             }
             if let Some(error) = erase_err {
@@ -1866,7 +1866,7 @@ impl Reclamation<'_> {
                 pre_recorded_scopes.extend(missing);
             }
         }
-        let retired_rings = self.puncture_retired(db, &deleted, rings, &releasing_claim_keys, &reachable_rings).await?;
+        let retired_rings = self.puncture_retired(db, &deleted, rings, &releasing_claim_keys).await?;
         let mut lease_scopes = Vec::new();
         let mut releasable_missing = Vec::new();
         for (claims_of_key, punctured) in &pending_release {
@@ -2429,7 +2429,7 @@ impl Reclamation<'_> {
             deleted.push((key, punctured));
         }
         let count = deleted.len();
-        let retired_rings = self.puncture_retired(db_id, &deleted, BTreeSet::new(), &BTreeSet::new(), &BTreeSet::new()).await?;
+        let retired_rings = self.puncture_retired(db_id, &deleted, BTreeSet::new(), &BTreeSet::new()).await?;
         if retired_rings.any_key_retired() || pre_recorded_lease || deleted.iter().any(|(_, seal)| seal.is_some()) {
             self.record_retired_key_leases(db_id, &[LeaseScope::Unbounded]).await?;
         }

@@ -3,11 +3,14 @@ import RTDB.Erase.Keys
 set_option autoImplicit false
 
 /-!
-Keyring provenance (scenario 6, RTDB 5ce2b273ee).
+Keyring provenance (scenario 6, RTDB #6, 5ce2b273ee; one owner since RTDB Phase 21 lane 14, census K1).
 
 Every stored unit carries the publication keyring that originally sealed it, and every interleaving of
-writers, their crashes, adoption of an existing unit by a later writer, publication, root release,
-orphan deletion and keyring retirement keeps each referenced unit's keyring live.
+writers, their crashes, adoption of an existing unit by a later writer, publication, claim settlement,
+root release, orphan deletion and keyring retirement keeps every stored unit's keyring live.
+Keyring coverage has one owner: a unit is covered by an upload claim on the keyring that sealed it, or by
+that keyring's name for it, and the one step that moves it from the first to the second is `settle`.
+Adoption is a read (`adopt` is the identity step), so no writer reports coverage on another's behalf.
 A keyring's state is `Keys.KeyState`, whose `key_never_recreated` is the KeyHome boundary consumed here:
 a retired keyring is never live again (Logkeeper `KeyHome.Advances.retained`).
 Names are the both-region view: `UnitKeyrings::publish_names` answers only once the recovery region
@@ -15,9 +18,12 @@ holds the revision (`Keyrings::update_in_step`), so regional repair reads the sa
 
 Code map:
 `claim` is `UploadTag::tag`; `upload` is `UnitStore::store` under `PublicationKeys::assign`;
-`adopt` is `UnitStore::existing_stream` followed by `PublicationKeys::adopted`;
-`publish` is `PublicationKeys::publish` before the `Publish` append; `crash` ends a writer epoch;
-`release` supersedes a root; `delete` and `retire` are `Reclamation::collect_orphans` and `puncture_retired`.
+`adopt` is `UnitStore::existing_stream` (a fresh keyring read) followed by `PublicationKeys::adopted`;
+`publish` is `PublicationKeys::publish` before the `Publish` append; `crash` ends a writer epoch, whose
+claims stay until collection; `settle` is `Reclamation::release_rooted` (`UnitKeyrings::cover`, then
+`CollectionRecords::release_claims`), called from `settle_records` and `collect_orphans` for every claim a
+root reaches; `drop` is a claimant's own `UploadTag::release_all`; `release` supersedes a root; `delete` is `collect_orphans` deleting an unreached object whose
+claims have all ended and then releasing them; `retire` is `puncture_retired`.
 Fork staging, filtered fork birth, restore staging and seal-archive packs reach `upload` or `adopt`
 through `UnitStore::put_unit`; a recovery-image replacement re-seals plaintext, which is a fresh `upload`.
 -/
@@ -38,21 +44,25 @@ theorem upd_ne {α β : Type} [DecidableEq α] {f : α → β} {a x : α} {b : �
 
 variable {R O : Type} [DecidableEq R] [DecidableEq O]
 
-/-- A live upload claim: the claimant's publication keyring, and whether its upload has returned. -/
-structure Claim (Ring : Type) where
-  ring : Ring
-  sealed : Bool
+/-- An upload claim's state: none, held by a live writer epoch, or left by an ended one until collection. -/
+inductive Hold where
+  | free | live | ended
   deriving DecidableEq
 
+theorem live_ne_free : Hold.live ≠ Hold.free := by decide
+
+theorem ended_ne_free : Hold.ended ≠ Hold.free := by decide
+
+/-- `claim o r`: the upload claim on object `o` by the writer whose publication keyring is `r`. -/
 structure State (Ring Obj : Type) where
   ring : Ring → KeyState
   named : Ring → Obj → Bool
   stored : Obj → Option Ring
-  claim : Obj → Option (Claim Ring)
+  claim : Obj → Ring → Hold
   referenced : Obj → Bool
 
 def init : State R O :=
-  ⟨fun _ => .absent, fun _ _ => false, fun _ => none, fun _ => none, fun _ => false⟩
+  ⟨fun _ => .absent, fun _ _ => false, fun _ => none, fun _ _ => .free, fun _ => false⟩
 
 def nameOn (named : R → O → Bool) (r : R) (o : O) : R → O → Bool :=
   upd named r (upd (named r) o true)
@@ -80,23 +90,48 @@ theorem nameOn_new {named : R → O → Bool} {r q : R} {o p : O}
       simp [hp, fresh] at h
   · simp [hq, fresh] at h
 
-/-- No live claim names keyring `r`: collection's `has_other_claims` check. -/
-def claimFree (r : R) : Option (Claim R) → Bool
-  | none => true
-  | some c => decide (c.ring ≠ r)
+def setClaim (claim : O → R → Hold) (o : O) (r : R) (v : Hold) : O → R → Hold :=
+  upd claim o (upd (claim o) r v)
 
-theorem claimFree_ring {r : R} {claim : Option (Claim R)} {c : Claim R}
-    (free : claimFree r claim = true) (h : claim = some c) : c.ring ≠ r := by
-  subst h
-  exact of_decide_eq_true free
+theorem setClaim_same (claim : O → R → Hold) (o : O) (r : R) (v : Hold) : setClaim claim o r v o r = v := by
+  unfold setClaim
+  rw [upd_same, upd_same]
+
+theorem setClaim_ne_obj {claim : O → R → Hold} {o p : O} {r q : R} {v : Hold} (hp : p ≠ o) :
+    setClaim claim o r v p q = claim p q := by
+  unfold setClaim
+  rw [upd_ne hp]
+
+theorem setClaim_ne_ring {claim : O → R → Hold} {o : O} {r q : R} {v : Hold} (hq : q ≠ r) :
+    setClaim claim o r v o q = claim o q := by
+  unfold setClaim
+  rw [upd_same, upd_ne hq]
+
+theorem setClaim_of_ne {claim : O → R → Hold} {o p : O} {r q : R} {v : Hold} (h : ¬ (p = o ∧ q = r)) :
+    setClaim claim o r v p q = claim p q := by
+  by_cases hp : p = o
+  · subst hp
+    exact setClaim_ne_ring (fun hq => h ⟨rfl, hq⟩)
+  · exact setClaim_ne_obj hp
+
+/-- Setting a claim to a held state keeps every held claim held. -/
+theorem setClaim_held {claim : O → R → Hold} {o p : O} {r q : R} {v : Hold} (hv : v ≠ .free)
+    (h : claim p q ≠ .free) : setClaim claim o r v p q ≠ .free := by
+  by_cases e : p = o ∧ q = r
+  · obtain ⟨rfl, rfl⟩ := e
+    rw [setClaim_same]
+    exact hv
+  · rw [setClaim_of_ne e]
+    exact h
 
 /-- The revisions the negative controls separate. -/
 inductive Revision where
-  /-- 5ce2b273ee's parent: adoption names nothing. -/
+  /-- 5ce2b273ee's parent (RTDB #6): nothing names an adopted unit on the keyring that sealed it, neither
+  adoption nor the release of the claim that sealed it. -/
   | beforeAdoptionNaming
-  /-- 5ce2b273ee: adoption names the original keyring, and the adopter's keyring names the unit too. -/
+  /-- 5ce2b273ee: the adopter's keyring names the unit too. -/
   | beforeAdopterWithdraws
-  /-- Phase 17 lane 06: the adopter's keyring names only units it sealed. -/
+  /-- Lane 14: adoption reads; claim settlement covers; the adopter's keyring names only units it sealed. -/
   | fixed
   deriving DecidableEq
 
@@ -106,36 +141,49 @@ inductive Step (rev : Revision) : State R O → State R O → Prop where
   | create (s : State R O) (r : R) :
       Step rev s { s with ring := upd s.ring r (applyCreate (s.ring r)) }
   /-- `UploadTag::tag` claims the object for the claimant's keyring before uploading. -/
-  | claim (s : State R O) (o : O) (r : R) (free : s.claim o = none) :
-      Step rev s { s with claim := upd s.claim o (some ⟨r, false⟩) }
+  | claim (s : State R O) (o : O) (r : R) (free : s.claim o r = .free) :
+      Step rev s { s with claim := setClaim s.claim o r .live }
   /-- A create-only upload sealed under the claimant's live keyring. -/
-  | upload (s : State R O) (o : O) (r : R) (claimed : s.claim o = some ⟨r, false⟩)
+  | upload (s : State R O) (o : O) (r : R) (claimed : s.claim o r = .live)
       (live : s.ring r = .live) (absent : s.stored o = none) :
-      Step rev s { s with stored := upd s.stored o (some r), claim := upd s.claim o (some ⟨r, true⟩) }
-  /-- The key already holds a unit sealed under `k`, opened and named under a live `k`. -/
-  | adopt (s : State R O) (o : O) (r k : R) (claimed : s.claim o = some ⟨r, false⟩)
+      Step rev s { s with stored := upd s.stored o (some r) }
+  /-- The key already holds a unit sealed under `k`, read under a live `k` past every lease. Adoption writes
+  nothing: it is the identity step. -/
+  | adopt (s : State R O) (o : O) (r k : R) (claimed : s.claim o r = .live)
       (existing : s.stored o = some k) (live : s.ring k = .live) :
-      Step rev s { s with
-        named := if rev = .beforeAdoptionNaming then s.named else nameOn s.named k o,
-        claim := upd s.claim o (some ⟨r, true⟩) }
-  /-- The claimant names its objects on its own live keyring, then its `Publish` references them. -/
-  | publish (s : State R O) (o : O) (r k : R) (claimed : s.claim o = some ⟨r, true⟩)
+      Step rev s s
+  /-- The claimant names the objects its own keyring sealed, then its `Publish` references them. -/
+  | publish (s : State R O) (o : O) (r k : R) (claimed : s.claim o r = .live)
       (sealedUnder : s.stored o = some k) (live : s.ring r = .live) :
       Step rev s { s with
         named := if rev = .fixed ∧ k ≠ r then s.named else nameOn s.named r o,
         referenced := upd s.referenced o true }
-  /-- The claimant's writer epoch ends. -/
-  | crash (s : State R O) (o : O) :
-      Step rev s { s with claim := upd s.claim o none }
+  /-- The claimant's writer epoch ends; its claim stays until collection. -/
+  | crash (s : State R O) (o : O) (r : R) (held : s.claim o r = .live) :
+      Step rev s { s with claim := setClaim s.claim o r .ended }
+  /-- Collection releases a claim on an object a root reaches, first naming it on the live keyring its seal
+  names (`release_rooted`). -/
+  | settle (s : State R O) (o : O) (r k : R) (held : s.claim o r ≠ .free) (reached : s.referenced o = true)
+      (sealedUnder : s.stored o = some k) (live : s.ring k = .live) :
+      Step rev s { s with
+        named := if rev = .beforeAdoptionNaming then s.named else nameOn s.named k o,
+        claim := setClaim s.claim o r .free }
+  /-- A claimant releases its own claim (`UploadTag::release_all`): after its `Publish` named what its keyring
+  sealed, after handing custody to a log-tail claim on the same keyring, or for an object its keyring did not
+  seal. Its own units stay covered by their names. -/
+  | drop (s : State R O) (o : O) (r : R) (covered : s.stored o = some r → s.named r o = true) :
+      Step rev s { s with claim := setClaim s.claim o r .free }
   /-- A later root supersedes every root referencing the object. -/
   | release (s : State R O) (o : O) :
       Step rev s { s with referenced := upd s.referenced o false }
-  /-- Orphan collection deletes an object no live claim and no current root keeps. -/
-  | delete (s : State R O) (o : O) (unclaimed : s.claim o = none) (unreferenced : s.referenced o = false) :
-      Step rev s { s with stored := upd s.stored o none }
-  /-- Collection retires a keyring once nothing it names is stored and no live claim names it. -/
+  /-- Orphan collection deletes an object no current root keeps and no live writer claims, then releases
+  its ended claims. -/
+  | delete (s : State R O) (o : O) (unreferenced : s.referenced o = false)
+      (ended : ∀ r, s.claim o r ≠ .live) :
+      Step rev s { s with stored := upd s.stored o none, claim := upd s.claim o (fun _ => .free) }
+  /-- Collection retires a keyring once nothing it names is stored and no claim names it. -/
   | retire (s : State R O) (r : R) (emptied : ∀ o, s.named r o = true → s.stored o = none)
-      (unclaimed : ∀ o, claimFree r (s.claim o) = true) :
+      (unclaimed : ∀ o, s.claim o r = .free) :
       Step rev s { s with ring := upd s.ring r (applyDestroy (s.ring r)) }
 
 inductive Reachable (rev : Revision) : State R O → Prop where
@@ -150,21 +198,14 @@ def Readable (s : State R O) : Prop :=
 def NamesOnlySealed (s t : State R O) : Prop :=
   ∀ r o, t.named r o = true → s.named r o = false → t.stored o = some r
 
+/-- The one coverage record: every stored unit's keyring is live, and covers it by a claim or by a name. -/
 def Inv (s : State R O) : Prop :=
-  (∀ o, s.referenced o = true → ∃ k, s.stored o = some k) ∧
-  (∀ o k, s.referenced o = true → s.stored o = some k → s.ring k = .live ∧ s.named k o = true) ∧
-  (∀ o c k, s.claim o = some c → c.sealed = true → s.stored o = some k →
-    s.ring k = .live ∧ (k = c.ring ∨ s.named k o = true))
+  ∀ o k, s.stored o = some k → s.ring k = .live ∧ (s.named k o = true ∨ s.claim o k ≠ .free)
 
 omit [DecidableEq R] [DecidableEq O] in
 theorem init_inv : Inv (init : State R O) := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro _ h
-    exact absurd h (by simp [init])
-  · intro _ _ h
-    exact absurd h (by simp [init])
-  · intro _ _ _ h
-    exact absurd h (by simp [init])
+  intro _ _ h
+  exact absurd h (by simp [init])
 
 theorem live_after_create {ring : R → KeyState} {r k : R} (h : ring k = .live) :
     upd ring r (applyCreate (ring r)) k = .live := by
@@ -175,196 +216,111 @@ theorem live_after_create {ring : R → KeyState} {r k : R} (h : ring k = .live)
   · rw [upd_ne hk, h]
 
 theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv t := by
-  obtain ⟨refd, reads, claims⟩ := inv
   cases step with
   | create _ =>
-    refine ⟨refd, ?_, ?_⟩
-    · intro o k hr hs
-      obtain ⟨live, named⟩ := reads o k hr hs
-      exact ⟨live_after_create live, named⟩
-    · intro o c k hc hsealed hs
-      obtain ⟨live, prov⟩ := claims o c k hc hsealed hs
-      exact ⟨live_after_create live, prov⟩
+    intro p k hs
+    obtain ⟨live, cov⟩ := inv p k hs
+    exact ⟨live_after_create live, cov⟩
   | claim o r _ =>
-    refine ⟨refd, reads, ?_⟩
-    intro p c k hc hsealed hs
-    have hc' : upd s.claim o (some ⟨r, false⟩) p = some c := hc
+    intro p k hs
+    obtain ⟨live, cov⟩ := inv p k hs
+    exact ⟨live, cov.imp id (fun h => show setClaim s.claim o r .live p k ≠ .free from setClaim_held live_ne_free h)⟩
+  | upload o r claimed live _ =>
+    intro p k hs
+    have hs' : upd s.stored o (some r) p = some k := hs
     by_cases hp : p = o
-    · rw [hp, upd_same] at hc'
-      cases hc'
-      exact absurd hsealed (by simp)
-    · rw [upd_ne hp] at hc'
-      exact claims p c k hc' hsealed hs
-  | upload o r _ live absent =>
-    refine ⟨?_, ?_, ?_⟩
-    · intro p hr
-      by_cases hp : p = o
-      · rw [hp]
-        exact ⟨r, upd_same _ _ _⟩
-      · obtain ⟨k, hk⟩ := refd p hr
-        exact ⟨k, (show upd s.stored o (some r) p = some k by rw [upd_ne hp]; exact hk)⟩
-    · intro p k hr hs
-      have hs' : upd s.stored o (some r) p = some k := hs
-      by_cases hp : p = o
-      · obtain ⟨k', hk'⟩ := refd p hr
-        rw [hp, absent] at hk'
-        cases hk'
-      · rw [upd_ne hp] at hs'
-        exact reads p k hr hs'
-    · intro p c k hc hsealed hs
-      have hc' : upd s.claim o (some ⟨r, true⟩) p = some c := hc
-      have hs' : upd s.stored o (some r) p = some k := hs
-      by_cases hp : p = o
-      · rw [hp, upd_same] at hc' hs'
-        cases hc'
-        cases hs'
-        exact ⟨live, Or.inl rfl⟩
-      · rw [upd_ne hp] at hc' hs'
-        exact claims p c k hc' hsealed hs'
-  | adopt o r k _ existing live =>
-    have named : ∀ q p, s.named q p = true →
-        (if Revision.fixed = .beforeAdoptionNaming then s.named else nameOn s.named k o) q p = true := by
-      intro q p h
-      rw [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
-      exact nameOn_of h
-    refine ⟨refd, ?_, ?_⟩
-    · intro p k' hr hs
-      obtain ⟨l, n⟩ := reads p k' hr hs
-      exact ⟨l, named _ _ n⟩
-    · intro p c k' hc hsealed hs
-      have hc' : upd s.claim o (some ⟨r, true⟩) p = some c := hc
-      have hs' : s.stored p = some k' := hs
-      by_cases hp : p = o
-      · rw [hp, existing] at hs'
-        cases hs'
-        refine ⟨live, Or.inr ?_⟩
-        rw [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide), hp]
-        exact nameOn_self _ _ _
-      · rw [upd_ne hp] at hc'
-        obtain ⟨l, prov⟩ := claims p c k' hc' hsealed hs
-        exact ⟨l, prov.imp id (named _ _)⟩
-  | publish o r k claimed sealedUnder _ =>
+    · rw [hp, upd_same] at hs'
+      have e : r = k := Option.some.inj hs'
+      rw [hp, ← e]
+      exact ⟨live, Or.inr (fun h => live_ne_free (claimed.symm.trans h))⟩
+    · rw [upd_ne hp] at hs'
+      exact inv p k hs'
+  | adopt _ _ _ _ _ _ => exact inv
+  | publish o r k _ _ _ =>
     have named : ∀ q p, s.named q p = true →
         (if Revision.fixed = .fixed ∧ k ≠ r then s.named else nameOn s.named r o) q p = true := by
       intro q p h
       by_cases hk : k = r
-      · rw [ite_eq_right (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)]
+      · rw [if_neg (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)]
         exact nameOn_of h
-      · rw [ite_eq_left (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)]
+      · rw [if_pos (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)]
         exact h
-    obtain ⟨liveK, prov⟩ := claims o ⟨r, true⟩ k claimed rfl sealedUnder
-    have namedK : (if Revision.fixed = .fixed ∧ k ≠ r then s.named else nameOn s.named r o) k o = true := by
-      by_cases hk : k = r
-      · rw [ite_eq_right (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk), hk]
-        exact nameOn_self _ _ _
-      · rcases prov with e | n
-        · exact absurd e hk
-        · exact named _ _ n
-    refine ⟨?_, ?_, ?_⟩
-    · intro p hr
-      have hr' : upd s.referenced o true p = true := hr
-      by_cases hp : p = o
-      · rw [hp]
-        exact ⟨k, sealedUnder⟩
-      · rw [upd_ne hp] at hr'
-        exact refd p hr'
-    · intro p k' hr hs
-      have hr' : upd s.referenced o true p = true := hr
-      have hs' : s.stored p = some k' := hs
-      by_cases hp : p = o
-      · rw [hp, sealedUnder] at hs'
-        cases hs'
-        rw [hp]
-        exact ⟨liveK, namedK⟩
-      · rw [upd_ne hp] at hr'
-        obtain ⟨l, n⟩ := reads p k' hr' hs
-        exact ⟨l, named _ _ n⟩
-    · intro p c k' hc hsealed hs
-      obtain ⟨l, prov'⟩ := claims p c k' hc hsealed hs
-      exact ⟨l, prov'.imp id (named _ _)⟩
-  | crash o =>
-    refine ⟨refd, reads, ?_⟩
-    intro p c k hc hsealed hs
-    have hc' : upd s.claim o none p = some c := hc
+    intro p k' hs
+    obtain ⟨live, cov⟩ := inv p k' hs
+    exact ⟨live, cov.imp (named _ _) id⟩
+  | crash o r _ =>
+    intro p k hs
+    obtain ⟨live, cov⟩ := inv p k hs
+    exact ⟨live, cov.imp id (fun h => show setClaim s.claim o r .ended p k ≠ .free from setClaim_held ended_ne_free h)⟩
+  | settle o r k _ _ sealedUnder _ =>
+    have named : ∀ q p, s.named q p = true →
+        (if Revision.fixed = .beforeAdoptionNaming then s.named else nameOn s.named k o) q p = true := by
+      intro q p h
+      rw [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
+      exact nameOn_of h
+    intro p k' hs
+    have hs' : s.stored p = some k' := hs
+    obtain ⟨live, cov⟩ := inv p k' hs'
+    refine ⟨live, ?_⟩
     by_cases hp : p = o
-    · rw [hp, upd_same] at hc'
-      cases hc'
-    · rw [upd_ne hp] at hc'
-      exact claims p c k hc' hsealed hs
-  | release o =>
-    refine ⟨?_, ?_, claims⟩
-    · intro p hr
-      have hr' : upd s.referenced o false p = true := hr
-      by_cases hp : p = o
-      · rw [hp, upd_same] at hr'
-        cases hr'
-      · rw [upd_ne hp] at hr'
-        exact refd p hr'
-    · intro p k hr hs
-      have hr' : upd s.referenced o false p = true := hr
-      by_cases hp : p = o
-      · rw [hp, upd_same] at hr'
-        cases hr'
-      · rw [upd_ne hp] at hr'
-        exact reads p k hr' hs
-  | delete o unclaimed unreferenced =>
-    refine ⟨?_, ?_, ?_⟩
-    · intro p hr
-      have hr' : s.referenced p = true := hr
-      by_cases hp : p = o
-      · rw [hp, unreferenced] at hr'
-        cases hr'
-      · obtain ⟨k, hk⟩ := refd p hr'
-        exact ⟨k, (show upd s.stored o none p = some k by rw [upd_ne hp]; exact hk)⟩
-    · intro p k hr hs
-      have hr' : s.referenced p = true := hr
-      have hs' : upd s.stored o none p = some k := hs
-      by_cases hp : p = o
-      · rw [hp, unreferenced] at hr'
-        cases hr'
-      · rw [upd_ne hp] at hs'
-        exact reads p k hr' hs'
-    · intro p c k hc hsealed hs
-      have hc' : s.claim p = some c := hc
-      have hs' : upd s.stored o none p = some k := hs
-      by_cases hp : p = o
-      · rw [hp, unclaimed] at hc'
-        cases hc'
-      · rw [upd_ne hp] at hs'
-        exact claims p c k hc' hsealed hs'
+    · rw [hp] at hs'
+      have e : k' = k := Option.some.inj (hs'.symm.trans sealedUnder)
+      rw [hp, e]
+      refine Or.inl ?_
+      show (if Revision.fixed = .beforeAdoptionNaming then s.named else nameOn s.named k o) k o = true
+      rw [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
+      exact nameOn_self _ _ _
+    · exact cov.imp (named _ _)
+        (fun h => show setClaim s.claim o r .free p k' ≠ .free by rw [setClaim_ne_obj hp]; exact h)
+  | drop o r covered =>
+    intro p k hs
+    obtain ⟨live, cov⟩ := inv p k hs
+    refine ⟨live, ?_⟩
+    by_cases e : p = o ∧ k = r
+    · obtain ⟨rfl, rfl⟩ := e
+      exact Or.inl (covered hs)
+    · exact cov.imp id (fun h => show setClaim s.claim o r .free p k ≠ .free by rw [setClaim_of_ne e]; exact h)
+  | release _ =>
+    intro p k hs
+    exact inv p k hs
+  | delete o _ _ =>
+    intro p k hs
+    have hs' : upd s.stored o none p = some k := hs
+    by_cases hp : p = o
+    · rw [hp, upd_same] at hs'
+      cases hs'
+    · rw [upd_ne hp] at hs'
+      obtain ⟨live, cov⟩ := inv p k hs'
+      exact ⟨live, cov.imp id
+        (fun h => show upd s.claim o (fun _ => Hold.free) p k ≠ .free by rw [upd_ne hp]; exact h)⟩
   | retire r emptied unclaimed =>
-    refine ⟨refd, ?_, ?_⟩
-    · intro p k hr hs
-      have hs' : s.stored p = some k := hs
-      obtain ⟨l, n⟩ := reads p k hr hs
-      have hk : k ≠ r := by
-        intro e
-        rw [e] at n
-        rw [emptied p n] at hs'
+    intro p k hs
+    have hs' : s.stored p = some k := hs
+    obtain ⟨live, cov⟩ := inv p k hs'
+    have hk : k ≠ r := by
+      intro e
+      rw [e] at cov hs'
+      rcases cov with n | c
+      · rw [emptied p n] at hs'
         cases hs'
-      exact ⟨(show upd s.ring r (applyDestroy (s.ring r)) k = .live by rw [upd_ne hk]; exact l), n⟩
-    · intro p c k hc hsealed hs
-      have hc' : s.claim p = some c := hc
-      have hs' : s.stored p = some k := hs
-      obtain ⟨l, prov⟩ := claims p c k hc' hsealed hs
-      have hk : k ≠ r := by
-        intro e
-        rcases prov with e' | n
-        · exact claimFree_ring (unclaimed p) hc' (e'.symm.trans e)
-        · rw [e] at n
-          rw [emptied p n] at hs'
-          cases hs'
-      exact ⟨(show upd s.ring r (applyDestroy (s.ring r)) k = .live by rw [upd_ne hk]; exact l), prov⟩
+      · exact c (unclaimed p)
+    exact ⟨(show upd s.ring r (applyDestroy (s.ring r)) k = .live by rw [upd_ne hk]; exact live), cov⟩
 
 theorem reachable_inv {s : State R O} (h : Reachable .fixed s) : Inv s := by
   induction h with
   | init => exact init_inv
   | @step _ _ _ st ih => exact step_inv ih st
 
+/-- Census K1. On every interleaving, every stored unit, adopted or not, referenced or not, keeps the keyring
+that originally sealed it live: liveness reads one coverage record, which only `settle` moves. -/
+theorem stored_units_keep_their_keyring {s : State R O} (h : Reachable .fixed s) :
+    ∀ o k, s.stored o = some k → s.ring k = .live :=
+  fun o k hs => ((reachable_inv h) o k hs).1
+
 /-- Scenario 6. On every interleaving, a unit a current root references, adopted or not, opens under the
 keyring that originally sealed it: collection never retires that keyring while the unit is referenced. -/
 theorem adopted_units_keep_their_keyring {s : State R O} (h : Reachable .fixed s) : Readable s :=
-  fun o k hr hs => ((reachable_inv h).2.1 o k hr hs).1
+  fun o k _ hs => stored_units_keep_their_keyring h o k hs
 
 /-- A keyring names only units it sealed, so its emptiness check waits for nothing it does not protect. -/
 theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fixed s t) :
@@ -374,13 +330,7 @@ theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fi
   | create _ => simp [fresh] at h
   | claim _ _ _ => simp [fresh] at h
   | upload _ _ _ _ _ => simp [fresh] at h
-  | adopt o _ k _ existing _ =>
-    have h' : nameOn s.named k o q p = true := by
-      have g := h
-      simp only [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)] at g
-      exact g
-    obtain ⟨hq, hp⟩ := nameOn_new h' fresh
-    exact (show s.stored p = some q by rw [hq, hp]; exact existing)
+  | adopt _ _ _ _ _ _ => simp [fresh] at h
   | publish o r k _ sealedUnder _ =>
     by_cases hk : k = r
     · have h' : nameOn s.named r o q p = true := by simpa [hk] using h
@@ -389,14 +339,22 @@ theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fi
     · have h' : s.named q p = true := by simpa [hk] using h
       rw [fresh] at h'
       cases h'
-  | crash _ => simp [fresh] at h
+  | crash _ _ _ => simp [fresh] at h
+  | settle o _ k _ _ sealedUnder _ =>
+    have h' : nameOn s.named k o q p = true := by
+      have g := h
+      rw [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)] at g
+      exact g
+    obtain ⟨hq, hp⟩ := nameOn_new h' fresh
+    exact (show s.stored p = some q by rw [hq, hp]; exact sealedUnder)
+  | drop _ _ _ => simp [fresh] at h
   | release _ => simp [fresh] at h
   | delete _ _ _ => simp [fresh] at h
   | retire _ _ _ => simp [fresh] at h
 
 /-- The KeyHome boundary on every step and every revision: a retired keyring stays retired
-(`Keys.key_never_recreated`, Logkeeper `KeyHome.Advances.retained`). With `adopt` requiring a live keyring,
-adoption never resurrects a retired keyring, within `L_KEY` or after it. -/
+(`Keys.key_never_recreated`, Logkeeper `KeyHome.Advances.retained`). With `adopt` and `settle` requiring a
+live keyring, neither adoption nor settlement resurrects a retired keyring, within `L_KEY` or after it. -/
 theorem retired_keyring_stays_retired {rev : Revision} {s t : State R O} {k : R}
     (step : Step rev s t) (retired : s.ring k = .destroyed) : t.ring k = .destroyed := by
   cases step with
@@ -420,33 +378,38 @@ theorem retired_keyring_stays_retired {rev : Revision} {s t : State R O} {k : R}
   | upload _ _ _ _ _ => exact retired
   | adopt _ _ _ _ _ _ => exact retired
   | publish _ _ _ _ _ _ => exact retired
-  | crash _ => exact retired
+  | crash _ _ _ => exact retired
+  | settle _ _ _ _ _ _ _ => exact retired
+  | drop _ _ _ => exact retired
   | release _ => exact retired
   | delete _ _ _ => exact retired
 
 section Controls
 
-/-- Writer 1 seals object `()` under keyring 1 and dies before `publish()`; writer 2 adopts it, publishes a root
-referencing it, and collection retires keyring 1, which names nothing. Rejected by 5ce2b273ee's parent. -/
+/-- RTDB #6. Writer 1 seals object `()` under keyring 1 and dies before `publish()`; writer 2 adopts it and
+publishes a root referencing it; collection releases writer 1's ended claim because that root reaches the
+object, and then retires keyring 1, which names nothing and which no claim names. Rejected by 5ce2b273ee's
+parent; under `fixed`, `settle` names the unit on keyring 1 first. -/
 theorem before_adoption_naming_retires_a_referenced_keyring :
     ∃ s : State Nat Unit, Reachable .beforeAdoptionNaming s ∧ ¬ Readable s := by
   have r1 := Reachable.step (Reachable.init (rev := .beforeAdoptionNaming) (R := Nat) (O := Unit))
     (Step.create _ 1)
   have r2 := Reachable.step r1 (Step.claim _ () 1 (by decide))
   have r3 := Reachable.step r2 (Step.upload _ () 1 (by decide) (by decide) (by decide))
-  have r4 := Reachable.step r3 (Step.crash _ ())
+  have r4 := Reachable.step r3 (Step.crash _ () 1 (by decide))
   have r5 := Reachable.step r4 (Step.create _ 2)
   have r6 := Reachable.step r5 (Step.claim _ () 2 (by decide))
   have r7 := Reachable.step r6 (Step.adopt _ () 2 1 (by decide) (by decide) (by decide))
   have r8 := Reachable.step r7 (Step.publish _ () 2 1 (by decide) (by decide) (by decide))
-  have r9 := Reachable.step r8
+  have r9 := Reachable.step r8 (Step.settle _ () 1 1 (by decide) (by decide) (by decide) (by decide))
+  have r10 := Reachable.step r9
     (Step.retire _ 1 (fun o => by cases o; decide) (fun o => by cases o; decide))
-  refine ⟨_, r9, ?_⟩
+  refine ⟨_, r10, ?_⟩
   intro readable
   exact absurd (readable () 1 (by decide) (by decide)) (by decide)
 
-/-- The same schedule under 5ce2b273ee: adoption names keyring 1, but writer 2's own keyring 2 also names the
-unit keyring 1 sealed. Rejected by 5ce2b273ee; `publication_names_only_what_it_sealed` excludes it. -/
+/-- The same schedule under 5ce2b273ee: writer 2's own keyring 2 also names the unit keyring 1 sealed.
+Rejected by 5ce2b273ee; `publication_names_only_what_it_sealed` excludes it. -/
 theorem before_adopter_withdraws_names_a_unit_on_a_keyring_that_did_not_seal_it :
     ∃ s t : State Nat Unit, Reachable .beforeAdopterWithdraws s ∧ Step .beforeAdopterWithdraws s t ∧
       ¬ NamesOnlySealed s t := by
@@ -454,7 +417,7 @@ theorem before_adopter_withdraws_names_a_unit_on_a_keyring_that_did_not_seal_it 
     (Step.create _ 1)
   have r2 := Reachable.step r1 (Step.claim _ () 1 (by decide))
   have r3 := Reachable.step r2 (Step.upload _ () 1 (by decide) (by decide) (by decide))
-  have r4 := Reachable.step r3 (Step.crash _ ())
+  have r4 := Reachable.step r3 (Step.crash _ () 1 (by decide))
   have r5 := Reachable.step r4 (Step.create _ 2)
   have r6 := Reachable.step r5 (Step.claim _ () 2 (by decide))
   have r7 := Reachable.step r6 (Step.adopt _ () 2 1 (by decide) (by decide) (by decide))

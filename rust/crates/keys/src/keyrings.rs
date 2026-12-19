@@ -455,6 +455,23 @@ impl UnitKeyrings {
             .map_err(|error| Error::Task(format!("Publication keyring {} does not record its objects: {error}", hex(&ring.keyring))))
     }
 
+    /// Records `object` under its seal's ordinal on the keyring that sealed it, unless that keyring already names it:
+    /// the one transfer of a unit's keyring coverage from its upload claim to its keyring's names. Collection calls it
+    /// before it releases the last upload claim of a unit a root reaches, so keyring liveness reads one record (lane 14,
+    /// census K1): a live claim on the ring or a name the ring records, never an adopter's report.
+    /// Refuses [`Error::KeyPunctured`] where the key home no longer holds the keyring: a root reaches a unit whose keys
+    /// are gone, which collection must not settle by releasing the claim.
+    pub async fn cover(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
+        let ring = seal.ring();
+        let Some(named) = self.named_objects(ring).await? else {
+            return Err(Error::KeyPunctured { key: object.to_string() });
+        };
+        if named.get(&u32::from(seal.object)).is_some_and(|name| name.as_str() == object.as_str()) {
+            return Ok(());
+        }
+        self.publish_names(ring, &BTreeMap::from([(seal.object, object.to_string())])).await
+    }
+
     /// `ring` as the key home holds it: `None` before it is published, and once it is retired.
     async fn held(&self, ring: KeyringId) -> Result<Option<Keyring>> {
         match self.keyrings.read(ring.lineage, &keyring_name(ring.keyring)).await {
@@ -835,7 +852,7 @@ impl PublicationKeys {
     }
 
     /// Withdraws `object` from this keyring's names: its upload found the key already holding a unit sealed under
-    /// `original`, which adoption named on that keyring. The ordinal `assign` gave `object` stays reserved and is never
+    /// `original`, whose coverage stays with `original`'s keyring ([`UnitKeyrings::cover`]). The ordinal `assign` gave `object` stays reserved and is never
     /// named, so this keyring names only units it sealed. A unit this keyring sealed itself stays named.
     pub async fn adopted(&self, object: &ObjectKey, original: UnitSeal) {
         if original.ring() == self.ring() {
@@ -846,7 +863,8 @@ impl PublicationKeys {
 
     /// Records the name of every object `assign` sealed under this keyring, in one keyring update. Its writer calls it
     /// once every object is uploaded and before its `Publish` is appended, so that every published object is named.
-    /// An adopted object is named on its original keyring instead ([`Self::adopted`]).
+    /// An adopted object is not named here ([`Self::adopted`]): collection names it on its original keyring before it
+    /// releases the unit's last upload claim ([`UnitKeyrings::cover`]).
     /// A publication that sealed nothing writes nothing.
     pub async fn publish(&self) -> Result<()> {
         let objects = self.objects.lock().await;

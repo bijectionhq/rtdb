@@ -337,6 +337,44 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
 }
 
 #[tokio::test]
+async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_so_liveness_keeps_it() {
+    use rtdb_keys::names::LineageId;
+    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let unit = ObjectKey::new(format!("~objects/{}/deterministic-page", DATABASE.simple())).unwrap();
+    let bytes = Bytes::from_static(b"deterministic-page-bytes");
+    let lineage = LineageId(*DATABASE.as_bytes());
+
+    let crashed = UploadTag::erase_job(Arc::clone(&store), DATABASE, 1);
+    let (_, first) = store.as_ref().clone().confined_to(lineage).publication(crashed);
+    let seal = first.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_layout::FIXED, bytes.clone()).await.unwrap()
+        .sealed.expect("unit sealed").seal;
+    let adopter = UploadTag::erase_job(Arc::clone(&store), DATABASE, 2);
+    let (adopter_keys, second) = store.as_ref().clone().confined_to(lineage).publication(adopter);
+    let adopted = second.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_layout::FIXED, bytes).await.unwrap();
+    assert_eq!(adopted.sealed.expect("unit sealed").seal, seal);
+    adopter_keys.publish().await.unwrap();
+    let keyrings = store.keys();
+    assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(Vec::new()));
+
+    let collection = CollectionRecords::new(store.as_ref());
+    let claims = collection.claims(DATABASE).await.unwrap().remove(&unit).expect("both uploads claimed the unit");
+    assert_eq!(claims.len(), 2);
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    reclamation.release_rooted(&collection, &unit, Some(seal), &claims).await.unwrap();
+    assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec![unit.to_string()]));
+    assert!(!collection.claims(DATABASE).await.unwrap().contains_key(&unit));
+
+    let retired = reclamation
+        .puncture_retired(DATABASE, &[], std::collections::BTreeSet::from([seal.ring()]), &std::collections::BTreeSet::new())
+        .await.unwrap();
+    assert!(!retired.retired.contains(&seal.ring()), "the sealing keyring names a stored unit a root reaches");
+    assert!(store.read_for_recovery(&UnitName::new(unit.clone()).unwrap()).await.is_ok(), "the adopted unit still opens");
+}
+
+#[tokio::test]
 async fn a_collection_pass_keeps_the_retirement_record_until_recovery_has_the_keyring_tombstone() {
     use std::sync::atomic::Ordering;
     use rtdb_keys::{keyrings::{KeyringRegions, PublicationKeys}, names::LineageId};
