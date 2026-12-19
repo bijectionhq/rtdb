@@ -272,6 +272,9 @@ struct World {
     time: Mutex<storage_law::DeadlineProbe>,
     /// The lease the lease oracle granted on the first witness, judged from both sides at every later one.
     lease: Mutex<storage_law::LeaseProbe>,
+    /// The boundary ledger's `Sometimes` edges (18-ledger.md) this seed traversed: each is hit only where the run crossed
+    /// the unproved integration edge it names, and only after the `Always` judgement of that step passed.
+    edges: Mutex<BTreeSet<&'static str>>,
 }
 
 impl World {
@@ -521,6 +524,11 @@ impl World {
                 }
                 if decision == Some(rtdb_catalog::Decision::Applied) {
                     applied = true;
+                    if matches!(request.job, rtdb_maintenance::jobs::JobKind::Compaction { .. }) {
+                        // Edge RT-E5 (18-ledger.md): a merge executed on the paused `CurrentThread` runtime, where an
+                        // offload that blocks on the runtime deadlocks (RTDB #10).
+                        self.reached("compaction_applied_on_paused_current_thread");
+                    }
                     let after_root = seat.maintenance().job_root().await.unwrap();
                     let key = (root_id, format!("{:?}", request.job));
                     if let Some((prev_pass, prev_after_root)) = applied_at_root.insert(key, (pass, after_root)) {
@@ -584,7 +592,35 @@ impl World {
         self.sync_keeper_clock();
         let db_id = self.placed.database_id(DB);
         let collector = self.placed.cell.collector();
-        let _ = collector.run_erasures(db_id).await;
+        match collector.run_erasures(db_id).await {
+            // Edge RT-E7 (18-ledger.md): two erase positions settled by one pass share the database keyring, so the second
+            // swap is retried above the first's closed swap generation (RTDB #14).
+            Ok(settled) if settled.len() >= 2 => self.reached("erase_pass_settled_two_positions"),
+            Ok(_) => {}
+            // `Always` for RT-E7: a closed swap generation is retried above its floor inside the pass and never surfaces;
+            // a pass that ends on it is the wedge of consecutive erasures.
+            Err(error) if error.code == rtdb_blob::error::SWAP_GENERATION_CLOSED => panic!(
+                "seed {}: an erasure pass ended on a closed swap generation instead of retrying above it (RTDB #14): {error}\n(replay: RTDB_SIM_MODEL_SEED={})",
+                self.seed, self.seed
+            ),
+            Err(_) => {}
+        }
+    }
+
+    /// Records that this seed crossed the boundary ledger edge `edge`.
+    fn reached(&self, edge: &'static str) {
+        self.edges.lock().unwrap().insert(edge);
+    }
+
+    /// The roots the database's root register holds pending (a root registered before its erase jobs ran or were armed:
+    /// "withheld"), or zero where the register does not read.
+    async fn withheld_roots(&self) -> usize {
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.placed.cell.store().as_ref())
+            .read_root_register(self.placed.database_id(DB))
+            .await
+            .ok()
+            .flatten()
+            .map_or(0, |register| register.pending.len())
     }
 
     /// Judges what the run has done to storage so far by `support/storage_law.rs`. `quiescent` adds the collection
@@ -602,6 +638,11 @@ impl World {
             storage_law::bounded_resources("cell memory", cell.memory.peak_bytes(), cell.memory.limit_bytes()),
         );
         let sample = self.keyring_sample(phase).await;
+        if sample.sealed_by.values().collect::<BTreeSet<_>>().len() >= 2 {
+            // Edge RT-E6 (18-ledger.md): live units sealed under two keyrings, so the keyring watch below judges
+            // adoption and collection across keyrings (RTDB #6).
+            self.reached("units_sealed_under_two_keyrings_judged");
+        }
         let verdict = self.keyrings.lock().unwrap().1.observe(sample);
         self.verdict(phase, verdict);
         self.judge_time(phase).await;
@@ -940,6 +981,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
     let mut rng = Rng::new(world.seed, 0x3A1E);
     let mut steps = Vec::new();
     for step_idx in 0..plan.maintenance_steps {
+        let mut withheld = 0;
         for _ in 0..rng.below(4) {
             tokio::task::yield_now().await;
         }
@@ -947,6 +989,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
         world.sync_keeper_clock();
         match rng.below(1000) {
             roll if roll < plan.restart_per_mille => {
+                withheld = world.withheld_roots().await;
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} restart start", world.seed); }
                 world.restart().await;
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} restart done", world.seed); }
@@ -956,6 +999,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} park-wake start", world.seed); }
                 world.run_erasure_and_reclaim().await;
                 world.sync_keeper_clock();
+                withheld = world.withheld_roots().await;
                 let seat = world.placed.seat(DB);
                 match seat.maintenance().park_cold().await {
                     Ok(parked) => {
@@ -1002,6 +1046,11 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
             }
         }
         world.judge_storage(&format!("maint#{step_idx}"), false).await;
+        if withheld > 0 {
+            // Edge RT-E1 (18-ledger.md): a root the register held pending crossed a restart or a park and wake, and the
+            // history and storage laws held after it (seam 1: withheld root, crash, retirement merge).
+            world.reached("withheld_root_crossed_restart");
+        }
     }
     steps
 }
@@ -1126,6 +1175,7 @@ fn run_seed(seed: u64) -> SeedOutcome {
             keyrings: Default::default(),
             time: Default::default(),
             lease: Default::default(),
+            edges: Default::default(),
         });
         let journal = Arc::new(Mutex::new(Journal::default()));
         let clock_stop = tokio_util::sync::CancellationToken::new();
@@ -1174,6 +1224,7 @@ fn run_seed(seed: u64) -> SeedOutcome {
 
         clock_stop.cancel();
         let _ = clock_ticker.await;
+        let edges = std::mem::take(&mut *world.edges.lock().unwrap());
         let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: the world is still shared"));
         world.placed.stop().await;
         let journal = Arc::try_unwrap(journal).unwrap().into_inner().unwrap();
@@ -1209,6 +1260,7 @@ fn run_seed(seed: u64) -> SeedOutcome {
         if !journal.reads.is_empty() {
             sometimes_hits.insert("asof_and_live_reads_checked".to_owned());
         }
+        sometimes_hits.extend(edges.into_iter().map(str::to_owned));
         if buggify.total_fires() > 0 {
             sometimes_hits.insert("buggify_fired".to_owned());
         }
@@ -1261,6 +1313,7 @@ fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
             keyrings: Default::default(),
             time: Default::default(),
             lease: Default::default(),
+            edges: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1312,6 +1365,7 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
             keyrings: Default::default(),
             time: Default::default(),
             lease: Default::default(),
+            edges: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1366,6 +1420,7 @@ fn withheld_pending_root_republish_merges_existing_retirement_record() {
             keyrings: Default::default(),
             time: Default::default(),
             lease: Default::default(),
+            edges: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1426,6 +1481,7 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
             keyrings: Default::default(),
             time: Default::default(),
             lease: Default::default(),
+            edges: Default::default(),
         };
         world.sync_keeper_clock();
         let _ = world.execute(&Op::Insert { key: 1, tag: "before-park".into() }).await;
@@ -1484,6 +1540,7 @@ fn consecutive_erases_on_same_keyring_at_unchanged_keeper_clock_advance_swap_gen
             keyrings: Default::default(),
             time: Default::default(),
             lease: Default::default(),
+            edges: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
 
@@ -1636,6 +1693,21 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
                 seeds.len()
             );
         }
+        // The boundary ledger's edges (18-ledger.md): each names the unproved integration edge a severe bug sat in, and
+        // the sweep fails when no seed crossed it, since its laws were then judged only away from that edge.
+        for (edge, required) in [
+            ("RT-E1", "withheld_root_crossed_restart"),
+            ("RT-E2", "maint_park-empty-wake-failover"),
+            ("RT-E5", "compaction_applied_on_paused_current_thread"),
+            ("RT-E6", "units_sealed_under_two_keyrings_judged"),
+            ("RT-E7", "erase_pass_settled_two_positions"),
+        ] {
+            assert!(
+                sometimes_map.get(required).copied().unwrap_or(0) > 0,
+                "sim_model boundary ledger edge {edge} never crossed across {} seeds: {required} (observed: {sometimes_map:?})",
+                seeds.len()
+            );
+        }
         let park_hits = sometimes_map.get("maint_park-wake").copied().unwrap_or(0)
             + sometimes_map.get("maint_park-empty-wake-failover").copied().unwrap_or(0);
         assert!(
@@ -1694,6 +1766,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 keyrings: Default::default(),
                 time: Default::default(),
                 lease: Default::default(),
+            edges: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let db_id = world.placed.database_id(DB);
@@ -1868,6 +1941,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 keyrings: Default::default(),
                 time: Default::default(),
                 lease: Default::default(),
+            edges: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let journal = Mutex::new(Journal::default());
@@ -1937,6 +2011,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 keyrings: Default::default(),
                 time: Default::default(),
                 lease: Default::default(),
+            edges: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let query_db = |db_name: &str, sql: &str| {
@@ -2131,6 +2206,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 keyrings: Default::default(),
                 time: Default::default(),
                 lease: Default::default(),
+            edges: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
 
