@@ -51,7 +51,8 @@ theorem certificate_holder_counts_no_quorum {role : StreamRole} {Keeper Zone Sto
       | some signed => simp [isNamed]
 
 /-- Control: count a revoked store's answer. Keepers 0 and 1 are named and return with their original stores; the
-mutant that ignores revocation counts a quorum of three, `countedAnswer` counts none. -/
+mutant that ignores revocation counts their two answers, a quorum of the three-member application ensemble and over
+its fault budget of one; `countedAnswer` counts none. -/
 theorem control_revoked_store_is_counted :
     let named : Nat → Bool := fun keeper => decide (keeper < 2)
     let signedAt : Nat → Nat → Option Nat := fun _ keeper => if keeper < 2 then some keeper else none
