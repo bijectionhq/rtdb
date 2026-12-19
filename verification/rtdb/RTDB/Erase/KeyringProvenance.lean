@@ -156,6 +156,7 @@ def Inv (s : State R O) : Prop :=
   (∀ o c k, s.claim o = some c → c.sealed = true → s.stored o = some k →
     s.ring k = .live ∧ (k = c.ring ∨ s.named k o = true))
 
+omit [DecidableEq R] [DecidableEq O] in
 theorem init_inv : Inv (init : State R O) := by
   refine ⟨?_, ?_, ?_⟩
   · intro _ h
@@ -176,7 +177,7 @@ theorem live_after_create {ring : R → KeyState} {r k : R} (h : ring k = .live)
 theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv t := by
   obtain ⟨refd, reads, claims⟩ := inv
   cases step with
-  | create _ _ =>
+  | create _ =>
     refine ⟨refd, ?_, ?_⟩
     · intro o k hr hs
       obtain ⟨live, named⟩ := reads o k hr hs
@@ -184,7 +185,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
     · intro o c k hc hsealed hs
       obtain ⟨live, prov⟩ := claims o c k hc hsealed hs
       exact ⟨live_after_create live, prov⟩
-  | claim s o r _ =>
+  | claim o r _ =>
     refine ⟨refd, reads, ?_⟩
     intro p c k hc hsealed hs
     have hc' : upd s.claim o (some ⟨r, false⟩) p = some c := hc
@@ -194,7 +195,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
       exact absurd hsealed (by simp)
     · rw [upd_ne hp] at hc'
       exact claims p c k hc' hsealed hs
-  | upload s o r _ live absent =>
+  | upload o r _ live absent =>
     refine ⟨?_, ?_, ?_⟩
     · intro p hr
       by_cases hp : p = o
@@ -220,7 +221,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
         exact ⟨live, Or.inl rfl⟩
       · rw [upd_ne hp] at hc' hs'
         exact claims p c k hc' hsealed hs'
-  | adopt s o r k _ existing live =>
+  | adopt o r k _ existing live =>
     have named : ∀ q p, s.named q p = true →
         (if Revision.fixed = .beforeAdoptionNaming then s.named else nameOn s.named k o) q p = true := by
       intro q p h
@@ -242,7 +243,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
       · rw [upd_ne hp] at hc'
         obtain ⟨l, prov⟩ := claims p c k' hc' hsealed hs
         exact ⟨l, prov.imp id (named _ _)⟩
-  | publish s o r k claimed sealedUnder _ =>
+  | publish o r k claimed sealedUnder _ =>
     have named : ∀ q p, s.named q p = true →
         (if Revision.fixed = .fixed ∧ k ≠ r then s.named else nameOn s.named r o) q p = true := by
       intro q p h
@@ -281,7 +282,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
     · intro p c k' hc hsealed hs
       obtain ⟨l, prov'⟩ := claims p c k' hc hsealed hs
       exact ⟨l, prov'.imp id (named _ _)⟩
-  | crash s o =>
+  | crash o =>
     refine ⟨refd, reads, ?_⟩
     intro p c k hc hsealed hs
     have hc' : upd s.claim o none p = some c := hc
@@ -290,7 +291,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
       cases hc'
     · rw [upd_ne hp] at hc'
       exact claims p c k hc' hsealed hs
-  | release s o =>
+  | release o =>
     refine ⟨?_, ?_, claims⟩
     · intro p hr
       have hr' : upd s.referenced o false p = true := hr
@@ -306,7 +307,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
         cases hr'
       · rw [upd_ne hp] at hr'
         exact reads p k hr' hs
-  | delete s o unclaimed unreferenced =>
+  | delete o unclaimed unreferenced =>
     refine ⟨?_, ?_, ?_⟩
     · intro p hr
       have hr' : s.referenced p = true := hr
@@ -331,7 +332,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
         cases hc'
       · rw [upd_ne hp] at hs'
         exact claims p c k hc' hsealed hs'
-  | retire s r emptied unclaimed =>
+  | retire r emptied unclaimed =>
     refine ⟨refd, ?_, ?_⟩
     · intro p k hr hs
       have hs' : s.stored p = some k := hs
@@ -370,17 +371,17 @@ theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fi
     NamesOnlySealed s t := by
   intro q p h fresh
   cases step with
-  | create _ _ => simp [fresh] at h
-  | claim _ _ _ _ => simp [fresh] at h
-  | upload _ _ _ _ _ _ => simp [fresh] at h
-  | adopt s o _ k _ existing _ =>
+  | create _ => simp [fresh] at h
+  | claim _ _ _ => simp [fresh] at h
+  | upload _ _ _ _ _ => simp [fresh] at h
+  | adopt o _ k _ existing _ =>
     have h' : nameOn s.named k o q p = true := by
       have g := h
       simp only [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)] at g
       exact g
     obtain ⟨hq, hp⟩ := nameOn_new h' fresh
     exact (show s.stored p = some q by rw [hq, hp]; exact existing)
-  | publish s o r k _ sealedUnder _ =>
+  | publish o r k _ sealedUnder _ =>
     by_cases hk : k = r
     · have h' : nameOn s.named r o q p = true := by
         have g := h
@@ -394,10 +395,10 @@ theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fi
         exact g
       rw [fresh] at h'
       cases h'
-  | crash _ _ => simp [fresh] at h
-  | release _ _ => simp [fresh] at h
-  | delete _ _ _ _ => simp [fresh] at h
-  | retire _ _ _ _ => simp [fresh] at h
+  | crash _ => simp [fresh] at h
+  | release _ => simp [fresh] at h
+  | delete _ _ _ => simp [fresh] at h
+  | retire _ _ _ => simp [fresh] at h
 
 /-- The KeyHome boundary on every step and every revision: a retired keyring stays retired
 (`Keys.key_never_recreated`, Logkeeper `KeyHome.Advances.retained`). With `adopt` requiring a live keyring,
@@ -405,7 +406,7 @@ adoption never resurrects a retired keyring, within `L_KEY` or after it. -/
 theorem retired_keyring_stays_retired {rev : Revision} {s t : State R O} {k : R}
     (step : Step rev s t) (retired : s.ring k = .destroyed) : t.ring k = .destroyed := by
   cases step with
-  | create s r =>
+  | create r =>
     show upd s.ring r (applyCreate (s.ring r)) k = .destroyed
     by_cases hk : k = r
     · rw [hk, upd_same]
@@ -413,7 +414,7 @@ theorem retired_keyring_stays_retired {rev : Revision} {s t : State R O} {k : R}
       exact (congrArg applyCreate retired).trans rfl
     · rw [upd_ne hk]
       exact retired
-  | retire s r _ _ =>
+  | retire r _ _ =>
     show upd s.ring r (applyDestroy (s.ring r)) k = .destroyed
     by_cases hk : k = r
     · rw [hk, upd_same]
@@ -421,13 +422,13 @@ theorem retired_keyring_stays_retired {rev : Revision} {s t : State R O} {k : R}
       exact (congrArg applyDestroy retired).trans rfl
     · rw [upd_ne hk]
       exact retired
-  | claim _ _ _ _ => exact retired
-  | upload _ _ _ _ _ _ => exact retired
-  | adopt _ _ _ _ _ _ _ => exact retired
-  | publish _ _ _ _ _ _ _ => exact retired
-  | crash _ _ => exact retired
-  | release _ _ => exact retired
-  | delete _ _ _ _ => exact retired
+  | claim _ _ _ => exact retired
+  | upload _ _ _ _ _ => exact retired
+  | adopt _ _ _ _ _ _ => exact retired
+  | publish _ _ _ _ _ _ => exact retired
+  | crash _ => exact retired
+  | release _ => exact retired
+  | delete _ _ _ => exact retired
 
 section Controls
 
