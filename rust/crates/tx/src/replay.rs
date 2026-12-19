@@ -2291,6 +2291,39 @@ mod schema_admission_tests {
         Ok(())
     }
 
+    /// `Logkeeper.Fold.machineM_checkpoint`, refusal half, at `Committed`'s step: a refused frame leaves the state at
+    /// its prefix, and no extension of the refused prefix applies (the next position is refused as out of order, the
+    /// refused frame is refused again); the unrefused log still resumes from that same state.
+    #[tokio::test]
+    async fn a_refused_prefix_refuses_every_extension() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::{history::{StagingRoot, StagingRootEdit}, sections::TxBatch};
+        use rtdb_value::schema::Schema;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        let entry = |sections| Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::aligned(17),
+            sections, fork: None, witnessed: Vec::new(),
+        };
+        let admission = SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID);
+        let admission = Framed::encode(&admission)?.into_untyped();
+        let untimed = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY))?.into_untyped();
+        let refused = rtdb_history::Entry::new(vec![admission.clone(), untimed])?;
+        let applies = rtdb_history::Entry::new(vec![admission])?;
+
+        assert!(state.apply(Lsn(1), entry(refused.clone()), 0).await.is_err());
+        assert_eq!(state.head, Lsn(0));
+        assert!(state.apply(Lsn(2), entry(applies.clone()), 0).await.is_err());
+        assert_eq!(state.head, Lsn(0));
+        assert!(state.apply(Lsn(1), entry(refused), 0).await.is_err());
+        assert_eq!(state.head, Lsn(0));
+        state.apply(Lsn(1), entry(applies), 0).await?;
+        assert_eq!(state.head, Lsn(1));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn a_trust_batch_folds_the_scoped_observation_without_an_application_receipt() {
         use super::*;
