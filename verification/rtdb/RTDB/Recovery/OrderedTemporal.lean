@@ -160,19 +160,18 @@ theorem erase_cuts_history (front tail : List (Event K)) (committed : Nat)
     (valid : Interval) (systemAt : Nat) (validAt : Int) :
     tableAt (front ++ ⟨committed, valid, .erase⟩ :: tail) systemAt validAt =
       tableAt tail systemAt validAt := by
-  simp [tableAt, List.foldl_append, step]
+  simp [tableAt, Logkeeper.Fold.machine_checkpoint, step]
 
 
-def hitsSpans (validAt : Int) : List (Span K) → Nat
-  | [] => 0
-  | span :: rest =>
-    (if span.valid.contains validAt then 1 else 0) + hitsSpans validAt rest
+/-- The spans holding `validAt`: Logkeeper's tally of the indicator of holding it, a count. -/
+def hitsSpans (validAt : Int) (spans : List (Span K)) : Nat :=
+  (Logkeeper.Fold.tally fun span : Span K => if span.valid.contains validAt then 1 else 0).run spans
 
-theorem hitsSpans_append (validAt : Int) (left right : List (Span K)) :
-    hitsSpans validAt (left ++ right) = hitsSpans validAt left + hitsSpans validAt right := by
-  induction left with
-  | nil => simp [hitsSpans]
-  | cons span rest ih => simp [hitsSpans, ih, Nat.add_assoc]
+/-- `hitsSpans` is the run of `Logkeeper.Fold.tally`; its append, cons and empty laws are the fold's. -/
+theorem hitsSpans_reads (validAt : Int) :
+    Logkeeper.Fold.Reads (Logkeeper.Fold.tally fun span : Span K => if span.valid.contains validAt then 1 else 0)
+      (hitsSpans validAt) :=
+  fun _ => rfl
 
 private theorem countFragments (left right cut old : Prop)
     [Decidable left] [Decidable right] [Decidable cut] [Decidable old]
@@ -186,7 +185,8 @@ theorem subtract_count (cut : Interval) (span : Span K) (validAt : Int)
     (ordered : cut.lower ≤ cut.upper) :
     hitsSpans validAt (subtract cut span) =
       if cut.contains validAt then 0 else hitsSpans validAt [span] := by
-  simp only [subtract, hitsSpans, Nat.add_zero]
+  simp only [subtract, (hitsSpans_reads (K := K) validAt).tally_cons, (hitsSpans_reads (K := K) validAt).tally_nil,
+    Nat.add_zero]
   apply countFragments <;> simp only [Interval.contains, Int.lt_min, Int.max_le] <;> omega
 
 theorem retract_count (cut : Interval) (spans : List (Span K)) (validAt : Int)
@@ -194,13 +194,13 @@ theorem retract_count (cut : Interval) (spans : List (Span K)) (validAt : Int)
     hitsSpans validAt (retract cut spans) =
       if cut.contains validAt then 0 else hitsSpans validAt spans := by
   induction spans with
-  | nil => simp [retract, hitsSpans]
+  | nil => simp [retract, (hitsSpans_reads (K := K) validAt).tally_nil]
   | cons span rest ih =>
     change hitsSpans validAt (subtract cut span ++ retract cut rest) = _
-    rw [hitsSpans_append, subtract_count cut span validAt ordered, ih]
+    rw [(hitsSpans_reads validAt).tally_append, subtract_count cut span validAt ordered, ih]
     have hc : hitsSpans validAt (span :: rest) =
         hitsSpans validAt [span] + hitsSpans validAt rest :=
-      hitsSpans_append validAt [span] rest
+      (hitsSpans_reads validAt).tally_append [span] rest
     rw [hc]
     split <;> simp
 
@@ -211,7 +211,7 @@ theorem edits_keep_one (systemAt : Nat) (validAt : Int) (spans : List (Span K))
   cases event with
   | mk system valid operation =>
     cases operation with
-    | erase => simp [edits, hitsSpans]
+    | erase => simp [edits, (hitsSpans_reads (K := K) validAt).tally_nil]
     | delete =>
       by_cases hs : system ≤ systemAt <;> by_cases hv : valid.contains validAt <;>
         simp [edits, hs, hv, retract_count, ordered, unique]
@@ -219,8 +219,8 @@ theorem edits_keep_one (systemAt : Nat) (validAt : Int) (spans : List (Span K))
       by_cases hs : system ≤ systemAt
       · change hitsSpans validAt (if system ≤ systemAt then
             [⟨valid, key⟩] ++ retract valid spans else spans) ≤ 1
-        rw [ite_eq_left hs, hitsSpans_append, retract_count valid spans validAt ordered]
-        by_cases hv : valid.contains validAt <;> simp [hitsSpans, hv] at unique ⊢ <;>
+        rw [ite_eq_left hs, (hitsSpans_reads validAt).tally_append, retract_count valid spans validAt ordered]
+        by_cases hv : valid.contains validAt <;> simp [(hitsSpans_reads (K := K) validAt).tally_cons, (hitsSpans_reads (K := K) validAt).tally_nil, hv] at unique ⊢ <;>
           assumption <;> done
       · simpa [edits, hs] using unique
 

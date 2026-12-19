@@ -1,5 +1,6 @@
 import RTDB.Repr.Catalog.Representation
 import RTDB.System.Compose.Deployment
+import Logkeeper.Fold
 
 set_option autoImplicit false
 
@@ -7,12 +8,22 @@ namespace RTDB.System.Execution
 
 open Compose RTDB.Repr
 
+/-- The pieces one physical slot contributes at its position: its batch's, decoded there. -/
+def physicalEntry {Value Image : Type} (decode : Nat → Core.Batch Value → List (Piece Image))
+    (position : Nat) (slot : Database.Slot Value) : List (Piece Image) :=
+  match Core.frameEntry slot with
+  | some (Core.Entry.batch batch) => decode position batch
+  | _ => []
+
+/-- The pieces of the slots read from position `first`: Logkeeper's positional fold of `physicalEntry`. -/
 def physicalPieces {Value Image : Type} (decode : Nat → Core.Batch Value → List (Piece Image))
     (first : Nat) (slots : List (Database.Slot Value)) : List (Piece Image) :=
-  (slots.zipIdx first).flatMap fun (slot, position) =>
-    match Core.frameEntry slot with
-    | some (Core.Entry.batch batch) => decode position batch
-    | _ => []
+  Logkeeper.Fold.positions (physicalEntry decode) first slots
+
+/-- `physicalPieces` is `Logkeeper.Fold.positions`; its append law is the positional fold's. -/
+theorem physicalPieces_reads {Value Image : Type} (decode : Nat → Core.Batch Value → List (Piece Image)) :
+    Logkeeper.Fold.ReadsFrom (physicalEntry decode) (physicalPieces decode) :=
+  fun _ _ => rfl
 
 private theorem physical_piece_source {Value Image : Type}
     {decode : Nat → Core.Batch Value → List (Piece Image)}
@@ -57,13 +68,6 @@ theorem compaction_event_uses_recorded_commit {Value Image : Type}
   obtain ⟨aligned, recorded⟩ := coordinates position batch piece included
   exact ⟨frame, batch, aligned.symm ▸ within, aligned.symm ▸ stored, entry, recorded⟩
 
-private theorem physicalPieces_append {Value Image : Type}
-    (decode : Nat → Core.Batch Value → List (Piece Image)) (first : Nat)
-    (left right : List (Database.Slot Value)) :
-    physicalPieces decode first (left ++ right) =
-      physicalPieces decode first left ++ physicalPieces decode (first + left.length) right := by
-  simp [physicalPieces, List.zipIdx_append]
-
 def compactionDenotation {Value Image : Type} (decode : Nat → Core.Batch Value → List (Piece Image))
     (view : Log.View (Database.Slot Value)) : Den Image :=
   den (physicalPieces decode 1 view.history)
@@ -103,7 +107,7 @@ theorem compacted_reread_preserves_winners {Value Image : Type} {backend : Backe
   let afterPrior := den (physicalPieces decode (1 + oldLog.head) suffix)
   have projection : compactionDenotation decode newLog = prior.join afterPrior := by
     unfold compactionDenotation
-    rw [← history, physicalPieces_append, den_add]
+    rw [← history, (physicalPieces_reads decode).append, den_add]
     rfl
   have nextTrace := next.applied
   change Catalog.AppliedTrace contents next.catalog next.tail next.floor newLog.head

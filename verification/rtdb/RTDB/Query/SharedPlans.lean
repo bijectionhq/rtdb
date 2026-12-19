@@ -1,3 +1,5 @@
+import Logkeeper.Fold
+
 set_option linter.unusedSectionVars false
 
 namespace RTDB.Query.SharedPlans
@@ -101,9 +103,15 @@ def lookup (entries : List (Entry K Q A P)) (k : K) (cat : Q → A) : Option P :
   | some e => if replays cat e.trace then some e.plan else none
   | none => none
 
-def used : List (Entry K Q A P) → Nat
-  | [] => 0
-  | e :: rest => e.bytes + used rest
+omit [DecidableEq K] [DecidableEq A] in
+/-- The bytes the entries hold: Logkeeper's tally of each entry's bytes. -/
+def used (entries : List (Entry K Q A P)) : Nat :=
+  (Logkeeper.Fold.tally Entry.bytes).run entries
+
+omit [DecidableEq K] [DecidableEq A] in
+/-- `used` is the run of `Logkeeper.Fold.tally`; its append, cons and empty laws are the fold's. -/
+theorem used_reads : Logkeeper.Fold.Reads (Logkeeper.Fold.tally (Entry.bytes (K := K) (Q := Q) (A := A) (P := P))) used :=
+  fun _ => rfl
 
 def Distinct : List (Entry K Q A P) → Prop
   | [] => True
@@ -191,11 +199,6 @@ theorem findKey_unique (l : List (Entry K Q A P)) (e : Entry K Q A P)
       rw [ite_eq_right hne]
       exact ih hd.2 he
 
-theorem used_append (l : List (Entry K Q A P)) (e : Entry K Q A P) : used (l ++ [e]) = used l + e.bytes := by
-  induction l with
-  | nil => simp [used]
-  | cons x rest ih => simp only [List.cons_append, used, ih]; omega
-
 theorem distinct_append (l : List (Entry K Q A P)) (e : Entry K Q A P)
     (hd : Distinct l) (hk : ∀ x ∈ l, x.key ≠ e.key) : Distinct (l ++ [e]) := by
   induction l with
@@ -252,8 +255,8 @@ theorem removeFirst_bytes (k : K) (l : List (Entry K Q A P)) :
   | nil => rfl
   | cons e rest ih =>
     by_cases he : e.key = k
-    · simp only [removeFirst, removedBytes, he, ite_true, used]; omega
-    · simp only [removeFirst, removedBytes, he, ite_false, used]; omega
+    · simp only [removeFirst, removedBytes, he, ite_true, used_reads.tally_cons]; omega
+    · simp only [removeFirst, removedBytes, he, ite_false, used_reads.tally_cons]; omega
 
 theorem removeFirst_length (k : K) (l : List (Entry K Q A P)) :
     (removeFirst k l).length ≤ l.length := by
@@ -330,7 +333,7 @@ theorem admit_keeps_the_invariant (k : K) (cat : Q → A) (bytes : Nat) (c : Cac
     obtain ⟨ledger, _, _, hd, hp⟩ := hi
     refine ⟨?_, fits, ?_, distinct_append c.entries _ hd absent, ?_⟩
     · show c.reserved + bytes = used (c.entries ++ _)
-      rw [used_append, ledger]
+      rw [used_reads.tally_append, used_reads.tally_cons, used_reads.tally_nil, Nat.add_zero, ledger]
     · show (c.entries ++ _).length ≤ capacity
       simp only [List.length_append, List.length_cons, List.length_nil]
       omega
@@ -363,7 +366,7 @@ theorem evict_keeps_the_invariant (c : Cache K Q A P)
     rw [held] at ledger room hd hp
     refine ⟨?_, ?_, ?_, hd.2, fun x hx => hp x (List.Mem.tail _ hx)⟩
     · show c.reserved - e.bytes = used rest
-      simp only [used] at ledger
+      simp only [used_reads.tally_cons] at ledger
       omega
     · show c.reserved - e.bytes ≤ budget
       omega
@@ -420,7 +423,7 @@ theorem evicting_every_entry_releases_every_reservation (c : Cache K Q A P)
       · simp only [List.length_cons] at hn; exact Nat.succ.inj hn
       · show c.reserved - e.bytes = used rest
         rw [he] at ledger
-        simp only [used] at ledger
+        simp only [used_reads.tally_cons] at ledger
         omega
 
 /-- Reachability: a query served twice against the same catalog is the second time served from the cache. -/

@@ -1,4 +1,5 @@
 import Init
+import Logkeeper.Fold
 
 /-!
 | Port source | Theorem mapping |
@@ -31,12 +32,14 @@ def cover (lower upper base : Nat) : Nat → List Bucket
     else if upper ≤ base ∨ base + 2 ^ (level + 1) ≤ lower then []
     else cover lower upper base level ++ cover lower upper (base + 2 ^ level) level
 
+/-- The buckets holding `point`: what Logkeeper's count of the buckets that hold it reads. -/
 def hits (point : Nat) (buckets : List Bucket) : Nat :=
   (buckets.filter (fun bucket => decide (bucket.has point))).length
 
-theorem hits_append (point : Nat) (left right : List Bucket) :
-    hits point (left ++ right) = hits point left + hits point right := by
-  simp [hits, List.filter_append]
+/-- `hits` is the run of `Logkeeper.Fold.count`; its append law is the fold's. -/
+theorem hits_reads (point : Nat) :
+    Logkeeper.Fold.Reads (Logkeeper.Fold.count fun bucket : Bucket => decide (bucket.has point)) (hits point) :=
+  fun buckets => (Logkeeper.Fold.count_run _ buckets).symm
 
 private theorem countChildren (left right parent : Prop)
     [Decidable left] [Decidable right] [Decidable parent]
@@ -79,7 +82,7 @@ theorem cover_hits (lower upper base level point : Nat) :
         apply Eq.symm
         apply ite_eq_right
         omega
-      · rw [ite_eq_right outside, hits_append, ih, ih]
+      · rw [ite_eq_right outside, (hits_reads point).tally_append, ih, ih]
         simp only [Bucket.has, Bucket.size]
         apply countChildren <;> omega
 
@@ -110,14 +113,14 @@ theorem tiling_hits {lower upper : Nat} {buckets : List Bucket}
     omega
   | step bucket restTiling ih =>
     change hits point ([bucket] ++ _) = _
-    rw [hits_append, ih]
+    rw [(hits_reads point).tally_append, ih]
     have singleton : hits point [bucket] = if bucket.has point then 1 else 0 := by
       by_cases inside : bucket.has point <;> simp [hits, inside]
     rw [singleton]
     have ordered := restTiling.ordered
     apply countChildren <;> simp only [Bucket.has] <;> omega
 
-#print axioms hits_append
+#print axioms hits_reads
 #print axioms countChildren
 #print axioms cover_hits
 #print axioms Tiling.ordered

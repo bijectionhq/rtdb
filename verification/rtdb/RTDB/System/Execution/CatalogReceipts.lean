@@ -1,5 +1,6 @@
 import RTDB.Repr.Catalog
 import RTDB.System.Compose.Database
+import Logkeeper.Fold
 
 set_option autoImplicit false
 
@@ -55,12 +56,22 @@ private theorem returned_receipt_is_in_catalog {catalog : Catalog.TableCat} {pub
     have same : entry = (position, publication) := Prod.ext atPosition samePublication
     exact same ▸ located
 
+/-- The catalog records one physical slot contributes at its position. -/
+def catalogEntry {Value : Type} (decode : Core.Entry Value → List Catalog.Record)
+    (position : Nat) (slot : Compose.Database.Slot Value) : List (Nat × Catalog.Record) :=
+  match slot with
+  | none => []
+  | some frame => (decode frame.stored.entry).map (position, ·)
+
+/-- The catalog records of the slots read from position `first`: Logkeeper's positional fold of `catalogEntry`. -/
 def catalogRecords {Value : Type} (decode : Core.Entry Value → List Catalog.Record)
     (first : Nat) (slots : List (Compose.Database.Slot Value)) : List (Nat × Catalog.Record) :=
-  (slots.zipIdx first).flatMap fun (slot, position) =>
-    match slot with
-    | none => []
-    | some frame => (decode frame.stored.entry).map (position, ·)
+  Logkeeper.Fold.positions (catalogEntry decode) first slots
+
+/-- `catalogRecords` is `Logkeeper.Fold.positions`; its append law is the positional fold's. -/
+theorem catalogRecords_reads {Value : Type} (decode : Core.Entry Value → List Catalog.Record) :
+    Logkeeper.Fold.ReadsFrom (catalogEntry decode) (catalogRecords decode) :=
+  fun _ _ => rfl
 
 /-- A receipt comes from the supplied checkpoint or a publication applied in the decoded suffix at its physical slot. -/
 theorem catalog_receipt_comes_from_checkpoint_or_physical_publication {Value : Type}
@@ -107,12 +118,6 @@ theorem catalog_receipt_comes_from_checkpoint_or_physical_publication {Value : T
       exact stored
     exact .inr ⟨frame, source, start, by omega, actual, entry, lowered, before, after, cut, applied⟩
 
-
-private theorem catalog_records_append {Value : Type} (decode : Core.Entry Value → List Catalog.Record)
-    (first : Nat) (left right : List (Compose.Database.Slot Value)) :
-    catalogRecords decode first (left ++ right) =
-      catalogRecords decode first left ++ catalogRecords decode (first + left.length) right := by
-  simp [catalogRecords, List.zipIdx_append]
 
 private theorem projected_record_position {Value : Type} {decode : Core.Entry Value → List Catalog.Record}
     {first : Nat} {slots : List (Compose.Database.Slot Value)} {record : Nat × Catalog.Record}
@@ -186,8 +191,9 @@ theorem catalog_receipt_uses_its_physical_predecessor {Value : Type}
   have decodedSplit : catalogRecords decode (page.after + 1) page.records =
       catalogRecords decode (page.after + 1) earlier ++ (position, .publication publication) ::
         catalogRecords decode (position + 1) later := by
-    conv => lhs; rw [physicalSplit, catalog_records_append, middlePos]
-    simp [catalogRecords, List.zipIdx_cons, entry, atomic source publication lowered]
+    conv => lhs; rw [physicalSplit, (catalogRecords_reads decode).append, middlePos]
+    simp [catalogRecords, Logkeeper.Fold.positions, catalogEntry, List.zipIdx_cons, entry,
+      atomic source publication lowered]
   have samePrefix := unique_middle
     (fun present => Nat.not_lt_of_ge (Nat.le_of_eq middlePos) (projected_record_position present).2)
     (fun present => Nat.not_succ_le_self position (projected_record_position present).1)
