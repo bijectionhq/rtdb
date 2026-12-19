@@ -11,6 +11,8 @@ pub use crate::model::{bind_client_admission_fingerprint, bind_custody_edep_fing
 pub use fingerprint::submit_fingerprint;
 #[cfg(test)]
 pub(crate) use fingerprint::fingerprint;
+#[cfg(test)]
+pub(crate) use fingerprint::{bind_fence_fingerprint, submission_fingerprint};
 pub(crate) use fingerprint::{ordered_fingerprint, submission_key};
 pub use frame::SubmitFrame;
 

@@ -3613,19 +3613,23 @@ mod tests {
             false,
             None,
         );
-        let mk_inputs = |candidates: &[JoinOrderCandidate<'_>],
-                         base_staged: bool,
-                         protected_order_fixed: bool,
-                         allow_cost_alternatives: bool| JoinOrderInputs {
-            candidates,
-            base_disclosure: &Disclosure::PUBLIC,
-            base_valid_time: ValidTime::Atemporal,
-            base_staged,
-            protected_order_fixed,
-            allow_cost_alternatives,
-            base_rows: Some(10_000),
-            expected_cut: Some(42),
-        };
+        fn mk_inputs<'a>(
+            candidates: &'a [JoinOrderCandidate<'a>],
+            base_staged: bool,
+            protected_order_fixed: bool,
+            allow_cost_alternatives: bool,
+        ) -> JoinOrderInputs<'a> {
+            JoinOrderInputs {
+                candidates,
+                base_disclosure: &Disclosure::PUBLIC,
+                base_valid_time: ValidTime::Atemporal,
+                base_staged,
+                protected_order_fixed,
+                allow_cost_alternatives,
+                base_rows: Some(10_000),
+                expected_cut: Some(42),
+            }
+        }
         // Two independent inner unique joins from base (0):
         // rel 0 has 90% selectivity, rel 1 has 5% selectivity.
         let with_stats = [
@@ -4421,22 +4425,27 @@ mod tests {
             })
             .unwrap();
 
-        let make_inputs = |properties: &Properties, maintained_evidence| GroupPlanInputs {
-            properties,
-            seek: None,
-            guard_context: false,
-            allow_cost_alternatives: false,
-            staged: false,
-            has_index_only_aggregate: false,
-            maintained_eligible_shape: true,
-            maintained_available: true,
-            maintained_evidence,
-            retainable_shape: false,
-            retained_hit: false,
-            paged_resume: false,
-            estimated_group_bytes: Some(1024),
-            retained_budget_remaining: None,
-        };
+        fn make_inputs(
+            properties: &Properties,
+            maintained_evidence: Option<crate::algebra::MaintainedAdmissionEvidence>,
+        ) -> GroupPlanInputs<'_> {
+            GroupPlanInputs {
+                properties,
+                seek: None,
+                guard_context: false,
+                allow_cost_alternatives: false,
+                staged: false,
+                has_index_only_aggregate: false,
+                maintained_eligible_shape: true,
+                maintained_available: true,
+                maintained_evidence,
+                retainable_shape: false,
+                retained_hit: false,
+                paged_resume: false,
+                estimated_group_bytes: Some(1024),
+                retained_budget_remaining: None,
+            }
+        }
 
         // Positive: governed evidence admits MaintainedDelta for governed MovingPresent plan.
         let ok = plan_group(make_inputs(&governed_group, Some(governed_evidence)));

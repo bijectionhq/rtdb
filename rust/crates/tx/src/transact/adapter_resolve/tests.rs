@@ -586,7 +586,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
     let part = Part::new(vec![adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 }], vec![], None).unwrap();
-    let submit = publication::join(LogId::from_bytes([1; 32]), vec![1; 16], None, [&part]).unwrap();
+    let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
     let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [0].into(), absent_guards: Default::default() };
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
@@ -608,7 +608,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
     let part = Part::new(vec![adapter::Guard::Absent { predicate: predicate.clone() }], vec![], None).unwrap();
-    let submit = publication::join(LogId::from_bytes([1; 32]), vec![1; 16], None, [&part]).unwrap();
+    let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
     let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: Default::default(), absent_guards: [0].into() };
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();

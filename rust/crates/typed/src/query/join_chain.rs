@@ -892,7 +892,7 @@ mod tests {
         for (depth, &at) in composed.iter().enumerate() {
             let Right { relationship, left, rows } = &rights[at];
             let right_keys: Vec<_> = rows.iter().map(key).collect();
-            let mut next = Vec::new();
+            let mut next: Vec<Tuples> = Vec::new();
             for mut window in windows {
                 let keys = window.keys(relationship.from, left, budget)?;
                 let mut from = Some(Resume::default());

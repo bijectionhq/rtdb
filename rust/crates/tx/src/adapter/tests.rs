@@ -2007,7 +2007,7 @@ fn a_publication_closes_units_over_all_of_its_parts() {
         units: BTreeSet::from([subject.clone()]), permit: [1; 32], hold: None,
     })], None).unwrap();
     for (mutation, parts) in [(0, [&write, &erase]), (1, [&erase, &write])] {
-        let submit = publication::join(DATABASE_ID, vec![1; 16], None, parts).unwrap();
+        let submit = publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, parts).unwrap();
         assert_eq!(decide(&defined(), &submit).unwrap_err(), Refusal::Erased { mutation, unit: subject.clone() });
     }
 }
@@ -2023,12 +2023,12 @@ fn a_publication_selects_one_arm_for_all_of_its_parts() {
     ).unwrap();
     let first = fragment(counter(1, None), b"a", b"x");
     let second = fragment(BoundedAdd { id: b"d".to_vec(), ..counter(-1, None) }, b"b", b"y");
-    let request = publication::join(DATABASE_ID, vec![1; 16], None, [&first, &second]).unwrap();
+    let request = publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&first, &second]).unwrap();
     let BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } = outcome(&defined(), &request)
         else { panic!("fallback writes") };
     assert_eq!(writes.iter().filter_map(Write::row_key).map(|(_, key)| key).collect::<Vec<_>>(),
         [row_key(b"home", b"x"), row_key(b"home", b"y")]);
-    assert_eq!(publication::join(DATABASE_ID, vec![1; 16], None, [&first, &first]), Err(PartError::DuplicateAddCell));
+    assert_eq!(publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&first, &first]), Err(PartError::DuplicateAddCell));
 }
 
 #[test]
@@ -2045,8 +2045,8 @@ fn a_publication_combines_a_local_condition_add_with_false_arm_continuations() {
     let continuation = Part::fragment(Vec::new(), Vec::new(), None, vec![put(b"continuation", "remote")]).unwrap();
     let continuation = Part::decode(&continuation.encode()).unwrap();
 
-    assert_eq!(publication::join(DATABASE_ID, vec![1; 16], None, [&continuation]), Err(PartError::MissingCondition));
-    let joined = publication::join(DATABASE_ID, vec![1; 16], None, [&with_condition, &continuation]).unwrap();
+    assert_eq!(publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&continuation]), Err(PartError::MissingCondition));
+    let joined = publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&with_condition, &continuation]).unwrap();
     let BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, .. } = outcome(&defined(), &joined)
         else { panic!("false arm") };
     assert!(condition_adds.is_empty());

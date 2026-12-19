@@ -1214,7 +1214,8 @@ pub fn composite_run<T>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, Mode, Pair, Receipt, Resume, SIDE_LIMIT, Side, page, probes};
+    use super::{Column, ComputedMeasure, Fold, JoinReduction, JoinedGroup, JoinedMeasure, Mode, Pair, Receipt, Resume, SIDE_LIMIT, Side, page, probes};
+    use crate::query::tuple_expr::ScalarExpr;
     use crate::{filter::Compare, query::{Group, tuple_predicate::{Operand, TuplePredicate}}};
     use crate::{
         model::Value, planning::{JOIN_SCRATCH_BYTES, JoinStrategy}, read::Admission, workspace::{OPERATOR_STATE_BYTES, Workspace},

@@ -441,7 +441,7 @@ fn effects_of(branch: proto::Effects) -> Result<Effects> {
 
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
 /// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
-const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
+pub(crate) const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
 /// A canonical request's anchor place and the encoding that follows it: `Home` and the whole encoding unless it
 /// begins with [`ANCHOR_CANONICAL`].
@@ -482,7 +482,7 @@ fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])
 
 // The optional v2 prefix names a fence-writing submit's authenticated stable actor and lineage name. It immediately
 // precedes the protobuf body, so a request without a fence write keeps its exact bytes.
-const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v2\0";
+pub(crate) const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v2\0";
 
 /// The authenticated actor and its lineage name, before the frozen request body.
 fn bind_fence_lineage(payload: Vec<u8>, actor: rtdb_typed::fence::FenceActor, lineage: &rtdb_typed::fence::FenceLineageName) -> Vec<u8> {

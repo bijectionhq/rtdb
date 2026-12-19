@@ -3912,7 +3912,7 @@ mod ranked_access_tests {
                 let row = Row {
                     id: format!("row-{idx:02}").into_bytes(),
                     place: b"public".to_vec(),
-                    units: Vec::new(),
+                    units: BTreeSet::new(),
                     valid: crate::model::ValidTime { from: 0, to: None },
                     expires: None,
                     columns: [("body".to_owned(), TypedValue::Utf8("x".repeat(1024)))].into(),

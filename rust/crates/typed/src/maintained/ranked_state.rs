@@ -5241,6 +5241,7 @@ mod tests {
             ]));
             let row = mk_row("r1", "east", [("name", Value::Utf8("kept".into())),
                 ("key", Value::Utf8("k".into())), ("body", Value::Utf8("dropped".into()))]);
+            let RankedStateSpec::Joined { partner, .. } = &spec else { unreachable!() };
             let kept = partner.kept(row);
             assert_eq!(kept.columns.keys().map(String::as_str).collect::<Vec<_>>(), ["name"]);
         }

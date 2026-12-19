@@ -5,6 +5,7 @@ use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAME
 use prost::Message as _;
 
 use super::db_writer::{ReceiptRow, Version, visible};
+use crate::family::request::{ANCHOR_CANONICAL, FENCE_LINEAGE_CANONICAL};
 use crate::valid_time::ValidTimeBound;
 
 use super::*;
@@ -404,7 +405,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         ("a".to_owned(), Cell::Value(Value::F64(-0.0))),
     ]);
     GuardedWrite {
-        key,
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap(),
         require: vec![LINEARIZABLE.into(), RELATIVE_VALID_TIME.into(), LINEARIZABLE.into()],
         window: Window { not_before: Some(Timestamp(1)), before: None },
         guards: vec![

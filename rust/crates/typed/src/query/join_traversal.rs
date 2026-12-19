@@ -2183,7 +2183,7 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
+    #[derive(Debug, Default)]
     struct DriveSummary {
         total_pairs: usize,
         run_reads: usize,
@@ -2283,7 +2283,7 @@ mod tests {
         let summary = drive(traversal, tables, account, &mut consumer, &mut win_adm, None)?;
         let Fold::Folded(rows) = window.finish(&mut win_adm)? else {
             return Ok((
-                PartitionWindow::new(WindowSpec {
+                PartitionWindow::new(WindowSpec::<Column> {
                     partition: vec![],
                     order: vec![],
                     output_names: vec!["x".into()],
@@ -2921,7 +2921,8 @@ mod tests {
             TraversalPlan { steps: vec![], stages: &stages1 },
             tight.clone(),
         )
-        .unwrap_err();
+        .err()
+        .expect("a tight quota refuses the open");
         assert!(matches!(err.kind, Kind::Busy(BusyKind::ResourceExhausted)));
         assert_eq!(tight.charged(), 0);
 

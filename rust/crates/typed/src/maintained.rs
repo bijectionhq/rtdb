@@ -2188,6 +2188,7 @@ mod tests {
                 Join::Anti => {
                     assert!(net.is_empty());
                 },
+                Join::Right | Join::Full => unreachable!("the loop iterates Inner, Left, Semi and Anti only"),
             }
             // Simultaneous retraction of left=5 and right=7 returns net to empty.
             join.apply_batch_where(
