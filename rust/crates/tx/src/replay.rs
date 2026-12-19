@@ -1,4 +1,15 @@
 //! Apply a verified retained log prefix to transaction and catalog state.
+//!
+//! The reader is an instance of the log fold, and it states no replay law of its own:
+//! - Transaction state is `RTDB.Core.Resolve.Retained.project`, the run of `Logkeeper.Fold.machine step`. The catalog
+//!   is `RTDB.Repr.Catalog.foldCatalog`, the run of `machine` over catalog records. Resuming from a root or a prewarmed
+//!   prefix and folding the retained suffix is `Logkeeper.Fold.machine_checkpoint`.
+//! - A frame that does not open refuses the whole replay: `RTDB.Core.Resolve.Retained.installed` is the run of
+//!   `Logkeeper.Fold.machineM (installFrame decode)`, and a refused prefix refuses every extension
+//!   (`Logkeeper.Fold.machineM_checkpoint`).
+//! - Opening a trimmed log from its newest root serves exactly the reads `Logkeeper.Fold.Fold.clean_reads` serves.
+//!   Delivery order is `segment_log::replay_order`, whose decisions are `Logkeeper.Fold.Fold.{admits, afterPage,
+//!   afterTrim}`.
 
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 

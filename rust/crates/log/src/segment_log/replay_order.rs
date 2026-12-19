@@ -143,7 +143,7 @@ mod fold_oracle {
         }
     }
 
-    /// The oracle of `Logkeeper.Fold.Fold.afterTrim_complete`: once a trim cleaned the reader's next position, the reader
+    /// The oracle of `Logkeeper.Fold.Fold.afterTrim_reads`: once a trim cleaned the reader's next position, the reader
     /// is served exactly the reads the cleaned log serves (`clean_reads`: from the checkpoint at `floor - 1` on), and a
     /// read exactly at the checkpoint, which the decision once refused, restarts.
     #[test]
