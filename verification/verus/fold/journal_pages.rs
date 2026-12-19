@@ -92,9 +92,11 @@ fn trim_through_the_anchor_preserves_the_applied_cut() {
     let trim_through_anchor = after_trim(44, Some(44), 44, 45);
     let trim_over_suffix = after_trim(44, Some(44), 47, 46);
     let foreign_anchor = after_trim(44, Some(43), 47, 45);
-    let trim_past_target = after_trim(44, None, 45, 46);
+    // A target at the checkpoint `floor - 1` is served from it; one below it is refused.
+    let trim_to_the_checkpoint = after_trim(44, None, 45, 46);
+    let trim_past_target = after_trim(44, None, 44, 46);
     assert(trim_through_anchor is RetainPrefix);
-    assert(trim_over_suffix is Restart && foreign_anchor is Restart);
+    assert(trim_over_suffix is Restart && foreign_anchor is Restart && trim_to_the_checkpoint is Restart);
     assert(trim_past_target is Unavailable);
 }
 
