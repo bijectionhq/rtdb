@@ -1,5 +1,5 @@
 {
-  "revision": "22d0b3e84ea13be817c80b7ee3280cac1edb3325",
+  "revision": "a155c427670443dbd32ec4f56673333855bb0189",
   "names": {
     "key.prefix": [
       "dir/",
@@ -8,12 +8,12 @@
       "hint/"
     ],
     "wire.literal": [
-      "logkeeper LOG_FORMAT=28",
-      "logkeeper STORE_VERSION=9",
-      "logkeeper segment wire=0xD6",
+      "logkeeper LOG_FORMAT=29",
+      "logkeeper STORE_VERSION=10",
+      "logkeeper segment wire=0xD4",
       "logkeeper/fence/v1",
       "logkeeper/hint-bucket/v2",
-      "logkeeper/segment/v28",
+      "logkeeper/segment/v29",
       "logkeeper/tenure/v1",
       "logkeeper/writer-binding/v1"
     ]
