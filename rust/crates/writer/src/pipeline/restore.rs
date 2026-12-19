@@ -527,7 +527,6 @@ impl Forks<'_> {
         ).await?;
         publication.keys.publish().await?;
         if let Some(pack) = pack {
-            archive.repair_pack_name(&pack, options.units.keys(), &publication.keys).await?;
             archive.publish(pack).await?;
         }
         if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {
@@ -731,7 +730,6 @@ impl Forks<'_> {
             let opening = opening.clone();
             let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], log.verifier.replication())?;
             let pack = archive.keep(publication.store.as_ref(), range, pack).await?;
-            archive.repair_pack_name(&pack, options.units.keys(), &publication.keys).await?;
             publication.keys.publish().await?;
             archive.publish(pack).await?;
         }

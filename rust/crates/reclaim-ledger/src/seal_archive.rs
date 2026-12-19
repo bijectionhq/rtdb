@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use logkeeper_contract::Replication;
-use rtdb_unit_store::keyrings::{PublicationKeys, UnitKeyrings};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
@@ -181,14 +180,6 @@ impl<'a> Archive<'a> {
         let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
         let stored = sealing.put_unit(&name, &rtdb_layout::FIXED, bytes).await?;
         Ok(Pack { entry: Entry { range, birth: header.birth }, seal: stored.sealed.map(|stored| stored.seal) })
-    }
-
-    pub async fn repair_pack_name(&self, pack: &Pack, keys: &UnitKeyrings, publication: &PublicationKeys) -> Result<()> {
-        if let Some(seal) = pack.seal.filter(|seal| seal.ring() != publication.ring()) {
-            let names = [(seal.object, self.key(pack.entry.range)?.to_string())].into();
-            keys.publish_names(seal.ring(), &names).await?;
-        }
-        Ok(())
     }
 
     pub async fn publish(&self, pack: Pack) -> Result<()> {

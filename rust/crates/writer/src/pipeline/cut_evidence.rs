@@ -263,7 +263,6 @@ impl WriteView<'_> {
         let birth_range = SegmentRange { first: at, last: at, segment: segment.id.0 };
         let pack = archive.keep(publication.store.as_ref(), birth_range, bytes).await?;
         publication.keys.publish().await?;
-        archive.repair_pack_name(&pack, self.database.options.units.keys(), &publication.keys).await?;
         archive.publish(pack).await
     }
 
@@ -640,7 +639,6 @@ impl ArchiveFeed {
             let range = SegmentRange { first, last, segment: segment.id.0 };
             let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
             publication.keys.publish().await?;
-            archive.repair_pack_name(&pack, self.source.units.keys(), &publication.keys).await?;
             archive.publish(pack).await?;
             if last == through { break; }
             first = next(last)?;
