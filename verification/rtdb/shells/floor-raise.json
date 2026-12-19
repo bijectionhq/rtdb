@@ -31,7 +31,6 @@
       "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
-      "require": {},
       "forbid": {
         "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)": "FLOOR_RAISE_SHARDED|append_home_sections|append_control_sections"
       }
@@ -59,7 +58,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "pin admission compares the cursor or surviving held version against the version floor": "let cut = match after \\{\\s*Some\\(position\\) => position,\\s*None => retention_version_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?\\.0,\\s*\\};[\\s\\S]*?if cut < floor\\.position \\{ return Err\\(basis_retired\\(\\)\\); \\}"
+        "pin admission compares the cursor or surviving held version against the version floor": "let\\s*cut\\s*=\\s*match\\s*pin\\.after\\s*\\{\\s*Some\\(position\\)\\s*=>\\s*position\\.0,\\s*None\\s*=>\\s*retention_version_at\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s*&self\\.database\\.buffers,\\s*time\\)\\.await\\?\\.0,\\s*\\};[\\s\\S]*?if\\s*cut\\s*<\\s*floor\\.position\\s*\\{\\s*return\\s*Err\\(basis_retired\\(\\)\\);\\s*\\}"
       }
     },
     {

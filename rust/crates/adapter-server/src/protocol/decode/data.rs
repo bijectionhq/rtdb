@@ -312,8 +312,8 @@ pub enum PinFeedOrder {
     /// The pin, and the submission whose receipt settles it when the request arms one.
     Record(FeedPinRequest, typed_wire::FeedPinTerms),
     MissingExpiry,
-    /// The request names no register class (R45).
-    Unclassed,
+    /// The request names no register class (R45) or no admission window.
+    Incomplete,
     /// The request arms a settlement that names no valid retry identity or no freeing receipt.
     InvalidSettlement,
     UnboundDatabase,
@@ -323,11 +323,13 @@ impl From<&proto::PinFeedRequest> for DecodedPinFeed {
     fn from(request: &proto::PinFeedRequest) -> Self {
         let order = if request.until_micros.is_none() {
             PinFeedOrder::MissingExpiry
-        } else if rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_err() {
-            PinFeedOrder::Unclassed
+        } else if rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_err()
+            || request.admit_before_micros.is_none()
+        {
+            PinFeedOrder::Incomplete
         } else {
             match typed_wire::feed_pin_terms(request) {
-                // With an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
+                // With an expiry, a class, an admission window and a valid settlement, the codec can refuse only the database identifier.
                 Ok(settlement) => FeedPinRequest::try_from(request)
                     .map_or(PinFeedOrder::UnboundDatabase, |hold| PinFeedOrder::Record(hold, settlement)),
                 Err(_) => PinFeedOrder::InvalidSettlement,
@@ -342,6 +344,7 @@ pub struct DecodedReleaseFeedPin {
     pub reply_id: Bytes,
     pub database: Option<DatabaseId>,
     pub pin_id: u64,
+    pub admit_before: Option<Timestamp>,
 }
 
 impl From<&proto::ReleaseFeedPinRequest> for DecodedReleaseFeedPin {
@@ -351,6 +354,7 @@ impl From<&proto::ReleaseFeedPinRequest> for DecodedReleaseFeedPin {
             reply_id: request.database_id.clone(),
             database: DatabaseId::from_slice(&request.database_id),
             pin_id: request.pin_id,
+            admit_before: request.admit_before_micros.map(Timestamp),
         }
     }
 }

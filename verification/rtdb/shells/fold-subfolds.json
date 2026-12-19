@@ -10,14 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/pins.rs"
-      ],
-      "require": {
-        "expiry removes every pin that no longer holds": "let\\s+expired:\\s+Vec<_>\\s+=\\s+self\\.pins\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+!held\\.holds\\(witnessed_lo\\)\\)\\s+\\.map\\(\\|\\(name,\\s+_\\)\\|\\s+name\\.clone\\(\\)\\)\\.collect\\(\\);\\s+for\\s+name\\s+in\\s+expired\\s+\\{\\s+self\\.pins\\.remove\\(\\&name\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {

@@ -1257,7 +1257,8 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     let first = maintenance.applied_head().await.unwrap().cut();
     let request = |database: DatabaseId| proto::PinFeedRequest {
         database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: 3, after: first.basis.position(),
-        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
+        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32,
+        settlement: None, account: None, admit_before_micros: Some(first.system_time.0 + 60_000_000),
     };
     let proto::pin_feed_reply::Outcome::Recorded(cut) = pin_feed(&mut client, request(database)).await else { panic!("expected a recorded hold") };
     assert_eq!(cut.database_id, Bytes::copy_from_slice(&database.0));
@@ -1267,8 +1268,8 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     running.stop().await;
 }
 
-async fn release_feed_pin(client: &mut Data, database: DatabaseId, pin_id: u64) -> proto::release_feed_pin_reply::Outcome {
-    let request = client.request(proto::ReleaseFeedPinRequest { database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id });
+async fn release_feed_pin(client: &mut Data, database: DatabaseId, pin_id: u64, admit_before: i64) -> proto::release_feed_pin_reply::Outcome {
+    let request = client.request(proto::ReleaseFeedPinRequest { database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id, admit_before_micros: Some(admit_before) });
     let reply = client.client.release_feed_pin(request).await.unwrap().into_inner();
     assert_eq!(reply.database_id, Bytes::copy_from_slice(&database.0));
     reply.outcome.unwrap()
@@ -1276,7 +1277,7 @@ async fn release_feed_pin(client: &mut Data, database: DatabaseId, pin_id: u64) 
 
 #[tokio::test]
 async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succeeds() {
-    use proto::release_feed_pin_reply::Outcome::{Refusal, Released};
+    use proto::{pin_feed_reply::Outcome as Pinned, release_feed_pin_reply::Outcome::{Refusal, Released}};
 
     let running = start_feed_pin_fixture().await;
     let mut sql = Client::connect_with_database(&running.server, Some("rtdb:feed-pin"), Some("tenant")).await;
@@ -1287,25 +1288,31 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     let database = DatabaseId(running.database_id("tenant"));
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
+    let window = first.system_time.0 + 60_000_000;
     let request = proto::PinFeedRequest {
         database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: 3, after: first.basis.position(),
-        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
+        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32,
+        settlement: None, account: None, admit_before_micros: Some(first.system_time.0 + 60_000_000),
     };
-    let proto::pin_feed_reply::Outcome::Recorded(recorded) = pin_feed(&mut owner, request).await else { panic!("expected a recorded hold") };
+    let proto::pin_feed_reply::Outcome::Recorded(recorded) = pin_feed(&mut owner, request.clone()).await else { panic!("expected a recorded hold") };
     assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
 
-    assert!(matches!(release_feed_pin(&mut owner, DatabaseId([18; 16]), 3).await,
+    assert!(matches!(release_feed_pin(&mut owner, DatabaseId([18; 16]), 3, window).await,
         Refusal(proto::Refusal { reason: Some(proto::refusal::Reason::Gone(_)), .. })));
-    assert_eq!(release_feed_pin(&mut other, database, 3).await, Released(proto::Empty {}));
+    assert_eq!(release_feed_pin(&mut other, database, 3, window).await, Released(proto::Empty {}));
     let held = maintenance.applied_head().await.unwrap();
     assert_eq!(held.meta.pins().count(), 1);
-    assert_eq!(held.applied_version().0, recorded.position);
+    assert!(held.applied_version().0 > recorded.position, "the release of a key with no pin is recorded");
 
-    assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
+    assert_eq!(release_feed_pin(&mut owner, database, 3, window).await, Released(proto::Empty {}));
     let released = maintenance.applied_head().await.unwrap();
     assert_eq!(released.meta.pins().count(), 0);
-    assert!(released.applied_version().0 > recorded.position);
-    assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
+    assert!(released.applied_version().0 > held.applied_version().0);
+    assert_eq!(release_feed_pin(&mut owner, database, 3, window).await, Released(proto::Empty {}));
+    for client in [&mut owner, &mut other] {
+        assert!(matches!(pin_feed(client, request.clone()).await,
+            Pinned::Refusal(proto::Refusal { reason: Some(proto::refusal::Reason::OutOfWindow(_)), .. })), "a released key is used up");
+    }
     assert_eq!(maintenance.applied_head().await.unwrap().applied_version(), released.applied_version());
     running.stop().await;
 }
@@ -2516,7 +2523,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = proto::PinFeedRequest {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
             pin_id: 81, after: anchor.basis.position(), until_micros: Some(anchor.system_time.0 + 60_000_000),
-            pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
+            pin_class: proto::PinClass::Read as i32, settlement: None, account: None, admit_before_micros: Some(anchor.system_time.0 + 60_000_000),
         };
         assert!(matches!(super::pin_feed(&mut client, request).await, proto::pin_feed_reply::Outcome::Recorded(_)));
         let held_census = |start, limit| proto::PlaceCensusRequest { pin_id: Some(81), limit, ..census(start) };

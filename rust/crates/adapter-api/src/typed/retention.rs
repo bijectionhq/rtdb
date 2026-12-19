@@ -17,12 +17,16 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
             .ok_or_else(|| invalid_request_status("missing adapter feed pin expiry"))?;
         let class = PinClass::from_number(request.pin_class)
             .map_err(|_| invalid_request_status("adapter feed pin must name its register class"))?;
+        let admit_before = request
+            .admit_before_micros
+            .ok_or_else(|| invalid_request_status("adapter feed pin must name its admission window"))?;
         Ok(Self {
             database,
             client_id: request.pin_id,
             after: Version(request.after),
             until: Timestamp(until),
             class,
+            admit_before: Timestamp(admit_before),
         })
     }
 }
@@ -135,8 +139,15 @@ mod tests {
             "adapter feed pin must name its register class"
         );
         request.pin_class = PinClass::Durable.number();
+        assert_eq!(
+            FeedPinRequest::try_from(&request)
+                .unwrap_err()
+                .message(),
+            "adapter feed pin must name its admission window"
+        );
+        request.admit_before_micros = Some(-2);
         let decoded = FeedPinRequest::try_from(&request).unwrap();
-        assert_eq!((decoded.until, decoded.class), (Timestamp(-1), PinClass::Durable));
+        assert_eq!((decoded.until, decoded.class, decoded.admit_before), (Timestamp(-1), PinClass::Durable, Timestamp(-2)));
     }
 
     #[test]

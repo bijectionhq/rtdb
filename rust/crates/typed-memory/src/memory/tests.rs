@@ -770,7 +770,7 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![census_put(b"b", 1, b"fixture/x"), census_put(b"z", 2, b"fixture/y")]);
     let after = db.cut().basis.version();
-    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read };
+    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read, admit_before: Timestamp(100) };
     db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(3)).unwrap();
     let page = |db: &MemoryDatabase, start, limit: usize| complete(db.place_census(Request {
         table: table(), start, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
@@ -792,10 +792,11 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     assert!(matches!(census_guard(&mut db, 8, prefix), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
     assert!(matches!(census_guard(&mut db, 9, tail.clone()), Ok(Evidence::Validated { .. })));
 
-    db.pin_feed(FeedPinRequest { until: Timestamp(200), ..hold }, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(10)).unwrap();
+    db.pin_feed(FeedPinRequest { until: Timestamp(200), admit_before: Timestamp(110), ..hold }, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(10)).unwrap();
     assert!(page(&db, Start::Resume(cursor.clone()), 2).is_ok());
-    db.release_feed_pin(7, b"reader", Timestamp(11)).unwrap();
-    db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(12)).unwrap();
+    db.release_feed_pin(7, b"reader", Timestamp(110), Timestamp(11)).unwrap();
+    assert!(db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(12)).is_err(), "the released id needs a later window");
+    db.pin_feed(FeedPinRequest { until: Timestamp(200), admit_before: Timestamp(120), ..hold }, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(12)).unwrap();
     assert!(page(&db, Start::Resume(cursor), 2).is_err());
     assert_eq!(census_guard(&mut db, 13, tail), Err(Refusal::InvalidReadWitness));
 }
@@ -810,7 +811,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     });
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![census_put(b"b", 1, b"unit/base"), census_put(b"z", 2, b"unit/tail")]);
-    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read };
+    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read, admit_before: Timestamp(100) };
     db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(3)).unwrap();
     let page = |db: &MemoryDatabase, limit: usize| complete(db.place_census(Request {
         table: table(), start: Start::Head, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
@@ -5694,6 +5695,39 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
 }
 
 #[test]
+fn a_released_pin_never_returns_whatever_order_its_requests_arrive_in() {
+    use rtdb_history::history_pin::FeedPinRequest;
+
+    for requests in [&["release", "pin"][..], &["pin", "release", "pin"][..]] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let pin = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(db.cut().basis.position()), until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read, admit_before: Timestamp(50) };
+        for (at, request) in (2..).zip(requests) {
+            match *request {
+                "pin" => drop(db.pin_feed(pin, b"reader", Timestamp(at))),
+                _ => db.release_feed_pin(7, b"reader", Timestamp(50), Timestamp(at)).unwrap(),
+            }
+        }
+        assert_eq!(db.pin_register().occupancy.read, 0, "{requests:?} leaves a slot that nobody owns");
+    }
+}
+
+#[test]
+fn an_embedded_cursor_is_superseded_and_released_as_the_durable_one_is() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let after = ChangeCursor::Commit(Version(1));
+    let first = db.enroll_cursor(after, 7, b"reader", Timestamp(3)).unwrap();
+    let mut second = db.enroll_cursor(after, 7, b"reader", Timestamp(4)).unwrap();
+    assert_eq!(db.pin_register().occupancy.read, 1);
+    db.release_cursor_pin(first, Timestamp(5)).unwrap();
+    assert_eq!(db.pin_register().occupancy.read, 1, "a superseded enrollment releases nothing");
+    db.advance_cursor_pin(&mut second, ChangeCursor::Commit(Version(2)), Timestamp(5)).unwrap();
+    db.release_cursor_pin(second, Timestamp(6)).unwrap();
+    assert_eq!(db.pin_register().occupancy.read, 0);
+}
+
+#[test]
 fn memory_reclaim_stops_at_live_hold_until_release() {
     use rtdb_history::history_pin::FeedPinRequest;
     use rtdb_value::error::NotFoundKind;
@@ -5704,24 +5738,26 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
     let held = db.cut();
     apply(&mut db, 3, vec![put(1, "second fox", b"unit/one")]);
 
-    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10), class: rtdb_history::history_pin::PinClass::Read };
+    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10), class: rtdb_history::history_pin::PinClass::Read, admit_before: Timestamp(10) };
     let recorded = db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(4)).unwrap();
     assert!(recorded.basis.position() > held.basis.position());
-    assert_eq!(db.pin_feed(FeedPinRequest { until: Timestamp(15), ..hold }, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(5)).unwrap(), recorded);
-    assert_eq!(db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(6)).unwrap(), recorded);
+    assert_eq!(db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(4)).unwrap(), recorded, "a repeat needs no cut");
+    let renewal = FeedPinRequest { until: Timestamp(15), admit_before: Timestamp(15), ..hold };
+    assert_eq!(db.pin_feed(renewal, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(5)).unwrap(), recorded);
+    assert!(db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(6)).is_err(), "the pin was renewed past this request");
     assert_eq!(db.cut().system_time, Timestamp(5));
 
     apply(&mut db, 20, vec![put(2, "third fox", b"unit/two")]);
     db.witness_time(Timestamp(14));
     assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
     assert_eq!(hits(&db, Some(held.basis.position())).len(), 1);
-    db.release_feed_pin(7, b"another reader", Timestamp(21)).unwrap();
+    db.release_feed_pin(7, b"another reader", Timestamp(15), Timestamp(21)).unwrap();
     assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
 
-    db.release_feed_pin(7, b"reader", Timestamp(21)).unwrap();
+    db.release_feed_pin(7, b"reader", Timestamp(15), Timestamp(22)).unwrap();
     let latest = db.cut();
     assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap(), latest);
-    let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22), None)).err().unwrap();
+    let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(23), None)).err().unwrap();
     assert_eq!(retired.reason.kind, Kind::NotFound(NotFoundKind::CutRetired));
 }
 
@@ -5838,7 +5874,7 @@ fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
     apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
     let birth = db.cut();
     let child = db.fork([2; 16], birth.basis.position(), [8; 32], None).unwrap();
-    db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4), class: rtdb_history::history_pin::PinClass::Read },
+    db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4), class: rtdb_history::history_pin::PinClass::Read, admit_before: Timestamp(4) },
         b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(3)).unwrap();
     let head = db.cut();
 
@@ -8367,7 +8403,7 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
         fence: Timestamp(50),
     }), account: None };
     let id = db.id;
-    let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable };
+    let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable, admit_before: Timestamp(100) };
     db.pin_feed(hold(1), b"holder", armed(2), Timestamp(1)).unwrap();
     db.pin_feed(hold(2), b"holder", armed(3), Timestamp(1)).unwrap();
 
@@ -8404,7 +8440,7 @@ fn an_embedded_pin_whose_submission_never_answers_settles_at_its_fence_not_its_e
         fence: Timestamp(fence),
     }), account: None };
     let id = db.id;
-    let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable };
+    let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable, admit_before: Timestamp(100) };
     db.pin_feed(hold(1), b"holder", armed(2, 40), Timestamp(1)).unwrap();
     db.pin_feed(hold(2), b"holder", armed(3, 60), Timestamp(1)).unwrap();
 

@@ -180,7 +180,7 @@ impl IndexHead {
         let database = changed.database_id();
         let IndexHead {
             cut: _, // keep: the head stays below the marker, which the catalog advances to (`HeadState::restored`)
-            witness: _, // keep: keeper-witnessed bounds on now are monotone
+            witness, // keep: keeper-witnessed bounds on now are monotone
             lineage, // keep, with the restore's link, and a cap on every file admitted before its record
             definitions, // rewind
             retention, // end: session and hold claims targeting the undone interval; keep the window and the raised floor
@@ -213,7 +213,7 @@ impl IndexHead {
         row_addresses.rewind(rtdb_value::coord::Version(position));
         *staging = staging.without_pending();
         fence_floors.0.reset_confirmations();
-        retention.end_undone_claims(database, position, cap);
+        retention.end_undone_claims(database, position, cap, witness.0);
         structural_epochs.advance_all(rtdb_value::coord::Version(at));
         Ok(())
     }
@@ -642,10 +642,10 @@ mod tests {
     fn a_restore_ends_the_pins_whose_target_it_undid_and_frees_their_names() -> Result<()> {
         use crate::{history::control_section, sections::HistoryPin};
 
-        let hold = |meta: &DbHead, name: &str, time: i64, after: Option<u64>, version: u64| meta.fold_control(&control_section(&HistoryPin {
-            name: name.into(), time, expires: time + 10_000, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
-            settling: None, account: None,
+        let hold_within = |meta: &DbHead, name: &str, time: i64, after: Option<u64>, version: u64, admit_before: i64| meta.fold_control(&control_section(&HistoryPin {
+            name: name.into(), time, expires: time + 10_000, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None, admit_before, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None,
         }), version);
+        let hold = |meta: &DbHead, name: &str, time, after, version| hold_within(meta, name, time, after, version, 9_000);
         let mut meta = at(9, 900);
         for (name, time, after) in [
             ("feed-above", 800, Some(8)), ("feed-at-cap", 300, Some(3)), ("feed-below", 200, Some(2)),
@@ -662,7 +662,11 @@ mod tests {
         assert_eq!(restored.oldest_pin(), Some(Timestamp(200)));
         assert_eq!(hold(&meta, "feed-above", 200, Some(2), 9).unwrap_err().code.name, "rtdb/pin-conflict",
             "a live hold of the name refuses another cursor");
-        let again = hold(&restored, "feed-above", 200, Some(2), 11)?;
+        for (name, time, after) in [("feed-above", 800, Some(8)), ("time-above", 500, None)] {
+            assert_eq!(hold(&restored, name, time, after, 11).unwrap_err().code.name, rtdb_value::error::PIN_OUT_OF_WINDOW,
+                "a late repeat of the undone {name} takes no slot");
+        }
+        let again = hold_within(&restored, "feed-above", 200, Some(2), 11, 9_001)?;
         assert_eq!(again.pin("feed-above").and_then(|pin| pin.after), Some(2), "the consumer re-enrolls from below its ended cursor");
         Ok(())
     }

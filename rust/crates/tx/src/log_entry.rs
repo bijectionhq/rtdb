@@ -1764,7 +1764,7 @@ mod idle_witness_tests {
         }
 
         // Negative 3: non-empty sections on an idle Beacon rejected by both payload_body and agrees_with_header.
-        let non_empty_sections = HistoryEntry::single(&HistoryPinReleased { name: "p".into() }).unwrap();
+        let non_empty_sections = HistoryEntry::single(&HistoryPinReleased(rtdb_history::pin_leases::PinKey { name: "p".into(), admit_before: rtdb_value::timestamp::Timestamp(1) })).unwrap();
         let non_empty_bytes = encode_continuing(&Record::Beacon, &non_empty_sections).unwrap();
         let non_empty_plain = log.prepare_plain(at, epoch, &non_empty_bytes, false).unwrap();
         let err = payload_body(non_empty_plain.bytes(), &valid_header, at).unwrap_err();

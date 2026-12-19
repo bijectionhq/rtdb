@@ -889,7 +889,7 @@ where
                 latest_until_micros: None,
             },
         )),
-        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
+        PinFeedOrder::Incomplete | PinFeedOrder::InvalidSettlement => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
         PinFeedOrder::Record(hold, settlement) if hold.database == bound => Ok((hold, settlement)),
         PinFeedOrder::Record(..) | PinFeedOrder::UnboundDatabase => Err(rebound(bound)),
     };
@@ -925,21 +925,25 @@ where
     })
 }
 
-/// Releases the caller's feed pin in the bound database. An absent pin succeeds.
+/// Ends the caller's feed pin key in the bound database, whether or not a pin is held under it.
 pub async fn release_feed_pin<F>(
     bound: DatabaseId,
     request: DecodedReleaseFeedPin,
-    release: impl FnOnce(u64) -> F,
+    release: impl FnOnce(u64, Timestamp) -> F,
 ) -> Result<Answered<proto::ReleaseFeedPinReply>, Status>
 where
     F: Future<Output = Outcome<()>>,
 {
     use proto::release_feed_pin_reply::Outcome;
-    let after_handoff = request.database == Some(bound);
-    let outcome = if after_handoff {
-        release(request.pin_id).await
-    } else {
-        Err(rebound(bound))
+    let admitted = match request.admit_before {
+        _ if request.database != Some(bound) => Err(rebound(bound)),
+        None => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
+        Some(admit_before) => Ok(admit_before),
+    };
+    let after_handoff = admitted.is_ok();
+    let outcome = match admitted {
+        Ok(admit_before) => release(request.pin_id, admit_before).await,
+        Err(reason) => Err(reason),
     };
     let outcome = match outcome {
         Ok(()) => Outcome::Released(proto::Empty {}),

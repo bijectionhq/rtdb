@@ -120,6 +120,10 @@ message RetentionSnapshot {
   optional sint64 raised_time = 5;
   // The requests a definite refusal fenced (HistoryPinRequestRefused), each until the instant its fence holds to.
   repeated RefusedPinRequest refused_pin_requests = 6;
+  // The latest released key of each name, while a request under it could still be admitted.
+  repeated HistoryPinReleased released_pins = 7;
+  // Every pin key whose window is at or before this instant is refused.
+  optional sint64 pins_closed = 8;
 }
 
 message RefusedPinRequest {

@@ -26,11 +26,14 @@ message HistoryPin {
   // present together or not at all.
   optional bytes account = 10;
   optional uint32 account_quota = 11;
+  // Required. With the name, the pin's single-use key: the pin is refused once witnessed time reaches it.
+  optional sint64 admit_before = 12;
 }
 
-// Releases the named history pin.
+// Ends the key (name, admit_before) and every earlier key of that name, held or not.
 message HistoryPinReleased {
   optional string name = 1;
+  optional sint64 admit_before = 2;
 }
 
 // A request refused definitely with no receipt (an error refusal the adapter fixed as not applied, or a refusal the

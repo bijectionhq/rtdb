@@ -9,6 +9,7 @@ use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, scoped_head::HeadObservation, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
+use rtdb_history::pin_leases::PinKey;
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
@@ -71,7 +72,8 @@ pub(super) enum WriterControl {
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     AdapterAcknowledgedCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
-    HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, reply: Reply<Cut> },
+    HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, admit_before: Timestamp, reply: Reply<Cut> },
+    ReleaseFeed { key: PinKey, reply: Reply<()> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
     OpenReactionLane {
         address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
@@ -378,8 +380,12 @@ impl WriterControl {
                 let result = db.require_scope_in_pool(writer_epoch, pool.as_deref()).await;
                 finish(db, status, reply, result);
             }
-            Self::HoldFeed { name, after, until, class, terms, reply } => {
-                let result = db.forks().pin_feed(&name, after, until, class, terms).await;
+            Self::HoldFeed { name, after, until, class, terms, admit_before, reply } => {
+                let result = db.forks().pin_feed(&name, after, until, class, terms, admit_before).await;
+                finish(db, status, reply, result);
+            }
+            Self::ReleaseFeed { key, reply } => {
+                let result = db.forks().release_feed(key).await;
                 finish(db, status, reply, result);
             }
             Self::UpdateCursorPin { name, command, reply } => {
@@ -924,9 +930,13 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::RequireScopeInPool { writer_epoch, pool, reply }).await
     }
 
-    pub async fn pin_feed(&self, name: &str, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms) -> Result<Cut> {
+    pub async fn pin_feed(&self, name: &str, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, admit_before: Timestamp) -> Result<Cut> {
         let name = name.to_owned();
-        self.call_control(|reply| WriterControl::HoldFeed { name, after, until, class, terms, reply }).await
+        self.call_control(|reply| WriterControl::HoldFeed { name, after, until, class, terms, admit_before, reply }).await
+    }
+
+    pub async fn release_feed(&self, key: PinKey) -> Result<()> {
+        self.call_control(|reply| WriterControl::ReleaseFeed { key, reply }).await
     }
 
     pub async fn update_cursor_pin(&self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {

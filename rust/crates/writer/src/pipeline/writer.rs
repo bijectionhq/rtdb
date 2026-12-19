@@ -3020,7 +3020,9 @@ impl Writes<'_> {
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
-    pub(super) async fn order_cursor_pin(
+    /// Orders a pin's record, refused unless it is appended before witnessed time reaches `before`. Returns the position
+    /// the register gives the pin, which a repeat answers with and records nothing for.
+    pub(super) async fn order_pin(
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
         let mut meta = self.database.head().meta.as_ref().clone();
@@ -3048,13 +3050,19 @@ impl Writes<'_> {
         let at = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
         let version = self.database.state().stream.version(at)?;
         let section = rtdb_value::schema::Framed::encode(&pin)?.into_untyped();
-        meta.fold_control(&section, version.0)?;
+        let folded = meta.fold_control(&section, version.0)?;
+        let held = folded.pin(&pin.name);
+        let at = held.and_then(|held| held.at).map(Version)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
+        if held == meta.pin(&pin.name) {
+            return Ok(at);
+        }
         let sections = rtdb_history::Entry::new(vec![section])?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.admit_before = Some(before);
         write.entry.sections = sections;
         self.commit_one(writer_epoch, write).await?;
-        Ok(pin.original_at.unwrap_or(version))
+        Ok(at)
     }
 
     pub(super) async fn append_lineage_mask(

@@ -17,11 +17,14 @@ pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(36_525 * 24 * 60 * 
 /// asks. `system` is the reserve for the holds a database's host takes for its machinery, so they never take an
 /// application pin's slot. Together the durable and system classes match the scoped-hold cap (256).
 pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits { read: 64, durable: 192, system: 64 };
+/// How far ahead a holder sets a pin's `admit_before`: long enough for a request to arrive, and short enough that a
+/// released key is soon forgotten.
+pub const PIN_ADMISSION: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
 
-const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::PinConflict));
-const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
+pub(crate) const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::PinConflict));
+pub(crate) const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
 pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// The register class a pin is counted in (R45). The holder declares it on the request and the register records it with
@@ -148,6 +151,9 @@ pub struct HistoryPinState {
     /// The quota account the pin is charged to, when its holder names one ([`PinAccount`]).
     #[serde(default)]
     pub account: Option<PinAccount>,
+    /// With its name, the pin's single-use key ([`PinKey`](crate::pin_leases::PinKey)). A cursor enrollment, which the
+    /// writer takes itself, has the keeper time it started at.
+    pub admit_before: Timestamp,
 }
 
 impl HistoryPinState {
@@ -358,15 +364,6 @@ impl CursorPinWindow {
     }
 }
 
-/// A live feed hold keeps its original cut and register class, and appends only an extension of its expiry.
-pub fn feed_renewal(name: &str, held: HistoryPinState, after: u64, until: Timestamp, class: PinClass) -> Result<Option<Timestamp>> {
-    if held.cursor_started.is_some() || held.after != Some(after) || held.class != class {
-        return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold from another cursor")
-            .with_context("pin", name.into()));
-    }
-    Ok((until > held.expires).then_some(until))
-}
-
 pub fn check_window(pin: HistoryPinState) -> Result<()> {
     let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
     if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
@@ -377,7 +374,7 @@ pub fn check_window(pin: HistoryPinState) -> Result<()> {
 }
 
 /// The arming a renewal of a held pin folds to. A held pin keeps its first arming until its own request settles it, so
-/// no second request re-arms it (Bijection.Laws.Lease `arm_keeps_first`); [`fold_pin`] refuses one that asks. A held pin that its request already settled
+/// no second request re-arms it (Bijection.Laws.Lease `arm_keeps_first`); [`crate::pin_leases::PinLeases`] refuses one that asks. A held pin that its request already settled
 /// (disarmed) may be armed afresh only on a commit, the release a later request asks for, never on a refusal: a delayed
 /// duplicate of its placement must not re-arm a pin its request's receipt already recorded, or that request's fence would
 /// free a pin its committed record names (`PinFenceSettlement`; RTDB.Core.PinSettlement `place_never_rearms_a_placement`).
@@ -385,49 +382,12 @@ pub fn renewed_arming(held: Option<PinSettling>, asked: Option<PinSettling>) -> 
     held.or(asked.filter(|asked| asked.on == SettlesOn::Commit))
 }
 
-/// Judge the replacement against the live membership of the ordered pin register.
-pub fn fold_pin<'a>(
-    name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
-    limits: PinLimits, witnessed: Option<Timestamp>,
-) -> Result<HistoryPinState> {
-    let live: Vec<_> = pins.into_iter().filter(|(_, pin)| pin.holds(witnessed)).collect();
-    let held = live.iter().find(|(key, _)| key.as_str() == name).map(|(_, pin)| **pin);
-    match held {
-        Some(held) if held.time == pin.time && held.after == pin.after && held.class == pin.class
-            && held.cursor_started.is_none() && pin.cursor_started.is_none() =>
-        {
-            // Another request cannot take over an armed pin: its holder would believe that its own answer settles the
-            // pin. `renewed_arming` decides the rest, and a renewal that names no account keeps the held pin's.
-            let rearmed = held.settling.zip(pin.settling)
-                .is_some_and(|(armed, asked)| !armed.names(&asked.request) || armed.on != asked.on);
-            let recharged = pin.account.is_some_and(|account| held.account.is_none_or(|charged| charged.id != account.id));
-            if rearmed || recharged {
-                return Err(Anomaly::from_code(CONFLICT, "The pin is armed by another request or charged to another account")
-                    .with_context("pin", name.into()));
-            }
-            let pin = HistoryPinState { settling: renewed_arming(held.settling, pin.settling), account: pin.account.or(held.account), ..pin };
-            Ok(HistoryPinState { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
-        }
-        Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
-            .with_context("pin", name.into())),
-        None => {
-            if let Some(account) = pin.account {
-                let charged = live.iter().filter(|(_, held)| held.account.is_some_and(|charged| charged.id == account.id));
-                if slots(charged.map(|(_, held)| held.settling).chain([pin.settling])) > account.quota as usize {
-                    return Err(account_refusal(account, name));
-                }
-            }
-            admit_new_pin(name, pin, live.iter().map(|(_, held)| *held), limits, witnessed)
-        }
-    }
-}
-
 /// The slots that live pins with these settlements take, of their class or of their account: the most of them that can
 /// still hold once every armed request settles (Bijection.Laws.Lease `worstCharge`). A request's commit keeps its
 /// placements and its refusal keeps the pins it would have released, so each request takes the larger of the two, and
 /// a replacement takes over the slot of the pin it releases. Arming or settling a pin never takes another slot. Until
 /// those requests settle both pins of each replacement hold, so at most twice the slots are live.
-fn slots(pins: impl IntoIterator<Item = Option<PinSettling>>) -> usize {
+pub(crate) fn slots(pins: impl IntoIterator<Item = Option<PinSettling>>) -> usize {
     let mut unarmed = 0;
     let mut requests = std::collections::BTreeMap::<[u8; 32], (usize, usize)>::new();
     for settling in pins {
@@ -460,60 +420,6 @@ pub fn refused_account(refusal: &Anomaly) -> Option<[u8; 32]> {
     bytes.try_into().ok()
 }
 
-/// Replays a cursor enrollment or a move of that same generation in the shared pin register.
-pub fn fold_cursor_pin<'a>(
-    name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, limits: PinLimits,
-    position: u64, witnessed: Option<Timestamp>,
-) -> Result<HistoryPinState> {
-    let conflict = || Anomaly::from_code(CONFLICT, "The cursor pin does not advance its live enrollment")
-        .with_context("pin", name.into());
-    let (Some(started), Some(after), Some(enrolled)) = (pin.cursor_started, pin.after, pin.at) else {
-        return Err(conflict());
-    };
-    // A cursor enrollment is owned by its live consumer and lapses within ten minutes: it is always a read hold.
-    if pin.class != PinClass::Read || after >= position || enrolled > position || !pin.holds(witnessed) {
-        return Err(conflict());
-    }
-    let live: Vec<_> = pins.into_iter().filter(|(_, pin)| pin.holds(witnessed)).collect();
-    let held = live.iter().find(|(key, _)| key.as_str() == name).map(|(_, pin)| **pin);
-    match (enrolled == position, held) {
-        (true, held) => {
-            let window = CursorPinWindow::starting(started, (after != 0).then_some(pin.time))?;
-            if window.expires != pin.expires {
-                return Err(conflict());
-            }
-            match held {
-                None => admit_new_pin(name, pin, live.iter().map(|(_, held)| *held), limits, witnessed),
-                // SHARD-v2 R62: a consumer near its pin's lapse enrolls a fresh hold at its current cursor, which supersedes the old one
-                // in the same slot. The new hold starts above the old one's cut, so the floor never moves down and no gap opens, and it
-                // is a new enrollment with its own fixed window: the old hold's deadline is dropped with it, never extended.
-                Some(held) if supersedes(held, pin) => Ok(pin),
-                Some(_) => Err(conflict()),
-            }
-        }
-        (false, Some(held)) if held.at == pin.at && held.cursor_started == pin.cursor_started && held.class == pin.class
-            && held.expires == pin.expires && held.after.is_some_and(|previous| after > previous)
-            && pin.time >= held.time => Ok(pin),
-        _ => Err(conflict()),
-    }
-}
-
-/// Admits a key new to the register against its own class's budget. A full class refuses `CapacityExceeded` naming
-/// the class and the requesting holder's own key, never another holder or a count.
-fn admit_new_pin<'a>(
-    name: &str, pin: HistoryPinState, live: impl IntoIterator<Item = &'a HistoryPinState>, limits: PinLimits,
-    witnessed: Option<Timestamp>,
-) -> Result<HistoryPinState> {
-    if !pin.holds(witnessed) {
-        return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
-    }
-    let class = live.into_iter().filter(|held| held.class == pin.class).map(|held| held.settling);
-    if slots(class.chain([pin.settling])) > limits.of(pin.class) {
-        return Err(capacity_refusal(pin.class, name));
-    }
-    Ok(pin)
-}
-
 /// The refusal of a full register class, naming the class and the holder whose new pin it refuses.
 pub fn capacity_refusal(class: PinClass, holder: &str) -> Anomaly {
     Anomaly::capacity_exceeded()
@@ -531,14 +437,6 @@ pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
     }
 }
 
-/// Whether the enrollment `pin` may take the place of the live enrollment `held` under one name: a later enrollment, from a cursor
-/// that did not move down, ending no sooner (R62).
-fn supersedes(held: HistoryPinState, pin: HistoryPinState) -> bool {
-    held.cursor_started.is_some() && held.at < pin.at
-        && held.after.is_some_and(|previous| pin.after.is_some_and(|after| after >= previous))
-        && pin.time >= held.time && pin.expires >= held.expires
-}
-
 /// The typed data-plane hold request, before binding it to an authenticated principal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FeedPinRequest {
@@ -547,6 +445,8 @@ pub struct FeedPinRequest {
     pub after: Version,
     pub until: Timestamp,
     pub class: PinClass,
+    /// The pin is refused once keeper-witnessed time reaches this instant. A later one renews the pin or takes the id again.
+    pub admit_before: Timestamp,
 }
 
 /// The history register name of a client's hold under its authenticated principal.
@@ -564,36 +464,6 @@ pub fn feed_pin_name(principal: &[u8], pin_id: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
-
-    const ONE_EACH: PinLimits = PinLimits { read: 1, durable: 1, system: 1 };
-
-    #[test]
-    fn the_pin_membership_total_counts_live_keys_once_at_the_ordered_witness() {
-        let held = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: None, cursor_started: None, class: PinClass::Read, settling: None, account: None };
-        let pins = BTreeMap::from([(String::from("first"), held)]);
-        let new = HistoryPinState { expires: Timestamp(30), at: Some(4), ..held };
-        let full = fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(19))).unwrap_err();
-        assert_eq!(full.kind, Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
-        assert_eq!(refused_class(&full), Some(PinClass::Read));
-        assert_eq!(full.context.get("pin").and_then(|pin| pin.as_str()), Some("second"), "the refusal names the requesting holder");
-        assert_eq!(full.context.len(), 2, "the refusal discloses no other holder and no count");
-        assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(19))).unwrap().at, held.at);
-        assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
-        assert_eq!(fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
-        assert_eq!(fold_pin("second", held, &pins, ONE_EACH, Some(Timestamp(20))).unwrap_err().code, PIN_EXPIRY);
-
-        let started = Timestamp(19);
-        let window = CursorPinWindow::starting(started, Some(held.time)).unwrap();
-        let enrollment = HistoryPinState {
-            expires: window.expires, at: Some(4), after: Some(2), cursor_started: Some(started), ..held
-        };
-        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, Some(started)).unwrap_err().kind, full.kind);
-        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, Some(Timestamp(20))).unwrap(), enrollment);
-        let durable_enrollment = HistoryPinState { class: PinClass::Durable, ..enrollment };
-        assert_eq!(fold_cursor_pin("cursor", durable_enrollment, &pins, ONE_EACH, 4, Some(Timestamp(20))).unwrap_err().code, CONFLICT,
-            "a cursor enrollment is always a read hold");
-    }
 
     #[test]
     fn a_pin_is_settled_by_its_own_requests_receipt_and_by_no_holder_message() {
@@ -601,6 +471,7 @@ mod tests {
         let other = settling_key(b"another append");
         let pin = |on| HistoryPinState {
             time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
+            admit_before: Timestamp(50),
             settling: Some(PinSettling { request, on, fence: Timestamp(50) }), account: None,
         };
         let placement = pin(SettlesOn::Refusal);
@@ -613,85 +484,8 @@ mod tests {
         assert_eq!(settle_pin(release, &request, false), Some(HistoryPinState { settling: None, account: None, ..release }));
         let unarmed = HistoryPinState { settling: None, account: None, ..placement };
         assert_eq!(settle_pin(unarmed, &request, false), Some(unarmed));
-        let renewed = fold_pin("p", HistoryPinState { expires: Timestamp(200), settling: None, account: None, ..placement },
-            &BTreeMap::from([(String::from("p"), placement)]), ONE_EACH, None).unwrap();
-        assert_eq!(renewed.settling, placement.settling, "a renewal that arms nothing keeps the arming");
-        let recorded = BTreeMap::from([(String::from("p"), unarmed)]);
-        let duplicate = fold_pin("p", placement, &recorded, ONE_EACH, None).unwrap();
-        assert_eq!(duplicate.settling, None, "a late duplicate placement never re-arms a pin its request's receipt recorded");
-        let released = fold_pin("p", release, &recorded, ONE_EACH, None).unwrap();
-        assert_eq!(released.settling, release.settling, "a recorded pin may be armed on the request that releases it");
-        let other = PinSettling { request: other, on: SettlesOn::Commit, fence: Timestamp(60) };
-        let refused = fold_pin("p", HistoryPinState { settling: Some(other), ..placement }, &BTreeMap::from([(String::from("p"), placement)]),
-            ONE_EACH, None).unwrap_err();
-        assert_eq!(refused.code, CONFLICT, "a second request never re-arms a pin armed on the first");
         assert_eq!(SettlesOn::from_number(SettlesOn::Commit.number()).unwrap(), SettlesOn::Commit);
         assert!(SettlesOn::from_number(0).is_err());
-    }
-
-    /// K1 arms the live pin of K0 (Bijection.Laws.Lease `arm_keeps_first`): K0's answer must still settle it.
-    #[test]
-    fn a_renewal_never_takes_over_another_requests_arming_or_account() {
-        let (first, second) = (settling_key(b"first"), settling_key(b"second"));
-        let arm = |request, on| Some(PinSettling { request, on, fence: Timestamp(50) });
-        let pin = |settling, account| HistoryPinState {
-            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
-            settling, account,
-        };
-        let table = Some(PinAccount::of(b"orders", 1));
-        let renew = |held, renewal| fold_pin("p", renewal, &BTreeMap::from([(String::from("p"), held)]), DEFAULT_PIN_LIMITS, None);
-        let held = pin(arm(first, SettlesOn::Commit), table);
-        for other in [arm(second, SettlesOn::Commit), arm(second, SettlesOn::Refusal), arm(first, SettlesOn::Refusal)] {
-            assert_eq!(renew(held, pin(other, None)).map_err(|error| error.code), Err(CONFLICT), "the first arming stands");
-        }
-        assert_eq!(renew(held, held).unwrap(), held, "the same request may repeat itself");
-        let later = Some(PinSettling { request: first, on: SettlesOn::Commit, fence: Timestamp(70) });
-        assert_eq!(renew(held, pin(later, None)).unwrap(), held, "and never moves its first fence");
-        let settled = settle_pin(held, &first, false).unwrap();
-        assert_eq!(renew(settled, pin(arm(second, SettlesOn::Commit), None)).unwrap().settling, arm(second, SettlesOn::Commit),
-            "a settled pin may be armed again");
-        let invoices = Some(PinAccount::of(b"invoices", 8));
-        assert_eq!(renew(held, pin(None, invoices)).map_err(|error| error.code), Err(CONFLICT), "a pin never moves between accounts");
-        assert_eq!(renew(pin(None, None), pin(None, table)).map_err(|error| error.code), Err(CONFLICT), "nor joins one uncharged");
-    }
-
-    /// Each request replaces a pin within full quotas, so the class holds both pins until it settles. Whatever the
-    /// requests' answers are, and in whatever order they come, the class and every account stay within their limits.
-    #[test]
-    fn a_handover_takes_one_slot_of_its_class_and_never_passes_a_limit_however_it_settles() {
-        let limits = PinLimits { read: 1, durable: 2, system: 1 };
-        let requests = [settling_key(b"orders"), settling_key(b"invoices")];
-        let accounts = [PinAccount::of(b"orders", 1), PinAccount::of(b"invoices", 1)];
-        let pin = |table: usize, on: Option<SettlesOn>| HistoryPinState {
-            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
-            settling: on.map(|on| PinSettling { request: requests[table], on, fence: Timestamp(50) }), account: Some(accounts[table]),
-        };
-        let take = |pins: &mut BTreeMap<String, HistoryPinState>, name: &str, pin| {
-            let folded = fold_pin(name, pin, &*pins, limits, None);
-            folded.map(|pin| pins.insert(name.into(), pin)).map(drop)
-        };
-        let mut pins = BTreeMap::new();
-        take(&mut pins, "old-0", pin(0, Some(SettlesOn::Commit))).unwrap();
-        take(&mut pins, "new-0", pin(0, Some(SettlesOn::Refusal))).unwrap();
-        take(&mut pins, "old-1", pin(1, Some(SettlesOn::Commit))).expect("the pending replacement of another table takes no slot");
-        take(&mut pins, "new-1", pin(1, Some(SettlesOn::Refusal))).unwrap();
-        assert_eq!(PinOccupancy::of(pins.values(), None), PinOccupancy { read: 0, durable: 2, system: 0 });
-        let third = HistoryPinState { account: None, ..pin(0, None) };
-        assert_eq!(refused_class(&take(&mut pins, "third", third).unwrap_err()), Some(PinClass::Durable));
-        for order in [[0, 1], [1, 0]] {
-            for answers in [[false, false], [false, true], [true, false], [true, true]] {
-                let mut pins = pins.clone();
-                for table in order {
-                    pins = pins.into_iter()
-                        .filter_map(|(name, pin)| settle_pin(pin, &requests[table], answers[table]).map(|pin| (name, pin))).collect();
-                }
-                let names: Vec<_> = pins.keys().map(String::as_str).collect();
-                assert_eq!(names.len(), 2, "each table keeps one pin: {names:?}");
-                for (table, applied) in answers.into_iter().enumerate() {
-                    assert!(pins.contains_key(&format!("{}-{table}", if applied { "new" } else { "old" })));
-                }
-            }
-        }
     }
 
     #[test]
@@ -705,91 +499,11 @@ mod tests {
         assert!(!within_arm_fence(None, armed), "an unbounded request is never within a fence");
         let pin = HistoryPinState {
             time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
-            settling: Some(armed), account: None,
+            admit_before: Timestamp(50), settling: Some(armed), account: None,
         };
         assert!(check_arm(pin.settling, Some(Timestamp(49))).is_ok());
         assert_eq!(check_arm(pin.settling, Some(Timestamp(50))).unwrap_err().code, OUT_OF_WINDOW, "an arming on a passed fence is refused");
         assert!(check_arm(None, Some(Timestamp(99))).is_ok());
-    }
-
-    #[test]
-    fn a_settled_pin_stays_charged_to_its_account() {
-        let table = PinAccount::of(b"orders", 1);
-        let request = settling_key(b"append");
-        let pin = |settling| HistoryPinState {
-            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
-            settling, account: Some(table),
-        };
-        for (on, committed) in [(SettlesOn::Refusal, true), (SettlesOn::Commit, false)] {
-            let settled = settle_pin(pin(Some(PinSettling { request, on, fence: Timestamp(50) })), &request, committed).unwrap();
-            assert_eq!(settled, pin(None), "settling disarms the pin and changes nothing else");
-            let held = BTreeMap::from([(String::from("old"), settled)]);
-            let refused = fold_pin("new", pin(None), &held, DEFAULT_PIN_LIMITS, None).unwrap_err();
-            assert_eq!(refused_account(&refused), Some(table.id), "a recorded pin still takes its account's slot");
-        }
-    }
-
-    #[test]
-    fn an_account_holds_at_most_its_quota_and_a_replacement_in_one_request_takes_its_slot_over() {
-        let table = PinAccount::of(b"orders", 1);
-        let request = settling_key(b"append");
-        let pin = |settling| HistoryPinState {
-            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
-            settling, account: Some(table),
-        };
-        let held = BTreeMap::from([(String::from("old"), pin(None))]);
-        let refused = fold_pin("new", pin(None), &held, PinLimits { read: 8, durable: 8, system: 8 }, None).unwrap_err();
-        assert_eq!(refused_account(&refused), Some(table.id), "the refusal names the account, not the class");
-        assert_eq!(refused_class(&refused), None);
-        let other = HistoryPinState { account: Some(PinAccount::of(b"invoices", 1)), ..pin(None) };
-        assert!(fold_pin("new", other, &held, PinLimits { read: 8, durable: 8, system: 8 }, None).is_ok(), "accounts never share a quota");
-
-        let released = BTreeMap::from([(String::from("old"), pin(Some(PinSettling { request, on: SettlesOn::Commit, fence: Timestamp(50) })))]);
-        let placement = pin(Some(PinSettling { request, on: SettlesOn::Refusal, fence: Timestamp(50) }));
-        assert!(fold_pin("new", placement, &released, PinLimits { read: 8, durable: 8, system: 8 }, None).is_ok(),
-            "the request that releases the account's pin may place its replacement");
-        let elsewhere = pin(Some(PinSettling { request: settling_key(b"other"), on: SettlesOn::Refusal, fence: Timestamp(50) }));
-        assert!(fold_pin("new", elsewhere, &released, PinLimits { read: 8, durable: 8, system: 8 }, None).is_err());
-        let expired = BTreeMap::from([(String::from("old"), HistoryPinState { expires: Timestamp(20), ..pin(None) })]);
-        assert!(fold_pin("new", pin(None), &expired, PinLimits { read: 8, durable: 8, system: 8 }, Some(Timestamp(20))).is_ok(),
-            "an expired pin charges nothing");
-    }
-
-    #[test]
-    fn system_holds_and_application_pins_never_take_each_others_slots() {
-        let version = HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable, settling: None, account: None };
-        let reservation = HistoryPinState { class: PinClass::System, at: Some(4), ..version };
-        let full_durable = BTreeMap::from([(String::from("version"), version)]);
-        assert_eq!(fold_pin("fork", reservation, &full_durable, ONE_EACH, None).unwrap(), reservation, "application pins leave the system reserve whole");
-        let full_system = BTreeMap::from([(String::from("fork"), reservation)]);
-        assert_eq!(fold_pin("version", version, &full_system, ONE_EACH, None).unwrap(), version, "system holds never take an application pin's slot");
-        let refused = fold_pin("reaction", HistoryPinState { at: Some(5), ..reservation }, &full_system, ONE_EACH, None).unwrap_err();
-        assert_eq!(refused_class(&refused), Some(PinClass::System));
-        assert_eq!(fold_pin("fork", HistoryPinState { class: PinClass::Durable, ..reservation }, &full_system, ONE_EACH, None).unwrap_err().code, CONFLICT);
-    }
-
-    #[test]
-    fn a_full_class_never_takes_or_refuses_for_the_other_class() {
-        let durable = HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable, settling: None, account: None };
-        let read = HistoryPinState { class: PinClass::Read, at: Some(4), ..durable };
-        let full_durable = BTreeMap::from([(String::from("version"), durable)]);
-        assert_eq!(fold_pin("census", read, &full_durable, ONE_EACH, None).unwrap(), read, "durable pins leave the read headroom whole");
-        let refused = fold_pin("another-version", HistoryPinState { at: Some(5), ..durable }, &full_durable, ONE_EACH, None).unwrap_err();
-        assert_eq!(refused_class(&refused), Some(PinClass::Durable));
-        assert_eq!(refused.context.get("pin").and_then(|pin| pin.as_str()), Some("another-version"));
-
-        let full_read = BTreeMap::from([(String::from("census"), read)]);
-        assert_eq!(fold_pin("version", durable, &full_read, ONE_EACH, None).unwrap(), durable);
-        assert_eq!(fold_pin("census", HistoryPinState { class: PinClass::Durable, ..read }, &full_read, ONE_EACH, None).unwrap_err().code, CONFLICT,
-            "a live key keeps the class that admitted it");
-
-        let both = BTreeMap::from([(String::from("census"), read), (String::from("version"), durable)]);
-        assert_eq!(PinOccupancy::of(both.values(), None), PinOccupancy { read: 1, durable: 1, system: 0 });
-        let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(both.values(), None) };
-        assert_eq!((register.free(PinClass::Read), register.free(PinClass::Durable), register.free(PinClass::System)),
-            (DEFAULT_PIN_LIMITS.read - 1, DEFAULT_PIN_LIMITS.durable - 1, DEFAULT_PIN_LIMITS.system));
-        assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1, system: 0 } }.free(PinClass::Durable), 0);
-        assert_eq!(PinOccupancy::of(both.values(), Some(Timestamp(100))), PinOccupancy::default());
     }
 
     #[test]
@@ -799,17 +513,6 @@ mod tests {
         }
         assert!(PinClass::from_number(0).is_err());
         assert!(PinClass::from_number(4).is_err());
-    }
-
-    #[test]
-    fn feed_pin_renewal_preserves_its_cursor_and_never_shortens_expiry() {
-        let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2), cursor_started: None, class: PinClass::Read, settling: None, account: None };
-        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(19), PinClass::Read).unwrap(), None);
-        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21), PinClass::Read).unwrap(), Some(Timestamp(21)));
-        assert_eq!(feed_renewal("feed", pin, 3, Timestamp(21), PinClass::Read).unwrap_err().code, CONFLICT);
-        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21), PinClass::Durable).unwrap_err().code, CONFLICT);
-        assert!(pin.holds(Some(Timestamp(19))));
-        assert!(!pin.holds(Some(Timestamp(20))));
     }
 
     #[test]

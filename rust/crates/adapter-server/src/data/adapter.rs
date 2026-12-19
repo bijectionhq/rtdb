@@ -1489,7 +1489,7 @@ impl WriteCall {
             }),
         };
         let recorded = self.lifecycle()
-            .pin_feed(name, request.after.0, request.until, request.class, terms, &self.cancellation).await
+            .pin_feed(name, request.after.0, request.until, request.class, terms, request.admit_before, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         Ok(proto::Cut {
             database_id: to_wire(request.database),
@@ -1505,11 +1505,11 @@ impl WriteCall {
         self.lifecycle().pin_register(&self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 
-    /// Releases the caller's feed pin. An absent pin succeeds.
-    pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
+    /// Ends the caller's feed pin key, whether or not a pin is held under it.
+    pub(crate) async fn release_feed_pin(&self, pin_id: u64, admit_before: Timestamp) -> Outcome<()> {
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, pin_id);
-        self.lifecycle().release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
+        self.lifecycle().release_feed(rtdb_history::pin_leases::PinKey { name, admit_before }, &self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
 

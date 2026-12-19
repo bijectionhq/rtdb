@@ -2153,14 +2153,14 @@ impl Fixture {
             operation: vec![
                 applied(self.batch(1, vec![define(&def)]), "defined"),
                 applied(self.batch(2, vec![insert("a", 1), insert("m", 2), insert("z", 3)]), "occupied"),
-                Check { operation: Operation::PinFeed { pin: 7, after: "defined", until: self.time(300) }, expected: Expected::Done },
+                Check { operation: Operation::PinFeed { pin: 7, after: "defined", until: self.time(300), admit_before: self.time(200) }, expected: Expected::Done },
                 census(None, "first", "resume", &["a", "m"], true),
                 applied(self.batch(3, vec![insert("q", 4)]), "outside"),
                 guard(4, Expected::Validated),
                 applied(self.batch(5, vec![insert("b", 5)]), "inside"),
                 guard(6, Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
                 census(Some("resume"), "last", "unused", &["q", "z"], false),
-                Check { operation: Operation::ReleaseFeedPin { pin: 7 }, expected: Expected::Done },
+                Check { operation: Operation::ReleaseFeedPin { pin: 7, admit_before: self.time(200) }, expected: Expected::Done },
             ],
         }
     }

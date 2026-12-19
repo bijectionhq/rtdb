@@ -322,7 +322,7 @@ impl Schema for Retention {
                 publication_written: Some(basis_entry(hold.publication_written)),
                 floor: Some(floor.0),
             }).collect(),
-            pins: self.pins.iter().map(|(name, pin)| proto::HistoryPin {
+            pins: self.pins.held().iter().map(|(name, pin)| proto::HistoryPin {
                 name: Some(name.clone()),
                 time: Some(pin.time.0),
                 expires: Some(pin.expires.0),
@@ -335,13 +335,18 @@ impl Schema for Retention {
                 settling_fence: pin.settling.map(|settling| settling.fence.0),
                 account: pin.account.map(|account| account.id.to_vec()),
                 account_quota: pin.account.map(|account| account.quota),
+                admit_before: Some(pin.admit_before.0),
             }).collect(),
             window_micros: Some(self.window_micros),
             raised_position: self.raised.map(|raised| raised.position),
             raised_time: self.raised.map(|raised| raised.time.0),
-            refused_pin_requests: self.refused.iter().map(|(request, until)| proto::RefusedPinRequest {
+            refused_pin_requests: self.pins.refused().iter().map(|(request, until)| proto::RefusedPinRequest {
                 request: Some(request.to_vec()), until: Some(until.0),
             }).collect(),
+            released_pins: self.pins.released().iter().map(|(name, window)| proto::HistoryPinReleased {
+                name: Some(name.clone()), admit_before: Some(window.0),
+            }).collect(),
+            pins_closed: self.pins.closed().map(|closed| closed.0),
         }.encode_to_vec())
     }
 
@@ -379,9 +384,17 @@ impl Schema for Retention {
                 class: rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?,
                 settling: crate::sections::settling_of(pin.settling_request, pin.settles_on, pin.settling_fence)?,
                 account: crate::sections::account_of(pin.account, pin.account_quota)?,
+                admit_before: Timestamp(required(pin.admit_before, "a pin's admission window")?),
             };
             if pins.insert(name, held).is_some() {
                 return Err(invalid("A retention snapshot names a pin twice"));
+            }
+        }
+        let mut released = Map::new();
+        for key in snapshot.released_pins {
+            let window = Timestamp(required(key.admit_before, "a released pin's admission window")?);
+            if released.insert(required(key.name, "a released pin's name")?, window).is_some() {
+                return Err(invalid("A retention snapshot names a released pin twice"));
             }
         }
         let raised = match (snapshot.raised_position, snapshot.raised_time) {
@@ -396,7 +409,8 @@ impl Schema for Retention {
                 return Err(invalid("A retention snapshot names a refused pin request twice"));
             }
         }
-        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised, refused })
+        let pins = rtdb_history::pin_leases::PinLeases::restored(pins, released, snapshot.pins_closed.map(Timestamp), refused);
+        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised })
     }
 }
 
@@ -1202,13 +1216,22 @@ mod tests {
     fn retention_erasure_witness_and_catalog_round_trip() -> Result<()> {
         let mut retention = Retention::default();
         retention.set_window(60_000_000)?;
-        retention.refused.insert([4; 32], Timestamp(90));
-        retention.apply_pin("nightly".into(), HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable, settling: None, account: None }, None, rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
+        let limits = rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 };
+        retention.pins.swap(&[rtdb_history::pin_leases::PinKey { name: "released".into(), admit_before: Timestamp(70) }], vec![("nightly".into(), HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable,
+            admit_before: Timestamp(90),
+            settling: Some(rtdb_history::history_pin::PinSettling { request: [4; 32], on: rtdb_history::history_pin::SettlesOn::Refusal, fence: Timestamp(500) }), account: None,
+        }), ("placed".into(), HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(95), at: Some(3), after: Some(1), cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable,
+            admit_before: Timestamp(90),
+            settling: Some(rtdb_history::history_pin::PinSettling { request: [5; 32], on: rtdb_history::history_pin::SettlesOn::Refusal, fence: Timestamp(500) }), account: None,
+        })], limits, None)?;
+        retention.pins.refuse(&[5; 32], None);
         let window = rtdb_history::history_pin::CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?;
-        retention.apply_cursor_pin("cursor".into(), HistoryPinState {
+        retention.pins.take_cursor("cursor".into(), HistoryPinState {
             time: Timestamp(10), expires: window.expires, at: Some(4), after: Some(3), cursor_started: Some(Timestamp(20)), class: rtdb_history::history_pin::PinClass::Read,
-            settling: None, account: None,
-        }, 4, Some(Timestamp(20)), rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
+            admit_before: Timestamp(20), settling: None, account: None,
+        }, limits, 4, Some(Timestamp(20)))?;
         let hold = ScopedHold {
             id: [8; 16], owner: [7; 32], basis: Basis::new([1; 16], 2), valid_at: Timestamp(5), expires_at: Timestamp(50),
             publication: PublicationAddress { table: 3, iid: Iid([4; 16]) }, publication_written: Basis::new([1; 16], 1),
@@ -1216,7 +1239,6 @@ mod tests {
         retention.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor: Timestamp(1) });
         let decoded = Retention::try_decode(&retention.encode()?)?;
         assert_eq!((decoded.scoped, decoded.pins, decoded.window_micros), (retention.scoped.clone(), retention.pins.clone(), retention.window_micros));
-        assert_eq!(decoded.refused, retention.refused);
 
         let mut erasure = Erasure::default();
         erasure.deadlines.insert(4, crate::history::erasure::Due { deadline: Timestamp(400), admitted: Timestamp(100) });

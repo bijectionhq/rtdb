@@ -467,7 +467,10 @@ entity FeedPin {
     -- PinFeed at c answers whether c remains retained and returns the pin's own recorded cut after c.
     -- A recorded PinFeedReply follows the read timing rule (configured principals without fleet observations receive no timed authority) and with fleet observations carries authenticated conservative X-7 ClockBoundsEvidence from DatabaseLog::fleet_clock_bounds() bound to the recorded cut (sealed by PoolSigner on capability routes, unsealed on configured-principal routes; capability routes fail closed Unavailable when bounds or signer are absent).
     -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
-    -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
+    -- A request names its key: the pin id and an admission window, admit_before, about ten minutes ahead whatever its until. Each key is used once (PinKeyIsSingleUse).
+    -- A repeat of the same request answers with the same pin and records nothing. A later window at the same after renews the pin to its until.
+    -- The same pin id at another after refuses PinConflict, as does another request under the live pin's own window.
+    -- ReleaseFeedPin ends the key it names and every earlier window of that pin id. It is recorded for a key that no pin holds too, and never refused for capacity.
     -- An until more than the maximum history window (35 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
     -- R45. Ordering counts one member per live key, in the class the pin names, in the database's pin register under the keeper witness (PinRegisterBudget).
     -- A new ordinary or cursor pin needs a free slot of its class, and a renewal or acknowledgement retains that key's slot in the class that admitted it.
@@ -578,12 +581,24 @@ entity PinRegister {
     read_live: Integer
     durable_live: Integer
     system_live: Integer
+    -- The latest released window of each name, until witnessed time passes it. At most 512 names (RELEASED_PIN_LIMIT).
+    released: Map<String, Integer>
+    -- A release beyond that bound closes the earliest of those windows: a new key at or before it refuses OutOfWindow.
+    closed: Integer?
 
     invariant EachClassStaysWithinItsBudget {
         read_live <= read_budget
         and durable_live <= durable_budget
         and system_live <= system_budget
     }
+}
+
+rule PinKeyIsSingleUse {
+    -- The pin register admits a key only while its window is open: after witnessed_lo, after closed, and after every released window of its name.
+    -- Once a key is released, or its pin lapses or is freed by the receipt it is armed on, or the pin is renewed under a later window, no request under it is admitted again, in whatever order requests arrive.
+    -- The durable fold and the embedded database run one fold, rtdb_history::pin_leases.
+    when: PinRequested(register, class, is_new_key)
+    ensures: not (key.admit_before <= register.released[key.name])
 }
 
 rule PinRegisterBudget {
@@ -832,7 +847,8 @@ rule RecordInPlaceRestore {
     -- The restore record is a durable end for each session and hold claim whose target lies in (cap, marker), and never for a fork or recovery claim: a linked fork child keeps its birth cut and its fork pin.
     -- A history pin's target is its feed or cursor position when it has one, else its time: it ends when that position lies above the cap, or that time after the cap's time.
     -- A scoped hold ends when its basis is a version of this database's line above the cap; a scoped hold on another line's projected basis is kept.
-    -- An ended claim leaves the pin register, so its floor no longer holds history and its name is free: a consumer rebuilding from the cap enrolls the same name below its old cursor as a new claim.
+    -- An ended claim leaves the pin register, so its floor no longer holds history and its name is free: a consumer rebuilding from the cap enrolls the same name under a later window, below its old cursor, as a new claim.
+    -- The restore releases the key of each claim it ends, so a late or repeated request under that key refuses OutOfWindow.
     -- A feed cursor hold so ended ends with its feed at the marker and is never retargeted to the cap; a feed resuming inside the undone interval of a kept or evicted restore is refused feed-restored before any enrollment.
     -- A restore's predecessor version resolves through the retained restore index to a signed opening at its home LSN, strictly below the marker that names it, or the chain is unsealable.
     -- A chain ends at birth, when its oldest entry names no predecessor, or at the authenticated restorable floor.

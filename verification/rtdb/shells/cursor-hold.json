@@ -2,24 +2,20 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/history_pin.rs"
-      ],
-      "require": {
-        "a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)": "let window = CursorPinWindow::starting\\(started, \\(after != 0\\)\\.then_some\\(pin\\.time\\)\\)\\?;\\s*if window\\.expires != pin\\.expires \\{",
-        "a cursor pin is superseded only by a later enrollment of a live cursor pin": "held\\.cursor_started\\.is_some\\(\\) && held\\.at < pin\\.at",
-        "a superseding enrollment never lowers the cut and never ends sooner": "pin\\.time >= held\\.time && pin\\.expires >= held\\.expires",
-        "the superseding enrollment replaces the old hold whole": "Some\\(held\\) if supersedes\\(held, pin\\) => Ok\\(pin\\),"
-      },
-      "forbid": {
-        "a supersession never carries the old deadline forward": "supersedes\\(held, pin\\) => Ok\\(HeldPin"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
         "inside its notice a repeat enrollment is a fresh hold, never the old grant": "witnessed\\.lower\\(\\) < CursorPinWindow::from_expiry\\(pin\\.expires\\)\\.warn_at"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/pin_leases.rs"
+      ],
+      "require": {
+        "a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)": "(?s)let\\s*window\\s*=\\s*CursorPinWindow::starting\\(started,\\s*\\(after\\s*!=\\s*0\\)\\.then_some\\(pin\\.time\\)\\)\\?;.*?if\\s*window\\.expires\\s*!=\\s*pin\\.expires\\s*\\|\\|\\s*!supersedes\\s*\\{",
+        "a cursor pin is superseded only by a later enrollment of a live cursor pin": "held\\.cursor_started\\.is_some\\(\\)\\s*&&\\s*held\\.at\\s*<\\s*pin\\.at",
+        "a superseding enrollment never lowers the cut and never ends sooner": "&&\\s*held\\.after\\s*<=\\s*pin\\.after\\s*&&\\s*pin\\.time\\s*>=\\s*held\\.time\\s*&&\\s*pin\\.expires\\s*>=\\s*held\\.expires\\);"
       }
     }
   ]

@@ -274,30 +274,6 @@ class ProtocolsShellTests(ShellCase):
                 "cell_paths::GRANT_ROOTS => Some(Route::Public)",
                 (f"cell_paths::GRANT_ROOTS | cell_paths::{path} => Some(Route::Public)",))
 
-    def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
-        self.check_rejected_replacements(
-            "change-feed", "a later feed hold deadline is passed to the pin append",
-            "self.pin_from(name, held.time, until, Some(after)).await?;",
-            ("self.pin_from(name, held.time, held.expires, Some(after)).await?;", ""),
-        )
-
-    def test_feed_renewal_must_select_the_later_requested_expiry(self):
-        self.check_rejected_replacements(
-            "change-feed", "a feed renewal selects the requested expiry only when later",
-            "(until > held.expires).then_some(until)",
-            ("(until < held.expires).then_some(until)", "(until > held.expires).then_some(held.expires)"),
-        )
-
-    def test_folding_a_repeated_pin_cannot_take_the_earlier_expiry(self):
-        self.check_rejected_replacements(
-            "change-feed", "folding a repeated pin keeps the later expiry",
-            "expires: held.expires.max(pin.expires)", ("expires: held.expires.min(pin.expires)",),
-        )
-        self.check_rejected_replacements(
-            "change-feed", "folding a repeated pin keeps the later expiry",
-            "at: held.at.or(pin.at)", ("at: pin.at.or(held.at)",),
-        )
-
     def test_history_evidence_calls_pass_decoded_requests(self):
         shell = "history-evidence-requests"
         self.check_rejected_replacements(
@@ -387,9 +363,9 @@ class ProtocolsShellTests(ShellCase):
             ("a named feed pin dispatches only for the decoded database and records after its cursor",
              "if cut.position <= after.0 {", ("if cut.position < after.0 {",)),
             ("a named feed pin release dispatches only for the decoded database",
-             "let after_handoff = request.database == Some(bound);", ("let after_handoff = true;",)),
+             "_ if request.database != Some(bound) => Err(rebound(bound)),", ("",)),
             ("a named feed pin release dispatches only for the decoded database",
-             "release(request.pin_id).await", ("release(0).await",)),
+             "release(request.pin_id, admit_before).await", ("release(0, admit_before).await",)),
         ):
             self.check_rejected_replacements("history-evidence-requests", law, original, mutants)
 

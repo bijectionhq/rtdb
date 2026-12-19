@@ -360,13 +360,13 @@ impl Runner for Adapter {
         Err("family subject member page requires the embedded engine".into())
     }
 
-    async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
+    async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp, admit_before: Timestamp) -> Result<()> {
         use wire::pin_feed_reply::Outcome;
 
         let request = self.request(wire::PinFeedRequest {
             database_id: Bytes::copy_from_slice(&self.target.id), pin_id: pin, after,
             until_micros: Some(until.0), database: self.target.name.clone(),
-            pin_class: rtdb_history::history_pin::PinClass::Read.number(), settlement: None, account: None,
+            pin_class: rtdb_history::history_pin::PinClass::Read.number(), admit_before_micros: Some(admit_before.0), settlement: None, account: None,
         });
         let reply = self.data.pin_feed(request).await?.into_inner();
         match reply.outcome {
@@ -478,11 +478,12 @@ impl Runner for Adapter {
         }
     }
 
-    async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
+    async fn release_feed_pin(&mut self, pin: u64, admit_before: Timestamp) -> Result<()> {
         use wire::release_feed_pin_reply::Outcome;
 
         let request = self.request(wire::ReleaseFeedPinRequest {
             database_id: Bytes::copy_from_slice(&self.target.id), pin_id: pin, database: self.target.name.clone(),
+            admit_before_micros: Some(admit_before.0),
         });
         match self.data.release_feed_pin(request).await?.into_inner().outcome {
             Some(Outcome::Released(_)) => Ok(()),

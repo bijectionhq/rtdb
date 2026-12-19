@@ -59,10 +59,10 @@ impl Runner for Memory {
         Ok(CensusPage { position: page.cut.basis.position(), places: page.places, next: page.next })
     }
 
-    async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
+    async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp, admit_before: Timestamp) -> Result<()> {
         self.now = Timestamp(self.now.0 + 1);
         let request = FeedPinRequest { database: DatabaseId(self.parent.cut().basis.database_id()), client_id: pin, after: Version(after), until,
-            class: rtdb_history::history_pin::PinClass::Read };
+            class: rtdb_history::history_pin::PinClass::Read, admit_before };
         self.parent.pin_feed(request, &PRINCIPAL, rtdb_history::history_pin::PinTerms::default(), self.now)?;
         Ok(())
     }
@@ -139,9 +139,9 @@ impl Runner for Memory {
         }
     }
 
-    async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
+    async fn release_feed_pin(&mut self, pin: u64, admit_before: Timestamp) -> Result<()> {
         self.now = Timestamp(self.now.0 + 1);
-        Ok(self.parent.release_feed_pin(pin, &PRINCIPAL, self.now)?)
+        Ok(self.parent.release_feed_pin(pin, &PRINCIPAL, admit_before, self.now)?)
     }
 
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {

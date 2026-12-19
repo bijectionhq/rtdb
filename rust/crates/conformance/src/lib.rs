@@ -188,7 +188,7 @@ pub enum Operation {
         resume: Option<Mark>,
         save: Mark,
     },
-    PinFeed { pin: u64, after: Mark, until: Timestamp },
+    PinFeed { pin: u64, after: Mark, until: Timestamp, admit_before: Timestamp },
     /// Terminally seal the parent. A shared hosted fixture cannot, so the hosted run skips these vectors.
     Seal,
     SealedIndexedChanges { after: Mark, selection: Selection },
@@ -202,7 +202,7 @@ pub enum Operation {
     /// Enroll a retained change cursor; it holds the floor until acknowledged past or lapsed.
     EnrollCursor { pin: u64, at: Mark },
     PinnedChanges { pin: u64, after: Mark, through: Mark, selection: Selection },
-    ReleaseFeedPin { pin: u64 },
+    ReleaseFeedPin { pin: u64, admit_before: Timestamp },
     /// One census page read under a live feed pin, from the head or a saved continuation.
     HeldCensus {
         pin: u64,
@@ -579,7 +579,7 @@ pub trait Runner {
         limit: NonZeroUsize,
         hold: Option<u64>,
     ) -> impl Future<Output = Result<CensusPage>>;
-    fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> impl Future<Output = Result<()>>;
+    fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp, admit_before: Timestamp) -> impl Future<Output = Result<()>>;
     fn enroll_cursor(&mut self, pin: u64, after: u64) -> impl Future<Output = Result<()>>;
     fn seal(&mut self) -> impl Future<Output = Result<()>>;
     fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> impl Future<Output = Result<SealedWindow>>;
@@ -596,7 +596,7 @@ pub trait Runner {
     fn pinned_changes(
         &mut self, pin: u64, after: u64, through: u64, selection: &Selection,
     ) -> impl Future<Output = Result<Vec<Change>>>;
-    fn release_feed_pin(&mut self, pin: u64) -> impl Future<Output = Result<()>>;
+    fn release_feed_pin(&mut self, pin: u64, admit_before: Timestamp) -> impl Future<Output = Result<()>>;
     fn dues(
         &mut self,
         table: &TableName,
@@ -932,9 +932,9 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 }).collect::<Vec<_>>());
                 assert!(observed.global_cursors.insert(*save, page.cursor).is_none());
             }
-            Operation::PinFeed { pin, after, until } => {
+            Operation::PinFeed { pin, after, until, admit_before } => {
                 assert!(matches!(expected, Expected::Done));
-                runner.pin_feed(*pin, observed.position(after), *until).await?;
+                runner.pin_feed(*pin, observed.position(after), *until, *admit_before).await?;
             }
             Operation::EnrollCursor { pin, at } => {
                 assert!(matches!(expected, Expected::Done));
@@ -1018,9 +1018,9 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 assert_eq!(&window.keys, keys, "{}", vector.name);
                 assert_eq!(window.registry_changed_at, registry_changed_at.map(|mark| observed.position(mark)), "{}", vector.name);
             }
-            Operation::ReleaseFeedPin { pin } => {
+            Operation::ReleaseFeedPin { pin, admit_before } => {
                 assert!(matches!(expected, Expected::Done));
-                runner.release_feed_pin(*pin).await?;
+                runner.release_feed_pin(*pin, *admit_before).await?;
             }
             Operation::HeldCensus { pin, table, resume, limit, witness, continuation } => {
                 use rtdb_typed::place_census::{Next, Start};

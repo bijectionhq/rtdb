@@ -257,13 +257,14 @@ impl TestBackend {
                 after: Version(1),
                 until: Timestamp(99),
                 class: rtdb_history::history_pin::PinClass::Read,
+                admit_before: Timestamp(98),
             }
         );
         Ok(self.recorded_hold.clone())
     }
 
-    async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
-        assert_eq!(pin_id, 3);
+    async fn release_feed_pin(&self, pin_id: u64, admit_before: rtdb_value::timestamp::Timestamp) -> Outcome<()> {
+        assert_eq!((pin_id, admit_before.0), (3, 98));
         Ok(())
     }
 }
@@ -294,7 +295,7 @@ impl TestBackend {
     }
 
     async fn release_feed_pin_verb(&self, request: proto::ReleaseFeedPinRequest) -> Result<Answered<proto::ReleaseFeedPinReply>, Status> {
-        verbs::release_feed_pin(BOUND, DecodedReleaseFeedPin::from(&request), |pin_id| self.release_feed_pin(pin_id)).await
+        verbs::release_feed_pin(BOUND, DecodedReleaseFeedPin::from(&request), |pin_id, admit_before| self.release_feed_pin(pin_id, admit_before)).await
     }
 }
 
@@ -732,7 +733,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
             database_id: Bytes::from_static(&DATABASE),
             pin_id: 3,
             after: 1,
-            until_micros: Some(99),
+            until_micros: Some(99), admit_before_micros: Some(98),
             pin_class: rtdb_history::history_pin::PinClass::Read.number(),
             ..Default::default()
         },
@@ -744,7 +745,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         hold.outcome,
         Some(proto::pin_feed_reply::Outcome::Recorded(cut(2)))
     );
-    let unhold = backend.release_feed_pin_verb(proto::ReleaseFeedPinRequest { database_id: to_wire(BOUND), pin_id: 3, ..Default::default() },
+    let unhold = backend.release_feed_pin_verb(proto::ReleaseFeedPinRequest { database_id: to_wire(BOUND), pin_id: 3, admit_before_micros: Some(98), ..Default::default() },
     ).await.unwrap().reply;
     assert_eq!(unhold.database_id, to_wire(BOUND));
     assert_eq!(unhold.outcome, Some(proto::release_feed_pin_reply::Outcome::Released(proto::Empty {})));
@@ -866,7 +867,7 @@ async fn adapter_control_replies_reject_a_feed_pin_at_or_before_its_cursor() {
         database_id: Bytes::from_static(&DATABASE),
         pin_id: 3,
         after: 1,
-        until_micros: Some(99),
+        until_micros: Some(99), admit_before_micros: Some(98),
         pin_class: rtdb_history::history_pin::PinClass::Read.number(),
         ..Default::default()
     };
@@ -2153,17 +2154,34 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
 }
 
 #[tokio::test]
+async fn hold_and_unhold_without_an_admission_window_are_invalid_before_dispatch() {
+    let database_id = Bytes::from_static(&DATABASE);
+    let hold = DecodedPinFeed::from(&proto::PinFeedRequest {
+        database_id: database_id.clone(), until_micros: Some(23),
+        pin_class: rtdb_history::history_pin::PinClass::Read.number(), ..Default::default()
+    });
+    let unhold = DecodedReleaseFeedPin::from(&proto::ReleaseFeedPinRequest { database_id, pin_id: 3, ..Default::default() });
+    let held = verbs::pin_feed(BOUND, hold, |_| async { panic!("dispatched an unkeyed hold") }).await.unwrap();
+    let released = verbs::release_feed_pin(BOUND, unhold, |_, _| async { panic!("dispatched an unkeyed unhold") }).await.unwrap();
+    assert!(!held.handed_off && !released.handed_off);
+    let Some(proto::pin_feed_reply::Outcome::Refusal(hold)) = held.reply.outcome else { panic!("expected PinFeed refusal") };
+    let Some(proto::release_feed_pin_reply::Outcome::Refusal(unhold)) = released.reply.outcome else { panic!("expected ReleaseFeedPin refusal") };
+    assert_eq!(hold.reason, Some(Reason::InvalidRequest(proto::Empty {})));
+    assert_eq!(unhold.reason, Some(Reason::InvalidRequest(proto::Empty {})));
+}
+
+#[tokio::test]
 async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
     for database_id in [Bytes::from_static(&[8; 16]), Bytes::from_static(&[8; 15])] {
         let hold = DecodedPinFeed::from(&proto::PinFeedRequest {
-            database_id: database_id.clone(), until_micros: Some(23),
+            database_id: database_id.clone(), until_micros: Some(23), admit_before_micros: Some(23),
             pin_class: rtdb_history::history_pin::PinClass::Read.number(), ..Default::default()
         });
         let unhold = DecodedReleaseFeedPin::from(&proto::ReleaseFeedPinRequest {
             database_id: database_id.clone(), ..Default::default()
         });
         let held = verbs::pin_feed(BOUND, hold, |_, _| async { panic!("dispatched a rebound hold") }).await.unwrap();
-        let released = verbs::release_feed_pin(BOUND, unhold, |_| async { panic!("dispatched a rebound unhold") }).await.unwrap();
+        let released = verbs::release_feed_pin(BOUND, unhold, |_, _| async { panic!("dispatched a rebound unhold") }).await.unwrap();
         assert!(!held.handed_off);
         assert!(!released.handed_off);
         assert_eq!(held.reply.database_id, database_id);

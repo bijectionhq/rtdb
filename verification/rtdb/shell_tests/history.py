@@ -2184,19 +2184,18 @@ class HistoryShellTests(ShellCase):
     def test_durable_cursor_pin_generation_progress_and_expiry(self):
         law = "a durable cursor pin moves a live generation forward without changing its deadline"
         for original, replacement in (
-            ("|| !pin.holds(witnessed)", ""),
-            ("if window.expires != pin.expires", "if false"),
-            ("held.at == pin.at && held.cursor_started == pin.cursor_started", "true"),
-            ("held.expires == pin.expires && held.after.is_some_and(|previous| after > previous)", "true"),
-            ("|previous| after > previous", "|previous| after >= previous"),
-            ("&& pin.time >= held.time => Ok(pin)", "=> Ok(pin)"),
+            ("if !pin.holds(witnessed) {", "if false {"),
+                        ("held.at == pin.at && held.cursor_started == pin.cursor_started", "true"),
+            ("held.expires == pin.expires && held.after < pin.after", "true"),
+            ("held.after < pin.after", "held.after <= pin.after"),
+            ("held.after < pin.after && pin.time >= held.time)", "held.after < pin.after)"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
         self.check_rejected_replacements(
             "fold-meta",
             "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
-            "self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;",
-            ("self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;",),
+            "self.retention.pins.take_cursor(record.name, pin, self.limits.pins, position, self.witness.0)?;",
+            ("self.retention.pins.swap(&[], vec![(record.name, pin)], self.limits.pins, self.witness.0)?;",),
         )
         self.check_rejected_replacements(
             "fold-meta",
@@ -2208,15 +2207,15 @@ class HistoryShellTests(ShellCase):
         body = (
             "    fn witness(&mut self, lo: Timestamp) {\n"
             "        self.witness.witness(lo);\n"
-            "        self.retention.expire_pins(self.witness.0);\n"
+            "        self.retention.pins.expire(self.witness.0);\n"
             "    }"
         )
         self.check_rejected_replacements(
             "fold-meta", "Witnessed expires pins at the newly folded lower bound",
             body, (body.replace(
                 "        self.witness.witness(lo);\n"
-                "        self.retention.expire_pins(self.witness.0);",
-                "        self.retention.expire_pins(self.witness.0);\n"
+                "        self.retention.pins.expire(self.witness.0);",
+                "        self.retention.pins.expire(self.witness.0);\n"
                 "        self.witness.witness(lo);",
             ),),
         )
@@ -2370,8 +2369,8 @@ class HistoryShellTests(ShellCase):
              "hold(FloorHolder::PinnedCut, retention_version_at(head, &self.buffers, time).await?.0);",
              ("hold(FloorHolder::PinnedCut, batch_at(head, &self.buffers, time).await?.0);",)),
             ("floor-raise", "pin admission compares the cursor or surviving held version against the version floor",
-             "None => retention_version_at(head, &self.database.buffers, time).await?.0,",
-             ("None => batch_at(head, &self.database.buffers, time).await?.0,",)),
+             "None => retention_version_at(self.database.state().transactions.head(), &self.database.buffers, time).await?.0,",
+             ("None => batch_at(self.database.state().transactions.head(), &self.database.buffers, time).await?.0,",)),
             ("floor-raise", "the projected floor is clamped by the cursor or surviving held version",
              "None => retention_version_at(head, &self.buffers, pin.time).await?.0,",
              ("None => batch_at(head, &self.buffers, pin.time).await?.0,",)),
@@ -2675,10 +2674,6 @@ class HistoryShellTests(ShellCase):
             shell, "applying per-family schema admission invokes AdmittedSchemas apply",
             "next.index_mut().admitted = self.index.admitted.apply(admission, inventory)?;",
             ("",),
-        )
-        self.check_rejected_replacements(
-            shell, "expiry removes every pin that no longer holds",
-            "for name in expired {\n            self.pins.remove(&name);\n        }", ("",),
         )
         self.check_rejected_replacements(
             shell, "fork visibility names the selected cut while keeping the pinned root version (SHARD-v2 R60 P1 §4)",

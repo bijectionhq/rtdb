@@ -489,8 +489,7 @@ mod tests {
         let held = StagingRoot::new(Some(directory.clone()), 2048, None, Some(custody)).unwrap();
         let stage = StagingRootEdit::new(StagingRoot::EMPTY, held.clone());
         let pin = HistoryPin {
-            name: "reader".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
-            settling: None, account: None,
+            name: "reader".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, admit_before: 100, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None,
         };
         let head = initial.fold_control(&control_section(&pin), 6).unwrap()
             .fold_control(&control_section(&stage), 7).unwrap();

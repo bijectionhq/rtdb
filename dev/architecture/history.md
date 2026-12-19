@@ -219,6 +219,13 @@ A holder never counts the register itself: the one occupancy figure is the regis
 A renewal of the same pin uses its existing slot.
 A submission that places one pin and releases another takes one slot for both until its receipt settles them, so a full class or account can still replace a pin.
 Both pins hold until then, so at most twice the slots are live.
+`PinFeed` and `ReleaseFeedPin` name a single-use key: the pin id and an admission window, `admit_before_micros`, which the holder sets about ten minutes ahead.
+A release ends its key and every earlier window of that id, whether or not their requests have arrived, so a late or repeated `PinFeed` cannot take back a slot that its owner released.
+A lapse ends a key in the same way, as does a receipt that frees the pin or an in-place restore that undoes it: its holder enrolls again under a later window.
+The register remembers the latest released window of each name until witnessed time passes it, for at most 512 names (`RELEASED_PIN_LIMIT`).
+One more release closes the earliest of those windows to every name, so a full memory never refuses a release: it refuses only a request that has been in flight longer than 512 later releases, with `OutOfWindow`, and its holder asks again under a later window.
+A repeat of the same request records nothing, and a later window renews the pin or takes the id again.
+The durable head and the embedded database run one fold, `rtdb_history::pin_leases`.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
 It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the 35-day maximum history window after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
 An embedded cursor enrollment shares that register's `read` class and collection floor.

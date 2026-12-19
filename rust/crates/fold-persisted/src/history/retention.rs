@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
-use rtdb_history::history_pin::{HistoryPinState, MAX_HISTORY_WINDOW};
+use rtdb_history::{history_pin::MAX_HISTORY_WINDOW, pin_leases::PinLeases};
 
 use crate::meta::{DEFAULT_HISTORY_WINDOW, Map};
 
@@ -14,15 +14,12 @@ use super::{DbHead, HeldScope};
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {
     pub(crate) scoped: Map<([u8; 32], [u8; 16]), HeldScope>,
-    /// The named holds on this database's own history, each at the system time it holds from, until it expires.
-    pub(crate) pins: Map<String, HistoryPinState>,
+    /// The named holds on this database's own history and the keys their owners released.
+    pub(crate) pins: PinLeases,
     /// How far back in system time compaction keeps superseded versions in the current files.
     pub(crate) window_micros: u64,
     /// The history floor the last `HistoryFloorRaised` raised this database's history to, if any.
     pub(crate) raised: Option<RaisedFloor>,
-    /// Requests a definite refusal fenced (`HistoryPinRequestRefused`), by settling digest, each until the latest expiry
-    /// among the placements that refusal freed: no attempt under the request's key applies before then.
-    pub(crate) refused: Map<[u8; 32], Timestamp>,
 }
 
 /// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.
@@ -78,12 +75,13 @@ impl Retention {
     /// feed or cursor position ends when that position lies above the cap, and one at a time when the time lies after the
     /// cap's; a scoped hold ends when its basis is a version of this line above the cap. A claim at or below the cap, and a
     /// scoped hold on a projected basis of another line, stays. An ended name is free: its consumer, rebuilding from the cap,
-    /// enrolls it again as a new claim below its old cursor.
-    pub(crate) fn end_undone_claims(&mut self, database: [u8; 16], position: u64, cap: Timestamp) {
-        self.pins = self.pins.iter().filter(|(_, pin)| match pin.after {
-            Some(after) => after <= position,
-            None => pin.time <= cap,
-        }).map(|(name, pin)| (name.clone(), *pin)).collect();
+    /// enrolls it again under a later window as a new claim below its old cursor. The keys a restore ended are released, so a
+    /// late request under one takes no slot, and a key released before the restore stays released.
+    pub(crate) fn end_undone_claims(&mut self, database: [u8; 16], position: u64, cap: Timestamp, witnessed: Option<Timestamp>) {
+        self.pins.end_undone(|pin| match pin.after {
+            Some(after) => after > position,
+            None => pin.time > cap,
+        }, witnessed);
         self.scoped = self.scoped.iter().filter(|(_, held)| {
             held.hold.basis.database_id() != database || held.hold.basis.position() <= position
         }).map(|(key, held)| (*key, held.clone())).collect();

@@ -1716,7 +1716,7 @@ impl DataService {
             move |call, body, _, _| async move {
                 let bound = call.database_id();
                 let request = DecodedReleaseFeedPin::from(&body);
-                let released = verbs::release_feed_pin(bound, request, |pin_id| call.release_feed_pin(pin_id));
+                let released = verbs::release_feed_pin(bound, request, |pin_id, admit_before| call.release_feed_pin(pin_id, admit_before));
                 let answered = released.await?;
                 Ok(answered.reply)
             },

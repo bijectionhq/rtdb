@@ -1572,20 +1572,13 @@ class WriterShellTests(ShellCase):
         shell = "cursor-hold"
         for law, original, mutants in (
             ("a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)",
-             "if window.expires != pin.expires {", ("if false {",)),
+             "if window.expires != pin.expires || !supersedes {", ("if !supersedes {", "if window.expires != pin.expires {")),
             ("a cursor pin is superseded only by a later enrollment of a live cursor pin",
              "held.cursor_started.is_some() && held.at < pin.at", ("held.at < pin.at", "held.cursor_started.is_some() && held.at <= pin.at")),
             ("a superseding enrollment never lowers the cut and never ends sooner",
              "pin.time >= held.time && pin.expires >= held.expires", ("pin.time >= held.time", "pin.expires >= held.expires", "true")),
-            ("the superseding enrollment replaces the old hold whole",
-             "Some(held) if supersedes(held, pin) => Ok(pin),",
-             ("Some(held) if false => Ok(pin),", "Some(held) if supersedes(held, pin) => Ok(held),")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-        self.check_forbidden_replacements(
-            shell, "a supersession never carries the old deadline forward",
-            "Some(held) if supersedes(held, pin) => Ok(pin),",
-            ("Some(held) if supersedes(held, pin) => Ok(HeldPin { expires: held.expires.max(pin.expires), ..pin }),",))
         for law, original, mutants in (
             ("inside its notice a repeat enrollment is a fresh hold, never the old grant",
              "&& witnessed.lower() < CursorPinWindow::from_expiry(pin.expires).warn_at", ("&& true",)),

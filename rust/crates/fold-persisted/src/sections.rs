@@ -47,6 +47,8 @@ pub struct HistoryPin {
     /// The request whose receipt settles the pin ([`rtdb_history::history_pin::settle_pin`]).
     pub settling: Option<rtdb_history::history_pin::PinSettling>,
     pub account: Option<rtdb_history::history_pin::PinAccount>,
+    /// With the name, the pin's single-use key.
+    pub admit_before: i64,
 }
 
 impl Schema for HistoryPin {
@@ -67,6 +69,7 @@ impl Schema for HistoryPin {
             settling_fence: self.settling.map(|settling| settling.fence.0),
             account: self.account.map(|account| account.id.to_vec()),
             account_quota: self.account.map(|account| account.quota),
+            admit_before: Some(self.admit_before),
         }.encode_to_vec())
     }
 
@@ -85,6 +88,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
         let class = rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?;
         let settling = settling_of(pin.settling_request, pin.settles_on, pin.settling_fence)?;
         let account = account_of(pin.account, pin.account_quota)?;
+        let admit_before = pin.admit_before.ok_or_else(|| invalid("A history pin requires its admission window"))?;
         Ok(Self {
             name,
             time,
@@ -95,6 +99,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
             class,
             settling,
             account,
+            admit_before,
         })
     }
 }
@@ -125,18 +130,18 @@ pub(crate) fn account_of(id: Option<Vec<u8>>, quota: Option<u32>) -> Result<Opti
     }
 }
 
-/// Drops the named history pin.
+/// Ends the named history pin's key and every earlier key of that name, held or not.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HistoryPinReleased {
-    pub name: String,
-}
+pub struct HistoryPinReleased(pub rtdb_history::pin_leases::PinKey);
 
 impl Schema for HistoryPinReleased {
     const NAME: &'static str = HISTORY_PIN_RELEASED_NAME;
     const ID: SchemaId = HISTORY_PIN_RELEASED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::HistoryPinReleased { name: Some(self.name.clone()) }.encode_to_vec())
+        Ok(proto::HistoryPinReleased {
+            name: Some(self.0.name.clone()), admit_before: Some(self.0.admit_before.0),
+        }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -149,7 +154,8 @@ impl TryFrom<proto::HistoryPinReleased> for HistoryPinReleased {
 
     fn try_from(released: proto::HistoryPinReleased) -> Result<Self> {
         let name = released.name.ok_or_else(|| invalid("A history pin release requires its name"))?;
-        Ok(Self { name })
+        let window = released.admit_before.ok_or_else(|| invalid("A history pin release requires its admission window"))?;
+        Ok(Self(rtdb_history::pin_leases::PinKey { name, admit_before: Timestamp(window) }))
     }
 }
 
@@ -460,8 +466,7 @@ mod tests {
 
         let pin = HistoryPin {
             name: "nightly".into(), time: 150, expires: 350,
-            after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable,
-            settling: None, account: None,
+            after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable, admit_before: 300, settling: None, account: None,
         };
         let framed = Framed::encode(&pin)?.into_untyped();
         assert_eq!(framed.decode::<HistoryPin>()?, pin);
@@ -483,19 +488,22 @@ mod tests {
             original_at: Some(Version(8)),
             cursor_started: Some(33),
             class: rtdb_history::history_pin::PinClass::Read,
-            settling: None, account: None,
+            admit_before: 33, settling: None, account: None,
         };
         assert_eq!(HistoryPin::try_decode(&pin.encode().unwrap()).unwrap(), pin);
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), admit_before: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), admit_before: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), admit_before: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err());
 
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None, settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err(),
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None, admit_before: Some(1), settling_request: None, settles_on: None, settling_fence: None, account: None, account_quota: None }.encode_to_vec()).is_err(),
             "a pin names its register class");
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), admit_before: None }.encode_to_vec()).is_err(),
+            "a pin names its admission window");
 
-        let released = HistoryPinReleased { name: "nightly".into() };
+        let released = HistoryPinReleased(rtdb_history::pin_leases::PinKey { name: "nightly".into(), admit_before: Timestamp(7) });
         assert_eq!(HistoryPinReleased::try_decode(&released.encode().unwrap()).unwrap(), released);
-        assert!(HistoryPinReleased::try_decode(&proto::HistoryPinReleased { name: None }.encode_to_vec()).is_err());
+        assert!(HistoryPinReleased::try_decode(&proto::HistoryPinReleased { name: None, admit_before: Some(7) }.encode_to_vec()).is_err());
+        assert!(HistoryPinReleased::try_decode(&proto::HistoryPinReleased { name: Some("nightly".into()), admit_before: None }.encode_to_vec()).is_err());
         let refused = HistoryPinRequestRefused { request: [3; 32] };
         assert_eq!(HistoryPinRequestRefused::try_decode(&refused.encode().unwrap()).unwrap(), refused);
         assert!(HistoryPinRequestRefused::try_decode(&proto::HistoryPinRequestRefused { request: Some(vec![3; 31]) }.encode_to_vec()).is_err());

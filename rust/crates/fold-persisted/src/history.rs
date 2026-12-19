@@ -468,7 +468,7 @@ impl IndexHead {
 
     pub fn history_window(&self) -> std::time::Duration { self.retention.history_window() }
 
-    pub fn history_pin(&self, name: &str) -> Option<HistoryPinState> { self.retention.pins.get(name).copied() }
+    pub fn history_pin(&self, name: &str) -> Option<HistoryPinState> { self.retention.pins.held().get(name).copied() }
 
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.erasure.applied_erase_mask(ancestor) }
 
@@ -573,7 +573,7 @@ impl IndexHead {
     /// Folds the keeper witness of the entry's header: the bound never falls, and the pins it passes expire.
     fn witness(&mut self, lo: Timestamp) {
         self.witness.witness(lo);
-        self.retention.expire_pins(self.witness.0);
+        self.retention.pins.expire(self.witness.0);
     }
 
     /// Routes one read-relevant section to the register that owns it. `previous` is the cut the entry folds over, at
@@ -590,10 +590,9 @@ impl IndexHead {
             IndexFamily::HistoryPin(record) => {
                 let position = self.cut.basis.position();
                 let (after, original_at) = (record.after.map(|after| after.0), record.original_at.map(|at| at.0));
-                if original_at.is_some_and(|at| at >= position
-                    || (record.cursor_started.is_none() && after.is_some_and(|cursor| at <= cursor)))
-                {
-                    return Err(invalid("A history pin renewal names an invalid original position"));
+                // Only a move of a cursor enrollment names an earlier record: a renewal keeps the held pin's own position.
+                if original_at.is_some_and(|at| at >= position || record.cursor_started.is_none()) {
+                    return Err(invalid("A history pin names an invalid original position"));
                 }
                 let pin = HistoryPinState {
                     time: Timestamp(record.time),
@@ -604,15 +603,18 @@ impl IndexHead {
                     class: record.class,
                     settling: record.settling,
                     account: record.account,
+                    admit_before: Timestamp(record.admit_before),
                 };
                 if pin.cursor_started.is_some() {
-                    self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;
+                    self.retention.pins.take_cursor(record.name, pin, self.limits.pins, position, self.witness.0)?;
                 } else {
-                    self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;
+                    self.retention.pins.swap(&[], vec![(record.name, pin)], self.limits.pins, self.witness.0)?;
                 }
             }
-            IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witness.0),
-            IndexFamily::HistoryPinRequestRefused(record) => self.retention.refuse_request(&record.request, self.witness.0),
+            IndexFamily::HistoryPinReleased(record) => {
+                self.retention.pins.swap(&[record.0], Vec::new(), self.limits.pins, self.witness.0)?;
+            }
+            IndexFamily::HistoryPinRequestRefused(record) => self.retention.pins.refuse(&record.request, self.witness.0),
             IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
             IndexFamily::HistoryFloorRaised(record) => {
                 self.retention.raise_floor(retention::RaisedFloor {
@@ -1406,8 +1408,7 @@ mod tests {
         let retention = Entry::new(vec![
             Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap().into_untyped(),
             Framed::encode(&HistoryPin {
-                name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
-                settling: None, account: None,
+                name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, admit_before: 100, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None,
             }).unwrap().into_untyped(),
             Framed::encode(&Punctured {
                 issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2),
@@ -1419,7 +1420,7 @@ mod tests {
         assert_eq!(after_retention.index().catalog().punctured().len(), 1);
 
         let drop_pin = Entry::new(vec![
-            Framed::encode(&HistoryPinReleased { name: "nightly".into() }).unwrap().into_untyped(),
+            Framed::encode(&HistoryPinReleased(rtdb_history::pin_leases::PinKey { name: "nightly".into(), admit_before: Timestamp(1) })).unwrap().into_untyped(),
         ]).unwrap();
         let after_drop = after_retention.fold(Cut::new([1; 16], 4), None, None, &drop_pin, &inventory).unwrap();
         assert!(after_drop.index().history_pin("nightly").is_none());
@@ -1633,7 +1634,7 @@ mod tests {
         let inventory = crate::catalog::roots::base_inventory();
         let limits = crate::meta::HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits);
-        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None })
+        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, admit_before: 100, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None })
             .unwrap().into_untyped();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();

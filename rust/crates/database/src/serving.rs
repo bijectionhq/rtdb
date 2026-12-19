@@ -733,9 +733,10 @@ impl AdapterLifecyclePort<'_> {
     /// register class its holder declared.
     pub async fn pin_feed(
         &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,
-        terms: rtdb_history::history_pin::PinTerms, cancellation: &CancellationToken,
+        terms: rtdb_history::history_pin::PinTerms, admit_before: Timestamp,
+        cancellation: &CancellationToken,
     ) -> Result<rtdb_value::coord::TimedCut> {
-        self.0.pin_feed(name, after, until, class, terms, cancellation).await
+        self.0.pin_feed(name, after, until, class, terms, admit_before, cancellation).await
     }
 
     pub async fn update_cursor_pin(
@@ -744,9 +745,9 @@ impl AdapterLifecyclePort<'_> {
         self.0.serve(self.0.handle.update_cursor_pin(name, command)).await
     }
 
-    /// Release a feed pin by its scoped name. Releasing an absent pin succeeds.
-    pub async fn release_pin(&self, name: String, cancellation: &CancellationToken) -> Result<()> {
-        self.0.release_pin(name, cancellation).await
+    /// Ends a feed pin's key under its scoped name, whether or not the pin is held.
+    pub async fn release_feed(&self, key: rtdb_history::pin_leases::PinKey, cancellation: &CancellationToken) -> Result<()> {
+        self.0.release_feed(key, cancellation).await
     }
 
     /// A submission's definite refusal with no receipt settles the pins armed on it and fences its key
@@ -2047,13 +2048,14 @@ impl HostedDatabase {
 impl HostedDatabase {
     async fn pin_feed(
         &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,
-        terms: rtdb_history::history_pin::PinTerms, _cancellation: &CancellationToken,
+        terms: rtdb_history::history_pin::PinTerms, admit_before: Timestamp,
+        _cancellation: &CancellationToken,
     ) -> Result<rtdb_value::coord::TimedCut> {
-        self.serve(async { self.handle.pin_feed(&name, after, until, class, terms).await }).await
+        self.serve(async { self.handle.pin_feed(&name, after, until, class, terms, admit_before).await }).await
     }
 
-    async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
-        self.serve(async { self.handle.release_pin(&name).await }).await
+    async fn release_feed(&self, key: rtdb_history::pin_leases::PinKey, _cancellation: &CancellationToken) -> Result<()> {
+        self.serve(async { self.handle.release_feed(key).await }).await
     }
 
     /// Reads the register from the linearizable head, judged at a fresh keeper witness like every retention decision.

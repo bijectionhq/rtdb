@@ -566,10 +566,9 @@ message SealedChangesRegistryChanged {
 message PinFeedRequest {
   bytes database_id = 1;
   // Identity of this durable pin, scoped to the authenticated principal.
-  // Repeating a live pin at the same cursor returns the original recorded cut.
-  // A later expiry within the maximum history window renews the pin.
-  // An earlier or equal expiry leaves the pin unchanged.
-  // The same identity with another cursor is refused PinConflict.
+  // Repeating a live pin returns the original recorded cut.
+  // A later admit_before_micros renews the pin to this until_micros, or takes the identity again after a release.
+  // A live identity with another cursor is refused PinConflict, as is another request under the same admit_before_micros.
   uint64 pin_id = 2;
   uint64 after = 3;
   // Required. The pin expires once the folded keeper-witnessed lower bound on
@@ -591,6 +590,10 @@ message PinFeedRequest {
   // on its commit) is not charged against its replacement. The account's charge is the count of its live pins: no
   // separate counter. Absent charges no account; a renewal that names none keeps the pin's account.
   PinAccount account = 8;
+  // Required, about ten minutes ahead whatever until_micros is. With pin_id, the single-use key of this request: it is refused OutOfWindow once
+  // witnessed time reaches this instant, once the key is released, or once the pin is renewed under a later one.
+  // Name an instant about ten minutes ahead. An absent one is refused InvalidRequest.
+  optional sint64 admit_before_micros = 9;
 }
 
 // A pin's quota account, scoped to the authenticated principal: the holder's own name for it and its installed quota.
@@ -630,7 +633,8 @@ message PinFeedReply {
   ClockBoundsEvidence clock_bounds = 3;
 }
 
-// Releases a feed pin.
+// Releases a feed pin: ends the key (pin_id, admit_before_micros) and every earlier key of pin_id.
+// Every request under those keys is refused from then on, even one that arrives after the release.
 
 message ReleaseFeedPinRequest {
   bytes database_id = 1;
@@ -638,12 +642,15 @@ message ReleaseFeedPinRequest {
   uint64 pin_id = 2;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 3;
+  // Required. The latest admit_before_micros this holder sent for pin_id. A holder that lost it names a later instant.
+  // An absent one is refused InvalidRequest.
+  optional sint64 admit_before_micros = 4;
 }
 
 message ReleaseFeedPinReply {
   bytes database_id = 100;
   oneof outcome {
-    // The pin is released, or was already absent under this principal.
+    // The keys are ended. This principal may have held no pin under them.
     Empty released = 1;
     Refusal refusal = 2;
   }
