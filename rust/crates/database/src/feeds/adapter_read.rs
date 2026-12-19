@@ -1411,7 +1411,8 @@ impl SectionSource for DurableSections<'_> {
 
 
     async fn primary_rows(
-        &self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, live_at: Option<Timestamp>, budget: &mut ReadBudget,
+        &self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, valid: rtdb_typed::filter::ValidSelect,
+        live_at: Option<Timestamp>, budget: &mut ReadBudget,
     ) -> Result<RowWindow> {
         let table = def.def.table.table_ref();
         let mut window = RowWindow::new(limit);
@@ -1440,6 +1441,7 @@ impl SectionSource for DurableSections<'_> {
                     &table,
                     self.cut,
                     &[key_seek],
+                    valid,
                     &counts,
                     Some(&mut allowance),
                     &mut budget.0,
@@ -1450,7 +1452,7 @@ impl SectionSource for DurableSections<'_> {
                 ).await?.entries.into_iter().next().expect("one storage-key range")
             } else {
                 self.range.seek_projected(
-                    &table, &[seek], &counts, Some(&mut allowance), budget,
+                    &table, &[seek], valid, &counts, Some(&mut allowance), budget,
                     typed_put(def, visibility, access), put_bytes,
                 ).await?.entries.into_iter().next().expect("one storage-key range")
             };
@@ -1518,7 +1520,7 @@ async fn seek_rank_rows(
     let visibility = visibility_at_cut(head, &table, cut.basis);
     let access = scope.for_table(visibility.is_some());
     let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-        head.fold(), storage.engine_files(), &table, cut, &seeks, &|_| true, None, &mut budget.0,
+        head.fold(), storage.engine_files(), &table, cut, &seeks, rtdb_typed::filter::ValidSelect::All, &|_| true, None, &mut budget.0,
         zone_map, stats, typed_put(def, visibility, access), put_bytes,
     ).await?.entries;
     let mut entries = Vec::with_capacity(found.len());
@@ -2977,6 +2979,7 @@ async fn eval_primary_columnar(
             &table,
             source.cut,
             &[seek],
+            query.predicate.valid,
             &counts,
             Some(&mut allowance),
             &mut budget.0,

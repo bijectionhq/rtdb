@@ -1145,16 +1145,16 @@ impl<'a> Reader<'a> {
             && header.position.is_none_or(|position| position.transaction.0 <= self.position);
         for segment in self.snapshot.iter_segments(table) {
             for (index, &iid) in iids.iter().enumerate() {
-                let mut located = Vec::new();
-                for source in segment.iid_sources(iid, &self.memory)? {
-                    if let Some(allowance) = allowance.as_deref_mut() { allowance.examine_history_header()?; }
-                    located.push(source?);
-                }
+                // Headers are ordered newest first from the segment's index, which decodes no row. Each one examined
+                // is charged; once the history no longer wants a version, every older one is left unexamined.
+                let mut located = segment.iid_sources(iid, &self.memory)?.collect::<Result<Vec<_>>>()?;
                 located.sort_by(|(left, _), (right, _)| {
                     visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
                 });
                 for (header, row) in located {
-                    if !admitted(header) || !histories[index].wants(&header) { continue; }
+                    if let Some(allowance) = allowance.as_deref_mut() { allowance.examine_history_header()?; }
+                    if !histories[index].wants(&header) { break; }
+                    if !admitted(header) { continue; }
                     let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
                     if A::ENABLED {
                         let canonical = rtdb_format::page_directory::canonical_event_batch_row_bytes(row.batch.view(), row.row)?;
@@ -1171,7 +1171,7 @@ impl<'a> Reader<'a> {
                 .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
                 .map(|page| (page.page, page.iids, page.max_system_from))
                 .collect::<Vec<_>>();
-            if versions == SeekVersions::Visible {
+            if versions.visible() {
                 pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
             }
             for (page, bounds, newest) in pages {
@@ -1275,7 +1275,7 @@ impl<'a> Reader<'a> {
                 .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
                 .map(|page| (page.page, page.iids, page.max_system_from))
                 .collect::<Vec<_>>();
-            if versions == SeekVersions::Visible {
+            if versions.visible() {
                 pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
             }
             let mut pending = pages.into_iter().peekable();
@@ -1516,6 +1516,14 @@ pub(super) enum SeekVersions {
     Retained,
     /// The versions a read at the cut sees ([`visible::VisibleHistory`]).
     Visible,
+    /// The versions a read at the cut sees within the valid time it asks for
+    /// ([`rtdb_typed::changes::HistoryWindow`]).
+    VisibleWithin(rtdb_typed::filter::ValidSelect),
+}
+
+impl SeekVersions {
+    /// Whether a key's history stops at the version that settles it.
+    pub(super) fn visible(self) -> bool { !matches!(self, Self::Retained) }
 }
 
 /// One key's history as a seek gathers it.
@@ -1608,6 +1616,8 @@ impl<E: HistoryEvent> SoughtHistory<E> {
         match versions {
             SeekVersions::Retained => Self::Retained(Vec::new()),
             SeekVersions::Visible => Self::Visible(visible::VisibleHistory::default()),
+            SeekVersions::VisibleWithin(valid) =>
+                Self::Visible(visible::VisibleHistory::within(rtdb_typed::changes::HistoryWindow::of(valid))),
         }
     }
 

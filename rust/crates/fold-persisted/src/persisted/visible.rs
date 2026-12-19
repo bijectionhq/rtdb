@@ -37,10 +37,20 @@ impl HistoryEvent for StoredEvent {
 pub(super) struct VisibleHistory<E> {
     events: Vec<E>,
     settled: bool,
+    /// The valid time the read asks for. The stop rule is the one every row read shares
+    /// ([`rtdb_typed::changes::HistoryWindow`]).
+    window: rtdb_typed::changes::HistoryWindow,
 }
 
 impl<E> Default for VisibleHistory<E> {
-    fn default() -> Self { Self { events: Vec::new(), settled: false } }
+    fn default() -> Self { Self::within(rtdb_typed::changes::HistoryWindow::always()) }
+}
+
+impl<E> VisibleHistory<E> {
+    /// The history a read over `window` needs.
+    pub(super) fn within(window: rtdb_typed::changes::HistoryWindow) -> Self {
+        Self { events: Vec::new(), settled: false, window }
+    }
 }
 
 impl<E: HistoryEvent> VisibleHistory<E> {
@@ -67,21 +77,19 @@ impl<E: HistoryEvent> VisibleHistory<E> {
         self.events
     }
 
-    /// Truncates the held versions after the first that settles the key: an erase, or the version whose valid time,
-    /// with the newer versions', covers every valid instant.
+    /// Truncates the held versions after the first that settles the key for the read's window: an erase, or the
+    /// version whose valid time, with the newer versions', covers the window.
     fn settle(&mut self) {
-        let mut covered = Vec::<(Timestamp, Timestamp)>::new();
-        for (index, event) in self.events.iter().enumerate() {
+        let edits = self.events.iter().map(|event| {
             let header = event.header();
-            let settles = match header.op {
-                EventOp::Erase => true,
-                EventOp::Put | EventOp::Delete | EventOp::Redacted => {
-                    cover(&mut covered, header.valid_time);
-                    covered == [(Interval::ALL.lower(), Interval::ALL.upper())]
-                }
-            };
-            if settles {
-                self.events.truncate(index + 1);
+            (valid_time(header.valid_time), header.op == EventOp::Erase)
+        });
+        let mut window = self.window.clone();
+        let mut needed = 0;
+        for (valid, erases) in edits {
+            needed += 1;
+            if window.take(valid, erases) {
+                self.events.truncate(needed);
                 self.settled = true;
                 return;
             }
@@ -90,7 +98,8 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     }
 }
 
-/// Merges `valid` into the disjoint, ascending intervals `covered`.
+/// Merges `valid` into the disjoint, ascending intervals `covered` (the tests' reference answer).
+#[cfg(test)]
 fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
     if valid.is_empty() { return; }
     covered.push((valid.lower(), valid.upper()));
@@ -103,6 +112,12 @@ fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
         }
     }
     *covered = merged;
+}
+
+/// A stored interval as the typed model spells it.
+fn valid_time(valid: Interval) -> rtdb_typed::model::ValidTime {
+    let to = valid.upper().0;
+    rtdb_typed::model::ValidTime { from: valid.lower().0, to: (to != i64::MAX).then_some(to) }
 }
 
 #[cfg(test)]

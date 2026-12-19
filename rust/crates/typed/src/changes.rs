@@ -432,44 +432,75 @@ where
     images
 }
 
-/// Counts the newest-first prefix of `edits` needed to cover `ValidTime::ALWAYS`,
-/// stopping early once `limit` edits have been examined without settling.
-/// Any older edit beyond the returned count is completely superseded in every valid
-/// instant and cannot affect `prior_images(..., ValidTime::ALWAYS)`.
+/// The stop rule of a row read: how much of one row's history, newest first, a read over `window` needs.
+///
+/// A row's history is a fold of its versions newest first, each version defining the instants of its valid time that no
+/// newer one defines (`Logkeeper.Fold`, the instance `RTDB.Read.VisibleWindow`). A read over `window` reads that fold
+/// restricted to `window`. Once the newest-first prefix read so far defines every instant of `window`, the fold of the
+/// remaining, older versions is the unit for `window`: it changes no instant of it, so the read stops there and never
+/// decodes or charges them. An erase of the whole row ends the history at that version.
+///
+/// Every newer version is kept, even one outside `window`: it still bounds the valid time a kept version shows.
+#[derive(Clone, Debug)]
+pub struct HistoryWindow {
+    from: i64,
+    to: i64,
+    covered: Vec<(i64, i64)>,
+    settled: bool,
+}
+
+impl HistoryWindow {
+    /// The window a read selecting `valid` asks for.
+    pub fn of(valid: ValidSelect) -> Self {
+        let slice = valid.section_window();
+        Self::between(slice.from, slice.to)
+    }
+
+    /// The window `[from, to)`; an empty one is settled at once.
+    pub fn between(from: i64, to: i64) -> Self {
+        Self { from, to, covered: Vec::new(), settled: from >= to }
+    }
+
+    /// Every valid instant.
+    pub fn always() -> Self { Self::between(i64::MIN, i64::MAX) }
+
+    /// Takes the next older version of the row, valid over `valid`, or an erase of the whole row, and answers whether
+    /// the history is now settled for the window.
+    pub fn take(&mut self, valid: ValidTime, erases: bool) -> bool {
+        if self.settled { return true; }
+        if erases { self.settled = true; return true; }
+        let lo = valid.from.max(self.from);
+        let hi = valid.to.unwrap_or(i64::MAX).min(self.to);
+        if lo < hi {
+            cover(&mut self.covered, lo, hi);
+            self.settled = self.covered.as_slice() == [(self.from, self.to)];
+        }
+        self.settled
+    }
+
+    pub fn settled(&self) -> bool { self.settled }
+
+    /// The length of the newest-first prefix of `edits` the window needs: through the version that settles it, or
+    /// all of them.
+    pub fn needed(window: Self, edits: impl IntoIterator<Item = (ValidTime, bool)>) -> usize {
+        let mut window = window;
+        let mut count = 0;
+        for (valid, erases) in edits {
+            count += 1;
+            if window.take(valid, erases) { break; }
+        }
+        count
+    }
+}
+
+/// Counts the newest-first prefix of `edits` a read over `window` needs ([`HistoryWindow`]), stopping early once
+/// `limit` edits have been examined without settling.
 pub fn visible_history_len(
     edits: impl IntoIterator<Item = ValidTime>,
+    window: HistoryWindow,
     limit: usize,
 ) -> usize {
-    let mut iter = edits.into_iter();
-    let Some(first) = iter.next() else { return 0; };
-    if first == ValidTime::ALWAYS || limit <= 1 {
-        return 1;
-    }
-    let mut covered = Vec::new();
-    let mut count = 1usize;
-    let lo = first.from;
-    let hi = first.to.unwrap_or(i64::MAX);
-    if lo < hi {
-        cover(&mut covered, lo, hi);
-        if covered.as_slice() == [(i64::MIN, i64::MAX)] {
-            return 1;
-        }
-    }
-    for valid in iter {
-        count += 1;
-        let lo = valid.from;
-        let hi = valid.to.unwrap_or(i64::MAX);
-        if lo < hi {
-            cover(&mut covered, lo, hi);
-            if covered.as_slice() == [(i64::MIN, i64::MAX)] {
-                break;
-            }
-        }
-        if count >= limit {
-            break;
-        }
-    }
-    count
+    HistoryWindow::needed(window, edits.into_iter().take(limit.max(1)).map(|valid| (valid, false)))
 }
 
 #[derive(Clone, Copy)]
@@ -608,25 +639,78 @@ mod tests {
 
     #[test]
     fn visible_history_len_stops_at_settling_suffix_or_limit() {
-        assert_eq!(visible_history_len(std::iter::empty(), 10), 0);
+        assert_eq!(visible_history_len(std::iter::empty(), HistoryWindow::always(), 10), 0);
 
         let overwrites = std::iter::repeat_n(ValidTime::ALWAYS, 2_000);
-        assert_eq!(visible_history_len(overwrites, 1_025), 1);
-        assert_eq!(visible_history_len([ValidTime::ALWAYS], 0), 1);
+        assert_eq!(visible_history_len(overwrites, HistoryWindow::always(), 1_025), 1);
+        assert_eq!(visible_history_len([ValidTime::ALWAYS], HistoryWindow::always(), 0), 1);
 
         let partial = |from, to| ValidTime { from, to: Some(to) };
         let mut with_base = vec![partial(10, 20), partial(20, 30), partial(30, 40), ValidTime::ALWAYS];
         with_base.extend((0..2_000).map(|i| partial(i * 10, i * 10 + 5)));
-        assert_eq!(visible_history_len(with_base, 1_025), 4);
+        assert_eq!(visible_history_len(with_base, HistoryWindow::always(), 1_025), 4);
 
         let mut split_cover = vec![
             ValidTime { from: i64::MIN, to: Some(100) },
             ValidTime { from: 100, to: None },
         ];
         split_cover.extend((0..2_000).map(|i| partial(i * 10, i * 10 + 5)));
-        assert_eq!(visible_history_len(split_cover, 1_025), 2);
+        assert_eq!(visible_history_len(split_cover, HistoryWindow::always(), 1_025), 2);
 
         let unbounded = (0..1_500).map(|i| partial(i * 10, i * 10 + 5));
-        assert_eq!(visible_history_len(unbounded, 514), 514);
+        assert_eq!(visible_history_len(unbounded, HistoryWindow::always(), 514), 514);
     }
+    #[test]
+    fn a_read_at_an_instant_stops_at_the_newest_version_defining_it() {
+        let open = |from| ValidTime { from, to: None };
+        // An hourly price asserted from each hour on, oldest hour first: the newest version holds the present.
+        let hourly: Vec<_> = (0..50_000).rev().map(|hour| open(hour * 3_600)).collect();
+        let at = |t: i64| HistoryWindow::of(ValidSelect::At(t));
+        assert_eq!(visible_history_len(hourly.iter().copied(), at(49_999 * 3_600 + 10), usize::MAX), 1);
+        assert_eq!(visible_history_len(hourly.iter().copied(), at(49_990 * 3_600), usize::MAX), 10);
+        assert_eq!(visible_history_len(hourly.iter().copied(), HistoryWindow::always(), usize::MAX), 50_000);
+        let erase = [(open(100), false), (ValidTime::ALWAYS, true), (open(0), false)];
+        assert_eq!(HistoryWindow::needed(at(5), erase), 2, "an erase ends the history");
+        assert_eq!(HistoryWindow::needed(HistoryWindow::between(5, 5), [(open(0), false)]), 1, "an empty window needs nothing older");
+    }
+
+    /// The test oracle of the stop rule (`RTDB.Read.VisibleWindow.stop_sound`): on random histories and windows, the
+    /// images the needed prefix shows within the window are those the whole history shows there.
+    #[test]
+    fn the_needed_prefix_shows_what_the_whole_history_shows_in_the_window() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = |bound: u64| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed % bound };
+        let clip = |images: Vec<(ValidTime, usize)>, window: &ValidTime| -> Vec<(i64, i64, usize)> {
+            let mut clipped: Vec<_> = images.into_iter().filter_map(|(valid, image)| {
+                let lo = valid.from.max(window.from);
+                let hi = valid.to.unwrap_or(i64::MAX).min(window.to.unwrap_or(i64::MAX));
+                (lo < hi).then_some((lo, hi, image))
+            }).collect();
+            clipped.sort_unstable();
+            clipped
+        };
+        for _ in 0..4_000 {
+            let length = 1 + next(40) as usize;
+            let history: Vec<ValidTime> = (0..length).map(|_| {
+                let from = next(100) as i64 - 50;
+                match next(4) {
+                    0 => ValidTime::ALWAYS,
+                    1 => ValidTime { from, to: None },
+                    _ => ValidTime { from, to: Some(from + 1 + next(30) as i64) },
+                }
+            }).collect();
+            let select = match next(3) {
+                0 => ValidSelect::All,
+                1 => ValidSelect::At(next(120) as i64 - 60),
+                _ => { let from = next(120) as i64 - 60; ValidSelect::Overlaps(ValidTime { from, to: Some(from + 1 + next(20) as i64) }) }
+            };
+            let slice = select.section_window();
+            let window = ValidTime { from: slice.from, to: (slice.to != i64::MAX).then_some(slice.to) };
+            let needed = visible_history_len(history.iter().copied(), HistoryWindow::of(select), usize::MAX);
+            let images = |edits: &[ValidTime]| prior_images(edits.iter().enumerate().map(|(at, valid)| (*valid, Some(at))), ValidTime::ALWAYS);
+            assert_eq!(clip(images(&history[..needed]), &window), clip(images(&history), &window),
+                "history {history:?} read over {select:?}");
+        }
+    }
+
 }

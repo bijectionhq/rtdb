@@ -319,8 +319,11 @@ pub trait SectionSource: OwnerSectionSource {
     fn reads_point_cells(&self, _table: &TableRef) -> bool { false }
 
     /// Filter at the cut clock for ordinary pages. Only expiry pages omit the time filter.
+    /// `valid` is the valid time the read asks for: a row's history is read only as far as it needs to answer there
+    /// ([`crate::changes::HistoryWindow`]).
     fn primary_rows(
-        &self, def: &Defined, ranges: &[RowRange], limit: std::num::NonZeroUsize, live_at: Option<Timestamp>, budget: &mut Self::Budget,
+        &self, def: &Defined, ranges: &[RowRange], limit: std::num::NonZeroUsize, valid: crate::filter::ValidSelect,
+        live_at: Option<Timestamp>, budget: &mut Self::Budget,
     ) -> impl Future<Output = Result<RowWindow>> + Send;
     fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;

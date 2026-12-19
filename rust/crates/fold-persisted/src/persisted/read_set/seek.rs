@@ -135,11 +135,12 @@ impl<T> HistoryEvent for ProjectedEvent<T> {
 /// Seeks ordered histories and projects their admitted puts while their Arrow pages are in memory.
 pub async fn seek_projected<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    valid: rtdb_typed::filter::ValidSelect,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
 ) -> Result<RangeSeek<ProjectedEvent<T>>> {
-    seek_projected_with_zone_map(head, storage, table, at, seeks, counts, allowance, admission, None, None, project, retained_bytes).await
+    seek_projected_with_zone_map(head, storage, table, at, seeks, valid, counts, allowance, admission, None, None, project, retained_bytes).await
 }
 
 /// Seeks ordered histories with automatic O(1) `RTDBDIR3` [`rtdb_format::zone_map::ZoneMapQuery`]
@@ -149,6 +150,7 @@ pub async fn seek_projected<T: Send>(
 #[allow(clippy::too_many_arguments)]
 pub async fn seek_projected_with_zone_map<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    valid: rtdb_typed::filter::ValidSelect,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
@@ -156,7 +158,7 @@ pub async fn seek_projected_with_zone_map<T: Send>(
     project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
 ) -> Result<RangeSeek<ProjectedEvent<T>>> {
     seek_projected_with_zone_map_prefetch(
-        head, storage, table, at, seeks, counts, allowance, admission, zone_map, stats,
+        head, storage, table, at, seeks, valid, counts, allowance, admission, zone_map, stats,
         crate::persisted::page_reader::PrefetchConfig::default(), project, retained_bytes,
     ).await
 }
@@ -165,6 +167,7 @@ pub async fn seek_projected_with_zone_map<T: Send>(
 #[allow(clippy::too_many_arguments)]
 pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    valid: rtdb_typed::filter::ValidSelect,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
@@ -184,7 +187,7 @@ pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
     reader.seek_projecting_with_zone_map(
-        table, seeks, counts, SeekVersions::Visible, allowance, &open, zone_map, stats,
+        table, seeks, counts, SeekVersions::VisibleWithin(valid), allowance, &open, zone_map, stats,
         &mut |event| charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes))),
     ).await
 }

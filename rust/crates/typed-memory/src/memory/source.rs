@@ -211,7 +211,9 @@ impl SectionSource for MemorySections<'_> {
         Ok(entries)
     }
 
-    async fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<RowWindow> {
+    async fn primary_rows(
+        &self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, valid: rtdb_typed::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
+    ) -> Result<RowWindow> {
         let table = &self.state.tables[&def.def.table];
         let visibility = table.visibility.as_ref();
         let access = self.scope.for_table(visibility.is_some());
@@ -226,7 +228,7 @@ impl SectionSource for MemorySections<'_> {
             for (key, history) in ordered {
                 if window.candidates == wanted { break; }
                 window.set_frontier(key.clone());
-                let history = table.visible_history(history, window.max_history_edits(def.def.valid_time));
+                let history = table.visible_history(history, rtdb_typed::changes::HistoryWindow::of(valid), window.max_history_edits(def.def.valid_time));
                 window.admit_history(history.len(), def.def.valid_time)?;
                 let mut live = false;
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {

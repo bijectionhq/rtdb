@@ -1501,9 +1501,10 @@ impl Table {
         }).collect()
     }
 
-    fn visible_history<'e>(&self, events: &'e [Event], max_edits: usize) -> &'e [Event] {
+    fn visible_history<'e>(&self, events: &'e [Event], window: rtdb_typed::changes::HistoryWindow, max_edits: usize) -> &'e [Event] {
         let len = rtdb_typed::changes::visible_history_len(
             events.iter().rev().map(|event| event.valid),
+            window,
             max_edits.saturating_add(1),
         );
         &events[events.len() - len..]
