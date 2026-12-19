@@ -957,7 +957,11 @@ mod controls {
             ServedTailObservation { db: 3, served_through: 9, frontier: None },
         ];
         assert_eq!(law_of(revocations(&served, &[(1, 5)])), None);
+        // 09 G9 (b): the head moved on (a `Cold` head born on the loss, a successor `Hot`) before the first checked read,
+        // and nothing was raised.
         assert_eq!(law_of(revocations(&served, &[])), Some(Law::Settlement));
+        // 09 G9 (a): a replica fenced, settled, published its tail again and settled again: a second incident for the
+        // same loss, at the same or a lower claim.
         assert_eq!(law_of(revocations(&served, &[(1, 5), (1, 5)])), Some(Law::Settlement));
         assert_eq!(law_of(revocations(&served, &[(1, 5), (2, 5)])), Some(Law::Settlement));
         assert_eq!(law_of(revocations(&served, &[(1, 5), (3, 9)])), Some(Law::Settlement));
