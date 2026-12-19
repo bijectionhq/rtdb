@@ -127,7 +127,7 @@ theorem committed_position_survives_port_projection :
   refine ⟨state, reached, ?_, rfl, rfl, ?_, ?_, ?_⟩
   · refine ⟨⟨1, [7], fun _ => 7, .committed 1 batchSeal⟩, ?_, 0, [7], by decide, ?_⟩
     · exact ⟨rfl, rfl, by decide, rfl,
-        ⟨⟨genesis, rfl, by decide⟩, rfl, ⟨writerFact, writerFactPresent, rfl, rfl, by decide⟩⟩,
+        ⟨⟨genesis, rfl, by decide⟩, rfl, .inr ⟨writerFact, writerFactPresent, rfl, rfl, by decide⟩⟩,
         fun _ lost => by cases lost⟩
     · intro i inRange
       have zero : i = 0 := by simpa using inRange

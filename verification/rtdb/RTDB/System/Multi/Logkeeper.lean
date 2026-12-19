@@ -340,6 +340,12 @@ def orderedEvents (s : Retained.State A) : List (Retained.Event A) → Prop
       | .tx tx => Retained.admissible s tx.request.slot
       | _ => True) ∧ orderedEvents (Retained.step s e) es
 
+private theorem ordered_cons (s : Retained.State A) (e : Retained.Event A) (es : List (Retained.Event A)) :
+    orderedEvents s (e :: es) ↔
+      (match e with
+        | .tx tx => Retained.admissible s tx.request.slot
+        | _ => True) ∧ orderedEvents (Retained.step s e) es := Iff.rfl
+
 theorem ordered_append (s : Retained.State A) (xs ys : List (Retained.Event A)) :
     orderedEvents s (xs ++ ys) ↔ orderedEvents s xs ∧ orderedEvents (xs.foldl Retained.step s) ys := by
   induction xs generalizing s with
@@ -368,15 +374,14 @@ theorem serialized_ordered {orders : Retained.Orders A} {s : Retained.State A}
   induction es generalizing s with
   | nil => trivial
   | cons e es ih =>
-    rw [orderedEvents]
+    rw [ordered_cons]
     constructor
     · cases e with
       | tx tx =>
         obtain ⟨_, _, _, fresh⟩ := Retained.original_turn run
         exact fresh.1
-      | erase _ | restore .. | floor _ => trivial
-    · rw [Retained.Serialized] at run
-      exact @ih _ run.2
+      | _ => trivial
+    · exact @ih _ (And.right run)
 
 /-- Two transaction events cannot even share a version under different
     slots. Both would have to be the output of the same original turn. -/
@@ -403,7 +408,7 @@ private theorem occupied_no_decisions {s : Retained.State A} {es : List (Retaine
   induction es generalizing s with
   | nil => rfl
   | cons e es ih =>
-    rw [orderedEvents] at run
+    rw [ordered_cons] at run
     have later := @ih _ run.2 (Retained.occupied_step _ _ _ used)
     cases e with
     | tx tx =>
@@ -414,8 +419,8 @@ private theorem occupied_no_decisions {s : Retained.State A} {es : List (Retaine
         have vacant := free.2
         cases row : s.rows k <;> simp [row] at used vacant
       unfold Retained.decisionsAt at later ⊢
-      simp [List.filterMap_cons, ne, later]
-    | erase _ | restore .. | floor _ => exact later
+      simp [ne, later]
+    | _ => exact later
 
 theorem ordered_decisions {s : Retained.State A} {es : List (Retained.Event A)}
     (run : orderedEvents s es) (k : Retained.Slot) :
@@ -423,7 +428,7 @@ theorem ordered_decisions {s : Retained.State A} {es : List (Retained.Event A)}
   induction es generalizing s with
   | nil => exact Nat.zero_le _
   | cons e es ih =>
-    rw [orderedEvents] at run
+    rw [ordered_cons] at run
     have later := @ih _ run.2
     cases e with
     | tx tx =>
@@ -432,10 +437,10 @@ theorem ordered_decisions {s : Retained.State A} {es : List (Retained.Event A)}
         subst k
         have noneLater := occupied_no_decisions run.2 tx.request.slot (by simp [Retained.step, fresh])
         unfold Retained.decisionsAt at noneLater ⊢
-        simp [List.filterMap_cons, noneLater]
+        simp [noneLater]
       · unfold Retained.decisionsAt at later ⊢
         simpa [List.filterMap_cons, same] using later
-    | erase _ | restore .. | floor _ => exact later
+    | _ => exact later
 
 theorem ordered_application {s : Retained.State A} {es : List (Retained.Event A)}
     (run : orderedEvents s es) (k : Retained.Slot) :
@@ -624,7 +629,7 @@ theorem punctured_journal (hashes : Hashes)
       segment p frame commit = none := by
   by_cases ok : hashes.commitment frame.opening = frame.commit ∧ frame.commit = commit
   · simp [openJournalRecord, checkRead, openUnder, ok.1, ok.2]
-  · simp [openJournalRecord, checkRead, openUnder, ok]
+  · simp [openJournalRecord, checkRead, ok]
 
 theorem substituted_commitment (hashes : Hashes)
     (decrypt : Key → Cipher → Option Payload) (view : KeyView Key)
@@ -920,8 +925,8 @@ theorem JournalPrefix.mapped {line : Log.Logkeeper.Timeline H d0 key states}
       obtain ⟨pos, actual, _⟩ := openSlot_exact opened
       have certified := (Log.Logkeeper.page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable
         page k bound).1
-      have atPos : f.pos = page.after + k + 1 := by
-        dsimp only at pos
+      have atPos : @Eq Nat f.pos (page.after + k + 1) := by
+        have exactly : @Eq Nat f.pos (page.after + 1 + k) := pos
         omega
       refine ⟨j, f.pos, f, es, Nat.le_refl _, by omega, by omega, rfl,
         streamEvents_mapped lowered inEvents, ?_, lowered, inEvents⟩
@@ -947,7 +952,8 @@ theorem JournalPrefix.resumed {line : Log.Logkeeper.Timeline H d0 key states}
   obtain ⟨_, p, _, _, _, _, hi, _, version, _⟩ := run.mapped inj member
   unfold StreamBasis.version at version
   split at version
-  · have eq := Option.some.inj version
+  · have eq : @Eq Nat (p + basis.offset) tx.pos := Option.some.inj version
+    show @LE.le Nat _ tx.pos decided
     omega
   · contradiction
 
@@ -970,7 +976,8 @@ theorem page_basis_unique {left right : StreamBasis}
       cases left
       cases right
       simp [StreamBasis.coordinates] at eq
-      simp [eq]
+      cases Int.ofNat.inj eq
+      rfl
 
 /-- Reopen at a derived checkpoint, extend at its exact successor and
     recover the same receipt state as uninterrupted replay. -/
