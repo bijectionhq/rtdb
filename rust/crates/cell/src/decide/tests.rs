@@ -306,13 +306,14 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
     assert_eq!(
         refused(sealed(other_stores)),
         rtdb_cell_records::errors::LOSS_EVIDENCE,
-        "a certificate revoking another store than the lost segment named",
+        "a certificate over other stores than the lost segment named",
     );
+    // The attestation accounts exactly the named members. No holder of the certificate counts a named member that returns
+    // with its original store: a holder reads the lost segment only through the End, whose settlement answers Lost with
+    // whether each claim survives the loss frontier (Logkeeper LostClaim::covered, law::claim_survives_loss).
     let admitted = certificate(4, &evidence(), vec![fence(3, segment.id)]);
-    let revoked: Vec<_> = admitted.revoked().cloned().collect();
-    assert_eq!(revoked, genesis.members[..2].to_vec(), "the certificate revokes exactly the named members' stores");
-    assert!(!admitted.counts(&fence(1, segment.id)), "no holder counts a named member returning with its original store");
-    assert!(admitted.counts(&fence(3, segment.id)));
+    assert!(genesis.members[..2].iter().all(|member| admitted.evidence.names(member.keeper)), "the attestation names the lost members");
+    assert!(!admitted.evidence.names(genesis.members[2].keeper), "the fenced member is not named");
     let other_names = LossEvidence { keepers: vec![1, 3], ..evidence() };
     assert_eq!(refused(sealed(certificate(4, &other_names, vec![fence(2, segment.id)]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "another attestation");
     assert_eq!(refused(ended(None, true).value), rtdb_cell_records::errors::LOSS_EVIDENCE, "a loss without its certificate");
