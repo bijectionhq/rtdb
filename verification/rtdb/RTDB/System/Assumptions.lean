@@ -179,15 +179,42 @@ theorem governing_quorum_has_an_honest_signer
   obtain ⟨key, member, verified, unstolen⟩ := honest
   exact ⟨key, member, assumptions.aCrypto.unforgeable verified unstolen⟩
 
-/-- Negative control for `governing_quorum_has_an_honest_signer` without X-6: in an application
-ensemble whose keys 0 and 1 are stolen (two, over its budget of one), those two keys alone verify a
-message, a quorum above the budget, and no verifying key's holder signed it. -/
+/-- A cryptography whose keys 0 and 1 are stolen and verify every message, though no holder signs
+anything: it satisfies `CryptoModel` (X-1), so only X-6's budget can exclude it. -/
+def stolenPairCrypto : CryptoPrimitives where
+  TaggedInput := Nat
+  Digest := Nat
+  Genesis := Nat
+  StreamId := Nat
+  SigningKey := Nat
+  Message := Unit
+  Signature := Unit
+  hash := fun input => input
+  builtGenesis := fun _ => True
+  streamId := fun genesis => genesis
+  verifies := fun key _ _ => decide (key ≤ 1)
+  signed := fun _ _ => False
+  everStolen := fun key => decide (key ≤ 1)
+
+/-- Negative control for `governing_quorum_has_an_honest_signer` without X-6: under a sound
+`CryptoModel`, an application ensemble `[0, 1, 2]` with two stolen keys (over its budget of one)
+has a quorum above the budget verifying a message that no member's holder signed. -/
 theorem stolen_keys_beyond_the_budget_verify_an_unsigned_message :
-    StreamRole.application.faultBudget < ([0, 1, 2] : List Nat).countP (fun key => decide (key ≤ 1)) ∧
-      ¬ ∃ key ∈ ([0, 1, 2] : List Nat), key ≤ 1 ∧ False := by
-  refine ⟨by decide, ?_⟩
-  rintro ⟨_, _, _, never⟩
-  exact never
+    CryptoModel stolenPairCrypto ∧
+      StreamRole.application.faultBudget <
+        ([0, 1, 2] : List Nat).countP stolenPairCrypto.everStolen ∧
+      StreamRole.application.faultBudget <
+        ([0, 1, 2] : List Nat).countP (fun key => stolenPairCrypto.verifies key () ()) ∧
+      ¬ ∃ key ∈ ([0, 1, 2] : List Nat), stolenPairCrypto.signed key () := by
+  refine ⟨⟨?_, ?_, ?_⟩, by decide, by decide, ?_⟩
+  · intro _ _ same
+    exact same
+  · intro _ _ _ _ same
+    exact same
+  · intro _ _ _ verified unstolen
+    exact absurd (verified.symm.trans unstolen) (by decide)
+  · rintro ⟨_, _, never⟩
+    exact never
 
 theorem keeper_clock_monotone (assumptions : Assumptions params env)
     (process : env.Process) {start finish : Nat} (ordered : start ≤ finish) :
