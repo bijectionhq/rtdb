@@ -701,8 +701,8 @@ async fn a_loss_then_park_and_wake_cycles_raise_one_incident_on_every_seed() {
             panic!("seed {seed}: the declaration made no successor")
         };
         let served = [storage_law::ServedTailObservation { db: db.0.as_u128(), served_through: lost_at, frontier: Some(frontier) }];
-        let judge = |phase: &str, complete: bool| {
-            if let Err(violation) = storage_law::revocations(&served, &incident_feed(&node, db).await, complete) {
+        let judge = |phase: &str, feed: &[storage_law::RaisedIncident], complete: bool| {
+            if let Err(violation) = storage_law::revocations(&served, feed, complete) {
                 panic!("seed {seed} [{phase}]: {violation} (replay: RTDB_CELL_SWEEP_SEED={seed})");
             }
         };
@@ -713,22 +713,22 @@ async fn a_loss_then_park_and_wake_cycles_raise_one_incident_on_every_seed() {
                     written += 1;
                     node.put(successor, &[(written, "after the loss")]).await.unwrap();
                     awake = true;
-                    judge(&format!("step {step}: wake and write"), false);
+                    judge(&format!("step {step}: wake and write"), &incident_feed(&node, db).await, false);
                 }
                 1 if awake => {
                     node.park(successor).await.unwrap();
                     awake = false;
-                    judge(&format!("step {step}: park"), false);
+                    judge(&format!("step {step}: park"), &incident_feed(&node, db).await, false);
                 }
                 _ => {
                     let _ = node.log().lost_end(db.0).await;
-                    judge(&format!("step {step}: checked read"), false);
+                    judge(&format!("step {step}: checked read"), &incident_feed(&node, db).await, false);
                 }
             }
         }
         for read in 0..2 {
             let _ = node.log().lost_end(db.0).await;
-            judge(&format!("final checked read {read}"), true);
+            judge(&format!("final checked read {read}"), &incident_feed(&node, db).await, true);
         }
         node.kill().await;
     }
