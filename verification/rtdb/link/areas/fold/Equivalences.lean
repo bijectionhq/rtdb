@@ -2,6 +2,7 @@ import RTDB.Core.Fold
 import RTDB.Link.Generated
 import RTDB.Read.Ack
 import RTDB.Recovery.Readiness
+import Logkeeper.Fold
 
 namespace RTDB.Link.fold
 
@@ -44,5 +45,52 @@ theorem link_next_ordinal (time : Int) (ordinal : Nat) :
     rw [ite_eq_left before, ite_eq_left (fits before), ← cast, clipUnsigned_nat 64 (ordinal + 1) (fits before)]
   · have exhausted : ¬ ordinal + 1 < 2 ^ 64 := by omega
     rw [ite_eq_right before, ite_eq_right exhausted]
+
+/-! The replay reader of `rtdb-log` `segment_log::replay_order` against the
+fold law's reader (`Logkeeper.Fold`). Inputs are `u64`, hence the bounds. -/
+
+theorem link_following (head : Nat) :
+    following head = Logkeeper.Fold.Fold.following head := by
+  unfold following Logkeeper.Fold.Fold.following
+  have cast : ((head : Int) + 1) = ((head + 1 : Nat) : Int) := by omega
+  rw [cast]
+  split
+  · rw [clipUnsigned_nat 64 _ (by omega)]
+  · rfl
+
+theorem link_admits_entry (next position currentEpoch entryEpoch : Nat) :
+    admits_entry next position currentEpoch entryEpoch ↔
+      Logkeeper.Fold.Fold.admits next position currentEpoch entryEpoch = true := by
+  simp [admits_entry, Logkeeper.Fold.Fold.admits]
+
+theorem link_admits_page_position (floor pageHead target expected position : Nat) :
+    admits_page_position floor pageHead target expected position ↔
+      Logkeeper.Fold.Fold.admitsPagePosition floor pageHead target expected position = true := by
+  simp [admits_page_position, Logkeeper.Fold.Fold.admitsPagePosition, and_assoc]
+
+theorem link_after_page (requestedFrom applied target : Nat) (bounded : target < 2 ^ 64) :
+    after_page requestedFrom applied target =
+      Logkeeper.Fold.Fold.afterPage requestedFrom applied target := by
+  unfold after_page Logkeeper.Fold.Fold.afterPage
+  have cast : ((applied : Int) + 1) = ((applied + 1 : Nat) : Int) := by omega
+  rw [cast]
+  split
+  · rfl
+  · split
+    · have go : applied < target ∧ requestedFrom < applied + 1 := by omega
+      simp only [go, and_self, ↓reduceIte, clipUnsigned_nat 64 _ (show applied + 1 < 2 ^ 64 by omega)]
+    · have stop : ¬ (applied < target ∧ requestedFrom < applied + 1) := by omega
+      simp only [stop, ↓reduceIte]
+
+theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floor : Nat) :
+    after_trim requestedFrom verify target floor =
+      Logkeeper.Fold.Fold.afterTrim requestedFrom verify target floor := by
+  unfold after_trim Logkeeper.Fold.Fold.afterTrim
+  have same : ((floor : Int) = (requestedFrom : Int) + 1) ↔ floor = requestedFrom + 1 := by omega
+  simp only [same, and_assoc]
+
+#print axioms link_following
+#print axioms link_after_page
+#print axioms link_after_trim
 
 end RTDB.Link.fold

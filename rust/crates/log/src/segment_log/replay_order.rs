@@ -1,5 +1,9 @@
 #![allow(unexpected_cfgs)]
 
+//! The replay reader's decisions: the Lean references are `Logkeeper.Fold.Fold.{following, admits,
+//! admitsPagePosition, afterPage, afterTrim}`, bound by the `fold` Link area; their composition (soundness and
+//! completeness over every delivery schedule, cleaned-log reads) is proved there once.
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -32,11 +36,13 @@ pub enum PageProgress {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Complete) <==> (applied == target),
-    (out is Fetch) <==> (applied < target && applied as int + 1 > requested_from as int),
-    out matches PageProgress::Fetch(from) ==> (
-        from as int == applied as int + 1 && requested_from < from <= target
-    ),
+    out == if applied == target {
+            PageProgress::Complete
+        } else if applied < target && requested_from < applied + 1 {
+            PageProgress::Fetch((applied + 1) as u64)
+        } else {
+            PageProgress::Unavailable
+        },
 ))]
 pub fn after_page(requested_from: u64, applied: u64, target: u64) -> PageProgress {
     if applied == target {
@@ -58,12 +64,13 @@ pub enum TrimProgress {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is RetainPrefix) <==> (
-        verify == Some(requested_from) && requested_from <= target
-            && floor as int == requested_from as int + 1
-    ),
-    (out is Restart) <==> (requested_from < floor <= target && !(out is RetainPrefix)),
-    !(out is Unavailable) ==> requested_from < floor,
+    out == if verify == Some(requested_from) && requested_from <= target && floor == requested_from + 1 {
+            TrimProgress::RetainPrefix
+        } else if requested_from < floor && floor <= target {
+            TrimProgress::Restart
+        } else {
+            TrimProgress::Unavailable
+        },
 ))]
 pub fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: u64) -> TrimProgress {
     if verify == Some(requested_from) && requested_from <= target && following(requested_from) == Some(floor) {
@@ -72,5 +79,66 @@ pub fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: 
         TrimProgress::Restart
     } else {
         TrimProgress::Unavailable
+    }
+}
+
+/// The simulation oracle of `Logkeeper.Fold.Fold.replay_sound` and `replay_complete`: over every delivery schedule of
+/// up to four deliveries (any order, duplicates, gaps, stale and later epochs) from every checkpoint of a four-entry
+/// log, the reader holds the fold of a prefix, and in-order pages from its next position then reach the target.
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod fold_oracle {
+    use super::*;
+
+    const LOG: [u64; 4] = [1, 2, 4, 8];
+
+    fn prefix(applied: u64) -> u64 {
+        LOG[..applied as usize].iter().sum()
+    }
+
+    fn step(state: (u64, u64, u64), (position, epoch): (u64, u64)) -> (u64, u64, u64) {
+        let (applied, current, summary) = state;
+        match following(applied) {
+            Some(next) if admits_entry(next, position, current, epoch) =>
+                (applied + 1, epoch, summary + LOG[(position - 1) as usize]),
+            _ => state,
+        }
+    }
+
+    fn schedules(length: usize) -> Vec<Vec<(u64, u64)>> {
+        let deliveries: Vec<(u64, u64)> = (1..=LOG.len() as u64).flat_map(|p| (0..3).map(move |e| (p, e))).collect();
+        (0..length).fold(vec![vec![]], |acc, _| acc.iter().flat_map(|s| deliveries.iter().map(move |d| {
+            let mut next = s.clone();
+            next.push(*d);
+            next
+        })).collect())
+    }
+
+    #[test]
+    fn every_schedule_holds_a_prefix_and_in_order_pages_complete_it() {
+        for length in 0..=4 {
+            for schedule in schedules(length) {
+                for checkpoint in 0..=LOG.len() as u64 {
+                    let mut state = (checkpoint, 1, prefix(checkpoint));
+                    for delivery in &schedule {
+                        state = step(state, *delivery);
+                        assert!(state.0 <= LOG.len() as u64 && state.2 == prefix(state.0), "unsound at {schedule:?}");
+                    }
+                    let target = LOG.len() as u64;
+                    let mut requested = state.0;
+                    loop {
+                        match after_page(requested, state.0, target) {
+                            PageProgress::Complete => break,
+                            PageProgress::Fetch(from) => {
+                                assert_eq!(from, state.0 + 1);
+                                requested = from;
+                                state = step(state, (from, state.1));
+                            }
+                            PageProgress::Unavailable => panic!("a legal history stalled at {schedule:?}"),
+                        }
+                    }
+                    assert_eq!((state.0, state.2), (target, prefix(target)));
+                }
+            }
+        }
     }
 }

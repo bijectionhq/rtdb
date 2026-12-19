@@ -1,4 +1,5 @@
 import RTDB.Core.History
+import Logkeeper.Fold
 
 namespace RTDB.Core
 
@@ -18,8 +19,8 @@ def applyEntry (m : Machine S (Batch V)) (s : S) : Entry V → S
 def fold (m : Machine S (Batch V)) (h : List (Entry V)) : S := h.foldl (applyEntry m) m.init
 
 theorem fold_append (m : Machine S (Batch V)) (p q : List (Entry V)) :
-    fold m (p ++ q) = q.foldl (applyEntry m) (fold m p) := by
-  simp [fold, List.foldl_append]
+    fold m (p ++ q) = q.foldl (applyEntry m) (fold m p) :=
+  Logkeeper.Fold.machine_checkpoint _ m.init p q
 
 theorem fold_congr (m n : Machine S (Batch V)) (h : List (Entry V))
     (init : m.init = n.init) (step : ∀ s b, m.apply s b = n.apply s b) :

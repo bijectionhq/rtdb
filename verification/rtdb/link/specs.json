@@ -9,6 +9,13 @@
     },
     "verification/verus/fold/projections.rs": {
       "readiness_code": "RTDB.Recovery.Readiness.readiness"
+    },
+    "rust/crates/log/src/segment_log/replay_order.rs": {
+      "following": "Logkeeper.Fold.Fold.following",
+      "admits_entry": "Logkeeper.Fold.Fold.admits",
+      "admits_page_position": "Logkeeper.Fold.Fold.admitsPagePosition",
+      "after_page": "Logkeeper.Fold.Fold.afterPage",
+      "after_trim": "Logkeeper.Fold.Fold.afterTrim"
     }
   },
   "codec": {
@@ -152,12 +159,6 @@
   "live_row_address": {
     "rust/crates/fold-persisted/src/row_address.rs": {
       "ordered_starts": "RTDB.Repr.Layout.LiveRowAddress.startsAreOrdered"
-    }
-  },
-  "ordered_replay": {
-    "verification/verus/ordered_replay/model.rs": {
-      "classify_replay_block": "RTDB.Link.OrderedReplayModel.classifyBlock",
-      "replay_complete": "RTDB.Link.OrderedReplayModel.inventoryCovered"
     }
   },
   "compaction_heap": {
