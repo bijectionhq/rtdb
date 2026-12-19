@@ -646,8 +646,8 @@ pub struct PoolLog {
     clock_bounds: ClockBounds,
     policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
-    /// What this process served from unended tails, and the incidents their settlements raised: one per process, given
-    /// by [`Self::with_revocations`]; a pool log built alone has its own.
+    /// What this process served from unended tails, kept in its served log, and the incidents their settlements raised:
+    /// one per node, given by [`Self::with_revocations`]; a pool log built alone has its own.
     revocations: Arc<crate::served::Revocations>,
 }
 
@@ -674,6 +674,12 @@ impl PoolLog {
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         debug_assert!(limits.clock_bounds.is_valid(), "invalid X-7 ClockBounds on CellLimits");
+        // A pool log built alone keeps its claims in a served log of its own, in its pool; a node shares one, kept
+        // across restarts under the node's identity ([`Self::with_revocations`]).
+        let served = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(Uuid::new_v4().as_u128()) };
+        let revocations = Arc::new(crate::served::Revocations::over(
+            Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served,
+        ));
         Self {
             heads: Arc::clone(&log) as Arc<dyn Heads>,
             head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
@@ -692,7 +698,7 @@ impl PoolLog {
             clock_bounds: limits.clock_bounds,
             policy_floor: Arc::new(std::sync::Mutex::new(limits.clock_bounds)),
             observed_clock_bounds: Arc::new(std::sync::Mutex::new(None)),
-            revocations: Arc::default(),
+            revocations,
         }
     }
 

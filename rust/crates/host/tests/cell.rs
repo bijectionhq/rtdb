@@ -548,7 +548,8 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
 // 4. The successor serves exactly the writes at or below that cut, and once it has served the lost database answers no
 //    read, judged by `storage_law::declared_loss` (`DeclaredLoss`, `RTDB.System.Sim.survivingPrefix`).
 // 5. Once a checked head of D is read, the process has raised exactly one incident for the tail it served through the
-//    lost write, judged by `storage_law::revocations` over `Revocations::raised` (history 3).
+//    lost write, judged by `storage_law::revocations` over `Revocations::raised`, the Fold of the node's served log
+//    (history 3).
 // Must NOT happen: a prefix past the checkpoint, which the successor does not hold; a read the lost database answers
 // after its successor served.
 #[tokio::test(flavor = "multi_thread")]
@@ -600,13 +601,13 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
 
     // One incident per revocation (`storage_law::revocations`, `RTDB.System.Sim.settlementWatch`): the writer served the
     // unended tail through `lost_at` before the loss, so once a checked head of D is read the process raises exactly one
-    // incident for it through its one sink (`Revocations::raised`), since `lost_at` lies above the frontier `position`.
+    // incident for it, the Fold of its served log (`Revocations::raised`), since `lost_at` lies above the frontier `position`.
     // A second checked head read must raise none: a tail served again after its revocation is the same revocation
     // (09 G9), so the feed is judged after each read.
     let served = [storage_law::ServedTailObservation { db: db.0.as_u128(), served_through: lost_at, frontier: Some(position) }];
     for _read in 0..2 {
         let _ = node.log().lost_end(db.0).await;
-        if let Err(violation) = storage_law::revocations(&served, &incident_feed(&node, db), true) {
+        if let Err(violation) = storage_law::revocations(&served, &incident_feed(&node, db).await, true) {
             panic!("{violation}");
         }
     }
@@ -615,14 +616,18 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
 
 /// The process's incident feed for `db` (`rtdb_log::served::Revocations::raised`, the one sink), as
 /// `storage_law::revocations` reads it.
-fn incident_feed(node: &Node, db: Db) -> Vec<storage_law::RaisedIncident> {
-    node.log()
-        .revocations()
+/// The node's incident feed for `db`: the Fold of its served log (`rtdb_log::served::Revocations::raised`, Lean
+/// `Logkeeper.Served`). A checked read owes the served log a `Revoked` record; the node's settler appends it, and so does
+/// this read first (a record appended twice raises once, `Logkeeper.Served.revoked_stays`).
+async fn incident_feed(node: &Node, db: Db) -> Vec<storage_law::RaisedIncident> {
+    let revocations = node.log().revocations();
+    revocations.settle_owed(node.log().segments.as_ref()).await.unwrap();
+    revocations
         .raised()
         .into_iter()
-        .filter(|(raised, _)| *raised == db.0)
-        .map(|(raised, incident)| storage_law::RaisedIncident {
-            db: raised.as_u128(),
+        .filter(|incident| incident.db.0 == db.0.as_u128())
+        .map(|incident| storage_law::RaisedIncident {
+            db: incident.db.0,
             claim: incident.claim.position.0,
             frontier: incident.frontier.0,
         })
@@ -697,7 +702,7 @@ async fn a_loss_then_park_and_wake_cycles_raise_one_incident_on_every_seed() {
         };
         let served = [storage_law::ServedTailObservation { db: db.0.as_u128(), served_through: lost_at, frontier: Some(frontier) }];
         let judge = |phase: &str, complete: bool| {
-            if let Err(violation) = storage_law::revocations(&served, &incident_feed(&node, db), complete) {
+            if let Err(violation) = storage_law::revocations(&served, &incident_feed(&node, db).await, complete) {
                 panic!("seed {seed} [{phase}]: {violation} (replay: RTDB_CELL_SWEEP_SEED={seed})");
             }
         };

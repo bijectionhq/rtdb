@@ -30,13 +30,16 @@ theorem no_quorum_after_declared_loss {role : StreamRole} {Keeper Zone : Type} [
 
 A process that counts keepers' answers for the lost segment without having verified the `End`'s
 `LossCertificate` may count a named member's store that returned with its old disk. No premise says this does not
-happen. RTDB's reader of an unended tail is the followed database's replica (`rtdb_database::replica::Replica`): each
-position it publishes from its writer's hot segment is a claim it served, kept as Logkeeper's single-claim record
-`Settlement.Frontier.served segment (p, ())` (Rust `logkeeper_contract::ServedTail::serve`, held by
-`rtdb_log::served::Revocations` for the process, not the replica). Every checked head read of the database
-(`rtdb_log::checked_head`) settles it by the head's `TailEnd`: a declared loss's frontier is its `RootBasis::Lost`
-durable point. By `Settlement.Frontier.served_settles` the record is never retracted, a claim above the frontier
-raises exactly one incident through `Revocations`, the one sink, and none at or below it or on a second settlement.
+happen. RTDB's readers of an unended tail are the writer, installing what a quorum acknowledged, and the followed
+database's replica (`rtdb_database::replica::Replica`): before either serves a position, its claim is a record of the
+node's served log (Rust `logkeeper_contract::ServedRecord`, `logkeeper::served_log::ServedLog`, held by
+`rtdb_log::served::Revocations` for the node across restarts). The node's claims are the Fold of that log
+(`Logkeeper.Served.servedRun`), each one `Settlement.Frontier.served segment (p, ())`. Every checked head read of the
+database (`rtdb_log::checked_head`), a restart's replay and the settler's head reads settle it by the segment's
+`TailEnd`, walking the head's lineage back to the served segment's end. By `Settlement.Frontier.served_settles` and
+`Logkeeper.Served.served_run_once` the record is never retracted and a revoked claim raises exactly one incident, none
+at or below the frontier, and none again after a restart (`Served.served_restart`) or a second `Revoked`
+(`Served.revoked_stays`).
 A holder of the certificate never counts a revoked store (`Settlement.Append.holder_counts_no_revoked_store`).
 
 The Phase 19 restatement `unended_tail_reader_settles_by_frontier` was `Frontier.loss_settles` with its variables

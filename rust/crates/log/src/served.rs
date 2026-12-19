@@ -1,98 +1,292 @@
-//! What this process served from unended tails, and the one place it raises an incident for a claim a declared loss
-//! revokes (residual R-04a of premise X-4; Logkeeper `Settlement.Frontier.served_settles`).
+//! What this process served from unended tails, kept in its served log, and the one place it raises an incident for a
+//! claim a declared loss revokes (residual R-04a of premise X-4, owner decision 1 of RTDB Phase 21; Logkeeper
+//! `logkeeper_contract::served`, Lean `Logkeeper.Served`).
 //!
 //! A seated database serves positions of its writer's hot segment before the segment's end is recorded: the writer
 //! installs what a quorum acknowledged, and a followed database's replica folds what a quorum answered. Both count
 //! keepers' answers without any loss certificate, so a position served may rest on a returning, revoked store.
-//! Each position served is a [`ServedClaim`] kept here ([`crate::segment_log::SeatedLog::serve`]), in Logkeeper's
-//! [`ServedTail`] for the segment: one written settlement record, the segment through the highest position served, which
-//! implies every lower one. The record outlives the seat that served it, since a replica dropped or a writer withdrawn
-//! before the segment's end is read would otherwise take its claim with it and the revocation would raise nothing.
 //!
-//! Every checked head read of the database settles its tails ([`crate::checked_head`]): an open head keeps them, an end
-//! with no loss keeps the claim and drops the tail, and a declared loss whose frontier is below the claim raises one
-//! [`RevocationIncident`], here and nowhere else, and keeps the tail as revoked. A second settlement, or a serve from
-//! the lost segment after it (a replica or writer that read past the fence), raises nothing: the revoked tail is final.
-//! Revoked tails are kept for the process's life, one per lost segment served.
+//! **Write-ahead.** Before a position is served ([`crate::segment_log::SeatedLog::serve`]), the claim it raises is
+//! appended to the node's served log, a Logkeeper database of its own ([`logkeeper::served_log::ServedLog`]): a
+//! [`ServedRecord::Claim`] for the segment through the highest position served, which implies every lower one, so a
+//! claim already kept appends nothing. A claim that cannot be made durable is refused, and the position is not served.
+//! The claim cannot live in the segment it is about: the loss that revokes it revokes that segment's stores too.
+//!
+//! **Settlement.** Every checked head read of the database settles its tails ([`crate::checked_head`],
+//! [`Revocations::settle`]): a head that records the served segment's end decides it at once; a head that has moved on
+//! sends a lineage walk back, segment by segment, to the record that names that end ([`TailEnd::of_predecessor`]),
+//! since a loss rewinds positions and a later segment's base is no end of an earlier one. What a settlement decides is a
+//! record to append: [`ServedRecord::Kept`] or [`ServedRecord::Revoked`]. The settler ([`Revocations::settle_owed`]) appends
+//! them and applies each to the ledger once it is in the log; a `Revoked` record raises the incident, here and nowhere
+//! else.
+//!
+//! **Restart.** The ledger is the Fold of the served log ([`ServedLedger`]). A restarted process replays its log
+//! ([`Revocations::open`]), which gives back the incidents it raised before it died and every claim still open, and
+//! settles those by the heads it reads next (the host reads each at start). So a process that dies after serving, or a
+//! loss followed by any number of segments before a checked read, raises its incident once: never zero, and a replay or
+//! a retried append never a second one (`served_run_once`, `served_restart`, `revoked_stays`).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use logkeeper::served_log::{ServedLog, ServedLogError};
 use logkeeper_contract::{
-    Head, RevocationIncident, RevocationSink, SegmentId, ServedClaim, ServedTail, TailEnd, TailSettled,
+    DbId, DbRef, Head, HeadReads, Heads, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
+    ServedClaim, ServedLedger, ServedRecord, TailEnd,
 };
 use parking_lot::Mutex;
+use rtdb_value::error::{Anomaly, Result};
+use tokio::sync::{Notify, OnceCell};
 use uuid::Uuid;
 
-/// Passive Object: the served tails of every database this process served before its segment ended, and the incidents
-/// their settlements raised. One per node, given to every [`crate::PoolLog`] it builds
-/// ([`crate::PoolLog::with_revocations`]) and shared by every [`crate::DatabaseLog`] they build.
+/// Where the served log is: the roles that open it and the database it is.
+struct Opener {
+    heads: Arc<dyn Heads>,
+    reads: Arc<dyn HeadReads>,
+    db: DbRef,
+}
+
+/// A walk still owed: the served segment's end lies at or before `at` on its database's lineage.
+#[derive(Clone)]
+struct Walk {
+    at: SegmentId,
+    members: Vec<Member>,
+    steps: usize,
+}
+
+/// What settlements decided and the settler has not yet put in the log.
 #[derive(Default)]
+struct Owed {
+    records: Vec<ServedRecord>,
+    walks: HashMap<(DbId, SegmentId), Walk>,
+}
+
+/// Monitor Object: the served tails of every database this process served before its segment ended, as the Fold of its
+/// served log, and what their settlements still owe the log. One per node ([`crate::PoolLog::with_revocations`]);
+/// [`Self::settle_owed`] is the settler's pass that appends what is owed.
 pub struct Revocations {
-    tails: Mutex<HashMap<Uuid, HashMap<SegmentId, ServedTail>>>,
-    raised: Mutex<Vec<(Uuid, RevocationIncident)>>,
+    opener: Opener,
+    log: OnceCell<Arc<ServedLog>>,
+    ledger: Mutex<ServedLedger>,
+    owed: Mutex<Owed>,
+    wake: Notify,
 }
 
 impl Revocations {
-    /// Keeps `claim`, served now by a reader of `db`'s unended `segment`.
-    pub fn serve(&self, db: Uuid, segment: SegmentId, claim: ServedClaim) {
-        self.tails.lock().entry(db).or_default().entry(segment).or_insert_with(|| ServedTail::new(segment)).serve(claim);
-    }
-
-    /// Settles every tail of `db` by `head`, a head of `db` that has passed its check. Answers the incidents raised now,
-    /// each also recorded in [`Self::raised`].
-    pub fn settle(&self, db: Uuid, head: &Head) -> Vec<RevocationIncident> {
-        let sink = Raise { db, raised: &self.raised };
-        let mut revoked = Vec::new();
-        let mut tails = self.tails.lock();
-        let Some(served) = tails.get_mut(&db) else { return revoked };
-        served.retain(|segment, tail| match tail.settle(TailEnd::of(*segment, head), &sink) {
-            TailSettled::Open => true,
-            TailSettled::Final { revoked: now } => {
-                revoked.extend(now);
-                tail.revoked()
-            }
-        });
-        if served.is_empty() {
-            tails.remove(&db);
+    /// The revocations kept in the served log `db`, opened through `heads` and `reads` on first use.
+    pub fn over(heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, db: DbRef) -> Self {
+        Self {
+            opener: Opener { heads, reads, db },
+            log: OnceCell::new(),
+            ledger: Mutex::new(ServedLedger::default()),
+            owed: Mutex::default(),
+            wake: Notify::new(),
         }
-        revoked
     }
 
-    /// Every incident raised so far, with its database, in the order raised: the feed the one-incident-per-revocation
-    /// oracle reads.
-    pub fn raised(&self) -> Vec<(Uuid, RevocationIncident)> { self.raised.lock().clone() }
+    /// The served log, opened and replayed once: the ledger becomes the Fold of its records, so every incident it
+    /// raised before a restart is in the feed again, and every claim still open is owed a settlement. Answers the
+    /// databases with an open claim, for the caller to read their heads.
+    pub async fn open(&self) -> Result<Vec<Uuid>> {
+        self.log().await?;
+        Ok(self.ledger.lock().open_databases().into_iter().map(|db| Uuid::from_u128(db.0)).collect())
+    }
 
-    /// The tails whose segment's end no checked head has recorded yet: claims kept, none settled.
-    pub fn open(&self) -> usize {
-        self.tails.lock().values().flat_map(HashMap::values).filter(|tail| !tail.revoked()).count()
+    async fn log(&self) -> Result<&Arc<ServedLog>> {
+        self.log
+            .get_or_try_init(|| async {
+                let (log, records) = ServedLog::open(
+                    Arc::clone(&self.opener.heads), Arc::clone(&self.opener.reads), self.opener.db.clone(),
+                )
+                .await
+                .map_err(served_log_error)?;
+                let replayed = ServedLedger::replay(&records);
+                for incident in replayed.incidents() {
+                    tracing::info!(
+                        db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
+                        frontier = incident.frontier.0, "Replayed a revocation incident from the served log",
+                    );
+                }
+                // Nothing is applied before the log is open (every apply follows an append), so the replay is the ledger.
+                *self.ledger.lock() = replayed;
+                Ok(Arc::new(log))
+            })
+            .await
+    }
+
+    /// Keeps `claim`, about to be served by a reader of `db`'s unended `segment` (first position `base`): returns once
+    /// the claim is in the served log, or refuses, and then the position must not be served. A claim the one kept
+    /// implies appends nothing.
+    pub async fn serve(&self, db: Uuid, segment: SegmentId, base: Lsn, claim: ServedClaim) -> Result<()> {
+        let db = DbId(db.as_u128());
+        let log = self.log().await?;
+        let Some(record) = self.ledger.lock().claim(db, segment, base, claim.position) else { return Ok(()) };
+        log.append(&[record]).await.map_err(served_log_error)?;
+        self.ledger.lock().apply(&record);
+        Ok(())
+    }
+
+    /// Settles every open tail of `db` by `head`, a head of `db` that has passed its check: what decides a tail now is
+    /// owed to the log, and a head that moved on past a tail's segment owes a walk back along its lineage. The settler
+    /// ([`Self::settle_owed`]) appends both; the incident is raised when its record is in the log.
+    pub fn settle(&self, db: Uuid, head: &Head) {
+        let db = DbId(db.as_u128());
+        let mut owed = self.owed.lock();
+        let ledger = self.ledger.lock();
+        for tail in ledger.open(db) {
+            match TailEnd::of(tail.segment(), head) {
+                TailEnd::Before { segment, members } => {
+                    owed.walks.entry((db, tail.segment())).or_insert(Walk { at: segment, members, steps: 0 });
+                }
+                end => owed.records.extend(ServedLedger::settlement(db, tail, &end)),
+            }
+        }
+        let any = !owed.records.is_empty() || !owed.walks.is_empty();
+        drop(ledger);
+        drop(owed);
+        if any {
+            self.wake.notify_one();
+        }
+    }
+
+    /// Resolves once a settlement owes the log something: the settler ([`Self::settle_owed`]) waits on it between
+    /// passes. A settlement made while no one waits is not lost.
+    pub async fn owed(&self) { self.wake.notified().await }
+
+    /// One pass of the settler: walks every owed lineage one step at a time to the record that names its served
+    /// segment's end (at most [`MAX_LINEAGE_WALK`] segments a pass, resumed at the next), then appends every owed record
+    /// and applies it. Whatever fails stays owed. A walk that reaches the lineage's start without meeting the served
+    /// segment (a head older than the claim) leaves the claim to the next checked head read.
+    pub async fn settle_owed(&self, segments: &dyn SegmentReads) -> Result<()> {
+        let walks: Vec<_> = self.owed.lock().walks.drain().collect();
+        let mut failed = None;
+        for ((db, served), mut walk) in walks {
+            loop {
+                let read = segments.genesis(walk.at, &walk.members).await;
+                let segment = match read {
+                    Ok(segment) => segment,
+                    Err(refusal) => {
+                        failed = Some(crate::log_error(refusal));
+                        self.owed.lock().walks.insert((db, served), walk);
+                        break;
+                    }
+                };
+                match TailEnd::of_predecessor(served, &segment.genesis.predecessor) {
+                    TailEnd::Before { segment, members } if walk.steps + 1 < MAX_LINEAGE_WALK => {
+                        walk = Walk { at: segment, members, steps: walk.steps + 1 };
+                    }
+                    TailEnd::Before { segment, members } => {
+                        // One pass reads at most MAX_LINEAGE_WALK segments; the walk resumes here at the next pass.
+                        self.owed.lock().walks.insert((db, served), Walk { at: segment, members, steps: 0 });
+                        self.wake.notify_one();
+                        break;
+                    }
+                    end => {
+                        let ledger = self.ledger.lock();
+                        let decided = ledger.open(db).find(|tail| tail.segment() == served)
+                            .and_then(|tail| ServedLedger::settlement(db, tail, &end));
+                        drop(ledger);
+                        self.owed.lock().records.extend(decided);
+                        break;
+                    }
+                }
+            }
+        }
+        let records = std::mem::take(&mut self.owed.lock().records);
+        if !records.is_empty() {
+            let log = self.log().await?;
+            if let Err(error) = log.append(&records).await {
+                self.owed.lock().records.extend(records);
+                return Err(served_log_error(error));
+            }
+            let mut ledger = self.ledger.lock();
+            for record in &records {
+                if let Some(incident) = ledger.apply(record) {
+                    raise(&incident);
+                }
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Every incident raised, from this process's run or replayed from the served log, with its database, in log
+    /// order: the durable feed the one-incident-per-revocation oracle reads.
+    pub fn raised(&self) -> Vec<RevocationIncident> { self.ledger.lock().incidents().to_vec() }
+
+    /// The databases with a claim whose segment's end is not yet settled: the settler reads their heads.
+    pub fn open_databases(&self) -> Vec<Uuid> {
+        self.ledger.lock().open_databases().into_iter().map(|db| Uuid::from_u128(db.0)).collect()
+    }
+
+    /// The tails whose segment's end is not yet settled: claims kept, none decided.
+    pub fn open_count(&self) -> usize {
+        let ledger = self.ledger.lock();
+        ledger.open_databases().into_iter().map(|db| ledger.open(db).count()).sum()
     }
 }
 
-/// The one sink: an incident is recorded with its database and reported once.
-struct Raise<'a> {
-    db: Uuid,
-    raised: &'a Mutex<Vec<(Uuid, RevocationIncident)>>,
+/// The one place an incident is reported: once, when its `Revoked` record is in the served log.
+fn raise(incident: &RevocationIncident) {
+    tracing::error!(
+        db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
+        frontier = incident.frontier.0,
+        "A position this process served from an unended tail is above its declared loss's frontier: the store that answered it was revoked",
+    );
 }
 
-impl RevocationSink for Raise<'_> {
-    fn raise(&self, incident: RevocationIncident) {
-        tracing::error!(
-            db = %self.db, segment = %incident.segment, position = incident.claim.position.0, frontier = incident.frontier.0,
-            "A position this process served from an unended tail is above its declared loss's frontier: the store that answered it was revoked",
-        );
-        self.raised.lock().push((self.db, incident));
+fn served_log_error(error: ServedLogError) -> Anomaly {
+    match error {
+        ServedLogError::Read(refusal) => crate::log_error(refusal),
+        ServedLogError::Write(error) => crate::write_error(error),
+        other => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, format!("The served log refused: {other}")),
     }
+}
+
+/// The served log of the node named `node` in `pool` of `cell`: one database per node, the same across its restarts, so
+/// a restarted process replays what it served before it died. Its id is the first 16 bytes of
+/// `SHA-256("rtdb/served-log\0" ‖ cell ‖ "\0" ‖ node)`.
+pub fn node_served_log(cell: logkeeper_contract::CellId, pool: logkeeper_contract::PoolId, node: &str) -> DbRef {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"rtdb/served-log\0");
+    hasher.update(cell.as_str().as_bytes());
+    hasher.update(b"\0");
+    hasher.update(node.as_bytes());
+    let digest = hasher.finalize();
+    let mut id = [0; 16];
+    id.copy_from_slice(&digest[..16]);
+    DbRef { cell, pool, db: DbId(u128::from_le_bytes(id)) }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, EndCause, Lsn, RootBasis};
+    use logkeeper_contract::{CellId, DurablePoint, EndCause, NoRoots, NodeId, RootBasis};
+    use logkeeper_testkit::MemoryLog;
 
     use super::*;
 
-    /// A database lost before its first checkpoint: the frontier is 0.
-    fn lost_empty() -> Head {
+    const DB: Uuid = Uuid::from_u128(1);
+    const OTHER: Uuid = Uuid::from_u128(2);
+
+    /// One memory world, shared by every process (restart) of the test.
+    fn world() -> Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>> {
+        MemoryLog::world(std::time::Duration::from_millis(50))
+    }
+
+    /// A process of the node: its revocations over its served log in `world`, and the log as segment reads.
+    fn process(world: &Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>) -> (Revocations, Arc<MemoryLog>) {
+        let cell = CellId::new("c").unwrap();
+        let pool = logkeeper_testkit::test_pool("p");
+        let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let served = node_served_log(cell, pool, "node-1");
+        (Revocations::over(Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served), log)
+    }
+
+    /// A database lost on segment 5 before its first checkpoint: the frontier is 0.
+    fn lost_on_five() -> Head {
         let certificate = logkeeper_contract::LossCertificate {
             segment: SegmentId(5),
             round: 1,
@@ -110,43 +304,74 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_declared_loss_raises_one_incident_per_served_tail_above_its_frontier_once() {
-        let revocations = Revocations::default();
-        let (db, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    fn claim(position: u64) -> ServedClaim { ServedClaim { position: Lsn(position) } }
+
+    #[tokio::test]
+    async fn a_declared_loss_raises_one_incident_once_its_record_is_in_the_served_log() {
+        let world = world();
+        let (revocations, segments) = process(&world);
         for position in [1, 2, 2] {
-            revocations.serve(db, SegmentId(5), ServedClaim { position: Lsn(position) });
+            revocations.serve(DB, SegmentId(5), Lsn(1), claim(position)).await.unwrap();
         }
-        revocations.serve(db, SegmentId(4), ServedClaim { position: Lsn(1) });
-        revocations.serve(other, SegmentId(6), ServedClaim { position: Lsn(1) });
-        let head = lost_empty();
-        let mut raised = revocations.settle(db, &head);
-        raised.sort_by_key(|incident| incident.segment);
+        revocations.serve(OTHER, SegmentId(6), Lsn(1), claim(1)).await.unwrap();
+        revocations.settle(DB, &lost_on_five());
+        assert!(revocations.raised().is_empty(), "the incident is raised when its record is in the log, not before");
+        revocations.settle_owed(segments.as_ref()).await.unwrap();
+        let raised = revocations.raised();
         assert_eq!(
-            raised.iter().map(|incident| (incident.segment, incident.claim.position.0)).collect::<Vec<_>>(),
-            vec![(SegmentId(4), 1), (SegmentId(5), 2)],
-            "one incident per served tail, naming the highest position served",
+            raised.iter().map(|incident| (incident.segment, incident.claim.position.0, incident.frontier.0)).collect::<Vec<_>>(),
+            vec![(SegmentId(5), 2, 0)],
+            "one incident, naming the highest position served",
         );
-        assert_eq!(revocations.raised().len(), 2);
-        assert!(revocations.settle(db, &head).is_empty(), "the tail was settled: nothing is raised twice");
-        revocations.serve(db, SegmentId(5), ServedClaim { position: Lsn(3) });
-        assert!(revocations.settle(db, &head).is_empty(), "a serve from the lost segment after it adds nothing");
-        assert_eq!(revocations.raised().len(), 2);
-        assert_eq!(revocations.open(), 1, "another database's tail stays open");
+        revocations.settle(DB, &lost_on_five());
+        revocations.settle_owed(segments.as_ref()).await.unwrap();
+        revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap();
+        revocations.settle(DB, &lost_on_five());
+        revocations.settle_owed(segments.as_ref()).await.unwrap();
+        assert_eq!(revocations.raised().len(), 1, "a second settlement, or a serve after the revocation, raises nothing");
+        assert_eq!(revocations.open_count(), 1, "another database's tail stays open");
     }
 
-    #[test]
-    fn a_head_still_naming_the_segment_keeps_its_claims() {
-        let revocations = Revocations::default();
-        let db = Uuid::from_u128(1);
-        revocations.serve(db, SegmentId(5), ServedClaim { position: Lsn(3) });
-        let cold = Head::Cold(logkeeper_contract::ColdImage {
+    #[tokio::test]
+    async fn a_restarted_process_replays_its_feed_and_settles_the_claims_it_served_before_it_died() {
+        let world = world();
+        {
+            let (died, segments) = process(&world);
+            died.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
+            died.serve(OTHER, SegmentId(5), Lsn(1), claim(4)).await.unwrap();
+            died.settle(OTHER, &lost_on_five());
+            died.settle_owed(segments.as_ref()).await.unwrap();
+            assert_eq!(died.raised().len(), 1);
+        }
+        let (restarted, segments) = process(&world);
+        let open = restarted.open().await.unwrap();
+        assert_eq!(open, vec![DB], "the claim served before the process died is owed a settlement");
+        assert_eq!(restarted.raised().len(), 1, "the feed is replayed, not raised again");
+        restarted.settle(DB, &lost_on_five());
+        restarted.settle_owed(segments.as_ref()).await.unwrap();
+        let raised = restarted.raised();
+        assert_eq!(raised.len(), 2, "the claim served before the death raises its one incident after the restart");
+        assert_eq!(raised[1].db, DbId(DB.as_u128()));
+        let (again, _) = process(&world);
+        assert!(again.open().await.unwrap().is_empty());
+        assert_eq!(again.raised(), raised, "a second restart replays the same feed");
+    }
+
+    #[tokio::test]
+    async fn a_head_that_names_no_end_of_the_served_segment_leaves_the_claim_open() {
+        let world = world();
+        let (revocations, segments) = process(&world);
+        revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap();
+        let parked = Head::Cold(logkeeper_contract::ColdImage {
             cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) },
             root: Bytes::new(),
             basis: RootBasis::Empty,
         });
-        assert!(revocations.settle(db, &cold).is_empty());
-        assert_eq!(revocations.open(), 0, "a park keeps every claim and ends the tail");
-        assert!(revocations.raised().is_empty());
+        revocations.settle(DB, &parked);
+        revocations.settle_owed(segments.as_ref()).await.unwrap();
+        assert_eq!(revocations.open_count(), 1, "a park whose basis names no segment does not say where segment 5 ended");
+        revocations.settle(DB, &lost_on_five());
+        revocations.settle_owed(segments.as_ref()).await.unwrap();
+        assert_eq!(revocations.raised().len(), 1);
     }
 }

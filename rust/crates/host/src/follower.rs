@@ -150,6 +150,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
+    // Restart: what this follower served before it died is in its served log; the claims still open are settled now.
+    if let Err(error) = logs.recover_served().await {
+        tracing::warn!(code = %error.code.name, "The served log could not be replayed at startup; the first serve opens it");
+    }
     let grants = rtdb_cell_records::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
     let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
     let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
@@ -236,6 +240,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     {
         let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
         driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
+    }
+    {
+        let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
+        driver.spawn(async move { logs.run_served(cancellation).await; Ok(()) });
     }
     driver.spawn(server_driver.run());
     let member = Arc::new(MembershipAgent::new(

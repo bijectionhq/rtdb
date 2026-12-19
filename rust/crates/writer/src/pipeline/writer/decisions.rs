@@ -2341,7 +2341,7 @@ mod tests {
             replay_state.transactions.head().meta.census_fold().aggregate(),
         );
 
-        db.install_committed(fast_state);
+        db.install_committed(fast_state).await.unwrap();
         db.seat.phase.reoccupy(occupant);
         let state = db.state();
         let folded = state.capture_basis(state.transactions.head().clone()).unwrap();

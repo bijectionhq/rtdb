@@ -781,7 +781,7 @@ impl SeatLifecycle<'_> {
         };
         database.hold_birth_erases(&root)?;
         database.seat.opening_root = Some(OpeningRoot { root, last_masking });
-        database.install_committed(state);
+        database.install_committed(state).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         if read_head == ReadHead::Recorded {
             if database.db_log.seat().is_some() && database.state().head < through {
@@ -818,7 +818,7 @@ impl SeatLifecycle<'_> {
         database.hold_birth_erases(&root)?;
         database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });
         database.seat.register = Some(log);
-        database.install_committed(state);
+        database.install_committed(state).await?;
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
     }
@@ -855,7 +855,7 @@ impl SeatLifecycle<'_> {
         database.hold_birth_erases(&root)?;
         database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });
         database.seat.register = Some(log);
-        database.install_committed(state);
+        database.install_committed(state).await?;
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
     }
@@ -1060,7 +1060,7 @@ impl SeatLifecycle<'_> {
             cold_put_done = did_put;
             let has_ancestors = !state.transactions.head().meta.ancestors().is_empty();
             let state = state.with_frame_facts(self.database.db_log.facts());
-            self.database.install_committed(state);
+            self.database.install_committed(state).await?;
             if let Some(basis) = &named {
                 self.check_root_basis(&cold, basis).await?;
             }
@@ -1094,7 +1094,7 @@ impl SeatLifecycle<'_> {
                 None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?,
             };
             let state = state.with_frame_facts(self.database.db_log.facts());
-            self.database.install_committed(state);
+            self.database.install_committed(state).await?;
             if let Some(basis) = &named {
                 self.check_root_basis(&cold, basis).await?;
             }

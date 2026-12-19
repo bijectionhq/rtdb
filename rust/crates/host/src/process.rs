@@ -689,6 +689,10 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
+    // Restart: what this node served before it died is in its served log; the claims still open are settled now.
+    if let Err(error) = logs.recover_served().await {
+        tracing::warn!(code = %error.code.name, "The served log could not be replayed at startup; the first serve opens it");
+    }
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool).await?;
     let access = rtdb_cell::head_access::HeadAccess::new(
@@ -716,6 +720,9 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         node(settings, domain, supervision).await?
     };
     let cancellation = driver.cancellation();
+    let served = Arc::clone(&logs);
+    let served_cancellation = cancellation.clone();
+    driver.spawn(async move { served.run_served(served_cancellation).await; Ok(()) });
     driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
     driver.hold(certification);
     Ok((handle, driver))

@@ -16,8 +16,8 @@
 //!
 //! Until that segment's end is recorded the replica reads an unended tail: it counts keepers' answers without any loss
 //! certificate, so a position it serves may rest on a store a later declared loss revokes (residual R-04a of X-4). Each
-//! position it publishes from the segment is kept as a served claim in its pool's [`rtdb_log::served::Revocations`],
-//! which outlives the replica; once fenced, the replica reads the head, and every checked head read settles the claims,
+//! position it publishes from the segment is first kept as a served claim in the node's served log
+//! ([`rtdb_log::served::Revocations`]), which outlives the replica and the process; once fenced, the replica reads the head, and every checked head read settles the claims,
 //! raising one incident for each a declared loss revokes.
 //!
 //! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
@@ -419,13 +419,17 @@ struct Replica {
 }
 
 impl Replica {
-    fn publish(&self) {
+    async fn publish(&self) {
         let snapshot = AppliedHead::of(&self.follower, &self.services, self.ended);
-        // Once ended the replica serves nothing new: its holder reopens the database, and its claim was settled.
+        // Once ended the replica serves nothing new: its holder reopens the database, and its claim was settled. Before
+        // that, the claim on the unended tail is in the node's served log before any reader can see the position; a
+        // claim that cannot be kept leaves the published head where it was, and the next turn publishes again.
         if !self.ended && snapshot.fault.is_none() && snapshot.head.is_some()
             && let Some(seat) = self.follower.db_log().seat()
+            && let Err(error) = seat.serve(snapshot.position).await
         {
-            seat.serve(snapshot.position);
+            tracing::warn!(code = %error.code.name, "The replica's claim could not be kept in the served log; it publishes nothing new");
+            return;
         }
         let applied = snapshot.position;
         self.positions.send_if_modified(|position| {
@@ -464,7 +468,7 @@ impl Replica {
                     }
                     Some(ReplicaCommand::Progress(reply)) => {
                         let result = self.progress().await;
-                        self.publish();
+                        self.publish().await;
                         let _ = reply.send(result);
                     }
                     Some(ReplicaCommand::CutEvidence { position, wait_acknowledged, reply }) => {
@@ -516,7 +520,7 @@ impl Replica {
                             if self.handle_catch_up_error(error, &mut retry_at) {
                                 self.settle_served().await;
                             }
-                            self.publish();
+                            self.publish().await;
                         }
                     }
                 }
@@ -573,7 +577,7 @@ impl Replica {
         {
             self.settle_served().await;
         }
-        self.publish();
+        self.publish().await;
     }
 
     /// Answers whether the followed segment was fenced just now.

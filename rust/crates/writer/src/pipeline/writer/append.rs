@@ -836,7 +836,12 @@ impl Writes<'_> {
             return Err(error);
         }
         let installing = now();
-        self.database.install_committed(state);
+        // The claim on the unended tail is made durable before any reader can see the position; a claim that cannot be
+        // kept serves nothing.
+        if let Err(error) = self.database.install_committed(state).await {
+            if let Some(occupant) = occupant { occupant.withdraw(); }
+            return Err(error);
+        }
         self.database.seat.phase.reoccupy(occupant);
         self.database.require_authority(writer_epoch)?;
         let evidence = now();

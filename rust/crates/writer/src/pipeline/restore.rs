@@ -1039,7 +1039,7 @@ impl Forks<'_> {
     async fn install_cold(&mut self, cold: &ColdRoot) -> Result<()> {
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, cold).await?;
         self.database.hold_birth_erases(cold)?;
-        self.database.install_committed(state);
+        self.database.install_committed(state).await?;
         Ok(())
     }
 }

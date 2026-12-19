@@ -138,8 +138,8 @@ pub(crate) struct LogkeeperLogs {
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
     advances: advance_reads::AdvanceReads,
-    /// What this node served from unended tails, shared by every pool log it addresses, so the claims a seat of one
-    /// pool log kept are settled by a head another reads ([`rtdb_log::served`]).
+    /// What this node served from unended tails, kept in its served log and shared by every pool log it addresses, so
+    /// the claims a seat of one pool log kept are settled by a head another reads ([`rtdb_log::served`]).
     revocations: Arc<rtdb_log::served::Revocations>,
 }
 
@@ -171,7 +171,73 @@ pub(crate) fn register_append_metrics(
     }), crate::metrics::MetricScope::Process)
 }
 
+/// How long the served-log settler waits between passes when nothing is owed, and after a failed one.
+const SERVED_SETTLER_IDLE: Duration = Duration::from_secs(60);
+const SERVED_SETTLER_RETRY: Duration = Duration::from_secs(5);
+
 impl LogkeeperLogs {
+    /// Restart: replays this node's served log (every incident it raised before is in the feed again) and settles every
+    /// claim still open by its database's checked head, so a claim served before the process died is settled now
+    /// (`Logkeeper.Served.served_restart`). A head that cannot be read leaves its claims to the next checked read.
+    pub(crate) async fn recover_served(&self) -> Result<()> {
+        self.revocations.open().await?;
+        self.settle_open_claims().await
+    }
+
+    /// Reads the checked head of every database with a claim still open, which settles it
+    /// ([`rtdb_log::checked_head`]). A head that cannot be read leaves its claims to the next pass.
+    async fn settle_open_claims(&self) -> Result<()> {
+        let open = self.revocations.open_databases();
+        if open.is_empty() {
+            return Ok(());
+        }
+        let own = self.of(&Pool::new(self.own.name.as_str())).await?;
+        for db in open {
+            let log = own.database(db);
+            let settled = match log.head().await {
+                Ok(head) => rtdb_log::checked_head(&log, &head.value),
+                Err(error) => Err(rtdb_log::log_error(error)),
+            };
+            if let Err(error) = settled {
+                tracing::warn!(%db, code = %error.code.name, "A served claim's head could not be read; the next pass settles it");
+            }
+        }
+        Ok(())
+    }
+
+    /// The served-log settler: until cancelled, appends what settlements owe the node's served log, walking lineages
+    /// back to each served segment's end, and raises each incident once its record is in the log
+    /// ([`rtdb_log::served::Revocations::settle_owed`]); when idle it reads the head of every database with a claim
+    /// still open, so a database this node never reads again is still settled.
+    pub(crate) async fn run_served(&self, cancellation: tokio_util::sync::CancellationToken) {
+        let segments = match self.tier.log() {
+            Ok(log) => log as Arc<dyn logkeeper_contract::SegmentReads>,
+            Err(error) => {
+                tracing::error!(%error, "The served-log settler has no log tier; served claims are settled at the next restart");
+                return;
+            }
+        };
+        loop {
+            let wait = match self.revocations.settle_owed(segments.as_ref()).await {
+                Ok(()) => SERVED_SETTLER_IDLE,
+                Err(error) => {
+                    tracing::warn!(code = %error.code.name, "The served log could not take a settlement; it is retried");
+                    SERVED_SETTLER_RETRY
+                }
+            };
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.revocations.owed() => {}
+                _ = tokio::time::sleep(wait) => {
+                    // A claim of a database this node no longer reads is settled by reading its head here.
+                    if let Err(error) = self.settle_open_claims().await {
+                        tracing::warn!(code = %error.code.name, "The served claims' heads could not be read; the next pass retries");
+                    }
+                }
+            }
+        }
+    }
+
     /// Re-reads the leaves of this node's hash points in the cell's keeper hints.
     /// The transport dials the learned addresses until their hints expire.
     /// Returns how many are eligible.
@@ -269,6 +335,12 @@ impl LogkeeperLogs {
         .with_entropy(Arc::clone(effects.entropy()));
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
+        // What this node serves from unended tails is kept in its own served log, the same database across restarts.
+        let roles = tier.log().map_err(tier_error)?;
+        let revocations = Arc::new(rtdb_log::served::Revocations::over(
+            Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, roles as Arc<dyn logkeeper_contract::HeadReads>,
+            rtdb_log::served::node_served_log(cell.clone(), own.clone(), &identity.node().to_string()),
+        ));
         Ok(Arc::new(Self {
             tier,
             cell_id: cell,
@@ -287,7 +359,7 @@ impl LogkeeperLogs {
             recovery,
             cell_write_fence,
             advances: advance_reads::AdvanceReads::new(),
-            revocations: Arc::default(),
+            revocations,
         }))
     }
 

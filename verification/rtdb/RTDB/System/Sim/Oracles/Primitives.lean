@@ -19,7 +19,7 @@ Lean oracle with the Lean name in its `Law`:
   as a reader of the line: it rises in the information order and never retracts
   (`Verdict.line_accepts_iff`, `Settlement.Writer.lines_mono`), and every revocation of a decided
   claim raises exactly one incident (`Verdict.observe_revoked_iff`, `Settlement.Writer.incident_once`);
-  the incidents are the ones the system raised through its one sink (03's `rtdb_log::served::Revocations`). The oracle is itself a
+  the incidents are the Fold of the node's served log (`rtdb_log::served::Revocations::raised`, Logkeeper `Logkeeper.Served`). The oracle is itself a
   refusing state machine, so it judges a restarted run from its checkpointed state
   (`Logkeeper.Fold.machineM_checkpoint`), never from `pending`.
 * `splitReads` (`Law::SplitReads`, `SplitReads`): every read of one section at one cut answers the

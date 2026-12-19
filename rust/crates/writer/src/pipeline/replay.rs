@@ -121,7 +121,7 @@ impl WriterCore {
             self.seat.phase.reoccupy(occupant);
             return Err(error);
         }
-        self.install_committed(replayed);
+        self.install_committed(replayed).await?;
         self.seat.phase.reoccupy(occupant);
         Ok(())
         }).await

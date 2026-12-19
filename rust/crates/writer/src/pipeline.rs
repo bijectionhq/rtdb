@@ -827,13 +827,13 @@ impl WriterCore {
         *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
     }
 
-    fn install_committed(&mut self, state: Committed) {
+    async fn install_committed(&mut self, state: Committed) -> Result<()> {
         let state = state.with_frame_facts(self.db_log.facts());
         let head = state.head;
         if let Some(seat) = self.db_log.seat() {
-            // What a quorum acknowledged before the segment's end is recorded is served from an unended tail: kept as a
-            // claim before any reader can see the position.
-            seat.serve(head);
+            // What a quorum acknowledged before the segment's end is recorded is served from an unended tail: its claim
+            // is in the node's served log before any reader can see the position, or the position is not installed.
+            seat.serve(head).await?;
         }
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.seat.phase.install(state);
@@ -845,6 +845,7 @@ impl WriterCore {
                 notify();
             }
         }
+        Ok(())
     }
 
     /// The number this database's log is traced under: its database id.

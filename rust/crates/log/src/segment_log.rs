@@ -230,16 +230,21 @@ impl SeatedLog {
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
-    /// Keeps `position`, served now from this seat's database, as a claim on its segment's unended tail
-    /// ([`crate::served`]). A position below the segment's base was read from sealed predecessors and is no claim on it.
-    /// A fenced seat still keeps what it serves: a writer installs what a quorum acknowledged before the fence, and a
-    /// reader sees it, so refusing would leave a served position unclaimed; a tail its loss already revoked adds nothing.
-    pub fn serve(&self, position: Lsn) {
+    /// Keeps `position`, about to be served from this seat's database, as a claim on its segment's unended tail
+    /// ([`crate::served`]): returns once the claim is in the node's served log, and refuses otherwise, in which case the
+    /// position must not be served. A position below the segment's base was read from sealed predecessors and is no
+    /// claim on it. A fenced seat still keeps what it serves: a writer installs what a quorum acknowledged before the
+    /// fence, and a reader sees it, so refusing would leave a served position unclaimed; a tail its loss already revoked
+    /// adds nothing.
+    pub async fn serve(&self, position: Lsn) -> rtdb_value::error::Result<()> {
         let segment = self.segment();
         if position < segment.genesis.base {
-            return;
+            return Ok(());
         }
-        self.log.revocations().serve(self.log.database(), segment.id, logkeeper_contract::ServedClaim { position });
+        self.log
+            .revocations()
+            .serve(self.log.database(), segment.id, segment.genesis.base, logkeeper_contract::ServedClaim { position })
+            .await
     }
 
     /// Local settlement gate. A verified historical observation stays historical even
