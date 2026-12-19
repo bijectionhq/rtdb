@@ -1040,9 +1040,11 @@ fn sim_epoch() -> WallTime {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    // Anchor at the start of the current minute so MemoryMedia's 1-hour TLS certs are valid for rustls verification
-    // while keeping repeated runs within the test deterministic under an explicit epoch.
-    WallTime::from_secs(((secs / 60) * 60) as i64).unwrap()
+    // Anchor 10 minutes before the current minute so MemoryMedia's 1-hour TLS certs
+    // (`not_before = virtual_now`, `not_after = virtual_now + 3600s`) always satisfy
+    // rustls's wall-clock `not_before <= SystemTime::now() <= not_after` even when
+    // virtual time advances across `:00`/`:01` minute boundaries.
+    WallTime::from_secs(((secs / 60) * 60).saturating_sub(600) as i64).unwrap()
 }
 
 async fn assemble_with_retry<F, Fut>(

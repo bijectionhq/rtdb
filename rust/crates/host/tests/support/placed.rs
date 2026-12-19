@@ -248,13 +248,18 @@ impl Placed {
             for request in requests {
                 let is_offload = matches!(request.job, rtdb_maintenance::jobs::JobKind::ColdOffload { .. });
                 if let Some(reply) = self.jobs.dispatch(request.clone()).await.unwrap() {
-                    if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
-                        && seat.maintenance().accept_job(request, reply).await.unwrap() == Some(Decision::Applied)
-                    {
-                        applied = true;
-                        total += 1;
-                        if is_offload {
-                            offloads += 1;
+                    if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_)) {
+                        let accepted = match seat.maintenance().accept_job(request, reply).await {
+                            Ok(decision) => decision,
+                            Err(err) if err.code.name == "rtdb/root-overtaken" => None,
+                            Err(err) => panic!("accept_job failed unexpectedly: {err:?}"),
+                        };
+                        if matches!(accepted, Some(Decision::Applied)) {
+                            applied = true;
+                            total += 1;
+                            if is_offload {
+                                offloads += 1;
+                            }
                         }
                     }
                 }
@@ -358,7 +363,12 @@ impl Placed {
             let mut applied = false;
             for request in requests {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {
-                    applied |= seat.maintenance().accept_job(request, reply).await.unwrap() == Some(Decision::Applied);
+                    let decision = match seat.maintenance().accept_job(request, reply).await {
+                        Ok(decision) => decision,
+                        Err(err) if err.code.name == "rtdb/root-overtaken" => None,
+                        Err(err) => panic!("accept_job failed unexpectedly: {err:?}"),
+                    };
+                    applied |= decision == Some(Decision::Applied);
                 }
             }
             if !applied {
@@ -370,7 +380,11 @@ impl Placed {
     pub async fn apply_job(&self, name: &str, request: JobRequest) -> Option<Decision> {
         let reply = self.jobs.dispatch(request.clone()).await.unwrap()?;
         let seat = self.seat(name);
-        seat.maintenance().accept_job(request, reply).await.unwrap()
+        match seat.maintenance().accept_job(request, reply).await {
+            Ok(decision) => decision,
+            Err(err) if err.code.name == "rtdb/root-overtaken" => None,
+            Err(err) => panic!("apply_job accept_job failed unexpectedly: {err:?}"),
+        }
     }
 
     /// `name`'s applied head, as its writer last folded it.

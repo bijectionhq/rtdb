@@ -1346,9 +1346,172 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
 }
 
 #[test]
+fn withheld_pending_root_republish_merges_existing_retirement_record() {
+    // Regression test for seed 24 (BUGGIFY): when writer epoch E1 writes `collection/retired/<db>/<at>-<root8>`
+    // and lands `RootPublish(at, root)` while crashing before `cover_unrooted` promotes `root` from `pending` to
+    // `live`, successor epoch E2 withholds `root` and republishes `(at, root)` on an idle database while the
+    // prior retirement record still exists. `RetirementWrite::record` must merge monotonically instead of failing
+    // with `rtdb.storage/immutable-object-conflict`.
+    let deterministic = sim_effects(24);
+    let effects = deterministic.effects();
+    deterministic.block_on(async move {
+        let principal = placed::eraser().await;
+        let started = Instant::now();
+        let world = World {
+            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            principal,
+            started,
+            keeper_clock_us: AtomicI64::new(0),
+            seed: 24,
+            keyrings: Default::default(),
+            time: Default::default(),
+            lease: Default::default(),
+        };
+        let db_id = world.placed.database_id(DB);
+        let store = world.placed.cell.logs().storage().store();
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref());
+
+        world.sync_keeper_clock();
+        let _ = world.execute(&Op::Insert { key: 1, tag: "r1".into() }).await;
+        world.sync_keeper_clock();
+        let r1 = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+        world.sync_keeper_clock();
+        let _ = world.execute(&Op::Insert { key: 2, tag: "r2".into() }).await;
+        world.sync_keeper_clock();
+        let r2 = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+
+        // Simulate crash before `cover_unrooted` promoted `r2` from `pending` to `live`, while
+        // `collection/retired/<db>/<at2>-<r2_8>` written by `r2`'s first cut is still present.
+        assert!(
+            !records.retirements(db_id).await.unwrap().is_empty(),
+            "expected pending retirement record from r2 before collection"
+        );
+        let reg = records.read_root_register(db_id).await.unwrap().expect("root register present");
+        records.write_root_register(db_id, reg.epoch, [r1], Some(r2)).await.unwrap();
+
+        // Fail over to a new epoch with zero new writes: `r2` is withheld and `retained_root(None)`
+        // must replace or republish it cleanly without `immutable-object-conflict`!
+        world.sync_keeper_clock();
+        world.placed.restart(DB).await;
+        world.sync_keeper_clock();
+        let (through, digest) = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+        assert!(through >= r2.0);
+        let reg_after = records.read_root_register(db_id).await.unwrap().expect("root register present");
+        assert!(reg_after.live.contains(&(through, digest)), "published root must be live after replacement");
+        world.run_erasure_and_reclaim().await;
+        let rows = world.rows_at(None).await;
+        assert_eq!(rows.len(), 2);
+        world.placed.stop().await;
+    });
+}
+
+#[test]
+fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
+    // Regression test for seed 24 (Bug #2): after parking cold and waking into an empty segment whose
+    // predecessor is `Predecessor::Checkpoint(cp)` (not `Predecessor::Segment`), publishing a current
+    // root (e.g. for `RaiseFloor`, `cover_before_park`, or `publish_catalog`) must append a bare Beacon
+    // first so Logkeeper certifies the new root on the active segment instead of failing with
+    // `rtdb/unknown-database` (`NotFound`).
+    let deterministic = sim_effects(24);
+    let effects = deterministic.effects();
+    deterministic.block_on(async move {
+        let principal = placed::eraser().await;
+        let started = Instant::now();
+        let world = World {
+            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            principal,
+            started,
+            keeper_clock_us: AtomicI64::new(0),
+            seed: 24,
+            keyrings: Default::default(),
+            time: Default::default(),
+            lease: Default::default(),
+        };
+        world.sync_keeper_clock();
+        let _ = world.execute(&Op::Insert { key: 1, tag: "before-park".into() }).await;
+        world.sync_keeper_clock();
+        let r1 = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+        world.run_erasure_and_reclaim().await;
+
+        // Park cold, detach, wake into an empty segment over `Predecessor::Checkpoint`, then failover
+        // while the woken segment is still empty (`head < segment.base`).
+        world.sync_keeper_clock();
+        let seat = world.placed.seat(DB);
+        let parked = seat.maintenance().park_cold().await.unwrap();
+        assert!(matches!(parked.value, logkeeper_contract::Head::Cold(_)));
+        world.placed.node.detach_local(DB.into()).await.unwrap();
+        seat.shutdown().await.unwrap();
+        world.placed.attach(DB).await;
+        world.placed.restart(DB).await;
+
+        // With zero writes on the woken segment, `retained_root(None)` (including under BUGGIFY
+        // `writer.flush.force_catalog_due` or any `publish_current_root` path) and a second cold park
+        // must both succeed cleanly without `rtdb/unknown-database`.
+        let _buggify = rtdb_effects::buggify::BuggifyGuard::enter(
+            24,
+            rtdb_effects::buggify::BuggifyConfig {
+                activation_ppm: 1_000_000,
+                default_fire_ppm: 1_000_000,
+                fire_scale_ppm: 20_000_000,
+            },
+        );
+        world.sync_keeper_clock();
+        let (through, _digest) = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+        assert!(through >= r1.0);
+        let rows = world.rows_at(None).await;
+        assert_eq!(rows.len(), 1);
+        world.placed.stop().await;
+    });
+}
+
+#[test]
+fn consecutive_erases_on_same_keyring_at_unchanged_keeper_clock_advance_swap_generation() {
+    // Regression test for seed 1818 (Bug #3): after erase #1 settles its keyring at
+    // `closed_through = now + ERASE_ATTEMPT_LEASE`, a second erase on the same keyring at the same
+    // keeper witness time must retry with a generation strictly above `closed_through` instead of
+    // failing with `Swap generation <G> is closed`.
+    let deterministic = sim_effects(1818);
+    let effects = deterministic.effects();
+    deterministic.block_on(async move {
+        let principal = placed::eraser().await;
+        let started = Instant::now();
+        let world = World {
+            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            principal,
+            started,
+            keeper_clock_us: AtomicI64::new(0),
+            seed: 1818,
+            keyrings: Default::default(),
+            time: Default::default(),
+            lease: Default::default(),
+        };
+        let db_id = world.placed.database_id(DB);
+
+        world.sync_keeper_clock();
+        let _ = world.execute(&Op::Insert { key: 1, tag: "k1".into() }).await;
+        let _ = world.execute(&Op::Insert { key: 2, tag: "k2".into() }).await;
+        let _ = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+
+        // Erase key 1 and run erasures; `settle_recovery` closes the shared keyring through `now + 15min`.
+        let _ = world.execute(&Op::Erase { key: 1 }).await;
+        let _ = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+        world.placed.cell.collector().run_erasures(db_id).await.unwrap();
+
+        // Without advancing the keeper clock, erase key 2 on the same keyring and run erasures again.
+        let _ = world.execute(&Op::Erase { key: 2 }).await;
+        let _ = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+        world.placed.cell.collector().run_erasures(db_id).await.unwrap();
+
+        assert!(world.rows_at(None).await.is_empty());
+        world.judge_storage("consecutive-erases", true).await;
+        world.placed.stop().await;
+    });
+}
+
+#[test]
 fn pinned_wave1_to_3_regression_seeds() {
-    // Historical failing seeds from DST Waves 1–3 that uncovered real RTDB bugs.
-    for seed in [1u64, 56, 70, 84, 89, 93, 285, 401] {
+    // Historical failing seeds from DST Waves 1–4 that uncovered real RTDB bugs.
+    for seed in [1u64, 24, 56, 70, 84, 89, 93, 285, 401, 1818] {
         let outcome = run_seed(seed);
         assert!(
             outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
@@ -1366,6 +1529,7 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         .unwrap_or(2usize)
         .clamp(1, seeds.len().max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::atomic::AtomicBool::new(false);
     let sometimes_counts: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
     let buggify_sweep = BuggifySweepStats::new();
     let wall_start = std::time::Instant::now();
@@ -1375,12 +1539,22 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             .map(|_| {
                 let seeds_ref = &seeds;
                 let next_ref = &next;
+                let failed_ref = &failed;
                 let sometimes_ref = &sometimes_counts;
                 let buggify_ref = &buggify_sweep;
                 scope.spawn(move || loop {
+                    if failed_ref.load(std::sync::atomic::Ordering::Acquire) {
+                        break;
+                    }
                     let index = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(index) else { break };
-                    let outcome = run_seed(seed);
+                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_seed(seed))) {
+                        Ok(outcome) => outcome,
+                        Err(payload) => {
+                            failed_ref.store(true, std::sync::atomic::Ordering::Release);
+                            std::panic::resume_unwind(payload);
+                        }
+                    };
                     assert!(
                         outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
                         "seed {seed}: nothing committed"
