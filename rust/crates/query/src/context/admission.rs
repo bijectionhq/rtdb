@@ -32,17 +32,30 @@ pub struct QueryHost {
     pub wall: Option<Arc<dyn rtdb_effects::WallClock>>,
     /// The side-index plug-ins whose claims and read ports scans consult before opening (Pass K §2).
     pub side_indexes: Arc<crate::SideIndexes>,
+    /// Lane-isolated scan concurrency budget protecting interactive headroom from bulk/background scans.
+    pub scan_admission: Option<Arc<crate::scan_admission::ScanAdmissionBudget>>,
 }
 
 impl QueryHost {
     /// A host with no effects, no wall clock and no derived index: the bare engine a tool or test runs.
     pub fn detached() -> Self {
-        Self { entropy: None, monotonic: None, wall: None, side_indexes: Arc::new(crate::SideIndexes::empty()) }
+        Self {
+            entropy: None,
+            monotonic: None,
+            wall: None,
+            side_indexes: Arc::new(crate::SideIndexes::empty()),
+            scan_admission: None,
+        }
     }
 
     /// A detached host drawing entropy and monotonic time from `effects`.
     pub fn of_effects(effects: &rtdb_effects::Effects) -> Self {
         Self { entropy: Some(Arc::clone(effects.entropy())), monotonic: Some(Arc::clone(effects.monotonic())), ..Self::detached() }
+    }
+
+    pub fn with_scan_admission(mut self, scan_admission: Arc<crate::scan_admission::ScanAdmissionBudget>) -> Self {
+        self.scan_admission = Some(scan_admission);
+        self
     }
 }
 
@@ -73,7 +86,7 @@ impl QueryAdmission {
         }
         let _ = catalog.database(&catalog.default_database)?;
         cap_system_time(&mut catalog, settings.system_time_cap)?;
-        let ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope, delivery_guard } = settings;
+        let ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope, delivery_guard, traffic_lane, deadline } = settings;
         if default_valid_time.is_some() && default_valid_time_range.is_some() {
             return Err(invalid(
                 crate::errors::INVALID_OPTIONS,
@@ -88,7 +101,7 @@ impl QueryAdmission {
         {
             return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
         }
-        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard };
+        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard, traffic_lane, deadline };
         catalog.restricts_schema = settings.reader_scope.restricts_table(true);
         Ok(Self {
             catalog, host, observation, settings, memory, options,

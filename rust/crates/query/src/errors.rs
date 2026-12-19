@@ -10,6 +10,10 @@ pub const CANCELLED: Code = Code::new(
     "rtdb.query/cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
 );
+pub const DEADLINE_EXCEEDED: Code = Code::new(
+    "rtdb.query/deadline-exceeded",
+    Kind::Interrupted(InterruptedKind::DeadlineExceeded),
+);
 pub const CATALOG_ALLOCATION_BOUND: Code = Code::new(
     "rtdb.query/catalog-allocation-bound",
     Kind::Fault(FaultKind::Internal),

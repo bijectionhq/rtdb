@@ -47,6 +47,7 @@ impl DataService {
     ) -> Result<Response<Replies<proto::FamilyScanStep>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
+        let controls = self.admit_controls(request.metadata(), true)?;
         let egress =
             rtdb_grpc::router::require_egress(request.extensions())?
                 .clone();
@@ -55,8 +56,11 @@ impl DataService {
         let service = self.clone();
         let cancellation = admitted.cancellation().clone();
         let clock = Arc::clone(&self.0.monotonic);
-        let deadline = clock.now().saturating_add(timeout(&metadata));
+        let default_deadline = clock.now().saturating_add(timeout(&metadata));
+        let deadline = controls.deadline.map_or(default_deadline, |cutoff| cutoff.min(default_deadline));
+        let scan_permit = controls._scan_permit;
         let driver = async move {
+            let _scan_permit = scan_permit;
             let first = commands.message().await?.and_then(|frame| frame.command);
             let Some(Command::Open(body)) = first else {
                 return Err(invalid_request_status(
@@ -197,9 +201,9 @@ impl DataService {
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let body_bytes = request.get_ref().encoded_len();
         let page = if request.get_ref().routed.is_some() {
-            let UnaryRequest { admitted, metadata, body, _charge } =
+            let UnaryRequest { admitted, metadata, body, _charge, controls } =
                 self.unary_request(request, UnaryBudget::Message(32))?;
-            run(&admitted, async {
+            run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, async {
                 let family = self.family_subjects().ok_or_else(incomplete)?;
                 family.read_descendant_probe(
                     body, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),

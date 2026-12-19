@@ -100,6 +100,7 @@ fn persisted_bytes(snapshot: &Snapshot) -> u64 {
 pub(crate) struct ScanCursor {
     parts: ScanParts<Execution>,
     _reservation: Arc<MemoryReservation>,
+    _scan_permit: Option<rtdb_budget::traffic_lane::LanePermit>,
 }
 pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan: Scan, execution: Execution,
     bounds: TemporalBounds) -> Result<PartitionRead<Execution>> {

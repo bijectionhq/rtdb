@@ -99,6 +99,8 @@ pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
     pub snapshot_token: Option<Arc<str>>,
     pub reader_scope: V,
     pub delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
+    pub traffic_lane: rtdb_budget::traffic_lane::TrafficLane,
+    pub deadline: Option<rtdb_effects::Tick>,
 }
 
 impl<V> ReadSettings<V> {
@@ -108,6 +110,8 @@ impl<V> ReadSettings<V> {
             clock: clock.into(), pinned: false, timezone: timezone.into(), system_time_cap: None,
             default_valid_time: None, default_valid_time_range: None, scan_iid_range: None, snapshot_token: None,
             reader_scope, delivery_guard: None,
+            traffic_lane: rtdb_budget::traffic_lane::TrafficLane::Interactive,
+            deadline: None,
         }
     }
 }
@@ -164,6 +168,8 @@ pub struct QueryContext {
     delivery: QueryDelivery,
     visibility: rtdb_value::labels::ReadVisibility,
     read_ctx: rtdb_unit_store::ReadContextSlot,
+    traffic_lane: rtdb_budget::traffic_lane::TrafficLane,
+    deadline: Option<rtdb_effects::Tick>,
 }
 
 fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_lang::SessionEnv>> {
@@ -283,7 +289,7 @@ impl QueryContext {
 
     fn start(admission: QueryAdmission) -> Result<Arc<Self>> {
         let QueryAdmission { mut catalog, host, observation, settings, memory, options, cancellation, owner_cancellation } = admission;
-        let ReadSettings { clock: current_time, pinned, timezone, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, .. } = settings;
+        let ReadSettings { clock: current_time, pinned, timezone, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, traffic_lane, deadline, .. } = settings;
         let read_ctx = rtdb_unit_store::ReadContextSlot::new(
             rtdb_unit_store::ReadContext::foreground().with_lease(catalog.read_lease()),
         );
@@ -302,7 +308,7 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, delivery, visibility, read_ctx }))
+        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, delivery, visibility, read_ctx, traffic_lane, deadline }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
@@ -321,6 +327,18 @@ impl QueryContext {
     }
 
     pub fn side_indexes(&self) -> &Arc<crate::SideIndexes> { &self.host.side_indexes }
+
+    pub fn traffic_lane(&self) -> rtdb_budget::traffic_lane::TrafficLane { self.traffic_lane }
+
+    pub fn deadline(&self) -> Option<rtdb_effects::Tick> { self.deadline }
+
+    pub fn scan_admission(&self) -> Option<&Arc<crate::scan_admission::ScanAdmissionBudget>> {
+        self.host.scan_admission.as_ref()
+    }
+
+    pub(crate) fn monotonic_now(&self) -> rtdb_effects::Tick {
+        self.effective_monotonic().now()
+    }
 
     fn effective_monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> {
         self.host.monotonic.clone().unwrap_or_else(|| Arc::clone(self.catalog.monotonic()))

@@ -72,6 +72,7 @@ fn partition_read(
 impl ScanCursor {
     pub(crate) async fn open(scan: Scan, execution: Execution, pushdowns: Option<Arc<Pushdowns>>) -> Result<Self> {
         let context = Arc::clone(&execution.context);
+        let scan_permit = ScanAdmission::admit_scan(&context)?;
         let database = context.catalog.database(&scan.table.name.database)?;
         let database_partitions = database.partitions();
         let storage = &database.storage;
@@ -253,13 +254,13 @@ impl ScanCursor {
                 Direction::new(*descending, *nulls_first),
                 Arc::clone(&execution.context.memory),
             )?;
-            return Ok(Self { parts: ScanParts::ordered(merge), _reservation: reservation });
+            return Ok(Self { parts: ScanParts::ordered(merge), _reservation: reservation, _scan_permit: scan_permit });
         }
         for exact in exact_scans {
             parts.push_back(ScanPart::Local(exact));
         }
         let parts = ScanParts::new(parts, fragmenter, observation, Arc::clone(&execution.context.memory));
-        Ok(Self { parts, _reservation: reservation })
+        Ok(Self { parts, _reservation: reservation, _scan_permit: scan_permit })
     }
 }
 

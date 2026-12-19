@@ -13,6 +13,7 @@ pub(super) struct UnaryRequest<R> {
     pub(super) metadata: MetadataMap,
     pub(super) body: R,
     pub(super) _charge: Option<Arc<MemoryReservation>>,
+    pub(super) controls: RequestControls,
 }
 
 pub(super) enum WriterAccess {
@@ -36,12 +37,15 @@ pub(super) fn refusal(verb: Verb, why: Reason, explanation: &str) -> Status {
 }
 
 pub(super) async fn relay_unary<R, T, P>(
-    verb: Verb, admitted: &Admitted, peer: rtdb_identity::network_caps::CellChannel, metadata: &MetadataMap, body: R,
+    verb: Verb, admitted: &Admitted, monotonic: &dyn Monotonic, deadline: Option<Tick>,
+    peer: rtdb_identity::network_caps::CellChannel, metadata: &MetadataMap, body: R,
     forward: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
 ) -> Result<Response<T>, Status>
 where
     P: Future<Output = Result<Response<T>, Status>>,
 {
+    let effect = relay_effect(verb);
+    let relayed_req = relayed_with_deadline(metadata, body, monotonic, deadline, RefusalEffect::NotApplied)?;
     let client = relay_to_peer(peer).await.map_err(|error| {
         if matches!(verb, Verb::Publish | Verb::PublishPages) {
             unsettled_write_status(error)
@@ -49,8 +53,7 @@ where
             error
         }
     })?;
-    let effect = relay_effect(verb);
-    relayed_reply(run(admitted, forward(client, relayed(metadata, body)), effect).await, effect)
+    relayed_reply(run_until(admitted, monotonic, deadline, forward(client, relayed_req), effect).await, effect)
 }
 
 impl DataService {
@@ -59,6 +62,7 @@ impl DataService {
     ) -> Result<UnaryRequest<R>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
+        let controls = self.admit_controls(request.metadata(), matches!(budget, UnaryBudget::Read(_)))?;
         let (metadata, _, body) = request.into_parts();
         let _charge = match budget {
             UnaryBudget::Uncharged => None,
@@ -69,7 +73,7 @@ impl DataService {
                 Some(charge(admitted.memory(), bytes, expansion)?)
             }
         };
-        Ok(UnaryRequest { admitted, metadata, body, _charge })
+        Ok(UnaryRequest { admitted, metadata, body, _charge, controls })
     }
 
     pub(super) async fn unary_writer_read<R, T, L, P>(
@@ -85,18 +89,18 @@ impl DataService {
         L: Future<Output = Result<T, Status>>,
         P: Future<Output = Result<Response<T>, Status>>,
     {
-        let UnaryRequest { admitted, metadata, body, _charge } = request;
+        let UnaryRequest { admitted, metadata, body, _charge, controls } = request;
         let (name, epoch, expected) = address(&body);
         match self.at_writer(&admitted, name, epoch).await? {
             Placed::Here(call, _held) => {
                 crate::protocol::database::admit(call.database_id(), expected)
                     .map_err(|why| refusal(verb, why, explanation))?;
                 let database = call.database().clone();
-                let reply = run(&admitted, local(call, body, admitted.clone()), relay_effect(verb)).await??;
+                let reply = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone()), relay_effect(verb)).await??;
                 self.check_read(&admitted, &database)?;
                 Ok(Response::new(reply))
             }
-            Placed::Peer(stream) => relay_unary(verb, &admitted, stream, &metadata, body, peer).await,
+            Placed::Peer(stream) => relay_unary(verb, &admitted, self.0.monotonic.as_ref(), controls.deadline, stream, &metadata, body, peer).await,
         }
     }
 
@@ -113,7 +117,7 @@ impl DataService {
         L: Future<Output = Result<T, Status>>,
         P: Future<Output = Result<Response<T>, Status>>,
     {
-        let UnaryRequest { admitted, metadata, body, _charge } = request;
+        let UnaryRequest { admitted, metadata, body, _charge, controls } = request;
         let right = match route.access {
             WriterAccess::Scoped(right) => right,
             WriterAccess::Whole(right) => {
@@ -127,11 +131,11 @@ impl DataService {
             Placed::Here(call, _held) => {
                 let database = Arc::clone(call.database());
                 let effect = relay_effect(verb);
-                let reply = run(&admitted, local(call, body, admitted.clone(), metadata), effect).await??;
+                let reply = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone(), metadata), effect).await??;
                 self.check(&admitted, &database, effect)?;
                 Ok(Response::new(reply))
             }
-            Placed::Peer(stream) => relay_unary(verb, &admitted, stream, &metadata, body, peer).await,
+            Placed::Peer(stream) => relay_unary(verb, &admitted, self.0.monotonic.as_ref(), controls.deadline, stream, &metadata, body, peer).await,
         }
     }
 
@@ -154,9 +158,9 @@ impl DataService {
     where
         L: Future<Output = Result<T, Status>>,
     {
-        let UnaryRequest { admitted, body, _charge, .. } = request;
+        let UnaryRequest { admitted, body, _charge, controls, .. } = request;
         let heads = self.heads(&admitted, epoch)?;
-        let reply = run(&admitted, local(heads, body, admitted.clone()), relay_effect(verb)).await??;
+        let reply = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(heads, body, admitted.clone()), relay_effect(verb)).await??;
         Ok(Response::new(reply))
     }
 }

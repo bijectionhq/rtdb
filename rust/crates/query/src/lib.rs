@@ -24,7 +24,7 @@ mod materialized_tests;
 mod join;
 mod sort;
 mod scan;
-mod scan_admission;
+pub mod scan_admission;
 pub mod catalog_relation;
 mod trace;
 mod analysis;
@@ -32,6 +32,7 @@ mod join_statistics;
 mod query_cpu;
 
 pub use side_indexes::SideIndexes;
+pub use scan_admission::{LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, ScanAdmissionBudget, TrafficLane};
 pub use context::{CatalogSnapshot, DatabaseSnapshot, MaterializedDelivery, MemoryDatabase, Observation, QueryAdmission, QueryBinding, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
 pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};

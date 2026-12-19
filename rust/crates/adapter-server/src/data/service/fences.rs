@@ -15,7 +15,7 @@ impl DataService {
     pub(super) async fn swap_fence_lineage(
         &self, request: Request<proto::SwapFenceLineageRequest>,
     ) -> Result<Response<proto::SwapFenceLineageReply>, Status> {
-        let UnaryRequest { admitted, metadata, body, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
+        let UnaryRequest { admitted, metadata, body, controls, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
         let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
         let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
         let proposal = crate::protocol::fences::proposal(&body)?;
@@ -23,12 +23,12 @@ impl DataService {
         let actor = heads.fence_actor().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let namespace = heads.fence_namespace(&lineage).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let refused = |why| refusal(Verb::SwapFenceLineage, why, "Fence lineage swap refused");
-        let name = run(&admitted, heads.fence_ledger_name(proposal.next.ledger), RefusalEffect::NotApplied)
+        let name = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, heads.fence_ledger_name(proposal.next.ledger), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
         let (call, _held) = match self.writer(&admitted, &name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                return relay_unary(Verb::SwapFenceLineage, &admitted, peer, &metadata, body,
+                return relay_unary(Verb::SwapFenceLineage, &admitted, self.0.monotonic.as_ref(), controls.deadline, peer, &metadata, body,
                     |mut client, request| async move { client.swap_fence_lineage(request).await },
                 ).await;
             }

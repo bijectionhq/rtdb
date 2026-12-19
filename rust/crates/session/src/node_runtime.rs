@@ -97,6 +97,8 @@ pub struct Node {
     serving_role: rtdb_database::serving::ServingRole,
     /// On-demand pool database opener for disaggregated `StatelessAnalytical` reader nodes.
     stateless_analytical: Option<Arc<dyn crate::analytical::StatelessAnalyticalPort>>,
+    /// Lane-isolated scan concurrency budget shared across this node's query executions.
+    scan_admission: Arc<rtdb_query::ScanAdmissionBudget>,
 }
 
 pub struct NodeDriver {
@@ -153,6 +155,7 @@ impl Node {
             key_births: None,
             serving_role: rtdb_database::serving::ServingRole::ReadWrite,
             stateless_analytical: None,
+            scan_admission: Arc::new(rtdb_query::ScanAdmissionBudget::default()),
         };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
@@ -394,6 +397,7 @@ impl Node {
             monotonic: Some(Arc::clone(&self.factory.monotonic)),
             wall: Some(Arc::clone(&self.factory.clock)),
             side_indexes: Arc::clone(&self.factory.side_indexes),
+            scan_admission: Some(Arc::clone(&self.scan_admission)),
         }
     }
 

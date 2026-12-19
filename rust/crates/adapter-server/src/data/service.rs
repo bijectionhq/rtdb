@@ -33,13 +33,17 @@ use crate::protocol::database::to_wire;
 use std::{
     future::Future,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::{AnswerRelease, Right};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{
+    memory::{MemoryBudget, MemoryReservation},
+    traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TRAFFIC_LANE_HEADER, TrafficLane},
+};
 use rtdb_database::ReadConsistency;
 use rtdb_database::epochs::{
     EXPECT_EPOCHS_HEADER, ExpectedEpochs, OBSERVED_EPOCHS_HEADER, ObservedEpochs,
@@ -63,7 +67,7 @@ use rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER;
 use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
-use rtdb_effects::{Monotonic, RelayAnchor, WallClock};
+use rtdb_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{coord::{Cut, DatabaseId}, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
 use rtdb_value::cell::Cell;
@@ -87,8 +91,10 @@ use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
 const REQUIRE_FEATURES: &str = "x-rtdb-require";
+const GRPC_TIMEOUT_HEADER: &str = "grpc-timeout";
 const READ_INDEX_HEADER: &str = "x-rtdb-read-index-bin";
 const READ_INDEX_COVERING_HEADER: &str = "x-rtdb-read-index-covering-bin";
+const DEFAULT_DATA_SCAN_CONCURRENCY: usize = 64;
 
 type Replies<T> = BoxStream<'static, Result<T, Status>>;
 
@@ -124,6 +130,8 @@ struct Inner {
     /// The listener admission's chain admission, which admits each change-feed interest's own chain; absent, the
     /// listener admits no capability chain.
     chains: Option<ChainAdmission>,
+    /// Lane-isolated scan/read concurrency gate preserving interactive headroom under bulk/background saturation.
+    scan_admission: Arc<LaneConcurrencyGate>,
 }
 
 /// The passive tonic service of `rtdb.data.v1.Data`. The listener serves it only behind its admission
@@ -140,6 +148,24 @@ impl DataService {
         routes: DataRoutes,
         chains: Option<ChainAdmission>,
     ) -> Self {
+        Self::with_scan_admission(
+            catalog,
+            monotonic,
+            wall,
+            routes,
+            chains,
+            LaneConcurrencyGate::with_total(DEFAULT_DATA_SCAN_CONCURRENCY),
+        )
+    }
+
+    pub fn with_scan_admission(
+        catalog: Arc<dyn ServingCatalog>,
+        monotonic: Arc<dyn Monotonic>,
+        wall: Arc<dyn WallClock>,
+        routes: DataRoutes,
+        chains: Option<ChainAdmission>,
+        scan_admission: Arc<LaneConcurrencyGate>,
+    ) -> Self {
         let family_subjects = match (&routes, &chains) {
             (DataRoutes::Pool(pool), Some(chains)) => Some(FamilySubjects {
                 ingress: Arc::clone(&pool.ingress),
@@ -150,7 +176,11 @@ impl DataService {
             }),
             _ => None,
         };
-        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, family_subjects }))
+        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, family_subjects, scan_admission }))
+    }
+
+    pub fn scan_admission(&self) -> &Arc<LaneConcurrencyGate> {
+        &self.0.scan_admission
     }
 }
 
@@ -211,12 +241,138 @@ async fn run<T>(admitted: &Admitted, work: impl Future<Output = T>, effect: Refu
     admitted.cancellation().run_until_cancelled(work).await.ok_or_else(|| cancelled_status(effect))
 }
 
+const DEADLINE_EXCEEDED_CODE: rtdb_value::error::Code = rtdb_value::error::Code::new(
+    "rtdb.adapter/deadline-exceeded",
+    rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::DeadlineExceeded),
+);
+
+fn deadline_exceeded_status(effect: RefusalEffect) -> Status {
+    status_from_anomaly(
+        Anomaly::from_code(DEADLINE_EXCEEDED_CODE, "The request deadline expired"),
+        effect,
+    )
+}
+
+/// Runs `work` until the call is cancelled or its incoming `grpc-timeout` deadline expires.
+async fn run_until<T>(
+    admitted: &Admitted,
+    monotonic: &dyn Monotonic,
+    deadline: Option<Tick>,
+    work: impl Future<Output = T>,
+    effect: RefusalEffect,
+) -> Result<T, Status> {
+    let Some(cutoff) = deadline else {
+        return run(admitted, work, effect).await;
+    };
+    if admitted.cancellation().is_cancelled() {
+        return Err(cancelled_status(effect));
+    }
+    if monotonic.now() >= cutoff {
+        return Err(deadline_exceeded_status(effect));
+    }
+    tokio::select! {
+        biased;
+        _ = admitted.cancellation().cancelled() => Err(cancelled_status(effect)),
+        _ = monotonic.sleep_until(cutoff) => Err(deadline_exceeded_status(effect)),
+        output = work => Ok(output),
+    }
+}
+
 async fn next<T>(
     admitted: &Admitted, replies: &mut (impl Stream<Item = Result<T, Status>> + Unpin), effect: RefusalEffect,
 ) -> Result<Option<T>, Status> {
     run(admitted, replies.next(), effect).await?
         .transpose()
         .map_err(|error| status_from_external(error, effect))
+}
+
+async fn next_until<T>(
+    admitted: &Admitted,
+    monotonic: &dyn Monotonic,
+    deadline: Option<Tick>,
+    replies: &mut (impl Stream<Item = Result<T, Status>> + Unpin),
+    effect: RefusalEffect,
+) -> Result<Option<T>, Status> {
+    run_until(admitted, monotonic, deadline, replies.next(), effect).await?
+        .transpose()
+        .map_err(|error| status_from_external(error, effect))
+}
+
+pub(super) struct RequestControls {
+    #[allow(dead_code)]
+    pub(super) lane: TrafficLane,
+    pub(super) deadline: Option<Tick>,
+    pub(super) _scan_permit: Option<LanePermit>,
+}
+
+fn parse_traffic_lane(metadata: &MetadataMap) -> Result<TrafficLane, Status> {
+    let mut values = metadata.get_all(TRAFFIC_LANE_HEADER).iter();
+    let Some(first) = values.next() else {
+        return Ok(TrafficLane::Interactive);
+    };
+    if values.next().is_some() {
+        return Err(invalid_request_status("duplicate x-bijection-traffic-lane metadata"));
+    }
+    let raw = first
+        .to_str()
+        .map_err(|_| invalid_request_status("invalid x-bijection-traffic-lane metadata"))?;
+    TrafficLane::parse(raw)
+        .ok_or_else(|| invalid_request_status("invalid x-bijection-traffic-lane metadata"))
+}
+
+fn parse_grpc_timeout(metadata: &MetadataMap) -> Result<Option<Duration>, Status> {
+    let mut values = metadata.get_all(GRPC_TIMEOUT_HEADER).iter();
+    let Some(first) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(invalid_request_status("duplicate grpc-timeout metadata"));
+    }
+    let raw = first
+        .to_str()
+        .map_err(|_| invalid_request_status("invalid grpc-timeout metadata"))?;
+    let Some((unit, digits)) = raw.as_bytes().split_last() else {
+        return Err(invalid_request_status("invalid grpc-timeout metadata"));
+    };
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return Err(invalid_request_status("invalid grpc-timeout metadata"));
+    }
+    let amount = std::str::from_utf8(digits)
+        .ok()
+        .and_then(|number| number.parse::<u64>().ok())
+        .ok_or_else(|| invalid_request_status("invalid grpc-timeout metadata"))?;
+    let duration = match unit {
+        b'H' => amount.checked_mul(3600).map(Duration::from_secs),
+        b'M' => amount.checked_mul(60).map(Duration::from_secs),
+        b'S' => Some(Duration::from_secs(amount)),
+        b'm' => Some(Duration::from_millis(amount)),
+        b'u' => Some(Duration::from_micros(amount)),
+        b'n' => Some(Duration::from_nanos(amount)),
+        _ => None,
+    }
+    .ok_or_else(|| invalid_request_status("invalid grpc-timeout metadata"))?;
+    Ok(Some(duration))
+}
+
+fn request_deadline(metadata: &MetadataMap, monotonic: &dyn Monotonic) -> Result<Option<Tick>, Status> {
+    let Some(timeout) = parse_grpc_timeout(metadata)? else {
+        return Ok(None);
+    };
+    if timeout.is_zero() {
+        return Err(deadline_exceeded_status(RefusalEffect::NotApplied));
+    }
+    Ok(Some(monotonic.now().saturating_add(timeout)))
+}
+
+fn remaining_deadline(monotonic: &dyn Monotonic, deadline: Option<Tick>, effect: RefusalEffect) -> Result<Option<Duration>, Status> {
+    let Some(cutoff) = deadline else {
+        return Ok(None);
+    };
+    let remaining = cutoff
+        .checked_duration_since(monotonic.now())
+        .filter(|remaining| !remaining.is_zero())
+        .ok_or_else(|| deadline_exceeded_status(effect))?;
+    Ok(Some(remaining))
 }
 
 /// Where a change feed's frames take the keeper witness the next hop judges them by (Lean
@@ -511,7 +667,7 @@ fn check_read_epochs(
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
 fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
     let mut request = Request::new(message);
-    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER, EXPECT_EPOCHS_HEADER] {
+    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER, EXPECT_EPOCHS_HEADER, TRAFFIC_LANE_HEADER] {
         if let Some(value) = metadata.get(header) {
             request.metadata_mut().insert(header, value.clone());
         }
@@ -520,6 +676,20 @@ fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
         request.metadata_mut().append(REQUIRE_FEATURES, value.clone());
     }
     request
+}
+
+fn relayed_with_deadline<T>(
+    metadata: &MetadataMap,
+    message: T,
+    monotonic: &dyn Monotonic,
+    deadline: Option<Tick>,
+    effect: RefusalEffect,
+) -> Result<Request<T>, Status> {
+    let mut request = relayed(metadata, message);
+    if let Some(remaining) = remaining_deadline(monotonic, deadline, effect)? {
+        request.set_timeout(remaining);
+    }
+    Ok(request)
 }
 
 /// The query admission charges the request without its observational flag.
@@ -735,6 +905,22 @@ impl DataService {
         require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())
     }
 
+    pub(super) fn admit_controls(&self, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
+        let lane = parse_traffic_lane(metadata)?;
+        let deadline = request_deadline(metadata, self.0.monotonic.as_ref())?;
+        let scan_permit = if acquire_scan_permit {
+            if let Some(cutoff) = deadline
+                && self.0.monotonic.now() >= cutoff
+            {
+                return Err(deadline_exceeded_status(RefusalEffect::NotApplied));
+            }
+            Some(self.0.scan_admission.try_acquire(lane).map_err(pre)?)
+        } else {
+            None
+        };
+        Ok(RequestControls { lane, deadline, _scan_permit: scan_permit })
+    }
+
     /// Pool ingress, on a pool member.
     fn ingress(&self) -> Option<&Arc<dyn AdapterIngress>> {
         match &self.0.routes {
@@ -820,7 +1006,7 @@ impl DataService {
         use proto::{place_census_reply, place_census_request};
 
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
-        let UnaryRequest { admitted, metadata, body, _charge } = self.unary_request(request, UnaryBudget::Read(2))?;
+        let UnaryRequest { admitted, metadata, body, _charge, controls } = self.unary_request(request, UnaryBudget::Read(2))?;
         if body.writer_epoch.is_none() {
             return Err(forbidden_status("A place census requires the database's writer epoch"));
         }
@@ -830,7 +1016,7 @@ impl DataService {
             Placed::Peer(peer) => {
                 let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
                 let anchor = RelayAnchor::sample(self.0.monotonic.as_ref());
-                let mut reply = relay_unary(Verb::PlaceCensus, &admitted, peer, &metadata, body, |mut client, mut request| async move {
+                let mut reply = relay_unary(Verb::PlaceCensus, &admitted, self.0.monotonic.as_ref(), controls.deadline, peer, &metadata, body, |mut client, mut request| async move {
                     request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                     client.place_census(request).await
                 }).await?;
@@ -856,8 +1042,10 @@ impl DataService {
             Some(place_census_request::Start::At(at)) => Start::At(at),
             Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
         };
-        let (ObservedPage { page, custody_edep }, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied)
-            .await?.map_err(refused)?;
+        let (ObservedPage { page, custody_edep }, delivery) = run_until(
+            &admitted, self.0.monotonic.as_ref(), controls.deadline,
+            call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied,
+        ).await?.map_err(refused)?;
         let grant = read_grant(&admitted, delivery.as_ref()).await?;
         let authority = read_release(&admitted, &call).await?;
         self.check_read(&admitted, call.database())?;
@@ -1107,6 +1295,8 @@ impl DataService {
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
+        let controls = self.admit_controls(request.metadata(), true)?;
+        let deadline = controls.deadline;
         if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {
             return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
         }
@@ -1121,10 +1311,16 @@ impl DataService {
             if expect_epochs.is_some() {
                 return Err(unsupported_status("typed.head-epoch", "Family reads have no single writer head"));
             }
-            return run(&admitted, self.family_subject_read(admitted.clone(), request_metadata, body, egress, charged, report, None),
-                RefusalEffect::NotApplied).await?;
+            return run_until(
+                &admitted, self.0.monotonic.as_ref(), deadline,
+                self.family_subject_read(admitted.clone(), request_metadata, body, egress, charged, report, None),
+                RefusalEffect::NotApplied,
+            ).await?;
         }
         let mut request = DecodedRead::try_from(&body)?;
+        if let Some(remaining) = remaining_deadline(self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)? {
+            request.wait = request.wait.min(remaining);
+        }
         request.work = report.clone();
         let structural = request.epochs.take();
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
@@ -1142,7 +1338,7 @@ impl DataService {
             let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
             match self.at_writer_for(&admitted, &request.name, request.writer_epoch, purpose).await? {
                 Placed::Here(reading, held) => (reading, held),
-                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone()).await,
+                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone(), deadline).await,
             }
         } else if let Some(index) = read_index {
             self.certified_reader(&admitted, &request, index).await?
@@ -1159,11 +1355,11 @@ impl DataService {
                 return Err(unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied));
             }
             let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
-            return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index), report.clone()).await;
+            return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index), report.clone(), deadline).await;
         } else {
             match self.reader(&admitted, &request).await? {
                 Placed::Here(reading, held) => (reading, held),
-                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone()).await,
+                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone(), deadline).await,
             }
         };
         let database = reading.database().clone();
@@ -1206,7 +1402,7 @@ impl DataService {
             },
             request,
         )?);
-        let mut first = next(&admitted, &mut replies, RefusalEffect::NotApplied).await?
+        let mut first = next_until(&admitted, self.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await?
             .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
         let (first_view, epoch, epochs) = match delivery.lock().unwrap().take() {
             Some((view, epoch, epochs)) => (Some(view), epoch, epochs),
@@ -1255,8 +1451,9 @@ impl DataService {
             set_relay_witness(&mut metadata, &witness)?;
         }
         let service = self.clone();
+        let scan_permit = controls._scan_permit;
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
-            let _held = (held, charged);
+            let _held = (held, charged, scan_permit);
             if first_grant.is_some() || !scoped {
                 service.check_replica_delivery(&admitted, &database).await?;
             }
@@ -1274,7 +1471,7 @@ impl DataService {
             }
             trace_page(&service, &database, &first);
             yield first;
-            while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+            while let Some(reply) = next_until(&admitted, service.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                 service.check_replica_delivery(&admitted, &database).await?;
                 let view = delivery.lock().unwrap().take().map(|(view, _, _)| view);
                 if let Some(view) = view {
@@ -1309,6 +1506,8 @@ impl DataService {
     ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
+        let controls = self.admit_controls(request.metadata(), true)?;
+        let deadline = controls.deadline;
         if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {
             return Err(unsupported_status(
                 rtdb_auth::ROW_VISIBILITY,
@@ -1349,14 +1548,14 @@ impl DataService {
                 .await
                 .map_err(pre)?;
             return self
-                .relay_plan_join_order(admitted, &egress, follower, request_metadata, body, Some(index), report)
+                .relay_plan_join_order(admitted, &egress, follower, request_metadata, body, Some(index), report, deadline)
                 .await;
         } else {
             match self.plan_reader(&admitted, &decoded).await? {
                 Placed::Here(call, held) => (call, held),
                 Placed::Peer(peer) => {
                     return self
-                        .relay_plan_join_order(admitted, &egress, peer, request_metadata, body, None, report)
+                        .relay_plan_join_order(admitted, &egress, peer, request_metadata, body, None, report, deadline)
                         .await;
                 }
             }
@@ -1366,7 +1565,7 @@ impl DataService {
         let database = call.database().clone();
         let scoped = call.writer_epoch.is_some();
         let outcome = match crate::protocol::database::admit(bound, &decoded.database.0) {
-            Ok(()) => run(&admitted, call.plan_join_order(&decoded, report), RefusalEffect::NotApplied).await?,
+            Ok(()) => run_until(&admitted, self.0.monotonic.as_ref(), deadline, call.plan_join_order(&decoded, report), RefusalEffect::NotApplied).await?,
             Err(rebound) => Err(rebound),
         };
         let planned = match outcome {
@@ -1458,6 +1657,7 @@ impl DataService {
     }
 
     /// Relays a join-order plan request to its serving peer and installs that peer's delivery cutoff.
+    #[allow(clippy::too_many_arguments)]
     async fn relay_plan_join_order(
         &self,
         admitted: Admitted,
@@ -1467,12 +1667,13 @@ impl DataService {
         body: proto::PlanJoinOrderRequest,
         index: Option<CertifiedCut>,
         report: &ReadReport,
+        deadline: Option<Tick>,
     ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
         let session = peer
             .read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool())
             .map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
-        let mut request = relayed(&metadata, body);
+        let mut request = relayed_with_deadline(&metadata, body, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
         if let Some(CertifiedCut { basis, .. }) = index {
             request.metadata_mut().insert_bin(
                 READ_INDEX_HEADER,
@@ -1485,7 +1686,7 @@ impl DataService {
         );
         let anchor = RelayAnchor::sample(self.0.monotonic.as_ref());
         let mut reply = relayed_reply(
-            run(&admitted, client.plan_join_order(request), RefusalEffect::NotApplied).await,
+            run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.plan_join_order(request), RefusalEffect::NotApplied).await,
             RefusalEffect::NotApplied,
         )?;
         match &reply.get_ref().outcome {
@@ -1565,9 +1766,11 @@ impl DataService {
         self.require_features(request.metadata())?;
         use proto::changes_command::Command;
         let admitted = Admitted::of(&request)?;
+        let controls = self.admit_controls(request.metadata(), false)?;
+        let deadline = controls.deadline;
         let origin = admitted.origin();
         let (metadata, _, mut commands) = request.into_parts();
-        let Some(first) = run(&admitted, commands.message(), RefusalEffect::NotApplied).await?
+        let Some(first) = run_until(&admitted, self.0.monotonic.as_ref(), deadline, commands.message(), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
         else {
             require_owner_scope(origin.authorized_pool.is_some(), false)?;
@@ -1613,7 +1816,7 @@ impl DataService {
         }
         let (call, held) = match self.at_writer(&admitted, &open.name, None).await? {
             Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands).await,
+            Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands, deadline).await,
         };
         let pool = self.ingress().map(|ingress| ingress.pool().to_owned());
         let floors = match &self.0.routes {
@@ -1637,7 +1840,7 @@ impl DataService {
         let service = self.clone();
         let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
-            while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+            while let Some(reply) = next_until(&admitted, service.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                 let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
                 service.check_feed(&admitted, &reading)?;
                 yield reply;
@@ -1661,7 +1864,7 @@ impl DataService {
     /// Relays a change feed to the writer's node: the open read ahead first, then each command as it arrives.
     async fn relay_changes(
         &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: proto::ChangesCommand,
-        mut commands: Streaming<proto::ChangesCommand>,
+        mut commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
         let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
@@ -1672,13 +1875,14 @@ impl DataService {
             }
         };
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
-        let mut request = relayed(&metadata, forwarded);
+        let mut request = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, effect)?;
         request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let anchor = RelayAnchor::sample(self.0.monotonic.as_ref());
-        let mut replies = relayed_reply(run(&admitted, client.changes(request), effect).await, effect)?.into_inner();
+        let mut replies = relayed_reply(run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.changes(request), effect).await, effect)?.into_inner();
         let routed = admitted.routed_delivery();
+        let monotonic = Arc::clone(&self.0.monotonic);
         let replies = async_stream::try_stream! {
-            while let Some(reply) = next(&admitted, &mut replies, effect).await? {
+            while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, effect).await? {
                 yield reply;
             }
         };
@@ -1687,13 +1891,14 @@ impl DataService {
     }
 
     /// Relays a read to its serving peer and installs that peer's delivery cutoff before forwarding pages.
+    #[allow(clippy::too_many_arguments)]
     async fn relay_read(
         &self, admitted: Admitted, egress: &StreamEgress, peer: CellChannel, metadata: MetadataMap,
-        body: proto::ReadRequest, index: Option<CertifiedCut>, report: ReadReport,
+        body: proto::ReadRequest, index: Option<CertifiedCut>, report: ReadReport, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let session = peer.read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
-        let mut request = relayed(&metadata, body);
+        let mut request = relayed_with_deadline(&metadata, body, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
         if let Some(CertifiedCut { basis, covering_seal }) = index {
             request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
             if let Some(seal) = covering_seal {
@@ -1702,7 +1907,7 @@ impl DataService {
         }
         request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let anchor = RelayAnchor::sample(self.0.monotonic.as_ref());
-        let replies = run(&admitted, client.read(request), RefusalEffect::NotApplied).await?
+        let replies = run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.read(request), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
         let wire_witness = if replies.metadata().contains_key(GATEWAY_RELAY_WITNESS_HEADER) {
             let witness = relay_witness(replies.metadata()).ok_or_else(relay_read_deadline)?;
@@ -1890,9 +2095,11 @@ impl DataService {
     async fn submit(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
+        let controls = self.admit_controls(request.metadata(), false)?;
+        let deadline = controls.deadline;
         let (metadata, _, mut requests) = request.into_parts();
         reject_write_epochs(&metadata)?;
-        let Some(first) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await?
+        let Some(first) = run_until(&admitted, self.0.monotonic.as_ref(), deadline, requests.message(), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
         else {
             return Ok(Response::new(futures::stream::empty().boxed()));
@@ -1927,7 +2134,7 @@ impl DataService {
                 };
                 match target.map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))? {
                     WriterTarget::Local { catalog, hold } => self.attachment(&admitted, &catalog, Some(hold)).map_err(unsettled_write_status)?,
-                    WriterTarget::Peer(peer) => return self.relay_submit(admitted, peer, metadata, first, requests).await,
+                    WriterTarget::Peer(peer) => return self.relay_submit(admitted, peer, metadata, first, requests, deadline).await,
                 }
             }
             None => self.attachment(&admitted, &name, None).map_err(unsettled_write_status)?,
@@ -1964,7 +2171,7 @@ impl DataService {
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
                 let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided, fence_actor));
-                let submitted = run(&admitted, submitted, RefusalEffect::MayHaveApplied);
+                let submitted = run_until(&admitted, service.0.monotonic.as_ref(), deadline, submitted, RefusalEffect::MayHaveApplied);
                 tokio::pin!(submitted);
                 let progress_reply = |decided: rtdb_typed::submit::Decided| proto::SubmitReply {
                     database_id: database_id.clone(), refusal_site: None,
@@ -1999,7 +2206,7 @@ impl DataService {
     /// Relays a submit session to the writer's node: the submit read ahead first, then the rest as they arrive.
     async fn relay_submit(
         &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: SubmitRequest,
-        mut requests: Streaming<SubmitRequest>,
+        mut requests: Streaming<SubmitRequest>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
         let mut client = relay_to_peer(peer).await.map_err(unsettled_write_status)?;
         let (input_failure, mut failed_input) = tokio::sync::oneshot::channel();
@@ -2017,7 +2224,8 @@ impl DataService {
             }
         };
         let effect = relay_effect(Verb::Submit);
-        let replies = relayed_reply(run(&admitted, client.submit(relayed(&metadata, forwarded)), effect).await, effect)?;
+        let relayed_req = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
+        let replies = relayed_reply(run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.submit(relayed_req), effect).await, effect)?;
         let mut peer_replies = replies.into_inner();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _admitted = admitted;
@@ -2034,6 +2242,8 @@ impl DataService {
     async fn sealed_changes(&self, request: Request<proto::SealedChangesRequest>) -> Result<Response<proto::SealedChangesReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
+        let controls = self.admit_controls(request.metadata(), false)?;
+        let deadline = controls.deadline;
         read_right(&admitted)?;
         let origin = admitted.origin();
         let body = request.into_inner();
@@ -2045,13 +2255,13 @@ impl DataService {
             let mut decoded = DecodedSealedChanges::try_from(body)?;
             let scope = decoded.owner_scope.take().expect("the routed request names an owner scope");
             let range = decoded.range;
-            let response = run(&admitted, OwnerFeedPort::sealed(Arc::clone(&routes.heads), decoded, scope,
+            let response = run_until(&admitted, self.0.monotonic.as_ref(), deadline, OwnerFeedPort::sealed(Arc::clone(&routes.heads), decoded, scope,
                 authorized_pool.as_str(), Arc::clone(admitted.principal()), origin.clone()), RefusalEffect::NotApplied).await?;
             let answer = verbs::sealed_changes_reply(range, response)?;
             return Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?));
         }
         let backend = self.heads(&admitted, body.writer_epoch)?;
-        let answer = run(&admitted, verbs::sealed_changes(&backend, body), RefusalEffect::NotApplied).await??;
+        let answer = run_until(&admitted, self.0.monotonic.as_ref(), deadline, verbs::sealed_changes(&backend, body), RefusalEffect::NotApplied).await??;
         Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
     }
 
@@ -2065,12 +2275,13 @@ impl DataService {
     ) -> Result<Response<proto::SealedReadReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
+        let controls = self.admit_controls(request.metadata(), true)?;
         read_right(&admitted)?;
         let body = request.into_inner();
         let resume_bytes = body.resume_bytes();
         let _cursor_charge = (resume_bytes > 0).then(|| charge(admitted.memory(), resume_bytes, 4)).transpose()?;
         let backend = self.heads(&admitted, None)?;
-        let answer = run(&admitted, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??;
+        let answer = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??;
         Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
     }
 
@@ -2099,6 +2310,7 @@ impl DataService {
     async fn capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
         self.require_features(request.metadata())?;
         Admitted::of(&request)?;
+        let _controls = self.admit_controls(request.metadata(), false)?;
         Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())))
     }
 }
@@ -3813,5 +4025,211 @@ mod tests {
         ));
 
         drop(seat);
+    }
+
+    #[test]
+    fn traffic_lane_metadata_defaults_to_interactive_and_rejects_invalid_or_duplicate() {
+        let mut metadata = MetadataMap::new();
+        assert_eq!(parse_traffic_lane(&metadata).unwrap(), TrafficLane::Interactive);
+
+        for (raw, expected) in [
+            ("interactive", TrafficLane::Interactive),
+            ("bulk", TrafficLane::Bulk),
+            ("background", TrafficLane::Background),
+            ("BULK", TrafficLane::Bulk),
+        ] {
+            metadata.insert(TRAFFIC_LANE_HEADER, raw.parse().unwrap());
+            assert_eq!(parse_traffic_lane(&metadata).unwrap(), expected);
+        }
+
+        metadata.insert(TRAFFIC_LANE_HEADER, "urgent".parse().unwrap());
+        let invalid = parse_traffic_lane(&metadata).unwrap_err();
+        assert_eq!(invalid.code(), tonic::Code::InvalidArgument);
+        let refusal = crate::protocol::status::decode_status_refusal(&invalid).unwrap();
+        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))));
+
+        metadata.insert(TRAFFIC_LANE_HEADER, "interactive".parse().unwrap());
+        metadata.append(TRAFFIC_LANE_HEADER, "bulk".parse().unwrap());
+        let dup = parse_traffic_lane(&metadata).unwrap_err();
+        assert_eq!(dup.code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn grpc_timeout_metadata_parses_units_fast_rejects_zero_and_rejects_malformed() {
+        let monotonic = rtdb_effects::system::monotonic();
+        let mut metadata = MetadataMap::new();
+        assert_eq!(parse_grpc_timeout(&metadata).unwrap(), None);
+        assert_eq!(request_deadline(&metadata, monotonic.as_ref()).unwrap(), None);
+
+        for (raw, expected) in [
+            ("2H", Duration::from_secs(7200)),
+            ("3M", Duration::from_secs(180)),
+            ("4S", Duration::from_secs(4)),
+            ("50m", Duration::from_millis(50)),
+            ("250u", Duration::from_micros(250)),
+            ("900n", Duration::from_nanos(900)),
+        ] {
+            metadata.insert(GRPC_TIMEOUT_HEADER, raw.parse().unwrap());
+            assert_eq!(parse_grpc_timeout(&metadata).unwrap(), Some(expected));
+            assert!(request_deadline(&metadata, monotonic.as_ref()).unwrap().is_some());
+        }
+
+        for zero in ["0n", "0u", "0m", "0S", "0M", "0H"] {
+            metadata.insert(GRPC_TIMEOUT_HEADER, zero.parse().unwrap());
+            let err = request_deadline(&metadata, monotonic.as_ref()).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::DeadlineExceeded);
+            let anomaly = rtdb_wire::grpc::decode_status_anomaly(&err).unwrap();
+            assert_eq!(
+                anomaly.kind,
+                rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::DeadlineExceeded),
+            );
+            let refusal = crate::protocol::status::decode_status_refusal(&err).unwrap();
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        }
+
+        for bad in ["", "10", "10x", "-5m", "abc", "5 m"] {
+            metadata.insert(GRPC_TIMEOUT_HEADER, bad.parse().unwrap());
+            let err = parse_grpc_timeout(&metadata).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::InvalidArgument, "{bad}");
+        }
+
+        metadata.insert(GRPC_TIMEOUT_HEADER, "5S".parse().unwrap());
+        metadata.append(GRPC_TIMEOUT_HEADER, "10S".parse().unwrap());
+        assert_eq!(parse_grpc_timeout(&metadata).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn relayed_request_forwards_traffic_lane_and_tightens_remaining_grpc_timeout() {
+        let monotonic = rtdb_effects::system::monotonic();
+        let mut metadata = MetadataMap::new();
+        metadata.insert(TRAFFIC_LANE_HEADER, "bulk".parse().unwrap());
+        let deadline = monotonic.now().saturating_add(Duration::from_secs(2));
+        let forwarded = relayed_with_deadline(&metadata, (), monotonic.as_ref(), Some(deadline), RefusalEffect::NotApplied).unwrap();
+        assert_eq!(forwarded.metadata().get(TRAFFIC_LANE_HEADER).unwrap(), "bulk");
+        assert!(forwarded.metadata().contains_key(GRPC_TIMEOUT_HEADER));
+
+        let expired = monotonic.now();
+        let err = relayed_with_deadline(&metadata, (), monotonic.as_ref(), Some(expired), RefusalEffect::NotApplied).unwrap_err();
+        assert_eq!(err.code(), tonic::Code::DeadlineExceeded);
+    }
+
+    #[tokio::test]
+    async fn data_service_scan_admission_preserves_interactive_headroom_and_fast_rejects_expired_deadlines() {
+        use rtdb_database::serving::ServingCatalog;
+        use rtdb_value::error::Overload;
+
+        struct EmptyCatalog;
+        impl ServingCatalog for EmptyCatalog {
+            fn serving(&self, _name: &str) -> rtdb_value::error::Result<Arc<dyn ServingAttachment>> {
+                Err(Anomaly::gone("empty"))
+            }
+            fn serving_database(&self, _database: [u8; 16]) -> Option<Arc<dyn ServingAttachment>> {
+                None
+            }
+            fn require_current(&self, _attachment: &Arc<dyn ServingAttachment>) -> rtdb_value::error::Result<()> {
+                Ok(())
+            }
+        }
+
+        let monotonic = rtdb_effects::system::monotonic();
+        let wall = rtdb_effects::system::wall();
+        let service = DataService::with_scan_admission(
+            Arc::new(EmptyCatalog),
+            monotonic,
+            wall,
+            DataRoutes::Catalog,
+            None,
+            LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 2, 2, 1)),
+        );
+
+        // Expired grpc-timeout fast-rejects BEFORE acquiring any scan permit.
+        let mut expired = MetadataMap::new();
+        expired.insert(TRAFFIC_LANE_HEADER, "bulk".parse().unwrap());
+        expired.insert(GRPC_TIMEOUT_HEADER, "0m".parse().unwrap());
+        let err = service.admit_controls(&expired, true).err().unwrap();
+        assert_eq!(err.code(), tonic::Code::DeadlineExceeded);
+        assert_eq!(service.scan_admission().snapshot().active_total(), 0);
+
+        // Saturate bulk (cap 2 of 4 total, 2 reserved for interactive).
+        let mut bulk = MetadataMap::new();
+        bulk.insert(TRAFFIC_LANE_HEADER, "bulk".parse().unwrap());
+        bulk.insert(GRPC_TIMEOUT_HEADER, "5S".parse().unwrap());
+        let b1 = service.admit_controls(&bulk, true).unwrap();
+        let b2 = service.admit_controls(&bulk, true).unwrap();
+        let bulk_overload = service.admit_controls(&bulk, true).err().unwrap();
+        assert_eq!(bulk_overload.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(
+            rtdb_wire::grpc::decode_status_anomaly(&bulk_overload).unwrap().overload(),
+            Some(Overload::IoLane),
+        );
+
+        // Interactive headroom (2 reserved slots) remains available under bulk saturation.
+        let mut interactive = MetadataMap::new();
+        interactive.insert(TRAFFIC_LANE_HEADER, "interactive".parse().unwrap());
+        interactive.insert(GRPC_TIMEOUT_HEADER, "5S".parse().unwrap());
+        let i1 = service.admit_controls(&interactive, true).unwrap();
+        let i2 = service.admit_controls(&interactive, true).unwrap();
+        assert_eq!(service.scan_admission().snapshot().active_interactive, 2);
+        assert_eq!(service.scan_admission().snapshot().active_bulk, 2);
+
+        // Invalid lane header fails closed before touching scan permits.
+        let mut invalid = MetadataMap::new();
+        invalid.insert(TRAFFIC_LANE_HEADER, "priority-zero".parse().unwrap());
+        assert_eq!(service.admit_controls(&invalid, true).err().unwrap().code(), tonic::Code::InvalidArgument);
+
+        drop((b1, b2, i1, i2));
+        assert_eq!(service.scan_admission().snapshot().active_total(), 0);
+    }
+
+    #[tokio::test]
+    async fn run_until_aborts_pending_work_when_grpc_timeout_expires() {
+        use rtdb_auth::{AuthConfig, Authenticator};
+        use rtdb_crypto::ConnectionProof;
+        use rtdb_grpc::{admission::{AdmissionLayer, Route}, origin::RequestOrigin};
+        use tokio_util::sync::CancellationToken;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let monotonic = rtdb_effects::system::monotonic();
+        let wall = rtdb_effects::system::wall();
+        let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, Arc::clone(&memory), Arc::clone(&monotonic), None).await.unwrap();
+        let layer = AdmissionLayer::new(auth, None, &memory, wall, CancellationToken::new(), 4);
+        let mut req = http::Request::builder().uri("/rtdb.data.v1.Data/Read").body(Body::empty()).unwrap();
+        req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+        req.extensions_mut().insert(RequestOrigin {
+            remote: Some(std::net::SocketAddr::from(([127, 0, 0, 1], 9))),
+            proof: ConnectionProof::Anonymous,
+            listener: rtdb_auth::ListenerAuth::Plain,
+            ..Default::default()
+        });
+
+        #[derive(Clone)]
+        struct CaptureAdmitted(Arc<Mutex<Option<Admitted>>>);
+        impl NamedService for CaptureAdmitted { const NAME: &'static str = data_paths::SERVICE; }
+        impl AdmittedRoutes for CaptureAdmitted {
+            fn route(_path: &str) -> Option<Route> { Some(Route::Read) }
+        }
+        impl tower::Service<http::Request<Body>> for CaptureAdmitted {
+            type Response = http::Response<Body>;
+            type Error = std::convert::Infallible;
+            type Future = std::pin::Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+            fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+                std::task::Poll::Ready(Ok(()))
+            }
+            fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+                *self.0.lock().unwrap() = request.extensions().get::<Admitted>().cloned();
+                Box::pin(async { Ok(http::Response::new(Body::empty())) })
+            }
+        }
+
+        let slot = Arc::new(Mutex::new(None));
+        let mut svc = layer.admit(CaptureAdmitted(Arc::clone(&slot)));
+        let _ = svc.call(req).await.unwrap();
+        let admitted = slot.lock().unwrap().take().unwrap();
+
+        let deadline = monotonic.now().saturating_add(Duration::from_millis(15));
+        let err = run_until(&admitted, monotonic.as_ref(), Some(deadline), std::future::pending::<()>(), RefusalEffect::NotApplied)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), tonic::Code::DeadlineExceeded);
     }
 }

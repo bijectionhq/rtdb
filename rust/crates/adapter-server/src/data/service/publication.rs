@@ -54,7 +54,7 @@ impl DataService {
     }
 
     pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
-        let UnaryRequest { admitted, metadata, body, .. } =
+        let UnaryRequest { admitted, metadata, body, controls, .. } =
             self.unary_request(request, UnaryBudget::Uncharged)?;
         reject_write_epochs(&metadata)?;
         let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;
@@ -62,6 +62,7 @@ impl DataService {
         let lease = decode_generation_lease(&body.generation_lease)?;
         let target = publication_target(&body.target)?;
         let effect = relay_effect(Verb::PublishPages);
+        let deadline = controls.deadline;
         let pages: Replies<proto::PublicationReplyPage> =
             match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)? {
                 Placed::Here(mut call, held) => {
@@ -69,7 +70,7 @@ impl DataService {
                     call.descendant_reader = self.family_subjects()
                         .and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                     let database = Arc::clone(call.database());
-                    let pages = run(&admitted, call.publish_reply_pages(target, body, tag, lease, admitted.memory()), effect).await??;
+                    let pages = run_until(&admitted, self.0.monotonic.as_ref(), deadline, call.publish_reply_pages(target, body, tag, lease, admitted.memory()), effect).await??;
                     let service = self.clone();
                     Box::pin(async_stream::try_stream! {
                         let (_held, _charged) = (held, charged);
@@ -80,13 +81,14 @@ impl DataService {
                     })
                 }
                 Placed::Peer(stream) => {
-                    let response = relay_unary(Verb::PublishPages, &admitted, stream, &metadata, body,
+                    let response = relay_unary(Verb::PublishPages, &admitted, self.0.monotonic.as_ref(), deadline, stream, &metadata, body,
                         |mut client, request| async move { client.publish_pages(request).await },
                     ).await?;
                     let mut pages = response.into_inner();
+                    let monotonic = Arc::clone(&self.0.monotonic);
                     Box::pin(async_stream::try_stream! {
                         let _charged = charged;
-                        while let Some(page) = run(&admitted, pages.message(), effect).await?
+                        while let Some(page) = run_until(&admitted, monotonic.as_ref(), deadline, pages.message(), effect).await?
                             .map_err(|error| status_from_external(error, effect))?
                         {
                             yield page;

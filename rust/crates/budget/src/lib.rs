@@ -8,4 +8,5 @@ pub mod future;
 pub mod lru;
 pub mod memory;
 pub mod qos;
+pub mod traffic_lane;
 pub mod errors;
