@@ -21,9 +21,9 @@
     "theorem": "link_select_cut_spec"
   },
   {
-    "name": "lean_retires_the_floor_itself",
-    "find": "theorem link_cut_retired_spec (floor position : Nat) :\n    cut_retired_spec floor position ↔ retired floor position = true",
-    "replace": "theorem link_cut_retired_spec (floor position : Nat) :\n    cut_retired_spec floor position ↔ retired (floor + 1) position = true",
-    "theorem": "link_cut_retired_spec"
+    "name": "lean_selects_above_the_floor_itself",
+    "find": "select_cut_spec floor head position = select floor head position",
+    "replace": "select_cut_spec floor head position = select (floor + 1) head position",
+    "theorem": "link_select_cut_spec"
   }
 ]
