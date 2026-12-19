@@ -80,6 +80,7 @@ async fn derived_lane_retires_sql_pack_records_when_idle() {
         publisher.clone(),
         store,
         memory,
+        rtdb_effects::system::monotonic(),
         1,
         4,
         false,

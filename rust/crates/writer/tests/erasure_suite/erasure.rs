@@ -2429,7 +2429,7 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
         release.notify_one();
         ran
     };
-    let (childs, parents) = tokio::join!(child_pass, parents);
+    let (childs, parents) = logkeeper_contract::effects::join2(child_pass, parents).await;
     parents.unwrap();
     childs.unwrap();
 
@@ -2919,7 +2919,7 @@ async fn a_late_history_stays_hidden_and_is_punctured_when_its_publication_is_ro
         barrier.release.notify_one();
         position
     };
-    let (published, position) = tokio::join!(publish, erase);
+    let (published, position) = logkeeper_contract::effects::join2(publish, erase).await;
     assert_eq!(published.unwrap(), rtdb_catalog::Decision::Applied);
     child.retained_root(None).await.unwrap();
     assert!(history_objects(&cell.reader(CHILD).await).await.is_empty());

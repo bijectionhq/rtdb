@@ -1247,7 +1247,7 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
         }
         gate.release.notify_one();
     };
-    let (outcome, ()) = tokio::join!(send, collect);
+    let (outcome, ()) = logkeeper_contract::effects::join2(send, collect).await;
     assert!(matches!(outcome, Ok(DropDisposition::StillNeeded)));
     assert_eq!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::Withdrawn);
     assert_eq!(world.roles().0.deletes(), 0);
@@ -2499,10 +2499,10 @@ async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> WriterCore {
     let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
     let mut forks = parent.forks();
-    let (forked, pass) = futures::join!(
+    let (forked, pass) = logkeeper_contract::effects::join2(
         forks.fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW),
         reclamation.collect_db(handle),
-    );
+    ).await;
     let (forked, basis) = forked.unwrap();
     pass.unwrap();
     cell.at(10 + 60_000_005);
@@ -3730,7 +3730,7 @@ async fn n1_idle_floor_advances_across_two_reads_and_only_on_demand() {
 
     let (at, first_witness) = n1_idle_floor_read(&writer, &handle, first.basis.position()).await;
     let requests = || writer.advance_idle_owner_time(at, Version(u64::MAX));
-    let (one, two) = tokio::join!(requests(), requests());
+    let (one, two) = logkeeper_contract::effects::join2(requests(), requests()).await;
     assert_eq!((one.unwrap(), two.unwrap()), (None, None));
 
     world.set_time(4_000_000);

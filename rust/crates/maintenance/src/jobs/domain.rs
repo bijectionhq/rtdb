@@ -453,7 +453,7 @@ impl DomainJobs {
     pub async fn cold_offload_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(policy) = self.merge_config.cold_tier else { return Ok(Vec::new()); };
         if rtdb_effects::buggify!("maintenance.cold.yield_before_offload_scan", 150_000) {
-            rtdb_effects::yield_now().await;
+            self.monotonic.yield_now().await;
         }
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let meta = self.open_head(&catalog)?;
@@ -590,7 +590,7 @@ impl DomainJobs {
         let projections = self.maintained(head, &storage, table).await?;
         let merge_config = self.merge_config_for(&head.meta, table);
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
-            Arc::clone(&self.memory), merge_config)?
+            Arc::clone(&self.memory), merge_config, Arc::clone(&self.monotonic))?
             .with_projections(projections, storage);
         compactor.execute(&job, cancellation).await.map(Some)
     }
@@ -813,7 +813,7 @@ impl DomainJobs {
         };
         let captured = Captured::new(cancellation);
         let built = build_derived_job(&derived, &AtRoot(value), &captured, Arc::clone(store),
-            Arc::clone(&self.memory), &captured.stop).await;
+            Arc::clone(&self.memory), &self.monotonic, &captured.stop).await;
         captured.take(built.map(drop))
     }
 
@@ -1096,7 +1096,7 @@ mod tests {
         assert_eq!(jobs.len(), 1);
         let job = jobs.pop().unwrap();
         assert!(job.purge_deadline().is_some());
-        let compactor = SegmentCompactor::new(Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default())?;
+        let compactor = SegmentCompactor::new(Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic())?;
         let rewrite = compactor.execute(&job, &CancellationToken::new()).await?;
         assert_eq!(rewrite.publication().inputs, inputs);
         let catalog = catalog.step(Version(catalog.at().0 + 1), &CatalogEvent::Publish(rewrite)).unwrap();
@@ -1235,7 +1235,7 @@ mod tests {
         let behind = ErasureBehindRegistry::default().of(database);
         let jobs = available_jobs_purging(&catalog, &rtdb_fold_persisted::BaseHead, Some(Arc::clone(&erased)),
             None, &hits, behind.reprioritized()).await?;
-        let compactor = SegmentCompactor::new(Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default())?;
+        let compactor = SegmentCompactor::new(Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic())?;
         let mut rewritten = Vec::new();
         for job in jobs.into_iter().filter(|job| job.purge_deadline().is_some()) {
             let rewrite = compactor.execute(&job, &CancellationToken::new()).await?;

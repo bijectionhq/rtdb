@@ -704,7 +704,7 @@ impl Writes<'_> {
             }
         }
         if !deferred_drops.is_empty() {
-            tokio::spawn(async move { drop(deferred_drops); });
+            logkeeper_contract::effects::release(self.database.options.monotonic.as_ref(), deferred_drops);
         }
         decisions
     }
@@ -2130,7 +2130,7 @@ mod tests {
         assert_eq!(seat.stamp_rounds(), rounds, "Before-bounded typed adapter submit past ceiling must commit in 1 RTT");
 
         // 3. 8 concurrent disjoint open + Before-bounded typed adapter submits commit in 1 RTT (0 Stamp rounds).
-        let replies = futures::future::join_all((0..8u8).map(|i| {
+        let replies = logkeeper_contract::effects::join_all((0..8u8).map(|i| {
             let w = Arc::clone(&writer);
             let vis = vis.clone();
             let within = (i % 2 == 0).then_some(HistoryWindow::Before(Timestamp(30_000_000)));
@@ -2354,7 +2354,7 @@ mod tests {
         let folded = state.capture_basis(state.transactions.head().clone()).unwrap();
         let transactions = state.transactions.clone();
         let writer = db.seat.phase.serving_mut().unwrap();
-        let acked = writer.pipeline.acknowledge_applied(through, transactions, folded, receipts).unwrap();
+        let acked = writer.pipeline.acknowledge_applied(through, transactions, folded, receipts, &*rtdb_effects::system::monotonic()).unwrap();
         assert_eq!(acked.len(), 8);
     }
 

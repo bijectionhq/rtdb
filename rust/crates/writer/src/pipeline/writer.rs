@@ -403,11 +403,11 @@ impl Work {
             tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
             witness
         };
-        let (reads, witness) = tokio::join!(
+        let (reads, witness) = logkeeper_contract::effects::join2(
             snapshot.prefetch(&self.request, features, &self.claims, authority,
                 self.origin.visibility(), seat.map(|seat| seat.epoch), buffers, &mut admission, None),
             stamp,
-        );
+        ).await;
         let (reads, resolved) = reads?;
         Ok(Prefetched { mark: snapshot.mark, durable, reads, resolved, admission, witness })
     }
@@ -457,7 +457,7 @@ impl Work {
                 self.origin.visibility(), cohort.seat.as_ref().map(|seat| seat.epoch), buffers, &mut admission, repair).await?;
             Ok::<_, Anomaly>((snapshot.mark, reads, resolved))
         };
-        let (prepared, witness) = tokio::join!(refresh, stamp);
+        let (prepared, witness) = logkeeper_contract::effects::join2(refresh, stamp).await;
         let (mark, reads, resolved) = prepared?;
         Ok(Prefetched { mark, durable, reads, resolved, admission, witness })
     }
@@ -480,9 +480,9 @@ impl Work {
     }
 }
 
-/// Owns the serial writer actor task, isolating it onto a dedicated single-thread runtime
-/// when running under a multi-threaded Tokio runtime so client connection tasks cannot preempt
-/// the Judge loop, while staying on the caller runtime under single-threaded / paused-time tests.
+/// Owns the serial writer actor task, isolating it onto a dedicated single-thread runtime when the writer's runtime port
+/// runs tasks beside its caller, so client connection tasks cannot preempt the Judge loop. A port without an executor
+/// (a paused current-thread runtime) keeps the actor on its caller's runtime.
 enum WriterActor {
     Shared(AbortOnDropHandle<()>),
     Isolated {
@@ -492,11 +492,9 @@ enum WriterActor {
 }
 
 impl WriterActor {
-    fn spawn(database_id: [u8; 16], mut writer: Writer) -> Self {
-        // An isolated actor runs on a single-threaded runtime, but its host can still drive offloaded frame sealing.
-        writer.database.frame_encoding = FrameEncoding::hosted_on(tokio::runtime::Handle::try_current().ok().as_ref());
-        let multi_thread = matches!(writer.database.frame_encoding, FrameEncoding::Offloaded(_));
-        if !multi_thread {
+    fn spawn(database_id: [u8; 16], writer: Writer) -> Self {
+        // An isolated actor runs on a single-threaded runtime; the port still runs its frame sealing beside it.
+        if !writer.database.options.monotonic.parallel() {
             return Self::Shared(AbortOnDropHandle::new(tokio::spawn(writer.run())));
         }
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
@@ -812,7 +810,7 @@ impl WriterHandle {
             let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {
                 epoch, grant, seal, options: attempt, reply,
             });
-            let (result, progress) = tokio::join!(submitted, progress);
+            let (result, progress) = logkeeper_contract::effects::join2(submitted, progress).await;
             let result = match result {
                 Err(error) if Reordering::waits_on(&error) => {
                     self.reorder(&mut reordering, &mut applied, error).await?;
@@ -1398,7 +1396,7 @@ impl rtdb_catalog::derived::DerivedPublisher for PlannedPublisher<'_> {
 mod append;
 #[cfg(test)]
 mod future_size_tests;
-pub(super) use append::{Append, AppendFailed, Appended, Authority, FrameEncoding, Prepared, Sending, Sent};
+pub(super) use append::{Append, AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 
 pub fn record_min_census_moment(
     record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
@@ -2779,7 +2777,7 @@ impl WriteView<'_> {
             budget: self.log_budget(),
             wal_schemas: Arc::clone(self.database.state().wal_schemas()),
             wal_emitted: Arc::clone(self.database.state().wal_emitted()),
-            encoding: self.database.frame_encoding.clone(),
+            runtime: Arc::clone(&self.database.options.monotonic),
         })
     }
 }

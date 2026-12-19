@@ -183,7 +183,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys())));
         let memory = MemoryBudget::new(64 << 20);
         let executor = Arc::new(SegmentCompactor::new(objects, state, memory.clone(),
-            MergeConfig { temporary_directory: temporary.path().into(), ..Default::default() }).unwrap());
+            MergeConfig { temporary_directory: temporary.path().into(), ..Default::default() }, rtdb_effects::system::monotonic()).unwrap());
         let job = available_jobs(&catalog).await.unwrap().pop().unwrap();
         let error = executor.execute(&job, &CancellationToken::new()).await.unwrap_err();
         assert_eq!(error.category(), AnomalyCategory::Forbidden); assert_eq!(error.code.name, "rtdb.storage/permission-denied");

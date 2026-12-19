@@ -271,7 +271,7 @@ impl EraseEvidence {
         // first path must not cancel the other path's durable follow.
         for pair in floors.chunks(2) {
             let closes = pair.iter().map(|&(ring, generation)| store.keys().close_swaps(ring, generation));
-            let results = futures::future::join_all(closes).await;
+            let results = logkeeper_contract::effects::join_all(closes).await;
             let mut behind = false;
             for (&(ring, generation), result) in pair.iter().zip(results) {
                 match result? {

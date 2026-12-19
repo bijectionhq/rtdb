@@ -55,7 +55,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    )?;
+    , rtdb_effects::system::monotonic())?;
     let rows = [(3, StoredOperation::DELETE), (2, StoredOperation::Erase), (1, StoredOperation::DELETE)].map(|(time, operation)| StoredEvent {
         admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None,
@@ -122,7 +122,7 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    )?;
+    , rtdb_effects::system::monotonic())?;
     let batch = build_event_batch(rows, None, None)?;
     let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
     let plan = MergePlan {
@@ -193,7 +193,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    )?;
+    , rtdb_effects::system::monotonic())?;
     let units = Value::List(vec![Value::Binary(b"closed".to_vec())].into());
     let receipt = |n: u8, key: Vec<u8>| StoredEvent {
         admission: None,
@@ -294,7 +294,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    )?;
+    , rtdb_effects::system::monotonic())?;
     let units_type = Value::List(vec![Value::Binary(vec![1])].into()).logical_type();
     let fields = StructFields::from([(UNITS_COLUMN.into(), units_type)]);
     let row = |n: u8, units: &[&[u8]]| StoredEvent {
@@ -386,7 +386,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    )?;
+    , rtdb_effects::system::monotonic())?;
     let fields = StructFields::from([
         ("value".into(), LogicalType::Scalar(ScalarType::I64)), ("name".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
@@ -657,8 +657,9 @@ async fn disk_cached_unit(cache: &Arc<rtdb_read_tiers::DiskCache>, key: &ObjectK
     Ok(Arc::new(units))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Result<()> {
+    let runtime = rtdb_effects::system::monotonic();
     use arrow_array::{ArrayRef, RecordBatch, StringArray};
 
     let page = |value: &str| RecordBatch::try_from_iter([("value", Arc::new(StringArray::from(vec![value])) as ArrayRef)]).map_err(crate::invalid);
@@ -687,18 +688,18 @@ async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Resu
         let earlier_pages_retained = if full_window_declined { 0 } else { window_bytes };
         let last_page_retained = if full_window_declined { tail_bytes } else { 0 };
         let occupied_bytes = usize::from(full_window_declined);
-        let data = PrimaryData::cached(&store, &key, None, &spill, size, &memory, &retained, &cancellation).await?;
+        let data = PrimaryData::cached(&store, &key, None, &spill, size, &memory, &retained, &cancellation, &runtime).await?;
         assert!(matches!(data, PrimaryData::Ranged(_)));
         let (first_read, second_read, crossing_read, last_read) = {
             let memory = Arc::clone(&memory);
             let cancellation = cancellation.clone();
-            tokio::task::spawn_blocking(move || data.read(&memory, &cancellation, |mut input| {
+            logkeeper_contract::effects::run_offloaded(runtime.as_ref(), move || data.read(&memory, &cancellation, |mut input| {
                 let first = read_event_page(&mut input.reader, 0, &memory)?;
                 let second = read_event_page(&mut input.reader, 1, &memory)?;
                 let crossing = read_event_page(&mut input.reader, 2, &memory)?;
                 let last = read_event_page(&mut input.reader, 3, &memory)?;
                 Ok((first, second, crossing, last))
-            })).await.map_err(crate::invalid)??
+            })).await?
         };
         let expected_retained = earlier_pages_retained + last_page_retained + occupied_bytes;
         assert_eq!(retained.used_bytes(), expected_retained);
@@ -719,8 +720,9 @@ async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Resu
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_scan_ranges_without_a_spill() -> Result<()> {
+    let runtime = rtdb_effects::system::monotonic();
     let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::Utf8))]);
     let event = StoredEvent {
         admission: None,
@@ -740,21 +742,21 @@ async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_sca
     let cancellation = CancellationToken::new();
     let spill = spill_region(0);
 
-    let data = PrimaryData::cached(&store, &key, None, &spill, bytes.len() as u64, &memory, &retained, &cancellation).await?;
+    let data = PrimaryData::cached(&store, &key, None, &spill, bytes.len() as u64, &memory, &retained, &cancellation, &runtime).await?;
     assert!(matches!(data, PrimaryData::Ranged(_)));
     let batch = {
         let memory = Arc::clone(&memory);
         let cancellation = cancellation.clone();
-        tokio::task::spawn_blocking(move || {
+        logkeeper_contract::effects::run_offloaded(runtime.as_ref(), move || {
             data.read(&memory, &cancellation, |mut input| read_event_page(&mut input.reader, 0, &memory))
-        }).await.map_err(crate::invalid)??
+        }).await?
     };
     let mut expected = ArrowFile::open(Arc::from(bytes.as_ref()), None)?;
     assert_eq!(batch.as_record_batch(), &expected.read_page(0)?);
     drop(batch);
     assert_eq!(memory.used_bytes(), 0);
 
-    assert!(matches!(PrimaryData::cached(&store, &key, None, &spill, bytes.len() as u64, &memory, &memory.scope_with_limit(bytes.len()), &cancellation).await?,
+    assert!(matches!(PrimaryData::cached(&store, &key, None, &spill, bytes.len() as u64, &memory, &memory.scope_with_limit(bytes.len()), &cancellation, &runtime).await?,
         PrimaryData::Retained { .. }), "an input that fits the retained budget is still retained");
     cache.close_and_wait().await;
     Ok(())
@@ -776,11 +778,11 @@ async fn compaction_metadata_retains_original_bytes_up_to_the_job_limit() -> Res
     let retained = memory.scope_with_limit(size);
     let cancellation = CancellationToken::new();
     let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
-    let first = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
+    let first = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None, &rtdb_effects::system::monotonic()).await?;
     assert!(spill.check_capacity(size as u64).is_ok());
     assert_eq!(retained.used_bytes(), size);
 
-    let second = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
+    let second = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None, &rtdb_effects::system::monotonic()).await?;
     assert!(spill.check_capacity(size as u64).is_ok());
     assert_eq!(retained.used_bytes(), size);
 
@@ -839,7 +841,7 @@ async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a
         let mut primary = input.read(&memory, &cancellation, Ok)?;
         let batch = read_event_page(&mut primary.reader, 0, &memory)?;
         let metadata = open_metadata(&metadata_store, &metadata_key, None, &spill, metadata_len as u64,
-            &memory, &metadata_budget, &cancellation, None).await?;
+            &memory, &metadata_budget, &cancellation, None, &rtdb_effects::system::monotonic()).await?;
         let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].pages[0].page, 0);
@@ -1883,7 +1885,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    )?;
+    , rtdb_effects::system::monotonic())?;
 
     let seg_parquet = InputSegment {
         key: TrieKey::new(1, Some(old_day), Vec::new(), Version(1))?,
@@ -1986,7 +1988,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn execute_on_paused_current_thread_runtime_does_not_deadlock_on_timers() -> Result<()> {
+async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timers_advance() -> Result<()> {
     use rtdb_blob::{
         AbortOutcome, BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage,
         NamespaceId, ReadContext, ReplaceOutcome, StagePayload, Tag, UploadToken,
@@ -2139,9 +2141,12 @@ async fn execute_on_paused_current_thread_runtime_does_not_deadlock_on_timers() 
         purge: None,
     };
 
-    // Before the fix, `spawn_blocking(|| runtime.block_on(work))` inhibited Tokio's paused-clock
-    // auto-advance and permanently deadlocked the first timer awaited inside `DelayedBlobStore`!
-    let compactor = SegmentCompactor::new(delayed_store, state, memory, MergeConfig::default())?;
+    // RTDB #10: `spawn_blocking(|| runtime.block_on(work))` inhibited the paused clock's auto-advance and deadlocked the
+    // first timer awaited inside `DelayedBlobStore`. The merge now leaves its caller only through the runtime port, and a
+    // port on a paused current-thread runtime runs nothing beside its caller.
+    let runtime = rtdb_effects::system::monotonic();
+    assert!(!runtime.parallel(), "a paused current-thread runtime has no executor beside the caller");
+    let compactor = SegmentCompactor::new(delayed_store, state, memory, MergeConfig::default(), runtime)?;
     let cancel = CancellationToken::new();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let watchdog = std::thread::spawn(move || {

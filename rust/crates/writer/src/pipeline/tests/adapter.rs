@@ -2077,7 +2077,7 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let old = rtdb_value::coord::SpeculativeGeneration { generation: generation.generation, ..old };
     let (rejected_progress, rejected) = tokio::sync::oneshot::channel();
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
-    let (refusal, receipt) = tokio::join!(
+    let (refusal, receipt) = logkeeper_contract::effects::join2(
         writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None,
             DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions {
                 basis_generation: Some(old), decided: Some(rejected_progress), ..Default::default()
@@ -2086,7 +2086,7 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
             DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions {
                 basis_generation: Some(generation), decided: Some(accepted_progress), ..Default::default()
             }),
-    );
+    ).await;
     let refusal = refusal.unwrap_err();
     assert!(refusal.is(&Kind::Conflict(ConflictKind::GenerationEnded)));
     assert_eq!(refusal.effect(), OutcomeEffect::MayHaveApplied);
@@ -2777,10 +2777,10 @@ async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_
     let current = submission(&cell, &writer, 2, vec![], vec![put_value(b"current", b"y")]);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (stale, current) = tokio::join!(
+    let (stale, current) = logkeeper_contract::effects::join2(
         pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()),
         pipeline.adapter_submit(epoch, PRINCIPAL, current, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
-    );
+    ).await;
     let stale = stale.unwrap_err();
     assert_eq!((stale.code.name, stale.effect()), (ADAPTER_FENCED, OutcomeEffect::MayHaveApplied));
     let (current, seal) = current.unwrap();
@@ -3498,7 +3498,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         .map(|request| queued_submit(epoch, request, adapter::SubmitSeal::Exact))
         .unzip();
     pipeline.enqueue_pinned_writes(writes);
-    let replies = futures::future::join_all(replies).await.into_iter()
+    let replies = logkeeper_contract::effects::join_all(replies).await.into_iter()
         .map(|reply| reply.expect("the writer answers the queued submit"))
         .collect::<Result<Vec<_>>>().unwrap();
     let last = replies.last().unwrap().0.basis.position();
@@ -4796,7 +4796,7 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
         tokio::time::sleep_until(tokio::time::Instant::from_std(lease.idle_deadline().await.unwrap().into_std())).await;
         lease.end_idle().await.unwrap();
     };
-    let (receipt, ()) = tokio::join!(submit(&mut root, epoch, erase), end_idle);
+    let (receipt, ()) = logkeeper_contract::effects::join2(submit(&mut root, epoch, erase), end_idle).await;
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }

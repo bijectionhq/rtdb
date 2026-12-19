@@ -2782,7 +2782,7 @@ mod publication_tests {
                 pipeline.transact(put(2, 2, "concurrent")).await.unwrap();
                 gate.wait().await;
             };
-            let (replan, ()) = tokio::join!(publish, foreground);
+            let (replan, ()) = logkeeper_contract::effects::join2(publish, foreground).await;
             assert!(replan.unwrap());
             assert_eq!(pipeline.job_root().await.unwrap().unwrap().digest, root.digest);
             let stale = pipeline.accept_job(request, JobReply::Built(lost)).await.unwrap();

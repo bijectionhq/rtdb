@@ -1028,7 +1028,7 @@ impl SeatLifecycle<'_> {
                 let _ = erasure_reader.refresh(
                     &chain, erase_ledger_bytes, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,
                 ).await?;
-                Ok(true)
+                Ok::<bool, Anomaly>(true)
             };
             let parked_fut = async {
                 match &parked_checkpoint {
@@ -1045,14 +1045,13 @@ impl SeatLifecycle<'_> {
                 Ok::<bool, Anomaly>(needs_cold_put)
             };
 
-            let (state, through, limits, ledgers_preloaded, parked, did_put) = tokio::try_join!(
-                state_fut,
-                head_fut,
-                reservation_fut,
-                ledger_fut,
-                parked_fut,
-                cold_put_fut,
-            )?;
+            // Every load runs to its end; the first failure in this order is the one reported.
+            let ((state, through, limits), (ledgers_preloaded, parked, did_put)) = logkeeper_contract::effects::join2(
+                logkeeper_contract::effects::join3(state_fut, head_fut, reservation_fut),
+                logkeeper_contract::effects::join3(ledger_fut, parked_fut, cold_put_fut),
+            ).await;
+            let (state, through, limits) = (state?, through?, limits?);
+            let (ledgers_preloaded, parked, did_put) = (ledgers_preloaded?, parked?, did_put?);
             if let Some(limits) = limits {
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }

@@ -920,7 +920,7 @@ async fn prepare_rewound(database: &WriterCore, retry: &mut [Work]) {
     let memory = &database.write_state.prefetch_memory;
     let width = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     for chunk in retry.chunks_mut(width) {
-        let reads = futures::future::join_all(chunk.iter().map(|work| {
+        let reads = logkeeper_contract::effects::join_all(chunk.iter().map(|work| {
             work.prepare(&snapshot, seat, database.options.wall.as_ref(), features, &database.buffers, memory)
         })).await;
         for (work, result) in chunk.iter_mut().zip(reads) {
@@ -2825,11 +2825,11 @@ mod tests {
         tokio::time::timeout(
             Duration::from_secs(10),
             async {
-                tokio::join!(
+                logkeeper_contract::effects::join2(
                     burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
                         first, Turn::Foreground(None)),
                     driver,
-                );
+                ).await;
             },
         ).await.expect("burst must complete without deadlock");
 
@@ -2858,11 +2858,11 @@ mod tests {
             drop(input);
         };
         tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(
+            logkeeper_contract::effects::join2(
                 burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
                     terminal, Turn::Foreground(None)),
                 split,
-            );
+            ).await;
         }).await.expect("two small appends can overlap after depth growth");
         drop(lost);
         assert_eq!(received.await.unwrap().unwrap().0.basis.position(), prev + 2);
@@ -3069,11 +3069,11 @@ mod tests {
         tokio::time::timeout(
             Duration::from_secs(10),
             async {
-                tokio::join!(
+                logkeeper_contract::effects::join2(
                     burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
                         first, Turn::Foreground(None)),
                     driver,
-                );
+                ).await;
             },
         ).await.expect("byte-budget burst must complete without deadlock");
 

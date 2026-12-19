@@ -3442,7 +3442,7 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
     }
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
     let log = cell.logs.observer(DATABASE);
-    let (first, second) = futures::join!(reclamation.collect_db(&log), reclamation.collect_db(&log));
+    let (first, second) = logkeeper_contract::effects::join2(reclamation.collect_db(&log), reclamation.collect_db(&log)).await;
     first.unwrap();
     second.unwrap();
     let mut reader = cell.reader(DATABASE).await;
@@ -5260,7 +5260,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let seat = db.db_log.seat().unwrap();
     let segment = seat.segment();
     let spec = db.seat.phase.writer().unwrap();
-    let (witnessed, seed) = tokio::join!(spec.keeper_time.witness(), seat.log.segments.stamp(&segment));
+    let (witnessed, seed) = logkeeper_contract::effects::join2(spec.keeper_time.witness(), seat.log.segments.stamp(&segment)).await;
     let (witnessed, seed) = (witnessed.unwrap(), seed.unwrap());
     let seed_upper = Timestamp(seed.latest().unwrap());
     assert_eq!(witnessed.upper(), seed_upper);

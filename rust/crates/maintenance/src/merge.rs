@@ -15,6 +15,7 @@ use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, 
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
 use rtdb_value::{calendar::CivilDate, error::{BusyKind, Kind, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp};
+use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{CompactionJob, RecencyMode, SnapshotSource};
@@ -115,13 +116,15 @@ pub struct SegmentCompactor {
     pub(crate) memory: Arc<MemoryBudget>,
     pub(crate) config: MergeConfig,
     pub(crate) projections: Option<(Arc<Maintained>, Arc<rtdb_unit_store::cache::BufferPool>)>,
+    /// The runtime port: whether the merge may run beside its caller, and the ranged inputs' reads.
+    monotonic: Arc<dyn Monotonic>,
 }
 
 impl SegmentCompactor {
     pub fn new(store: Arc<UnitStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
-        config: MergeConfig) -> Result<Self> {
+        config: MergeConfig, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
         if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
-        Ok(Self { store, snapshots, memory, config, projections: None })
+        Ok(Self { store, snapshots, memory, config, projections: None, monotonic })
     }
 
     pub(crate) fn with_projections(mut self, projections: Maintained, storage: Arc<rtdb_unit_store::cache::BufferPool>) -> Self {
@@ -194,14 +197,13 @@ impl SegmentCompactor {
         let work = async move {
             executor.execute_job(&job, snapshot, &cancellation).await
         };
-        let runtime = tokio::runtime::Handle::current();
-        if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-            work.await
-        } else {
-            tokio::task::spawn_blocking(move || runtime.block_on(work)).await.map_err(|error| {
-                rtdb_value::error::Anomaly::from_code(crate::errors::COMPACTION_WORKER, format!("Compaction worker failed: {error}"))
-            })?
+        if !self.monotonic.parallel() {
+            return work.await;
         }
+        // A ranged input blocks its reader on a window that a task beside it fetches, so the merge leaves the caller's
+        // task. The port offloads only when it runs tasks beside the caller; one without an executor (a paused
+        // current-thread runtime) runs the merge on the caller above and never reaches this drive (RTDB #10).
+        run_offloaded(self.monotonic.as_ref(), move || futures::executor::block_on(work)).await
     }
 
     async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<PublishRecord> {
@@ -229,7 +231,7 @@ impl SegmentCompactor {
             }
         };
         if rtdb_effects::buggify!("maintenance.merge.yield_before_publish", 120_000) {
-            rtdb_effects::yield_now().await;
+            self.monotonic.yield_now().await;
         }
         self.publish_outputs(job, &entry, outputs, &snapshot.snapshot(), cancellation).await
     }
@@ -256,15 +258,10 @@ impl SegmentCompactor {
                 // Older Arrow metadata descriptors can omit the length.
                 None => self.store.head(&meta_key).await?.size,
             };
-            let data = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-                PrimaryData::stored(&self.store, &data_key, data_object.as_ref(), spill,
-                    data_size, &self.memory, retained_data, cancellation).await?
-            } else {
-                PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
-                    data_size, &self.memory, retained_data, cancellation).await?
-            };
+            let data = PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
+                data_size, &self.memory, retained_data, cancellation, &self.monotonic).await?;
             metadata.push(open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
-                metadata_size, &self.memory, retained_metadata, cancellation, None).await?);
+                metadata_size, &self.memory, retained_metadata, cancellation, None, &self.monotonic).await?);
             let data = data.read(&self.memory, cancellation, Ok)?;
             inputs.push(InputSegment {
                 key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
@@ -491,7 +488,7 @@ impl SegmentCompactor {
                     outputs[index].write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
                 }
             }
-            tokio::task::yield_now().await;
+            self.monotonic.yield_now().await;
         }
         Ok(outputs)
     }

@@ -383,7 +383,7 @@ mod tests {
         let second = Entry { range: SegmentRange { first: Lsn(8), last: Lsn(9), segment: 2 }, birth: false };
         let third = Entry { range: SegmentRange { first: Lsn(12), last: Lsn(13), segment: 3 }, birth: false };
         archive.index(first).await.unwrap();
-        let (second_write, third_write) = tokio::join!(archive.index(second), archive.index(third));
+        let (second_write, third_write) = logkeeper_contract::effects::join2(archive.index(second), archive.index(third)).await;
         second_write.unwrap();
         third_write.unwrap();
 

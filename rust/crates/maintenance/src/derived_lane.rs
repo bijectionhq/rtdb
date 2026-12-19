@@ -35,6 +35,7 @@ use rtdb_value::{
 };
 use sha2::{Digest as _, Sha256};
 use tokio::sync::{Semaphore, mpsc, oneshot};
+use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -86,6 +87,7 @@ pub struct DerivedLane {
     publisher: Arc<dyn DerivedPublisher>,
     store: Arc<UnitStore>,
     memory: Arc<MemoryBudget>,
+    monotonic: Arc<dyn Monotonic>,
     observer: Arc<dyn CompactionObserver>,
     parallelism: usize,
     automatic: bool,
@@ -102,6 +104,7 @@ impl DerivedLane {
         publisher: Arc<dyn DerivedPublisher>,
             store: Arc<UnitStore>,
         memory: Arc<MemoryBudget>,
+        monotonic: Arc<dyn Monotonic>,
         parallelism: usize,
         request_capacity: usize,
         automatic: bool,
@@ -117,6 +120,7 @@ impl DerivedLane {
             publisher,
             store,
             memory,
+            monotonic,
             observer: Arc::new(LoggingCompactionObserver),
             parallelism,
             automatic,
@@ -199,9 +203,10 @@ impl DerivedLane {
                     let publisher = Arc::clone(&self.publisher);
                     let store = Arc::clone(&self.store);
                     let memory = Arc::clone(&self.memory);
+                    let monotonic = Arc::clone(&self.monotonic);
                     let token = workers.clone();
                     running.push(async move {
-                        let outcome = build_derived_job(&job, snapshots.as_ref(), publisher.as_ref(), store, memory, &token)
+                        let outcome = build_derived_job(&job, snapshots.as_ref(), publisher.as_ref(), store, memory, &monotonic, &token)
                             .await
                             .and_then(|decision| match decision {
                                 None
@@ -307,6 +312,7 @@ async fn stage_owner_history(
     snapshot: &PartitionValue,
     store: &Arc<UnitStore>,
     memory: &Arc<MemoryBudget>,
+    monotonic: &Arc<dyn Monotonic>,
     cancellation: &CancellationToken,
 ) -> Result<(tempfile::NamedTempFile, [u8; 32], u64, Vec<u8>)> {
     let entry = snapshot.table_catalog().require_entry(&job.table)?;
@@ -328,7 +334,7 @@ async fn stage_owner_history(
     let spill = ScratchRegion::in_directory(&std::env::temp_dir(), scratch_limit).map_err(crate::invalid)?;
     let input = PrimaryData::cached(
         store, &key, expected.as_ref(), &spill, size,
-        memory, &primary_data_budget(memory), cancellation,
+        memory, &primary_data_budget(memory), cancellation, monotonic,
     ).await?;
     let mem = Arc::clone(memory);
     let token = cancellation.clone();
@@ -348,11 +354,7 @@ async fn stage_owner_history(
             Ok((file, digest.finalize().into(), length, receipt.encode()))
         })
     };
-    if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-        work()
-    } else {
-        tokio::task::spawn_blocking(work).await.map_err(crate::invalid)?
-    }
+    run_offloaded(monotonic.as_ref(), work).await
 }
 
 /// Builds intrinsic history and publishes through the same pinned owner view.
@@ -366,6 +368,7 @@ pub async fn build_derived_job(
     publisher: &dyn DerivedPublisher,
     store: Arc<UnitStore>,
     memory: Arc<MemoryBudget>,
+    monotonic: &Arc<dyn Monotonic>,
     cancellation: &CancellationToken,
 ) -> Result<Option<Decision>> {
     let snapshot = snapshots.snapshot();
@@ -374,9 +377,9 @@ pub async fn build_derived_job(
     let view = HeldView::new(snapshot.clone());
     let read_ctx = ReadContext::foreground().with_held_view(view);
     let store = Arc::new(store.with_read_context(&read_ctx));
-    let (file, sha256, length, receipt) = stage_owner_history(job, &snapshot, &store, &memory, cancellation).await?;
+    let (file, sha256, length, receipt) = stage_owner_history(job, &snapshot, &store, &memory, monotonic, cancellation).await?;
     if rtdb_effects::buggify!("maintenance.derived.yield_before_publish", 150_000) {
-        rtdb_effects::yield_now().await;
+        monotonic.yield_now().await;
     }
 
     // Publish only while `over` still matches this database's resolved view of the owner (X8''', X8'''').

@@ -838,6 +838,7 @@ impl SpeculativeHead {
     /// Match the complete prefix before retiring any key, retaining the request-local guard absent from the log.
     pub(crate) fn acknowledge_applied(
         &mut self, through: Version, mut applied: TransactState, folded: HeadState, mut receipts: Vec<Receipt>,
+        runtime: &dyn logkeeper_contract::effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
         let count = self.in_flight.partition_point(|entry| entry.position <= through.0);
         if count == 0 || count != receipts.len() || folded.applied_version() != through
@@ -869,8 +870,8 @@ impl SpeculativeHead {
         for entry in &drained {
             self.conflicts.retire_deciding(&entry.key);
         }
-        if drained.len() >= 16 && let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move { drop(drained); });
+        if drained.len() >= 16 {
+            logkeeper_contract::effects::release(runtime, drained);
         }
         // The applied fold already includes every keeper witness. Only later decisions still need its bound.
         if let Some(lo) = witnessed {
@@ -1429,15 +1430,15 @@ mod tests {
         let folded = applied.head().clone();
         let mut wrong = receipts.clone();
         wrong[1].key = wrong[0].key.clone();
-        assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), wrong).unwrap_err().code,
+        assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), wrong, &*rtdb_effects::system::monotonic()).unwrap_err().code,
             rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
         let later = folded.clone().with_applied_version(Version(3));
-        assert!(head.acknowledge_applied(Version(2), applied.clone(), later, receipts.clone()).is_err());
+        assert!(head.acknowledge_applied(Version(2), applied.clone(), later, receipts.clone(), &*rtdb_effects::system::monotonic()).is_err());
         assert_eq!(head.in_flight(), 3);
         assert!(head.in_flight.iter().all(|entry| head.is_deciding(&entry.key)));
         assert_eq!(head.durable().cut(), before.durable.cut());
 
-        assert_eq!(head.acknowledge_applied(Version(2), applied, folded.clone(), receipts.clone())?, receipts);
+        assert_eq!(head.acknowledge_applied(Version(2), applied, folded.clone(), receipts.clone(), &*rtdb_effects::system::monotonic())?, receipts);
         assert!(Arc::ptr_eq(&head.durable().head().meta, &folded.meta));
         assert_eq!(head.in_flight(), 1);
         assert_eq!(head.conflicts.deciding_len(), 1);

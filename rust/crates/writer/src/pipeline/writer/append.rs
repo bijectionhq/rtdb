@@ -63,33 +63,10 @@ pub(in crate::pipeline) struct Authority {
     pub(super) budget: LogBudget,
     pub(super) wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
     pub(super) wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
-    pub(super) encoding: FrameEncoding,
-}
-
-/// Where a grouped append seals its frames, as chosen by the runtime that hosts the writer actor.
-///
-/// A blocking thread cannot drive a single-threaded runtime's timer or I/O driver, and a running blocking task inhibits
-/// paused-clock auto-advance there, so sealing that awaits key assignment would deadlock. Only a multi-threaded runtime
-/// can drive the sealing it hands to its blocking threads. The writer actor itself may run on an isolated
-/// single-threaded runtime, so the actor's host runtime decides, not the runtime the append happens to run on.
-#[derive(Clone, Debug)]
-pub(in crate::pipeline) enum FrameEncoding {
-    /// Seal on the writer's own task.
-    Inline,
-    /// Seal large groups on the blocking threads of this multi-threaded runtime.
-    Offloaded(tokio::runtime::Handle),
-}
-
-impl FrameEncoding {
-    /// The encoding a writer actor hosted on `host` may use.
-    pub(in crate::pipeline) fn hosted_on(host: Option<&tokio::runtime::Handle>) -> Self {
-        match host {
-            Some(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-                Self::Offloaded(handle.clone())
-            }
-            Some(_) | None => Self::Inline,
-        }
-    }
+    /// The writer's runtime port: where a grouped append seals its frames. Sealing can await key assignment, so a
+    /// large group is sealed by tasks the port runs beside the writer; a port without an executor (a paused
+    /// current-thread runtime) runs none and the writer seals on its own task (RTDB #10).
+    pub(super) runtime: Arc<dyn logkeeper_contract::effects::Monotonic>,
 }
 
 /// Keep the physical writer and its revocation state through the Log → Apply handoff.
@@ -148,9 +125,9 @@ async fn encode_one_captured(
 }
 
 /// Join contiguous chunks in submission order, even when a later seal finishes first.
-/// Record protection can await key assignment, so each offloaded chunk is driven by the multi-threaded runtime it runs on.
+/// Record protection can await key assignment, so each chunk is a task the runtime port runs beside the writer.
 async fn encode_group(
-    encoding: &FrameEncoding, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+    runtime: &dyn logkeeper_contract::effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     let count = inputs.len();
     if count == 0 {
@@ -158,16 +135,13 @@ async fn encode_group(
     }
     const MAX_WORKERS: usize = 8;
     const MIN_FRAMES_PER_WORKER: usize = 4;
-    let runtime = match encoding {
-        FrameEncoding::Offloaded(runtime) if count >= MIN_FRAMES_PER_WORKER => runtime,
-        FrameEncoding::Offloaded(_) | FrameEncoding::Inline => {
-            let mut sealed = Vec::with_capacity(count);
-            for (write, capture) in inputs {
-                sealed.push(encode_one_captured(write, capture, last).await?);
-            }
-            return Ok(sealed);
+    if !runtime.parallel() || count < MIN_FRAMES_PER_WORKER {
+        let mut sealed = Vec::with_capacity(count);
+        for (write, capture) in inputs {
+            sealed.push(encode_one_captured(write, capture, last).await?);
         }
-    };
+        return Ok(sealed);
+    }
     let available = std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_WORKERS));
     let workers = (count / MIN_FRAMES_PER_WORKER).clamp(1, available);
     let chunk_size = count.div_ceil(workers);
@@ -175,18 +149,17 @@ async fn encode_group(
     let mut tasks = Vec::new();
     while !inputs.as_slice().is_empty() {
         let chunk = inputs.by_ref().take(chunk_size).collect::<Vec<_>>();
-        let driver = runtime.clone();
-        tasks.push(runtime.spawn_blocking(move || driver.block_on(async move {
+        tasks.push(logkeeper_contract::effects::spawn_joined(runtime, async move {
             let mut sealed = Vec::with_capacity(chunk.len());
             for (write, capture) in chunk {
                 sealed.push(encode_one_captured(write, capture, last).await?);
             }
             Ok::<_, Anomaly>(sealed)
-        })));
+        }));
     }
     let mut sealed = Vec::with_capacity(count);
-    for chunk in futures::future::join_all(tasks).await {
-        sealed.extend(chunk.map_err(|_| pipeline_closed())??);
+    for chunk in logkeeper_contract::effects::join_all(tasks).await {
+        sealed.extend(chunk.ok_or_else(pipeline_closed)??);
     }
     tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = count as u64);
     Ok(sealed)
@@ -283,7 +256,7 @@ impl Authority {
 
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
         if rtdb_effects::buggify!("writer.append.yield_before_prepare", 80_000) {
-            rtdb_effects::yield_now().await;
+            self.runtime.yield_now().await;
         }
         if let Some(seat) = self.db_log.seat() {
             let segment = seat.segment();
@@ -373,12 +346,12 @@ impl Authority {
             let db = Db(self.db_log.database);
             Some(async move { reader.read(&cell, db).await })
         });
-        let encoding = self.encoding.clone();
-        let (sealed, fence, reactions) = tokio::join!(
+        let runtime = Arc::clone(&self.runtime);
+        let (sealed, fence, reactions) = logkeeper_contract::effects::join3(
             async {
                 match special {
                     Some(frame) => Ok(vec![frame]),
-                    None => encode_group(&encoding, captures, expected).await,
+                    None => encode_group(runtime.as_ref(), captures, expected).await,
                 }
             },
             async {
@@ -394,7 +367,7 @@ impl Authority {
                     Ok(())
                 }
             },
-        );
+        ).await;
         let sealed = sealed.map_err(AttemptError::Local)?;
         let tail = sealed.last().and_then(|frame| frame.tail).expect("the last frame carries the read-back hash");
         let mut writes = Vec::with_capacity(group_size);
@@ -883,6 +856,7 @@ impl Writes<'_> {
                 Publication::Anchored { anchors, folded }
             }
         };
+        let runtime = Arc::clone(&self.database.options.monotonic);
         let writer = self.database.seat.phase
             .serving_mut()
             .filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch)
@@ -894,7 +868,7 @@ impl Writes<'_> {
                 Ok(Vec::new())
             }
             Publication::Applied { transactions, folded, receipts } => {
-                writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts)
+                writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts, runtime.as_ref())
             }
             Publication::Anchored { anchors, folded } => {
                 for anchor in anchors {
@@ -996,15 +970,6 @@ mod tests {
     use rtdb_history::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening};
     use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 
-    #[test]
-    fn only_a_multi_threaded_host_offloads_frame_sealing() {
-        let isolated = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        assert!(matches!(FrameEncoding::hosted_on(Some(isolated.handle())), FrameEncoding::Inline));
-        assert!(matches!(FrameEncoding::hosted_on(None), FrameEncoding::Inline));
-        let host = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
-        assert!(matches!(FrameEncoding::hosted_on(Some(host.handle())), FrameEncoding::Offloaded(_)));
-    }
-
     struct RecordedSeal {
         address: FrameAddress,
         plain: Vec<u8>,
@@ -1063,7 +1028,11 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        authority.encoding = FrameEncoding::hosted_on(Some(host.handle()));
+        authority.runtime = {
+            let _entered = host.enter();
+            rtdb_effects::system::monotonic()
+        };
+        assert!(authority.runtime.parallel());
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let through = first.at;
         assert!(authority.append(vec![first], 0).await.is_ok());

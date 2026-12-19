@@ -5,7 +5,6 @@ use rtdb_value::error::{
 };
 
 pub const CAPTURED: Code = Code::new("rtdb.jobs/captured", Kind::Interrupted(InterruptedKind::Cancelled));
-pub const COMPACTION_WORKER: Code = Code::new("rtdb.maintenance/compaction-worker", Kind::Fault(FaultKind::Internal));
 pub const CONNECTION_LOST: Code =
     Code::new("rtdb.jobs/connection-lost", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DERIVED_REFUSED: Code = Code::new("rtdb.maintenance/derived-refused", Kind::Fault(FaultKind::Internal));

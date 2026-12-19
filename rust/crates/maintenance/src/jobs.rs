@@ -542,7 +542,7 @@ use std::sync::Mutex;
             assert_eq!(error.message.as_deref(), Some("refused"));
             drop(db_writer);
         };
-        tokio::join!(served, asked);
+        logkeeper_contract::effects::join2(served, asked).await;
         let seen = builder.1.lock().unwrap().iter().map(|request| request.job.clone()).collect::<Vec<_>>();
         assert_eq!(seen, ["a", "b", "c"].map(|output| request(output).job));
     }
@@ -574,7 +574,7 @@ use std::sync::Mutex;
             drop(writer);
         };
         let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            tokio::join!(server, client)
+            logkeeper_contract::effects::join2(server, client).await
         }).await.unwrap();
         result.unwrap();
         assert!(builder.stopped.load(std::sync::atomic::Ordering::SeqCst));
@@ -696,6 +696,6 @@ use std::sync::Mutex;
             assert_eq!(actual, expected);
             drop(db_writer);
         };
-        tokio::join!(served, asked);
+        logkeeper_contract::effects::join2(served, asked).await;
     }
 }

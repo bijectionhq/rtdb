@@ -18,6 +18,7 @@ use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::ExpectedObject;
 use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
 use rtdb_value::error::{BusyKind, Kind, Result};
+use logkeeper_contract::effects::{Monotonic, Task};
 use tokio_util::sync::CancellationToken;
 
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
@@ -68,7 +69,7 @@ pub(super) fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
 pub(super) async fn open_metadata(
     shared: &Arc<UnitStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
-    publication: Option<(RunIndexRef, u64)>,
+    publication: Option<(RunIndexRef, u64)>, runtime: &Arc<dyn Monotonic>,
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     let store = shared.as_ref();
@@ -95,8 +96,8 @@ pub(super) async fn open_metadata(
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         (spill_bytes(spill, bytes.as_slice())?, inspected)
-    } else if store.keeps_scan_ranges(key) {
-        let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation)?;
+    } else if runtime.parallel() && store.keeps_scan_ranges(key) {
+        let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation, runtime)?;
         if publication.is_some() || MetadataFile::has_point_prefix(&mut ranged)? {
             return open_run_metadata(ranged, memory, publication);
         }
@@ -144,7 +145,7 @@ pub(super) const INPUT_WINDOW_BYTES: u64 = 1024 * 1024;
 
 /// An object read in aligned windows from a store that keeps its scan ranges, so that the store's cache is the input's spill.
 /// Holds a reusable read reservation, with separate funding for a window held by a decoded page.
-/// Windows are fetched synchronously on the segment compactor's blocking worker.
+/// Windows are fetched synchronously on the segment compactor's offloaded worker, each by a task the runtime port runs beside it.
 pub(crate) struct RangedInput {
     store: Arc<UnitStore>,
     key: ObjectKey,
@@ -155,7 +156,7 @@ pub(crate) struct RangedInput {
     retention: Arc<MemoryBudget>,
     scratch: Option<Arc<MemoryReservation>>,
     cancellation: CancellationToken,
-    runtime: tokio::runtime::Handle,
+    runtime: Arc<dyn Monotonic>,
 }
 
 struct InputWindow {
@@ -168,7 +169,7 @@ struct InputWindow {
 impl RangedInput {
     fn new(
         store: &Arc<UnitStore>, key: &ObjectKey, size: u64, memory: &Arc<MemoryBudget>,
-        retention: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+        retention: &Arc<MemoryBudget>, cancellation: &CancellationToken, runtime: &Arc<dyn Monotonic>,
     ) -> Result<Self> {
         let window = usize::try_from(size.min(INPUT_WINDOW_BYTES)).map_err(crate::invalid)?;
         let allocation = store.scan_range_allocation(key, window)?;
@@ -176,7 +177,7 @@ impl RangedInput {
         let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
         Ok(Self { store: Arc::clone(store), key: key.clone(), size, position: 0, window: None, reusable,
             retention: Arc::clone(retention), scratch, cancellation: cancellation.clone(),
-            runtime: tokio::runtime::Handle::current() })
+            runtime: Arc::clone(runtime) })
     }
 
     fn open(self, layout: rtdb_format::ipc::FileLayout) -> Result<ArrowFile> {
@@ -197,15 +198,17 @@ impl RangedInput {
                 self.store.scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
             };
             let reservation = ReadReservation::funded(count, Arc::clone(&self.reusable), self.scratch.clone());
-            // Arrow's seek reader runs on a blocking thread. Run its asynchronous storage read on the runtime.
+            // Arrow's seek reader runs on an offloaded thread. Run its asynchronous storage read beside it.
             let (send, receive) = std::sync::mpsc::sync_channel(1);
             let store = Arc::clone(&self.store);
             let key = self.key.clone();
             let cancellation = self.cancellation.clone();
-            let _read = self.runtime.spawn(async move {
+            let read: Task = Box::pin(async move {
                 let read = read_input_bytes(&store, &key, start, reservation, None, &cancellation).await;
                 let _ = send.send(read);
             });
+            let _read = self.runtime.spawn(read)
+                .map_err(|_| crate::invalid("A ranged input needs a runtime port that runs tasks beside its reader"))?;
             let bytes = receive.recv().map_err(|_| crate::closed())??;
             self.window = Some(InputWindow { start, bytes: Bytes::from_owner(InputBytes(bytes)), retained_bytes, lent: None });
         }
@@ -282,13 +285,17 @@ impl PrimaryData {
         Ok(Self::Spilled(download_spill(store, memory, key, spill, size, cancellation).await?))
     }
 
-    /// Like `stored`, but an input too large to retain is read in windows where `store` keeps its scan ranges, rather than downloaded to `spill`.
+    /// Like `stored`, but where `runtime` runs tasks beside its caller, an input too large to retain is read in windows where
+    /// `store` keeps its scan ranges, rather than downloaded to `spill`. A port without an executor never gets a ranged
+    /// input, whose reader would block on a fetch nothing else can run.
     pub(crate) async fn cached(
         store: &Arc<UnitStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
-        memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+        memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken, runtime: &Arc<dyn Monotonic>,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
-        if store.keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation)?)); }
+        if runtime.parallel() && store.keeps_scan_ranges(key) {
+            return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation, runtime)?));
+        }
         Ok(Self::Spilled(download_spill(store.as_ref(), memory, key, spill, size, cancellation).await?))
     }
 

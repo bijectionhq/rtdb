@@ -2155,7 +2155,7 @@ class WriterShellTests(ShellCase):
             (publication, "self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;", ""),
             (publication, "receipts.len() == group_size", "!receipts.is_empty()"),
             (publication, "if state.head != through {", "if state.head < through {"),
-            (publication, "writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts)",
+            (publication, "writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts, runtime.as_ref())",
              "Ok(receipts)"),
             (publication, "writer.pipeline.acknowledge(stream.version(through)?.0)", "Ok(Vec::new())"),
             (prefix, "pending.position != version.0", "false"),

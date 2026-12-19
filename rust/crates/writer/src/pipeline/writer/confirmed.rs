@@ -47,9 +47,14 @@ impl WriterHandle {
             {
                 return Ok(None);
             }
-            match tokio::time::timeout(std::time::Duration::from_millis(50), snapshots.changed()).await {
-                Ok(Ok(())) => continue,
-                _ => return Ok(None),
+            // A scheduling wait (kind (c)): it bounds how long this caller watches, and decides nothing.
+            tokio::select! {
+                biased;
+                changed = snapshots.changed() => match changed {
+                    Ok(()) => continue,
+                    Err(_) => return Ok(None),
+                },
+                () = self.monotonic.sleep(std::time::Duration::from_millis(50)) => return Ok(None),
             }
         };
         let prefix = snapshot.committed.as_ref().expect("checked committed prefix");
