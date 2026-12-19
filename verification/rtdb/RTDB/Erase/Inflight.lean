@@ -11,7 +11,7 @@ def withinBounds (bound rewrite : Nat) : Prop :=
   60000000 ≤ bound ∧ bound ≤ 86400000000 ∧ bound + rewrite ≤ 2592000000000
 
 def deadline (time : Time) (micros : Nat) : Time :=
-  min 9223372036854775807 (time + (micros : Int))
+  min Logkeeper.DurableTime.i64Max (time + (micros : Int))
 
 structure Entry where
   time : Time
@@ -25,15 +25,11 @@ saturating to the end of the timestamp range exactly where the rule refuses (`ma
 rule. -/
 theorem deadline_is_arm (time : Time) (micros : Nat) :
     deadline time micros = (canon.arm ⟨none, some time⟩ micros).getD Logkeeper.DurableTime.i64Max := by
-  show min 9223372036854775807 (time + (micros : Int)) =
-    (Witness.arm ⟨none, some time⟩ micros).getD Logkeeper.DurableTime.i64Max
   by_cases hle : time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max
-  · rw [Witness.arm_some hle, Option.getD_some]
-    unfold Logkeeper.DurableTime.i64Max at hle
-    omega
-  · rw [Witness.arm_past_carrier hle, Option.getD_none]
-    unfold Logkeeper.DurableTime.i64Max at hle ⊢
-    omega
+  · rw [canon_arm_some hle, Option.getD_some]
+    exact Int.min_eq_right hle
+  · rw [canon_arm_past_carrier hle, Option.getD_none]
+    exact Int.min_eq_left (Int.le_of_lt (Int.not_le.mp hle))
 
 def recordEarlier (prior : Option Time) (cutoff : Time) : Time :=
   prior.elim cutoff (min cutoff)
