@@ -1049,11 +1049,13 @@ mod tests {
 
     #[tokio::test]
     async fn offloaded_group_matches_sequential_frames_and_folds_uncommitted_witnesses() {
+        let host = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        authority.encoding = FrameEncoding::hosted_on(Some(host.handle()));
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let through = first.at;
         assert!(authority.append(vec![first], 0).await.is_ok());
@@ -1088,6 +1090,8 @@ mod tests {
             }
         }
         assert!(replay.seals.lock().unwrap().is_empty());
+        drop(authority);
+        tokio::task::spawn_blocking(move || drop(host)).await.unwrap();
     }
 
     #[tokio::test]
@@ -1432,34 +1436,39 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
 
+        cell.at(10_800_000);
         let seed = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![seed], 0).await else {
             panic!("append seed");
         };
         writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
         authority.refresh_published(writer.write_view()).unwrap();
+        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_500_000)));
 
         let seat = authority.db_log.seat().unwrap();
         let faulty = seat.log.verifier.replication().clock_fault_tolerance();
         assert_eq!(
             seat.witnessed.pending_lower_under(faulty, seat.log.policy_floor()).map(|lo| lo.as_micros()),
-            Some(8_500_000),
+            Some(9_300_000),
         );
 
-        // Install a stricter policy floor BEFORE the carrier frame seals.
-        let stricter = logkeeper_contract::ClockBounds::new(2_000_000, 4_000_000, 500).unwrap();
+        let stricter = logkeeper_contract::ClockBounds::new(1_000_000, 2_000_000, 500).unwrap();
         seat.log.widen_policy_floor(stricter);
         let predicted = seat
             .witnessed
             .pending_lower_under(faulty, seat.log.policy_floor())
             .expect("strengthened pending lower");
-        assert_eq!(predicted.as_micros(), 6_000_000);
+        assert_eq!(predicted.as_micros(), 8_800_000);
 
         let carrier = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![carrier], 0).await else {
             panic!("append carrier");
         };
+        assert_eq!(
+            accepted.writes()[0].entry.witnessed.last().map(|folded| folded.safe_lower().as_micros()),
+            Some(8_800_000),
+        );
         writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
-        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(6_000_000)));
+        assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_800_000)));
     }
 }
