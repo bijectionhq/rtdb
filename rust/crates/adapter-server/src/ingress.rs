@@ -274,13 +274,8 @@ impl RoutedIngress {
         let peer = connection.relay_member(pool.as_str())?;
         let closed = tokio_util::sync::CancellationToken::new();
         let stream = connection.into_stream().with_guard(closed.clone().drop_guard());
-        let connector = Mutex::new(Some(stream));
-        let channel = Endpoint::from_static("http://rtdb-pool")
-            .connect_with_connector(tower::service_fn(move |_: http::Uri| {
-                let stream = connector.lock().take().ok_or_else(|| std::io::Error::other("The pool connection closed"));
-                std::future::ready(stream.map(TokioIo::new))
-            }))
-            .await.map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))?;
+        let channel = rtdb_grpc::client::channel(Endpoint::from_static("http://rtdb-pool"), stream).await
+            .map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))?;
         Ok(PoolChannel { channel, peer, closed })
     }
 }

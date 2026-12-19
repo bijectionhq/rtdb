@@ -94,21 +94,12 @@ async fn hosted_channel(
     media: &MemoryMedia, address: &rtdb_net::NetAddress, pool: &str, tls: Arc<rustls::ClientConfig>,
 ) -> tonic::transport::Channel {
     use rtdb_net::Network;
-    use std::sync::Mutex;
 
     let host = format!("{pool}.{MEMORY_CELL}.localhost");
     let timeout = Duration::from_secs(5);
     let tcp = media.network().dial(address, timeout).await.unwrap();
     let stream = tcp.secure_client(host.clone().try_into().unwrap(), tls, timeout).await.unwrap();
-    let stream = Mutex::new(Some(stream));
-    tonic::transport::Channel::from_shared(format!("http://{host}")).unwrap()
-        .connect_with_connector(tower::service_fn(move |_: http::Uri| {
-            let stream = stream.lock().unwrap().take();
-            async move {
-                stream.map(hyper_util::rt::TokioIo::new)
-                    .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected))
-            }
-        })).await.unwrap()
+    rtdb_grpc::client::channel(tonic::transport::Channel::from_shared(format!("http://{host}")).unwrap(), stream).await.unwrap()
 }
 
 #[test]

@@ -157,12 +157,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     tls.alpn_protocols = vec![b"h2".to_vec()];
     let tcp = media.network().dial(serving.listen.as_ref().unwrap(), within).await.unwrap();
     let tls = tcp.secure_client("pool-c.memory.localhost".try_into().unwrap(), Arc::new(tls), within).await.unwrap();
-    let socket = std::sync::Mutex::new(Some(tls));
-    let channel = tonic::transport::Endpoint::from_static("http://pool-c.memory.localhost")
-        .connect_with_connector(tower::service_fn(move |_: http::Uri| {
-            let stream = socket.lock().unwrap().take();
-            async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
-        })).await.unwrap();
+    let channel = rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://pool-c.memory.localhost"), tls).await.unwrap();
     let mut client = rtdb_adapter_api::CellClient::new(channel.clone());
     let holder = rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap();
     let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());

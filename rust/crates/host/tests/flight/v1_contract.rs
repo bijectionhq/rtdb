@@ -475,7 +475,6 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
 async fn narrowed_replica_capability_is_refused(
     resolver: Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>, id: [u8; 16], queries: [v1::QueryRequest; 3],
 ) {
-    use std::sync::Mutex;
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_net::Network;
     use rtdb_trust::{
@@ -546,11 +545,7 @@ async fn narrowed_replica_capability_is_refused(
     let network = rtdb_net::TcpNetwork::new(monotonic);
     let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()
         .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
-    let stream = Mutex::new(Some(stream));
-    let channel = Channel::from_static("http://replica.test").connect_with_connector(tower::service_fn(move |_: http::Uri| {
-        let stream = stream.lock().unwrap().take();
-        async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
-    })).await.unwrap();
+    let channel = rtdb_grpc::client::channel(Channel::from_static("http://replica.test"), stream).await.unwrap();
     let mut native = NativeClient::new(channel);
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = Leaf {

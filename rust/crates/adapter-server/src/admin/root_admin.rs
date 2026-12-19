@@ -141,17 +141,7 @@ pub async fn connect_operator(
 }
 
 pub(super) async fn channel(stream: NetStream) -> rtdb_value::error::Result<tonic::transport::Channel> {
-    let stream = std::sync::Mutex::new(Some(stream));
-    let connector = tower::service_fn(move |_: http::Uri| {
-        let stream = stream.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
-        async move {
-            stream
-                .map(hyper_util::rt::TokioIo::new)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "The operator channel opens one connection"))
-        }
-    });
-    tonic::transport::Endpoint::from_static("http://control.rtdb")
-        .connect_with_connector(connector)
+    rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://control.rtdb"), stream)
         .await
         .map_err(|error| rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, error.to_string()))
 }

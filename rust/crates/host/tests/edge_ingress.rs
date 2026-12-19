@@ -359,12 +359,8 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     let stream = dial(grpc.clone(), vec![b"h2".to_vec()]).await.unwrap();
     assert_eq!(stream.alpn_protocol(), Some(b"h2".as_slice()));
     drop(slow);
-    let socket = std::sync::Mutex::new(Some(stream));
-    let channel = tonic::transport::Endpoint::from_static("http://pool-a.memory.localhost")
-        .connect_with_connector(tower::service_fn(move |_: http::Uri| {
-            let stream = socket.lock().unwrap().take();
-            async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
-        })).await.unwrap();
+    let channel = rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://pool-a.memory.localhost"), stream)
+        .await.unwrap();
     let mut client = rtdb_adapter_api::CellClient::new(channel);
     let leaf = Leaf {
         cell, pool_ceiling: PoolCeiling::CellWide, root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),

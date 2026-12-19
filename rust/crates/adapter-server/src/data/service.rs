@@ -549,16 +549,7 @@ fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: 
 
 /// Opens a data client over the peer relay to the writer's node.
 async fn relay_to_peer(peer: CellChannel) -> Result<DataClient<Channel>, Status> {
-    use hyper_util::rt::TokioIo;
-    use tonic::transport::Endpoint;
-
-    let connector = std::sync::Mutex::new(Some(peer.into_stream()));
-    let channel = Endpoint::from_static("http://data-relay")
-        .connect_with_connector(tower::service_fn(move |_| {
-            let peer = connector.lock().expect("relay connector lock").take();
-            std::future::ready(peer.map(TokioIo::new).ok_or_else(|| std::io::Error::other("The relay closed")))
-        }))
-        .await
+    let channel = rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://data-relay"), peer.into_stream()).await
         .map_err(|_| unavailable_status("The writer relay did not connect", RefusalEffect::NotApplied))?;
     Ok(DataClient::new(channel)
         .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES))

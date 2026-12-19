@@ -181,7 +181,7 @@ impl rtdb_auth::TrustRootLookup for FixtureTrustRoots {
 
 #[tokio::test]
 async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights() {
-    use std::{sync::Mutex, time::Duration};
+    use std::time::Duration;
     use proto::{changes_command::Command, changes_reply::Outcome, refusal::Reason};
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_net::Network;
@@ -246,11 +246,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let network = rtdb_net::TcpNetwork::new(monotonic);
     let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()
         .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
-    let stream = Mutex::new(Some(stream));
-    let channel = Channel::from_static("http://changes.test").connect_with_connector(tower::service_fn(move |_: http::Uri| {
-        let stream = stream.lock().unwrap().take();
-        async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
-    })).await.unwrap();
+    let channel = rtdb_grpc::client::channel(Channel::from_static("http://changes.test"), stream).await.unwrap();
     let mut client = DataClient::new(channel);
 
     let root = RootRef::Operator(root_id);
@@ -1700,7 +1696,7 @@ async fn grant_roots_answers_without_credentials_and_serves_only_verification_ma
 
 #[tokio::test]
 async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every_pool_once() {
-    use std::{time::{Duration, SystemTime}, sync::Mutex};
+    use std::time::{Duration, SystemTime};
     use rtdb_auth::{AuthConfig, Authenticator, Secret};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_cell::{control::{ControlHandler, ControlPlane}, peer::{self, Dialer, control_client::ControlLifecycleClient}};
@@ -1827,11 +1823,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     tls.alpn_protocols = vec![b"h2".to_vec()];
     let tcp = rtdb_net::TcpNetwork::new(effects.monotonic().clone()).dial(server.address(), Duration::from_secs(2)).await.unwrap();
     let stream = tcp.secure_client("pool-a.cell.test".try_into().unwrap(), Arc::new(tls), Duration::from_secs(2)).await.unwrap();
-    let stream = Mutex::new(Some(stream));
-    let channel = Channel::from_static("http://pool-a.cell.test").connect_with_connector(tower::service_fn(move |_: http::Uri| {
-        let stream = stream.lock().unwrap().take();
-        async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
-    })).await.unwrap();
+    let channel = rtdb_grpc::client::channel(Channel::from_static("http://pool-a.cell.test"), stream).await.unwrap();
     let mut client = CellClient::new(channel);
     let response = client.grant_roots(proto::GrantRootsRequest { pool: own.pool().into() }).await.unwrap().into_inner();
     let Some(proto::grant_roots_reply::Outcome::Roots(before)) = response.outcome else { panic!("no public root set over TLS") };

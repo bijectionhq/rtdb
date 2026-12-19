@@ -142,13 +142,9 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     assert!(refusal.is(&unavailable.kind), "{refusal:?}");
     assert_eq!(refusal.message, unavailable.message);
 
-    let stream = std::sync::Mutex::new(Some(open(reader.identity(), database, None).await.unwrap()));
-    let channel = tonic::transport::Endpoint::from_static("http://idle-owner.test")
-        .timeout(Duration::from_secs(10))
-        .connect_with_connector(tower::service_fn(move |_: http::Uri| {
-            let stream = stream.lock().unwrap().take().ok_or_else(|| std::io::Error::other("The connection was already opened"));
-            std::future::ready(stream.map(hyper_util::rt::TokioIo::new))
-        })).await.unwrap();
+    let stream = open(reader.identity(), database, None).await.unwrap();
+    let endpoint = tonic::transport::Endpoint::from_static("http://idle-owner.test").timeout(Duration::from_secs(10));
+    let channel = rtdb_grpc::client::channel(endpoint, stream).await.unwrap();
     for (path, code) in [
         ("/rtdb.peer.v1.PeerPort/Read", tonic::Code::PermissionDenied),
         ("/rtdb.shard.v1.ShardPort/Mark", tonic::Code::Unimplemented),

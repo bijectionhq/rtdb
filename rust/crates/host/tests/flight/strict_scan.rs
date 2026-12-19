@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, num::NonZeroU32, sync::{Mutex, atomic::{AtomicI64, Ordering}}, time::Duration};
+use std::{collections::BTreeSet, num::NonZeroU32, sync::atomic::{AtomicI64, Ordering}, time::Duration};
 
 use rtdb_adapter_api::evidence::{certificate, read_selection};
 use rtdb_crypto::{ConnectionProof, signed::Signed};
@@ -136,11 +136,7 @@ impl ScanFixture {
         let network = rtdb_net::TcpNetwork::new(monotonic);
         let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()
             .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
-        let stream = Mutex::new(Some(stream));
-        let channel = Channel::from_static("http://strict-scan.test").connect_with_connector(tower::service_fn(move |_: http::Uri| {
-            let stream = stream.lock().unwrap().take();
-            async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
-        })).await.unwrap();
+        let channel = rtdb_grpc::client::channel(Channel::from_static("http://strict-scan.test"), stream).await.unwrap();
         Self {
             running, _cell: cell, seat, data: DataClient::new(channel), chain: chain.parse().unwrap(),
             writer_time, grant_expiry, definition, signer: slot,
