@@ -100,3 +100,24 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
             "a logged puncture is not logged again");
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_acknowledged() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let erased = writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    let by = writer.options.erase_inflight.acknowledge_by(erased.system_time).unwrap();
+
+    cell.at(by.0 - 1);
+    let inside = writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    assert!(inside.replayed);
+    assert_eq!(inside.basis, erased.basis);
+
+    cell.at(by.0);
+    let late = writer.apply_transaction(&erase(2, 1)).await.unwrap_err();
+    assert_eq!(late.code, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE);
+    assert_eq!(late.context.get("position").and_then(|position| position.as_u64()), Some(erased.basis.position()));
+}

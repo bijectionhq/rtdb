@@ -10,6 +10,8 @@ pub const CHANGE_FEED_UNCOVERED: Code =
 pub const ERASED_ASSERTION: Code = Code::new("rtdb.temporal/erased-assertion", Kind::Incorrect(IncorrectKind::Invalid));
 /// Retryable: a re-opened read holds every erase acknowledged so far.
 pub const ERASED_SINCE_BASIS: Code = Code::new("rtdb/erased-since-basis", Kind::Busy(BusyKind::Busy));
+/// An erase became visible too late to certify its in-flight bound: it stands, and its acknowledgement is refused.
+pub const ERASE_ACKNOWLEDGED_LATE: Code = Code::new("rtdb/erase-acknowledged-late", Kind::Fault(FaultKind::ErasureIncident));
 pub const HISTORY_ROW_SIZE: Code =
     Code::new("rtdb.temporal/history-row-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const INVALID_ERASURE_BOUNDS: Code =

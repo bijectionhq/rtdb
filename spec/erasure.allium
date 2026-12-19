@@ -299,6 +299,8 @@ rule LedgerEntryCreateOnly {
 -- In deployments without masking registers, the sealed entry supplies the commit boundary.
 -- The issuer publishes its sealed entry and pages to recovery history and settles their names in both key homes before advancing its one monotone mask mark.
 -- It verifies the advanced mark before acknowledgement.
+-- It acknowledges only when a keeper round started after the entry, mark and ledger refresh places that instant strictly before the recorded in-flight deadline less EraseInflight::DELIVERY_MARGIN (fold-core EraseInflight::require_acknowledged, writer ErasureView::require_acknowledgeable).
+-- Otherwise the erase stands and its acknowledgement, and every retry's, refuses rtdb/erase-acknowledged-late (an erasure incident): no receipt states an in-flight bound the check did not meet.
 -- A restarting writer completes owed ledger and mark publication before reopening writes.
 -- The observed mark commits the ledger prefix for shared readers.
 -- Read-only confirmation requires the complete captured issuer chain, current frontiers and fresh evidence that no issuer has advanced.
@@ -370,12 +372,12 @@ rule FamilyReadAdmitsCommittedErase {
 -- Work that may outlive one delivery window rechecks the closure and judges the recorded in-flight deadline of every erase it missed on fresh keeper time (check_erased_since).
 -- A live feed takes the closure when it opens and ends IncompleteHistory once an inherited unit mask advances, since an inherited mask has no position on its line.
 -- A sealed continuation stamps the admitted head's erasure fingerprint and refuses a resume under any other before reading a row: section, scan, census, ranked and native query continuations alike.
--- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) is strictly shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.
--- The constants are compared at compile time; that the host monotonic clock runs no more than twice as slow as keeper time over one window rests on rtdb.allium Premise ledger X-5 and X-7, not on the comparison.
+-- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) fits inside EraseInflight::DELIVERY_MARGIN, which is shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.
+-- The constants are compared at compile time; that the host monotonic clock runs no slower than two thirds of true time over one window rests on rtdb.allium Premise ledger X-5, and that the keeper round bounds visibility on X-7, not on the comparison.
 -- Every held query delivery carries the basis it was captured under: there is no delivery that skips the judgment.
 -- A refusal on a family advance carries no row content; its reported custody cover is the admitted closure's greatest custody dependency, the same for every reader of the database, so it discloses only that the closure advanced.
 -- The refusal fires on any advance of the closure, including an erase on a table the read never touched; the client re-opens from its first page, which is the availability cost of the refusal form.
--- The release check rests on rtdb.allium Premise ledger X-16, an RTDB obligation no check enforces, so an answer captured before an erase's acknowledgement is released by its in-flight deadline.
+-- The release check rests on the acknowledgement check above, not on a premise: an acknowledged erase was visible before its in-flight deadline less the delivery margin, so an answer captured before it is released by that deadline (RTDB.Erase.Inflight.acknowledged_erase_releases_every_missed_answer_before_its_cutoff).
 -- A Flight SQL run ticket fixes the database and cut but not the closure; it carries no offset and re-executes whole under the closure admitted at redemption, which hides only erased rows.
 -- Completeness of this inventory over every answer path is a written proof obligation (PROOF-TASKS.md, read-time family admission completeness), not a proved law.
 

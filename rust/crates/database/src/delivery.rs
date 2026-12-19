@@ -161,10 +161,14 @@ impl AnswerRead {
 }
 
 /// A protected answer is released only within [`PLAINTEXT_DELIVERY_WINDOW`] of its capture and rechecks only the family
-/// closure at release ([`FamilyReadRelease`]), not the in-flight deadline of an own erase its capture missed: that
-/// deadline lies at least [`rtdb_fold_core::erasure::EraseInflight::MIN`] after the erase's admission, so the window
-/// must be strictly shorter. Work that outlives the window is judged by [`super::DatabaseHandle::check_erased_since`].
-const _: () = assert!(PLAINTEXT_DELIVERY_WINDOW.as_micros() < rtdb_fold_core::erasure::EraseInflight::MIN.as_micros());
+/// closure at release ([`FamilyReadRelease`]), not the in-flight deadline of an own erase its capture missed. An erase is
+/// acknowledged only once keeper time places its visibility before its in-flight deadline less
+/// [`rtdb_fold_core::erasure::EraseInflight::DELIVERY_MARGIN`] (`EraseInflight::require_acknowledged`), so the window, on
+/// a host clock running no slower than two thirds of true time (Premise ledger X-5), must fit inside that margin.
+/// Work that outlives the window is judged by [`super::DatabaseHandle::check_erased_since`].
+const _: () = assert!(
+    PLAINTEXT_DELIVERY_WINDOW.as_micros() * 3 <= rtdb_fold_core::erasure::EraseInflight::DELIVERY_MARGIN.as_micros() * 2
+);
 
 /// Rechecks the family closure of the exact view that produced a typed answer.
 struct FamilyReadRelease {

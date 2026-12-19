@@ -596,6 +596,25 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, "an erase's receipt and ledger entry never carry the default bound where a configured one is in force (K11)", path_original, (mutant,))
 
+    def test_an_erase_is_acknowledged_only_before_its_deadline_less_the_delivery_margin(self):
+        shell = "captured-erasure"
+        for law, original, mutants in (
+            ("an erase is acknowledged only strictly before its deadline less the delivery margin",
+             "if self.acknowledge_by(t_e).is_some_and(|by| witnessed_upper < by) { return Ok(()); }",
+             ("if self.acknowledge_by(t_e).is_some_and(|by| witnessed_upper <= by) { return Ok(()); }",
+              "if self.acknowledge_by(t_e).is_none_or(|by| witnessed_upper < by) { return Ok(()); }")),
+            ("the acknowledgement check judges the recorded entry on a fresh keeper round",
+             "entry.inflight()?.require_acknowledged(entry.t_e, now.upper())",
+             ("entry.inflight()?.require_acknowledged(entry.t_e, now.lower())",)),
+            ("a fresh erase is checked after its ledger refresh and before its receipt",
+             "            self.erasure().require_acknowledgeable(receipt.basis.position()).await?;\n        }\n        Ok(SerialReceipt { new_position",
+             ("        }\n        Ok(SerialReceipt { new_position",)),
+            ("a protected answer's delivery window fits inside the acknowledgement's delivery margin",
+             "PLAINTEXT_DELIVERY_WINDOW.as_micros() * 3 <= rtdb_fold_core::erasure::EraseInflight::DELIVERY_MARGIN.as_micros() * 2",
+             ("PLAINTEXT_DELIVERY_WINDOW.as_micros() < rtdb_fold_core::erasure::EraseInflight::MIN.as_micros()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_the_hosted_purge_stays_behind_the_family_masking_mark(self):
         shell = "captured-erasure"
         mark = "let mark = self.read(issuer).await?;"

@@ -108,9 +108,75 @@ theorem a_closed_miss_forces_refusal {lower : Time} {bound : Nat}
 theorem accepted_config_is_within_legal_bound {bound rewrite : Nat} (valid : withinBounds bound rewrite) :
     60000000 ≤ bound ∧ bound ≤ 86400000000 ∧ bound + rewrite ≤ 2592000000000 := valid
 
+/-- `EraseInflight::DELIVERY_MARGIN` (fold-core `erasure/policy.rs`), in microseconds. -/
+def deliveryMargin : Nat := 45000000
+
+/-- `PLAINTEXT_DELIVERY_WINDOW` (delivery `delivery.rs`), in microseconds. -/
+def deliveryWindow : Nat := 30000000
+
+/-- `EraseInflight::acknowledge_by`: the recorded in-flight cutoff less the delivery margin. -/
+def acknowledgeBy (entry : Entry) (margin : Nat) : Time := entry.cutoff - (margin : Int)
+
+/-- `EraseInflight::require_acknowledged` on a fresh keeper witness: refused when no witness is
+available, and passed only when its upper bound lies strictly before `acknowledgeBy`. -/
+def acknowledgeable (entry : Entry) (margin : Nat) (witnessUpper : Option Time) : Prop :=
+  ∃ upper, witnessUpper = some upper ∧ upper < acknowledgeBy entry margin
+
+/-- The erase acknowledgement bound (formerly Premise ledger X-16), discharged by the check. The
+writer takes the witness round after the erase's entry, mark and ledger refresh made it visible,
+so visibility precedes the round's start, which the round's upper bound bounds (X-7). An answer
+captured before visibility is released within the delivery window, at most the margin in true time
+(X-5, asserted in `rtdb-database` `delivery.rs`). Every such answer is then released strictly before
+the erase's recorded in-flight cutoff. -/
+theorem acknowledged_erase_releases_every_missed_answer_before_its_cutoff
+    {entry : Entry} {margin window : Nat} {upper roundStart visibleAt capturedAt releasedAt : Time}
+    (checked : acknowledgeable entry margin (some upper))
+    (sequenced : visibleAt ≤ roundStart) (witnessed : roundStart ≤ upper)
+    (missed : capturedAt < visibleAt) (delivered : releasedAt ≤ capturedAt + (window : Int))
+    (fits : window ≤ margin) :
+    releasedAt < entry.cutoff := by
+  obtain ⟨bound, same, early⟩ := checked
+  have equal := Option.some.inj same
+  unfold acknowledgeBy at early
+  omega
+
+theorem unavailable_witness_refuses_acknowledgement (entry : Entry) (margin : Nat) :
+    ¬ acknowledgeable entry margin none := by
+  rintro ⟨_, never, _⟩
+  cases never
+
+theorem a_witness_at_or_past_the_bound_refuses_acknowledgement {entry : Entry} {margin : Nat} {upper : Time}
+    (late : acknowledgeBy entry margin ≤ upper) : ¬ acknowledgeable entry margin (some upper) := by
+  rintro ⟨bound, same, early⟩
+  have equal := Option.some.inj same
+  omega
+
+/-- Negative control: an erase with `T_INFLIGHT = MIN` that becomes visible at 35 s, after its
+15 s acknowledgement bound, lets an answer captured just before visibility be released past the
+cutoff, and the check refuses its acknowledgement. -/
+theorem a_late_visibility_releases_past_the_cutoff_and_is_refused :
+    (34999999 : Time) < 35000000 ∧
+      (⟨0, 60000000⟩ : Entry).cutoff < 34999999 + (deliveryWindow : Int) ∧
+      ¬ acknowledgeable ⟨0, 60000000⟩ deliveryMargin (some 35000000) :=
+  ⟨by decide, by decide, a_witness_at_or_past_the_bound_refuses_acknowledgement (by decide)⟩
+
+/-- Negative control: with a margin shorter than the delivery window, a passing check still admits a
+release past the cutoff, which is why `rtdb-database` asserts that the window fits inside the margin. -/
+theorem a_margin_below_the_window_admits_a_late_release :
+    acknowledgeable ⟨0, 60000000⟩ 20000000 (some 39999999) ∧
+      (39999998 : Time) < 39999999 ∧
+      (⟨0, 60000000⟩ : Entry).cutoff < 39999998 + (deliveryWindow : Int) := by
+  refine ⟨?_, by decide, by decide⟩
+  unfold acknowledgeable
+  exact ⟨39999999, rfl, by decide⟩
+
+theorem the_delivery_window_fits_the_margin_and_the_margin_the_least_bound :
+    deliveryWindow * 3 ≤ deliveryMargin * 2 ∧ deliveryMargin < 60000000 := by decide
+
 #print axioms ledger_deadline_bounds_every_record_in_a_missed_range
 #print axioms combined_cutoff_bounds_each_missed_own_erase
 #print axioms passing_any_missed_deadline_refuses
 #print axioms a_closed_miss_forces_refusal
+#print axioms acknowledged_erase_releases_every_missed_answer_before_its_cutoff
 
 end RTDB.Erase.Inflight

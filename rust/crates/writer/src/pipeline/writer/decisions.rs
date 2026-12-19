@@ -1392,6 +1392,7 @@ impl WriterCore {
                 }
                 if receipt.erasure.is_some() {
                     self.erasure_work().finish_owed_erasure().await?;
+                    self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
                 }
                 return Ok(SerialReceipt { receipt, new_position: None });
             }
@@ -1421,6 +1422,7 @@ impl WriterCore {
             self.erasure_work().refresh_ledgers().await?;
             self.publish_exact_mirror();
             self.erasure().report_due().await;
+            self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
         }
         Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
     }
@@ -1428,6 +1430,7 @@ impl WriterCore {
     async fn finish_transaction_replay(&mut self, receipt: Receipt) -> Result<SerialReceipt> {
         if receipt.erasure.is_some() {
             self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
+            self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
         }
         Ok(SerialReceipt { receipt, new_position: None })
     }

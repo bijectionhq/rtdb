@@ -100,6 +100,11 @@ impl EraseInflight {
     pub const DEFAULT: Self = Self(Duration::from_secs(60 * 60));
     pub const MIN: Duration = Duration::from_secs(60);
     pub const MAX: Duration = Duration::from_secs(24 * 60 * 60);
+    /// The share of `T_INFLIGHT` an erase's acknowledgement leaves to the delivery of answers captured before the erase
+    /// was visible, in true time. Delivery's window fits inside it on the slowest host clock X-5 admits (asserted where
+    /// both are visible, `rtdb-database` `delivery.rs`). Shorter than [`Self::MIN`], so every bound leaves time to
+    /// acknowledge.
+    pub const DELIVERY_MARGIN: Duration = Duration::from_secs(45);
 
     /// Refuses [`crate::errors::INVALID_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`], and where `inflight` and `rewrite`
     /// together pass [`LEGAL_ERASURE_BOUND`].
@@ -130,7 +135,29 @@ impl EraseInflight {
     pub fn deadline(self, t_e: Timestamp) -> Timestamp {
         Timestamp(t_e.0.saturating_add(i64::try_from(self.0.as_micros()).unwrap_or(i64::MAX)))
     }
+
+    /// The keeper time strictly before which the erase admitted at `t_e` must have become visible to every capture for
+    /// it to be acknowledged: its in-flight deadline less [`Self::DELIVERY_MARGIN`]. `None` below the timestamp range.
+    pub fn acknowledge_by(self, t_e: Timestamp) -> Option<Timestamp> {
+        self.deadline(t_e).0.checked_sub(micros(Self::DELIVERY_MARGIN)).map(Timestamp)
+    }
+
+    /// The erase acknowledgement bound (formerly Premise ledger X-16), checked: `witnessed_upper` is the upper bound of
+    /// a fresh keeper round started after the erase became visible, so true time at visibility is at or below it (X-7).
+    /// Passes only when it lies strictly before [`Self::acknowledge_by`]: every answer captured before the erase was
+    /// visible is then released by the erase's in-flight deadline. Refuses
+    /// [`crate::errors::ERASE_ACKNOWLEDGED_LATE`] otherwise: the erase stands, but no receipt states a bound that was
+    /// not met.
+    pub fn require_acknowledged(self, t_e: Timestamp, witnessed_upper: Timestamp) -> Result<()> {
+        if self.acknowledge_by(t_e).is_some_and(|by| witnessed_upper < by) { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::ERASE_ACKNOWLEDGED_LATE, format!(
+            "The erase admitted at {} became visible no earlier than {}, past its in-flight deadline {} less the delivery margin {:?}: \
+             it stands, but its in-flight bound is not certified",
+            t_e.0, witnessed_upper.0, self.deadline(t_e).0, Self::DELIVERY_MARGIN)))
+    }
 }
+
+const _: () = assert!(EraseInflight::DELIVERY_MARGIN.as_micros() < EraseInflight::MIN.as_micros());
 
 fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
 
@@ -184,6 +211,26 @@ mod tests {
         assert!(EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).is_ok());
         assert_eq!(EraseInflight::new(Duration::from_secs(59), ERASE_REWRITE_BOUND).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT);
         assert_eq!(EraseInflight::new(24 * HOUR + Duration::from_secs(1), ERASE_REWRITE_BOUND).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT);
+    }
+
+    #[test]
+    fn an_erase_is_acknowledged_only_strictly_before_its_deadline_less_the_delivery_margin() {
+        let margin = i64::try_from(EraseInflight::DELIVERY_MARGIN.as_micros()).unwrap();
+        for inflight in [EraseInflight::recorded(EraseInflight::MIN).unwrap(), EraseInflight::DEFAULT] {
+            let t_e = Timestamp(1_000);
+            let by = inflight.deadline(t_e).0 - margin;
+            assert_eq!(inflight.acknowledge_by(t_e), Some(Timestamp(by)));
+            assert!(inflight.require_acknowledged(t_e, Timestamp(by - 1)).is_ok());
+            assert_eq!(inflight.require_acknowledged(t_e, Timestamp(by)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
+            assert_eq!(inflight.require_acknowledged(t_e, inflight.deadline(t_e)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
+        }
+    }
+
+    #[test]
+    fn an_acknowledgement_bound_below_the_timestamp_range_refuses() {
+        let t_e = Timestamp(i64::MIN);
+        assert_eq!(EraseInflight::DEFAULT.acknowledge_by(t_e), None);
+        assert_eq!(EraseInflight::DEFAULT.require_acknowledged(t_e, Timestamp(i64::MIN)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
     }
 
     #[test]

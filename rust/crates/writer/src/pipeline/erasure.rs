@@ -460,6 +460,22 @@ impl ErasureView<'_> {
         (self.database.options.erase_inflight, self.database.keeper_time_source())
     }
 
+    /// Checks the erase acknowledgement bound for the erase whose receipt sits at `position`, after its entry, masking mark
+    /// and ledger refresh have made it visible: a fresh keeper round, started after that, must place the instant before
+    /// the erase's recorded in-flight deadline less the delivery margin (`EraseInflight::require_acknowledged`). Refuses
+    /// `rtdb/erase-acknowledged-late` otherwise, and on a retry past that instant too: the erase stands, unacknowledged.
+    /// An erase that reached no version and closed no unit owes no entry and hides nothing, so it needs no check.
+    pub async fn require_acknowledgeable(&self, position: u64) -> Result<()> {
+        let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
+        let Some(entry) = rtdb_erase_ledger::erase_ledger::written_entry(store, domain, database, position).await? else {
+            return Ok(());
+        };
+        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
+        let now = time.witness_scope().await?;
+        entry.inflight()?.require_acknowledged(entry.t_e, now.upper())
+            .map_err(|refused| refused.with_context("position", position.into()))
+    }
+
     /// The `T_INFLIGHT` this database's erase at `position` recorded, which its receipt states; the cell's bound now
     /// for one whose entry is not written yet, which has answered no receipt.
     pub async fn recorded_inflight(&self, position: u64) -> Result<rtdb_fold_core::erasure::EraseInflight> {

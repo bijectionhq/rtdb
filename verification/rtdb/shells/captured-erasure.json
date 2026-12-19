@@ -353,7 +353,33 @@
         "rust/crates/database/src/delivery.rs"
       ],
       "require": {
-        "a protected answer's delivery window is strictly shorter than the least in-flight bound": "const _: \\(\\) = assert!\\(PLAINTEXT_DELIVERY_WINDOW\\.as_micros\\(\\) < rtdb_fold_core::erasure::EraseInflight::MIN\\.as_micros\\(\\)\\);"
+        "a protected answer's delivery window fits inside the acknowledgement's delivery margin": "const _: \\(\\) = assert!\\(\\s*PLAINTEXT_DELIVERY_WINDOW\\.as_micros\\(\\) \\* 3 <= rtdb_fold_core::erasure::EraseInflight::DELIVERY_MARGIN\\.as_micros\\(\\) \\* 2\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/policy.rs"
+      ],
+      "require": {
+        "the delivery margin is shorter than the least in-flight bound": "const _: \\(\\) = assert!\\(EraseInflight::DELIVERY_MARGIN\\.as_micros\\(\\) < EraseInflight::MIN\\.as_micros\\(\\)\\);",
+        "an erase is acknowledged only strictly before its deadline less the delivery margin": "if self\\.acknowledge_by\\(t_e\\)\\.is_some_and\\(\\|by\\| witnessed_upper < by\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(Anomaly::from_code\\(crate::errors::ERASE_ACKNOWLEDGED_LATE,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/erasure.rs"
+      ],
+      "require": {
+        "the acknowledgement check judges the recorded entry on a fresh keeper round": "let now = time\\.witness_scope\\(\\)\\.await\\?;\\s*entry\\.inflight\\(\\)\\?\\.require_acknowledged\\(entry\\.t_e, now\\.upper\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "require": {
+        "a fresh erase is checked after its ledger refresh and before its receipt": "self\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s*self\\.publish_exact_mirror\\(\\);\\s*self\\.erasure\\(\\)\\.report_due\\(\\)\\.await;\\s*self\\.erasure\\(\\)\\.require_acknowledgeable\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;",
+        "a replayed erase receipt is checked again": "fn finish_transaction_replay[\\s\\S]*?finish_owed_erasure\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*self\\.erasure\\(\\)\\.require_acknowledgeable\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
       }
     },
     {
