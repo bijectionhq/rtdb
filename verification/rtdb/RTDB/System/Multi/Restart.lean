@@ -1285,7 +1285,7 @@ def live : W := exec fixed old liveEvents
 def places : List Nat := [1, 2, 3, 4, 11, 12, 13, 14, 15]
 
 theorem runs : Schedule.Reachable fixed live :=
-  ⟨oldEvents ++ liveEvents, Schedule.exec_append fixed init oldEvents liveEvents⟩
+  ⟨oldEvents ++ liveEvents, _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init oldEvents liveEvents⟩
 
 /-- The embedding: the native frames `Schedule` models are exactly the entries of the run, in order, at `places`. -/
 theorem embedding :
@@ -1363,11 +1363,14 @@ def live : W := exec fixed lost liveEvents
 def places : List Nat := [1, 2, 3, 4, 11, 12, 15, 16, 17, 18, 19]
 
 theorem lost_runs : Schedule.Reachable fixed lost :=
-  ⟨firstEvents ++ middleEvents, Schedule.exec_append fixed init firstEvents middleEvents⟩
+  ⟨firstEvents ++ middleEvents,
+    _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents⟩
 
 theorem runs : Schedule.Reachable fixed live :=
-  ⟨firstEvents ++ middleEvents ++ liveEvents, by
-    rw [Schedule.exec_append, Schedule.exec_append] <;> rfl⟩
+  ⟨firstEvents ++ middleEvents ++ liveEvents,
+    (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init (firstEvents ++ middleEvents) liveEvents).trans
+      (congrArg (fun w => liveEvents.foldl (Schedule.step fixed) w)
+        (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents))⟩
 
 theorem embedding :
     placed NativeHistory.alternate = places.zip ((first.log ++ lost.log ++ live.log).map shape) ∧

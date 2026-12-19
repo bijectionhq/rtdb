@@ -1,4 +1,6 @@
 import RTDB.Writer.SeatRoll
+import Logkeeper.Fold
+import Logkeeper.Settlement
 
 set_option autoImplicit false
 
@@ -15,6 +17,15 @@ parks, wakes and claims at any wall clock.
 Replay is the same entry fold the writer applies to itself (`absorb`), gated by a
 verifier. Completeness (`replay_total`) is therefore one obligation per appended
 entry, discharged once for every event of the alphabet.
+
+Both folds are instances of `Logkeeper.Fold`, and neither restates its checkpoint
+law: the writer's execution is `Logkeeper.Fold.machine (step fx)` (law
+`machine_checkpoint`), and replay is the refusing machine
+`Logkeeper.Fold.machineM (admit v)` (law `machineM_checkpoint`; a refused prefix
+refuses the log). The verdict a recovery retry reads is
+`Logkeeper.Settlement.Verdict Seated`: no settlement yet, the claim settled with the
+seat kept (`Seat::recover_append` `Recovered`), or the tenure revoked by fence
+evidence.
 
 `Fixes` names the behaviour of each post-Phase 16 writer fix; `fixed` is current
 RTDB. Each pre-fix revision flips only the flags of its fix, and `Control` gives
@@ -167,26 +178,31 @@ def verifyMaskFloor (rs : RS) (e : Entry) : Bool := verifyWith RS.acceptsMaskFlo
 def verifyLiveFloor (rs : RS) (e : Entry) : Bool := verifyWith RS.acceptsLiveFloor rs e
 def verifyLiveHead (rs : RS) (e : Entry) : Bool := verifyWith RS.acceptsLiveHead rs e
 
-/-- Replay refuses permanently (`rtdb/multi-replay`) at the first entry its
-    verifier rejects. -/
-def replay (v : RS → Entry → Bool) : RS → List Entry → Option RS
-  | rs, [] => some rs
-  | rs, e :: es => if v rs e then replay v (absorb rs e) es else none
+/-- One replay step: refuse (`rtdb/multi-replay`) an entry the verifier rejects, else absorb it. -/
+def admit (v : RS → Entry → Bool) (rs : RS) (e : Entry) : Option RS :=
+  if v rs e then some (absorb rs e) else none
 
-theorem replay_append (v : RS → Entry → Bool) (rs : RS) (xs ys : List Entry) :
-    replay v rs (xs ++ ys) = (replay v rs xs).bind (fun r => replay v r ys) := by
-  induction xs generalizing rs with
-  | nil => rfl
-  | cons e es ih =>
-    by_cases h : v rs e = true
-    · simp [replay, h, ih]
-    · simp [replay, h]
+/-- Replay is the refusing state machine of `admit` (`Logkeeper.Fold.machineM`): it refuses permanently at the
+    first entry its verifier rejects, and a refused prefix refuses every extension. Its checkpoint law is
+    `Logkeeper.Fold.machineM_checkpoint (admit v)`; no private induction restates it. -/
+def replay (v : RS → Entry → Bool) (rs : RS) (log : List Entry) : Option RS :=
+  (_root_.Logkeeper.Fold.machineM (admit v)).run log rs
+
+theorem replay_cons (v : RS → Entry → Bool) (rs : RS) (e : Entry) (es : List Entry) :
+    replay v rs (e :: es) = if v rs e then replay v (absorb rs e) es else none := by
+  show (admit v rs e).bind (fun t => replay v t es) = _
+  unfold admit
+  cases v rs e <;> rfl
 
 theorem replay_snoc {v : RS → Entry → Bool} {base rs : RS} {log : List Entry} {e : Entry}
     (h : replay v base log = some rs) (ok : v rs e = true) :
     replay v base (log ++ [e]) = some (absorb rs e) := by
-  rw [replay_append, h]
-  simp [replay, ok]
+  have split : replay v base (log ++ [e]) = (replay v base log).bind (fun t => replay v t [e]) :=
+    _root_.Logkeeper.Fold.machineM_checkpoint (admit v) base log [e]
+  rw [split, h]
+  show replay v rs [e] = some (absorb rs e)
+  rw [replay_cons, if_pos ok]
+  rfl
 
 /-- Whether every continuing segment in a log opens with its boundary cut. -/
 def opens : Bool → List Entry → Bool
@@ -219,9 +235,11 @@ theorem replay_opens : ∀ (log : List Entry) (rs r : RS), replay verify rs log 
     have ok : verify rs e = true := by
       by_cases v : verify rs e = true
       · exact v
-      · simp [replay, v] at h
+      · rw [replay_cons, if_neg v] at h
+        cases h
     have rest : replay verify (absorb rs e) es = some r := by
-      simpa [replay, ok] using h
+      rw [replay_cons, if_pos ok] at h
+      exact h
     have ih := replay_opens es (absorb rs e) r rest
     cases e with
     | genesis =>
@@ -258,13 +276,25 @@ inductive Phase where
   | parked
   deriving DecidableEq, Repr
 
-/-- The outcome of one recovery attempt. `fenced` is positive fence evidence;
-    silence is `unfinished`. -/
-inductive Recovery where
-  | recovered
-  | unfinished
-  | fenced
+/-- How a settled recovery keeps the seat (`log::seat::Recovered`): the live path resumed the claim, or a
+    resealed successor was installed over its settled end. -/
+inductive Seated where
+  | resumed
+  | rolled
   deriving DecidableEq, Repr
+
+/-- The outcome of one recovery attempt in the shared settlement order (`Logkeeper.Settlement.Verdict`):
+    `pending` is silence (no settlement read yet, `Ok(None)` or an unknown error), `decided` settles the
+    interrupted claim from the log with the seat kept, and `revoked` is positive fence evidence, which revokes the
+    tenure every decision of this incarnation rests on. -/
+abbrev Recovery := _root_.Logkeeper.Settlement.Verdict Seated
+
+/-- The phase a recovering writer's retry leaves at each verdict: it waits on `pending`, serves on a decision and
+    withdraws on the top. -/
+def retryPhase : Recovery → Phase
+  | .pending => .recovering
+  | .decided _ => .serving
+  | .revoked => .withdrawn
 
 /-- The schedule alphabet. `fault` is a publication append that definitely did
     not land; `lost` one that landed with its reply lost. `roll` installs a fresh
@@ -443,11 +473,11 @@ def W.onInterrupt (fx : Fixes) (w : W) : W :=
 
 /-- A retry fires only when armed; before `7b1fb9d5c8` only a client write arms it. -/
 def W.onRetry (fx : Fixes) (w : W) : Recovery → W
-  | .recovered =>
+  | .decided _ =>
     if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w
-  | .unfinished =>
+  | .pending =>
     if w.phase = .recovering ∧ w.armed = true then { w with armed := fx.backgroundRetry } else w
-  | .fenced =>
+  | .revoked =>
     if w.phase = .recovering ∧ w.armed = true then
       if fx.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
       else { w with fenced := true, armed := fx.backgroundRetry }
@@ -514,9 +544,9 @@ def step (fx : Fixes) (w : W) : Event → W
   | .wake wall => w.onWake fx wall
   | .claim r wall => w.onClaim fx r wall
 
-def exec (fx : Fixes) : W → List Event → W
-  | w, [] => w
-  | w, e :: es => exec fx (step fx w e) es
+/-- Executing a schedule is the run of the writer's state machine, `Logkeeper.Fold.machine (step fx)`; its
+    checkpoint law is `Logkeeper.Fold.machine_checkpoint (step fx)`. -/
+def exec (fx : Fixes) (w : W) (es : List Event) : W := (_root_.Logkeeper.Fold.machine (step fx)).run es w
 
 def Reachable (fx : Fixes) (w : W) : Prop := ∃ es, exec fx init es = w
 
@@ -940,7 +970,7 @@ theorem inv_interrupt {w : W} (I : Inv w) : Inv (w.onInterrupt fixed) := by
     exact I
 
 theorem inv_retry {w : W} (I : Inv w) : ∀ o, Inv (w.onRetry fixed o)
-  | .recovered => by
+  | .decided _ => by
     show Inv (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w)
     by_cases a : w.phase = .recovering ∧ w.armed = true
     · rw [ite_eq_left a]
@@ -948,14 +978,14 @@ theorem inv_retry {w : W} (I : Inv w) : ∀ o, Inv (w.onRetry fixed o)
         fun h => nomatch a.1.symm.trans (I.fenced h)⟩
     · rw [ite_eq_right a]
       exact I
-  | .unfinished => by
+  | .pending => by
     show Inv (if w.phase = .recovering ∧ w.armed = true then { w with armed := fixed.backgroundRetry } else w)
     by_cases a : w.phase = .recovering ∧ w.armed = true
     · rw [ite_eq_left a]
       exact ⟨I.replays, I.good, I.seated, I.withheld, fun _ => rfl, I.fenced⟩
     · rw [ite_eq_right a]
       exact I
-  | .fenced => by
+  | .revoked => by
     show Inv (if w.phase = .recovering ∧ w.armed = true then
       (if fixed.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
        else { w with fenced := true, armed := fixed.backgroundRetry }) else w)
@@ -1099,16 +1129,22 @@ theorem cold_replacement_due {w : W} (h : Reachable fixed w) (s : w.rs.stored = 
 theorem recovering_armed {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) : w.armed = true :=
   (settled h).armed r
 
-/-- History 4: from any recovering writer, a recovered retry serves and a fenced
-    retry withdraws. -/
-theorem retry_progress {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) :
-    (step fixed w (.retry .recovered)).phase = .serving ∧
-      (step fixed w (.retry .fenced)).phase = .withdrawn := by
+/-- History 4: from any recovering writer, a retry leaves the phase of its settlement verdict: a pending retry
+    keeps recovering with its retry armed, a decided one serves and a revoked one (fence evidence) withdraws. -/
+theorem retry_progress {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) (o : Recovery) :
+    (step fixed w (.retry o)).phase = retryPhase o := by
   have a : w.phase = .recovering ∧ w.armed = true := ⟨r, recovering_armed h r⟩
-  constructor
-  · show (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w).phase = .serving
+  cases o with
+  | pending =>
+    show (if w.phase = .recovering ∧ w.armed = true then { w with armed := fixed.backgroundRetry } else w).phase =
+      .recovering
+    rw [ite_eq_left a]
+    exact r
+  | decided _ =>
+    show (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w).phase = .serving
     rw [ite_eq_left a] <;> rfl
-  · show (if w.phase = .recovering ∧ w.armed = true then
+  | revoked =>
+    show (if w.phase = .recovering ∧ w.armed = true then
       (if fixed.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
        else { w with fenced := true, armed := fixed.backgroundRetry }) else w).phase = .withdrawn
     rw [ite_eq_left a] <;> rfl
@@ -1126,16 +1162,10 @@ serving writer (`serving_not_owed`), and its `recovering` field is `Inv.seated` 
 A serving writer with a roll in flight does owe its boundary cut (`Control.roll_in_flight`); `roll_resolves` shows
 that from every such reachable state the cut serves with nothing owed and a failed cut withdraws. -/
 
-theorem exec_append (fx : Fixes) (w : W) (xs ys : List Event) :
-    exec fx w (xs ++ ys) = exec fx (exec fx w xs) ys := by
-  induction xs generalizing w with
-  | nil => rfl
-  | cons e es ih => exact ih (step fx w e)
-
 theorem reachable_step {fx : Fixes} {w : W} (h : Reachable fx w) (e : Event) : Reachable fx (step fx w e) := by
   obtain ⟨es, rfl⟩ := h
   show ∃ xs, exec fx init xs = step fx (exec fx init es) e
-  exact ⟨es ++ [e], exec_append fx init es [e]⟩
+  exact ⟨es ++ [e], _root_.Logkeeper.Fold.machine_checkpoint (step fx) init es [e]⟩
 
 /-- The seat phase of the writer at its incarnation's epoch (`SeatPhase`): serving and recovering writers occupy
     the seat; a fence, a failed roll or recovery and a withdrawal vacate it; a park parks it. -/
@@ -1297,17 +1327,27 @@ theorem cold_idle :
 theorem idle_unarmed :
     (exec before7b1fb init [.interrupt]).phase = .recovering ∧
       (exec before7b1fb init [.interrupt]).armed = false ∧
-      (exec before7b1fb init [.interrupt, .retry .recovered]).phase = .recovering ∧
-      (exec fixed init [.interrupt, .retry .recovered]).phase = .serving := by
+      (exec before7b1fb init [.interrupt, .retry (.decided .resumed)]).phase = .recovering ∧
+      (exec fixed init [.interrupt, .retry (.decided .resumed)]).phase = .serving := by
   decide
 
 /-- History 4: a fenced append recovery. Stranded at `5a7d4a81c4`. -/
-def fencedRecovery : List Event := [.interrupt, .tx, .retry .fenced]
+def fencedRecovery : List Event := [.interrupt, .tx, .retry .revoked]
 
 theorem fence_stranded :
     (exec before7b1fb init fencedRecovery).fenced = true ∧
       (exec before7b1fb init fencedRecovery).phase = .recovering ∧
       (exec fixed init fencedRecovery).phase = .withdrawn := by
+  decide
+
+/-- The settlement top is needed: read as one more decision, the fence evidence of `fencedRecovery` would serve the
+    writer again; as `revoked` it withdraws it, and `revoked` is above every decision
+    (`Logkeeper.Settlement.Verdict.le_revoked`), so a fence never retracts to serving. -/
+theorem flat_fence :
+    (exec fixed init [.interrupt, .tx, .retry (.decided .rolled)]).phase = .serving ∧
+      (exec fixed init fencedRecovery).phase = .withdrawn ∧
+      _root_.Logkeeper.Settlement.Verdict.le (.decided Seated.rolled : Recovery) .revoked ∧
+      ¬ _root_.Logkeeper.Settlement.Verdict.le (.revoked : Recovery) (.decided Seated.rolled) := by
   decide
 
 /-- Why `knowsOutcome` is needed, with no pre-fix revision: a writer that took a
