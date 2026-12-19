@@ -232,7 +232,7 @@ theorem completion_after_quiescence (history : Nat → State) (initial : ∃ g, 
     have live := restart_discovery history initial events (max start i)
     obtain ⟨j, later, fired, useful⟩ := available _ live debt
     refine ⟨j+1, by omega, ?_⟩
-    rw [Nat.add_sub_cancel, step j, if_pos (by simp [fired, useful])]
+    rw [Nat.add_sub_cancel, step j, ite_eq_left (by simp [fired, useful])]
     exact useful_decreases _ (pending j (by omega))
 
 theorem consumed_collect_alone (c next : Cohort) :

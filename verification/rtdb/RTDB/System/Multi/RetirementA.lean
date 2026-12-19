@@ -523,7 +523,7 @@ theorem archived_eq (row : Nat → R) : archived row = some (row 2) := by
     then (pack row).openings[2 - ((pack row).batch.previousLast + 1)]? else none) = some (row 2)
   have ok : (pack row).Valid row ∧ (pack row).batch.previousLast < 2 ∧ 2 ≤ (pack row).batch.last :=
     ⟨pack_valid row, (NativeHistory.old_held row).2.1, (NativeHistory.old_held row).2.2⟩
-  rw [if_pos ok] <;> rfl
+  rw [ite_eq_left ok] <;> rfl
 
 /-- No pack is readable before object upload, key-name publication, or manifest indexing,
     nor after restorable-floor expiry (`retiredThrough ≥ pos`). -/
@@ -535,7 +535,7 @@ theorem publication_lifecycle_refusals (row : Nat → R) :
     archiveRead row (some (birthPack row)) = none := by
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   dsimp only [archiveRead, archiveReadAt]
-  refine if_neg ?_
+  refine ite_eq_right ?_
   rintro ⟨_, _, hle⟩
   change (2 : Nat) ≤ 1 at hle
   omega
@@ -560,7 +560,7 @@ private theorem liveRead_seg2 (row : Nat → R) {p : Nat} (lo : 4 ≤ p) (hi : p
   unfold liveRead
   change (if (4 : Nat) ≤ p ∧ Committed (NativeHistory.restart row) 2 p
     then some ((NativeHistory.restart row).log 2 p) else none) = _
-  rw [if_pos ⟨lo, live_committed_le row hi⟩]
+  rw [ite_eq_left ⟨lo, live_committed_le row hi⟩]
 
 theorem predecessor_liveRead_none (row : Nat → R) (p : Nat) :
     liveRead (NativeHistory.restart row) 1 p = none := rfl
@@ -648,14 +648,14 @@ theorem archived_opening_projected {O : Type} (row : Nat → R) (project : R →
         ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base⟩
         (NativeHistory.batch3 row) 2 r path :=
     ⟨row 2, rfl, point.verified⟩
-  rw [if_pos ok] <;> rfl
+  rw [ite_eq_left ok] <;> rfl
 
 /-! ## Pack tampering, sibling replay, and segment-local chain verification -/
 
 theorem wrong_leaf_refused (row : Nat → R) (bad : R) (diff : bad ≠ row 2) :
     archiveRead row (some { pack row with openings := [bad, row 3] }) = none := by
   dsimp only [archiveRead, archiveReadAt]
-  refine if_neg ?_
+  refine ite_eq_right ?_
   rintro ⟨⟨_, _, _, _, vec⟩, _, _⟩
   have eq := (oldVector row).unique NativeHistory.free vec
   exact diff (List.cons.inj eq).1.symm
@@ -663,7 +663,7 @@ theorem wrong_leaf_refused (row : Nat → R) (bad : R) (diff : bad ≠ row 2) :
 theorem wrong_sibling_refused (row : Nat → R) (bad : R) (diff : bad ≠ row 3) :
     archiveRead row (some { pack row with openings := [row 2, bad] }) = none := by
   dsimp only [archiveRead, archiveReadAt]
-  refine if_neg ?_
+  refine ite_eq_right ?_
   rintro ⟨⟨_, _, _, _, vec⟩, _, _⟩
   have eq := (oldVector row).unique NativeHistory.free vec
   exact diff (List.cons.inj (List.cons.inj eq).2).1.symm
@@ -676,15 +676,15 @@ theorem substituted_pack_refused (row : Nat → R) (otherRoot : NativeHistory.Di
       batch := { NativeHistory.batch3 row with plainRoot := otherRoot } }) = none := by
   refine ⟨?_, ?_, ?_⟩
   · dsimp only [archiveRead, archiveReadAt]
-    refine if_neg ?_
+    refine ite_eq_right ?_
     rintro ⟨⟨_, hseg, _, _, _⟩, _, _⟩
     exact (show (2 : Nat) ≠ 1 by decide) hseg
   · dsimp only [archiveRead, archiveReadAt]
-    refine if_neg ?_
+    refine ite_eq_right ?_
     rintro ⟨⟨_, _, _, hkey, _⟩, _, _⟩
     exact hkey rfl
   · dsimp only [archiveRead, archiveReadAt]
-    refine if_neg ?_
+    refine ite_eq_right ?_
     rintro ⟨⟨_, _, _, _, vec⟩, _, _⟩
     have mem : NativeHistory.signed row 1 1
         { NativeHistory.batch3 row with plainRoot := otherRoot } := vec.signed
@@ -905,7 +905,7 @@ theorem gated_tail_and_journal (row : Nat → R) (catalog : D) (lease : Nat) :
         3 false [publishedBirthPack row, publishedPack row])
       .absent (.retired lease) = (.dropped, .settled lease) := by
     unfold journalledDisposition
-    rw [if_pos hGate] <;> rfl
+    rw [ite_eq_left hGate] <;> rfl
   have hPending : journalledDisposition
       (LiveDropGate (NativeHistory.signed row) catalog (NativeHistory.published row) ⟨1, 1, 3⟩
         NativeHistory.oldGen 2 (NativeHistory.root row)
@@ -913,10 +913,10 @@ theorem gated_tail_and_journal (row : Nat → R) (catalog : D) (lease : Nat) :
         3 false [publishedBirthPack row, publishedPack row])
       .absent .pending = (.pending, .pending) := by
     unfold journalledDisposition
-    rw [if_pos hGate] <;> rfl
+    rw [ite_eq_left hGate] <;> rfl
   have hBlocked : journalledDisposition False .absent (.retired lease) = (.stillNeeded, .absent) := by
     unfold journalledDisposition
-    rw [if_neg (show ¬ False from fun h => h)]
+    rw [ite_eq_right (show ¬ False from fun h => h)]
   refine ⟨hSettled, hPending, hBlocked, ?_, ?_⟩
   · dsimp only
     rw [hPending] <;> rfl
@@ -1140,9 +1140,9 @@ theorem point_from_packet
   have slot : cs[p - (b.previousLast + 1)]? = some o := by
     rw [List.getElem?_eq_getElem idx, entry]
   unfold checkedPoint
-  rw [if_pos ⟨vector,slot⟩, ← same]
+  rw [ite_eq_left ⟨vector,slot⟩, ← same]
   simp only [readPoint, Option.bind_some]
-  rw [if_pos ⟨bounded, point.verified⟩]
+  rw [ite_eq_left ⟨bounded, point.verified⟩]
 
 theorem point_refusals
     (point : PacketOpening.Position NativeHistory.link NativeHistory.seed NativeHistory.hash
@@ -1156,9 +1156,9 @@ theorem point_refusals
       some ⟨S,g.writer,g.base,p,b.previousLast,b.last,b.commit,o⟩ := by
   refine ⟨rfl, ?_, ?_, ?_⟩
   · simp only [readPoint, Option.bind_some]
-    exact if_neg (fun h => different (point.unique _ _ h.2))
+    exact ite_eq_right (fun h => different (point.unique _ _ h.2))
   · simp only [readPoint, Option.bind_some]
-    exact if_neg (fun h => Path.missing_index_control point.verified h.2)
+    exact ite_eq_right (fun h => Path.missing_index_control point.verified h.2)
   · intro equal
     simp only [readPoint, Option.bind_some] at equal
     split at equal
@@ -1172,7 +1172,7 @@ theorem keeper_vector_refused
   unfold keeperPoint
   split
   · unfold checkedPoint
-    refine if_neg ?_
+    refine ite_eq_right ?_
     intro h
     exact changed (h.1.unique NativeHistory.free valid)
   · rfl
@@ -1192,7 +1192,7 @@ private theorem fromLive
     gen installed run held committed vector Steps.refl unlost
   rw [selected i] at pt
   unfold keeperPoint
-  rw [if_pos ⟨gen, committed⟩]
+  rw [ite_eq_left ⟨gen, committed⟩]
   obtain ⟨m,hm,v,hv,admit⟩ := committed
   have here : Committed s S p :=
     ⟨m,hm,v,hv,fun k h y => Nat.le_trans held.2.2 (admit k h y)⟩
@@ -1200,7 +1200,7 @@ private theorem fromLive
   unfold liveRead
   rw [gen, key, kept, unlost]
   change checkedPoint auth S g p b cs (if g.base ≤ p ∧ Committed s S p then some (s.log S p) else none) = _
-  rw [if_pos ⟨lo,here⟩]
+  rw [ite_eq_left ⟨lo,here⟩]
   exact point_from_packet pt vector bounded
 
 end Point
@@ -1316,7 +1316,7 @@ theorem alternateSuffix_eq (row : Nat → R) :
       liveRead (restart row) 3 p = some ((restart row).log 3 p) := by
     unfold liveRead
     change (if (12 : Nat) ≤ p ∧ Committed (restart row) 3 p then some ((restart row).log 3 p) else none) = _
-    rw [if_pos ⟨lo, earlierCommit hi (committed row)⟩]
+    rw [ite_eq_left ⟨lo, earlierCommit hi (committed row)⟩]
   unfold alternateSuffix
   rw [filterMap_cons_some _ 12 _ _ (read 12 (by decide) (by decide)),
       filterMap_cons_some _ 13 _ _ (read 13 (by decide) (by decide)),
@@ -1473,9 +1473,9 @@ theorem alternate_retirement (row : Nat → R) (prior catalog : D)
      rfl,rfl,rfl,show 2 ≤ 11 by decide,first⟩
   refine ⟨fromRecord,admitted,?_,?_,?_,?_,drop_steps row,rfl,rfl,fun _ => ⟨rfl,rfl⟩,alternateSuffix_eq row⟩
   · dsimp only [attempt, journalledDisposition]
-    rw [if_pos admitted] <;> rfl
+    rw [ite_eq_left admitted] <;> rfl
   · dsimp only [attempt, journalledDisposition]
-    rw [if_pos admitted] <;> rfl
+    rw [ite_eq_left admitted] <;> rfl
   · intro h
     exact (show ¬ (11 : Nat) ≤ 10 by decide) h.1.readerCovered
   · intro h
@@ -1543,7 +1543,7 @@ theorem reached_park (row : Nat → PublicOpening) (prior catalog parked : D) (l
     obtain ⟨_,m,_⟩ := h.2.manifestCovered.2.2.2 14 (show 12 ≤ 14 by decide) (show 14 ≤ 15 by decide)
     cases m
   · unfold journalledDisposition
-    rw [if_pos admitted] <;> rfl
+    rw [ite_eq_left admitted] <;> rfl
   · have key := Step.dropKey (cold row) 3 (coldRoot row) coldSeal rfl (verified_cold row) (Nat.le_refl 15)
     have steps := (Steps.tail Steps.refl key).tail
       (.drop _ 3 (coldRoot row) coldSeal rfl ⟨rfl,coldSeal,rfl,rfl,rfl⟩ (Nat.le_refl 15) rfl)

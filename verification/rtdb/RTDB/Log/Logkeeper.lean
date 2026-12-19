@@ -394,7 +394,7 @@ private theorem prior_installation {before later : Sys Nat W R X} {seg t : Nat}
     · subst fresh
       rw [upd_same] at h
       exact False.elim ((Nat.ne_of_lt prior) (Option.some.inj h).symm)
-    · simpa only [upd_apply, if_neg same] using h
+    · simpa only [upd_apply, ite_eq_right same] using h
   cases step with
   | sealTo _ _ _ next _ _ _ _ _ _ =>
     cases next with

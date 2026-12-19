@@ -695,9 +695,9 @@ theorem rootFor_named (rs : RS) (c : Cut) (rp : Bool) : Named rs c (rs.rootFor c
           prune rs.floor s.kept = rs.kept then s else rs.fresh c)
     by_cases g : rp = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp ∧
         prune rs.floor s.kept = rs.kept
-    · rw [if_pos g]
+    · rw [ite_eq_left g]
       exact Named.again s hs g.2.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2
-    · rw [if_neg g]
+    · rw [ite_eq_right g]
       exact Named.fresh
 
 theorem pending_named {rs : RS} {c : Cut} {r : Root} (g : Good rs) (hc : rs.cut = some c)
@@ -713,7 +713,7 @@ theorem pending_named {rs : RS} {c : Cut} {r : Root} (g : Good rs) (hc : rs.cut 
   unfold RS.pending
   rw [hc]
   show (if r.through = c.through ∧ (rs.stored ≠ some r ∨ c.boundary = true) then some c else none) = some c
-  exact if_pos h
+  exact ite_eq_left h
 
 theorem stampFor_pending {rs : RS} {r : Root} {c : Cut} (p : rs.pending r = some c) :
     rs.stampFor r = c.stamp := by
@@ -731,9 +731,9 @@ theorem verify_named {rs : RS} {c : Cut} {r : Root} (g : Good rs) (hc : rs.cut =
   unfold RS.accepts
   rw [o, p, sf]
   by_cases hs : rs.stored = some r
-  · rw [if_pos hs]
+  · rw [ite_eq_left hs]
     simp [st, kp]
-  · rw [if_neg hs]
+  · rw [ite_eq_right hs]
     cases n with
     | fresh => simp [RS.fresh]
     | again _ stored _ _ _ _ => exact absurd stored hs
@@ -747,9 +747,9 @@ theorem verify_cutless {rs : RS} (g : Good rs) (hc : rs.cut = none) (o : rs.owed
   unfold RS.accepts
   rw [o, p, sf]
   by_cases hs : rs.stored = some rs.current
-  · rw [if_pos hs]
+  · rw [ite_eq_left hs]
     simp [RS.current, g.kept]
-  · rw [if_neg hs]
+  · rw [ite_eq_right hs]
     simp [RS.current]
 
 theorem verify_tx {rs : RS} (o : rs.owed = false) : verify rs .tx = true := by
@@ -824,23 +824,23 @@ theorem inv_named {w : W} {c : Cut} (I : Inv w) (o : w.rs.owed = false) (hc : w.
 theorem inv_tx {w : W} (I : Inv w) : Inv (w.onTx fixed) := by
   unfold W.onTx
   by_cases a : canAppend fixed w
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     have o := (appends a).2
     exact inv_emit I (verify_tx o) (good_tx I.good) (fun _ => o)
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     by_cases r : w.phase = .recovering
-    · rw [if_pos r]
+    · rw [ite_eq_left r]
       exact ⟨I.replays, I.good, I.seated, I.withheld, fun _ => rfl, I.fenced⟩
-    · rw [if_neg r]
+    · rw [ite_eq_right r]
       exact I
 
 theorem inv_flush {w : W} (I : Inv w) : Inv (w.onFlush fixed) := by
   unfold W.onFlush
   by_cases a : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     have o := (appends a.1).2
     exact inv_emit I (verify_cut o) (good_cut I.good a.2.2) (fun _ => o)
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_publish {w : W} (I : Inv w) (rp : Bool) : Inv (w.onPublish fixed rp) := by
@@ -850,9 +850,9 @@ theorem inv_publish {w : W} (I : Inv w) (rp : Bool) : Inv (w.onPublish fixed rp)
   | some c =>
     show Inv (if canAppend fixed w then w.lands fixed (w.rs.rootFor c rp) else w)
     by_cases a : canAppend fixed w
-    · rw [if_pos a]
+    · rw [ite_eq_left a]
       exact inv_named I (appends a).2 hc rp
-    · rw [if_neg a]
+    · rw [ite_eq_right a]
       exact I
 
 theorem inv_lost {w : W} (I : Inv w) (rp : Bool) : Inv (w.onLost fixed rp) := by
@@ -865,22 +865,22 @@ theorem inv_lost {w : W} (I : Inv w) (rp : Bool) : Inv (w.onLost fixed rp) := by
         { w.lands fixed (w.rs.rootFor c rp) with phase := .recovering, armed := fixed.backgroundRetry }
        else { w with log := w.log ++ [Entry.publish (w.rs.rootFor c rp)] }) else w)
     by_cases a : canAppend fixed w
-    · rw [if_pos a]
+    · rw [ite_eq_left a]
       show Inv { w.lands fixed (w.rs.rootFor c rp) with phase := .recovering, armed := fixed.backgroundRetry }
       have sv := appends a
       have L := inv_named I sv.2 hc rp
       exact ⟨L.replays, L.good, fun _ => sv.2, L.withheld, fun _ => rfl,
         fun h => nomatch sv.1.symm.trans (I.fenced h)⟩
-    · rw [if_neg a]
+    · rw [ite_eq_right a]
       exact I
 
 theorem inv_catalogRoot {w : W} (I : Inv w) : Inv (w.onCatalogRoot fixed) := by
   unfold W.onCatalogRoot
   by_cases a : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     have o := (appends a.1).2
     exact inv_lands I o (verify_cutless I.good a.2.1 o) (good_cutless I.good a.2.1)
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_promoteOn {w : W} (I : Inv w) (r : Root) : Inv (w.promoteOn r) :=
@@ -891,86 +891,86 @@ theorem inv_promoteOn {w : W} (I : Inv w) (r : Root) : Inv (w.promoteOn r) :=
 theorem inv_promote {w : W} (I : Inv w) (r : Root) : Inv (w.onPromote r) := by
   unfold W.onPromote
   by_cases a : w.phase = .serving ∧ r ∈ w.retained
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     exact inv_promoteOn I r
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_roll {w : W} (I : Inv w) : Inv (w.onRoll fixed) := by
   unfold W.onRoll
   by_cases a : canAppend fixed w ∧ w.rolling = false
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     have sv := appends a.1
     exact ⟨replay_snoc (e := Entry.genesis) I.replays rfl, good_genesis I.good,
       fun f => absurd f (rolling_not_free sv.1 rfl), I.withheld, fun h => nomatch sv.1.symm.trans h,
       fun h => nomatch sv.1.symm.trans (I.fenced h)⟩
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_boundaryCut {w : W} (I : Inv w) : Inv w.onBoundaryCut := by
   unfold W.onBoundaryCut
   by_cases a : w.phase = .serving ∧ w.rolling = true
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     exact ⟨replay_snoc (e := Entry.boundary) I.replays rfl, good_boundary I.good, fun _ => rfl,
       I.withheld, I.armed, I.fenced⟩
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_boundaryFails {w : W} (I : Inv w) : Inv (w.onBoundaryFails fixed) := by
   unfold W.onBoundaryFails
   by_cases a : w.phase = .serving ∧ w.rolling = true
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     show Inv { w with phase := .withdrawn, armed := false, rolling := false }
     exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
       fun h => nomatch h, fun _ => rfl⟩
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_interrupt {w : W} (I : Inv w) : Inv (w.onInterrupt fixed) := by
   unfold W.onInterrupt
   by_cases a : canAppend fixed w
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     have sv := appends a
     exact ⟨I.replays, I.good, fun _ => sv.2, I.withheld, fun _ => rfl,
       fun h => nomatch sv.1.symm.trans (I.fenced h)⟩
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_retry {w : W} (I : Inv w) : ∀ o, Inv (w.onRetry fixed o)
   | .recovered => by
     show Inv (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w)
     by_cases a : w.phase = .recovering ∧ w.armed = true
-    · rw [if_pos a]
+    · rw [ite_eq_left a]
       exact ⟨I.replays, I.good, fun _ => I.seated (Or.inr a.1), I.withheld, fun h => nomatch h,
         fun h => nomatch a.1.symm.trans (I.fenced h)⟩
-    · rw [if_neg a]
+    · rw [ite_eq_right a]
       exact I
   | .unfinished => by
     show Inv (if w.phase = .recovering ∧ w.armed = true then { w with armed := fixed.backgroundRetry } else w)
     by_cases a : w.phase = .recovering ∧ w.armed = true
-    · rw [if_pos a]
+    · rw [ite_eq_left a]
       exact ⟨I.replays, I.good, I.seated, I.withheld, fun _ => rfl, I.fenced⟩
-    · rw [if_neg a]
+    · rw [ite_eq_right a]
       exact I
   | .fenced => by
     show Inv (if w.phase = .recovering ∧ w.armed = true then
       (if fixed.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
        else { w with fenced := true, armed := fixed.backgroundRetry }) else w)
     by_cases a : w.phase = .recovering ∧ w.armed = true
-    · rw [if_pos a]
+    · rw [ite_eq_left a]
       show Inv { w with phase := .withdrawn, armed := false, fenced := true }
       exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
         fun h => nomatch h, fun _ => rfl⟩
-    · rw [if_neg a]
+    · rw [ite_eq_right a]
       exact I
 
 theorem inv_withdraw {w : W} (I : Inv w) : Inv w.onWithdraw := by
   unfold W.onWithdraw
   by_cases a : w.phase = .serving ∨ w.phase = .recovering
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     exact ⟨I.replays, I.good, fun f => absurd f (not_free (Or.inl rfl)), I.withheld,
       fun h => nomatch h, fun _ => rfl⟩
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_parkOn {w : W} (I : Inv w) (s : w.phase = .serving) (r : Root) (reg : Bool) :
@@ -990,11 +990,11 @@ theorem inv_parkOn {w : W} (I : Inv w) (s : w.phase = .serving) (r : Root) (reg 
 theorem inv_park {w : W} (I : Inv w) (reg : Bool) : Inv (w.onPark fixed reg) := by
   unfold W.onPark
   by_cases a : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false
-  · rw [if_pos a]
+  · rw [ite_eq_left a]
     have sv := appends a.1
     have L := inv_lands I sv.2 (verify_cutless I.good a.2.1 sv.2) (good_cutless I.good a.2.1)
     exact inv_parkOn L sv.1 w.rs.current reg
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     exact I
 
 theorem inv_wake {w : W} (I : Inv w) (wall : Nat) : Inv (w.onWake fixed wall) := by
@@ -1005,11 +1005,11 @@ theorem inv_wake {w : W} (I : Inv w) (wall : Nat) : Inv (w.onWake fixed wall) :=
     show Inv (if w.phase = .parked then
       ({ w with register := p :: w.register }).reopen fixed p (opened p wall false) false else w)
     by_cases k : w.phase = .parked
-    · rw [if_pos k]
+    · rw [ite_eq_left k]
       exact ⟨rfl, good_opened p wall false, fun _ => rfl,
         cover_claim (w := { w with register := p :: w.register }) (r := p),
         fun h => nomatch h, fun h => nomatch h⟩
-    · rw [if_neg k]
+    · rw [ite_eq_right k]
       exact I
 
 theorem inv_claim {w : W} (r : Root) (wall : Nat) : Inv (w.onClaim fixed r wall) :=
@@ -1109,11 +1109,11 @@ theorem retry_progress {w : W} (h : Reachable fixed w) (r : w.phase = .recoverin
   have a : w.phase = .recovering ∧ w.armed = true := ⟨r, recovering_armed h r⟩
   constructor
   · show (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w).phase = .serving
-    rw [if_pos a] <;> rfl
+    rw [ite_eq_left a] <;> rfl
   · show (if w.phase = .recovering ∧ w.armed = true then
       (if fixed.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
        else { w with fenced := true, armed := fixed.backgroundRetry }) else w).phase = .withdrawn
-    rw [if_pos a] <;> rfl
+    rw [ite_eq_left a] <;> rfl
 
 /-- History 4: fence evidence leaves the writer withdrawn until a new claim. -/
 theorem fence_withdraws {w : W} (h : Reachable fixed w) (f : w.fenced = true) : w.phase = .withdrawn :=

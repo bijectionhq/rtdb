@@ -301,7 +301,7 @@ theorem registered_covered {target : Target} {targets : List Target}
     rw [floorFor]
     rcases List.mem_cons.mp member with same | rest
     · subst head
-      rw [if_pos rfl]
+      rw [ite_eq_left rfl]
       exact Nat.le_max_left _ _
     · exact Nat.le_trans (ih rest) (Nat.le_max_right _ _)
 

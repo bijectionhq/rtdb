@@ -224,7 +224,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
     have named : ∀ q p, s.named q p = true →
         (if Revision.fixed = .beforeAdoptionNaming then s.named else nameOn s.named k o) q p = true := by
       intro q p h
-      rw [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
+      rw [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
       exact nameOn_of h
     refine ⟨refd, ?_, ?_⟩
     · intro p k' hr hs
@@ -237,7 +237,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
       · rw [hp, existing] at hs'
         cases hs'
         refine ⟨live, Or.inr ?_⟩
-        rw [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide), hp]
+        rw [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide), hp]
         exact nameOn_self _ _ _
       · rw [upd_ne hp] at hc'
         obtain ⟨l, prov⟩ := claims p c k' hc' hsealed hs
@@ -247,14 +247,14 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
         (if Revision.fixed = .fixed ∧ k ≠ r then s.named else nameOn s.named r o) q p = true := by
       intro q p h
       by_cases hk : k = r
-      · rw [if_neg (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)]
+      · rw [ite_eq_right (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)]
         exact nameOn_of h
-      · rw [if_pos (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)]
+      · rw [ite_eq_left (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)]
         exact h
     obtain ⟨liveK, prov⟩ := claims o ⟨r, true⟩ k claimed rfl sealedUnder
     have namedK : (if Revision.fixed = .fixed ∧ k ≠ r then s.named else nameOn s.named r o) k o = true := by
       by_cases hk : k = r
-      · rw [if_neg (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk), hk]
+      · rw [ite_eq_right (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk), hk]
         exact nameOn_self _ _ _
       · rcases prov with e | n
         · exact absurd e hk
@@ -376,7 +376,7 @@ theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fi
   | adopt s o _ k _ existing _ =>
     have h' : nameOn s.named k o q p = true := by
       have g := h
-      simp only [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)] at g
+      simp only [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)] at g
       exact g
     obtain ⟨hq, hp⟩ := nameOn_new h' fresh
     exact (show s.stored p = some q by rw [hq, hp]; exact existing)
@@ -384,13 +384,13 @@ theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fi
     by_cases hk : k = r
     · have h' : nameOn s.named r o q p = true := by
         have g := h
-        simp only [if_neg (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)] at g
+        simp only [ite_eq_right (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)] at g
         exact g
       obtain ⟨hq, hp⟩ := nameOn_new h' fresh
       exact (show s.stored p = some q by rw [hq, hp, ← hk]; exact sealedUnder)
     · have h' : s.named q p = true := by
         have g := h
-        simp only [if_pos (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)] at g
+        simp only [ite_eq_left (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)] at g
         exact g
       rw [fresh] at h'
       cases h'

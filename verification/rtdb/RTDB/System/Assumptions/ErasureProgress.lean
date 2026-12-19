@@ -83,7 +83,7 @@ theorem archive_completes_with_rotating_claims
       exact serves (i+d) (by omega) (by unfold width at bound; omega) (same d (by omega)))
   rw [Nat.add_assoc first i delay] at success
   refine ⟨i + delay + 1, by omega, paced i _ (by omega) (by unfold width at short; omega), ?_⟩
-  rw [Nat.add_sub_cancel, step (i + delay), same delay short, if_pos success]
+  rw [Nat.add_sub_cancel, step (i + delay), same delay short, ite_eq_left success]
   exact Archive.useful_decreases _ pending
 
 open Logkeeper.KeyHome RTDB.Reclaim.Residual

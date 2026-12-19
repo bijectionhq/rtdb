@@ -547,7 +547,7 @@ theorem finite_drain (slot : Handle → Slot) (queue : Nat → List Handle)
       have le := bounded start i later
       rw [head, List.length_cons] at le
       refine ⟨i+1, ?_⟩
-      rw [step, head, settleTurn, if_pos service.pays]
+      rw [step, head, settleTurn, ite_eq_left service.pays]
       omega
   obtain ⟨i, impossible⟩ := drops ((queue 0).length + 1)
   omega

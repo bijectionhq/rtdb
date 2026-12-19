@@ -126,7 +126,7 @@ private def write (x : Path a) (r : R) (hg : x.b.s.gen 1 = some genesis)
       apply chainTo_congr
       intro n _ hn
       change (if t = 1 ∧ n = x.b.s.wlen 1 + 1 then r else x.b.s.log t n) = _
-      rw [if_neg]
+      rw [ite_eq_right]
       rintro ⟨rfl, eq⟩
       omega)
     rfl (fun _ h => .inl h))
@@ -139,7 +139,7 @@ private def accept (x : Path a) (k p : Nat) (hg : x.b.s.gen 1 = some genesis)
   let times := fun o i => if o = op ∧ i = k then some x.b.s.now else x.b.sync o i
   exact push x (.accept (syncTime' := times) inj x.b.run.syncTrace.reachable k 1 1 p
     (x.b.s.log 1 p) genesis hg hk rfl hp hf next within rfl
-    (if_pos ⟨rfl, rfl⟩) (fun _ _ h => if_neg h))
+    (ite_eq_left ⟨rfl, rfl⟩) (fun _ _ h => ite_eq_right h))
 
 private def commit (x : Path a) (p : Nat) (hg : x.b.s.gen 1 = some genesis)
     (installed : x.b.s.installed 1 = some 4) (lo : 1 ≤ p) (mono : x.b.s.wcommit 1 ≤ p)
@@ -255,24 +255,24 @@ def states (t : Nat) : Sys Nat Nat R Nat := (point row t).s
 
 theorem stable {t : Nat} (h : 15 ≤ t) : states row t = states row 15 := by
   unfold states point
-  rw [if_neg (Nat.not_lt.mpr h)] <;> rfl
+  rw [ite_eq_right (Nat.not_lt.mpr h)] <;> rfl
 
 theorem initial_cut {t : Nat} (h : t < 15) : states row t = states row 0 := by
   unfold states point
-  rw [if_pos h] <;> rfl
+  rw [ite_eq_left h] <;> rfl
 
 private theorem adjacent (t : Nat) :
     HistoryRunSteps hash [] (point row t).s (point row t).wf (point row t).sync
       (point row (t+1)).s (point row (t+1)).wf (point row (t+1)).sync := by
   unfold point
   by_cases early : t+1 < 15
-  · rw [if_pos early, if_pos (show t < 15 by omega)]
+  · rw [ite_eq_left early, ite_eq_left (show t < 15 by omega)]
     exact .refl _ _
-  · rw [if_neg early]
+  · rw [ite_eq_right early]
     by_cases h : t < 15
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       exact (later row).steps
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       exact .refl _ _
 
 def line : Log.Logkeeper.Timeline hash [] id (states row) where

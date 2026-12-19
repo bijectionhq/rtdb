@@ -1051,7 +1051,7 @@ theorem recoverA {front back : List (Core.Framed V)}
     congrArg (Option.map fun m => (m, rows)) applied
   have live : resumeA codec read.view (HistoryA.suffix row).records = some (emptyMaterial, rows) := by
     change resumeA codec read.view [row 4,row 5,row 6] = _
-    simp only [resumeA, late, links₂, if_true, decode₂]
+    simp only [resumeA, late, links₂, ite_true, decode₂]
     exact resumed
   have observed : ∀ q duration available caughtUp, rows.observe q duration available caughtUp =
       Retained.observe (Retained.project (events [xs,ys])) q duration available caughtUp := by

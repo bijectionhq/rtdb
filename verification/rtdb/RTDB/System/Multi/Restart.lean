@@ -265,9 +265,9 @@ theorem decompose (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
     resume decode ledger s = some (settle ledger
       (image s.cut.offset decode (past ++ s.frames.zip s.records) owed)) := by
   unfold resume
-  rw [opened, Option.bind_some, if_pos chain]
+  rw [opened, Option.bind_some, ite_eq_left chain]
   unfold replayTail
-  rw [if_pos ok, extend_image]
+  rw [ite_eq_left ok, extend_image]
 
 /-- Historical construction of the files frozen at 43. The six descriptors
     are the file emissions of the producer, before the RootPublish record. -/
@@ -349,7 +349,7 @@ theorem reopened (row : Nat → R) (v : View R A) (frontier : v.head = 43) :
   have ok : Checked (issue row v) (objectAt row v) (topOf v) ∧
       commit v.material = (topOf v).data ∧ commit v.rows = (topOf v).retry :=
     ⟨promoted row v frontier, rfl, rfl⟩
-  rw [if_pos ok]
+  rw [ite_eq_left ok]
 
 theorem maintenance (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
     let v := frozen row decode
@@ -473,7 +473,7 @@ theorem alternate_reopened (row : Nat → R) (decode : R → Option (Retained.Tx
     cases h
   change checkPages s l top v.material v.rows = _
   unfold checkPages
-  rw [if_pos ok]
+  rw [ite_eq_left ok]
 
 theorem alternate_recovered (row : Nat → R) (decode : R → Option (Retained.Tx A))
     (h : AlternateValid row decode) (ledger : Ledger) :
@@ -629,7 +629,7 @@ private theorem refused (decode : R → Option (Retained.Tx A)) (s : Survives R 
       data := some data, retry := some retry } = none := by
     change checkPages s l top data retry = none
     unfold checkPages
-    exact if_neg bad
+    exact ite_eq_right bad
   unfold resume
   rw [no, Option.bind_none]
 
@@ -721,7 +721,7 @@ theorem broken_predecessor (row : Nat → R) (decode : R → Option (Retained.Tx
     suffix_bound row
   change resume decode emptyLedger changed = none
   unfold resume
-  rw [opened, Option.bind_some, if_pos bound]
+  rw [opened, Option.bind_some, ite_eq_left bound]
   change replayTail s.cut decode emptyLedger (v, files) changed.frames (RetirementA.suffix row) = none
   rw [RetirementA.suffix_eq] <;> rfl
 
@@ -731,7 +731,7 @@ theorem wrong_chain (decode : R → Option (Retained.Tx A)) (ledger : Ledger)
   unfold resume
   cases reopen s with
   | none => rfl
-  | some base => rw [Option.bind_some, if_neg wrong]
+  | some base => rw [Option.bind_some, ite_eq_right wrong]
 
 theorem omitted_control (row : Nat → R) (decode : R → Option (Retained.Tx A)) :
     let s := issue row (frozen row decode)
@@ -816,7 +816,7 @@ theorem wrong_delta (cached : Prefix (Token R A)) (won : Opening (Token R A))
     (wrong : (delta.map Prod.snd).foldl NativeHistory.link tip ≠ target) :
     promote cached won through epoch tip target decode ledger v delta = none := by
   unfold promote
-  exact if_neg fun h => wrong h.2
+  exact ite_eq_right fun h => wrong h.2
 
 private theorem zipped_records (frames : List Frame) (records : List R)
     (same : frames.length = records.length) :
@@ -862,7 +862,7 @@ theorem warm_eq_cold (cached : Prefix (Token R A)) (won : Opening (Token R A))
     have tail : (delta.map Prod.snd).foldl NativeHistory.link tip = s.tip := by
       rw [← bound, ← List.foldl_append, bodies, chain]
     unfold promote
-    rw [if_pos (And.intro allowed tail), decompose decode ledger s past owed tables opened chain ok,
+    rw [ite_eq_left (And.intro allowed tail), decompose decode ledger s past owed tables opened chain ok,
       split, extend_image, extend_image, List.append_assoc]
   · rw [sameCut, ← selected]
     exact Nat.add_le_add_right allowed.1 _
@@ -886,7 +886,7 @@ theorem warm_debt {cached : Prefix (Token R A)} {won : Opening (Token R A)}
     · rw [exactRoot]
     · exact changed.1.trans changed.2.1.symm
   unfold promote
-  rw [if_pos (And.intro allowed bound), ← same, ← held] <;> rfl
+  rw [ite_eq_left (And.intro allowed bound), ← same, ← held] <;> rfl
 
 theorem reuse_limits (debt : Closure) :
     let opening : Opening Nat := ⟨1,2,2,0,0,[]⟩

@@ -423,7 +423,7 @@ theorem afterPromotion [DecidableEq D] :
       (prepare row catalog).identity.1).winner = some (prepare row catalog).identity.2 := rfl
   have recognized : opened (record row catalog (.afterSwap [.current])).book.value
       (prepare row catalog).identity = .covered (prepare row catalog).identity := by
-    exact if_pos confirmed
+    exact ite_eq_left confirmed
   simp only [recognized]
   exact ⟨rfl, rfl, rfl⟩
 

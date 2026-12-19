@@ -431,9 +431,9 @@ theorem root_independent (other : Nat → R) (padding : row 0 = other 0)
     · subst p
       exact padding
     by_cases inside : p ≤ 3
-    · rw [if_pos inside, if_pos inside]
+    · rw [ite_eq_left inside, ite_eq_left inside]
       exact same p (by omega) inside
-    · rw [if_neg inside, if_neg inside, padding]
+    · rw [ite_eq_right inside, ite_eq_right inside, padding]
   unfold root
   rw [chainTo_congr link seed same, noSuffix]
 

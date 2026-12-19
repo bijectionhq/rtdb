@@ -265,7 +265,7 @@ theorem resume_exact (basis : StreamBasis) {head through decided next : Nat}
     split at ok
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj ok)
       unfold version
-      rw [if_pos (by omega)]
+      rw [ite_eq_left (by omega)]
       exact ⟨by omega, rfl, congrArg some (by omega)⟩
     · contradiction
   · contradiction
