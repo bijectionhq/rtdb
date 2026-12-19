@@ -1475,9 +1475,7 @@ impl WriteCall {
                     request: rtdb_history::history_pin::settling_key(key.as_bytes()), on: settlement.on, fence: settlement.fence,
                 }
             }),
-            account: terms.account.map(|account| {
-                rtdb_history::history_pin::PinAccount::of(&[principal.as_slice(), &account.holder].concat(), account.quota)
-            }),
+            account: terms.account.map(|account| scoped_pin_account(&principal, &account)),
         };
         let recorded = self.lifecycle()
             .pin_feed(name, request.after.0, request.until, request.class, terms, &self.cancellation).await
@@ -1489,11 +1487,19 @@ impl WriteCall {
         })
     }
 
-    /// The bound database's pin register: each class's budget and its live members at a fresh keeper witness.
-    /// It names no holder: what any pin holds stays with its holder.
-    pub(crate) async fn pin_register(&self) -> Outcome<rtdb_history::history_pin::PinRegister> {
+    /// The bound database's pin register: each class's budget and its live members at a fresh keeper witness, and each
+    /// quota account the caller names, scoped to its principal as its pins' accounts are, so it reads only its own.
+    /// It names no other holder: what another principal's pins hold stays with that holder.
+    pub(crate) async fn pin_register(
+        &self, accounts: Vec<rtdb_adapter_api::typed::FeedPinAccount>,
+    ) -> Outcome<rtdb_history::history_pin::PinRegister> {
         self.bound_scope().await?;
-        self.lifecycle().pin_register(&self.cancellation).await.map_err(|error| refusal_of(&error))
+        let principal = crate::protocol::principal::submit_principal(&self.principal);
+        let asked: Vec<_> = accounts.into_iter().map(|account| rtdb_history::history_pin::PinAccountAsked {
+            account: scoped_pin_account(&principal, &account),
+            holder: account.holder,
+        }).collect();
+        self.lifecycle().pin_register(&asked, &self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 
     /// Releases the caller's feed pin. An absent pin succeeds.
@@ -1502,6 +1508,14 @@ impl WriteCall {
         let name = principal_pin_name(&self.principal, pin_id);
         self.lifecycle().release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
     }
+}
+
+/// A quota account as its holder names it, scoped to the authenticated principal: a pin request and a register read of
+/// the same holder name the same account, and holders of different principals never share one.
+fn scoped_pin_account(
+    principal: &[u8; 32], account: &rtdb_adapter_api::typed::FeedPinAccount,
+) -> rtdb_history::history_pin::PinAccount {
+    rtdb_history::history_pin::PinAccount::of(&[principal.as_slice(), &account.holder].concat(), account.quota)
 }
 
 fn refusal_of(error: &Anomaly) -> Reason {

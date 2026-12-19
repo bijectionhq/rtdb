@@ -652,12 +652,16 @@ message ReleaseFeedPinReply {
 }
 
 // R45 ReadPinRegister: one database's pin register, register-wide, as an operator reads it.
-// It changes nothing and names no holder: it reports each class's budget and its live members.
+// It changes nothing and names no other holder: it reports each class's budget and its live members, and each quota
+// account the caller names, scoped to its own principal, with that account's live members.
 
 message ReadPinRegisterRequest {
   bytes database_id = 1;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 2;
+  // The caller's own quota accounts to read, each as a pin names it (PinFeedRequest.account): the holder's name and
+  // its quota, scoped to the authenticated principal. A holder must be nonempty. Absent reads no account.
+  repeated PinAccount accounts = 3;
 }
 
 // One class of the register: its budget and the live keys counted in it at a fresh keeper-witnessed lower bound.
@@ -667,9 +671,19 @@ message PinRegisterClass {
   uint32 live = 3;
 }
 
+// One quota account of the register, as the request named it: the holder's name, the quota asked, and the account's
+// live keys at the same witness (the charge PinFeedRequest.account is judged against when no request hands one over).
+message PinRegisterAccount {
+  bytes holder = 1;
+  uint32 quota = 2;
+  uint32 live = 3;
+}
+
 message PinRegister {
   // Exactly one entry per class: read, durable, system.
   repeated PinRegisterClass classes = 1;
+  // Exactly one entry per account the request named, in request order.
+  repeated PinRegisterAccount accounts = 2;
 }
 
 message ReadPinRegisterReply {

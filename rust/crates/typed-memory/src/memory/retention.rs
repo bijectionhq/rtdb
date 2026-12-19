@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
-    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, MAX_CLOSED_PINS, PinClass, PinOccupancy,
+    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, MAX_CLOSED_PINS, PinAccountAsked, PinClass,
     PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, closed_eviction_victim, closed_pin_holds,
     closed_refusal, feed_pin_name, feed_renewal, fold_pin, merge_closed_until, past_fence, refused_request_refusal,
     settle_pin, settling_key,
@@ -246,10 +246,11 @@ impl MemoryDatabase {
         self.retention.expire();
     }
 
-    /// This database's pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members
-    /// at its folded witness, the same value the durable fold answers with.
-    pub fn pin_register(&self) -> PinRegister {
-        PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(self.retention.holds.values(), self.retention.witnessed_lo) }
+    /// This database's pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members,
+    /// and each asked quota account's, at its folded witness, the same value the durable fold answers with
+    /// ([`PinRegister::read`]).
+    pub fn pin_register(&self, asked: &[PinAccountAsked]) -> PinRegister {
+        PinRegister::read(DEFAULT_PIN_LIMITS, &self.retention.holds, asked, self.retention.witnessed_lo)
     }
 
     /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62).

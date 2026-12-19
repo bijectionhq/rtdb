@@ -1809,7 +1809,7 @@ impl DataService {
             Verb::ReadPinRegister, request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
-                verbs::read_pin_register(bound, &body, || call.pin_register()).await
+                verbs::read_pin_register(bound, &body, |accounts| call.pin_register(accounts)).await
             },
             |mut client, request| async move { client.read_pin_register(request).await },
         ).await

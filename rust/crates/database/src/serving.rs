@@ -918,9 +918,12 @@ impl AdapterLifecyclePort<'_> {
         self.0.serve(async { self.0.handle.refuse_pin_request(&transaction_key).await }).await
     }
 
-    /// The database's pin register at a fresh keeper witness: each class's budget and its live members (`ReadPinRegister`).
-    pub async fn pin_register(&self, cancellation: &CancellationToken) -> Result<rtdb_history::history_pin::PinRegister> {
-        self.0.pin_register(cancellation).await
+    /// The database's pin register at a fresh keeper witness: each class's budget and its live members, and each asked
+    /// quota account's (`ReadPinRegister`).
+    pub async fn pin_register(
+        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], cancellation: &CancellationToken,
+    ) -> Result<rtdb_history::history_pin::PinRegister> {
+        self.0.pin_register(asked, cancellation).await
     }
 
     /// Raises the database's history floor to the batch at `requested`, clamped below what still reads it.
@@ -2240,10 +2243,12 @@ impl HostedDatabase {
     }
 
     /// Reads the register from the linearizable head, judged at a fresh keeper witness like every retention decision.
-    async fn pin_register(&self, _cancellation: &CancellationToken) -> Result<rtdb_history::history_pin::PinRegister> {
+    async fn pin_register(
+        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], _cancellation: &CancellationToken,
+    ) -> Result<rtdb_history::history_pin::PinRegister> {
         self.serve(async {
             let witnessed = self.handle.writes.keeper_time().await?.witness().await?.lower();
-            Ok(self.handle.linearizable_head().await?.pin_register(witnessed))
+            Ok(self.handle.linearizable_head().await?.pin_register(asked, witnessed))
         }).await
     }
 

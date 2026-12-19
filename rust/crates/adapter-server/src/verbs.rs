@@ -951,19 +951,21 @@ where
     })
 }
 
-/// The bound database's pin register (R45 `ReadPinRegister`): each class's budget and its live members. It changes nothing,
-/// so a refusal never applied anything; a body naming another database is refused as rebound.
+/// The bound database's pin register (R45 `ReadPinRegister`): each class's budget and its live members, and each quota
+/// account the request names with its live members, in request order. It changes nothing, so a refusal never applied
+/// anything; a body naming another database is refused as rebound, and an account with no holder is an invalid request.
 pub async fn read_pin_register<F>(
     bound: DatabaseId,
     request: &proto::ReadPinRegisterRequest,
-    read: impl FnOnce() -> F,
+    read: impl FnOnce(Vec<rtdb_adapter_api::typed::FeedPinAccount>) -> F,
 ) -> Result<proto::ReadPinRegisterReply, Status>
 where
     F: Future<Output = Outcome<rtdb_history::history_pin::PinRegister>>,
 {
     use proto::read_pin_register_reply::Outcome;
+    let accounts = rtdb_adapter_api::typed::pin_register_accounts(request)?;
     let outcome = if DatabaseId::from_slice(&request.database_id) == Some(bound) {
-        match read().await {
+        match read(accounts).await {
             Ok(register) => Outcome::Register(register.into()),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadPinRegister, reason, false)),
         }

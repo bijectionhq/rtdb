@@ -8440,7 +8440,7 @@ fn an_embedded_pin_released_before_acquire_stays_closed_and_refuses_late_acquire
     let late = db.pin_feed(hold(1), b"holder", PinTerms::default(), Timestamp(3)).unwrap_err();
     assert_eq!(late.code.name, rtdb_value::error::PIN_CONFLICT);
     assert!(db.retention.live_pin(&name).is_none(), "a closed token must never be held by a late acquire");
-    assert_eq!(db.pin_register().occupancy, PinOccupancy::default());
+    assert_eq!(db.pin_register(&[]).occupancy, PinOccupancy::default());
 
     // A second delayed acquire before expiry is also refused and not held.
     db.witness_time(Timestamp(50));

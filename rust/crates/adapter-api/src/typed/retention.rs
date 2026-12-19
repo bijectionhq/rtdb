@@ -1,10 +1,16 @@
 //! The typed data-plane codec for a feed history pin and the pin register it is counted in.
 
-use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinLimits, PinOccupancy, PinRegister, SettlesOn};
+use rtdb_history::history_pin::{FeedPinRequest, PinAccountOccupancy, PinClass, PinLimits, PinOccupancy, PinRegister, SettlesOn};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
 
-use crate::{data::v1::{PinFeedRequest, PinRegister as WirePinRegister, PinRegisterClass}, status::invalid_request_status};
+use crate::{
+    data::v1::{
+        PinAccount as WirePinAccount, PinFeedRequest, PinRegister as WirePinRegister, PinRegisterAccount, PinRegisterClass,
+        ReadPinRegisterRequest,
+    },
+    status::invalid_request_status,
+};
 
 impl TryFrom<&PinFeedRequest> for FeedPinRequest {
     type Error = Status;
@@ -64,12 +70,22 @@ pub fn feed_pin_terms(request: &PinFeedRequest) -> Result<FeedPinTerms, Status> 
             Some(FeedPinSettlement { retry_key, on, fence: Timestamp(fence) })
         }
     };
-    let account = match &request.account {
-        None => None,
-        Some(account) if account.holder.is_empty() => return Err(invalid_request_status("adapter feed pin account must name its holder")),
-        Some(account) => Some(FeedPinAccount { holder: account.holder.to_vec(), quota: account.quota }),
-    };
+    let account = request.account.as_ref().map(feed_pin_account).transpose()?;
     Ok(FeedPinTerms { settlement, account })
+}
+
+/// A quota account as a pin or a register read names it: a nonempty holder and its quota.
+fn feed_pin_account(account: &WirePinAccount) -> Result<FeedPinAccount, Status> {
+    if account.holder.is_empty() {
+        return Err(invalid_request_status("adapter feed pin account must name its holder"));
+    }
+    Ok(FeedPinAccount { holder: account.holder.to_vec(), quota: account.quota })
+}
+
+/// The quota accounts a register read names (`ReadPinRegister`), in request order, before scoping each to the
+/// authenticated principal as a pin's account is.
+pub fn pin_register_accounts(request: &ReadPinRegisterRequest) -> Result<Vec<FeedPinAccount>, Status> {
+    request.accounts.iter().map(feed_pin_account).collect()
 }
 
 const CLASSES: [PinClass; 3] = [PinClass::Read, PinClass::Durable, PinClass::System];
@@ -83,6 +99,11 @@ impl From<PinRegister> for WirePinRegister {
                 budget: count(register.limits.of(class)),
                 live: count(register.occupancy.of_class(class)),
             }).collect(),
+            accounts: register.accounts.into_iter().map(|account| PinRegisterAccount {
+                holder: account.holder.into(),
+                quota: account.quota,
+                live: count(account.live),
+            }).collect(),
         }
     }
 }
@@ -90,12 +111,13 @@ impl From<PinRegister> for WirePinRegister {
 impl TryFrom<&WirePinRegister> for PinRegister {
     type Error = Status;
 
-    /// Exactly one entry per class, in class order, never more live keys than its budget.
+    /// Exactly one entry per class, in class order, and the accounts as answered. A class's or an account's live keys
+    /// may exceed its budget while a handover is unsettled (`PinRegisterBudget`), so they are not bounded here.
     fn try_from(register: &WirePinRegister) -> Result<Self, Self::Error> {
-        let malformed = || invalid_request_status("a pin register names each class once, within its budget");
+        let malformed = || invalid_request_status("a pin register names each class once, in class order");
         let [read, durable, system] = register.classes.as_slice() else { return Err(malformed()) };
         for (entry, class) in [read, durable, system].into_iter().zip(CLASSES) {
-            if PinClass::from_number(entry.pin_class).ok() != Some(class) || entry.live > entry.budget {
+            if PinClass::from_number(entry.pin_class).ok() != Some(class) {
                 return Err(malformed());
             }
         }
@@ -103,6 +125,11 @@ impl TryFrom<&WirePinRegister> for PinRegister {
         Ok(Self {
             limits: PinLimits { read: size(read.budget), durable: size(durable.budget), system: size(system.budget) },
             occupancy: PinOccupancy { read: size(read.live), durable: size(durable.live), system: size(system.live) },
+            accounts: register.accounts.iter().map(|account| PinAccountOccupancy {
+                holder: account.holder.to_vec(),
+                quota: account.quota,
+                live: size(account.live),
+            }).collect(),
         })
     }
 }
@@ -144,15 +171,38 @@ mod tests {
         let register = PinRegister {
             limits: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
             occupancy: PinOccupancy { read: 3, durable: 192, system: 1 },
+            accounts: vec![PinAccountOccupancy { holder: b"orders".to_vec(), quota: 4, live: 2 }],
         };
-        let wire = WirePinRegister::from(register);
+        let wire = WirePinRegister::from(register.clone());
         assert_eq!(PinRegister::try_from(&wire).unwrap(), register);
         let mut swapped = wire.clone();
         swapped.classes.reverse();
         assert!(PinRegister::try_from(&swapped).is_err());
-        let mut over = wire.clone();
-        over.classes[0].live = over.classes[0].budget + 1;
-        assert!(PinRegister::try_from(&over).is_err());
         assert!(PinRegister::try_from(&WirePinRegister::default()).is_err());
+    }
+
+    /// `PinRegisterBudget`: during an unsettled handover a full class holds its budget plus one live key, and the
+    /// register an operator reads says so.
+    #[test]
+    fn a_register_holding_an_unsettled_handover_decodes() {
+        let mut wire = WirePinRegister::from(PinRegister {
+            limits: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
+            occupancy: PinOccupancy { read: 0, durable: 192, system: 0 },
+            accounts: vec![PinAccountOccupancy { holder: b"orders".to_vec(), quota: 1, live: 2 }],
+        });
+        wire.classes[1].live = wire.classes[1].budget + 1;
+        let register = PinRegister::try_from(&wire).unwrap();
+        assert_eq!(register.occupancy.durable, 193);
+        assert_eq!(register.accounts[0].live, 2);
+    }
+
+    #[test]
+    fn a_register_read_names_each_account_by_a_nonempty_holder() {
+        let account = |holder: &'static [u8]| WirePinAccount { holder: bytes::Bytes::from_static(holder), quota: 3 };
+        let request = ReadPinRegisterRequest { accounts: vec![account(b"orders"), account(b"invoices")], ..Default::default() };
+        let accounts = pin_register_accounts(&request).unwrap();
+        assert_eq!(accounts.iter().map(|account| account.holder.as_slice()).collect::<Vec<_>>(), [&b"orders"[..], b"invoices"]);
+        let empty = ReadPinRegisterRequest { accounts: vec![account(b"")], ..Default::default() };
+        assert!(pin_register_accounts(&empty).is_err());
     }
 }

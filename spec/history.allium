@@ -633,15 +633,19 @@ rule PinRegisterBudget {
 rule ReadPinRegister {
     -- R45. The one occupancy figure of a database's pin register, register-wide, for hosted and embedded databases alike.
     -- It reports each class's budget and its live keys, counted as PinRegisterBudget counts them: at a fresh keeper-witnessed lower bound, after lapsed pins stop counting, though nothing folded their lapse.
-    -- It changes nothing, takes no slot and names no holder, so it discloses nothing about any pin but the count of its class.
-    -- The durable fold (DbHead::pin_register), the hosted data verb ReadPinRegister and the embedded data plane (pin_register) answer with the same PinRegister value.
+    -- It also reports each quota account the reader names (owner decision 5, Phase 21): the holder's name, the quota asked, and the account's live keys, the account_charge a new pin of that account is judged against when no request hands one over, at the same witness and in the order named.
+    -- A hosted reader names its accounts as its pins name them, scoped to its own principal (PinAccount::of over principal and holder), so it reads only its own accounts.
+    -- Each reading is a Budget reading (Logkeeper Budget.classes for the classes, Budget.slots quota for an account): a budget and the charged count held against it; while a handover is unsettled a live count may exceed its budget by the unsettled handovers (PinRegisterBudget).
+    -- It changes nothing, takes no slot and names no other holder, so it discloses nothing about any other principal's pin but the count of its class.
+    -- The durable fold (DbHead::pin_register), the hosted data verb ReadPinRegister and the embedded data plane (pin_register) answer with the same PinRegister value (history_pin::PinRegister::read).
     -- A caller never counts the register's members itself.
-    when: PinRegisterRead(register, witnessed_lo)
+    when: PinRegisterRead(register, witnessed_lo, accounts)
     ensures:
         PinRegisterAnswered(
             read_budget: register.read_budget, read_live: register.read_live,
             durable_budget: register.durable_budget, durable_live: register.durable_live,
-            system_budget: register.system_budget, system_live: register.system_live)
+            system_budget: register.system_budget, system_live: register.system_live,
+            accounts: accounts)
 }
 
 rule PinLeaseSettlement {

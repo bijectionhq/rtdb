@@ -124,16 +124,57 @@ impl PinOccupancy {
 }
 
 /// One database's pin register as an operator reads it (R45 `ReadPinRegister`): each class's budget and its live members
-/// at a keeper-witnessed lower bound. The durable fold and the embedded data plane answer with this one value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// at a keeper-witnessed lower bound, and each quota account the reader asked about. The durable fold and the embedded
+/// data plane answer with this one value, built by [`PinRegister::read`].
+///
+/// It is a Budget reading (Logkeeper `Budget.classes` over the classes, `Budget.slots quota` for each account): a budget
+/// and what is held against it, counted by [`charged`] with no new pin asking. While a handover is unsettled a class or
+/// an account holds one more than its budget (`PinRegisterBudget`), so `live` may exceed the budget by the unsettled
+/// handovers.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinRegister {
     pub limits: PinLimits,
     pub occupancy: PinOccupancy,
+    /// One reading per account asked, in the order asked.
+    pub accounts: Vec<PinAccountOccupancy>,
+}
+
+/// A quota account an operator's register read asks about: the holder's own name for it (as its pins name it, before
+/// any scoping) and the account its pins are charged to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinAccountAsked {
+    pub holder: Vec<u8>,
+    pub account: PinAccount,
+}
+
+/// One quota account as the register reads it: the holder's name for it, the quota asked, and its live pins, the
+/// [`account_charge`] with no new pin asking (the charge a new pin of the account is judged against when no request
+/// hands one over).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinAccountOccupancy {
+    pub holder: Vec<u8>,
+    pub quota: u32,
+    pub live: usize,
 }
 
 impl PinRegister {
+    /// The register over `pins` at `witnessed`: every class by [`PinOccupancy::of`] and each asked account by
+    /// [`account_charge`], both counting by [`charged`] with no new pin asking. The one read of a register.
+    pub fn read<'a, P>(limits: PinLimits, pins: P, asked: &[PinAccountAsked], witnessed: Option<Timestamp>) -> Self
+    where
+        P: IntoIterator<Item = (&'a String, &'a HistoryPinState)> + Clone,
+    {
+        let occupancy = PinOccupancy::of(pins.clone().into_iter().map(|(_, pin)| pin), witnessed);
+        let accounts = asked.iter().map(|asked| PinAccountOccupancy {
+            holder: asked.holder.clone(),
+            quota: asked.account.quota,
+            live: account_charge(asked.account, None, pins.clone(), witnessed),
+        }).collect();
+        Self { limits, occupancy, accounts }
+    }
+
     /// The slots of `class` a new key can still take.
-    pub const fn free(self, class: PinClass) -> usize {
+    pub const fn free(&self, class: PinClass) -> usize {
         self.limits.of(class).saturating_sub(self.occupancy.of_class(class))
     }
 }
@@ -735,6 +776,16 @@ mod tests {
         assert!(fold_pin("new", released_too, &released, PinLimits { read: 8, durable: 8, system: 8 }, None).is_err(),
             "a new pin the same commit also frees takes nothing over: a refusal would leave both");
         assert_eq!(account_charge(table, None, &released, None), 1, "the account's occupancy counts every holding pin");
+        let asked = [
+            PinAccountAsked { holder: b"orders".to_vec(), account: table },
+            PinAccountAsked { holder: b"invoices".to_vec(), account: PinAccount::of(b"invoices", 3) },
+        ];
+        let register = PinRegister::read(PinLimits { read: 8, durable: 8, system: 8 }, &released, &asked, None);
+        assert_eq!(register.accounts, vec![
+            PinAccountOccupancy { holder: b"orders".to_vec(), quota: 1, live: 1 },
+            PinAccountOccupancy { holder: b"invoices".to_vec(), quota: 3, live: 0 },
+        ], "the register reads each asked account, in the order asked, by the same charge the quota is judged by");
+        assert_eq!(register.occupancy.durable, 1);
         let expired = BTreeMap::from([(String::from("old"), HistoryPinState { expires: Timestamp(20), ..pin(None) })]);
         assert!(fold_pin("new", pin(None), &expired, PinLimits { read: 8, durable: 8, system: 8 }, Some(Timestamp(20))).is_ok(),
             "an expired pin charges nothing");
@@ -795,10 +846,10 @@ mod tests {
 
         let both = BTreeMap::from([(String::from("census"), read), (String::from("version"), durable)]);
         assert_eq!(PinOccupancy::of(both.values(), None), PinOccupancy { read: 1, durable: 1, system: 0 });
-        let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(both.values(), None) };
+        let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(both.values(), None), accounts: Vec::new() };
         assert_eq!((register.free(PinClass::Read), register.free(PinClass::Durable), register.free(PinClass::System)),
             (DEFAULT_PIN_LIMITS.read - 1, DEFAULT_PIN_LIMITS.durable - 1, DEFAULT_PIN_LIMITS.system));
-        assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1, system: 0 } }.free(PinClass::Durable), 0);
+        assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1, system: 0 }, accounts: Vec::new() }.free(PinClass::Durable), 0);
         assert_eq!(PinOccupancy::of(both.values(), Some(Timestamp(100))), PinOccupancy::default());
     }
 

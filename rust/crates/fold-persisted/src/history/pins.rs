@@ -21,7 +21,7 @@
 //! unarmed pin ends by its own expiry.
 
 use rtdb_history::history_pin::{
-    HistoryPinState, MAX_CLOSED_PINS, PinLimits, PinOccupancy, PinRegister, SettlesOn, check_window,
+    HistoryPinState, MAX_CLOSED_PINS, PinAccountAsked, PinLimits, PinRegister, SettlesOn, check_window,
     closed_eviction_victim, closed_pin_holds, fold_cursor_pin, fold_pin, merge_closed_until, past_fence, settle_pin,
     settling_key,
 };
@@ -47,13 +47,10 @@ impl DbHead {
         self.index.retention.pins.iter().filter(|(_, pin)| pin.holds(self.index.witness.0)).map(|(name, pin)| (name, *pin))
     }
 
-    /// The pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members, judged as
-    /// [`Self::live_pins`] judges.
-    pub fn pin_register(&self, witnessed: Option<Timestamp>) -> PinRegister {
-        PinRegister {
-            limits: self.index.limits.pins,
-            occupancy: PinOccupancy::of(self.index.retention.pins.values(), self.index.witness.0.max(witnessed)),
-        }
+    /// The pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members, and each
+    /// asked quota account's, judged as [`Self::live_pins`] judges ([`PinRegister::read`]).
+    pub fn pin_register(&self, asked: &[PinAccountAsked], witnessed: Option<Timestamp>) -> PinRegister {
+        PinRegister::read(self.index.limits.pins, &self.index.retention.pins, asked, self.index.witness.0.max(witnessed))
     }
 
     /// This head after the receipt of the transaction keyed `transaction_key` settled the pins it arms: a refusal frees
@@ -487,7 +484,7 @@ mod tests {
         for read in 0..budget.read as u64 {
             meta = classed(&meta, 200 + read, &format!("census-{read}"), PinClass::Read)?;
         }
-        assert_eq!(meta.pin_register(None), PinRegister { limits: budget, occupancy: PinOccupancy { read: budget.read, durable: budget.durable, system: 0 } });
+        assert_eq!(meta.pin_register(&[], None), PinRegister { limits: budget, occupancy: PinOccupancy { read: budget.read, durable: budget.durable, system: 0 }, accounts: Vec::new() });
         let full = classed(&meta, 300, "census-overflow", PinClass::Read).unwrap_err();
         assert_eq!(refused_class(&full), Some(PinClass::Read), "only the read class's own members refuse a read hold");
         let freed = release(&meta, "version-0")?;
@@ -577,7 +574,7 @@ mod tests {
         let after_late = pin(&closed, "delayed", 5, 100)?;
         assert_eq!(after_late.pin("delayed"), None, "the late acquire must not hold a closed token");
         assert_eq!(after_late.oldest_pin(), None);
-        assert_eq!(after_late.pin_register(None).occupancy, PinOccupancy::default());
+        assert_eq!(after_late.pin_register(&[], None).occupancy, PinOccupancy::default());
         assert!(after_late.pin_closed("delayed", Some(Timestamp(99))), "tombstone holds until the rejected pin's expiry");
 
         // A second delayed acquire before expiry is also ignored.
