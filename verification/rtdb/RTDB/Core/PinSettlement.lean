@@ -1,4 +1,5 @@
 import Std
+import Logkeeper.Settlement
 
 set_option autoImplicit false
 
@@ -275,6 +276,39 @@ theorem unfenced_applies {s : State} {r : Req} (hr : s.receipts.lookup r = none)
 theorem refuse_without_placement_fences_nothing (s : State) (r : Req) (none : placements s r = []) :
     (step s (.refuse r)).1.fences = s.fences := by
   simp [step, none]
+
+/-! ## The request's settlement is a `Logkeeper.Settlement` verdict
+
+A request's receipt is its settlement: `pending` until a fresh attempt is folded, then `decided` whether it applied,
+never rewritten (`step_receipt`). An `Answer` is one event's reply, not the request's verdict: `replayed b` re-reads the
+decided `b`, and a definite refusal of one attempt (`refuse`) records nothing, so the request stays `pending`. The
+refusal fence is what keeps that pending line from a later `decided true` that a freed placement's holder would never
+see (`freed_placement_never_recorded`): without it, the request's history would be `decided false` then
+`decided true`, which the order joins to `revoked`. -/
+
+/-- The request's settlement in the shared order. -/
+def State.verdict (s : State) (r : Req) : _root_.Logkeeper.Settlement.Verdict Bool :=
+  match s.receipts.lookup r with
+  | some b => .decided b
+  | none => .pending
+
+/-- No event lowers a request's settlement (`Settlement.Writer.lines_mono`); a decided request stays decided the same
+way (`step_receipt`). -/
+theorem verdict_mono (s : State) (e : Event) (r : Req) :
+    _root_.Logkeeper.Settlement.Verdict.le (s.verdict r) ((step s e).1.verdict r) := by
+  cases h : s.receipts.lookup r with
+  | none =>
+    simp only [State.verdict, h]
+    exact _root_.Logkeeper.Settlement.Verdict.pending_le _
+  | some b =>
+    simp only [State.verdict, h, step_receipt s e r b h]
+    exact _root_.Logkeeper.Settlement.Verdict.le_refl _
+
+theorem run_verdict_mono (s : State) (es : List Event) (r : Req) :
+    _root_.Logkeeper.Settlement.Verdict.le (s.verdict r) ((run s es).verdict r) := by
+  induction es generalizing s with
+  | nil => exact _root_.Logkeeper.Settlement.Verdict.le_refl _
+  | cons e es ih => exact _root_.Logkeeper.Settlement.Verdict.le_trans (verdict_mono s e r) (ih _)
 
 /-! ## Control: a release that does not fence loses the holder's placement -/
 

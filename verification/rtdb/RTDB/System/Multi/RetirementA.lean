@@ -1,3 +1,4 @@
+import Logkeeper.Settlement
 import RTDB.System.Multi.NativeHistory
 
 set_option autoImplicit false
@@ -178,6 +179,56 @@ inductive PointOutcome (R : Type) where
   | releasedMissingPack
   | declaredLoss
   | failClosed
+
+/-- What a point read can decide of the claim "position p is held" (`Logkeeper.Settlement`). -/
+inductive PointDecision (R : Type) where
+  | held (opening : R)
+  | released
+  deriving DecidableEq
+
+/-- A point read in the settlement order. `uncommitted` and `failClosed` are not yet (`pending`): a reader polling
+    ahead of the writer reads `uncommitted` and then `held`, and a decision there would join to `revoked`, a false
+    incident (`PointOutcome.Control.uncommitted_as_a_decision_raises_a_false_incident`). `declaredLoss` is the top, which lane 03's
+    loss frontier (`Settlement.Frontier.survives_iff`) bounds. The two pending arms stay distinct in `PointOutcome`
+    because the router's statements name them (only `uncommitted` falls through to a late archive pack); they are one
+    verdict and two reasons, not two decisions. -/
+def PointOutcome.verdict : PointOutcome R → _root_.Logkeeper.Settlement.Verdict (PointDecision R)
+  | .held r => .decided (.held r)
+  | .uncommitted => .pending
+  | .releasedMissingPack => .decided .released
+  | .declaredLoss => .revoked
+  | .failClosed => .pending
+
+/-- A held read is raised by a later read only to the same opening or to a declared loss: never to `released`. -/
+theorem PointOutcome.held_raised_only_by_loss [DecidableEq R] {r : R} {o : PointOutcome R}
+    (h : _root_.Logkeeper.Settlement.Verdict.le (PointOutcome.verdict (.held r)) o.verdict) :
+    o = .held r ∨ o = .declaredLoss := by
+  rcases _root_.Logkeeper.Settlement.Verdict.decided_le h with e | e <;> cases o <;>
+    simp_all [PointOutcome.verdict]
+
+namespace PointOutcome.Control
+
+/-- 06's hardest counterexample: `uncommitted` read as a decision (`absent`) joins with a later `held` to the top. -/
+inductive Eager where
+  | held (opening : Nat)
+  | released
+  | absent
+  deriving DecidableEq
+
+def eager : PointOutcome Nat → _root_.Logkeeper.Settlement.Verdict Eager
+  | .held r => .decided (.held r)
+  | .uncommitted => .decided .absent
+  | .releasedMissingPack => .decided .released
+  | .declaredLoss => .revoked
+  | .failClosed => .pending
+
+theorem uncommitted_as_a_decision_raises_a_false_incident :
+    _root_.Logkeeper.Settlement.Verdict.join (eager .uncommitted) (eager (.held 3)) = .revoked ∧
+      _root_.Logkeeper.Settlement.Verdict.join (PointOutcome.verdict (R := Nat) .uncommitted)
+        (PointOutcome.verdict (.held 3)) = .decided (.held 3) := by
+  decide
+
+end PointOutcome.Control
 
 /-- Resolves a stale active nomination (`segmentEnd = none`) on `Refusal::Punctured`
     for unpinned point readers only (`commitment.rs::classify_active_puncture`). -/
