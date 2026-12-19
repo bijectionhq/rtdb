@@ -1301,8 +1301,8 @@ theorem lost_runs : Schedule.Reachable fixed lost :=
 theorem runs : Schedule.Reachable fixed live := by
   refine ⟨firstEvents ++ middleEvents ++ liveEvents, ?_⟩
   unfold live lost first Schedule.exec
-  dsimp only [_root_.Logkeeper.Fold.machine]
-  rw [List.foldl_append, List.foldl_append]
+  simp only [_root_.Logkeeper.Fold.machine_run]
+  exact _root_.Logkeeper.Fold.machine_checkpoint_three (Schedule.step fixed) init firstEvents middleEvents liveEvents
 
 /-- The native frames are the run's record, through the lost publication and the takeover's two owed files. -/
 theorem embedding :

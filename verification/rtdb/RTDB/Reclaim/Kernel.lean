@@ -514,9 +514,9 @@ theorem a_hold_is_dropped_only_and_unlapsed {ending : Ending} {tombstonePresent 
 
 /-- Only the keeper witness's lower bound lapses a hold; an upper bound past the deadline does not. -/
 theorem an_upper_bound_never_lapses_a_hold (deadline lower : Time) (upper : Option Time) (below : lower < deadline) :
-    Logkeeper.WitnessedTime.Witness.passed ⟨some lower, upper⟩ deadline = false := by
-  show decide (deadline ≤ lower) = false
-  exact decide_eq_false (Int.not_le.mpr below)
+    Logkeeper.WitnessedTime.Witness.passed ⟨some lower, upper⟩ deadline = false :=
+  Bool.eq_false_iff.mpr fun passed =>
+    Int.not_le.mpr below ((Logkeeper.WitnessedTime.Witness.passed_some lower upper deadline).mp passed)
 
 /-- Whole-database destroy releases the hold early. -/
 theorem a_destroyed_lineage_releases_the_hold (ending : Ending) (tombstonePresent : Bool)
