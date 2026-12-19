@@ -649,7 +649,7 @@ rule PinLeaseSettlement {
 }
 
 rule PinReceiptSettlement {
-    -- A PinFeed request may arm a settlement: the submission (by its retry key, scoped to the principal as its receipt is) and the receipt that frees the pin.
+    -- A PinFeed request may arm a settlement: the submission (by its retry key, scoped to the principal as its receipt is, whether Submit or Publish orders it) and the receipt that frees the pin.
     -- Armed on refusal (a placement its submission records): a refused submission frees the pin; an applied one records it, disarmed.
     -- Armed on commit (a recorded pin its submission releases): an applied submission frees the pin; a refused one leaves it held, disarmed.
     -- A submission applied when it took its then effects and its adapter outcome, if any, is applied; every other folded receipt refused it.
@@ -700,7 +700,8 @@ rule PinAccountQuota {
 rule PinRefusalFence {
     -- A refusal answer is about one attempt: a later retry under the same key may still apply.
     -- So a definite refusal with no receipt frees what its refusal frees only together with a fence on its key.
-    -- It is fixed at one point per verb: the writer's answered refusal, and the adapter's Submit error refusal whose effect is NotApplied (effect_for).
+    -- It is fixed at one point per verb: the writer's answered refusal, and the adapter's Submit or Publish error refusal whose effect is NotApplied (effect_for).
+    -- AppendEnvelopeExceeded on Submit judges the transport, not the attempt: it settles and fences nothing, so Publish may order the same key.
     -- The writer logs HistoryPinRequestRefused for the key's settling digest when a pin is armed on it.
     -- Its fold settles the pins as a refusal does and fences the key until the latest expiry among the live placements it freed.
     -- A fresh attempt under a fenced key is refused (rtdb.writer/pin-request-refused) and never applied.

@@ -13,7 +13,7 @@ pub use fingerprint::submit_fingerprint;
 pub(crate) use fingerprint::fingerprint;
 #[cfg(test)]
 pub(crate) use fingerprint::{bind_fence_fingerprint, submission_fingerprint};
-pub(crate) use fingerprint::{ordered_fingerprint, submission_key};
+pub(crate) use fingerprint::ordered_fingerprint;
 pub use frame::SubmitFrame;
 
 /// A serving scope that fresh adapter work must still hold.

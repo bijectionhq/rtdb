@@ -2,7 +2,7 @@
 
 use prost::Message as _;
 use rtdb_typed::submit::{Refusal, Submit};
-use rtdb_value::{hash::Digest, retry_identity::RetryIdentity};
+use rtdb_value::hash::Digest;
 use sha2::{Digest as _, Sha256};
 
 use crate::model::{
@@ -62,11 +62,4 @@ fn bind_submit_premises(
 ) -> Digest {
     let base = bind_custody_edep_fingerprint(bind_fence_fingerprint(base, fences), custody_edep);
     bind_client_admission_fingerprint(base, tag)
-}
-
-pub(crate) fn submission_key(principal: &Digest, key: &RetryIdentity, publication_manifest: Option<Digest>) -> RetryIdentity {
-    match publication_manifest {
-        Some(_) => crate::publication::receipt_key(principal, key),
-        None => rtdb_typed::submit::receipt_key(principal, key),
-    }
 }

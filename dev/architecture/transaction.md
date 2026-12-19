@@ -389,7 +389,8 @@ Abandon returns the released bytes and preserves the visible row cut.
 Hosted single-log Stage accepts protected payloads under retirable staged keys.
 An erase belongs to the terminal transaction.
 
-A publication has one receipt key per authenticated principal and client publication key within its database.
+A publication is received under the key that an inline Submit of the same principal and retry key is received under.
+So an attempt has one receipt within its database whichever verb orders it: a Publish after an inline Submit of its key conflicts, and the history pins armed on the attempt settle from that receipt.
 The receipt fingerprint binds the keyed manifest and the complete ordered submission, including the terminal operations and time window.
 The transaction decoder verifies that a staged publication's retained receipt belongs to both that publication key and that fingerprint.
 The manifest commits to each part's stable placement cell span and name, in addition to the digest of its canonical body.

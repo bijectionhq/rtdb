@@ -913,7 +913,9 @@ entity TypedSubmit {
 -- A publication with false-arm mutations requires a joint condition from at least one of its parts.
 -- A unit closed by any selected part is closed against every write of the selected arm.
 -- A staged part has no separate time window or receipt.
--- The publication has one receipt key in its database, scoped to the principal and publication key.
+-- The publication's receipt key is the one an inline Submit of the same principal and retry key has in its database.
+-- An attempt therefore has one receipt whichever verb orders it: a Publish whose key an inline Submit was received under refuses KeyConflict and applies nothing.
+-- Abandon still releases the parts staged under such a key, because the inline Submit consumed none of them.
 -- The receipt fingerprint includes the exact manifest as well as the ordered submission it assembled.
 -- The same receipt key with a different manifest conflicts even if the assembled operations match.
 -- The successful publication's staging transition is transaction metadata and folds with the receipt and selected effects.

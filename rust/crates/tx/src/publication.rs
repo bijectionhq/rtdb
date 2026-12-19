@@ -20,6 +20,14 @@ pub struct PublicationId {
     pub key: RetryIdentity,
 }
 
+impl PublicationId {
+    /// The key Publish is received under: an inline Submit's of the same retry key. An attempt has one receipt whichever
+    /// verb orders it, so it applies at most once, and the pins armed on it settle from that receipt.
+    pub fn receipt_key(&self) -> RetryIdentity {
+        rtdb_typed::submit::receipt_key(&self.principal, &self.key)
+    }
+}
+
 /// A durable contribution has the same address when the owner of its cells moves.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PartKey {
@@ -407,15 +415,6 @@ pub fn manifest_digest<'a>(parts: impl IntoIterator<Item = (&'a PartKey, &'a Dig
         digest.update(part);
     }
     digest.finalize().into()
-}
-
-/// One key per principal and publication within the database's receipt ledger, in the class and under the horizon of `key`.
-pub fn receipt_key(principal: &Digest, key: &RetryIdentity) -> RetryIdentity {
-    let digest = Sha256::new_with_prefix(b"rtdb.data.v1/publish\0")
-        .chain_update(principal)
-        .chain_update(key.as_bytes())
-        .finalize();
-    key.derived(digest.into()).expect("SHA-256 digest is non-zero")
 }
 
 /// What a Publish retry can prove after the acknowledged staging release.

@@ -62,7 +62,7 @@ pub(super) fn check_slot(cut: Cut, adapter: &AdapterSubmission, key: &RetryIdent
     if submit.database_id != log.bytes() {
         return Err(Refusal::HistoryRegressed { head: Head { cut: LogCut { log, through: cut.basis.version() }, time: Some(cut.system_time) } });
     }
-    if crate::adapter::submission_key(&adapter.principal, &submit.retry_key, adapter.publication_manifest) != *key {
+    if rtdb_typed::submit::receipt_key(&adapter.principal, &submit.retry_key) != *key {
         return Err(Refusal::EvidenceUnavailable);
     }
     Ok(())

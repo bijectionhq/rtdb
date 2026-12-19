@@ -160,7 +160,7 @@ impl<'a> Directory<'a> {
         let parts = self.require_manifest(root, id, expected).await?;
         let (released, mut edit) = self.remove(root, id, &parts).await?;
         let release = release_fact(expected, released, position, decided_at, StagingDisposition::Abandoned)?;
-        let key = publication::receipt_key(&id.principal, &id.key).into_bytes();
+        let key = id.receipt_key().into_bytes();
         let ledger = self.record_releases(root, [(key, release)]).await?;
         edit.next = edit.next.with_releases(ledger);
         Ok((released, edit))
@@ -171,7 +171,7 @@ impl<'a> Directory<'a> {
         &self, head: &DbHead, id: &PublicationId, slot: ReleaseSlot, retention: std::time::Duration,
     ) -> Result<Option<StagingRelease>> {
         let Some(ledger) = head.staging_root().release_ledger() else { return Ok(None); };
-        let key = publication::receipt_key(&id.principal, &id.key);
+        let key = id.receipt_key();
         let prefix = release_prefix(key.as_bytes(), slot);
         let mut end = prefix.clone();
         end.extend_from_slice(&[u8::MAX; 9]);
@@ -333,7 +333,7 @@ impl<'a> Directory<'a> {
     }
 
     async fn entries(&self, root: &StagingRoot, id: &PublicationId) -> Result<BTreeMap<PartKey, StagingPartRef>> {
-        self.entries_for_key(root, publication::receipt_key(&id.principal, &id.key).as_bytes()).await
+        self.entries_for_key(root, id.receipt_key().as_bytes()).await
     }
 
     async fn entries_for_key(&self, root: &StagingRoot, key: &[u8]) -> Result<BTreeMap<PartKey, StagingPartRef>> {
@@ -548,7 +548,7 @@ fn keyed_range(key: &[u8]) -> Range<Vec<u8>> {
 }
 
 fn entry_range(id: &PublicationId) -> Range<Vec<u8>> {
-    keyed_range(publication::receipt_key(&id.principal, &id.key).as_bytes())
+    keyed_range(id.receipt_key().as_bytes())
 }
 
 fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
@@ -617,7 +617,7 @@ mod tests {
         let directory = Directory::new(&pages, &memory);
         let releases = [1u8, 2, 3, 4].map(|position| {
             let id = PublicationId { database: LogId::of(DatabaseId([1; 16])), principal: [1; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([position; 16]).unwrap() };
-            let key = publication::receipt_key(&id.principal, &id.key).into_bytes();
+            let key = id.receipt_key().into_bytes();
             let release = release_fact([position; 32], 10, u64::from(position),
                 Timestamp(i64::from(position) * 10), StagingDisposition::Abandoned).unwrap();
             (key, release)
@@ -953,7 +953,7 @@ mod tests {
         assert!(retained_bodies.is_subset(&reachable));
         assert!(recovered.abandon(&root, &id, first.manifest, 5, Timestamp(1)).await.is_err());
         let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot(), 1).await.unwrap();
-        assert_eq!(write.key, publication::receipt_key(&id.principal, &id.key));
+        assert_eq!(write.key, id.receipt_key());
         let (released, abandon) = recovered.abandon(&root, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
         let reachable = abandon.next.reachable_objects(&pages).await.unwrap();
         let receipt_root = ObjectKey::new(abandon.next.release_ledger().unwrap().object_key()).unwrap();
