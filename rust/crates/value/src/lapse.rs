@@ -126,10 +126,27 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
     logkeeper_law::irreversible_expiry_reached(deadline.0, witnessed_lo.map(|lo| lo.0))
 }
 
-/// The deadline of a lease taken at `start` for `duration`, saturating at the end of time.
+/// The deadline of a lease taken at `start` for `duration`, saturating at the end of time: Logkeeper's armed deadline
+/// (`logkeeper_law::arm_deadline`, Lean `Logkeeper.WitnessedTime.Witness.arm`) on `start` as the ceiling, `duration` in
+/// whole microseconds rounded down, and [`Timestamp::MAX`] where the rule refuses past the timestamp range.
 pub fn deadline(start: Timestamp, duration: Duration) -> Timestamp {
-    let micros = i64::try_from(duration.as_micros()).unwrap_or(i64::MAX);
-    Timestamp(start.0.saturating_add(micros))
+    logkeeper_law::arm_deadline(Some(start.0), micros_down(duration)).map_or(Timestamp::MAX, Timestamp)
+}
+
+/// The deadline `duration` after `ceiling`, a keeper-witnessed upper bound on the start of the span it arms from:
+/// `logkeeper_law::arm_deadline` (Lean `Logkeeper.WitnessedTime.Witness.arm`, law `ArmSound`), so it lies at least
+/// `duration` after every start the witness admits and cannot expire early. `duration` rounds up to whole microseconds.
+/// `None` past the timestamp range: refused, never wrapped or clamped.
+pub fn arm(ceiling: Timestamp, duration: Duration) -> Option<Timestamp> {
+    logkeeper_law::arm_deadline(Some(ceiling.0), micros_up(duration)).map(Timestamp)
+}
+
+/// Whether every span a keeper witness with upper bound `witnessed_upper` admits began strictly before `deadline`:
+/// Logkeeper's "not yet" judgement at the ceiling (`logkeeper_law::witness_before`, Lean
+/// `Logkeeper.WitnessedTime.Witness.before`, law `BeforeSound`). The verdict is true only at its witness: drift
+/// retracts it (`before_forget_false`), so a caller judges a fresh witness each time it admits on it.
+pub fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
+    logkeeper_law::witness_before(Some(witnessed_upper.0), deadline.0)
 }
 
 /// The true-time wait covering a local monotonic/boot clock duration `duration` (rounded up to whole microseconds):
@@ -181,6 +198,21 @@ mod tests {
         assert!(!lapsed(Timestamp(10), Some(Timestamp(9))));
         assert!(lapsed(Timestamp(10), Some(Timestamp(10))));
         assert!(lapsed(Timestamp(10), Some(Timestamp(11))));
+    }
+
+    #[test]
+    fn an_armed_deadline_rounds_its_duration_up_and_refuses_past_the_range() {
+        assert_eq!(arm(Timestamp(5), Duration::from_micros(3)), Some(Timestamp(8)));
+        assert_eq!(arm(Timestamp(5), Duration::from_nanos(3_001)), Some(Timestamp(9)));
+        assert_eq!(arm(Timestamp(i64::MAX - 1), Duration::from_micros(1)), Some(Timestamp(i64::MAX)));
+        assert_eq!(arm(Timestamp(i64::MAX - 1), Duration::from_micros(2)), None);
+    }
+
+    #[test]
+    fn before_is_judged_strictly_at_the_witnessed_upper_bound() {
+        assert!(before(Timestamp(10), Timestamp(9)));
+        assert!(!before(Timestamp(10), Timestamp(10)));
+        assert!(!before(Timestamp(10), Timestamp(11)));
     }
 
     #[test]

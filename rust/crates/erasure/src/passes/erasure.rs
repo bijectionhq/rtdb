@@ -614,7 +614,7 @@ fn still_owed(settled: &[(u64, Timestamp)], rest: &[u64]) -> Vec<(u64, Option<Ti
 /// Whether a fresh keeper upper bound puts `erase_by` within [`DEADLINE_MARGIN`].
 /// An unavailable round pages because the deadline may be near.
 pub(super) async fn within_margin(time: &KeeperTime, erase_by: Timestamp) -> bool {
-    time.witness_scope().await.map_or(true, |now| now.upper() >= paging_from(erase_by))
+    time.witness_scope().await.map_or(true, |now| !rtdb_value::lapse::before(paging_from(erase_by), now.upper()))
 }
 
 /// When work still owed to an erase due at `erase_by` starts to raise incidents.

@@ -150,6 +150,11 @@ enum LivePath {
 /// The keeper-witnessed time a recovery waits, from the first `Undecided` round, for an append still in flight to land
 /// at a quorum before it fences: it lets a transient loss settle live. It decides only when the fence comes, never
 /// whether an append is acknowledged, so it bears on progress, not safety.
+///
+/// Its deadline is Logkeeper's armed deadline on the first round's witnessed ceiling (`WitnessedDeadline::after`,
+/// `logkeeper_law::arm_deadline`) and a fence waits for a `Past` verdict of `judge_witness` on a later round: whatever
+/// this length, the fence comes no earlier than this long after that round began
+/// (Lean `RTDB.System.Assumptions.armed_wait_lapses_after_its_length`), and no host clock decides it.
 const UNDECIDED_WAIT: Duration = Duration::from_secs(2);
 
 /// The send a head lease runs from: the instant, on the seat's lease clock, an append left, and the clock bounds the

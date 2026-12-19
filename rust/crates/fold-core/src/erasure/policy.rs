@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lapse, timestamp::Timestamp};
 
 use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 
@@ -64,11 +64,14 @@ impl ErasurePolicy {
         Ok(Self { legal_bound, rewrite_bound, window, rewrite_throughput, ..self })
     }
 
-    /// The legal deadline of an erase admitted at `t_e`: `t_e` plus the legal bound.
-    pub fn erase_by(&self, t_e: Timestamp) -> Timestamp { add(t_e, self.legal_bound) }
+    /// The legal deadline of an erase admitted at `t_e`: the legal bound armed on `t_e` ([`lapse::deadline`], Logkeeper
+    /// `arm_deadline`), saturating at the end of time.
+    pub fn erase_by(&self, t_e: Timestamp) -> Timestamp { lapse::deadline(t_e, self.legal_bound) }
 
     /// The time by which the removal job must have taken up every file holding a unit closed by an erase due at `erase_by`
     /// and ordered its rewrite: the legal deadline less the rewrite bound. Rewrites run in the order of it.
+    /// A planning instant for the removal job's progress, never judged against keeper time: it decides when work starts,
+    /// not whether anything is served or released.
     pub fn rewrite_deadline(&self, erase_by: Timestamp) -> Timestamp { sub(erase_by, self.rewrite_bound) }
 
     /// The deadline a window's collection is keyed by: the rewrite deadline less one window, so that an erase whose key falls
@@ -132,15 +135,22 @@ impl EraseInflight {
     pub fn duration(self) -> Duration { self.0 }
 
     /// The keeper-witnessed instant from which work whose masks miss the erase admitted at `t_e` is no longer served: it is
-    /// served only while a witness places its round strictly before this instant ([`require_within`]).
+    /// served only while a witness places its round strictly before this instant ([`require_within`]). `T_INFLIGHT` armed
+    /// on `t_e` ([`lapse::deadline`], Logkeeper `arm_deadline`; `t_e` is assigned at or after its own round's witnessed
+    /// upper bound, `rtdb_tx::time::assign`), saturating at the end of time (Lean `RTDB.Erase.Inflight.deadline`).
     pub fn deadline(self, t_e: Timestamp) -> Timestamp {
-        Timestamp(t_e.0.saturating_add(i64::try_from(self.0.as_micros()).unwrap_or(i64::MAX)))
+        lapse::deadline(t_e, self.0)
     }
 
     /// The keeper time strictly before which the erase admitted at `t_e` must have become visible to every capture for
-    /// it to be acknowledged: its in-flight deadline less [`Self::DELIVERY_MARGIN`]. `None` below the timestamp range.
+    /// it to be acknowledged: `T_INFLIGHT` less [`Self::DELIVERY_MARGIN`] armed on `t_e` ([`lapse::arm`], Logkeeper
+    /// `arm_deadline`). The subtraction is of two budgets, never of a time: [`Self::MIN`] exceeds the margin, so it never
+    /// underflows. The budget is taken in whole microseconds rounded down, as [`Self::deadline`] takes `T_INFLIGHT`, so
+    /// the bound never passes the deadline less the margin. `None` past the timestamp range, which refuses the
+    /// acknowledgement.
     pub fn acknowledge_by(self, t_e: Timestamp) -> Option<Timestamp> {
-        self.deadline(t_e).0.checked_sub(micros(Self::DELIVERY_MARGIN)).map(Timestamp)
+        let budget = u64::try_from(self.0.saturating_sub(Self::DELIVERY_MARGIN).as_micros()).ok()?;
+        lapse::arm(t_e, Duration::from_micros(budget))
     }
 
     /// The erase acknowledgement bound (formerly Premise ledger X-16), checked: `witnessed_upper` is the upper bound of
@@ -149,8 +159,10 @@ impl EraseInflight {
     /// visible is then released by the erase's in-flight deadline. Refuses
     /// [`crate::errors::ERASE_ACKNOWLEDGED_LATE`] otherwise: the erase stands, but no receipt states a bound that was
     /// not met.
+    ///
+    /// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before`], `logkeeper_law::witness_before`).
     pub fn require_acknowledged(self, t_e: Timestamp, witnessed_upper: Timestamp) -> Result<()> {
-        if self.acknowledge_by(t_e).is_some_and(|by| witnessed_upper < by) { return Ok(()); }
+        if self.acknowledge_by(t_e).is_some_and(|by| lapse::before(by, witnessed_upper)) { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::ERASE_ACKNOWLEDGED_LATE, format!(
             "The erase admitted at {} became visible no earlier than {}, past its in-flight deadline {} less the delivery margin {:?}: \
              it stands, but its in-flight bound is not certified",
@@ -162,7 +174,7 @@ const _: () = assert!(EraseInflight::DELIVERY_MARGIN.as_micros() < EraseInflight
 
 fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
 
-fn add(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.saturating_add(micros(duration))) }
+fn add(time: Timestamp, duration: Duration) -> Timestamp { lapse::deadline(time, duration) }
 
 fn sub(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.saturating_sub(micros(duration))) }
 
@@ -173,8 +185,12 @@ fn sub(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.satu
 /// Under X-7 the witnessed upper bound is at or after the instant its round began, whichever `f` answering keepers are
 /// faulty, so served work was judged in a round that began before the deadline. A lower bound gives no such bound: one
 /// slow faulty answer drags it arbitrarily far back, and work would be served long after its deadline.
+///
+/// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before`], `logkeeper_law::witness_before`, Lean
+/// `RTDB.System.Assumptions.inflightServed`). It is true only at its witness (`before_forget_false`), so every serve
+/// judges a fresh one.
 pub fn require_within(deadline: Timestamp, witnessed_upper: Timestamp) -> Result<()> {
-    if witnessed_upper < deadline { return Ok(()); }
+    if lapse::before(deadline, witnessed_upper) { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS, format!(
         "This work's basis predates an acknowledged erase whose in-flight deadline {} no keeper witness places it before: re-open it",
         deadline.0)))
@@ -234,10 +250,12 @@ mod tests {
     }
 
     #[test]
-    fn an_acknowledgement_bound_below_the_timestamp_range_refuses() {
-        let t_e = Timestamp(i64::MIN);
+    fn an_acknowledgement_bound_past_the_timestamp_range_refuses() {
+        let t_e = Timestamp(i64::MAX - 1);
         assert_eq!(EraseInflight::DEFAULT.acknowledge_by(t_e), None);
         assert_eq!(EraseInflight::DEFAULT.require_acknowledged(t_e, Timestamp(i64::MIN)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
+        let low = Timestamp(i64::MIN);
+        assert!(EraseInflight::DEFAULT.acknowledge_by(low).is_some(), "the bound is armed on t_e, so no time is subtracted");
     }
 
     #[test]

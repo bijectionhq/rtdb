@@ -32,9 +32,9 @@ impl Forks<'_> {
                 if let Some(pin) = self.database.head().meta.pin(&name)
                     && let (Some(enrollment), Some(_)) = (pin.at, pin.cursor_started)
                     && pin.after == Some(after.0) && pin.holds(Some(witnessed.lower()))
-                    // Inside its notice (`witnessed.upper() >= warn_at`, the exact boundary that warns the
-                    // consumer) a repeat is a re-enrollment, a fresh hold that supersedes this one (R62).
-                    && witnessed.upper() < CursorPinWindow::from_expiry(pin.expires).warn_at
+                    // Inside its notice (no keeper witness places it before `warn_at`, the exact boundary that warns
+                    // the consumer) a repeat is a re-enrollment, a fresh hold that supersedes this one (R62).
+                    && rtdb_value::lapse::before(CursorPinWindow::from_expiry(pin.expires).warn_at, witnessed.upper())
                 {
                     return Ok(CursorPinGrant {
                         enrollment: rtdb_value::coord::Version(enrollment), window: CursorPinWindow::from_expiry(pin.expires),

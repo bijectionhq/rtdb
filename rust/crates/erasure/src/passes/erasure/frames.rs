@@ -31,8 +31,8 @@ pub type FrameStanding = Standing<FramesHeld>;
 impl<H> Standing<H> {
     pub(super) fn owed(held: H, erase_by: Timestamp, now: Witnessed) -> Self {
         let paging = paging_from(erase_by);
-        let next = now.upper().0.saturating_add(i64::try_from(REVIEW.as_micros()).unwrap_or(i64::MAX));
-        Self::Owed { held, erase_by, review: Timestamp(next).min(paging), late: now.upper() >= paging }
+        let next = rtdb_value::lapse::deadline(now.upper(), REVIEW);
+        Self::Owed { held, erase_by, review: next.min(paging), late: !rtdb_value::lapse::before(paging, now.upper()) }
     }
 }
 

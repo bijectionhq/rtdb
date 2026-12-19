@@ -411,7 +411,7 @@ impl HeadAccess {
         };
         let seal = evidence.sealed_batch.as_deref().and_then(WriterSeal::decode);
         let now = KeeperTime::new(&log).witness().await?;
-        if now.lower() >= retain_until {
+        if rtdb_value::lapse::lapsed(retain_until, Some(now.lower())) {
             return Err(SealedChangesError::HoldExpired);
         }
         if reader.opener.disposed(database).await? {

@@ -171,15 +171,16 @@ impl WitnessedDeadline {
         Self::after(now, now.key_lease_wait())
     }
 
-    /// Computes a deadline `duration` after the witnessed upper bound so the deadline cannot expire early.
+    /// The deadline `duration` after the witnessed upper bound, so it cannot expire early: Logkeeper's armed deadline
+    /// ([`logkeeper_contract::arm_deadline`], Lean `Logkeeper.WitnessedTime.Witness.arm`, laws `ArmSound` and
+    /// `ArmTight`), `duration` in whole microseconds rounded up. Refuses `DEADLINE_OVERFLOW` past the timestamp range.
     pub fn after(now: Witnessed, duration: Duration) -> Result<Self> {
-        let delta = i64::try_from(duration.as_micros()).map_err(|_| {
+        let delta = u64::try_from(duration.as_micros() + u128::from(duration.subsec_nanos() % 1_000 != 0)).map_err(|_| {
             Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The witnessed deadline duration exceeds the timestamp range")
         })?;
-        let micros = now.upper().0.checked_add(delta).ok_or_else(|| {
+        logkeeper_contract::arm_deadline(Some(now.upper().0), delta).map(|micros| Self(Timestamp(micros))).ok_or_else(|| {
             Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The witnessed deadline exceeds the timestamp range")
-        })?;
-        Ok(Self(Timestamp(micros)))
+        })
     }
 
     pub const fn as_timestamp(self) -> Timestamp {
@@ -612,6 +613,9 @@ mod tests {
 
         let high = Witnessed::from_verified_with_bounds(Timestamp(i64::MAX - 5), Timestamp(i64::MAX), ClockBounds::DEFAULT).unwrap();
         assert!(WitnessedDeadline::after(high, Duration::from_micros(1)).is_err());
+        assert_eq!(WitnessedDeadline::after(high, Duration::ZERO).unwrap(), WitnessedDeadline::from_micros(i64::MAX));
+        assert_eq!(WitnessedDeadline::after(now, Duration::from_nanos(50_001)).unwrap(), WitnessedDeadline::from_micros(251),
+            "a part microsecond arms one microsecond later, never earlier");
     }
 
     #[test]
