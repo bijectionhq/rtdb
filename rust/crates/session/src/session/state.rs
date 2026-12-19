@@ -1009,13 +1009,11 @@ fn head_covers(head: Option<TransactionKey>, requested: Instant) -> bool {
     requested <= Timestamp::MIN.into() || head.is_some_and(|head| requested <= head.system_time.into())
 }
 
+/// The requested system time is after the latest completed transaction. The text names neither: the requested time
+/// and the latest transaction's id and system time are the `system-time` and `latest-completed-tx` context fields
+/// callers read.
 fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anomaly {
-    let instant = |time: Instant| time.to_iso_string().unwrap_or_else(|_| format!("{time:?}"));
-    let latest_text = latest.map_or_else(
-        || "nil".to_owned(),
-        |key| format!("#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{}\"}}", key.tx_id.0, instant(key.system_time.into())),
-    );
-    let error = Anomaly::from_code(crate::errors::UNINDEXED_TX, format!("system-time ({}) is after the latest completed tx ({latest_text})", instant(requested)));
+    let error = Anomaly::from_code(crate::errors::UNINDEXED_TX, "The requested system time is after the latest completed transaction");
     let context = || -> Result<Anomaly> {
         let latest = match latest {
             None => serde_json::Value::Null,
@@ -1030,4 +1028,23 @@ fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anomaly {
             .with_context("system-time", serde_json::Value::String(requested.to_iso_string()?)))
     };
     context().unwrap_or(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::position::TxId;
+
+    use super::*;
+
+    #[test]
+    fn an_unindexed_read_names_no_position_in_its_text() {
+        let requested = Instant::from(Timestamp(1_609_459_200_000_000));
+        let latest = TransactionKey { tx_id: TxId(4_242), system_time: Timestamp(1_577_836_800_000_000) };
+        let error = unindexed_tx(requested, Some(latest));
+        let rendered = error.to_string();
+        assert!(!error.message.as_deref().unwrap_or_default().chars().any(|c| c.is_ascii_digit()), "{rendered}");
+        assert!(!rendered.contains("4242"), "{rendered}");
+        assert_eq!(error.context["latest-completed-tx"]["tx-id"], 4_242);
+        assert_eq!(error.context["system-time"], "2021-01-01T00:00:00Z");
+    }
 }

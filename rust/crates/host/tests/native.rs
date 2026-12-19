@@ -903,7 +903,7 @@ async fn a_uri_reads_back_as_its_stored_text() {
 }
 
 #[tokio::test]
-async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
+async fn a_read_basis_after_the_latest_completed_tx_names_both_instants_in_context() {
     let placed = placed().await;
     let node = &placed.node;
     let cancellation = CancellationToken::new();
@@ -914,7 +914,8 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
         await_floor: None,
         snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
     let error = node.query_context("rtdb", &basis_at(1_577_836_800_000_000), &placed::principal().await, &cancellation).await.err().unwrap();
-    assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));
+    let message = Some("The requested system time is after the latest completed transaction");
+    assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", message));
     assert_eq!(serde_json::Value::Object(error.context.clone().into_iter().collect()), serde_json::json!({
         "latest-completed-tx": null,
         "system-time": "2020-01-01T00:00:00Z",
@@ -924,8 +925,11 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     assert_eq!(latest.system_time, receipt.system_time);
     let error = node.query_context("rtdb", &basis_at(1_609_459_200_000_000), &placed::principal().await, &cancellation).await.err().unwrap();
     let latest_time = rtdb_value::instant_text::Instant::from(latest.system_time).to_iso_string().unwrap();
-    let expected = format!("system-time (2021-01-01T00:00:00Z) is after the latest completed tx (#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{latest_time}\"}})", latest.tx_id.0);
-    assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", Some(expected.as_str())));
+    assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", message));
+    assert_eq!(serde_json::Value::Object(error.context.clone().into_iter().collect()), serde_json::json!({
+        "latest-completed-tx": {"tx-id": latest.tx_id.0, "system-time": latest_time},
+        "system-time": "2021-01-01T00:00:00Z",
+    }));
     placed.stop().await;
 }
 
