@@ -841,8 +841,9 @@ impl PublicationKeys {
             let mut objects = self.objects.lock().await;
             let name = object.as_str();
             objects.adopted.remove(name);
-            let allocated = match (objects.ordinals.get(name), self.allocation) {
-                (Some(ordinal), _) => Some(*ordinal),
+            let known = objects.ordinals.get(name).copied();
+            let allocated = match (known, self.allocation) {
+                (Some(ordinal), _) => Some(ordinal),
                 (None, Allocation::Private) => {
                     let next = u16::try_from(objects.ordinals.len())
                         .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&self.id))))?;
@@ -900,8 +901,9 @@ impl PublicationKeys {
     }
 
     /// Withdraws `object` from this keyring's names: its upload found the key already holding a unit sealed under
-    /// `original`, whose coverage stays with `original`'s keyring ([`UnitKeyrings::cover`]). The ordinal `assign` gave `object` stays reserved and is never
-    /// named, so this keyring names only units it sealed. A unit this keyring sealed itself stays named.
+    /// `original`, whose coverage stays with `original`'s keyring ([`UnitKeyrings::cover`]). The ordinal `assign` gave
+    /// `object` stays reserved and is never named, so this keyring names only units it sealed. A unit this keyring sealed
+    /// itself stays named.
     pub async fn adopted(&self, object: &ObjectKey, original: UnitSeal) {
         if original.ring() == self.ring() {
             return;
