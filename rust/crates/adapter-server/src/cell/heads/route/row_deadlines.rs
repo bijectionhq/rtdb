@@ -292,7 +292,7 @@ impl BoundHeads {
             access: &'a HeadAccess,
             capability: &'a rtdb_trust::trust_roots::AdmittedCapability,
             member: Option<rtdb_domain::tenant::TenantMember<'a>>,
-            now: rtdb_effects::WallTime,
+            now: logkeeper_contract::effects::WallTime,
             readable: std::collections::BTreeMap<Db, bool>,
         }
         #[async_trait::async_trait]

@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLock}, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_effects::{Monotonic, Tick};
+use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_fold_persisted::{HeadState};
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, EraseHead, EraseInflight, require_within};
@@ -82,7 +82,7 @@ impl ReadCutProgress {
                 changed = applied.changed() => changed.map_err(|_| crate::replica::replica_closed()),
                 () = clock.sleep_until(deadline) => Ok(()),
             },
-            Self::Attachment(applied) => applied.changed(deadline.into_tokio()).await,
+            Self::Attachment(applied) => applied.changed(tokio::time::Instant::from_std(deadline.into_std())).await,
             Self::Fixed => Ok(()),
         }
     }

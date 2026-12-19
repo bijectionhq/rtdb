@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
-use rtdb_effects::{Monotonic, Tick};
+use logkeeper_contract::effects::{Monotonic, Tick};
 
 use crate::error::{Error, LeaseCutoff, Result};
 
@@ -206,15 +206,15 @@ mod tests {
 
     impl Monotonic for OffsetClock {
         fn now(&self) -> Tick {
-            Tick::from_tokio(tokio::time::Instant::now()) + self.0
+            Tick::from_std((tokio::time::Instant::now()).into_std()) + self.0
         }
-        fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> {
-            Box::pin(tokio::time::sleep_until((deadline - self.0).into_tokio()))
+        fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> {
+            Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std((deadline - self.0).into_std())))
         }
-        fn yield_now(&self) -> rtdb_effects::Pause<'_> {
+        fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> {
             Box::pin(tokio::task::yield_now())
         }
-        fn cooperate(&self) -> rtdb_effects::Pause<'_> {
+        fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> {
             self.yield_now()
         }
     }

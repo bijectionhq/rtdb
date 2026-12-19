@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
-pub fn wall_millis(wall: &dyn rtdb_effects::WallClock) -> i64 {
+pub fn wall_millis(wall: &dyn logkeeper_contract::effects::WallClock) -> i64 {
     wall.now().as_millis().max(0)
 }
 

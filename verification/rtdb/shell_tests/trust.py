@@ -1206,7 +1206,7 @@ class TrustShellTests(ShellCase):
             (MINT, "monotonic.through_suspend()?", "Duration::ZERO"),
             (MINT, "Some(Self::bounded(ReleaseWindow { sampled, clock: SuspendSample::ThroughSuspend(through_suspend), allowance }))",
              "Some(Self::for_configured_read())"),
-            (MINT, "SuspendSample::ThroughSuspend(through_suspend)", "SuspendSample::Wall(rtdb_effects::WallTime::MAX)"),
+            (MINT, "SuspendSample::ThroughSuspend(through_suspend)", "SuspendSample::Wall(logkeeper_contract::effects::WallTime::MAX)"),
             ("the stream spends a bounded release before admitting a remote cutoff",
              "if release.windows().is_empty() {", "if false {"),
             ("the stream spends a bounded release before admitting a remote cutoff",

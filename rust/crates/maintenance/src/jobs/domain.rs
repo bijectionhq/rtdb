@@ -12,7 +12,7 @@
 use std::sync::{Arc, Mutex};
 
 use futures::TryStreamExt;
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, roots::FollowedSuccessors};
@@ -1451,7 +1451,7 @@ mod tests {
             DerivedKinds::default(),
             Arc::clone(&memory),
             64 << 20,
-            Arc::new(rtdb_effects::system::SystemEffects::new()), Arc::new(ErasureNotCovered),
+            rtdb_effects::system::monotonic(), Arc::new(ErasureNotCovered),
         );
         assert_eq!(jobs.cold_tier_policy(), Some(ColdTierPolicy::default()));
         let archive_cfg = jobs.merge_config_for(&head_meta, &archive_table);

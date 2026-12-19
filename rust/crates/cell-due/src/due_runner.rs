@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_store::register::{Db, Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 use tokio::sync::{Notify, Semaphore, broadcast, watch};
@@ -605,7 +605,7 @@ impl DueRunner {
             tokio::select! {
                 _ = cancellation.cancelled() => break,
                 _ = self.notice.notified() => {
-                    let now = self.monotonic.now().into_tokio();
+                    let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
                     let _ = self.run_in_memory_due(now).await;
                 }
                 _ = self.registers.timer_notices().topology().notified() => {
@@ -638,7 +638,7 @@ impl DueRunner {
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    let now = self.monotonic.now().into_tokio();
+                    let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
                     let _ = self.run_in_memory_due(now).await;
                 }
             }

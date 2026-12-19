@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_blob::Tag;

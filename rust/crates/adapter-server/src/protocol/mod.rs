@@ -69,16 +69,16 @@ pub use status::{
 pub(crate) struct TestClock;
 
 #[cfg(test)]
-impl rtdb_effects::Monotonic for TestClock {
-    fn now(&self) -> rtdb_effects::Tick { rtdb_effects::Tick::from_tokio(tokio::time::Instant::now()) }
-    fn sleep_until(&self, deadline: rtdb_effects::Tick) -> rtdb_effects::Pause<'_> {
-        Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+impl logkeeper_contract::effects::Monotonic for TestClock {
+    fn now(&self) -> logkeeper_contract::effects::Tick { logkeeper_contract::effects::Tick::from_std((tokio::time::Instant::now()).into_std()) }
+    fn sleep_until(&self, deadline: logkeeper_contract::effects::Tick) -> logkeeper_contract::effects::Pause<'_> {
+        Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
     }
-    fn yield_now(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-    fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+    fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+    fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
 }
 
 #[cfg(test)]
-impl rtdb_effects::WallClock for TestClock {
-    fn now(&self) -> rtdb_effects::WallTime { rtdb_effects::WallTime::from_system_time(std::time::SystemTime::now()) }
+impl logkeeper_contract::effects::WallClock for TestClock {
+    fn now(&self) -> logkeeper_contract::effects::WallTime { logkeeper_contract::effects::WallTime::from_system_time(std::time::SystemTime::now()) }
 }

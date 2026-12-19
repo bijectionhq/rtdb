@@ -36,11 +36,8 @@ use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::seat::Seat;
 use rtdb_database::attached::AttachmentGeneration;
-use rtdb_effects::{
-    WallClock, WallTime,
-    buggify::{BuggifyConfig, BuggifyGuard},
-    deterministic::{DeterministicEffects, FaultPlan, Seed},
-};
+use logkeeper_contract::effects::{WallClock, WallTime};
+use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
 use rtdb_net::{NetAddress, NetStream};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
@@ -371,7 +368,7 @@ struct SimPgServer {
     server_task: JoinHandle<Result<()>>,
     seat: Seat,
     cell: HostedCell,
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     next_conn: AtomicU64,
 }
 

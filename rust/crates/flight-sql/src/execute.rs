@@ -693,13 +693,13 @@ impl Service {
             .as_ref()
             .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated))
             .transpose()?;
-        let deadline = admission.retention_deadline().map(rtdb_effects::Tick::into_tokio);
+        let deadline = admission.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
         let cursor = within(deadline, Box::pin(open_query(&prepared, admission, params.as_deref(), &isolated))).await?;
         let context = cursor.statement_read();
         if let Some((database, slice, _)) = &partition_meta {
             context.require_erasure_digest(database, slice.erase_mask_digest).map_err(status)?;
         }
-        let deadline = context.retention_deadline().map(rtdb_effects::Tick::into_tokio);
+        let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
         Ok((cursor, Redemption {
             auth: RedemptionAuth::Stateless {
                 database: run.database.clone(),
@@ -779,7 +779,7 @@ impl Service {
                 if prepared.is_dml() { return Err(invalid_ticket()); }
                 let params = query.params.as_ref()
                     .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-                let deadline = context.retention_deadline().map(rtdb_effects::Tick::into_tokio);
+                let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
                 within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), self.memory()))).await?
             }
             (Ticket::PartitionRun(run), None) => {
@@ -814,7 +814,7 @@ impl Service {
                 let isolated = self.analytical_memory();
                 let params = run.params.as_ref()
                     .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated)).transpose()?;
-                let deadline = context.retention_deadline().map(rtdb_effects::Tick::into_tokio);
+                let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
                 let cursor = within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), &isolated))).await?;
                 let read_ctx = cursor.statement_read();
                 if let Some(expected_scope) = run.basis.reader_scope_digest
@@ -856,7 +856,7 @@ impl Service {
                     if prepared.is_dml() { return Err(invalid_ticket()); }
                     let params = run.params.as_ref()
                         .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-                    let deadline = context.retention_deadline().map(rtdb_effects::Tick::into_tokio);
+                    let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
                     within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), self.memory()))).await?
                 } else {
                     context.clock_result().map_err(status)?
@@ -865,7 +865,7 @@ impl Service {
             _ => return Err(invalid_ticket()),
         };
         let context = cursor.statement_read();
-        let deadline = context.retention_deadline().map(rtdb_effects::Tick::into_tokio);
+        let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
         Ok(Some((cursor, Redemption {
             auth: RedemptionAuth::Catalog(connection),
             _cancel: cancel,

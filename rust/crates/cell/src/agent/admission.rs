@@ -314,7 +314,7 @@ const MAX_OBSERVED: usize = 256;
 /// Monitor Object: the node's admission state, which queued requests wait on via a fair per-DB
 /// Deficit Round-Robin wake queue. Every release wakes only the next fair database's front waiter.
 pub struct Admission {
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     options: AdmissionOptions,
     state: Mutex<State>,
 }
@@ -347,8 +347,8 @@ impl Drop for WaiterGuard<'_> {
 }
 
 impl Admission {
-    pub fn new(options: AdmissionOptions, monotonic: Arc<dyn rtdb_effects::Monotonic>) -> Self {
-        let now = monotonic.now().into_tokio();
+    pub fn new(options: AdmissionOptions, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
+        let now = tokio::time::Instant::from_std(monotonic.now().into_std());
         Self {
             monotonic,
             state: Mutex::new(State {
@@ -371,7 +371,7 @@ impl Admission {
     pub async fn admit(&self, activation: Activation, database: Uuid, prefix: u8, load: impl Fn() -> Load)
         -> std::result::Result<Admitted<'_>, ResidencyOverload>
     {
-        let deadline = self.monotonic.now().into_tokio() + self.options.queue_within;
+        let deadline = tokio::time::Instant::from_std(self.monotonic.now().into_std()) + self.options.queue_within;
         let mut guard = WaiterGuard { admission: self, database, entry: None };
         loop {
             let decision = self.step(activation, database, prefix, load(), &mut guard.entry);
@@ -380,7 +380,7 @@ impl Admission {
                 Decision::Refuse(cause) => return Err(cause),
                 Decision::Queue(_) => {}
             }
-            let now = self.monotonic.now().into_tokio();
+            let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
             if now >= deadline {
                 drop(guard);
                 return Err(ResidencyOverload::WakesInFlight);
@@ -404,7 +404,7 @@ impl Admission {
 
     pub(super) fn utilization(&self, load: Load, memory_limit: u64) -> f64 {
         let options = &self.options;
-        let now = self.monotonic.now().into_tokio();
+        let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let state = self.state.lock();
         let tokens = state.geneses.tokens_at(options.geneses_per_second, now);
         let genesis_used = if tokens < 1.0 {
@@ -430,7 +430,7 @@ impl Admission {
         waiter: &mut Option<(u64, Arc<Notify>)>,
     ) -> Decision {
         let options = &self.options;
-        let now = self.monotonic.now().into_tokio();
+        let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let mut state = self.state.lock();
         let state = &mut *state;
         // Respect a pending fair DRR wakeup grant so a timer tick on another waiter cannot steal a sibling DB's slot.

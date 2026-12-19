@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use rtdb_database::read_progress::AppliedProgress;
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -20,7 +20,7 @@ where
         loop {
             applied.mark_seen();
             if applied_time().await?.map_or(time == Timestamp::MIN, |applied| applied >= time) { return Ok(()); }
-            if monotonic.now().into_tokio() >= deadline {
+            if tokio::time::Instant::from_std(monotonic.now().into_std()) >= deadline {
                 return Err(Anomaly::from_code(crate::errors::AWAIT_TX_TIMEOUT, "Timed out awaiting indexed progress"));
             }
             applied.changed(deadline).await?;

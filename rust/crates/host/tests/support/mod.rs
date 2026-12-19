@@ -285,14 +285,14 @@ impl CellMedia {
     }
 
     /// A cell on `seed` anchored at `epoch` under `faults`.
-    pub fn with_epoch(seed: Seed, epoch: rtdb_effects::WallTime, faults: FaultPlan) -> Result<Self> {
+    pub fn with_epoch(seed: Seed, epoch: logkeeper_contract::effects::WallTime, faults: FaultPlan) -> Result<Self> {
         Self::with_epoch_and_clock_bounds(seed, epoch, logkeeper_contract::ClockBounds::DEFAULT, faults)
     }
 
     /// A cell on `seed` anchored at `epoch` with explicit keeper X-7 `clock_bounds` under `faults`.
     pub fn with_epoch_and_clock_bounds(
         seed: Seed,
-        epoch: rtdb_effects::WallTime,
+        epoch: logkeeper_contract::effects::WallTime,
         clock_bounds: logkeeper_contract::ClockBounds,
         faults: FaultPlan,
     ) -> Result<Self> {

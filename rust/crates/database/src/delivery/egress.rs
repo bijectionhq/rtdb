@@ -16,7 +16,7 @@ use std::{
 };
 
 use futures::task::AtomicWaker;
-use rtdb_effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_trust::release::AnswerRelease;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -151,7 +151,7 @@ impl EgressGate {
     /// Whether the stream may still hand a frame to HTTP/2; registers `cx` to be woken when its cutoff passes.
     pub fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if let Some(cutoff) = self.egress.cutoff(cx)? {
-            let cutoff = cutoff.instant().into_tokio();
+            let cutoff = tokio::time::Instant::from_std(cutoff.instant().into_std());
             let timer = self.timer.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(cutoff)));
             if timer.deadline() != cutoff {
                 timer.as_mut().reset(cutoff);

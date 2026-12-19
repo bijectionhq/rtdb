@@ -21,7 +21,7 @@ use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_database::attached::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
-use rtdb_effects::{WallClock, WallTime};
+use logkeeper_contract::effects::{WallClock, WallTime};
 use crate::fixtures::hosted_cell::HostedCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::{error::Result, id::{TableIids, TableRef}, timestamp::Timestamp};
@@ -437,7 +437,7 @@ pub async fn bind_flight(
     ports: FlightPorts,
     sessions: rtdb_session::host::SessionHost,
     auth: Arc<Authenticator>,
-    wall: Arc<dyn rtdb_effects::WallClock>,
+    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     tls: Option<rustls::ServerConfig>,
 ) -> Result<(FlightServer, FlightDriver, rtdb_net::listen::Listening)> {
     use rtdb_net::{Acceptance, Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};

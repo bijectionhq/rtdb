@@ -31,7 +31,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use logkeeper_contract::{Lsn, Predecessor, SegmentId};
-use rtdb_effects::Tick;
+use logkeeper_contract::effects::Tick;
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 use rtdb_log::SegmentLogError;
 use rtdb_store::register::{Cell, Db, RegisterStore};
@@ -381,7 +381,7 @@ impl Work {
 
     async fn prepare(
         &self, snapshot: &DecisionSnapshot, seat: Option<&rtdb_log::segment_log::SeatedLog>,
-        wall: &dyn rtdb_effects::WallClock, features: &'static [&'static str],
+        wall: &dyn logkeeper_contract::effects::WallClock, features: &'static [&'static str],
         buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let mut admission = Admission::read(memory)?;
@@ -416,7 +416,7 @@ impl Work {
     /// Retained reads and decisions keep their original mark for validation.
     async fn refresh(
         &mut self, snapshot: &DecisionSnapshot, cohort: &RefreshCohort, partial: Option<decisions::Repair>,
-        wall: &dyn rtdb_effects::WallClock, features: &'static [&'static str], buffers: &Arc<BufferPool>,
+        wall: &dyn logkeeper_contract::effects::WallClock, features: &'static [&'static str], buffers: &Arc<BufferPool>,
         memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
@@ -547,8 +547,8 @@ pub struct WriterHandle {
     _task: WriterActor,
     database_id: [u8; 16],
     lineage_keys: rtdb_keys::lineage::LineageKeys,
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    wall: Arc<dyn rtdb_effects::WallClock>,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     tokens: Arc<dyn TokenKeyRing>,
     answer_holds: std::sync::OnceLock<Arc<dyn rtdb_tx::transact::AnswerHolds>>,
     write_features: &'static [&'static str],
@@ -672,8 +672,8 @@ impl WriterHandle {
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { &self.lineage_keys }
-    pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
-    pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
+    pub fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { Arc::clone(&self.monotonic) }
+    pub fn wall(&self) -> Arc<dyn logkeeper_contract::effects::WallClock> { Arc::clone(&self.wall) }
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
@@ -2402,9 +2402,9 @@ fn binding_caller_end(
 }
 
 fn binding_park_end(
-    now: rtdb_effects::monotonic::Tick, wall_micros: i64, caller_end: Option<Timestamp>,
-    previous_end: Option<rtdb_effects::monotonic::Tick>,
-) -> rtdb_effects::monotonic::Tick {
+    now: logkeeper_contract::effects::Tick, wall_micros: i64, caller_end: Option<Timestamp>,
+    previous_end: Option<logkeeper_contract::effects::Tick>,
+) -> logkeeper_contract::effects::Tick {
     use std::time::Duration;
 
     // X8 plus one owner failover interval.
@@ -3470,7 +3470,7 @@ mod run_state_tests {
     #[test]
     fn recovery_ship_schedule_prioritizes_unattempted_then_earliest_retry_and_prunes_stale_tail() {
         let mut schedule = RecoveryShipSchedule::default();
-        let now = Tick::from_tokio(tokio::time::Instant::now());
+        let now = Tick::from_std((tokio::time::Instant::now()).into_std());
         let s1 = SegmentId(1);
         let s2 = SegmentId(2);
         let s3 = SegmentId(3);
@@ -3549,7 +3549,7 @@ mod run_state_tests {
     #[test]
     fn writer_recovery_schedule_backs_off_and_resets_when_serving() {
         let mut schedule = WriterRecoverySchedule::default();
-        let t0 = Tick::from_tokio(tokio::time::Instant::now());
+        let t0 = Tick::from_std((tokio::time::Instant::now()).into_std());
 
         assert_eq!(schedule.sync(false, t0), None);
         let due1 = schedule.sync(true, t0).expect("arms initial retry");

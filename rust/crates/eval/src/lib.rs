@@ -76,7 +76,7 @@ mod tests {
             snapshot_token: None,
             timezone: ZoneId::utc(),
             statement_instant: StatementInstant::pinned(Instant::new(1_700_000_000, 0).unwrap()),
-            entropy: effects.entropy().as_ref(),
+            entropy: Some(effects.entropy().as_ref()),
             budget,
             allocation,
             cancellation: &NeverCancelled,
@@ -235,8 +235,8 @@ mod tests {
         #[derive(Default)]
         struct Draws(AtomicUsize);
 
-        impl rtdb_effects::Entropy for Draws {
-            fn fill_bytes(&self, dest: &mut [u8]) -> rtdb_value::error::Result<()> {
+        impl logkeeper_contract::effects::Entropy for Draws {
+            fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
                 let draw = [1u64 << 62, 3u64 << 62][self.0.fetch_add(1, Ordering::Relaxed)];
                 dest.copy_from_slice(&draw.to_le_bytes());
                 Ok(())
@@ -260,12 +260,12 @@ mod tests {
             let schema = Schema::default();
             let params = BoundParameters::empty();
             let row_draws = Draws::default();
-            let row_ctx = EvalContext { entropy: &row_draws, ..test_ctx(&effects, &budget, &scope, &path) };
+            let row_ctx = EvalContext { entropy: Some(&row_draws), ..test_ctx(&effects, &budget, &scope, &path) };
             assert_eq!(evaluate(&expr, &schema, &[], &params, &row_ctx).unwrap(), Value::Bool(expected));
             assert_eq!(row_draws.0.load(Ordering::Relaxed), draw_count);
 
             let column_draws = Draws::default();
-            let column_ctx = EvalContext { entropy: &column_draws, ..test_ctx(&effects, &budget, &scope, &path) };
+            let column_ctx = EvalContext { entropy: Some(&column_draws), ..test_ctx(&effects, &budget, &scope, &path) };
             let program = Program::bind_builtin(&expr, &schema).unwrap();
             let batch = ColumnBatch::with_column_capacity(1, 0, &budget).unwrap();
             let mut run = ProgramRun::with_builtins(&program, &params);

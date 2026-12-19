@@ -2,7 +2,7 @@ use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, logkeeper_contract::effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};

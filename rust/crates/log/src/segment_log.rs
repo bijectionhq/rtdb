@@ -1810,7 +1810,7 @@ pub struct CompletedAppend {
     writer: Arc<crate::seat::Seat>,
     sent_stand: Arc<crate::seat::Stand>,
     landed: Option<Landed>,
-    completed: rtdb_effects::Tick,
+    completed: logkeeper_contract::effects::Tick,
 }
 
 impl CompletedAppend {

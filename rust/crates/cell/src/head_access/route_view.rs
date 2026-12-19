@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 
 use futures::{StreamExt, stream};
-use rtdb_effects::{Monotonic, Tick};
+use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, watch};
@@ -169,7 +169,6 @@ impl RouteViewFollower {
 #[cfg(test)]
 mod tests {
     use futures::{pin_mut, poll};
-    use rtdb_effects::system::SystemEffects;
     use rtdb_store::register::NodeId;
 
     use super::*;
@@ -179,7 +178,7 @@ mod tests {
     #[tokio::test]
     async fn held_routes_park_and_share_a_page_only_from_their_pool() {
         let view = RouteView::default();
-        let clock = SystemEffects::new();
+        let clock = rtdb_effects::system::monotonic();
         let after = RoutePosition(2);
         let pool = Pool::new("one");
         let other_pool = Pool::new("two");
@@ -205,7 +204,7 @@ mod tests {
     #[tokio::test]
     async fn a_held_route_at_its_deadline_releases_its_interest() {
         let view = RouteView::default();
-        let clock = SystemEffects::new();
+        let clock = rtdb_effects::system::monotonic();
         let pool = Pool::new("one");
         let page = view.hold(&pool, RoutePosition::ORIGIN, 1, &clock, clock.now()).await.unwrap();
         assert_eq!(page, RouteChanges::Page(Vec::new()));

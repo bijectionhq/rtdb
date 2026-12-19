@@ -91,7 +91,7 @@ impl MemoryMedia {
         // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
         let authority = if simulated {
             let mut ca_seed = [0u8; 32];
-            effects.entropy().fill_bytes(&mut ca_seed)?;
+            effects.entropy().fill_bytes(&mut ca_seed).map_err(rtdb_effects::entropy_failed)?;
             LocalAuthority::serving_with_seed(
                 Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?, &ca_seed,
             )?
@@ -101,7 +101,7 @@ impl MemoryMedia {
             )?
         };
         let mut kms_key = [0; 32];
-        effects.entropy().fill_bytes(&mut kms_key)?;
+        effects.entropy().fill_bytes(&mut kms_key).map_err(rtdb_effects::entropy_failed)?;
         let key_home = KeyHomeMedia::new(
             StorageDomain::new(MEMORY_DOMAIN)?,
             Arc::new(keyhome::MemoryKeyBucket::new("primary")),
@@ -201,7 +201,7 @@ impl MemoryMedia {
     /// Issues and spawns renewal for a fresh identity in `pool`: a member's, a read follower's or an analytical reader's.
     async fn issue_identity(&self, pool: &str, role: PoolRole) -> Result<(NodeIdentity, Certification)> {
         let mut node = [0; 16];
-        self.effects.entropy().fill_bytes(&mut node)?;
+        self.effects.entropy().fill_bytes(&mut node).map_err(rtdb_effects::entropy_failed)?;
         let node = rtdb_domain::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
         let scope = PoolAddress::new(MEMORY_CELL, pool)?;
         let subject = NodeSubject::of_role(node, scope, role)?;

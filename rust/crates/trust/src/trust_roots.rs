@@ -1,7 +1,7 @@
 use std::{sync::{Arc, Mutex}, time::Duration};
 
 use rtdb_crypto::{KeyDigest, signed::Signed};
-use rtdb_effects::{Monotonic, Tick, WallTime};
+use logkeeper_contract::effects::{Monotonic, Tick, WallTime};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_domain::admission::{AuthorityPosition};
 use rtdb_domain::{
@@ -703,7 +703,7 @@ mod tests {
         let fresh_until = read.fresh_until();
         let release = read.into_answer_release(&capability, sampled, now).unwrap();
         let [window] = release.windows() else { panic!("a read permit releases under exactly its own window") };
-        assert_eq!((window.sampled, window.clock), (sampled, rtdb_effects::SuspendSample::Wall(now)));
+        assert_eq!((window.sampled, window.clock), (sampled, logkeeper_contract::effects::SuspendSample::Wall(now)));
         assert!(window.allowance <= fresh_until.checked_duration_since(sampled).unwrap());
         assert!(window.allowance <= Duration::from_micros(9_999_999));
 

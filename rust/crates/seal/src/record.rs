@@ -1,5 +1,5 @@
 use rtdb_crypto::symmetric::{Aes256Siv, SIV_TAG_BYTES, hkdf_sha256};
-use rtdb_effects::Entropy;
+use logkeeper_contract::effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
@@ -46,7 +46,7 @@ impl Record {
             NonceMode::Derived => header.push(MODE_DERIVED),
             NonceMode::Random(entropy) => {
                 let mut nonce = [0u8; NONCE_BYTES];
-                entropy.fill_bytes(&mut nonce)?;
+                entropy.fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
                 header.push(MODE_RANDOM);
                 header.extend_from_slice(&nonce);
             }
@@ -139,14 +139,14 @@ mod tests {
     }
 
     impl Entropy for FixedEntropy {
-        fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
+        fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), logkeeper_contract::effects::EntropyFailed> {
             for byte in dest.iter_mut() {
                 *byte = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             Ok(())
         }
 
-        fn draw_u64(&self) -> Result<u64> {
+        fn draw_u64(&self) -> std::result::Result<u64, logkeeper_contract::effects::EntropyFailed> {
             let mut bytes = [0u8; 8];
             self.fill_bytes(&mut bytes)?;
             Ok(u64::from_le_bytes(bytes))

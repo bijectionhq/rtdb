@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
-use rtdb_effects::{WallClock, WallTime};
+use logkeeper_contract::effects::{WallClock, WallTime};
 use rtdb_value::error::{Kind, Result};
 use tokio::sync::Mutex;
 

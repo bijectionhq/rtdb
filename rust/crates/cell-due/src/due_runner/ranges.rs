@@ -68,7 +68,7 @@ impl DueRunner {
             (ranges.get(&shard).copied(), children.as_ref().map(|children| children.each_ref().map(|child| ranges.get(child).copied())))
         };
         let mut seen = revisions(&review_range.borrow_and_update());
-        let mut repair_at = Some(self.monotonic.now().into_tokio());
+        let mut repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
         let mut scan = QueueScan::Acquire;
         let mut rescan = false;
         let mut cursor = None;
@@ -79,7 +79,7 @@ impl DueRunner {
             if merge && split && cursor.is_none() && deadlines.is_empty() {
                 if let Err(error) = timers.merge_if_empty(&self.pool, &shard).await {
                     tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
-                    repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                    repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
                 }
             }
             merge = false;
@@ -114,14 +114,14 @@ impl DueRunner {
                         }
                         if let Err(error) = self.fire_work(&work, split).await {
                             tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
-                            repair_at.get_or_insert_with(|| self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                            repair_at.get_or_insert_with(|| tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
                         }
                     }
                     // Removal can leave the summary early, including when a stale
                     // generation was simply deleted without a revision change.
                     // Finish any in-flight scan, then recompute from page one.
                     rescan |= cursor.is_some();
-                    repair_at.get_or_insert_with(|| self.monotonic.now().into_tokio());
+                    repair_at.get_or_insert_with(|| tokio::time::Instant::from_std(self.monotonic.now().into_std()));
                     merge = true;
                     if !ranks_first {
                         break;
@@ -142,7 +142,7 @@ impl DueRunner {
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         rescan |= cursor.is_some();
-                        repair_at = Some(self.monotonic.now().into_tokio());
+                        repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
@@ -152,7 +152,7 @@ impl DueRunner {
                     let Ok(latest) = changed else { break; };
                     if latest.0 != seen.0 {
                         rescan |= cursor.is_some();
-                        repair_at = Some(self.monotonic.now().into_tokio());
+                        repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
                     }
                     merge |= latest.1 != seen.1;
                     seen = latest;
@@ -170,7 +170,7 @@ impl DueRunner {
                                 cursor = None;
                                 continuations = Default::default();
                                 listed.clear();
-                                repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                                repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
                                 continue;
                             }
                             cursor = page.through;
@@ -181,7 +181,7 @@ impl DueRunner {
                                 deadlines.insert(key, work);
                             }
                             merge = cursor.is_none();
-                            repair_at = (cursor.is_some() || rescan).then(|| self.monotonic.now().into_tokio());
+                            repair_at = (cursor.is_some() || rescan).then(|| tokio::time::Instant::from_std(self.monotonic.now().into_std()));
                             if cursor.is_none() {
                                 // Provider order is opaque. Only a complete, unchanged scan
                                 // can drop cached nominations missing from the listing.
@@ -199,7 +199,7 @@ impl DueRunner {
                             cursor = None;
                             continuations = Default::default();
                             listed.clear();
-                            repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                            repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
                         }
                     }
                 },

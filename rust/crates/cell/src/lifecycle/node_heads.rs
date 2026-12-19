@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 

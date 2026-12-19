@@ -119,10 +119,10 @@ impl CasBackoff {
     }
 
     pub async fn wait(&mut self) {
-        self.wait_on(&rtdb_effects::system::SystemEffects::new()).await;
+        self.wait_on(rtdb_effects::system::monotonic().as_ref()).await;
     }
 
-    pub async fn wait_on(&mut self, clock: &dyn rtdb_effects::Monotonic) {
+    pub async fn wait_on(&mut self, clock: &dyn logkeeper_contract::effects::Monotonic) {
         let ceiling = self.ceiling_ms;
         self.ceiling_ms = (ceiling * 2).clamp(2, 64);
         if ceiling == 0 { return; }

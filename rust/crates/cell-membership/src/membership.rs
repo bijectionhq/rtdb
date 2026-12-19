@@ -19,7 +19,7 @@ use std::time::Duration;
 use futures::{StreamExt, stream};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::{Mutex, RwLock};
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tagged};
 use crate::dispatch::DispatchBudget;

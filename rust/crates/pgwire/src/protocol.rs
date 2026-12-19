@@ -223,8 +223,8 @@ struct Portal {
 impl Portal {
     fn retention_deadline(&self) -> Option<tokio::time::Instant> {
         match &self.state {
-            PortalState::Query(query) => query.cursor.retention_deadline().map(rtdb_effects::Tick::into_tokio),
-            PortalState::Returning(returning) => returning.read.retention_deadline().map(rtdb_effects::Tick::into_tokio),
+            PortalState::Query(query) => query.cursor.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std())),
+            PortalState::Returning(returning) => returning.read.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std())),
             PortalState::Ready | PortalState::ReturningDone(_) => None,
         }
     }

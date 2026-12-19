@@ -81,8 +81,8 @@ pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct WriterOptions {
     pub head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
-    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    pub wall: Arc<dyn rtdb_effects::WallClock>,
+    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    pub wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     pub database: Uuid,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
@@ -226,7 +226,7 @@ struct Speculation {
     pipeline: SpeculativeHead,
     keeper_time: rtdb_log::KeeperTime,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
-    idle_since: rtdb_effects::Tick,
+    idle_since: logkeeper_contract::effects::Tick,
     hold_gate: Option<Arc<rtdb_lineage::lineage::hold_fence::HoldGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
@@ -557,9 +557,9 @@ impl WriterCore {
     /// zero keeps only what is current.
     pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
 
-    pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
+    pub fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { Arc::clone(&self.options.monotonic) }
 
-    pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.options.wall) }
+    pub fn wall(&self) -> Arc<dyn logkeeper_contract::effects::WallClock> { Arc::clone(&self.options.wall) }
 
     pub fn database_id(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
@@ -974,7 +974,7 @@ fn follower_unavailable() -> Anomaly {
 pub struct FollowedServices {
     pub archive: crate::cut_evidence::ArchiveSource,
     pub protection: Arc<crate::record_protection::LogRecordProtection>,
-    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub unpublished_bytes: u64,

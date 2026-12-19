@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_cell_records::registers::Registers;
-use rtdb_effects::{Effects, Monotonic, WallClock, WallTime, deadline_tick};
+use logkeeper_contract::effects::{Monotonic, WallClock, WallTime, deadline_tick};
+use rtdb_effects::Effects;
 use rtdb_host::KeyHomeMedia;
 use rtdb_host::providers::{
     Certification, ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders,

@@ -15,7 +15,7 @@ use std::time::Duration;
 use rtdb_identity::KEEPERS_POOL;
 use rtdb_cell_records::pool_name::data_pool;
 use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 #[cfg(test)]
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL};
 use rtdb_identity::{Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
@@ -305,7 +305,7 @@ impl Dialer {
 
     fn wall(&self) -> &dyn WallClock { self.admission.wall().as_ref() }
 
-    pub(crate) fn monotonic(&self) -> &Arc<dyn rtdb_effects::Monotonic> { self.network.monotonic() }
+    pub(crate) fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { self.network.monotonic() }
 
     /// An admitted channel to a verified peer of this cell at `addr`.
     async fn dial(&self, addr: &str) -> Result<CellChannel> {
@@ -450,7 +450,7 @@ pub trait ExtensionProtocol: Send + Sync {
     fn alpn(&self) -> &'static str;
 
     async fn serve(
-        &self, own: &PoolAddress, channel: CellChannel, monotonic: &dyn rtdb_effects::Monotonic,
+        &self, own: &PoolAddress, channel: CellChannel, monotonic: &dyn logkeeper_contract::effects::Monotonic,
     ) -> Result<()>;
 }
 
@@ -479,7 +479,7 @@ pub trait Handler: Send + Sync + 'static {
 /// Accepts peers until cancelled. The membership ALPN serves only the node's published view.
 pub async fn serve(
     listener: Box<dyn BoundListener>,
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     identity: NodeIdentity,
     wall: Arc<dyn WallClock>,
     handler: Arc<dyn Handler>,
@@ -599,7 +599,7 @@ pub async fn serve(
 }
 
 pub(crate) async fn read_open<T: serde::de::DeserializeOwned>(
-    stream: &mut (impl AsyncRead + Unpin + Send), alpn: &str, clock: &dyn rtdb_effects::Monotonic,
+    stream: &mut (impl AsyncRead + Unpin + Send), alpn: &str, clock: &dyn logkeeper_contract::effects::Monotonic,
 ) -> Result<T> {
     timeout(clock, REQUEST_WITHIN, rtdb_cell_membership::peer_protocol::read_frame(stream, alpn))
         .await.ok_or_else(unauthenticated)?

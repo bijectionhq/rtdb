@@ -8,7 +8,7 @@ use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{host::SessionHost, node_runtime::Node};
 use rtdb_auth::{AnswerRelease, Right};
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -93,7 +93,7 @@ impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
 }
 impl Call {
-    pub(crate) fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { self.service.0.node.monotonic() }
+    pub(crate) fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { self.service.0.node.monotonic() }
     pub(crate) fn wall(&self) -> Arc<dyn WallClock> { Arc::clone(self.service.0.node.clock()) }
     pub(crate) fn hold_attachment(&mut self, database: &rtdb_session::node_runtime::Database) {
         if self._active_call.is_none() {

@@ -7,7 +7,7 @@ use std::{
 use bytes::Bytes;
 use rtdb_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, HmacSha256, hkdf_sha256};
-use rtdb_effects::Entropy;
+use logkeeper_contract::effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
@@ -489,7 +489,7 @@ fn resolve_salt(mode: SaltMode<'_>) -> Result<[u8; 16]> {
         SaltMode::Derived(salt) => Ok(salt),
         SaltMode::Random(entropy) => {
             let mut salt = [0u8; 16];
-            entropy.fill_bytes(&mut salt)?;
+            entropy.fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
             Ok(salt)
         }
     }
@@ -585,14 +585,14 @@ mod tests {
     struct CounterEntropy(std::sync::atomic::AtomicU8);
 
     impl Entropy for CounterEntropy {
-        fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
+        fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), logkeeper_contract::effects::EntropyFailed> {
             for b in dest {
                 *b = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             Ok(())
         }
 
-        fn draw_u64(&self) -> Result<u64> {
+        fn draw_u64(&self) -> std::result::Result<u64, logkeeper_contract::effects::EntropyFailed> {
             Ok(self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u64)
         }
     }

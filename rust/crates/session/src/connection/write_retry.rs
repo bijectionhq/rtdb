@@ -8,7 +8,7 @@ use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_database::transaction::OrderedReceipt;
 use rtdb_database::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx::transaction_api::settlement::Outcome;
-use rtdb_effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
         error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, InterruptedKind, Kind, NotFoundKind, OutcomeEffect, Result, Retry},
@@ -246,7 +246,6 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::time::Duration;
-    use rtdb_effects::system::SystemEffects;
     use rtdb_value::{error::Code, timestamp::Timestamp};
     use crate::txn::{ClientKey, SubmissionKey};
 
@@ -257,7 +256,7 @@ mod tests {
     }
 
     fn now() -> Timestamp {
-        Timestamp(WallClock::now(&SystemEffects).as_micros())
+        Timestamp(rtdb_effects::system::wall().now().as_micros())
     }
 
     fn submitting(key: SubmissionKey) -> Submitting {
@@ -265,7 +264,9 @@ mod tests {
     }
 
     fn clocks() -> SubmitClocks<'static> {
-        SubmitClocks { wall: &SystemEffects, monotonic: &SystemEffects }
+        let wall: &'static Arc<dyn WallClock> = Box::leak(Box::new(rtdb_effects::system::wall()));
+        let monotonic: &'static Arc<dyn logkeeper_contract::effects::Monotonic> = Box::leak(Box::new(rtdb_effects::system::monotonic()));
+        SubmitClocks { wall: wall.as_ref(), monotonic: monotonic.as_ref() }
     }
 
     const KEY_CONFLICT: Code = Code::new(

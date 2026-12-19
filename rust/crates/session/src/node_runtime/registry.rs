@@ -16,9 +16,9 @@ enum Entry<V> {
 }
 pub enum Lookup<V> { Found(Arc<V>), Expired(Duration), Unknown }
 /// Leased handles by key; `live` counts the live entries, kept with every transition so the status count is not a scan.
-pub struct Registry<K, V> { entries: Mutex<BTreeMap<K, Entry<V>>>, live: std::sync::atomic::AtomicUsize, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, monotonic: Arc<dyn rtdb_effects::Monotonic>, memory: Arc<MemoryBudget> }
+pub struct Registry<K, V> { entries: Mutex<BTreeMap<K, Entry<V>>>, live: std::sync::atomic::AtomicUsize, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>, memory: Arc<MemoryBudget> }
 impl<K: Ord + Clone, V: Leased> Registry<K, V> {
-    pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget>, monotonic: Arc<dyn rtdb_effects::Monotonic>) -> Self {
+    pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget>, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
         Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, monotonic, memory }
     }
     pub fn insert(&self, key: K, value: Arc<V>, idle: Duration, first: Duration, acquired: bool, key_bytes: usize) -> Result<()> {
@@ -122,9 +122,9 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
 }
 fn elapsed(since: Timestamp, now: Timestamp) -> Duration { Duration::from_micros(now.0.saturating_sub(since.0).max(0) as u64) }
 /// Expires a live entry at its absolute ceiling or its idle limit.
-fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp, monotonic: &dyn rtdb_effects::Monotonic) -> bool {
+fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp, monotonic: &dyn logkeeper_contract::effects::Monotonic) -> bool {
     if let Entry::Live(live) = entry {
-        let ceiling_elapsed = live.value.hard_deadline().is_some_and(|deadline| monotonic.now().into_tokio() >= deadline);
+        let ceiling_elapsed = live.value.hard_deadline().is_some_and(|deadline| tokio::time::Instant::from_std(monotonic.now().into_std()) >= deadline);
         if ceiling_elapsed || live.users == 0 && elapsed(live.since, now) >= live.limit {
             *entry = expired(live, now);
             return true;
@@ -167,11 +167,11 @@ mod tests {
         }
     }
     struct NoHardDeadlineClock;
-    impl rtdb_effects::Monotonic for NoHardDeadlineClock {
-        fn now(&self) -> rtdb_effects::Tick { unreachable!() }
-        fn sleep_until(&self, _: rtdb_effects::Tick) -> rtdb_effects::Pause<'_> { unreachable!() }
-        fn yield_now(&self) -> rtdb_effects::Pause<'_> { unreachable!() }
-        fn cooperate(&self) -> rtdb_effects::Pause<'_> { unreachable!() }
+    impl logkeeper_contract::effects::Monotonic for NoHardDeadlineClock {
+        fn now(&self) -> logkeeper_contract::effects::Tick { unreachable!() }
+        fn sleep_until(&self, _: logkeeper_contract::effects::Tick) -> logkeeper_contract::effects::Pause<'_> { unreachable!() }
+        fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { unreachable!() }
+        fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { unreachable!() }
     }
 
     struct Resource(AtomicUsize);
@@ -193,7 +193,7 @@ mod tests {
             let origin = monotonic.now();
             let registry = Registry::new(Arc::new(TestClock(AtomicI64::new(0))).source(), MemoryBudget::new(4096), Arc::clone(&monotonic));
             let deadline = origin.saturating_add(Duration::from_secs(5));
-            let resource = Arc::new(Expired(Resource(AtomicUsize::new(0)), deadline.into_tokio()));
+            let resource = Arc::new(Expired(Resource(AtomicUsize::new(0)), tokio::time::Instant::from_std(deadline.into_std())));
             registry.insert(1, resource.clone(), Duration::from_secs(30), Duration::from_secs(1), true, 8).unwrap();
             assert_eq!(registry.len(), 1);
             monotonic.sleep_until(deadline).await;

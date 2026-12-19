@@ -20,7 +20,7 @@ use rtdb_adapter_api::cell_paths;
 use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::{
     admission::{Admitted, AdmittedRoutes, PublicCall, Route},

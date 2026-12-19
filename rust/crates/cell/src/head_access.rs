@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};

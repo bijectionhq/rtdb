@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, NonZeroTimeout, TransportSecurity, TrustAnchors};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
+use logkeeper_contract::effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value;
 use tokio::sync::Mutex;

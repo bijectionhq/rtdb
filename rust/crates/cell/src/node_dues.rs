@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use logkeeper_contract::{EndCause, Head, Refusal};
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, QuorumFenced, log_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{DrainOutcome, ForkStagingPhase, staging_pending};

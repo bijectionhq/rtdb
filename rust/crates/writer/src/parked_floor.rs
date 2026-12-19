@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Lsn, Versioned};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
 use rtdb_fold_persisted::{
     catalog::{PageCache, roots::Catalogs},

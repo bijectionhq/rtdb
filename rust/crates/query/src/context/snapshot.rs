@@ -261,7 +261,7 @@ impl CatalogSnapshot {
         self.fragment_origin = origin;
         self
     }
-    pub(crate) fn monotonic(&self) -> &Arc<dyn rtdb_effects::Monotonic> {
+    pub(crate) fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> {
         self.databases[&self.default_database].storage.monotonic()
     }
     pub fn read_lease(&self) -> Option<Arc<rtdb_unit_store::ReadLease>> {

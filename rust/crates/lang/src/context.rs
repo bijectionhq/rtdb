@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
-use rtdb_effects::{Entropy, WallTime};
+use logkeeper_contract::effects::{Entropy, WallTime};
 use rtdb_value::{
     error::{Anomaly, Result},
     instant_text::Instant,
@@ -24,7 +24,7 @@ pub struct StatementInstant {
 
 impl StatementInstant {
     pub fn observed(wall: WallTime, cut_floor: Option<Timestamp>) -> Self {
-        Self::observed_instant(wall.to_query_instant(), cut_floor)
+        Self::observed_instant(rtdb_effects::query_instant(wall), cut_floor)
     }
 
     pub fn observed_instant(wall: Instant, cut_floor: Option<Timestamp>) -> Self {
@@ -105,14 +105,10 @@ impl CatalogNamePort for EmptyCatalogNames {
     }
 }
 
-/// Passive entropy port for pure evaluation contexts where randomness is unavailable.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct UnsupportedEntropy;
-
-impl Entropy for UnsupportedEntropy {
-    fn fill_bytes(&self, _dest: &mut [u8]) -> Result<()> {
-        Err(Anomaly::from_code(crate::errors::NO_ENTROPY, "Randomness is unavailable in pure evaluation"))
-    }
+/// The context's entropy port, refusing `NO_ENTROPY` in a pure evaluation context, which has none.
+pub(crate) fn entropy<'a>(ctx: &EvalContext<'a>) -> Result<&'a dyn Entropy> {
+    ctx.entropy
+        .ok_or_else(|| Anomaly::from_code(crate::errors::NO_ENTROPY, "Randomness is unavailable in pure evaluation"))
 }
 
 /// Cut-bound text scorers admitted before the expression program runs.
@@ -125,7 +121,8 @@ pub trait TextScores: Send + Sync {
 pub struct EvalContext<'a> {
     pub timezone: ZoneId,
     pub statement_instant: StatementInstant,
-    pub entropy: &'a dyn Entropy,
+    /// `None` in a pure evaluation context: randomness is refused (`NO_ENTROPY`).
+    pub entropy: Option<&'a dyn Entropy>,
     pub budget: &'a Arc<MemoryBudget>,
     pub allocation: &'a AllocationScope,
     pub cancellation: &'a dyn Cancellation,

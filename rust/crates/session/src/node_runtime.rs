@@ -23,14 +23,14 @@ pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
 use database::{DatabaseFactory, HostedServingAttachment};
 use rtdb_auth::Principal;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 
 
 #[derive(Clone)]
 pub struct NodeServices {
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
-    pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
-    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub entropy: Option<Arc<dyn logkeeper_contract::effects::Entropy>>,
+    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn WallClock>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
@@ -129,7 +129,7 @@ impl Node {
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
         let session_keyring = services.entropy.as_ref().map(|entropy| -> Result<_> {
             let mut secret = [0; 32];
-            entropy.fill_bytes(&mut secret)?;
+            entropy.fill_bytes(&mut secret).map_err(rtdb_effects::entropy_failed)?;
             Ok(Arc::new(crate::portable::SessionStateKeyring::new(crate::portable::SessionStateKey::new(1, secret))))
         }).transpose()?;
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
@@ -240,17 +240,17 @@ impl Node {
 
     pub fn now(&self) -> Timestamp { Timestamp(self.factory.clock.now().as_micros()) }
     pub fn clock(&self) -> &Arc<dyn WallClock> { &self.factory.clock }
-    pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
-    pub fn runtime_now(&self) -> tokio::time::Instant { self.factory.monotonic.now().into_tokio() }
+    pub fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
+    pub fn runtime_now(&self) -> tokio::time::Instant { tokio::time::Instant::from_std(self.factory.monotonic.now().into_std()) }
     /// Captures the query clock without narrowing to the durable timestamp unit.
-    pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.factory.clock.now().to_query_instant() }
+    pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { rtdb_effects::query_instant(self.factory.clock.now()) }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     pub(crate) fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
     pub fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
     /// The statement timeout a session opens with, from the node's configuration.
     pub(crate) fn default_statement_timeout(&self) -> Option<std::time::Duration> { self.factory.options.statement_timeout }
-    pub(crate) fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
+    pub(crate) fn entropy(&self) -> Option<Arc<dyn logkeeper_contract::effects::Entropy>> { self.factory.entropy.clone() }
 
     /// Opens a session on `database` for `principal`, served by this node's placement of it.
     pub fn session(&self, database: impl Into<String>, principal: Arc<Principal>) -> Result<Session> {

@@ -7,7 +7,7 @@ use std::{collections::HashMap, future::Future, sync::Arc, time::{Duration, Inst
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, SegmentId};
 use parking_lot::Mutex;
 use rtdb_cell_records::standing::Standing;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{FreshProbe, PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};

@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 
 use rtdb_cell_due::due_queue::DueMarker;

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
-use rtdb_effects::{Monotonic, Tick};
+use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_value::error::Retry;
 
 use rtdb_unit_store::passthrough::CasBackoff;

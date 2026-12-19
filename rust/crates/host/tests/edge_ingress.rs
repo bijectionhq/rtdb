@@ -285,7 +285,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
 }
 
 fn wall_millis() -> i64 {
-    rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
+    rtdb_effects::system::wall().now().as_millis().max(0)
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
+use logkeeper_contract::effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_trust::{
     actor::{self, Purpose},

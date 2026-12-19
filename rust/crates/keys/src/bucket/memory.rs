@@ -7,7 +7,6 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_value::error::Result;
 use zeroize::Zeroizing;
-use rtdb_effects::system::SystemEffects;
 use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
 use super::{DomainMaterial, bind};
 
@@ -113,7 +112,7 @@ impl DomainKey for MemoryDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        Ok(Record::seal(&self.material, &bind(MEMORY_KMS, context), NonceMode::Random(&SystemEffects), plaintext)?
+        Ok(Record::seal(&self.material, &bind(MEMORY_KMS, context), NonceMode::Random(rtdb_effects::system::entropy().as_ref()), plaintext)?
             .into_bytes().to_vec())
     }
 

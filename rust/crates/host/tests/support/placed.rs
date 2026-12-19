@@ -21,7 +21,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_database::attached::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
-use rtdb_effects::{WallClock, WallTime};
+use logkeeper_contract::effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
 
@@ -157,7 +157,7 @@ impl Placed {
     /// Virtual-clock deterministic placed node backed by `KeeperCell::simulated`.
     pub async fn start_simulated(
         local: NodeServices,
-        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let clock = TestClock::starting_at(1_000_000);
@@ -190,7 +190,7 @@ impl Placed {
         clock: Arc<TestClock>,
         memory_bytes: usize,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
-        simulated_monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
+        simulated_monotonic: Option<Arc<dyn logkeeper_contract::effects::Monotonic>>,
     ) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
         let clock_fn: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new({

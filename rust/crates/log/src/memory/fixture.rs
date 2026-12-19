@@ -3,7 +3,6 @@
 use super::*;
 use parking_lot::Mutex;
 use logkeeper_contract::SegmentKeys;
-use rtdb_effects::WallTime;
 
 /// How far a [`KeeperCell`] keeper's reading may move on before the cell restarts it, so that its next signature is an
 /// incarnation's first and may jump: within an incarnation, [`logkeeper_contract::MAX_WITNESS_STEP`] bounds a step.
@@ -105,7 +104,7 @@ impl KeeperCell {
     pub fn simulated(
         quiet: std::time::Duration,
         segment_keys: Arc<dyn SegmentKeys>,
-        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     ) -> Result<Self> {
         let scope = Scope {
             cell: CellId::new("cell").expect("a valid cell name"),
@@ -255,10 +254,7 @@ impl KeeperCell {
             roots,
         )
         .expect("the keeper cell's log configuration is valid")
-        .with_wall_clock(move || {
-            let micros = wall.load(std::sync::atomic::Ordering::SeqCst);
-            WallTime::from_micros(micros).to_system_time().expect("keeper cell time fits the system clock")
-        })
+        .with_wall_clock(Arc::new(rtdb_effects::manual::SharedWall::over(wall)))
     }
 
     /// Route one atomic append and the subsequent fence independently.

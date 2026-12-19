@@ -17,7 +17,7 @@
 use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,

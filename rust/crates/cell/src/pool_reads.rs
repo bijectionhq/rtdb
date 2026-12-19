@@ -169,11 +169,11 @@ pub struct HomeRoute {
     pool: Pool,
     log: PoolLog,
     records: rtdb_cell_records::records::ControlRecords,
-    wall: Arc<dyn rtdb_effects::WallClock>,
+    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
 }
 
 impl HomeRoute {
-    pub fn new(pool: Pool, log: PoolLog, records: rtdb_cell_records::records::ControlRecords, wall: Arc<dyn rtdb_effects::WallClock>) -> Self {
+    pub fn new(pool: Pool, log: PoolLog, records: rtdb_cell_records::records::ControlRecords, wall: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
         Self { pool, log, records, wall }
     }
 

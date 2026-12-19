@@ -6,12 +6,11 @@ pub mod version;
 use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
-use rtdb_effects::Entropy;
+use logkeeper_contract::effects::Entropy;
 use rtdb_value::{error::Result, zone::ZoneId};
 
 use crate::{
-    Cancellation, CatalogNamePort, EvalContext, StatementInstant, UnsupportedEntropy,
-};
+    Cancellation, CatalogNamePort, EvalContext, StatementInstant, };
 
 /// Declared locale carried in [`SessionEnv`]; never read from the host OS.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,11 +148,10 @@ impl SessionEnv {
         names: &'a dyn CatalogNamePort,
         entropy: Option<&'a dyn Entropy>,
     ) -> EvalContext<'a> {
-        static NO_ENTROPY: UnsupportedEntropy = UnsupportedEntropy;
         EvalContext {
             timezone: self.timezone.clone(),
             statement_instant,
-            entropy: entropy.unwrap_or(&NO_ENTROPY),
+            entropy,
             budget,
             allocation,
             cancellation,

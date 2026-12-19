@@ -6,7 +6,7 @@ use crate::names::{ErasureProfile, KeyName as ServiceGeneration};
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_effects::Entropy;
+use logkeeper_contract::effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use zeroize::Zeroizing;
 
@@ -15,7 +15,7 @@ pub type DataKey = Zeroizing<[u8; 32]>;
 struct ActiveEntropy;
 
 impl Entropy for ActiveEntropy {
-    fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
+    fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), logkeeper_contract::effects::EntropyFailed> {
         rtdb_effects::entropy::fill_random_bytes(dest);
         Ok(())
     }

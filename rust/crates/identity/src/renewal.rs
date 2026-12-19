@@ -27,7 +27,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_effects::{Monotonic, WallClock, WallTime, deadline_tick};
+use logkeeper_contract::effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::{IdentityPort, NodeIdentity};

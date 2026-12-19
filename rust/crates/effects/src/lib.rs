@@ -1,26 +1,26 @@
-//! Passive host-effect ports (`Monotonic`, `WallClock`, `Entropy`, `CpuMeter`), constant keeper-clock skew
-//! (`Skew`, `Skewed`), the production effects (`system::SystemEffects`), and the sole paused-runtime builder
-//! (`deterministic::DeterministicEffects`).
+//! RTDB's assembly of the runtime port Logkeeper owns (`logkeeper_contract::effects`: `Monotonic`, `WallClock`,
+//! `Entropy`, `Tick`, `WallTime`, offload, owned tasks and ordered joins): the root-assembled [`Effects`] bundle, the
+//! thread CPU meter (`CpuMeter`, `system::ThreadCpu`), the production bundle (`system::effects`, over
+//! `logkeeper_contract::effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
+//! This crate defines no clock, timer or randomness port of its own.
 
 pub mod buggify;
 pub mod cpu;
 pub mod deterministic;
 pub mod entropy;
 pub mod manual;
-pub mod monotonic;
 pub mod recent_counts;
 pub mod system;
-pub mod wall;
 pub mod errors;
 
 use std::sync::Arc;
 
-pub use cpu::CpuMeter;
-pub use entropy::Entropy;
-pub use monotonic::{Monotonic, Pause, RelayAnchor, SuspendSample, Tick};
-pub use wall::{Skew, Skewed, WallClock, WallTime};
+use logkeeper_contract::effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
+use rtdb_value::instant_text::Instant as QueryInstant;
 
-/// Root-assembled bundle of passive host effects.
+pub use cpu::CpuMeter;
+
+/// Root-assembled bundle of the runtime port's parts.
 /// Seen only by roots (`rtdb-host`), `DeterministicEffects`, and assemblers; library constructors take only the
 /// individual ports they use.
 #[derive(Clone)]
@@ -64,17 +64,21 @@ impl Effects {
 
     /// Converts a civil wall deadline into a monotonic [`Tick`] by reading both ports of this effects value.
     pub fn deadline_tick(&self, deadline: WallTime) -> Tick {
-        deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
+        logkeeper_contract::effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
     }
 }
 
-/// Converts a civil wall deadline into a monotonic [`Tick`] by reading both ports together.
-/// A deadline at or before the current wall reading maps to the current tick.
-pub fn deadline_tick(wall: &dyn WallClock, monotonic: &dyn Monotonic, deadline: WallTime) -> Tick {
-    let now_wall = wall.now();
-    let now_tick = monotonic.now();
-    let remaining = deadline.saturating_duration_since(now_wall);
-    now_tick.saturating_add(remaining)
+/// The statement instant a wall reading labels (SQL `now()`): a wall-defined label, never a decision.
+pub fn query_instant(wall: WallTime) -> QueryInstant {
+    let micros = wall.as_micros();
+    let seconds = micros.div_euclid(1_000_000);
+    let nanos = (micros.rem_euclid(1_000_000) as u32) * 1_000;
+    QueryInstant::new(seconds, nanos).expect("microsecond remainder is below one second")
+}
+
+/// The anomaly an unreadable entropy source (`logkeeper_contract::effects::EntropyFailed`) raises in RTDB.
+pub fn entropy_failed(_: logkeeper_contract::effects::EntropyFailed) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(errors::ENTROPY, "Could not draw random bytes from the entropy source")
 }
 
 /// Yields the current async task to the executor once.
@@ -94,6 +98,8 @@ mod tests {
         sync::atomic::{AtomicI64, Ordering},
         time::{Duration, SystemTime, UNIX_EPOCH},
     };
+
+    use logkeeper_contract::effects::{Skew, Skewed};
 
     use crate::{
         deterministic::{DeterministicEffects, FaultPlan, Seed},

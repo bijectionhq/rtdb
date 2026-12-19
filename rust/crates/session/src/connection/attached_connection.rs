@@ -62,7 +62,7 @@ impl Node {
                     self.authorize_attachment(&previous, right, principal)?;
                     Arc::clone(previous.attachment_generation())
                 };
-                let deadline = self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_tokio();
+                let deadline = tokio::time::Instant::from_std(self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_std());
                 if !self.catalog().reopen_settled(database, &placement, deadline).await {
                     return Err(lost_placement(database));
                 }
@@ -163,7 +163,7 @@ impl Node {
         let (database, _) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
         let now = self.now();
         let monotonic = self.monotonic();
-        let deadline = monotonic.now().saturating_add(timeout).into_tokio();
+        let deadline = tokio::time::Instant::from_std(monotonic.now().saturating_add(timeout).into_std());
         let driver = database.serving();
         let feed = driver.feed();
         crate::await_applied_time(
@@ -393,7 +393,7 @@ impl SessionPlacement {
 
     async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
         self.placement.while_placed(
-            self.node.monotonic().now().into_tokio(), read,
+            tokio::time::Instant::from_std(self.node.monotonic().now().into_std()), read,
             |deadline| self.wait_for_admitted_reopen(database, deadline),
             |token| self.node.catalog().database(database).is_ok_and(|current| {
                 current.attachment_generation().continues(token)
@@ -461,7 +461,7 @@ impl SessionPlacement {
 /// The reads a session's statements take.
 impl SessionPlacement {
     pub(crate) async fn reopen_settled(&self, database: &str) {
-        let deadline = self.node.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_tokio();
+        let deadline = tokio::time::Instant::from_std(self.node.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_std());
         self.wait_for_admitted_reopen(database, deadline).await;
     }
 
@@ -524,8 +524,8 @@ impl SessionPlacement {
 impl SessionPlacement {
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub(crate) fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.execution_observer() }
-    pub(crate) fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.node.entropy() }
-    pub(crate) fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { self.node.monotonic() }
+    pub(crate) fn entropy(&self) -> Option<Arc<dyn logkeeper_contract::effects::Entropy>> { self.node.entropy() }
+    pub(crate) fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { self.node.monotonic() }
     pub(crate) fn user(&self) -> Option<&str> { self.identity.user_id() }
     pub(crate) fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;

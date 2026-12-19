@@ -24,7 +24,7 @@ use std::{
 use rtdb_typed::interest::{IndexedSelection, PlaceFamilyRows, Selection};
 use rtdb_typed::changes::{WriterChangeCursor, lanes::Lane};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_effects::WallTime;
+use logkeeper_contract::effects::WallTime;
 use rtdb_typed::model::TableName;
 use rtdb_value::labels::ReaderScope;
 use tonic::Status;

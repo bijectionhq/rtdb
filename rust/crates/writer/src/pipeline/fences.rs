@@ -9,7 +9,7 @@ use std::{
 };
 
 use futures::future::BoxFuture;
-use rtdb_effects::Tick;
+use logkeeper_contract::effects::Tick;
 use rtdb_fold_persisted::history::{DbHead, FencesEnrolled};
 use rtdb_store::register::Cell;
 use rtdb_tx::transact::{FenceAdmission, FenceEnrollment, FenceGate, GuardedWrite};

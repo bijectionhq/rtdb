@@ -1,7 +1,7 @@
 //! Passive admission and ranking of Control registrations for the current roster revision.
 
 use rtdb_blob::Tag;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_store::register::{Millis, NodeId, Tagged};
 use rtdb_value::error::Result;
 use uuid::Uuid;

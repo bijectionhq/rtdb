@@ -218,7 +218,7 @@ impl CapturedHead {
     }
 
     /// The read of `database`'s empty head at its own cut, over a fresh in-memory buffer pool.
-    pub fn empty_capture(database: [u8; 16], monotonic: Arc<dyn rtdb_effects::Monotonic>) -> DatabaseCapture {
+    pub fn empty_capture(database: [u8; 16], monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> DatabaseCapture {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let head = empty_fold(database, &store);
         let read = rtdb_fold_persisted::read::read(&head, None, head.cut()).unwrap();

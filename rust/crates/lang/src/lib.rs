@@ -42,8 +42,7 @@ pub use catalog::{
 };
 pub use context::{
     Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled,
-    StatementInstant, UnsupportedEntropy,
-};
+    StatementInstant, };
 pub use env::{DeclaredLocale, ServerIdentity, SessionEnv};
 pub use functions::search::analyzer_index;
 pub use functions::string::str_values;
@@ -91,7 +90,7 @@ mod tests {
             snapshot_token: None,
             timezone: ZoneId::utc(),
             statement_instant: StatementInstant::pinned(Instant::new(1_700_000_000, 0).unwrap()),
-            entropy: effects.entropy().as_ref(),
+            entropy: Some(effects.entropy().as_ref()),
             budget,
             allocation,
             cancellation: &NeverCancelled,

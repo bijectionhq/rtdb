@@ -128,7 +128,8 @@ mod tests {
     use std::{sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
     use async_trait::async_trait;
-    use rtdb_effects::{Monotonic, system};
+    use logkeeper_contract::effects::Monotonic;
+    use rtdb_effects::system;
     use rtdb_net::{BoundListener, NetAddress};
 
     use super::*;

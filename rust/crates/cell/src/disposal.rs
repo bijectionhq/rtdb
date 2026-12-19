@@ -4,7 +4,7 @@ use logkeeper_contract::{EndCause, Head, Versioned};
 use rtdb_log::{DeadlineVerdict, KeeperTime, PoolLog, WitnessedDeadline, log_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::register::{Cell, Db, Domain, Millis, NodeId, Pool};
-use {rtdb_effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
+use {logkeeper_contract::effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
 use rtdb_erasure::DisposalStep;
 
 use crate::databases::WriterDatabases;

@@ -1250,7 +1250,7 @@ impl FeedBackend {
 impl change_feed::ChangeFeedPort for FeedBackend {
     type Authority = Vec<u8>;
 
-    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::new(rtdb_effects::system::SystemEffects::new()) }
+    fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { rtdb_effects::system::monotonic() }
 
 
     async fn update_cursor_pin(

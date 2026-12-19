@@ -40,11 +40,8 @@ use std::{
 };
 
 use rtdb_columnar::read_value;
-use rtdb_effects::{
-    WallTime,
-    buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats},
-    deterministic::{DeterministicEffects, FaultPlan, Seed},
-};
+use logkeeper_contract::effects::WallTime;
+use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::BuggifyReport, buggify::BuggifySweepStats, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_session::{node_runtime::NodeServices, session::AutonomousTxOptions};
 use rtdb_tx::TxOp;

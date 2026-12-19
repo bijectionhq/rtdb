@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_flight::flight_service_server::FlightServiceServer;
 use rtdb_auth::Authenticator;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_grpc::router::GrpcPathRouter;
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::Result;

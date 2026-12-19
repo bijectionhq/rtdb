@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::NodeServices;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_session::session::Session;
 use rtdb_session::PreparedSql;
 use rtdb_session::session::AutonomousTxOptions;

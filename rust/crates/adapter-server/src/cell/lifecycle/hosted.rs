@@ -19,7 +19,7 @@ use rtdb_cell_records::records::{
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_records::standing::{Service, Standing, SuspensionCut, SuspensionId};
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::terminal_register::TerminalSource;
 use rtdb_wire::admin::v1 as admin;

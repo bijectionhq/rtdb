@@ -37,8 +37,7 @@ use rtdb_value::{
 };
 
 use crate::{
-    CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant, UnsupportedEntropy,
-};
+    CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant, };
 
 fn overflow() -> Anomaly {
     Anomaly::from_code(OVERFLOW_ERROR, "Arithmetic or size overflow")
@@ -213,7 +212,7 @@ pub fn cast_target(value: &Value, target: &CastTarget, timezone: &str) -> Result
         snapshot_token: None,
         timezone: zone,
         statement_instant: StatementInstant::pinned(Instant::default()),
-        entropy: &UnsupportedEntropy,
+        entropy: None,
         budget: &budget,
         allocation: &scope,
         cancellation: &NeverCancelled,

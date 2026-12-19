@@ -7,7 +7,7 @@
 //! observation and wall sample.
 
 use rtdb_crypto::KeyDigest;
-use rtdb_effects::WallTime;
+use logkeeper_contract::effects::WallTime;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::CellName, principal_revocation::PrincipalRevocations};
 use sha2::{Digest, Sha256};

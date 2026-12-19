@@ -4,7 +4,6 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::OnlineBounds;
-use rtdb_effects::system::SystemEffects;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
@@ -1062,7 +1061,7 @@ pub fn seal_object(
     _active: &RecoveryActivation, bucket: &Bucket, locator: &str, key: &DataKey, bytes: &[u8],
 ) -> Result<Vec<u8>> {
     let key = KeyMaterial::<RecoveryBucketKey>::from_secret(key.clone());
-    Ok(Record::seal(&key, &bucket.binding(locator)?, NonceMode::Random(&SystemEffects), bytes)?
+    Ok(Record::seal(&key, &bucket.binding(locator)?, NonceMode::Random(rtdb_effects::system::entropy().as_ref()), bytes)?
         .into_bytes().to_vec())
 }
 

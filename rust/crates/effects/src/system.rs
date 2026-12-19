@@ -1,80 +1,19 @@
-//! The production effects (`SystemEffects`): OS wall time, Tokio monotonic time, the OS CSPRNG and thread CPU time
-//! (Pass G items 2 and 4; Pass O §3.2: `MemoryMedia::new(Effects)` and every crate test that needs no virtual time
-//! take them from here).
+//! The production effects: Logkeeper's host port (`logkeeper_contract::effects::Host`: Tokio's timeline, the boot
+//! clock, OS wall time and the OS CSPRNG) and this crate's thread CPU meter (Pass G items 2 and 4; Pass O §3.2:
+//! `MemoryMedia::new(Effects)` and every crate test that needs no virtual time take them from here).
 
 use std::{sync::Arc, time::Duration};
 
+use logkeeper_contract::effects::{Entropy, Host, Monotonic, WallClock};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{CpuMeter, Effects, Entropy, Monotonic, Pause, Tick, WallClock, WallTime};
+use crate::{CpuMeter, Effects};
 
-/// Production passive host effects backed by OS wall time, Tokio monotonic time, OS CSPRNG, and thread CPU time.
-pub struct SystemEffects;
-
-impl SystemEffects {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl Default for SystemEffects {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Monotonic for SystemEffects {
-    fn now(&self) -> Tick {
-        Tick::from_tokio(tokio::time::Instant::now())
-    }
-
-    fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
-        Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
-    }
-
-    fn yield_now(&self) -> Pause<'_> {
-        Box::pin(tokio::task::yield_now())
-    }
-
-    fn cooperate(&self) -> Pause<'_> {
-        Box::pin(tokio::task::consume_budget())
-    }
-
-    /// `CLOCK_BOOTTIME` on Linux and `CLOCK_MONOTONIC` on Apple platforms, which keeps counting through sleep: the
-    /// clock Logkeeper's `keyhome::BootClock` reads for key leases. This crate also builds for WASI, where `keyhome`
-    /// does not, so it reads the clock itself; elsewhere there is none.
-    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-    fn through_suspend(&self) -> Option<Duration> {
-        #[cfg(target_os = "linux")]
-        let clock = libc::CLOCK_BOOTTIME;
-        #[cfg(target_vendor = "apple")]
-        let clock = libc::CLOCK_MONOTONIC;
-        let mut spec = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-        // SAFETY: `spec` is a valid, writable timespec.
-        let status = unsafe { libc::clock_gettime(clock, &mut spec) };
-        if status != 0 {
-            return None;
-        }
-        Some(Duration::new(u64::try_from(spec.tv_sec).ok()?, u32::try_from(spec.tv_nsec).ok()?))
-    }
-}
-
-impl WallClock for SystemEffects {
-    fn now(&self) -> WallTime {
-        WallTime::from_system_time(std::time::SystemTime::now())
-    }
-}
-
-impl Entropy for SystemEffects {
-    fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
-        rtdb_crypto::symmetric::fill_random(dest).map_err(|_| {
-            Anomaly::from_code(crate::errors::ENTROPY, "Could not draw random bytes from the OS entropy source")
-        })
-    }
-}
+/// The OS's current-thread CPU time.
+pub struct ThreadCpu;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-impl CpuMeter for SystemEffects {
+impl CpuMeter for ThreadCpu {
     fn thread_cpu(&self) -> Result<Duration> {
         let mut ts = libc::timespec {
             tv_sec: 0,
@@ -95,11 +34,11 @@ impl CpuMeter for SystemEffects {
     }
 }
 
-/// The production [`Effects`] value: every port backed by one [`SystemEffects`].
+/// The production [`Effects`] value: one [`Host`] port and the [`ThreadCpu`] meter.
 pub fn effects() -> Effects {
-    let host = Arc::new(SystemEffects::new());
+    let host = Arc::new(Host::new());
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let cpu: Option<Arc<dyn CpuMeter>> = Some(Arc::clone(&host) as Arc<dyn CpuMeter>);
+    let cpu: Option<Arc<dyn CpuMeter>> = Some(Arc::new(ThreadCpu) as Arc<dyn CpuMeter>);
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let cpu: Option<Arc<dyn CpuMeter>> = None;
     Effects::new(
@@ -110,19 +49,19 @@ pub fn effects() -> Effects {
     )
 }
 
-/// The OS monotonic clock as a shared port.
+/// The host's monotonic timeline as a shared port.
 pub fn monotonic() -> Arc<dyn Monotonic> {
-    Arc::new(SystemEffects::new())
+    Arc::new(Host::new())
 }
 
-/// The OS entropy source as a shared port.
+/// The host's entropy source as a shared port.
 pub fn entropy() -> Arc<dyn Entropy> {
-    Arc::new(SystemEffects::new())
+    Arc::new(Host::new())
 }
 
-/// The OS wall clock as a shared port.
+/// The host's wall clock as a shared port.
 pub fn wall() -> Arc<dyn WallClock> {
-    Arc::new(SystemEffects::new())
+    Arc::new(Host::new())
 }
 
 #[cfg(test)]

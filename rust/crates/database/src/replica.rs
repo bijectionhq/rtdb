@@ -30,7 +30,7 @@ use std::sync::{
 use std::time::Duration;
 
 use logkeeper_contract::{Lsn, SegmentId};
-use rtdb_effects::{Monotonic, Tick};
+use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
     sealed_frame::SealedFrame,
@@ -456,7 +456,7 @@ impl Replica {
                     monotonic.sleep_until(at).await;
                 }
                 let until = monotonic.now().saturating_add(LOG_POLL);
-                log.wait_after(applied, until.into_tokio()).await
+                log.wait_after(applied, tokio::time::Instant::from_std(until.into_std())).await
             };
             tokio::select! {
                 biased;

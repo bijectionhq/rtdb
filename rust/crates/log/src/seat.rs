@@ -91,7 +91,7 @@ pub struct Seat {
     pipeline_occupancy: Arc<PipelineOccupancy>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
     /// The clock the head lease is measured on, which keeps counting while the host is suspended
-    /// ([`rtdb_effects::Monotonic::through_suspend`]). `runtime_now` stops during a suspend, so it never ends the lease;
+    /// ([`logkeeper_contract::effects::Monotonic::through_suspend`]). `runtime_now` stops during a suspend, so it never ends the lease;
     /// a seat without this clock holds no head lease.
     lease_now: Option<Box<dyn Fn() -> Option<Duration> + Send + Sync>>,
     /// A seat with this gate sends only after its current segment's registration is acknowledged.
@@ -415,7 +415,7 @@ impl Seat {
     }
 
     /// Measures this seat's head lease on `now`, a clock that keeps counting while the host is suspended
-    /// ([`rtdb_effects::Monotonic::through_suspend`]); without it the seat holds no head lease.
+    /// ([`logkeeper_contract::effects::Monotonic::through_suspend`]); without it the seat holds no head lease.
     pub fn with_lease_clock(mut self, now: impl Fn() -> Option<Duration> + Send + Sync + 'static) -> Self {
         self.lease_now = Some(Box::new(now));
         self
@@ -477,8 +477,8 @@ impl Seat {
         self.attributed_to.map_or(stand.segment.genesis.db.db.0, |logical| logical.as_u128())
     }
 
-    pub(crate) fn append_tick(&self) -> rtdb_effects::Tick {
-        rtdb_effects::Tick::from_std((self.runtime_now)())
+    pub(crate) fn append_tick(&self) -> logkeeper_contract::effects::Tick {
+        logkeeper_contract::effects::Tick::from_std((self.runtime_now)())
     }
 
     /// The node's capacity estimator this seat's appends feed, if it has one.
@@ -2111,7 +2111,7 @@ mod tests {
         assert_eq!(seat.send(Lsn(at.0 + 1), record(), AppendKind::Other, verifier).await.err(), Some(Refusal::Fenced.into()));
     }
 
-    struct DelayedAck(Box<dyn Writer>, Arc<dyn rtdb_effects::Monotonic>, fn(u64) -> Duration);
+    struct DelayedAck(Box<dyn Writer>, Arc<dyn logkeeper_contract::effects::Monotonic>, fn(u64) -> Duration);
 
     impl Writer for DelayedAck {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
@@ -2550,14 +2550,14 @@ mod tests {
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
             let (_world, _log, writer) = hot_writer().await;
-            let before = monotonic.now().into_tokio();
+            let before = tokio::time::Instant::from_std(monotonic.now().into_std());
             let now = {
                 let monotonic = Arc::clone(&monotonic);
                 move || monotonic.now().into_std()
             };
             let writer = Seat::new(writer, Vec::new(), now).rolling_within(Duration::from_millis(800));
             let lead = Duration::from_millis(600);
-            assert!((before + lead..=monotonic.now().into_tokio() + lead).contains(&writer.roll_due()), "the roll is due one lead before its lifetime");
+            assert!((before + lead..=tokio::time::Instant::from_std(monotonic.now().into_std()) + lead).contains(&writer.roll_due()), "the roll is due one lead before its lifetime");
             assert!(!writer.needs_reseal(), "a fresh segment");
             monotonic.sleep(Duration::from_millis(610)).await;
             assert!(writer.needs_reseal(), "within the 200 ms roll lead of its 800 ms lifetime");

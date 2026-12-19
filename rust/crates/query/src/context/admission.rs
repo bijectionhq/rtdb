@@ -26,10 +26,10 @@ impl QueryBinding<'_> {
 /// (Pass J §3.1, I07-06): a context never gains or swaps one afterwards.
 #[derive(Clone)]
 pub struct QueryHost {
-    pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
+    pub entropy: Option<Arc<dyn logkeeper_contract::effects::Entropy>>,
     /// The clock deadlines and delivery are measured on; absent, the default database's buffer pool's.
-    pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
-    pub wall: Option<Arc<dyn rtdb_effects::WallClock>>,
+    pub monotonic: Option<Arc<dyn logkeeper_contract::effects::Monotonic>>,
+    pub wall: Option<Arc<dyn logkeeper_contract::effects::WallClock>>,
     /// The side-index plug-ins whose claims and read ports scans consult before opening (Pass K §2).
     pub side_indexes: Arc<crate::SideIndexes>,
     /// Lane-isolated scan concurrency budget protecting interactive headroom from bulk/background scans.
@@ -123,7 +123,7 @@ impl QueryAdmission {
     pub fn observes_execution(&self) -> bool { self.observation.observer.is_some() }
     pub fn snapshot_token(&self) -> Option<&str> { self.settings.snapshot_token.as_deref() }
 
-    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
+    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
         self.catalog.read_lease().and_then(|lease| lease.provider_cutoff())
     }
 

@@ -23,7 +23,6 @@ use std::{
 use async_trait::async_trait;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
-use rtdb_effects::system::SystemEffects;
 use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
 use super::{DomainMaterial, bind};
 
@@ -188,7 +187,7 @@ impl DomainKey for FileDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        Ok(Record::seal(&self.material, &bind(FILE_KMS, context), NonceMode::Random(&SystemEffects), plaintext)?
+        Ok(Record::seal(&self.material, &bind(FILE_KMS, context), NonceMode::Random(rtdb_effects::system::entropy().as_ref()), plaintext)?
             .into_bytes().to_vec())
     }
 

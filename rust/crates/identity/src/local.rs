@@ -15,7 +15,7 @@ use rcgen::{
     DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType, SerialNumber,
     string::Ia5String,
 };
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer};
 use time::OffsetDateTime;
@@ -208,7 +208,7 @@ impl LocalIdentityPort {
             .wall
             .now()
             .checked_add(self.authority.lifetime)
-            .and_then(rtdb_effects::WallTime::to_system_time)
+            .and_then(logkeeper_contract::effects::WallTime::to_system_time)
             .ok_or_else(|| crate::subject::invalid("The local certificate expiry is outside the clock range"))?;
         self.authority.sign(&key.csr()?, &IssuableSubject::task(self.subject.clone())?, not_after)
     }

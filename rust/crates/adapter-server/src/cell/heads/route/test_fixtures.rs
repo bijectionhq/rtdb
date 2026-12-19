@@ -272,7 +272,7 @@ impl RootFetch for WatchRoots {
 }
 
 impl Fixture {
-    pub fn watch_authority(&self) -> (&Arc<rtdb_trust::trust_roots::TrustRootFreshness>, &dyn rtdb_effects::WallClock) {
+    pub fn watch_authority(&self) -> (&Arc<rtdb_trust::trust_roots::TrustRootFreshness>, &dyn logkeeper_contract::effects::WallClock) {
         let watch = self.heads.pool_watch.as_ref().unwrap();
         (&watch.roots, watch.wall.as_ref())
     }

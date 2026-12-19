@@ -42,7 +42,7 @@ pub struct CellLogs {
 }
 
 impl CellLogs {
-    pub fn with_append_capacity(mut self, clock: Arc<dyn rtdb_effects::Monotonic>) -> Self {
+    pub fn with_append_capacity(mut self, clock: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
         let config = logkeeper::LogConfig::new(QUIET);
         let depth = std::num::NonZeroUsize::new(config.pipeline_depth).expect("positive keeper pipeline depth");
         self.capacity = Some(Arc::new(rtdb_log::append_capacity::AppendCapacity::new(depth, clock)));
@@ -67,7 +67,7 @@ impl CellLogs {
         storage: DatabaseOpener,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
         store: Arc<UnitStore>,
-        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     ) -> Self {
         let keepers = KeeperCell::simulated(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), monotonic)
             .expect("simulated in-process keepers start");

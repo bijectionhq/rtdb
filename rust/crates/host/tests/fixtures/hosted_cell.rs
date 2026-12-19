@@ -66,7 +66,7 @@ impl HostedCell {
     /// Virtual-clock deterministic cell backed by `KeeperCell::simulated` (zero OS threads, zero real-time clock drift).
     pub fn simulated(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         memory_bytes: usize,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
@@ -111,7 +111,7 @@ impl HostedCell {
     #[allow(clippy::too_many_arguments)]
     fn configured_with_monotonic(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         simulated_keepers: bool,
         lease: Arc<ManualLeaseClock>,
         keyrings: Arc<UnitKeyrings>,
@@ -120,9 +120,9 @@ impl HostedCell {
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
-        impl rtdb_effects::WallClock for ClosureWall {
-            fn now(&self) -> rtdb_effects::WallTime {
-                rtdb_effects::WallTime::from_micros((self.0)().0)
+        impl logkeeper_contract::effects::WallClock for ClosureWall {
+            fn now(&self) -> logkeeper_contract::effects::WallTime {
+                logkeeper_contract::effects::WallTime::from_micros((self.0)().0)
             }
         }
         let memory = MemoryBudget::new(memory_bytes);
@@ -147,7 +147,7 @@ impl HostedCell {
         Self::from_settings(settings, simulated_keepers, lease, keyrings, fence_registers, merge_config)
     }
 
-    pub fn placed(clock: Arc<dyn rtdb_effects::WallClock>) -> Self {
+    pub fn placed(clock: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
         let start = clock.now().as_micros();
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");

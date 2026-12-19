@@ -11,7 +11,7 @@
 //! never saw.
 
 use base64::Engine as _;
-use rtdb_effects::Entropy;
+use logkeeper_contract::effects::Entropy;
 use rtdb_database::read_selector::{ReadPoint, ReadSelector};
 use rtdb_query::CommittedCapture;
 use rtdb_value::{

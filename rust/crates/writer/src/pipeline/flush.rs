@@ -247,7 +247,7 @@ pub(super) struct RetentionPlan {
     tip: CutTip,
     objects: Option<RegisterStore>,
     memory: Arc<MemoryBudget>,
-    clock: Arc<dyn rtdb_effects::Monotonic>,
+    clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Barrier>>,
 }

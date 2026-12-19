@@ -15,7 +15,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use rtdb_effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_value::{
     error::{
         Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
@@ -482,7 +482,7 @@ impl Submitting {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use rtdb_effects::{Pause, Tick, WallTime};
+    use logkeeper_contract::effects::{Pause, Tick, WallTime};
     use rtdb_value::error::{BusyKind, OutcomeEffect, Overload};
 
     use super::*;
@@ -503,7 +503,7 @@ mod tests {
         }
     }
     impl Monotonic for SteppingClock {
-        fn now(&self) -> Tick { Tick::from_tokio(tokio::time::Instant::now()) }
+        fn now(&self) -> Tick { Tick::from_std((tokio::time::Instant::now()).into_std()) }
         fn sleep_until(&self, _: Tick) -> Pause<'_> { Box::pin(async {}) }
         fn yield_now(&self) -> Pause<'_> { Box::pin(async {}) }
         fn cooperate(&self) -> Pause<'_> { Box::pin(async {}) }

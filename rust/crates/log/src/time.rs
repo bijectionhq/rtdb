@@ -25,22 +25,22 @@ use crate::seat::Stand;
 
 /// Suspend-counting timer for online keeper round duration measurement (`D_meas`).
 ///
-/// Uses `rtdb_effects::SystemEffects::through_suspend()` (`CLOCK_BOOTTIME` on Linux,
+/// Uses the host port's `through_suspend` (`rtdb_effects::system::monotonic`) (`CLOCK_BOOTTIME` on Linux,
 /// `CLOCK_MONOTONIC` on Apple) so a host VM suspend/live-migration mid-round is
 /// included in the observed duration. This process-local sample cannot cross a restart.
 pub(crate) struct RoundTimer(Duration);
 
 impl RoundTimer {
     pub(crate) fn start() -> Result<Self> {
-        use rtdb_effects::Monotonic as _;
-        rtdb_effects::system::SystemEffects::new().through_suspend()
+        use logkeeper_contract::effects::Monotonic as _;
+        rtdb_effects::system::monotonic().through_suspend()
             .map(Self)
             .ok_or_else(|| unwitnessed("no suspend-counting clock for keeper round"))
     }
 
     pub(crate) fn elapsed_us(self) -> Result<u64> {
-        use rtdb_effects::Monotonic as _;
-        self.finish(rtdb_effects::system::SystemEffects::new().through_suspend())
+        use logkeeper_contract::effects::Monotonic as _;
+        self.finish(rtdb_effects::system::monotonic().through_suspend())
     }
 
     fn finish(self, end: Option<Duration>) -> Result<u64> {

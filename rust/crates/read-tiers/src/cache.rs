@@ -16,7 +16,7 @@ use rtdb_blob::{
     key::ObjectKey,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 
 use crate::decoded_cache::{DecodedBatchCache, DecodedCacheKey, DecodedCacheStats};
 

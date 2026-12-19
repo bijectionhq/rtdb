@@ -823,6 +823,6 @@ async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDigest)
 
 #[cfg(test)]
 fn wall_millis() -> i64 {
-    rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
+    rtdb_effects::system::wall().now().as_millis().max(0)
 }
 

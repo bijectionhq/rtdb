@@ -288,7 +288,7 @@ pub enum ServingRole {
 }
 
 pub struct HostedDatabase {
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     handle: Arc<DatabaseHandle>,
     database_id: [u8; 16],
     capability_scope: Option<(String, Vec<u8>)>,
@@ -346,7 +346,7 @@ impl HostedDatabase {
         self.handle.fleet_clock_bounds()
     }
 
-    pub fn runtime_now(&self) -> Instant { self.monotonic.now().into_tokio() }
+    pub fn runtime_now(&self) -> Instant { tokio::time::Instant::from_std(self.monotonic.now().into_std()) }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
     pub fn new(handle: impl Into<Arc<DatabaseHandle>>, memory: Arc<MemoryBudget>) -> Self {
@@ -1082,7 +1082,7 @@ impl HostedDatabase {
     pub async fn plan_join_order_replica(
         &self,
         read: ReplicaRead,
-        until: rtdb_effects::Tick,
+        until: logkeeper_contract::effects::Tick,
         request: &rtdb_typed::planning::JoinOrderPlanRequest,
         scope: &ReaderScope,
         cancellation: &CancellationToken,
@@ -1284,14 +1284,14 @@ impl HostedDatabase {
     /// above its min cut, or at its exact position, once the replica has applied that cut, waiting for it until
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
         self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None).await
     }
 
     pub async fn adapter_read_replica_columnar<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
         self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None).await
@@ -1299,7 +1299,7 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_replica_bounded<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
@@ -1308,7 +1308,7 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_replica_mode(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {

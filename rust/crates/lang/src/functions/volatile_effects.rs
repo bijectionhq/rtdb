@@ -19,14 +19,14 @@ use crate::kernel::Kernel;
 use crate::volatility::Volatility;
 
 fn eval_random(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let bits = ctx.entropy.draw_u64()?;
+    let bits = crate::context::entropy(ctx)?.draw_u64().map_err(rtdb_effects::entropy_failed)?;
     let unit = ((bits >> 11) as f64) * (1.0 / ((1u64 << 53) as f64));
     Ok(Value::F64(unit))
 }
 
 fn eval_gen_random_uuid(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let mut bytes = [0u8; 16];
-    ctx.entropy.fill_bytes(&mut bytes)?;
+    crate::context::entropy(ctx)?.fill_bytes(&mut bytes).map_err(rtdb_effects::entropy_failed)?;
     // RFC 4122 version 4 UUID variant 1.
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;

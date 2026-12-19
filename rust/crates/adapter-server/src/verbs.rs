@@ -30,7 +30,7 @@ use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
 };
-use rtdb_effects::WallTime;
+use logkeeper_contract::effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
 use rtdb_typed::changes::WriterChangeCursor;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};

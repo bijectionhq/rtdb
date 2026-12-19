@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_fold_core::erasure::ErasurePolicy;
 use rtdb_erase_ledger::erase_ledger;
 use rtdb_catalog::{Decision, Retirement, PublishRecord, derived_retirement};

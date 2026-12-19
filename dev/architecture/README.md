@@ -62,7 +62,8 @@ Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
-`rtdb-effects` owns the host-effect ports (`Monotonic`, `WallClock`, `Entropy`, `CpuMeter`), constant keeper-clock skew (`Skew`, `Skewed`), the production `SystemEffects`, and the paused-runtime builder `DeterministicEffects`.
+Logkeeper's `logkeeper_contract::effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
+`rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
 `rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history.
 `rtdb-format` owns the trie encoding and layout, table storage keys, the immutable copy-on-write page codec, and the structural `log_record` envelope and dedicated turn edit codec.
 It also owns funded batch IPC framing, Arrow IPC page layout, funded diagnostics and their persisted JSON encoding.
@@ -86,10 +87,11 @@ Its serving contracts include managed read-index scope, speculative decision not
 It adapts typed declarations and row images to the index model and executes cut-pinned queries through its section source.
 
 **Forbidden knowledge.** Keep database operation, provider clients and database scheduling outside Foundation.
-Foundation's value and decision code receives time as data or through a port, and `rtdb-effects` supplies the clock and runtime implementations.
+Foundation's value and decision code receives time as data or through the runtime port, and `rtdb-effects` supplies its implementations.
+No core crate reads an ambient runtime (`Handle::current`, `spawn_blocking`, `Instant::now`, `SystemTime::now`, `tokio::join!`): a monotonic reading reaches a safety decision only as an origin of `logkeeper_law`'s X-5 functions, and a wall reading reaches none.
 Observation recorders and exporters belong at the roots.
 
-**Allowed dependencies.** Foundation only, plus Logkeeper's dependency-free `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules.
+**Allowed dependencies.** Foundation only, plus Logkeeper's dependency-free `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, and `logkeeper-contract` for its `effects` port.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 

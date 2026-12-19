@@ -8,7 +8,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_value::budget::{count_admits_one, slot_admits};
-use rtdb_effects::{Monotonic, Tick};
+use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_effects::recent_counts::{ObservedCounts, RecentCounts};
 use tokio::sync::Notify;
 

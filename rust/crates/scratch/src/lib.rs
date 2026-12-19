@@ -19,7 +19,7 @@ use std::{
     },
 };
 
-use rtdb_effects::Entropy;
+use logkeeper_contract::effects::Entropy;
 use rtdb_layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_seal::{
     Binding, Frames, KeyMaterial, KeySource, SINGLE_CHUNK_OVERHEAD, SaltMode, Sealed,
@@ -77,12 +77,12 @@ impl OsEntropy {
 }
 
 impl Entropy for OsEntropy {
-    fn fill_bytes(&self, dest: &mut [u8]) -> RtdbResult<()> {
+    fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
         rtdb_effects::entropy::fill_random_bytes(dest);
         Ok(())
     }
 
-    fn draw_u64(&self) -> RtdbResult<u64> {
+    fn draw_u64(&self) -> Result<u64, logkeeper_contract::effects::EntropyFailed> {
         let mut bytes = [0u8; 8];
         self.fill_bytes(&mut bytes)?;
         Ok(u64::from_le_bytes(bytes))

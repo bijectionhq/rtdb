@@ -1,5 +1,5 @@
 //! Root-boundary process effects: the environment read and the process-wide `tracing` subscriber.
-//! The production effects are [`rtdb_effects::system::SystemEffects`].
+//! The production effects are [`rtdb_effects::system::effects`], over Logkeeper's host port.
 
 use rtdb_value::error::{Anomaly, Result};
 

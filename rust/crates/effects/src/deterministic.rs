@@ -9,9 +9,11 @@ use std::future::Future;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{Monotonic, WallTime};
+use logkeeper_contract::effects::{Monotonic, WallTime};
 #[cfg(any(test, feature = "deterministic"))]
-use crate::{Effects, Entropy, Pause, Tick, WallClock};
+use crate::Effects;
+#[cfg(any(test, feature = "deterministic"))]
+use logkeeper_contract::effects::{Entropy, EntropyFailed, Pause, Tick, WallClock};
 
 /// Default wall epoch for deterministic runs (2023-11-14T22:13:20Z).
 pub const DEFAULT_EPOCH: WallTime = WallTime::from_micros(1_700_000_000_000_000);
@@ -1034,9 +1036,7 @@ impl Consultation {
     }
 
     fn elapsed_micros(&self) -> u128 {
-        self.monotonic
-            .now()
-            .into_tokio()
+        tokio::time::Instant::from_std(self.monotonic.now().into_std())
             .saturating_duration_since(self.origin)
             .as_micros()
     }
@@ -1079,7 +1079,7 @@ struct VirtualTime {
 #[cfg(any(test, feature = "deterministic"))]
 impl Monotonic for VirtualTime {
     fn now(&self) -> Tick {
-        Tick::from_tokio(tokio::time::Instant::now())
+        Tick::from_std(tokio::time::Instant::now().into_std())
     }
 
     /// Virtual time never suspends: elapsed virtual time since this port's origin.
@@ -1088,7 +1088,7 @@ impl Monotonic for VirtualTime {
     }
 
     fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
-        Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+        Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
     }
 
     fn yield_now(&self) -> Pause<'_> {
@@ -1137,7 +1137,7 @@ impl SeededEntropy {
 
 #[cfg(any(test, feature = "deterministic"))]
 impl Entropy for SeededEntropy {
-    fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
+    fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), EntropyFailed> {
         let mut chunks = dest.chunks_exact_mut(8);
         for chunk in &mut chunks {
             chunk.copy_from_slice(&self.next_u64().to_le_bytes());
@@ -1150,7 +1150,7 @@ impl Entropy for SeededEntropy {
         Ok(())
     }
 
-    fn draw_u64(&self) -> Result<u64> {
+    fn draw_u64(&self) -> std::result::Result<u64, EntropyFailed> {
         Ok(self.next_u64())
     }
 }

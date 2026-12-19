@@ -103,13 +103,10 @@ fn run_const_retries_a_failed_column_kernel_on_next_reach() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct FailOnce(AtomicUsize);
-    impl rtdb_effects::Entropy for FailOnce {
-        fn fill_bytes(&self, out: &mut [u8]) -> rtdb_value::error::Result<()> {
+    impl logkeeper_contract::effects::Entropy for FailOnce {
+        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
             if self.0.fetch_add(1, Ordering::Relaxed) == 0 {
-                return Err(rtdb_value::error::Anomaly::from_code(
-                    rtdb_lang::errors::DIVISION_BY_ZERO,
-                    "test failure",
-                ));
+                return Err(logkeeper_contract::effects::EntropyFailed);
             }
             out.fill(0);
             Ok(())
@@ -121,7 +118,7 @@ fn run_const_retries_a_failed_column_kernel_on_next_reach() {
         _: &LogicalType,
         ctx: &EvalContext<'_>,
     ) -> rtdb_value::error::Result<rtdb_columnar::ChargedColumn> {
-        ctx.entropy.fill_bytes(&mut [0])?;
+        ctx.entropy.expect("a columnar test gives an entropy port").fill_bytes(&mut [0]).map_err(rtdb_effects::entropy_failed)?;
         let array = arrow_array::Int64Array::from_iter_values(std::iter::repeat_n(42, rows));
         rtdb_columnar::ChargedColumn::built(Arc::new(array), ctx.budget)
     }
@@ -164,7 +161,7 @@ fn run_const_retries_a_failed_column_kernel_on_next_reach() {
     let budget = MemoryBudget::new(1 << 20);
     let scope = AllocationScope::new(&budget).unwrap();
     let ctx = EvalContext {
-        entropy: &entropy,
+        entropy: Some(&entropy),
         ..test_ctx(&effects, &budget, &scope, &[])
     };
     let empty = ColumnBatch::with_column_capacity(0, 0, &budget).unwrap();
@@ -176,7 +173,7 @@ fn run_const_retries_a_failed_column_kernel_on_next_reach() {
     assert_eq!(entropy.0.load(Ordering::Relaxed), 0);
     assert_eq!(
         run.eval_batch(&batch, &ctx).unwrap_err().code,
-        rtdb_lang::errors::DIVISION_BY_ZERO
+        rtdb_effects::errors::ENTROPY
     );
     for _ in 0..2 {
         assert_eq!(
@@ -276,8 +273,8 @@ fn searched_case_keeps_volatile_payloads_in_row_order() {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     struct Draws(AtomicU64);
-    impl rtdb_effects::Entropy for Draws {
-        fn fill_bytes(&self, out: &mut [u8]) -> rtdb_value::error::Result<()> {
+    impl logkeeper_contract::effects::Entropy for Draws {
+        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
             let draw = self.0.fetch_add(1, Ordering::Relaxed) << 61;
             out.copy_from_slice(&draw.to_le_bytes());
             Ok(())
@@ -291,7 +288,7 @@ fn searched_case_keeps_volatile_payloads_in_row_order() {
     let scope = AllocationScope::new(&budget).unwrap();
     let draws = Draws(AtomicU64::new(0));
     let ctx = EvalContext {
-        entropy: &draws,
+        entropy: Some(&draws),
         ..test_ctx(&effects, &budget, &scope, &[])
     };
     let ty = LogicalType::Scalar(ScalarType::I64);

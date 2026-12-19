@@ -428,8 +428,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use crate::{
         ComputeDispatch, EmptyCatalogNames, FunctionCatalog, NeverCancelled, Resolved, Selected,
-        StatementInstant, UnsupportedEntropy,
-    };
+        StatementInstant, };
 
     fn test_ctx<'a>(budget: &'a std::sync::Arc<MemoryBudget>, allocation: &'a rtdb_budget::allocation::AllocationScope) -> EvalContext<'a> {
         EvalContext {
@@ -438,7 +437,7 @@ mod tests {
             cancellation: &NeverCancelled,
             statement_instant: StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
             timezone: rtdb_value::zone::ZoneId::utc(),
-            entropy: &UnsupportedEntropy,
+            entropy: None,
             names: &EmptyCatalogNames,
             text_scores: None,
             snapshot_token: None,

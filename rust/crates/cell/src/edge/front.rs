@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_net::{Acceptance, BoundListener, Hello, HelloPolicy, NetStream};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use rtdb_value::error::{Anomaly, Result};

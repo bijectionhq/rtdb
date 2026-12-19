@@ -15,7 +15,7 @@ use std::{
 use parking_lot::Mutex;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
+use logkeeper_contract::effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 use rtdb_value::relay::RelayWitness;
 use rtdb_observe::CertifiedRead;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -791,9 +791,9 @@ mod tests {
         struct PanicMonotonic;
         impl Monotonic for PanicMonotonic {
             fn now(&self) -> Tick { panic!("a permit carries the admitted cutoff") }
-            fn sleep_until(&self, _: Tick) -> rtdb_effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
-            fn yield_now(&self) -> rtdb_effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
-            fn cooperate(&self) -> rtdb_effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
+            fn sleep_until(&self, _: Tick) -> logkeeper_contract::effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
+            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
+            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
         }
 
         let hold = Arc::new(());
@@ -838,9 +838,9 @@ mod tests {
         }
         impl Monotonic for Suspending {
             fn now(&self) -> Tick { self.ticks.now() }
-            fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> { self.ticks.sleep_until(deadline) }
-            fn yield_now(&self) -> rtdb_effects::Pause<'_> { self.ticks.yield_now() }
-            fn cooperate(&self) -> rtdb_effects::Pause<'_> { self.ticks.cooperate() }
+            fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> { self.ticks.sleep_until(deadline) }
+            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { self.ticks.yield_now() }
+            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.ticks.cooperate() }
             fn through_suspend(&self) -> Option<Duration> {
                 Some(Duration::from_millis(self.suspended_ms.load(Ordering::SeqCst)))
             }
@@ -889,9 +889,9 @@ mod tests {
         }
         impl Monotonic for Suspending {
             fn now(&self) -> Tick { self.ticks.now() }
-            fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> { self.ticks.sleep_until(deadline) }
-            fn yield_now(&self) -> rtdb_effects::Pause<'_> { self.ticks.yield_now() }
-            fn cooperate(&self) -> rtdb_effects::Pause<'_> { self.ticks.cooperate() }
+            fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> { self.ticks.sleep_until(deadline) }
+            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { self.ticks.yield_now() }
+            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.ticks.cooperate() }
             fn through_suspend(&self) -> Option<Duration> {
                 self.counts_suspend.then(|| Duration::from_millis(self.suspended_ms.load(Ordering::SeqCst)))
             }

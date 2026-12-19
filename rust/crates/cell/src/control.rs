@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::{StreamExt, stream};
-use rtdb_effects::{WallClock, WallTime};
+use logkeeper_contract::effects::{WallClock, WallTime};
 use rtdb_format::census::CensusRegister;
 use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
@@ -693,7 +693,7 @@ impl ControlPlane {
     async fn admit_pool_retirement(
         &self, target_pool: &rtdb_domain::names::PoolName,
         chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
-    ) -> Result<rtdb_effects::WallTime> {
+    ) -> Result<logkeeper_contract::effects::WallTime> {
         use rtdb_trust::{capability::PoolRoots, trust_roots::TrustRootFreshness};
         use rtdb_domain::names::CellName;
 

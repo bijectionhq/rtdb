@@ -14,7 +14,7 @@ use rtdb_cell_records::{
     timing::{ForkTimeWitness, ValidatedClockBounds},
 };
 use rtdb_domain::tenant::{TenantMember, TenantSelector};
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
 

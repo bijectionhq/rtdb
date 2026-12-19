@@ -1,6 +1,6 @@
 //! Passive OTLP/HTTP delivery. The caller retains the payload lease across retries.
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_outbound::binding::{MAX_EXPORT_RESPONSE, Otlp};
 use rtdb_value::error::{Anomaly, Result};
 use std::sync::Arc;

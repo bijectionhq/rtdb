@@ -18,7 +18,7 @@ use rtdb_host::KeyHomeMedia;
 use rtdb_identity::PoolAddress;
 use logkeeper_net::S3Objects;
 use rtdb_domain::names::CellName;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_identity_aws::network::{Aws, AwsService, sdk_config};
 use rtdb_keys::{
     StorageDomain,

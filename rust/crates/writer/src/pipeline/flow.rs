@@ -2,7 +2,7 @@
 //! The catalog admission remains the only authority for allocating unpublished bytes.
 
 use std::time::Duration;
-use rtdb_effects::Tick;
+use logkeeper_contract::effects::Tick;
 
 #[derive(Default)]
 pub(super) struct Flow {

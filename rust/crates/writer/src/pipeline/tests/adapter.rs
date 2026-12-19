@@ -4793,7 +4793,7 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
     let lease = child.seat.phase.writer().unwrap().hold_gate.as_ref().unwrap().clone();
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     let end_idle = async {
-        tokio::time::sleep_until(lease.idle_deadline().await.unwrap().into_tokio()).await;
+        tokio::time::sleep_until(tokio::time::Instant::from_std(lease.idle_deadline().await.unwrap().into_std())).await;
         lease.end_idle().await.unwrap();
     };
     let (receipt, ()) = tokio::join!(submit(&mut root, epoch, erase), end_idle);

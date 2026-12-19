@@ -5,7 +5,7 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_net::{Network, timeout};
 use rtdb_identity::Trust;
 use rtdb_identity::network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};

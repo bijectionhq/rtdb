@@ -11,6 +11,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+logkeeper-contract.workspace = true
 rtdb-domain.workspace = true
 bytes.workspace = true
 base64.workspace = true

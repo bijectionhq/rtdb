@@ -18,7 +18,8 @@ use logkeeper_contract::{
 use logkeeper_keeper::{Held, KeeperIdentity, KeeperStore, StoreMint, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use parking_lot::RwLock;
-use rtdb_effects::{Effects, Skew, Skewed, WallClock};
+use logkeeper_contract::effects::{Skew, Skewed, WallClock};
+use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 use tempfile::TempDir;
 
@@ -431,7 +432,7 @@ pub fn in_process_with_clock_bounds(
 ) -> Result<(KeeperSet, KeeperPorts)> {
     open_keepers(cell, keeper_count, zone_count, quiet_ms, clock_bounds, Arc::clone(effects.wall()), |_| {
         let mut seed = [0; 32];
-        effects.entropy().fill_bytes(&mut seed)?;
+        effects.entropy().fill_bytes(&mut seed).map_err(rtdb_effects::entropy_failed)?;
         let signer = Signer::from_seed(&seed);
         seed.fill(0);
         Ok(signer)

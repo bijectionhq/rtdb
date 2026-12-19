@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_effects::{Tick, WallTime};
+use logkeeper_contract::effects::{Tick, WallTime};
 use rtdb_value::{error::Result, labels::{DecisionVisibility, ReaderScope}};
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector}};
@@ -245,7 +245,7 @@ fn bounded_release(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall:
     if allowance.is_zero() {
         return Err(invalid_grant());
     }
-    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, clock: rtdb_effects::SuspendSample::Wall(wall), allowance }))
+    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, clock: logkeeper_contract::effects::SuspendSample::Wall(wall), allowance }))
 }
 
 pub(crate) fn authorize_footprint(

@@ -51,13 +51,8 @@ mod tests {
     use logkeeper::{LogConfig, MemoryRegisters};
     use logkeeper_contract::{CellId, Clock, NodeId, Refusal, Scope};
     use logkeeper_testkit::MemorySegmentKeys;
-    use rtdb_effects::{
-        Skew,
-        deterministic::{
-            CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity,
-            Seed, TraceOutcome,
-        },
-    };
+    use logkeeper_contract::effects::Skew;
+    use rtdb_effects::{deterministic::CallFault, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::TraceOutcome};
     use rtdb_value::error::Anomaly;
 
     use super::*;

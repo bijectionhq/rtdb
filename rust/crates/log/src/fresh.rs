@@ -176,7 +176,7 @@ mod tests {
         ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
     };
     use logkeeper_testkit::MemorySegmentKeys;
-    use rtdb_effects::WallTime;
+    use logkeeper_contract::effects::WallTime;
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };

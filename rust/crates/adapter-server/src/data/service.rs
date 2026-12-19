@@ -67,7 +67,7 @@ use rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER;
 use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
-use rtdb_effects::{Monotonic, RelayAnchor, Tick, WallClock};
+use logkeeper_contract::effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{coord::{Cut, DatabaseId}, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
 use rtdb_value::cell::Cell;
@@ -2522,7 +2522,7 @@ mod tests {
     #[tokio::test]
     async fn relay_requires_a_live_carried_witness_and_a_live_peer_credential() {
         use std::time::Duration;
-        use rtdb_effects::SuspendSample;
+        use logkeeper_contract::effects::SuspendSample;
 
         let peer = relay_session().await;
         let monotonic = rtdb_effects::system::monotonic();

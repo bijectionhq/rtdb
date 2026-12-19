@@ -13,7 +13,6 @@ use std::{
 use bytes::Bytes;
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 use rtdb_crypto::symmetric::hkdf_sha256;
-use rtdb_effects::system::SystemEffects;
 use rtdb_keys::{
     keyrings::{Keyring, Leaf, PAGE_BITS, key_error},
     names::{LineageId, UnitSeal},
@@ -305,9 +304,10 @@ fn seal_to(
     check_layout(object, layout)?;
     let io = |error| Error::io("unit", error);
     let keys = UnitKeys { keyring: UnitKeyring::Write(keyring), object, seal, page0: std::cell::OnceCell::new() };
+    let entropy = rtdb_effects::system::entropy();
     let salt = match source.plaintext_digest().map_err(io)? {
         Some(digest) => SaltMode::Derived(keys.derived_salt(initial, layout, &digest)?),
-        None => SaltMode::Random(&SystemEffects),
+        None => SaltMode::Random(entropy.as_ref()),
     };
     let locator = encode_locator(seal);
     sink.write_all(&locator).map_err(io)?;

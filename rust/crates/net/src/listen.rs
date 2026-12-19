@@ -2,7 +2,7 @@
 
 use std::{future::Future, sync::Arc, sync::atomic::{AtomicU64, Ordering}, time::Duration};
 
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_value::error::Result;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;

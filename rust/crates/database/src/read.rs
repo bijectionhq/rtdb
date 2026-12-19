@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_effects::Tick;
+use logkeeper_contract::effects::Tick;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 

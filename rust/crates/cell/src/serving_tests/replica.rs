@@ -10,7 +10,7 @@ use uuid::Uuid;
 use std::sync::Arc;
 
 use rtdb_database::replica::ReplicaHandle;
-use rtdb_effects::Tick;
+use logkeeper_contract::effects::Tick;
 use crate::test_support::hosted_cell::HostedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(7);

@@ -7,7 +7,8 @@ mod points;
 use std::{sync::Arc, time::Duration};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Effects, Monotonic, Tick, WallClock};
+use logkeeper_contract::effects::{Monotonic, Tick, WallClock};
+use rtdb_effects::Effects;
 use rtdb_net::Network;
 use crate::metrics::Registry;
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
@@ -104,7 +105,7 @@ impl MetricsExporter {
                     continue;
                 }
             };
-            let random = effects.entropy().draw_u64()?;
+            let random = effects.entropy().draw_u64().map_err(rtdb_effects::entropy_failed)?;
             let offset = (random % 48_000).saturating_sub(2) as i64;
             let delay = STEP_MS + 2 + offset;
             publishers.push(Publisher { value, next: monotonic.now().saturating_add(Duration::from_millis(delay as u64)), busy: false, last_published_step: 0 });

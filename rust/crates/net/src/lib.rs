@@ -24,7 +24,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_crypto::ConnectionProof;
-use rtdb_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
+use logkeeper_contract::effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
 use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};

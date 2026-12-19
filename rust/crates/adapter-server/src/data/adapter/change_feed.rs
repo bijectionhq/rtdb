@@ -305,12 +305,12 @@ impl ReadCall {
 
     /// Checks the interest's scope after the snapshot a page answers from, and mints the release of that page under
     /// the interest's own authority.
-    async fn interest_release_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<AnswerRelease> {
+    async fn interest_release_after_snapshot(&self, snapshot: logkeeper_contract::effects::Tick) -> Outcome<AnswerRelease> {
         self.interest_scope_after_snapshot(snapshot).await?;
         self.answer_release().await
     }
 
-    async fn interest_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
+    async fn interest_scope_after_snapshot(&self, snapshot: logkeeper_contract::effects::Tick) -> Outcome<()> {
         self.attachment().authorize_provisioned(self.principal.tenant_member()).map_err(|error| refusal_of(&error))?;
         self.bound_scope_after_snapshot(snapshot).await
     }
@@ -325,7 +325,7 @@ impl ReadCall {
 
 #[async_trait::async_trait]
 impl ChangeFeedPort for FeedPort {
-    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
+    fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
 
 
     async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant> {

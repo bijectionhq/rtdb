@@ -4,7 +4,7 @@ use logkeeper_contract::{Head, HeadVersion, KeyDigest};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, logkeeper_contract::effects::Monotonic};
 use crate::residency::{JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
@@ -61,7 +61,7 @@ pub struct InUse { residency: Weak<NodeServing>, db_id: DatabaseId, attachment: 
 impl Drop for InUse {
     fn drop(&mut self) {
         let Some(residency) = self.residency.upgrade() else { return };
-        if residency.residency.holdings.lock().leave(self.db_id, &self.attachment, residency.monotonic.now().into_tokio()) {
+        if residency.residency.holdings.lock().leave(self.db_id, &self.attachment, tokio::time::Instant::from_std(residency.monotonic.now().into_std())) {
             residency.residency.rescheduled.notify_one();
         }
     }
@@ -557,7 +557,7 @@ impl NodeServing {
         });
         let access = self.reads.attachment_access(db).await?;
         self.attachments.attach(catalog_name(db_id), Arc::clone(serving.handle()), placement, permit, access, self.seats.pool().to_string(), feed_key).await?;
-        let now = self.monotonic.now().into_tokio();
+        let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let transient_erase = erase_only.is_some();
         let attached = {
             let mut holdings = self.residency.holdings.lock();
@@ -811,7 +811,7 @@ impl NodeServing {
     /// `due`, most unflushed bytes first (§9 Q7).
     pub(super) fn take_due(&self) -> Vec<DatabaseId> {
         let mut holdings = self.residency.holdings.lock();
-        let mut due = holdings.take_due(self.monotonic.now().into_tokio());
+        let mut due = holdings.take_due(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
         due.sort_by_cached_key(|db_id| {
             let unflushed = holdings.get(db_id).map_or(0, |(seated, _)| seated.seat.writer().status().unflushed_bytes);
             (std::cmp::Reverse(unflushed), *db_id)
@@ -821,7 +821,7 @@ impl NodeServing {
 
     /// Retries an unsettled park within a tick only while `expected` still owns the holding.
     fn visit_soon_for(&self, db_id: DatabaseId, expected: &Arc<Seat>) {
-        let at = self.monotonic.now().into_tokio() + self.tick;
+        let at = tokio::time::Instant::from_std(self.monotonic.now().into_std()) + self.tick;
         let mut holdings = self.residency.holdings.lock();
         if holdings.get(&db_id).is_some_and(|(seated, _)| Arc::ptr_eq(&seated.seat, expected))
             && holdings.schedule(db_id, at)
@@ -831,7 +831,7 @@ impl NodeServing {
     }
 
     fn appended(&self, db_id: DatabaseId, attachment: &Weak<Seat>) {
-        let now = self.monotonic.now().into_tokio();
+        let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         if self.residency.holdings.lock().record_progress(db_id, attachment, now, self.tick) {
             self.residency.rescheduled.notify_one();
         }
@@ -841,7 +841,7 @@ impl NodeServing {
     /// observed when the visit began so delayed ticks never park, reschedule, or chore a newer owner's seat.
     pub(super) async fn visit(&self, db_id: DatabaseId) {
         let db = Db(db_id.uuid());
-        let now = self.monotonic.now().into_tokio();
+        let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let (serving, usage, transient_erase, park_due) = {
             let holdings = self.residency.holdings.lock();
             let effective_idle = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
@@ -874,7 +874,7 @@ impl NodeServing {
         }
         if transient_erase || usage == Usage::Parking { return; }
         let again = self.chores_for(db, &serving).await;
-        let now = self.monotonic.now().into_tokio();
+        let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let notify = {
             let mut holdings = self.residency.holdings.lock();
             let effective_idle = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);

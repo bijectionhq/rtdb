@@ -54,9 +54,9 @@ impl HostedCell {
 
     fn open(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Option<rtdb_log::terminal_register::Registers>) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
-        impl rtdb_effects::WallClock for ClosureWall {
-            fn now(&self) -> rtdb_effects::WallTime {
-                rtdb_effects::WallTime::from_micros((self.0)().0)
+        impl logkeeper_contract::effects::WallClock for ClosureWall {
+            fn now(&self) -> logkeeper_contract::effects::WallTime {
+                logkeeper_contract::effects::WallTime::from_micros((self.0)().0)
             }
         }
         let memory = MemoryBudget::new(64 << 20);

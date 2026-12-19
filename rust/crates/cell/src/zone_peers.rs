@@ -53,14 +53,14 @@ pub fn cache_lifetime(root: &Path) -> Result<NodeId> {
 
 /// The zone's peer-cache addresses from the pool's current membership version.
 pub struct RosterPeers {
-    wall: Arc<dyn rtdb_effects::WallClock>,
+    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     membership: Arc<Membership>,
     pool: Pool,
     zone: String,
 }
 
 impl RosterPeers {
-    pub fn new(membership: Arc<Membership>, pool: Pool, zone: String, wall: Arc<dyn rtdb_effects::WallClock>) -> Arc<Self> {
+    pub fn new(membership: Arc<Membership>, pool: Pool, zone: String, wall: Arc<dyn logkeeper_contract::effects::WallClock>) -> Arc<Self> {
         Arc::new(Self { membership, pool, zone, wall })
     }
 

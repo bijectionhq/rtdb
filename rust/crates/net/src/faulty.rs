@@ -11,7 +11,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity, StreamDecision, StreamSite};
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 

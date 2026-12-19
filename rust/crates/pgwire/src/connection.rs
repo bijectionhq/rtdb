@@ -155,7 +155,7 @@ impl ConnectionDriver {
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    protocol.expire_portals(monotonic.now().into_tokio());
+                    protocol.expire_portals(tokio::time::Instant::from_std(monotonic.now().into_std()));
                     continue;
                 },
                 _ = self.draining.cancelled(), if !protocol.extended() => break Ok(()),

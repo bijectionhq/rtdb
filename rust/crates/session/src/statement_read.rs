@@ -93,7 +93,7 @@ impl StatementAdmission {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.read.binding().memory }
 
-    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
+    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
         self.read.retention_deadline()
     }
 
@@ -236,7 +236,7 @@ impl ReadCpuAllowance {
     pub fn limited(
         millis_per_second: u64,
         cpu: Arc<dyn rtdb_effects::CpuMeter>,
-        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     ) -> Result<Self> {
         QueryCpu::limited(millis_per_second, cpu, monotonic).map(Self)
     }
@@ -396,7 +396,7 @@ impl StatementRead {
         self.0.check_cancelled()
     }
 
-    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
+    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
         self.0.retention_deadline()
     }
 
@@ -926,7 +926,7 @@ impl ResultCursor {
         self.0.runtime_schema()
     }
 
-    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
+    pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
         self.0.context().retention_deadline()
     }
 

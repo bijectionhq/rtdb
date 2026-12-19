@@ -97,10 +97,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
             Arc::new(NoRoots),
         )
         .unwrap();
-        let wall = Arc::clone(effects.wall());
-        let log = tier.log().unwrap().as_ref().clone().with_wall_clock(move || {
-            wall.now().to_system_time().expect("keeper fixture time fits the system clock")
-        });
+        let log = tier.log().unwrap().as_ref().clone().with_wall_clock(Arc::clone(effects.wall()));
 
         // Witnessing sends only Witness RPCs, never Append.
         let _ = log.witness(&scope).await.unwrap();

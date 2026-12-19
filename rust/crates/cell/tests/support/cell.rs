@@ -926,6 +926,6 @@ pub async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDig
 }
 
 pub fn wall_millis() -> i64 {
-    rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
+    rtdb_effects::system::wall().now().as_millis().max(0)
 }
 

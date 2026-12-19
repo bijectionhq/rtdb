@@ -231,7 +231,7 @@ impl BoundHeads {
 
     pub async fn fence_enrollments(
         &self, lineage: &rtdb_typed::fence::FenceLineageName, after: Option<rtdb_cell_records::fences::FenceEnrollment>, limit: usize,
-        monotonic: &dyn rtdb_effects::Monotonic, wall: &dyn rtdb_effects::WallClock,
+        monotonic: &dyn logkeeper_contract::effects::Monotonic, wall: &dyn logkeeper_contract::effects::WallClock,
     ) -> Result<(Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>, AnswerRelease)> {
         let actor = self.fence_actor()?;
         let entries = self.heads.access.fence_enrollments(self.fence_namespace(lineage)?, after, limit).await?;

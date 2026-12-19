@@ -145,7 +145,7 @@ impl ControlRecords {
 impl MemberStanding<'_> {
     pub async fn read(
         &self,
-        wall: &dyn rtdb_effects::WallClock,
+        wall: &dyn logkeeper_contract::effects::WallClock,
     ) -> Result<Option<Tagged<MemberRecord>>> {
         if self.pool.as_str() != CONTROL_POOL {
             return self.records.read_member(self.pool, self.node).await;

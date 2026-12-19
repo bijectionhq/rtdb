@@ -7,7 +7,7 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_log::append_capacity::SUBMITS_PER_BATCH_SCALE;
 use rtdb_store::register::{Db, Millis, Pool};
 use rtdb_value::error::Result;

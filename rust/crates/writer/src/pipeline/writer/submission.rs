@@ -888,7 +888,7 @@ async fn abandon(
     unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
     pending_waiters: Vec<Work>,
     time: &mut BurstTime,
-    clock: &dyn rtdb_effects::Monotonic,
+    clock: &dyn logkeeper_contract::effects::Monotonic,
 ) {
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
         let waiting = clock.now();
@@ -1084,7 +1084,7 @@ struct Refresh {
     _task: AbortOnDropHandle<()>,
     batches: mpsc::Receiver<Vec<Work>>,
     remaining: usize,
-    clock: Arc<dyn rtdb_effects::Monotonic>,
+    clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
     blocked_since: Option<Tick>,
     hold_tail: bool,
 }
@@ -2636,15 +2636,15 @@ mod tests {
             }
         }
 
-        impl rtdb_effects::Monotonic for StepClock {
+        impl logkeeper_contract::effects::Monotonic for StepClock {
             fn now(&self) -> Tick {
                 self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
             }
-            fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> {
-                Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+            fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> {
+                Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
             }
-            fn yield_now(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
         struct Gate {
@@ -2712,7 +2712,7 @@ mod tests {
         });
         let capacity = Arc::new(AppendCapacity::new(
             NonZeroUsize::new(16).unwrap(),
-            Arc::clone(&step_clock) as Arc<dyn rtdb_effects::Monotonic>,
+            Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>,
         ));
         let log = PoolLog::over(
             Arc::new(cell.logs.handle(1)),
@@ -2735,7 +2735,7 @@ mod tests {
         });
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn rtdb_effects::Monotonic>;
+        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>;
         database.flush_cut = crate::pipeline::flush::FlushCut::new(
             &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
         );
@@ -2892,15 +2892,15 @@ mod tests {
         impl StepClock {
             fn advance_ms(&self, ms: u64) { self.offset_ms.fetch_add(ms, Ordering::AcqRel); }
         }
-        impl rtdb_effects::Monotonic for StepClock {
+        impl logkeeper_contract::effects::Monotonic for StepClock {
             fn now(&self) -> Tick {
                 self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
             }
-            fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> {
-                Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+            fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> {
+                Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
             }
-            fn yield_now(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
         struct Gate {
@@ -2966,7 +2966,7 @@ mod tests {
         });
         let capacity = Arc::new(AppendCapacity::new(
             NonZeroUsize::new(16).unwrap(),
-            Arc::clone(&step_clock) as Arc<dyn rtdb_effects::Monotonic>,
+            Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>,
         ));
         let log = PoolLog::over(
             Arc::new(cell.logs.handle(1)),
@@ -2989,7 +2989,7 @@ mod tests {
         });
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn rtdb_effects::Monotonic>;
+        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>;
         database.flush_cut = crate::pipeline::flush::FlushCut::new(
             &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
         );

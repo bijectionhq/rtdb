@@ -3,7 +3,7 @@ use std::{sync::Arc, time::{Duration, SystemTime}};
 
 use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_domain::names::CellName;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_net::{Acceptance, NetStream, Network, dial_name};
 use rtdb_value::error::Result;
 use rustls::{ClientConfig, pki_types::{CertificateDer, ServerName}};

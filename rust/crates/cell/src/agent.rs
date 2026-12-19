@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use logkeeper_contract::KeyDigest;
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{Job, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_store::register::{Cell, Db, Domain, NodeId as MemberNode, Pool};
@@ -330,8 +330,8 @@ pub struct Agent {
 pub struct AgentParts {
     pub network: Arc<dyn rtdb_net::Network>,
     pub job_client: MemberDialer<Job>,
-    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    pub wall: Arc<dyn rtdb_effects::WallClock>,
+    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    pub wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     pub identity: NodeIdentity,
     pub registers: DueStore,
     pub logs: crate::lifecycle::LifecycleLogs,

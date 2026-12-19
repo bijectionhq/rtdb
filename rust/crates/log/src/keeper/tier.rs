@@ -159,8 +159,8 @@ pub struct LogTier {
     segment_keys: Arc<dyn SegmentKeys>,
     /// What every client fetches a checkpoint's root through when it verifies one.
     roots: Arc<dyn RootFetch>,
-    wall: Option<Arc<dyn rtdb_effects::WallClock>>,
-    entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
+    wall: Option<Arc<dyn logkeeper_contract::effects::WallClock>>,
+    entropy: Option<Arc<dyn logkeeper_contract::effects::Entropy>>,
     client: Mutex<Option<Arc<Log>>>,
 }
 
@@ -225,12 +225,12 @@ impl LogTier {
         self
     }
 
-    pub fn with_wall(mut self, wall: Arc<dyn rtdb_effects::WallClock>) -> Self {
+    pub fn with_wall(mut self, wall: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
         self.wall = Some(wall);
         self
     }
 
-    pub fn with_entropy(mut self, entropy: Arc<dyn rtdb_effects::Entropy>) -> Self {
+    pub fn with_entropy(mut self, entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
         self.entropy = Some(entropy);
         self
     }
@@ -271,16 +271,10 @@ impl LogTier {
             ),
         }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         if let Some(wall) = &self.wall {
-            let wall = Arc::clone(wall);
-            client = client.with_wall_clock(move || {
-                wall.now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH)
-            });
+            client = client.with_wall_clock(Arc::clone(wall));
         }
         if let Some(entropy) = &self.entropy {
-            let entropy = Arc::clone(entropy);
-            client = client.with_entropy(logkeeper::Entropy::from_fn(move |dest| {
-                entropy.fill_bytes(dest).map_err(|_| Refusal::Unreachable)
-            }));
+            client = client.with_entropy(Arc::clone(entropy));
         }
         let client = Arc::new(client);
         self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time);

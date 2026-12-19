@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
@@ -54,7 +54,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
     }
 
     /// Returns true if another refresh was requested while opening the signer.
-    async fn refresh(&self, started: rtdb_effects::Tick, cancellation: &CancellationToken) -> bool {
+    async fn refresh(&self, started: logkeeper_contract::effects::Tick, cancellation: &CancellationToken) -> bool {
         let deadline = started.saturating_add(READ_TIMEOUT);
         let roots = tokio::select! {
             biased;
@@ -95,7 +95,9 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
 mod tests {
     use std::{future::pending, sync::{Mutex, atomic::{AtomicUsize, Ordering}}, time::Duration};
 
-    use rtdb_effects::{WallTime, deterministic::{DeterministicEffects, FaultPlan, Seed}};
+    use logkeeper_contract::effects::WallTime;
+
+    use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
     use rtdb_value::{timestamp::Timestamp};
     use rtdb_domain::{names::{CellName, PoolName}};
     use tokio::sync::Semaphore;

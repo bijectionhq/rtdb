@@ -11,6 +11,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+logkeeper-contract.workspace = true
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
 base64.workspace = true
 async-trait.workspace = true

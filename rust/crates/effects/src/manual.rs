@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
 };
 
-use crate::{WallClock, WallTime};
+use logkeeper_contract::effects::{WallClock, WallTime};
 
 /// A wall clock that always reads the same instant.
 pub struct FixedWall(WallTime);

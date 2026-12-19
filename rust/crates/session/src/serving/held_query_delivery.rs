@@ -11,7 +11,7 @@ use rtdb_database::serving::ServingAttachment;
 use crate::connection::REOPEN_WAIT;
 
 pub struct HeldQueryDelivery<A: ServingAttachment> {
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     catalog: Arc<LocalCatalog<A>>,
     name: String,
     attachment: Weak<A>,
@@ -23,7 +23,7 @@ pub struct HeldQueryDelivery<A: ServingAttachment> {
 
 impl<A: ServingAttachment> HeldQueryDelivery<A> {
     pub fn new(
-        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         catalog: Arc<LocalCatalog<A>>,
         name: String,
         attachment: Weak<A>,
@@ -43,7 +43,7 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
             return Ok(attachment);
         }
         let token = &self.token;
-        let deadline = self.monotonic.now().saturating_add(REOPEN_WAIT).into_tokio();
+        let deadline = tokio::time::Instant::from_std(self.monotonic.now().saturating_add(REOPEN_WAIT).into_std());
         loop {
             if let Ok(current) = self.catalog.database(&self.name)
                 && current.attachment_generation().continues(token)

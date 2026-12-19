@@ -87,13 +87,13 @@ impl DueRunner {
         &self,
         act: impl std::future::Future<Output = Result<FireOutcome>>,
         mut held: DueWork,
-        mut last_confirmed_send: rtdb_effects::Tick,
+        mut last_confirmed_send: logkeeper_contract::effects::Tick,
         mut last_confirmed_boot: Option<Duration>,
     ) -> Option<(FireOutcome, DueWork)> {
         let timers = self.registers.timers();
         let ceiling = self.config.escalation_ceiling;
         let bounds = self.config.clock_bounds;
-        let elapsed_since = |send_tick: rtdb_effects::Tick, send_boot: Option<Duration>| {
+        let elapsed_since = |send_tick: logkeeper_contract::effects::Tick, send_boot: Option<Duration>| {
             claim_elapsed(
                 self.monotonic.now().saturating_duration_since(send_tick),
                 send_boot,

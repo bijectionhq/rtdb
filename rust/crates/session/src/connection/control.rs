@@ -41,7 +41,7 @@ struct ControlEval<'a> {
     memory: &'a Arc<MemoryBudget>,
     allocation: &'a EvaluationScope,
     parameters: Parameters<'a>,
-    entropy: Option<&'a dyn rtdb_effects::Entropy>,
+    entropy: Option<&'a dyn logkeeper_contract::effects::Entropy>,
     catalog: Option<&'a dyn PgCatalogLookup>,
 }
 
@@ -513,8 +513,8 @@ impl Session {
         session_env: &'a SessionEnv,
         parameters: Parameters<'a>,
         allocation: &'a EvaluationScope,
-        entropy: Option<&'a dyn rtdb_effects::Entropy>,
-        _monotonic: Option<&'a dyn rtdb_effects::Monotonic>,
+        entropy: Option<&'a dyn logkeeper_contract::effects::Entropy>,
+        _monotonic: Option<&'a dyn logkeeper_contract::effects::Monotonic>,
         catalog: Option<&'a dyn PgCatalogLookup>,
     ) -> ControlEval<'a> {
         let instant = StatementInstant::observed_instant(self.state.service.query_instant(), None);
@@ -636,8 +636,8 @@ async fn evaluate_transaction_settings(
     database: &str,
     principal: &str,
     current_time: impl Into<rtdb_value::instant_text::Instant>,
-    entropy: Option<&dyn rtdb_effects::Entropy>,
-    _monotonic: Option<&dyn rtdb_effects::Monotonic>,
+    entropy: Option<&dyn logkeeper_contract::effects::Entropy>,
+    _monotonic: Option<&dyn logkeeper_contract::effects::Monotonic>,
     memory: &Arc<MemoryBudget>,
     allocation: &EvaluationScope,
     catalog: Option<&dyn PgCatalogLookup>,

@@ -30,7 +30,7 @@
 
 use std::{process::ExitCode, sync::Arc, time::Duration};
 
-use rtdb_effects::WallClock;
+use logkeeper_contract::effects::WallClock;
 
 use rtdb_identity::{PoolAddress, issuance::Issuance};
 use rtdb_domain::cell_account::AccountId;

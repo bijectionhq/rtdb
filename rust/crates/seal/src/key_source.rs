@@ -1,7 +1,7 @@
 use std::{fmt, marker::PhantomData};
 
 use bytes::Bytes;
-use rtdb_effects::Entropy;
+use logkeeper_contract::effects::Entropy;
 use rtdb_value::error::Result;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -45,7 +45,7 @@ impl<S: KeySource> KeyMaterial<S> {
 
     pub fn random(entropy: &dyn Entropy) -> Result<Self> {
         let mut bytes = Zeroizing::new([0u8; 32]);
-        entropy.fill_bytes(&mut *bytes)?;
+        entropy.fill_bytes(&mut *bytes).map_err(rtdb_effects::entropy_failed)?;
         Ok(Self::from_zeroizing(bytes))
     }
 

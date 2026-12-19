@@ -20,7 +20,8 @@ use logkeeper_keeper::{
 };
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
-use rtdb_effects::{Effects, Monotonic, Skew, Skewed, Tick, WallClock};
+use logkeeper_contract::effects::{Monotonic, Skew, Skewed, Tick, WallClock};
+use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
@@ -170,7 +171,7 @@ impl SimulatedKeepers {
             Arc::clone(effects.wall()),
             |_| {
                 let mut seed = [0; 32];
-                effects.entropy().fill_bytes(&mut seed)?;
+                effects.entropy().fill_bytes(&mut seed).map_err(rtdb_effects::entropy_failed)?;
                 let signer = Signer::from_seed(&seed);
                 seed.fill(0);
                 Ok(signer)

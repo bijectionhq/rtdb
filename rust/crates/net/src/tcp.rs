@@ -1,7 +1,7 @@
 use std::{io, net::{SocketAddr, SocketAddrV6}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_effects::Monotonic;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::net::{TcpListener, TcpStream, lookup_host};
