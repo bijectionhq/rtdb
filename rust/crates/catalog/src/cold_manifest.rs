@@ -7,14 +7,14 @@
 //! table retains only a compact [`ColdArchiveRoot`] of [`ColdManifestSummary`] records in
 //! `DbHead` / `TrieCatalog`.
 //!
-//! Wire form, `rtdb.cold-manifest.v2`:
+//! Wire form, `rtdb.cold-manifest.v3`:
 //! - 4-byte magic `RCM1`
-//! - 1-byte format version tag (`2`)
+//! - 1-byte format version tag (`4`)
 //! - LEB128 varint entry count (`1..=256`)
 //! - Strictly ascending entries ordered by `(trie_key, data_key)`.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     sync::Arc,
 };
 
@@ -26,7 +26,7 @@ use rtdb_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{
     cache::BufferPool,
-    page_view::{PageView, PatchPage},
+    page_view::PageView,
     unit_name::UnitName,
     unit_store::UnitStore,
 };
@@ -46,8 +46,9 @@ use crate::{Admission, CatalogTrie, ForkCap, TrieCatalog};
 /// Maximum number of [`ColdRunEntry`] records stored in one immutable [`ColdManifest`].
 pub const MAX_COLD_MANIFEST_RUNS: usize = 256;
 
-/// Canonical wire version tag for `rtdb.cold-manifest.v2`.
-pub const COLD_MANIFEST_VERSION: u8 = 3;
+/// Canonical wire version tag for `rtdb.cold-manifest.v3`: a run carries no page overlay of its own, its view is its
+/// source descriptor's.
+pub const COLD_MANIFEST_VERSION: u8 = 4;
 
 const COLD_MANIFEST_MAGIC: &[u8; 4] = b"RCM1";
 
@@ -99,9 +100,10 @@ impl ColdSource {
 
 /// Per-run metadata stored inside an immutable [`ColdManifest`] object.
 ///
-/// Supports both `.parquet` and `.arrow` (as well as content-addressed `~objects/...`) data keys,
-/// optional compartment-aligned erasure unit attribution, and optional in-place [`PageView`]
-/// overlays produced by Row-Group / page redaction.
+/// Supports both `.parquet` and `.arrow` (as well as content-addressed `~objects/...`) data keys and optional
+/// compartment-aligned erasure unit attribution. A run's page view is its source descriptor's; an erase that reaches a
+/// cold run publishes lineage successors for it and never edits the manifest, whose only erasure change is the
+/// settlement of `erase_settled_through` (`spec/erasure.allium` `SettleColdErasure`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdRunEntry {
     pub source: Option<ColdSource>,
@@ -118,7 +120,6 @@ pub struct ColdRunEntry {
     pub meta_sha256: Option<[u8; 32]>,
     pub first: Option<Version>,
     pub compartment_unit: Option<UnitDigest>,
-    pub page_view: Option<PageView>,
     pub erase_settled_through: Version,
     pub iids: Option<IidPrefixRange>,
 }
@@ -151,9 +152,6 @@ impl ColdRunEntry {
         }
         if self.min_recency > self.max_recency {
             return Err(corrupt("min_recency exceeds max_recency"));
-        }
-        if let Some(view) = &self.page_view && view.base() != &self.data_key {
-            return Err(corrupt("page_view base key does not match data_key"));
         }
         Ok(())
     }
@@ -196,9 +194,10 @@ impl ColdRunEntry {
             && self.iids.is_none_or(|range| range.may_hold(iid))
     }
 
-    /// Every physical object key referenced by this run: data, metadata, and any overlaid patch objects.
+    /// Every physical object key referenced by this run: its data and metadata, and every other object its source
+    /// descriptor names, its overlaid patch objects included.
     pub fn referenced_objects(&self) -> Result<Vec<ObjectKey>> {
-        let mut keys = Vec::with_capacity(2 + self.page_view.as_ref().map_or(0, |view| view.pages().len()));
+        let mut keys = Vec::with_capacity(2);
         if let Some(source) = &self.source {
             for object in source.objects()? {
                 if object != self.data_key && object != self.meta_key { keys.push(object); }
@@ -206,14 +205,6 @@ impl ColdRunEntry {
         }
         keys.push(self.data_key.clone());
         keys.push(self.meta_key.clone());
-        if let Some(view) = &self.page_view {
-            let mut seen = BTreeSet::new();
-            for patch in view.pages().values() {
-                if seen.insert(patch.patch.clone()) {
-                    keys.push(patch.patch.clone());
-                }
-            }
-        }
         Ok(keys)
     }
 
@@ -238,15 +229,6 @@ impl ColdRunEntry {
         source.descriptor = file.descriptor_body();
         source.sections_view = Some(view.clone());
         self.validate()?;
-        Ok(self)
-    }
-
-    /// Replaces this run's in-place Row-Group/page redaction overlay, verifying its base matches `data_key`.
-    pub fn with_page_view(mut self, view: PageView) -> Result<Self> {
-        if view.base() != &self.data_key {
-            return Err(corrupt("page_view base key does not match data_key"));
-        }
-        self.page_view = Some(view);
         Ok(self)
     }
 
@@ -287,7 +269,6 @@ impl ColdRunEntry {
             meta_sha256: trie.metadata_file.expected.map(|expected| expected.sha256),
             first: trie.first,
             compartment_unit,
-            page_view: trie.data.view.clone(),
             erase_settled_through,
             iids: trie.iids,
         };
@@ -354,7 +335,7 @@ impl ColdManifest {
         Ok(Self { entries })
     }
 
-    /// Encodes this manifest in canonical `rtdb.cold-manifest.v2` wire form.
+    /// Encodes this manifest in canonical `rtdb.cold-manifest.v3` wire form.
     pub fn encode(&self) -> Result<Vec<u8>> {
         if self.entries.is_empty() || self.entries.len() > MAX_COLD_MANIFEST_RUNS {
             return Err(corrupt("cold manifest entry count is outside 1..=256"));
@@ -377,7 +358,7 @@ impl ColdManifest {
         Ok(out)
     }
 
-    /// Decodes a canonical `rtdb.cold-manifest.v2` payload, returning a typed [`Anomaly`]
+    /// Decodes a canonical `rtdb.cold-manifest.v3` payload, returning a typed [`Anomaly`]
     /// (`crate::errors::COLD_MANIFEST`) on any magic, version, ordering, invariant, or framing error.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut rest = bytes
@@ -487,14 +468,6 @@ impl ColdManifest {
                 entry.matches_time_range_with_cap(from, to, cap)
                     && iid.is_none_or(|iid| entry.matches_iid(iid))
             })
-            .collect()
-    }
-
-    /// Runs whose physical erasure watermark still lags behind `target_erase_cut`.
-    pub fn unsettled_runs(&self, target_erase_cut: Version) -> Vec<&ColdRunEntry> {
-        self.entries
-            .iter()
-            .filter(|entry| entry.erase_settled_through < target_erase_cut)
             .collect()
     }
 
@@ -621,9 +594,10 @@ impl ColdManifestSummary {
         self.min_system_from <= to && self.max_recency >= recency_floor
     }
 
-    /// Whether physical erasure settlement still owes work on this manifest for `target_erase_cut`.
-    pub fn needs_erasure_settlement(&self, target_erase_cut: Version) -> bool {
-        self.erase_settled_through < target_erase_cut
+    /// Whether this manifest's erase settlement lags `last_erase`, its table's latest erase: until a successor settles
+    /// it, no section or backfill over its runs plans (`spec/erasure.allium` `SettleColdErasure`).
+    pub fn needs_erasure_settlement(&self, last_erase: Version) -> bool {
+        self.erase_settled_through < last_erase
     }
 
     /// Whether a run of this manifest may hold rows of a table generation starting at `generation`: its newest run's
@@ -690,10 +664,6 @@ impl ColdArchiveRoot {
         self.manifests.iter().map(|summary| summary.max_recency).max()
     }
 
-    pub fn min_erase_settled_through(&self) -> Option<Version> {
-        self.manifests.iter().map(|summary| summary.erase_settled_through).min()
-    }
-
     pub fn manifest_keys(&self) -> impl Iterator<Item = &ObjectKey> + '_ {
         self.manifests.iter().map(|summary| &summary.manifest_key)
     }
@@ -727,8 +697,8 @@ impl ColdArchiveRoot {
         Ok(())
     }
 
-    /// Atomically replaces `old_manifest_key` with `replacement` (used for erasure rewrite,
-    /// `PageView` patching, or advancing `erase_settled_through`).
+    /// Atomically replaces `old_manifest_key` with `replacement`, its successor: one recording index sections or
+    /// advancing `erase_settled_through`.
     pub fn replace_summary(
         &mut self,
         old_manifest_key: &ObjectKey,
@@ -821,11 +791,11 @@ impl ColdArchiveRoot {
             .collect()
     }
 
-    /// Selects only manifests with `erase_settled_through < target_erase_cut`.
-    pub fn unsettled_manifests(&self, target_erase_cut: Version) -> Vec<&ColdManifestSummary> {
+    /// The manifests whose erase settlement lags `last_erase`, the table's latest erase.
+    pub fn unsettled_manifests(&self, last_erase: Version) -> Vec<&ColdManifestSummary> {
         self.manifests
             .iter()
-            .filter(|summary| summary.needs_erasure_settlement(target_erase_cut))
+            .filter(|summary| summary.needs_erasure_settlement(last_erase))
             .collect()
     }
 
@@ -884,7 +854,6 @@ fn encode_entry(out: &mut Vec<u8>, entry: &ColdRunEntry) -> Result<()> {
     write_opt_bytes32(out, entry.meta_sha256);
     write_opt_u64(out, entry.first.map(|version| version.0));
     write_opt_bytes32(out, entry.compartment_unit.map(|unit| unit.0));
-    encode_opt_page_view(out, entry.page_view.as_ref());
     out.extend_from_slice(&entry.erase_settled_through.0.to_le_bytes());
     match entry.iids {
         None => out.push(0),
@@ -931,7 +900,6 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
     let meta_sha256 = read_opt_bytes32(rest)?;
     let first = read_opt_u64(rest)?.map(Version);
     let compartment_unit = read_opt_bytes32(rest)?.map(UnitDigest);
-    let page_view = decode_opt_page_view(rest, &data_key)?;
     let erase_settled_through = Version(read_u64(rest)?);
     let iids = match read_u8(rest)? {
         0 => None,
@@ -978,56 +946,11 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
         meta_sha256,
         first,
         compartment_unit,
-        page_view,
         erase_settled_through,
         iids,
     })
 }
 
-fn encode_opt_page_view(out: &mut Vec<u8>, view: Option<&PageView>) {
-    match view {
-        None => out.push(0),
-        Some(view) => {
-            out.push(1);
-            write_varint(out, view.pages().len() as u64);
-            for (&page, patch) in view.pages() {
-                out.extend_from_slice(&page.to_le_bytes());
-                write_str(out, patch.patch.as_str());
-                out.extend_from_slice(&patch.page.to_le_bytes());
-            }
-        }
-    }
-}
-
-fn decode_opt_page_view(rest: &mut &[u8], base: &ObjectKey) -> Result<Option<PageView>> {
-    match read_u8(rest)? {
-        0 => Ok(None),
-        1 => {
-            let count = read_varint(rest)?;
-            if count == 0 || count > rest.len() as u64 {
-                return Err(corrupt("invalid page_view entry count"));
-            }
-            let count = usize::try_from(count).map_err(|_| corrupt("page_view count overflow"))?;
-            let mut pages = BTreeMap::new();
-            let mut prev_page = None::<u32>;
-            for _ in 0..count {
-                let page = u32::from_le_bytes(read_fixed::<4>(rest)?);
-                if prev_page.is_some_and(|prev| prev >= page) {
-                    return Err(corrupt("page_view pages are not strictly ascending"));
-                }
-                prev_page = Some(page);
-                let patch_key = ObjectKey::new(read_str(rest)?)
-                    .map_err(|error| corrupt(format!("invalid patch key: {error}")))?;
-                let patch_page = u32::from_le_bytes(read_fixed::<4>(rest)?);
-                pages.insert(page, PatchPage { patch: patch_key, page: patch_page });
-            }
-            PageView::new(base.clone(), pages)
-                .map(Some)
-                .map_err(|error| corrupt(format!("invalid page_view: {error}")))
-        }
-        tag => Err(corrupt(format!("invalid page_view option tag {tag}"))),
-    }
-}
 
 fn write_varint(out: &mut Vec<u8>, mut value: u64) {
     while value >= 0x80 {
@@ -1168,7 +1091,6 @@ mod tests {
             meta_sha256: Some([day.wrapping_add(1) as u8; 32]),
             first: Some(Version(through.saturating_sub(1))),
             compartment_unit: compartment,
-            page_view: None,
             erase_settled_through: Version(settled),
             iids: IidPrefixRange::from_prefixes([0, 0, 0, 0], [0xff, 0xff, 0xff, 0xff]),
         }
@@ -1199,19 +1121,15 @@ mod tests {
     }
 
     #[test]
-    fn oversized_overlay_leaves_the_single_record_budget_for_the_next_run() {
+    fn a_run_over_the_record_budget_leaves_it_for_the_next_run() {
         let small = entry(1, 10, true, None, 5);
-        let pages = (0..20_000u32).map(|page| {
-            let hash = Sha256::digest(page.to_le_bytes());
-            let patch = ObjectKey::new(format!("patch/{hash:x}")).unwrap();
-            (page, PatchPage { patch, page: 0 })
-        }).collect();
-        let large = small.clone().with_page_view(PageView::new(small.data_key.clone(), pages).unwrap()).unwrap();
-        let mut budget = 512 * 1024;
-        assert!(!large.fits_offload(&mut budget).unwrap());
-        assert_eq!(budget, 512 * 1024);
+        let needed = ColdManifest::new(vec![small.clone()]).unwrap().encode().unwrap().len();
+        let mut budget = needed - 1;
+        assert!(!small.fits_offload(&mut budget).unwrap());
+        assert_eq!(budget, needed - 1);
+        let mut budget = needed;
         assert!(small.fits_offload(&mut budget).unwrap());
-        assert!(budget < 512 * 1024);
+        assert_eq!(budget, 0);
     }
 
     #[test]
@@ -1262,22 +1180,15 @@ mod tests {
     }
 
     #[test]
-    fn cold_manifest_round_trips_parquet_arrow_and_page_view_and_refuses_corrupt_wire() {
+    fn cold_manifest_round_trips_parquet_and_arrow_and_refuses_corrupt_wire() {
         let tenant = UnitDigest::of(b"tenant-alpha");
-        let mut e1 = entry(1, 10, true, Some(tenant), 5);
-        let patch = ObjectKey::new("data/db1/patches/0001.pages").unwrap();
-        let view = PageView::new(
-            e1.data_key.clone(),
-            BTreeMap::from([(2, PatchPage { patch: patch.clone(), page: 0 })]),
-        )
-        .unwrap();
-        e1 = e1.with_page_view(view.clone()).unwrap();
+        let e1 = entry(1, 10, true, Some(tenant), 5);
         let e2 = entry(2, 20, false, Some(tenant), 12);
 
         assert!(e1.is_parquet());
         assert!(!e1.is_arrow());
         assert!(e2.is_arrow());
-        assert!(e1.referenced_objects().unwrap().contains(&patch));
+        assert_eq!(e1.referenced_objects().unwrap(), vec![e1.data_key.clone(), e1.meta_key.clone()]);
 
         let manifest = ColdManifest::new(vec![e2.clone(), e1.clone()]).unwrap();
         let encoded = manifest.encode().unwrap();

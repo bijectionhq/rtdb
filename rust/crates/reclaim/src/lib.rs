@@ -13,10 +13,8 @@ pub mod reach;
 pub mod removal;
 
 pub use cold_erasure::{
-    ColdManifestInventory, ColdManifestRef, ColdManifestSettlementPlan, ColdRetirementVerification,
-    CompartmentRetirementDecision, MissingColdEvidence, decide_cold_object_removal,
-    plan_cold_erasure_settlement, plan_compartment_retirement, reach_with_cold,
-    verify_cold_erasure_settlement,
+    ColdManifestInventory, ColdManifestRef, CompartmentRetirementDecision, MissingColdEvidence,
+    decide_cold_object_removal, plan_compartment_retirement, reach_with_cold,
 };
 pub use disposal::{
     AwaitReason, CondemnedSeries, DisposalAdmission, DisposalEvidence, DisposalInventory, DisposalObservation,

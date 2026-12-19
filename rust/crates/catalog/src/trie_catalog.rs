@@ -276,7 +276,8 @@ impl CatalogTrie {
     }
 
     /// Materializes a [`crate::ColdRunEntry`] from a loaded [`crate::ColdManifest`] into a scan-ready [`CatalogTrie`],
-    /// preserving any in-place [`rtdb_unit_store::page_view::PageView`] overlay and applying `fork_cap`.
+    /// reading its data through its source descriptor's page view, where the descriptor overlays one, and applying
+    /// `fork_cap`.
     pub fn from_cold_entry(
         entry: &crate::cold_manifest::ColdRunEntry,
         fork_cap: Option<ForkCap>,
@@ -288,12 +289,16 @@ impl CatalogTrie {
             &entry.data_key,
             entry.trie_key.through().0,
         );
-        let (data_key, data_view, data_expected) = match &entry.page_view {
+        let view = match &entry.source {
+            Some(source) => Self::published(&source.file()?)?.data.view,
+            None => None,
+        };
+        let (data_key, data_view, data_expected) = match view {
             Some(view) => {
                 let view_key = view
                     .key()
                     .map_err(|error| invalid(format!("A cold run's page view is malformed: {error}")))?;
-                (view_key, Some(view.clone()), None)
+                (view_key, Some(view), None)
             }
             None => (
                 entry.data_key.clone(),
@@ -672,8 +677,7 @@ impl TrieCatalog {
         })
     }
 
-    /// Atomically replaces one [`crate::ColdManifestSummary`] in `table`'s [`crate::ColdArchiveRoot`]
-    /// (for erasure rewrite, `PageView` patch, or `erase_settled_through` advance).
+    /// Atomically replaces one [`crate::ColdManifestSummary`] in `table`'s [`crate::ColdArchiveRoot`] by its successor's.
     pub fn replace_cold_manifest(
         &self,
         table: &TableRef,

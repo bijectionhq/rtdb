@@ -94,16 +94,11 @@ impl<'a> FeedReader<'a> {
                     let (lo, hi) = range.bounds();
                     !selected.meets(lo, hi)
                 }) { return Ok(false); }
-                // Descriptor bodies and page patches are variable, even for a single cold run.
+                // Descriptor bodies, and the page patches they overlay, are variable, even for a single cold run.
                 // Reserve before decoding the source and retaining the resolved trie.
                 let mut variable = entry.data_key.as_str().len().saturating_add(entry.meta_key.as_str().len());
                 if let Some(source) = &entry.source {
                     variable = variable.saturating_add(source.descriptor.len());
-                }
-                if let Some(view) = &entry.page_view {
-                    for patch in view.pages().values() {
-                        variable = variable.saturating_add(128).saturating_add(patch.patch.as_str().len());
-                    }
                 }
                 bytes = bytes.saturating_add(4 * size_of::<CatalogTrie>() + 1024)
                     .saturating_add(variable.saturating_mul(4));
@@ -429,7 +424,7 @@ mod tests {
             min_recency: Timestamp(200), max_recency: Timestamp(200),
             byte_len: data.length, meta_byte_len: Some(meta.length),
             data_sha256: Some(data.sha256), meta_sha256: Some(meta.sha256), first: Some(Version(1)),
-            compartment_unit: None, page_view: None, erase_settled_through: Version(0), iids: None,
+            compartment_unit: None, erase_settled_through: Version(0), iids: None,
         };
         let tries = TrieCatalog::default().with_live_tries(table.clone(), [run.to_catalog_trie(None).unwrap()]).unwrap();
         let closed = base.clone().with_snapshot(live.clone().with_trie_catalog(Arc::new(tries)));

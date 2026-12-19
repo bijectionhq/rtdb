@@ -226,8 +226,10 @@ Production adoption of these transitions waits for the E4 cutover and the joint 
 
 ## Cold manifest erasure settlement and lineage accounting
 
-`rtdb-reclaim::cold_erasure` provides summary and inventory decisions.
-The detached writer helper `run_cold_erasure_settlement` is test-only.
+`rtdb-reclaim::cold_erasure` provides compartment retirement and inventory decisions.
+An erase reaches a cold run where it lies, through the issuer's lineage successors, and never edits its manifest.
+Once the erase job's audit settled every erase of a database's ledger after a manifest's settlement, the maintenance job `JobKind::ColdErasure` publishes the manifest's successor settling its runs through the table's latest erase (`spec/erasure.allium` `SettleColdErasure`).
+It reads its evidence through `rtdb_maintenance::jobs::ErasureCoverage`, which `rtdb_erasure::ProgressCoverage` serves from the erase progress records, and decides once, in `rtdb_catalog::ColdEraseSettlement::settle`.
 Production collection walks the archives of retained roots and birth heads in `erasure/src/passes/collection.rs`.
 It compares each loaded manifest with the entire committed summary, visits its data, metadata, patches and auxiliary objects, and follows scoped successors.
 An unavailable manifest blocks a decision that needs it.

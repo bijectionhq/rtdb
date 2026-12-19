@@ -226,7 +226,6 @@ mod tests {
             meta_sha256: Some([day.wrapping_add(1) as u8; 32]),
             first: Some(Version(through.saturating_sub(1))),
             compartment_unit: None,
-            page_view: None,
             erase_settled_through: Version(0),
             iids: None,
         }

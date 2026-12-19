@@ -1437,7 +1437,6 @@ async fn sql_scans_and_point_reads_serve_offloaded_cold_parquet_manifests_and_pr
         meta_sha256: Some(stored_meta.sha256),
         first: Some(Version(1)),
         compartment_unit: None,
-        page_view: None,
         erase_settled_through: Version(0),
         iids: None,
     };
@@ -1462,7 +1461,6 @@ async fn sql_scans_and_point_reads_serve_offloaded_cold_parquet_manifests_and_pr
         meta_sha256: Some([8; 32]),
         first: Some(Version(0)),
         compartment_unit: None,
-        page_view: None,
         erase_settled_through: Version(0),
         iids: None,
     };

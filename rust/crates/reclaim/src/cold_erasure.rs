@@ -1,5 +1,6 @@
-//! Pure physical-erasure settlement planning, O(1) compartment crypto-shredding retirement,
-//! and cold-manifest lineage reachability accounting (Band 2 pure decision kernel: no I/O, no `async`).
+//! O(1) compartment crypto-shredding retirement and cold-manifest lineage reachability accounting (Band 2 pure
+//! decision kernel: no I/O, no `async`). A cold manifest's erase settlement is decided once, by
+//! `rtdb_catalog::ColdEraseSettlement::settle`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +14,7 @@ use crate::{
     removal::{RemovalDecision, decide_object_removal},
 };
 
-/// Pure Band-2 projection of a table's cold manifest summary for erasure planning and verification.
+/// Pure Band-2 projection of a table's cold manifest summary for compartment retirement.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ColdManifestRef {
     pub manifest_key: ObjectKey,
@@ -31,78 +32,9 @@ pub struct ColdManifestRef {
 }
 
 impl ColdManifestRef {
-    /// Whether this manifest still owes physical erasure work for `target_erase_cut`.
-    pub fn needs_settlement(&self, target_erase_cut: Version) -> bool {
-        self.erase_settled_through < target_erase_cut
-    }
-
     /// Whether this manifest is compartment-aligned to `compartment_unit` at or below `erase_cut`.
     pub fn matches_compartment(&self, compartment_unit: UnitDigest, erase_cut: Version) -> bool {
         self.compartment == Some(compartment_unit) && self.max_through <= erase_cut
-    }
-}
-
-/// Output of O(affected manifests) cold physical-erasure settlement planning.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ColdManifestSettlementPlan {
-    /// Count of manifests already settled (`erase_settled_through >= target_erase_cut`), skipped with zero S3 reads.
-    pub skipped_settled: usize,
-    /// Compartment-aligned manifests matching a retired compartment unit, eligible for O(1) catalog retirement.
-    pub crypto_shred_retire: Vec<ObjectKey>,
-    /// Unsettled manifests (`erase_settled_through < target_erase_cut`) that must be opened and physically settled.
-    pub walk_manifests: Vec<ObjectKey>,
-}
-
-/// Plans physical erasure over cold manifest summaries in O(affected manifests):
-/// - skips every manifest with `erase_settled_through >= target_erase_cut`;
-/// - routes compartment-aligned manifests whose unit key is already retired in all regions to `crypto_shred_retire`;
-/// - schedules only remaining unsettled manifests in `walk_manifests`.
-pub fn plan_cold_erasure_settlement(
-    manifests: &[ColdManifestRef],
-    target_erase_cut: Version,
-    retired_compartments: &BTreeSet<UnitDigest>,
-) -> ColdManifestSettlementPlan {
-    let mut plan = ColdManifestSettlementPlan::default();
-    for manifest in manifests {
-        if !manifest.needs_settlement(target_erase_cut) {
-            plan.skipped_settled = plan.skipped_settled.saturating_add(1);
-            continue;
-        }
-        if let Some(unit) = manifest.compartment
-            && retired_compartments.contains(&unit)
-            && manifest.max_through <= target_erase_cut
-        {
-            plan.crypto_shred_retire.push(manifest.manifest_key.clone());
-        } else {
-            plan.walk_manifests.push(manifest.manifest_key.clone());
-        }
-    }
-    plan
-}
-
-/// Outcome of verifying cold-manifest erasure settlement for a target erase cut.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ColdRetirementVerification {
-    /// Every cold manifest summary has `erase_settled_through >= target_erase_cut`.
-    Settled,
-    /// One or more cold manifests remain unsettled below `target_erase_cut`.
-    Pending { unsettled_manifests: Vec<ObjectKey> },
-}
-
-/// Verifies whether every cold manifest in `manifests` has settled through `target_erase_cut`.
-pub fn verify_cold_erasure_settlement(
-    manifests: &[ColdManifestRef],
-    target_erase_cut: Version,
-) -> ColdRetirementVerification {
-    let unsettled_manifests: Vec<ObjectKey> = manifests
-        .iter()
-        .filter(|manifest| manifest.needs_settlement(target_erase_cut))
-        .map(|manifest| manifest.manifest_key.clone())
-        .collect();
-    if unsettled_manifests.is_empty() {
-        ColdRetirementVerification::Settled
-    } else {
-        ColdRetirementVerification::Pending { unsettled_manifests }
     }
 }
 
@@ -302,47 +234,6 @@ mod tests {
             compartment,
             max_through: Version(max_through),
         }
-    }
-
-    #[test]
-    fn settlement_planner_skips_settled_manifests_and_routes_retired_compartments_in_o1() {
-        let tenant_a = UnitDigest::of(b"tenant-a");
-        let tenant_b = UnitDigest::of(b"tenant-b");
-
-        let manifests = vec![
-            manifest_ref("tables/1/cold/settled-01.rcm", 100, None, 50),
-            manifest_ref("tables/1/cold/settled-02.rcm", 120, Some(tenant_b), 60),
-            manifest_ref("tables/1/cold/shred-a.rcm", 40, Some(tenant_a), 80),
-            manifest_ref("tables/1/cold/shared-unsettled.rcm", 75, None, 90),
-            manifest_ref("tables/1/cold/future-compartment-a.rcm", 40, Some(tenant_a), 150),
-        ];
-
-        let retired = BTreeSet::from([tenant_a]);
-        let plan = plan_cold_erasure_settlement(&manifests, Version(100), &retired);
-        assert_eq!(plan.skipped_settled, 2);
-        assert_eq!(plan.crypto_shred_retire, vec![key("tables/1/cold/shred-a.rcm")]);
-        assert_eq!(
-            plan.walk_manifests,
-            vec![
-                key("tables/1/cold/shared-unsettled.rcm"),
-                key("tables/1/cold/future-compartment-a.rcm"),
-            ],
-        );
-
-        assert_eq!(
-            verify_cold_erasure_settlement(&manifests, Version(100)),
-            ColdRetirementVerification::Pending {
-                unsettled_manifests: vec![
-                    key("tables/1/cold/shred-a.rcm"),
-                    key("tables/1/cold/shared-unsettled.rcm"),
-                    key("tables/1/cold/future-compartment-a.rcm"),
-                ],
-            },
-        );
-        assert_eq!(
-            verify_cold_erasure_settlement(&manifests[..2], Version(100)),
-            ColdRetirementVerification::Settled,
-        );
     }
 
     #[test]
