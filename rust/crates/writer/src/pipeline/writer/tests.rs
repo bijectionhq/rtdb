@@ -969,6 +969,43 @@ async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release
 }
 
 #[tokio::test]
+async fn a_flush_goes_on_after_the_floor_passes_a_staging_release() {
+    use crate::{pipeline::{flush::history_floor_in_force, tests::put}, test_support::{Cell, DATABASE}};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(std::time::Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let bind = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: bind, grant: None };
+    let id = PublicationId { database: bind.db_log, principal: [1; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap() };
+    let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, PartKey { cell: PartCell::HOME, name: vec![1] }, None, body, 4096).await.unwrap();
+    writer.abandon_publication(admission, &id, staged.manifest).await.unwrap();
+    let released = writer.head().cut().basis.position();
+    assert!(writer.head().meta.staging_root().release_ledger().is_some());
+
+    let mut above = None;
+    for key in 2..=3u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        above = Some(writer.apply_transaction(&put(key, i64::from(key), "above")).await.unwrap());
+    }
+    let raised = writer.raise_floor(above.unwrap().basis.position()).await;
+    let floor = history_floor_in_force(&writer.db_log.seat().unwrap().log).await.unwrap();
+    assert!(floor > released, "the floor {floor} passed the release at {released}");
+
+    for key in 4..=5u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.apply_transaction(&put(key, i64::from(key), "flushed")).await.unwrap();
+        writer.flush_writer().flush().await.expect("the floor passing a staging release stops no flush");
+    }
+    raised.unwrap();
+    assert!(writer.head().meta.staging_root().release_ledger().is_none(), "the release is retired");
+}
+
+#[tokio::test]
 async fn staged_payload_retirement_respects_the_home_root_and_writer_epoch() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_blob::{error::Error, key::ObjectKey};

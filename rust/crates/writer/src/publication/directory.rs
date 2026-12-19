@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, PublicationPlacements}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::UnitDigest};
 
 pub struct Directory<'a> {
     pages: &'a dyn AllocatedPageStore,
@@ -245,13 +245,13 @@ impl<'a> Directory<'a> {
     async fn retirement_release(&self, ledger: &RootRef, index: &Row) -> Result<(Vec<u8>, StagingRelease)> {
         let invalid_address = || invalid("A staging release retirement address does not match its release");
         let primary = index.key.get(9..).ok_or_else(invalid_address)?;
-        let key = primary.get(1..33).ok_or_else(invalid_address)?;
         let mut end = primary.to_vec();
         end.push(0);
         let rows = rtdb_cow_tree::scan(self.pages, ledger, primary.to_vec()..end, self.memory).await?;
         let [row] = rows.as_slice() else { return Err(invalid_address()); };
         let release = StagingRelease::decode(&row.value)?;
-        if !index.value.is_empty() || row.key != release_key(key, release)
+        let key = released_key(primary, release).ok_or_else(invalid_address)?;
+        if !index.value.is_empty() || row.key != release_key(key.as_bytes(), release)
             || index.key != release_retirement_key(release.position, primary)
         {
             return Err(invalid_address());
@@ -529,6 +529,12 @@ fn release_key(key: &[u8], release: StagingRelease) -> Vec<u8> {
     key
 }
 
+/// The receipt key inside a release address: what remains once the slot tag, manifest and position are taken off.
+fn released_key(address: &[u8], release: StagingRelease) -> Option<RetryIdentity> {
+    let key_bytes = address.len().checked_sub(release_key(&[], release).len())?;
+    RetryIdentity::decode_ledger_bytes(address.get(1..1 + key_bytes)?).ok()
+}
+
 const RELEASE_RETIREMENT: u8 = 2;
 
 fn release_retirement_key(position: u64, primary: &[u8]) -> Vec<u8> {
@@ -664,6 +670,29 @@ mod tests {
         let head = with_staging(&root).witnessed(Timestamp(100));
         let batch = directory.retire_releases_before(&head, 4, retention, 8).await.unwrap().unwrap();
         check(batch.apply(&root).unwrap(), vec![4]).await;
+    }
+
+    #[tokio::test]
+    async fn retirement_reads_back_every_release_key_as_it_is_written() {
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        for identity in [RetryIdentity::perpetual([3; 16]).unwrap(), RetryIdentity::bounded(Timestamp(500), [3; 16]).unwrap()] {
+            for disposition in [StagingDisposition::Abandoned, StagingDisposition::Erased, StagingDisposition::Restored { cap: 1 }] {
+                let key = publication::receipt_key(&[1; 32], &identity);
+                let release = release_fact([7; 32], 10, 2, Timestamp(20), disposition).unwrap();
+                let ledger = directory.record_releases(&StagingRoot::EMPTY, [(key.into_bytes(), release)]).await.unwrap();
+                let root = StagingRoot::EMPTY.with_releases(ledger);
+                let head = with_staging(&root).witnessed(Timestamp(100));
+                let edit = directory.retire_releases_before(&head, 3, std::time::Duration::from_micros(10), 8).await
+                    .unwrap_or_else(|error| panic!("{identity:?} {disposition:?}: {error:?}")).unwrap();
+                let rows = match edit.apply(&root).unwrap().release_ledger() {
+                    Some(ledger) => rtdb_cow_tree::scan(&pages, ledger, vec![0]..vec![u8::MAX], &memory).await.unwrap().len(),
+                    None => 0,
+                };
+                assert_eq!(rows, 0, "{identity:?} {disposition:?}");
+            }
+        }
     }
 
     #[tokio::test]
