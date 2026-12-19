@@ -12,6 +12,8 @@ use rtdb_value::{
 
 use super::InterestId;
 
+mod premise;
+
 /// A redeemed witness with its conservative table and place postings.
 pub struct WatchedWitness {
     pub interest: WitnessInterest,
@@ -228,9 +230,9 @@ impl Rechecks {
     /// The premises a keeper lower bound has passed, which must be judged, and the wakes the node clock has passed,
     /// which must be rescheduled.
     fn due(&self, judged: Option<Timestamp>, woken: WallTime, ids: &mut BTreeSet<InterestId>) {
-        if let Some(lower) = judged {
-            ids.extend(self.by_premise.iter().take_while(|&&(premise, _)| premise <= lower).map(|&(_, id)| id));
-        }
+        // `premise_selected` is monotone in the premise, so the selected premises are a prefix of the premise order.
+        let lower = judged.map(|lower| lower.0);
+        ids.extend(self.by_premise.iter().take_while(|&&(premise, _)| premise::premise_selected(lower, premise.0)).map(|&(_, id)| id));
         ids.extend(self.by_wake.iter().take_while(|&&(wake, _)| wake <= woken).map(|&(_, id)| id));
     }
 }

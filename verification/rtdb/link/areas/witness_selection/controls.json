@@ -1,0 +1,16 @@
+[
+  {
+    "name": "node_clock_ceiling_selects",
+    "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+    "find": "pub open spec fn premise_selected_spec(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo,",
+    "replace": "pub open spec fn premise_selected_spec(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo + 1,",
+    "theorem": "link_premise_selected_spec"
+  },
+  {
+    "name": "silence_selects_every_premise",
+    "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+    "find": "        Some(lo) => premise <= lo,\n        None => false,\n    }\n}\n\n}",
+    "replace": "        Some(lo) => premise <= lo,\n        None => true,\n    }\n}\n\n}",
+    "theorem": "link_premise_selected_spec"
+  }
+]

@@ -1,0 +1,35 @@
+{
+  "summary": "A hosted feed judges a stable witness premise exactly when the keeper-witnessed lower bound has passed it; the node clock only schedules.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::production::premise_selected": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+    "proof::laws::silence_selects_nothing": "verification/verus/witness_selection/laws.rs",
+    "proof::laws::a_later_floor_keeps_the_selection": "verification/verus/witness_selection/laws.rs",
+    "proof::laws::an_unpassed_premise_waits": "verification/verus/witness_selection/laws.rs"
+  },
+  "controls": {
+    "silence_selects_every_premise": {
+      "defect": "With no keeper answer, every premise is selected as if passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+          "find": "pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo,\n        None => false,",
+          "replace": "pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+          "function": "premise_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
