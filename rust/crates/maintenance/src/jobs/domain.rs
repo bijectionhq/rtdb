@@ -448,6 +448,9 @@ impl DomainJobs {
     /// time is folded yet, or while closed-unit physical removal is reprioritized.
     pub async fn cold_offload_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(policy) = self.merge_config.cold_tier else { return Ok(Vec::new()); };
+        if rtdb_effects::buggify!("maintenance.cold.yield_before_offload_scan", 150_000) {
+            rtdb_effects::yield_now().await;
+        }
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let meta = self.open_head(&catalog)?;
         let Some(now) = self.cold_promotion_now(meta.as_ref()) else { return Ok(Vec::new()); };

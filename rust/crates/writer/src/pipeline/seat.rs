@@ -577,7 +577,9 @@ impl WriterCore {
         if woken { return Ok(()); }
         let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
             .read_root_register(self.options.database).await?;
-        if register.as_ref().is_some_and(|register| register.root_published().any(|published| published == root)) {
+        if register.as_ref().is_some_and(|register| register.root_published().any(|published| published == root))
+            && !rtdb_effects::buggify!("writer.seat.withhold_newest_root", 120_000)
+        {
             return Ok(());
         }
         // Record every unpublished root in the retained log as withheld, not only the newest:

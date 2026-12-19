@@ -12,7 +12,7 @@ use crate::merge::SegmentCompactor;
 pub(crate) struct FreshNames { database_id: uuid::Uuid, sequence: u64 }
 
 impl FreshNames {
-    pub(crate) fn new() -> Self { Self { database_id: uuid::Uuid::new_v4(), sequence: 0 } }
+    pub(crate) fn new() -> Self { Self { database_id: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 } }
 
     pub(crate) fn next(&mut self) -> PhysicalObjectName {
         let name = PhysicalObjectName { database_id: self.database_id, sequence: self.sequence };

@@ -12,7 +12,6 @@ use rtdb_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
 
-use rtdb_crypto::symmetric::fill_random;
 use crate::unit::{self, SealingKeyring};
 
 // Keep one puncturable page. A second authenticated chunk separates the salt from an LZ4 block.
@@ -24,8 +23,7 @@ pub struct RecordPayload(Zeroizing<Vec<u8>>);
 impl RecordPayload {
     pub fn new(plaintext: &[u8]) -> Result<Self> {
         let mut salt = Zeroizing::new([0; 32]);
-        fill_random(&mut *salt)
-            .map_err(|_| Anomaly::from_code(rtdb_keys::errors::RANDOMNESS, "System randomness unavailable"))?;
+        rtdb_effects::entropy::fill_random_bytes(&mut *salt);
         Ok(Self::with_salt(&salt, plaintext))
     }
 

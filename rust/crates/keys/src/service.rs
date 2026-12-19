@@ -6,15 +6,24 @@ use crate::names::{ErasureProfile, KeyName as ServiceGeneration};
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_effects::{Entropy, system::SystemEffects};
+use rtdb_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use zeroize::Zeroizing;
 
 pub type DataKey = Zeroizing<[u8; 32]>;
 
+struct ActiveEntropy;
+
+impl Entropy for ActiveEntropy {
+    fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
+        rtdb_effects::entropy::fill_random_bytes(dest);
+        Ok(())
+    }
+}
+
 pub fn random_key() -> Result<DataKey> {
     let mut key = DataKey::new([0; 32]);
-    SystemEffects.fill_bytes(&mut *key)?;
+    rtdb_effects::entropy::fill_random_bytes(&mut *key);
     Ok(key)
 }
 
@@ -234,7 +243,7 @@ impl KeySource for MasterKey {
 pub(crate) fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
     let master = KeyMaterial::<MasterKey>::from_secret(master.clone());
     let binding = Binding::new("rtdb/keys/wrapped-data-key/v1").with_part(context);
-    Ok(Record::seal(&master, &binding, NonceMode::Random(&SystemEffects), key.as_slice())?
+    Ok(Record::seal(&master, &binding, NonceMode::Random(&ActiveEntropy), key.as_slice())?
         .into_bytes().to_vec())
 }
 

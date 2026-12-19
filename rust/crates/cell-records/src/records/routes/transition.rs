@@ -43,7 +43,7 @@ impl ControlRecords {
                 (RouteStep::Done(value), _) => return Ok(value),
                 (RouteStep::Claim { pool }, RouteState::Vacant) => {
                     self.require_open_route_pool(cell, &pool).await?;
-                    (pool, RouteWrite::Claim { incarnation: Uuid::new_v4() })
+                    (pool, RouteWrite::Claim { incarnation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()) })
                 }
                 (RouteStep::ReserveBirth { pool }, RouteState::Vacant) => {
                     self.require_open_route_pool(cell, &pool).await?;
@@ -97,7 +97,7 @@ impl ControlRecords {
             if local_pool.is_some_and(|local| *local != pool) {
                 return Err(conflict(database));
             }
-            let intent = RouteIntent { nonce: Uuid::new_v4(), pool, write };
+            let intent = RouteIntent { nonce: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), pool, write };
             let departed = slot.as_ref().map_or_else(Default::default, |slot| slot.value.departed.clone());
             let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()), departed };
             let tag = slot.as_ref().map(|slot| &slot.tag);

@@ -294,7 +294,7 @@ impl ControlRecords {
         }
         Ok(Some(CutPlan {
             cell: CellName::try_from(cell.as_str().to_owned())?,
-            successor: Uuid::new_v4(),
+            successor: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
             complete_scans: Family::ALL.into_iter().map(|family| (family, empty_scan(cell, family))).collect(),
             legacy: Vec::new(),
             successor_owners: vec![grant_root_owner(cell)],

@@ -642,7 +642,7 @@ mod tests {
                 self.records().acquire_pool_policy(&self.cell, pool, bounds).await.unwrap();
                 let member = MemberRecord {
                     node: NodeId::new(format!("node-{}", pool.as_str())),
-                    instance: Uuid::new_v4(),
+                    instance: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
                     zone: "zone-a".into(),
                     role: MemberRole::Node {
                         writer_key: [1; 32],

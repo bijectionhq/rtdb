@@ -92,7 +92,7 @@ impl NativeCall {
             .reserve(request_bytes.saturating_mul(32).saturating_add(512))
             .map_err(rtdb_wire::grpc::anomaly)?;
         let caller = Arc::new(Caller {
-            owner: CallerOwner::Authenticated(Uuid::new_v4()),
+            owner: CallerOwner::Authenticated(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
             principal: Arc::clone(admitted.principal()),
             mac: None,
         });

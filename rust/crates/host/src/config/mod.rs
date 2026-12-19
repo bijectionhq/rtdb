@@ -290,7 +290,7 @@ impl NodeConfiguration {
         let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
         let peer_cache = fields.take("peerCache").map(peer_cache).transpose()?.unwrap_or_default();
         let indexer = indexer(fields.take("indexer"), environment)?;
-        let node_id = fields.string("nodeId")?.or_else(|| environment("RTDB_NODE_ID")).unwrap_or_else(|| uuid::Uuid::new_v4().to_string().split('-').next().unwrap_or("rtdb").into());
+        let node_id = fields.string("nodeId")?.or_else(|| environment("RTDB_NODE_ID")).unwrap_or_else(|| uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string().split('-').next().unwrap_or("rtdb").into());
         // A value that is not a signed 64-bit integer keeps the default.
         let join_build_rows = environment("RTDB_JOIN_SPILL_THRESHOLD").and_then(|text| join_threshold(&text)).unwrap_or(100_000);
         let query_spill_limit_bytes = query_spill_limit(fields.take("query"), environment)?;

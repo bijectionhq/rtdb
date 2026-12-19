@@ -77,7 +77,7 @@ impl LifecycleApi {
                 ReceiptKey {
                     issued_at_millis: now,
                     principal: caller.principal().to_owned(),
-                    key: uuid::Uuid::new_v4().to_string(),
+                    key: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string(),
                 },
             );
         }
@@ -142,7 +142,7 @@ impl LifecycleApi {
         let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let planned = match request.database_id.as_deref() {
             Some(bytes) => chosen_id(bytes).map_err(|e| refusal(&e))?,
-            None => Db(uuid::Uuid::new_v4()),
+            None => Db(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
         };
         let (_, key) = self.receipt_key(caller, &[]);
         let req = InstallationCreate { name, database: planned, actor: actor.clone() };

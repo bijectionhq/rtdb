@@ -120,7 +120,12 @@ impl LineageSuccessors {
     /// of a lost database follows the successors its declared successor's erases scope to it.
     pub(crate) fn of(store: Arc<UnitStore>, units: UnitStore, database: Uuid, meta: &rtdb_fold_persisted::history::DbHead) -> Self {
         let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read: KeyringRead::Leased }
+        let read = if rtdb_effects::buggify!("erasure.pass.force_fresh_lineage_read", 150_000) {
+            KeyringRead::Fresh
+        } else {
+            KeyringRead::Leased
+        };
+        Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read }
     }
 
     /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved, read
@@ -750,7 +755,7 @@ impl Collector {
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units };
-            let pass = Uuid::new_v4().into_bytes();
+            let pass = rtdb_effects::entropy::random_uuid_bytes();
             let intent = swap::PunctureIntent { pass, marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
             let mut window_retired = BTreeSet::new();
             // A prior family claim keeps its members in scope through exact disposal, even if their roots have disappeared.

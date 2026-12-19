@@ -119,7 +119,7 @@ impl<'a> PendingRestore<'a> {
         let length = u32::try_from(self.base.len()).map_err(|_| malformed())?;
         let mut bytes = Vec::with_capacity(RESTORE_TAG.len() + HEADER_SIZE + 44 + self.base.len() + self.working.len());
         bytes.extend_from_slice(RESTORE_TAG);
-        bytes.extend_from_slice(Uuid::new_v4().as_bytes());
+        bytes.extend_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
         bytes.extend_from_slice(&self.retry);
         bytes.extend_from_slice(&self.predecessor_epoch.to_be_bytes());
         bytes.extend_from_slice(&length.to_be_bytes());
@@ -1244,7 +1244,7 @@ fn encode_with_birth(
     let mut bytes = Vec::new();
     let predecessor = birth.epoch_predecessor.filter(|(bound, _)| *bound == epoch);
     bytes.extend_from_slice(if predecessor.is_some() { TAG_EPOCH_PREDECESSOR } else { TAG });
-    bytes.extend_from_slice(Uuid::new_v4().as_bytes());
+    bytes.extend_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
     for evidence in [birth.birth, birth.restores] {
         let length = u32::try_from(evidence.len()).map_err(|_| evidence_too_large())?;
         bytes.extend_from_slice(&length.to_be_bytes());

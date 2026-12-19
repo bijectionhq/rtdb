@@ -452,8 +452,8 @@ impl InstantSeriesCatalog {
         units: &[[u8; 32]],
     ) -> Result<usize> {
         let mut unit_salt = [0u8; 32];
-        unit_salt[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-        unit_salt[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        unit_salt[..16].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
+        unit_salt[16..].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
         self.write_block_with_salt(storage, key, block, &unit_salt, labels, units).await
     }
 
@@ -470,7 +470,7 @@ impl InstantSeriesCatalog {
         units: &[[u8; 32]],
     ) -> Result<usize> {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
-        let obj_key = ObjectKey::new(&format!("~objects/ts/{}/{seq:016x}", uuid::Uuid::new_v4().simple()))?;
+        let obj_key = ObjectKey::new(&format!("~objects/ts/{}/{seq:016x}", uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple()))?;
 
         let encoded = block.encode()?;
         let len = encoded.len();

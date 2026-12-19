@@ -98,7 +98,7 @@ pub async fn publish_file(
     source: &Path,
 ) -> Result<Published> {
     let (digest, expected_size) = file_sha256(source)?;
-    let bytes = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
+    let bytes = crate::object::read_staged_file(source).await.map_err(|error| Error::io(source, error))?;
     if bytes.len() as u64 != expected_size || sha256(&bytes) != digest {
         return Err(Error::Task(format!(
             "source file {} changed while publishing {key}",

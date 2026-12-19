@@ -50,7 +50,9 @@ impl FlushPolicy {
     }
 
     pub fn due(&self, live_bytes: u64, oldest: Option<Duration>) -> bool {
-        live_bytes >= self.bytes || oldest.is_some_and(|age| age >= self.max_age)
+        live_bytes >= self.bytes
+            || oldest.is_some_and(|age| age >= self.max_age)
+            || (live_bytes > 0 && rtdb_effects::buggify!("writer.flush.tiny_threshold", 80_000))
     }
 }
 
@@ -147,8 +149,9 @@ pub async fn flush_cut(
             };
             PublishRecord::new(&publication, vec![file])
         });
-        if pending.len() == 2 {
-            publications.push(pending.next().await.expect("two pending tables")?);
+        let max_in_flight = if rtdb_effects::buggify!("writer.flush.serial_table_upload", 250_000) { 1 } else { 2 };
+        if pending.len() >= max_in_flight {
+            publications.push(pending.next().await.expect("pending table")?);
         }
     }
     while let Some(record) = pending.next().await {
@@ -382,7 +385,7 @@ pub(crate) struct FreshNames {
 impl FreshNames {
     pub(crate) fn new() -> Self {
         Self {
-            database_id: uuid::Uuid::new_v4(),
+            database_id: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
             sequence: 0,
         }
     }

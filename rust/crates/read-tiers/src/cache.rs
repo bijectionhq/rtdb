@@ -151,6 +151,9 @@ impl CacheBudget {
         projection_fingerprint: u64,
         accepts: impl FnOnce(&T) -> bool,
     ) -> Option<(Arc<T>, Arc<MemoryReservation>)> {
+        if rtdb_effects::buggify!("cache.decoded.bypass_hit", 120_000) {
+            return None;
+        }
         let key = DecodedCacheKey::new(unit.clone(), page, projection_fingerprint);
         let (value, reservation) = self.decoded_batches
             .get_if(&key, |value| value.downcast_ref::<T>().is_some_and(accepts))?;
@@ -166,6 +169,9 @@ impl CacheBudget {
         value: Arc<T>,
         size_bytes: usize,
     ) -> bool {
+        if rtdb_effects::buggify!("cache.decoded.skip_insert", 120_000) {
+            return false;
+        }
         self.insert_decoded_held(unit, page, projection_fingerprint, value, size_bytes).is_some()
     }
 

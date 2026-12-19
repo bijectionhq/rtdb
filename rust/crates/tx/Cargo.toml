@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 rtdb-domain.workspace = true
+rtdb-effects.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true
@@ -50,7 +51,6 @@ protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
-rtdb-effects.workspace = true
 
 [lints]
 workspace = true

@@ -332,6 +332,9 @@ impl PlaintextCache {
     pub(super) fn get(
         &self, key: &ObjectKey, now: impl Fn() -> Duration, expected: Option<ExpectedDigest<'_>>, lineage: Option<LineageId>,
     ) -> Option<Bytes> {
+        if rtdb_effects::buggify!("cache.plaintext.bypass_hit", 120_000) {
+            return None;
+        }
         let (spilled, revocation) = {
             let mut state = self.state.lock();
             if let Some(entry) = state.entries.touch(key) {
@@ -390,6 +393,9 @@ impl PlaintextCache {
         tag: EntryTag,
         until: Duration,
     ) {
+        if rtdb_effects::buggify!("cache.plaintext.skip_insert", 120_000) {
+            return;
+        }
         let Some(room) = self.capacity.checked_sub(plaintext.len()) else { return };
         let (spilled, evicted) = {
             let mut state = self.state.lock();

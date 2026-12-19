@@ -210,7 +210,11 @@ impl SegmentCompactor {
             return Err(crate::invalid("A pruning merge must derive the index sections from the rows it keeps"));
         }
         let label_column = snapshot.snapshot().label_column(&job.table).map(str::to_owned);
-        let mut retained_data = primary_data_budget(&self.memory);
+        let mut retained_data = if rtdb_effects::buggify!("maintenance.merge.zero_retained_budget", 120_000) {
+            self.memory.scope_with_limit(0)
+        } else {
+            primary_data_budget(&self.memory)
+        };
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
         let outputs = loop {
             let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
@@ -224,6 +228,9 @@ impl SegmentCompactor {
                 result => break result?,
             }
         };
+        if rtdb_effects::buggify!("maintenance.merge.yield_before_publish", 120_000) {
+            rtdb_effects::yield_now().await;
+        }
         self.publish_outputs(job, &entry, outputs, &snapshot.snapshot(), cancellation).await
     }
 
@@ -686,7 +693,7 @@ mod tests;
 
 fn fresh_unit_salt() -> [u8; 32] {
     let mut salt = [0u8; 32];
-    salt[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-    salt[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    salt[..16].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
+    salt[16..].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
     salt
 }

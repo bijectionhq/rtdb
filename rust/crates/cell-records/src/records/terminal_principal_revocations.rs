@@ -74,7 +74,7 @@ impl ControlRecords {
     pub async fn revoke_principal(&self, cell: &Cell, principal: Digest) -> Result<TerminalPrincipalRevocation> {
         let register = self.revocations();
         let key = revocation_key(cell, principal)?;
-        let proposed = TerminalPrincipalRevocation::new(cell.as_str().to_owned(), principal, Uuid::new_v4())?;
+        let proposed = TerminalPrincipalRevocation::new(cell.as_str().to_owned(), principal, Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))?;
         let mut prepared = register.prepare_create(&key, &proposed)?;
         match register.send(&mut prepared).await? {
             SendOutcome::Applied(_) => Ok(proposed),

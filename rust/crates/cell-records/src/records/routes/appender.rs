@@ -269,7 +269,7 @@ mod tests {
         let mut replies = Vec::new();
         for n in 1..=2 {
             let database = Db(Uuid::from_u128(n.into()));
-            let write = RouteWrite::Claim { incarnation: Uuid::new_v4() };
+            let write = RouteWrite::Claim { incarnation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()) };
             let (intent, _) = pending_route_entry(&records, &cell, database, &pool, write, RoutePosition(n)).await;
             let request = JournalRequest::Intent { database, nonce: intent.nonce };
             for _ in 0..2 {
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(fence.value.page, stale.value.page);
         assert!(tenures.acquire(&pool).await.is_err());
 
-        let write = RouteWrite::Claim { incarnation: Uuid::new_v4() };
+        let write = RouteWrite::Claim { incarnation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()) };
         let database = Db(Uuid::from_u128(3));
         let (intent, entry) = pending_route_entry(&records, &cell, database, &pool, write, RoutePosition(3)).await;
         assert!(!records.append_route_page(&cell, &pool, Some(&stale), RouteJournalPage::new(entry, Vec::new()), Some(instance)).await.unwrap());

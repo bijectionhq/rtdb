@@ -79,7 +79,7 @@ impl AdminCall {
         self.permit.require_live(now)?;
         let now = now.as_millis();
         Ok((now, ReceiptKey {
-            issued_at_millis: now, principal: self.caller.principal().to_owned(), key: Uuid::new_v4().to_string(),
+            issued_at_millis: now, principal: self.caller.principal().to_owned(), key: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string(),
         }))
     }
 
@@ -797,7 +797,7 @@ impl ControlPlane {
                             name: db_name,
                             pool,
                             history_window: window_secs.map(Duration::from_secs),
-                            planned: Db(Uuid::new_v4()),
+                            planned: Db(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
                             class: DatabaseClass::Data,
                             census: CensusRegister::ungrouped(),
                             audience,
@@ -908,7 +908,7 @@ impl ControlPlane {
                             child: child_name,
                             pool,
                             history_window: window_secs.map(Duration::from_secs),
-                            planned: Db(Uuid::new_v4()),
+                            planned: Db(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
                         },
                         budget,
                     )
@@ -1006,7 +1006,7 @@ impl ControlPlane {
                             name: db_name.clone(),
                             pool: pool.clone(),
                             db,
-                            successor: (db_name.clone(), Db(Uuid::new_v4())),
+                            successor: (db_name.clone(), Db(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))),
                             custody_edep,
                             history_window: None,
                             evidence,

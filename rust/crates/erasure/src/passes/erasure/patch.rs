@@ -76,7 +76,7 @@ impl PatchKind {
 
 /// A patch of `issuer`'s erase at ledger position `position`, which names the erase that condemned what it replaces.
 fn patch_key(domain: &str, issuer: Uuid, position: u64, kind: PatchKind) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), Uuid::new_v4().simple(), kind.extension()))?)
+    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple(), kind.extension()))?)
 }
 
 pub(super) async fn read_metadata_patch(store: &UnitStore, successor: &Successor) -> Result<Replacement> {

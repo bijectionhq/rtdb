@@ -159,6 +159,8 @@ pub struct LogTier {
     segment_keys: Arc<dyn SegmentKeys>,
     /// What every client fetches a checkpoint's root through when it verifies one.
     roots: Arc<dyn RootFetch>,
+    wall: Option<Arc<dyn rtdb_effects::WallClock>>,
+    entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     client: Mutex<Option<Arc<Log>>>,
 }
 
@@ -198,7 +200,7 @@ impl LogTier {
         };
         Ok(Self {
             keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys, roots,
-            root_time: None, client: Mutex::default(),
+            root_time: None, wall: None, entropy: None, client: Mutex::default(),
         })
     }
 
@@ -223,6 +225,16 @@ impl LogTier {
         self
     }
 
+    pub fn with_wall(mut self, wall: Arc<dyn rtdb_effects::WallClock>) -> Self {
+        self.wall = Some(wall);
+        self
+    }
+
+    pub fn with_entropy(mut self, entropy: Arc<dyn rtdb_effects::Entropy>) -> Self {
+        self.entropy = Some(entropy);
+        self
+    }
+
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
         Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").facts = facts;
         self
@@ -242,7 +254,7 @@ impl LogTier {
         if let Some(log) = stored.as_ref() {
             return Ok(Arc::clone(log));
         }
-        let client = match &self.keepers {
+        let mut client = match &self.keepers {
             KeeperBoundary::Standard { port, placement } => {
                 let keepers = KeeperSet::new(match placement {
                     Placement::Static(members) => members.clone(),
@@ -258,6 +270,18 @@ impl LogTier {
                 KeeperSet::new(Vec::new()), self.config.clone(), Arc::clone(&self.roots),
             ),
         }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        if let Some(wall) = &self.wall {
+            let wall = Arc::clone(wall);
+            client = client.with_wall_clock(move || {
+                wall.now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH)
+            });
+        }
+        if let Some(entropy) = &self.entropy {
+            let entropy = Arc::clone(entropy);
+            client = client.with_entropy(logkeeper::Entropy::from_fn(move |dest| {
+                entropy.fill_bytes(dest).map_err(|_| Refusal::Unreachable)
+            }));
+        }
         let client = Arc::new(client);
         self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time);
         *stored = Some(Arc::clone(&client));

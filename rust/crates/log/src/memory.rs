@@ -156,50 +156,97 @@ impl SharedKeepers {
     }
 }
 
+mod simulated;
+use simulated::SimulatedKeepers;
+
+#[derive(Clone)]
+enum KeeperBackend {
+    Disk(Arc<SharedKeepers>),
+    Simulated(Arc<SimulatedKeepers>),
+}
+
 /// Lifecycle-only Monitor Object over Logkeeper's in-process keepers (Pass O §2, X9-v).
 ///
 /// Deliberately exposes NO method returning a [`KeeperPort`] or [`KeeperBoundary`], so test
 /// support (`CellMedia::keepers()`) can never leak an undecorated port handle.
 pub struct KeeperSet {
-    shared: Arc<SharedKeepers>,
+    backend: KeeperBackend,
 }
 
 impl KeeperSet {
     pub fn members(&self) -> Vec<Member> {
-        self.shared.members()
+        match &self.backend {
+            KeeperBackend::Disk(shared) => shared.members(),
+            KeeperBackend::Simulated(sim) => sim.members(),
+        }
     }
 
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
-        Arc::clone(&self.shared.verifier)
+        match &self.backend {
+            KeeperBackend::Disk(shared) => Arc::clone(&shared.verifier),
+            KeeperBackend::Simulated(sim) => sim.verifier(),
+        }
     }
 
     /// Stops `keeper`, dropping its running store while keeping its media directory intact. Its held reads decide
     /// again at once, as a stopping keeper ends them, and find it stopped. Returns `true` if `keeper` was running.
     pub fn stop(&self, keeper: KeeperId) -> bool {
-        let Some(slot) = self.shared.slots.get(&keeper) else { return false };
-        let mut current = slot.write();
-        let stopped = current.take();
-        stopped.inspect(|store| store.owners.end_holds()).is_some()
+        match &self.backend {
+            KeeperBackend::Disk(shared) => {
+                let Some(slot) = shared.slots.get(&keeper) else { return false };
+                let mut current = slot.write();
+                let stopped = current.take();
+                stopped.inspect(|store| store.owners.end_holds()).is_some()
+            }
+            KeeperBackend::Simulated(sim) => sim.stop(keeper),
+        }
     }
 
     /// Starts `keeper` over `Retained` or `Fresh` media under the same identity, anchoring a
     /// fresh constant `Skew` against this keeper set's `Effects` wall clock (X9-v).
     /// Takes no `WallClock`.
     pub fn start(&self, keeper: KeeperId, media: KeeperMedia, skew: Skew) -> Result<()> {
-        let member = self
-            .shared
-            .members()
-            .into_iter()
-            .find(|m| m.keeper == keeper)
-            .ok_or_else(|| {
-                Anomaly::from_code(crate::errors::UNKNOWN_KEEPER, format!("Unknown in-process keeper {}", keeper.0))
-            })?;
-        let mut current = self.shared.slots[&keeper].write();
-        if current.is_some() {
-            return Err(Anomaly::from_code(crate::errors::KEEPER_OPEN, "The in-process keeper is already running"));
+        match &self.backend {
+            KeeperBackend::Disk(shared) => {
+                let member = shared
+                    .members()
+                    .into_iter()
+                    .find(|m| m.keeper == keeper)
+                    .ok_or_else(|| {
+                        Anomaly::from_code(crate::errors::UNKNOWN_KEEPER, format!("Unknown in-process keeper {}", keeper.0))
+                    })?;
+                let mut current = shared.slots[&keeper].write();
+                if current.is_some() {
+                    return Err(Anomaly::from_code(crate::errors::KEEPER_OPEN, "The in-process keeper is already running"));
+                }
+                *current = Some(Arc::new(shared.open_one(&member, media, skew)?));
+                Ok(())
+            }
+            KeeperBackend::Simulated(sim) => sim.start(keeper, media, skew),
         }
-        *current = Some(Arc::new(self.shared.open_one(&member, media, skew)?));
-        Ok(())
+    }
+
+    /// Simulates an abrupt power-loss crash of `keeper` on virtual-clock simulated keepers,
+    /// truncating any un-fsynced deferred WAL commit notes (`Event::SealNoted`) and immediately
+    /// restarting from the durable WAL prefix under `skew`. Returns the number of dropped
+    /// un-fsynced WAL events (or `0` for disk-backed keepers after a Retained stop/start).
+    pub fn crash_unfsynced(&self, keeper: KeeperId, skew: Skew) -> Result<usize> {
+        match &self.backend {
+            KeeperBackend::Simulated(sim) => sim.crash_unfsynced(keeper, skew),
+            KeeperBackend::Disk(_) => {
+                let _ = self.stop(keeper);
+                self.start(keeper, KeeperMedia::Retained, skew)?;
+                Ok(0)
+            }
+        }
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    fn disk_shared(&self) -> Option<&Arc<SharedKeepers>> {
+        match &self.backend {
+            KeeperBackend::Disk(shared) => Some(shared),
+            KeeperBackend::Simulated(_) => None,
+        }
     }
 }
 
@@ -207,32 +254,43 @@ impl KeeperSet {
 /// privately inside `rtdb-host::MemoryMedia`.
 #[derive(Clone)]
 pub struct KeeperPorts {
-    shared: Arc<SharedKeepers>,
+    backend: KeeperBackend,
 }
 
 impl KeeperPorts {
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
-        Arc::clone(&self.shared.verifier)
+        match &self.backend {
+            KeeperBackend::Disk(shared) => Arc::clone(&shared.verifier),
+            KeeperBackend::Simulated(sim) => sim.verifier(),
+        }
     }
 
     pub fn members(&self) -> Vec<Member> {
-        self.shared.members()
+        match &self.backend {
+            KeeperBackend::Disk(shared) => shared.members(),
+            KeeperBackend::Simulated(sim) => sim.members(),
+        }
     }
 
     /// Builds one process's [`KeeperBoundary`] over this in-process keeper set.
     pub fn boundary(&self, key: KeyDigest, node: NodeId, pool: PoolId) -> KeeperBoundary {
-        let port: Arc<dyn KeeperPort> = Arc::new(InProcessKeeperPort {
-            shared: Arc::clone(&self.shared),
-            caller: Caller {
-                key,
-                node,
-                cell: self.shared.cell.clone(),
-                role: Role::Pool(pool),
-            },
-        });
-        // A snapshot, as a placement learns stores from hints it last read: a keeper started over `Fresh` media
-        // after this joins no segment this boundary places until the boundary is rebuilt.
-        KeeperBoundary::standard(port, Placement::Static(self.shared.members()))
+        match &self.backend {
+            KeeperBackend::Disk(shared) => {
+                let port: Arc<dyn KeeperPort> = Arc::new(InProcessKeeperPort {
+                    shared: Arc::clone(shared),
+                    caller: Caller {
+                        key,
+                        node,
+                        cell: shared.cell.clone(),
+                        role: Role::Pool(pool),
+                    },
+                });
+                // A snapshot, as a placement learns stores from hints it last read: a keeper started over `Fresh` media
+                // after this joins no segment this boundary places until the boundary is rebuilt.
+                KeeperBoundary::standard(port, Placement::Static(shared.members()))
+            }
+            KeeperBackend::Simulated(sim) => sim.boundary(key, node, pool),
+        }
     }
 }
 
@@ -380,6 +438,35 @@ pub fn in_process_with_clock_bounds(
     })
 }
 
+/// Opens a pure virtual-clock, zero-thread, single-task deterministic in-process keeper set
+/// over Logkeeper's [`logkeeper_keeper::Segments`] and [`logkeeper_keeper::TimeSigner`], driven
+/// solely by `effects`'s monotonic clock, wall clock, and seeded entropy.
+pub fn in_process_simulated(
+    cell: CellId,
+    keeper_count: usize,
+    zone_count: usize,
+    quiet_ms: u64,
+    clock_bounds: logkeeper_contract::ClockBounds,
+    effects: &Effects,
+) -> Result<(KeeperSet, KeeperPorts)> {
+    let sim = SimulatedKeepers::open_with_effects(
+        cell,
+        keeper_count,
+        zone_count,
+        quiet_ms,
+        clock_bounds,
+        effects,
+    )?;
+    Ok((
+        KeeperSet {
+            backend: KeeperBackend::Simulated(Arc::clone(&sim)),
+        },
+        KeeperPorts {
+            backend: KeeperBackend::Simulated(sim),
+        },
+    ))
+}
+
 fn open_keepers(
     cell: CellId,
     keeper_count: usize,
@@ -435,9 +522,11 @@ fn open_keepers(
     let shared = Arc::new(shared);
     Ok((
         KeeperSet {
-            shared: Arc::clone(&shared),
+            backend: KeeperBackend::Disk(Arc::clone(&shared)),
         },
-        KeeperPorts { shared },
+        KeeperPorts {
+            backend: KeeperBackend::Disk(shared),
+        },
     ))
 }
 
@@ -460,8 +549,9 @@ mod held_read_tests {
         let cell = CellId::new("cell").unwrap();
         let (keepers, _) = in_process(cell, 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let members = keepers.members();
-        let first = KeeperCall::admit(&keepers.shared, members[0].keeper).unwrap();
-        let second = KeeperCall::admit(&keepers.shared, members[1].keeper).unwrap();
+        let shared = keepers.disk_shared().unwrap();
+        let first = KeeperCall::admit(shared, members[0].keeper).unwrap();
+        let second = KeeperCall::admit(shared, members[1].keeper).unwrap();
         let runtime = std::thread::current().id();
         let (entered, waiting) = tokio::sync::oneshot::channel();
         let (release, released) = std::sync::mpsc::channel();
@@ -484,14 +574,15 @@ mod held_read_tests {
         let cell = CellId::new("cell").unwrap();
         let (keepers, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
+        let shared = keepers.disk_shared().unwrap();
         for media in [KeeperMedia::Retained, KeeperMedia::Fresh] {
-            let old = KeeperCall::admit(&keepers.shared, keeper).unwrap();
+            let old = KeeperCall::admit(shared, keeper).unwrap();
             assert!(keepers.start(keeper, media, Skew::NONE).is_err());
             assert!(keepers.stop(keeper));
-            assert!(matches!(KeeperCall::admit(&keepers.shared, keeper), Err(PortError::Unreachable)));
+            assert!(matches!(KeeperCall::admit(shared, keeper), Err(PortError::Unreachable)));
             keepers.start(keeper, media, Skew::NONE).unwrap();
             assert!(matches!(old.blocking(|_| Ok(())).await, Err(PortError::Unreachable)));
-            KeeperCall::admit(&keepers.shared, keeper).unwrap().blocking(|_| Ok(())).await.unwrap();
+            KeeperCall::admit(shared, keeper).unwrap().blocking(|_| Ok(())).await.unwrap();
         }
     }
 
@@ -529,7 +620,7 @@ mod held_read_tests {
         let (keepers, _) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let (separate, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let member = keepers.members().remove(0);
-        let signature = keepers.shared.signers[&member.keeper].sign(SignKind::Witness, b"reading").unwrap();
+        let signature = keepers.disk_shared().unwrap().signers[&member.keeper].sign(SignKind::Witness, b"reading").unwrap();
         assert_eq!(keepers.verifier().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), Some(member.zone));
         assert_eq!(separate.verifier().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), None);
     }

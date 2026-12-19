@@ -13,7 +13,7 @@ pub struct ObjectAllocator {
 impl ObjectAllocator {
     pub fn fresh() -> Self {
         Self {
-            database_id: Uuid::new_v4(),
+            database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
             next: AtomicU64::new(0),
         }
     }

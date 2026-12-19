@@ -1684,6 +1684,9 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let tags = collection.claims(db).await?;
+        if rtdb_effects::buggify!("erasure.collector.yield_before_orphans", 150_000) {
+            rtdb_effects::yield_now().await;
+        }
         let rooted_through = if tags.values().flatten().any(|claim| matches!(claim.claimant, Claimant::LogTail { .. })) {
             self.rooted_through(db).await?
         } else {

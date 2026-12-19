@@ -173,7 +173,7 @@ impl DatabaseFactory {
         let fragment_origin = rtdb_query_scan::FragmentOrigin { database: driver.placed().database_id() };
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
         Ok(Arc::new(Database {
-            attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,
+            attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), name, storage, resolve, memory,
             serving: driver, attachment_generation: token,
             submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin,
             side_indexes: Arc::clone(&self.side_indexes), cancellation,

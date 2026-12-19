@@ -83,7 +83,7 @@ impl ConflictWindow {
         Self {
             deciding: BTreeSet::new(),
             generation: SpeculativeGeneration {
-                incarnation: uuid::Uuid::new_v4().into_bytes(),
+                incarnation: rtdb_effects::entropy::random_uuid_bytes(),
                 generation: 0,
             },
             live: Arc::new(()),

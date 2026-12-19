@@ -261,7 +261,9 @@ impl LogkeeperLogs {
         .map_err(|refusal| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, refusal.to_string()))?
         .with_frame_facts(frame_facts)
         .with_feed_key_lookup(Arc::new(BirthFeedKeys::new(feed_keys.clone())))
-        .with_root_time(cold_root_time);
+        .with_root_time(cold_root_time)
+        .with_wall(wall)
+        .with_entropy(Arc::clone(effects.entropy()));
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
         Ok(Arc::new(Self {

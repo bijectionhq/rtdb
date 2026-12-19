@@ -24,7 +24,7 @@ use rtdb_layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_seal::{
     Binding, Frames, KeyMaterial, KeySource, SINGLE_CHUNK_OVERHEAD, SaltMode, Sealed,
 };
-use rtdb_value::error::{Anomaly, Result as RtdbResult};
+use rtdb_value::error::Result as RtdbResult;
 
 /// Plaintext bytes per sealed scratch block (64 KiB).
 pub const SCRATCH_BLOCK_BYTES: usize = FIXED_PAGE_BYTES as usize;
@@ -45,13 +45,18 @@ impl<T> Drop for AbortBlocking<T> {
 pub async fn offload_blocking<T: Send + 'static>(
     work: impl FnOnce() -> RtdbResult<T> + Send + 'static,
 ) -> std::result::Result<RtdbResult<T>, String> {
+    if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+        return Ok(work());
+    }
     let mut task = AbortBlocking(tokio::task::spawn_blocking(work));
     (&mut task.0).await.map_err(|error| error.to_string())
 }
 
-/// Drops a blocking scratch handle off the async worker pool when inside a Tokio runtime.
+/// Drops a blocking scratch handle off the async worker pool when inside a multi-threaded Tokio runtime.
 pub fn drop_blocking<T: Send + 'static>(value: T) {
-    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+    if let Ok(runtime) = tokio::runtime::Handle::try_current()
+        && runtime.runtime_flavor() != tokio::runtime::RuntimeFlavor::CurrentThread
+    {
         runtime.spawn_blocking(move || drop(value));
     }
 }
@@ -73,8 +78,8 @@ impl OsEntropy {
 
 impl Entropy for OsEntropy {
     fn fill_bytes(&self, dest: &mut [u8]) -> RtdbResult<()> {
-        rtdb_crypto::symmetric::fill_random(dest)
-            .map_err(|_| Anomaly::from_code(crate::errors::RANDOMNESS, "System randomness unavailable"))
+        rtdb_effects::entropy::fill_random_bytes(dest);
+        Ok(())
     }
 
     fn draw_u64(&self) -> RtdbResult<u64> {

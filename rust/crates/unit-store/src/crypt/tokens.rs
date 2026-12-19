@@ -5,7 +5,7 @@ use {
     rtdb_index_witness::witness::WitnessEvidence,
     rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing},
 };
-use rtdb_crypto::symmetric::fill_random;
+use rtdb_effects::entropy::fill_random_bytes;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
@@ -378,7 +378,7 @@ impl TokenIssuer {
         let database_id = *self.database_id.as_bytes();
         if basis.database_id() != database_id { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
-        fill_random(&mut nonce).map_err(|_| Anomaly::from_code(crate::errors::CLAIM_RANDOMNESS, "Could not generate a claim nonce"))?;
+        fill_random_bytes(&mut nonce);
         let mut bytes = Zeroizing::new(SCOPED_CLAIM_DOMAIN.to_vec());
         bytes.extend_from_slice(&basis.to_bytes());
         bytes.extend_from_slice(&scope.main_read_database_id(database_id));

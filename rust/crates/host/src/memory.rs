@@ -71,13 +71,35 @@ impl MemoryMedia {
 
     /// Fresh media on `effects` with explicit X-7 [`logkeeper_contract::ClockBounds`] on the in-process keepers.
     pub fn with_clock_bounds(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
+        Self::open_with_keepers(effects, clock_bounds, false)
+    }
+
+    /// Fresh media on `effects` backed by pure virtual-clock, zero-thread, single-task deterministic
+    /// in-process keepers (for paused-clock deterministic simulation).
+    pub fn simulated(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
+        Self::open_with_keepers(effects, clock_bounds, true)
+    }
+
+    fn open_with_keepers(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds, simulated: bool) -> Result<Self> {
         let cell = CellId::new(MEMORY_CELL).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_MEDIA, "The memory cell is not a cell name"))?;
-        let (keepers, ports) = rtdb_log::memory::in_process_with_clock_bounds(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?;
+        let (keepers, ports) = if simulated {
+            rtdb_log::memory::in_process_simulated(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
+        } else {
+            rtdb_log::memory::in_process_with_clock_bounds(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
+        };
         let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
         // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
-        let authority = LocalAuthority::serving(
-            Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
-        )?;
+        let authority = if simulated {
+            let mut ca_seed = [0u8; 32];
+            effects.entropy().fill_bytes(&mut ca_seed)?;
+            LocalAuthority::serving_with_seed(
+                Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?, &ca_seed,
+            )?
+        } else {
+            LocalAuthority::serving(
+                Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
+            )?
+        };
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key)?;
         let key_home = KeyHomeMedia::new(

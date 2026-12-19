@@ -156,7 +156,7 @@ impl MembershipAgent {
             wall,
             pool,
             node,
-            instance: uuid::Uuid::new_v4(),
+            instance: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
             zone,
             role: Mutex::new(role),
             utilization: Mutex::new(0.0),

@@ -152,6 +152,9 @@ impl ScanTiming {
     }
 
     fn merge_gap(&self) -> u64 {
+        if rtdb_effects::buggify!("unit_store.scan.tiny_merge_gap", 150_000) {
+            return 1;
+        }
         let latency = self.latency_micros.load(Ordering::Relaxed);
         let rate = self.bytes_per_millisecond.load(Ordering::Relaxed);
         (latency * rate / 2000).clamp(8192, 256 * 1024)
@@ -471,6 +474,9 @@ impl BufferPool {
 
     /// The whole object, read and charged to the pool's budget for as long as the lease lives, but not kept.
     pub async fn get(&self, key: &ObjectKey) -> Result<CacheLease> {
+        if rtdb_effects::buggify!("unit_store.pool.yield_before_get", 80_000) {
+            rtdb_effects::yield_now().await;
+        }
         let size = self.store.head(key).await?.size;
         let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;
         let allocation = self.fetch_whole(key, size, |bytes| self.reserve(bytes)).await?;

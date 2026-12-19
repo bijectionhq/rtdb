@@ -47,8 +47,8 @@ impl WriterHandle {
     pub async fn expire_index_stage(&self, nomination: IndexStageExpiry) -> Result<Receipt> {
         let Role::Writer(epoch) = self.status().role else { return Err(no_writer()); };
         let mut attempt = [0; 32];
-        attempt[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-        attempt[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        attempt[..16].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
+        attempt[16..].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
         let permit = MaintenancePermit::mint(self.database_id(), epoch.0,
             |log| Submit::expire_index_stage(log, nomination, attempt));
         self.call_after_cut(|reply| AfterCutControl::ExpireIndexStage { permit, reply }).await

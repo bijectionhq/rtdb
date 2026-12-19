@@ -53,10 +53,14 @@ impl ArtefactStager for LocalArtefactStager {
     }
 
     fn allocation_id(&self) -> [u8; 16] {
-        *uuid::Uuid::new_v4().as_bytes()
+        rtdb_effects::entropy::random_uuid_bytes()
     }
 
     async fn run_blocking(&self, work: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+        if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+            work();
+            return Ok(());
+        }
         tokio::task::spawn_blocking(work).await.map_err(io::Error::other)
     }
 }

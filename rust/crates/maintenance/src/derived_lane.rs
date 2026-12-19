@@ -332,7 +332,7 @@ async fn stage_owner_history(
     ).await?;
     let mem = Arc::clone(memory);
     let token = cancellation.clone();
-    tokio::task::spawn_blocking(move || {
+    let work = move || {
         input.read(&mem, &token, |mut input| {
             let pages = (0..input.reader.page_count()).map(|page| {
                 if token.is_cancelled() { return Err(crate::closed()); }
@@ -347,7 +347,12 @@ async fn stage_owner_history(
             if token.is_cancelled() { return Err(crate::closed()); }
             Ok((file, digest.finalize().into(), length, receipt.encode()))
         })
-    }).await.map_err(crate::invalid)?
+    };
+    if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+        work()
+    } else {
+        tokio::task::spawn_blocking(work).await.map_err(crate::invalid)?
+    }
 }
 
 /// Builds intrinsic history and publishes through the same pinned owner view.
@@ -370,6 +375,9 @@ pub async fn build_derived_job(
     let read_ctx = ReadContext::foreground().with_held_view(view);
     let store = Arc::new(store.with_read_context(&read_ctx));
     let (file, sha256, length, receipt) = stage_owner_history(job, &snapshot, &store, &memory, cancellation).await?;
+    if rtdb_effects::buggify!("maintenance.derived.yield_before_publish", 150_000) {
+        rtdb_effects::yield_now().await;
+    }
 
     // Publish only while `over` still matches this database's resolved view of the owner (X8''', X8'''').
     let current = snapshots.snapshot();

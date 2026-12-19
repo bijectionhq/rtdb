@@ -538,6 +538,11 @@ impl IoRegion {
         operation: IoAdmission,
         work: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+            let out = work();
+            drop(operation);
+            return out;
+        }
         let (sender, receiver) = tokio::sync::oneshot::channel();
         tokio::task::spawn_blocking(move || {
             let operation = operation;

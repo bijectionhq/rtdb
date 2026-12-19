@@ -282,6 +282,9 @@ impl Authority {
         use rtdb_value::schema::Schema;
 
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
+        if rtdb_effects::buggify!("writer.append.yield_before_prepare", 80_000) {
+            rtdb_effects::yield_now().await;
+        }
         if let Some(seat) = self.db_log.seat() {
             let segment = seat.segment();
             if matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. })

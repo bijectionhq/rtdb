@@ -186,7 +186,7 @@ impl MemberStanding<'_> {
             ));
         };
         rtdb_net::check_member_endpoint(addr)?;
-        let registration = Tag(Uuid::new_v4().simple().to_string());
+        let registration = Tag(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple().to_string());
         let lease = ControlLease {
             registration: registration.clone(),
             instance: member.instance,

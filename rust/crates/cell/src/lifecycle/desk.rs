@@ -351,7 +351,7 @@ impl LifecycleRequest {
         match self {
             Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
             Self::PrepareFork { child, .. } | Self::Attach { child, .. } => Some(*child),
-            Self::Restore { keep_as: Some(_), .. } => Some(Db(uuid::Uuid::new_v4())),
+            Self::Restore { keep_as: Some(_), .. } => Some(Db(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))),
             Self::DeclareLost { successor: (_, successor), .. } => Some(*successor),
             _ => None,
         }

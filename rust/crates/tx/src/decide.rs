@@ -154,7 +154,12 @@ pub fn read_keys(
     authority: Option<WriteAuthority<'_>>,
 ) -> Result<BTreeSet<ReadKey>> {
     match request {
-        Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority)),
+        Request::Write(write) => {
+            if rtdb_effects::buggify!("tx.decide.defer_prefetch_to_need_reads", 100_000) {
+                return Ok(BTreeSet::new());
+            }
+            Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority))
+        }
         Request::Publication(_) | Request::Resolve(_) => Ok(BTreeSet::new()),
         Request::Router(router) => {
             let key = router.retry()?;

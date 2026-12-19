@@ -413,10 +413,13 @@ impl BlobStore for MemoryBlobStore {
         let bytes = match payload {
             StagePayload::Bytes(bytes) => bytes,
             StagePayload::File(path) => {
-                Bytes::from(tokio::fs::read(&path).await.map_err(|e| Error::io(&path, e))?)
+                Bytes::from(crate::object::read_staged_file(&path).await.map_err(|e| Error::io(&path, e))?)
             }
         };
-        let id = Uuid::new_v4();
+        let id = Uuid::from_u128(
+            0xB10B_57A6_0000_0000_0000_0000_0000_0000
+                | u128::from(self.next_tag.fetch_add(1, Ordering::Relaxed)),
+        );
         self.state.lock().staged.insert(
             id,
             StagedEntry { key: key.clone(), bytes, aborted: false, completed: false },
@@ -504,7 +507,10 @@ impl BlobStore for MemoryBlobStore {
     }
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
-        let allocation = Uuid::new_v4();
+        let allocation = Uuid::from_u128(
+            0xB10B_F09C_0000_0000_0000_0000_0000_0000
+                | u128::from(self.next_tag.fetch_add(1, Ordering::Relaxed)),
+        );
         let token = ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), allocation.as_bytes().to_vec());
         self.state.lock().fork_allocations.insert(allocation, token.clone());
         Ok(token)

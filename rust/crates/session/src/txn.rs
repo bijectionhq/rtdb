@@ -168,7 +168,7 @@ impl SubmissionKey {
                     .min(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW);
                 let micros = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
                 let not_after = Timestamp(now.0.saturating_add(micros).max(0));
-                let identity = BoundedIdentity::minted(not_after, uuid::Uuid::new_v4().into_bytes())
+                let identity = BoundedIdentity::minted(not_after, rtdb_effects::entropy::random_uuid_bytes())
                     .expect("UUIDv4 nonce is non-zero");
                 Self::Session(ClientKey { identity })
             }

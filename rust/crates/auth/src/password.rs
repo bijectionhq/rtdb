@@ -79,6 +79,9 @@ impl PasswordAdmission {
     pub(crate) async fn verify(&self, hash: &PasswordHash, password: &str) -> Result<bool> {
         let _turn = self.turns.acquire().await.map_err(admission_error)?;
         let (hash, password, memory) = (hash.clone(), Zeroizing::new(password.to_owned()), Arc::clone(&self.memory));
+        if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+            return hash.verify(&password, &memory);
+        }
         tokio::task::spawn_blocking(move || hash.verify(&password, &memory)).await.map_err(admission_error)?
     }
 }

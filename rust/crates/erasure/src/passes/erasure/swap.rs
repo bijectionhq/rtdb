@@ -75,8 +75,11 @@ impl PunctureIntent<'_> {
     /// A cancelled registration can add debt, but cannot leave an authorized partial set.
     async fn record(&self, send_until: NonZeroU64, rings: BTreeSet<KeyringId>) -> Result<()> {
         if rings.is_empty() { return Ok(()); }
+        if rtdb_effects::buggify!("erasure.swap.yield_before_intent", 150_000) {
+            rtdb_effects::yield_now().await;
+        }
         let intent = EraseProgress::SwapIntent {
-            pass: self.pass, attempt: Uuid::new_v4().into_bytes(), send_until, rings,
+            pass: self.pass, attempt: rtdb_effects::entropy::random_uuid_bytes(), send_until, rings,
         };
         EraseProgressRecords::new(self.marking, self.domain).write(self.issuer, self.position, &intent).await?;
         self.marks.publish().await?;
@@ -109,7 +112,12 @@ impl<'a> EraseSwap<'a> {
         let mut rebuilds = 0;
         Ok(loop {
             let now = self.time.witness_scope().await?;
-            let lease_until = u64::try_from(WitnessedDeadline::after(now, ERASE_ATTEMPT_LEASE)?.as_micros())
+            let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
+                std::time::Duration::from_secs(60).min(ERASE_ATTEMPT_LEASE)
+            } else {
+                ERASE_ATTEMPT_LEASE
+            };
+            let lease_until = u64::try_from(WitnessedDeadline::after(now, lease_duration)?.as_micros())
                 .ok().filter(|deadline| *deadline > 0)
                 .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Invalid erase lease deadline"))?;
             let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
@@ -657,8 +665,7 @@ fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, s
 /// A name for one landing of an erase's punctures, unique among its landings.
 fn rand_landing() -> Result<[u8; 16]> {
     let mut landing = [0; 16];
-    rtdb_crypto::symmetric::fill_random(&mut landing)
-        .map_err(|_| Anomaly::from_code(crate::errors::ERASE_JOB, "Could not draw a landing name"))?;
+    rtdb_effects::entropy::fill_random_bytes(&mut landing);
     Ok(landing)
 }
 

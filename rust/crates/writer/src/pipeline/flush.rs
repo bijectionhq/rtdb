@@ -131,14 +131,17 @@ impl FlushCut {
         }
         let oldest = live.batch_times().values().next()
             .map(|oldest| Duration::from_micros(u64::try_from(now.0.saturating_sub(oldest.0)).unwrap_or(0)));
-        trigger == Trigger::Park || self.policy.due(live.live_batch_bytes(), oldest) || self.bytes_due(head)
+        trigger == Trigger::Park
+            || self.policy.due(live.live_batch_bytes(), oldest)
+            || self.bytes_due(head)
+            || rtdb_effects::buggify!("writer.flush.force_due_on_policy", 60_000)
     }
 
     pub(super) fn bytes_due(&self, head: &HeadState) -> bool {
         let live = head.live();
         self.flow.bytes_due(self.policy.bytes, live.live_batch_bytes(), self.l0_limit, || {
             live.last_writes().keys().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
-        })
+        }) || (live.live_batch_bytes() > 0 && rtdb_effects::buggify!("writer.flush.force_bytes_due", 60_000))
     }
 
     pub(super) fn idle_delay(&self, head: &HeadState, now: Timestamp) -> Option<Duration> {
@@ -1481,6 +1484,9 @@ impl FlushWriter<'_> {
         if !owed {
             return;
         }
+        if rtdb_effects::buggify!("writer.flush.delay_boundary_complete", 150_000) {
+            return;
+        }
         let completed = async {
             // A floor raise the boundary root would otherwise absorb unseen finishes first, its flush loop publishing the
             // boundary root, so its collection still runs.
@@ -1517,7 +1523,10 @@ impl FlushWriter<'_> {
         let sectioned = request.record().cold_sections().cloned();
         let missing_sketches = request.record().absorbs_erase_rewrite()
             && resident.catalog().absorbed_sketches(request.record()).is_none();
-        let decision = if exact && compaction_horizon == horizon {
+        let decision = if exact
+            && compaction_horizon == horizon
+            && !rtdb_effects::buggify!("writer.flush.force_redecide_publication", 150_000)
+        {
             decision?
         } else {
             self.redecide_publication(request, &resident, at, compaction_horizon)?
@@ -1544,7 +1553,9 @@ impl FlushWriter<'_> {
             // Confirm the lease still covered every claim write. After this handoff the
             // tail protects the objects even if the final ledger read stalls.
             CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, successor, &keys).await?;
-            if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
+            if !self.database.flush_read().has_upload_lease_margin(upload_expires).await?
+                || (upload_expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000))
+            {
                 return Err(Anomaly::from_code(
                     crate::errors::ROOT_OVERTAKEN,
                     "The derived job upload lease is too close to expiry to publish. Replan at a fresh root",
@@ -1559,6 +1570,7 @@ impl FlushWriter<'_> {
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
             self.database.erasure_work().masked_under(&planned);
             if matches!(checkpoint, CheckpointOwner::Writer)
+                && !rtdb_effects::buggify!("writer.flush.skip_eager_catalog_publish", 100_000)
                 && let Err(error) = self.publish_catalog(writer_epoch).await
             {
                 tracing::warn!(code = %error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
@@ -1668,7 +1680,9 @@ impl FlushWriter<'_> {
         match state.root_publishes.clone() {
             Some((_, newest)) => {
                 if !head.catalog().image_complete(newest.root_publish.frontier)
-                    || (self.database.withheld_root().is_none() && state.names_newest_root()?)
+                    || (self.database.withheld_root().is_none()
+                        && state.names_newest_root()?
+                        && !rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000))
                 {
                     return Ok(false);
                 }

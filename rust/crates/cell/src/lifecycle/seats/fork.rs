@@ -175,7 +175,7 @@ impl Seats {
         let (lo, hi) = (witness.lo_micros(), witness.hi_micros());
         let bound_micros = i64::try_from(FORK_EDGE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let expires_at = hi.saturating_add(bound_micros);
-        let attempt = uuid::Uuid::new_v4();
+        let attempt = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
         let mut marker = DueMarker::of_db(
             self.pool.clone(),
@@ -756,7 +756,7 @@ impl Seats {
     pub(super) async fn write_fork_staging<T, F: Future<Output = Result<T>>>(
         &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
     ) -> Result<T> {
-        let attempt = uuid::Uuid::new_v4();
+        let attempt = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
         let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();

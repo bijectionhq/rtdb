@@ -773,7 +773,7 @@ impl DueRegisters<'_> {
             }
             let topology = self.bucket_map(&marker.pool).await?;
             let shard = topology.as_ref().map_or_else(|| marker.prefix(), |map| map.value.route(marker));
-            let entry = IndexedMarker { generation: uuid::Uuid::new_v4(), shard, body: body.clone() };
+            let entry = IndexedMarker { generation: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), shard, body: body.clone() };
             let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
             index.insert(item.clone(), entry.clone());
             if let CasOutcome::Applied(_) = cas_env(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
@@ -1396,7 +1396,7 @@ impl DueRegisters<'_> {
 
     async fn replace_occurrence(&self, key: &str, mut index: Tagged<MarkerIndex>, work: &DueWork, at: Millis, body: MarkerBody) -> Result<Option<DueWork>> {
         let pool = &work.marker.pool;
-        let generation = uuid::Uuid::new_v4();
+        let generation = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
         let later = work.marker.retimed(at, generation);
         let topology = self.bucket_map(pool).await?;
         let shard = topology.as_ref().map_or_else(|| later.prefix(), |map| map.value.route(&later));

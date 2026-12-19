@@ -14,7 +14,7 @@ use std::{
 
 use keyhome::{Change, Error, Held, Key32, Result};
 use logkeeper_proto::{MutationSends, Sent};
-use rtdb_crypto::symmetric::fill_random;
+use rtdb_effects::entropy::fill_random_bytes;
 
 use super::{
     KeyringCommit, LineageId, LineageSecrets,
@@ -358,7 +358,7 @@ pub enum Settled {
 /// A random wait below `2^attempt` milliseconds, capped at 128.
 fn jitter(attempt: u32) -> Duration {
     let mut byte = [0; 2];
-    let _ = fill_random(&mut byte);
+    fill_random_bytes(&mut byte);
     let bound = 1u64 << attempt.min(7);
     Duration::from_millis(u64::from(u16::from_be_bytes(byte)) % bound + 1)
 }

@@ -401,7 +401,10 @@ impl NodeServing {
             if victim == exclude_id {
                 continue;
             }
-            if evicted > 0 && !self.admission.is_awake_pressured(self.load()) {
+            if evicted > 0
+                && !self.admission.is_awake_pressured(self.load())
+                && !rtdb_effects::buggify!("cell.residency.early_pressure_evict", 150_000)
+            {
                 break;
             }
             let Some((serving, transient_erase)) = self.residency.holdings.lock().get(&victim)
@@ -432,7 +435,12 @@ impl NodeServing {
     /// Effective `idle_park` duration, tightened adaptively as node open-slot utilization rises above 75%.
     pub(crate) fn effective_idle_park(&self) -> Duration {
         let open = self.residency.holdings.lock().len();
-        adaptive_idle_park(self.idle_park, open, self.admission.options().max_open)
+        let base = adaptive_idle_park(self.idle_park, open, self.admission.options().max_open);
+        if rtdb_effects::buggify!("cell.residency.aggressive_idle_park", 80_000) {
+            base.min(Duration::from_secs(1))
+        } else {
+            base
+        }
     }
 
     /// The node's own load, as admission reads it.
@@ -449,6 +457,9 @@ impl NodeServing {
     /// may be fenced, logging a failure: the writer tick's and an append error's check. A roll covers the segment it
     /// left at once, as an open does.
     async fn reseal_for(&self, db: Db, expected: &Arc<Seat>) {
+        if rtdb_effects::buggify!("cell.residency.yield_before_reseal", 150_000) {
+            rtdb_effects::yield_now().await;
+        }
         // A roll is not a move: a session on the database reads on across the reopen of its serving attachment.
         let db_id = DatabaseId::from(db.0);
         let name = catalog_name(db_id);

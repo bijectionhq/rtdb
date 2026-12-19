@@ -215,15 +215,25 @@ impl ColdTierPolicy {
             && level > 0
             && max_recency.is_some_and(|recency| cold_eligible(recency.0, now.0, warm_micros));
         if eligible {
+            let row_group_rows = if rtdb_effects::buggify!("maintenance.cold.small_row_group", 200_000) {
+                64
+            } else {
+                self.row_group_rows(profile)
+            };
             Ok(ColdTarget {
                 format: DataFormat::Parquet,
-                row_group_rows: self.row_group_rows(profile),
+                row_group_rows,
                 compartment_clustered: self.compartment_clustering,
             })
         } else {
+            let row_group_rows = if rtdb_effects::buggify!("maintenance.cold.small_warm_page", 150_000) {
+                warm_page_size.min(16).max(1)
+            } else {
+                warm_page_size
+            };
             Ok(ColdTarget {
                 format: DataFormat::ArrowIpc,
-                row_group_rows: warm_page_size,
+                row_group_rows,
                 compartment_clustered: false,
             })
         }

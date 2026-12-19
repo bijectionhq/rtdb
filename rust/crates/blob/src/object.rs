@@ -255,12 +255,22 @@ pub enum StagePayload {
     File(PathBuf),
 }
 
+pub(crate) async fn read_staged_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    if tokio::runtime::Handle::try_current()
+        .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread)
+    {
+        std::fs::read(path)
+    } else {
+        tokio::fs::read(path).await
+    }
+}
+
 impl StagePayload {
     /// Reads an owned payload for providers whose upload request takes a whole buffer.
     async fn into_bytes(self) -> Result<Bytes> {
         match self {
             Self::Bytes(bytes) => Ok(bytes),
-            Self::File(path) => tokio::fs::read(&path).await
+            Self::File(path) => read_staged_file(&path).await
                 .map(Bytes::from)
                 .map_err(|error| Error::io(&path, error)),
         }
@@ -422,7 +432,7 @@ pub struct UploadOperationId(pub uuid::Uuid);
 
 impl UploadOperationId {
     pub fn mint() -> Self {
-        Self(uuid::Uuid::new_v4())
+        Self(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))
     }
 
     pub fn from_uuid(id: uuid::Uuid) -> Self {

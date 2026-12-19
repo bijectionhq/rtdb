@@ -32,6 +32,9 @@ pub(crate) struct ScanFilter {
 
 impl ScanFilter {
     fn new(input: &Schema, predicate: &Expr, legacy_range: bool, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        if rtdb_effects::buggify!("query.scan.disable_filter_pushdown", 120_000) {
+            return Ok(None);
+        }
         let mut range = legacy_range && matches!(predicate, Expr::Binary { .. } | Expr::Between { .. });
         let mut total = true;
         predicate.visit(&mut |expr| {

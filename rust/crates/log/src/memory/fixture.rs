@@ -88,8 +88,9 @@ impl WalSample {
 
 impl KeeperCell {
     pub fn wal_sample(&self) -> Option<WalSample> {
+        let shared = self.shared.keepers.disk_shared()?;
         let mut stores = HashMap::new();
-        for (&id, slot) in &self.shared.keepers.shared.slots {
+        for (&id, slot) in &shared.slots {
             let current = slot.read();
             let store = current.as_ref()?;
             stores.insert(id, (Arc::downgrade(store), store.segments.wal_sync_totals()));
@@ -97,6 +98,55 @@ impl KeeperCell {
         Some(WalSample(stores))
     }
 
+
+    /// Three virtual-clock simulated keepers in three zones, driven solely by `monotonic`
+    /// with zero background WAL threads and zero real-time `Instant::now()` / `boot_ms()` checks.
+    /// Immune to CPU-starvation `MonotonicDiverged` under parallel runs.
+    pub fn simulated(
+        quiet: std::time::Duration,
+        segment_keys: Arc<dyn SegmentKeys>,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    ) -> Result<Self> {
+        let scope = Scope {
+            cell: CellId::new("cell").expect("a valid cell name"),
+            pool: logkeeper_contract::PoolId::new(
+                logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap(),
+            ),
+        };
+        let quiet_ms = u64::try_from(quiet.as_millis()).expect("the keepers' quiet period fits in milliseconds");
+        let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let sim = SimulatedKeepers::open(
+            scope.cell.clone(),
+            CELL_KEEPERS,
+            CELL_KEEPERS,
+            quiet_ms,
+            logkeeper_contract::ClockBounds::DEFAULT,
+            monotonic,
+            rtdb_effects::manual::SharedWall::over(Arc::clone(&wall)),
+            |keeper| {
+                let mut seed = [0; 32];
+                seed[..16].copy_from_slice(&keeper.0.to_be_bytes());
+                Ok(Signer::from_seed(&seed))
+            },
+        )?;
+        let keepers = KeeperSet { backend: KeeperBackend::Simulated(Arc::clone(&sim)) };
+        let ports = KeeperPorts { backend: KeeperBackend::Simulated(sim) };
+        let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
+        Ok(Self {
+            shared: Arc::new(CellShared {
+                keepers,
+                ports,
+                scope,
+                quiet,
+                wall,
+                clocks: Mutex::new(CellClocks { lower: 0, upper: 0, keepers: clocks }),
+                registers: Arc::new(logkeeper::MemoryRegisters::new()),
+                segment_keys,
+                partitions: Arc::default(),
+                silenced: Arc::default(),
+            }),
+        })
+    }
 
     /// Three keepers in three zones of cell `cell`, pool `pool`, judging a writer silent after `quiet`, their clocks
     /// at `[0, 0]`.

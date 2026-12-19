@@ -61,6 +61,20 @@ impl LocalAuthority {
         Self::build(wall, lifetime, codec, Some(clients))
     }
 
+    /// [`Self::serving`] with a deterministic Ed25519 root key derived from `seed`, so repeated
+    /// deterministic simulation runs produce bit-for-bit identical certificates and trust roots.
+    pub fn serving_with_seed(
+        wall: Arc<dyn WallClock>,
+        lifetime: Duration,
+        codec: impl SubjectCodec + 'static,
+        clients: ClientDomain,
+        seed: &[u8; 32],
+    ) -> Result<Arc<Self>> {
+        let der = crate::key::ed25519_pkcs8_v1(seed);
+        let key = KeyPair::try_from(der.as_slice()).map_err(fault)?;
+        Self::build_with_key(wall, lifetime, codec, Some(clients), key)
+    }
+
     fn build(
         wall: Arc<dyn WallClock>,
         lifetime: Duration,
@@ -68,6 +82,16 @@ impl LocalAuthority {
         clients: Option<ClientDomain>,
     ) -> Result<Arc<Self>> {
         let key = KeyPair::generate().map_err(fault)?;
+        Self::build_with_key(wall, lifetime, codec, clients, key)
+    }
+
+    fn build_with_key(
+        wall: Arc<dyn WallClock>,
+        lifetime: Duration,
+        codec: impl SubjectCodec + 'static,
+        clients: Option<ClientDomain>,
+        key: KeyPair,
+    ) -> Result<Arc<Self>> {
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
         params

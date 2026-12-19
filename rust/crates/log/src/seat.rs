@@ -969,7 +969,10 @@ impl Seat {
         let Ok(held) = self.held.try_read() else { return false };
         held.as_ref().is_some_and(|writer| {
             let stand = self.stand();
-            stand.fence_seen() || stand.unknown_seen() || writer.needs_reseal()
+            stand.fence_seen()
+                || stand.unknown_seen()
+                || writer.needs_reseal()
+                || rtdb_effects::buggify!("log.seat.force_reseal_due", 30_000)
         })
     }
 
@@ -995,6 +998,9 @@ impl Seat {
     /// down the writer. `Fenced` and `Unknown` answers to a call that drained after the
     /// check refuse the ordinary roll. The caller settles `Unknown` with [`Self::recover_append`].
     pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {
+        if rtdb_effects::buggify!("log.seat.yield_before_roll", 150_000) {
+            rtdb_effects::yield_now().await;
+        }
         let mut held = self.held.write().await;
         let stand = self.stand();
         // Every call on `from` has drained under this lock, so a `Fenced` or `Unknown` answer that came back after the

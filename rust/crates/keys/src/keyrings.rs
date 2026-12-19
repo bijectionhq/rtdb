@@ -732,7 +732,7 @@ pub struct PublicationKeys {
 impl PublicationKeys {
     /// The keyring of a new publication of the fork family `lineage`; nothing is written until its first object is.
     pub fn new(keyrings: Arc<UnitKeyrings>, lineage: LineageId) -> Self {
-        Self { keyrings, lineage, id: *uuid::Uuid::new_v4().as_bytes(), objects: tokio::sync::Mutex::default() }
+        Self { keyrings, lineage, id: rtdb_effects::entropy::random_uuid_bytes(), objects: tokio::sync::Mutex::default() }
     }
 
     /// The deterministic publication keyring for one pure erasure compartment (`compartment_unit`)

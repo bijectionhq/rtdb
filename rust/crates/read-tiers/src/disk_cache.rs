@@ -252,13 +252,22 @@ impl DiskWriter {
     fn start(shared: Arc<Shared>, root: &Path) -> Result<Self> {
         let (commands, rx) = mpsc::channel(WRITER_QUEUE);
         let (done, finished) = oneshot::channel();
-        std::thread::Builder::new()
-            .name("rtdb-disk-cache".into())
-            .spawn(move || {
-                Self::run(shared, rx);
+        if tokio::runtime::Handle::try_current()
+            .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread)
+        {
+            tokio::spawn(async move {
+                Self::run_async(shared, rx).await;
                 let _ = done.send(());
-            })
-            .map_err(|error| Error::io(root, error))?;
+            });
+        } else {
+            std::thread::Builder::new()
+                .name("rtdb-disk-cache".into())
+                .spawn(move || {
+                    Self::run(shared, rx);
+                    let _ = done.send(());
+                })
+                .map_err(|error| Error::io(root, error))?;
+        }
         Ok(Self {
             commands: Mutex::new(Some(commands)),
             finished: tokio::sync::Mutex::new(Some(finished)),
@@ -272,69 +281,81 @@ impl DiskWriter {
     fn run(shared: Arc<Shared>, mut rx: mpsc::Receiver<WriterCommand>) {
         let mut active = None;
         while let Some(cmd) = rx.blocking_recv() {
-            match cmd {
-                WriterCommand::Keep { key, bytes, seq } => {
-                    let result = Self::store(
-                        &shared,
-                        &mut active,
-                        &key,
-                        seq,
-                        bytes.len() as u64,
-                        &mut bytes.as_ref(),
-                    );
-                    let mut state = shared.state.lock();
-                    if state
-                        .buffered
-                        .get(&key)
-                        .is_some_and(|entry| entry.seq == seq)
-                    {
-                        state.buffered.remove(&key);
-                    }
-                    if !matches!(result, Ok(true)) {
-                        shared
-                            .traffic
-                            .unkept
-                            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
-                    }
-                }
-                WriterCommand::Warm {
-                    key,
-                    mut source,
-                    staged,
-                    seq,
-                    done,
-                } => {
-                    let result = (|| {
-                        let path = &shared.staging;
-                        let length = source
-                            .metadata()
-                            .map_err(|error| Error::io(path, error))?
-                            .len();
-                        if length != staged.length {
-                            return Err(Error::ImmutableLength {
-                                key: key.to_string(),
-                                length: staged.length as usize,
-                            });
-                        }
-                        source.rewind().map_err(|error| Error::io(path, error))?;
-                        Self::store(&shared, &mut active, &key, seq, length, &mut source)
-                    })();
-                    if !matches!(result, Ok(true)) {
-                        shared
-                            .traffic
-                            .unkept
-                            .fetch_add(staged.length, Ordering::Relaxed);
-                    }
-                    drop(source);
-                    drop(staged);
-                    let _ = done.send(result);
-                }
-                WriterCommand::Invalidate { key, seq, done } => {
-                    let _ = done.send(append_tombstone(&shared.tombstones_path, &key, seq));
-                }
-            }
+            Self::handle(&shared, &mut active, cmd);
         }
         Self::seal(&mut active);
+    }
+
+    async fn run_async(shared: Arc<Shared>, mut rx: mpsc::Receiver<WriterCommand>) {
+        let mut active = None;
+        while let Some(cmd) = rx.recv().await {
+            Self::handle(&shared, &mut active, cmd);
+        }
+        Self::seal(&mut active);
+    }
+
+    fn handle(shared: &Arc<Shared>, active: &mut Option<ActiveRegion>, cmd: WriterCommand) {
+        match cmd {
+            WriterCommand::Keep { key, bytes, seq } => {
+                let result = Self::store(
+                    shared,
+                    active,
+                    &key,
+                    seq,
+                    bytes.len() as u64,
+                    &mut bytes.as_ref(),
+                );
+                let mut state = shared.state.lock();
+                if state
+                    .buffered
+                    .get(&key)
+                    .is_some_and(|entry| entry.seq == seq)
+                {
+                    state.buffered.remove(&key);
+                }
+                if !matches!(result, Ok(true)) {
+                    shared
+                        .traffic
+                        .unkept
+                        .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                }
+            }
+            WriterCommand::Warm {
+                key,
+                mut source,
+                staged,
+                seq,
+                done,
+            } => {
+                let result = (|| {
+                    let path = &shared.staging;
+                    let length = source
+                        .metadata()
+                        .map_err(|error| Error::io(path, error))?
+                        .len();
+                    if length != staged.length {
+                        return Err(Error::ImmutableLength {
+                            key: key.to_string(),
+                            length: staged.length as usize,
+                        });
+                    }
+                    source.rewind().map_err(|error| Error::io(path, error))?;
+                    Self::store(shared, active, &key, seq, length, &mut source)
+                })();
+                if !matches!(result, Ok(true)) {
+                    shared
+                        .traffic
+                        .unkept
+                        .fetch_add(staged.length, Ordering::Relaxed);
+                }
+                drop(source);
+                drop(staged);
+                let _ = done.send(result);
+            }
+            WriterCommand::Invalidate { key, seq, done } => {
+                let _ = done.send(append_tombstone(&shared.tombstones_path, &key, seq));
+            }
+        }
     }
 
     fn seal(active: &mut Option<ActiveRegion>) {
@@ -637,6 +658,9 @@ impl DiskCache {
     }
 
     pub async fn cached_object(&self, key: &ObjectKey) -> Option<Bytes> {
+        if rtdb_effects::buggify!("cache.disk.bypass_read", 120_000) {
+            return None;
+        }
         self.read_cached(key, None, u64::MAX, None).await
     }
 
@@ -669,6 +693,11 @@ impl DiskCache {
             (region.path.clone(), loc, range)
         };
         let lock = Arc::clone(&self._lock);
+        if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+            let _lock = lock;
+            let _retained_owner = retained_owner;
+            return read_verified_record(&path, &loc, range);
+        }
         tokio::task::spawn_blocking(move || {
             let _lock = lock;
             // The reservation must outlive the blocking read even if its caller is cancelled.
@@ -687,6 +716,9 @@ impl DiskCache {
     }
 
     fn try_keep_object(&self, key: &ObjectKey, bytes: &Bytes) -> bool {
+        if rtdb_effects::buggify!("cache.disk.skip_keep", 120_000) {
+            return false;
+        }
         let Some((shared, writer)) = &self.keeping else {
             return false;
         };
@@ -749,12 +781,17 @@ impl DiskCache {
         };
         let path = self.staging.clone();
         let lock = Arc::clone(&self._lock);
-        let file = tokio::task::spawn_blocking(move || {
+        let file = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
             let _lock = lock;
-            tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))
-        })
-        .await
-        .map_err(|error| Error::Task(error.to_string()))??;
+            tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))?
+        } else {
+            tokio::task::spawn_blocking(move || {
+                let _lock = lock;
+                tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))
+            })
+            .await
+            .map_err(|error| Error::Task(error.to_string()))??
+        };
         Ok(Some(Staged {
             file: tokio::fs::File::from_std(file),
             capacity,

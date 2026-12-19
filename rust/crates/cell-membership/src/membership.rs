@@ -1296,7 +1296,7 @@ pub async fn run_pool(membership: &Membership, registers: &Registers, client: &M
 }
 
 pub async fn run_cell(membership: &Membership, registers: &Registers, client: &MembershipClient, wall: &dyn WallClock, cancellation: CancellationToken) {
-    let reader = uuid::Uuid::new_v4().to_string();
+    let reader = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
     let mut pools = BTreeSet::new();
     let mut ticks = interval(POLL_EVERY);
     let mut discovery = interval(DISCOVER_EVERY);

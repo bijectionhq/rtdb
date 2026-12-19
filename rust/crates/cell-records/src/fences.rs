@@ -126,7 +126,7 @@ impl FenceEnrollments {
     async fn create(&self, namespace: FenceNamespace, enrollment: FenceEnrollment, rebuild: Option<Uuid>) -> Result<()> {
         self.index(namespace, enrollment).await?;
         let key = self.enrollment_key(namespace, enrollment)?;
-        let value = HeldEnrollment::Entry { write_id: Uuid::new_v4(), rebuild };
+        let value = HeldEnrollment::Entry { write_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), rebuild };
         self.store.create(&key, &value).await.map_err(register_error)?;
         if rebuild.is_none() {
             self.require_unfrozen(namespace).await?;

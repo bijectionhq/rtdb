@@ -240,9 +240,13 @@ pub async fn publish_fork_staged_file(
     fork: &WritingForkStaging,
 ) -> Result<Published> {
     let path = source.to_path_buf();
-    let (digest, size) = tokio::task::spawn_blocking(move || file_sha256(&path))
-        .await
-        .map_err(|error| Error::Task(error.to_string()))??;
+    let (digest, size) = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+        file_sha256(&path)?
+    } else {
+        tokio::task::spawn_blocking(move || file_sha256(&path))
+            .await
+            .map_err(|error| Error::Task(error.to_string()))??
+    };
     publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork).await
 }
 
@@ -305,7 +309,7 @@ async fn publish_fork_staged(
         return Ok(existing);
     }
     let upload = ForkUpload {
-        id: ForkUploadId(Uuid::new_v4()),
+        id: ForkUploadId(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
         key: key.clone(),
         length: size,
         digest,
