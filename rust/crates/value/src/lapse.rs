@@ -20,7 +20,7 @@ use crate::timestamp::Timestamp;
 pub use logkeeper_law::{
     BoundedInterval, ClockBounds, DEFAULT_MAX_AHEAD_US, DEFAULT_MAX_BEHIND_US, DEFAULT_MAX_RATE_PPM,
     DeadlineVerdict, DurableTimeFact, EvidenceOrigin, IrreversibleDeadline, LEASE_PRECISION_US,
-    OfflineBounds, OnlineBounds, RawSignedRange, SafeLowerBound, SignedReading,
+    OfflineBounds, OnlineBounds, SafeLowerBound, SignedReading,
 };
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
@@ -116,14 +116,19 @@ impl WitnessedLower {
 /// let raw = RawSignedLower::from_raw(Timestamp(100));
 /// let _ = lapsed_deadline(IrreversibleDeadline::at(100), Some(raw));
 /// ```
+///
+/// The judgement is Logkeeper's "past" at the floor (`logkeeper_law::witness_passed`, Lean
+/// `Logkeeper.WitnessedTime.Witness.passed`, laws `PassedSound` and `PassedComplete`).
 pub fn lapsed_deadline(deadline: IrreversibleDeadline, witnessed_lo: Option<WitnessedLower>) -> bool {
-    logkeeper_law::irreversible_expiry_reached(deadline.as_micros(), witnessed_lo.map(WitnessedLower::as_micros))
+    logkeeper_law::witness_passed(witnessed_lo.map(WitnessedLower::as_micros), deadline.as_micros())
 }
 
 /// Whether the lease ending at `deadline` has lapsed under `witnessed_lo`, the greatest true-time-safe keeper-witnessed
-/// lower bound on now (`earliest_end_us <= t_end`) the caller holds (`logkeeper_law::irreversible_expiry_reached`).
+/// lower bound on now (`earliest_end_us <= t_end`) the caller holds: Logkeeper's "past" at the floor
+/// (`logkeeper_law::witness_passed`, Lean `Logkeeper.WitnessedTime.Witness.passed`). A `past` verdict survives fresh
+/// evidence and drift (`passed_meet_left`, `passed_forget`), so a lapse never retracts.
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
-    logkeeper_law::irreversible_expiry_reached(deadline.0, witnessed_lo.map(|lo| lo.0))
+    logkeeper_law::witness_passed(witnessed_lo.map(|lo| lo.0), deadline.0)
 }
 
 /// The deadline of a lease taken at `start` for `duration`, saturating at the end of time: Logkeeper's armed deadline
@@ -156,11 +161,13 @@ pub fn rate_inflated(duration: Duration, max_rate_ppm: u32) -> Duration {
     Duration::from_micros(logkeeper_law::key_lease_wait_us(micros_up(duration), max_rate_ppm))
 }
 
-/// Overflow-checked expiry deadline for a local-clock lease of `duration` started at or before true-time upper bound
-/// `start_upper` (`t_begin <= start_upper`): `start_upper` plus [`rate_inflated`]
-/// (`logkeeper_law::safe_expiry_deadline`).
+/// Expiry deadline for a local-clock lease of `duration` started at or before true-time upper bound `start_upper`
+/// (`t_begin <= start_upper`): the X-7 rate wait ([`rate_inflated`], `logkeeper_law::key_lease_wait_us`) armed on
+/// `start_upper` (`logkeeper_law::arm_deadline`, Lean `Logkeeper.WitnessedTime.Witness.arm`). `None` past the
+/// timestamp range.
 pub fn deadline_with_rate_margin(start_upper: Timestamp, duration: Duration, max_rate_ppm: u32) -> Option<Timestamp> {
-    logkeeper_law::safe_expiry_deadline(start_upper.0, micros_up(duration), max_rate_ppm).map(Timestamp)
+    logkeeper_law::arm_deadline(Some(start_upper.0), logkeeper_law::key_lease_wait_us(micros_up(duration), max_rate_ppm))
+        .map(Timestamp)
 }
 
 /// Whether a lease holder whose confirmed lease runs for `lease` still safely excludes any successor `elapsed`
