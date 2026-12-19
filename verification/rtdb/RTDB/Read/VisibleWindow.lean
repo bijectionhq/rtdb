@@ -24,8 +24,12 @@ prefix covers `W`, the dropped tail reads as the fold's unit over `W`, so the
 read is the kept prefix's read. Every newer version is kept, also one outside
 `W`, so each kept version shows its exact valid bounds.
 
-The Rust oracle is `the_needed_prefix_shows_what_the_whole_history_shows_in_the_window`
-in `rust/crates/typed/src/changes.rs`.
+`closure_sound` generalizes it: a read may keep any versions, prefix or
+not, as long as it keeps the newest definer of every instant it reports.
+
+The Rust oracles are `the_needed_prefix_shows_what_the_whole_history_shows_in_the_window`
+and `the_window_closure_reports_what_the_whole_history_reports` in
+`rust/crates/typed/src/changes.rs`.
 -/
 
 namespace RTDB.Read.VisibleWindow
@@ -115,5 +119,50 @@ theorem erase_covers (from_ to_ : Int) (newer : List (Version V)) (e : Version V
   rw [show_append]
   simp only [overlay, Option.isSome_or]
   simp [show_, Version.defines, erases]
+
+/-! ## The closure law
+
+A read need not walk a prefix. It shows, at each instant it reports, the
+newest version defining that instant (`show_`), so keeping exactly those
+versions, whatever else it drops, leaves every reported instant unchanged.
+The read reports the instants of its window and, for each slice it returns,
+that slice's extent and the instants just past its ends, which decide its
+bounds; the reported region `R` is their union. `stop_sound` is the case
+where the kept versions are a prefix covering the window. -/
+
+/-- At one instant: keeping its newest definer keeps what the history shows there. -/
+theorem show_filter (keep : Version V → Bool) (t : Int) :
+    ∀ (h : List (Version V)), (∀ v, show_ h t = some v → keep v = true) →
+      show_ (h.filter keep) t = show_ h t
+  | [], _ => by simp [show_]
+  | e :: rest, kept => by
+    by_cases d : e.defines t
+    · have ke : keep e = true := kept e (by simp [show_, d])
+      simp [ke, show_, d]
+    · have rest_kept : ∀ v, show_ rest t = some v → keep v = true := by
+        intro v hv
+        exact kept v (by simp [show_, d, hv])
+      have ih := show_filter keep t rest rest_kept
+      by_cases ke : keep e = true
+      · simp [ke, show_, d, ih]
+      · simp [ke, show_, d, ih]
+
+/-- The closure law: keeping the newest definer of every instant of the region
+`R` the read reports keeps the fold's view on `R`. -/
+theorem closure_sound (R : Int → Prop) (keep : Version V → Bool) (h : List (Version V))
+    (kept : ∀ t, R t → ∀ v, show_ h t = some v → keep v = true) :
+    ∀ t, R t → (history (V := V)).run (h.filter keep) t = (history (V := V)).run h t := by
+  intro t inside
+  exact show_filter keep t h (kept t inside)
+
+/-- The closure law at a cut: the read at `c` over `R` is the read of the
+kept versions admitted at `c`. -/
+theorem closure_sound_at (c : Nat) (R : Int → Prop) (keep : Version V → Bool) (s : List (Version V))
+    (kept : ∀ t, R t → ∀ v, show_ (s.filter (fun e => decide (e.at_ ≤ c))) t = some v → keep v = true) :
+    ∀ t, R t → (history (V := V)).run ((s.filter (fun e => decide (e.at_ ≤ c))).filter keep) t =
+      (history (V := V)).readCut Version.at_ c s t := by
+  intro t inside
+  unfold Logkeeper.Fold.Fold.readCut
+  exact closure_sound R keep _ kept t inside
 
 end RTDB.Read.VisibleWindow

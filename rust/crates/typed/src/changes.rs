@@ -511,6 +511,71 @@ pub fn visible_history_len(
     HistoryWindow::needed(window, edits.into_iter().take(limit.max(1)).map(|valid| (valid, false)))
 }
 
+/// One row's versions by valid time, newest first by position (position 0 is the newest). A store answers these three
+/// questions from an index over valid time, without examining the versions that do not meet them
+/// ([`window_closure`]).
+pub trait ValidTimeIndex {
+    /// The valid time of the version at `position`.
+    fn valid(&self, position: usize) -> ValidTime;
+    /// Every version whose valid time meets `[from, to)`, newest first.
+    fn meeting(&self, from: i64, to: i64) -> Vec<usize>;
+    /// Among the versions newer than `than` that meet `[from, to)`, one whose start, raised to `from`, is least.
+    fn earliest_newer_start(&self, than: usize, from: i64, to: i64) -> Option<usize>;
+    /// Among the versions newer than `than` that meet `[from, to)`, one whose end, lowered to `to`, is greatest.
+    fn latest_newer_end(&self, than: usize, from: i64, to: i64) -> Option<usize>;
+}
+
+/// The versions a read over `[from, to)` examines: the closure of the window (`RTDB.Read.VisibleWindow.closure_sound`).
+///
+/// The read reports each slice that meets the window, with its whole extent. The newest definer of every instant of the
+/// window meets it; a slice that crosses an edge of the window extends past it until a newer version, or its own end, stops
+/// it, and that newer version is the one with the nearest end or start ([`ValidTimeIndex`]). Those versions, and no others,
+/// decide what the read reports, so a read charges only them, however long the row's history.
+pub fn window_closure(index: &impl ValidTimeIndex, from: i64, to: i64) -> BTreeSet<usize> {
+    let meeting = index.meeting(from, to);
+    let mut kept: BTreeSet<usize> = meeting.iter().copied().collect();
+    let mut covered = Vec::new();
+    for &position in &meeting {
+        let valid = index.valid(position);
+        let lo = valid.from.max(from);
+        let hi = valid.to.unwrap_or(i64::MAX).min(to);
+        if lo >= hi { continue; }
+        for (piece_from, piece_to) in uncovered(&covered, lo, hi) {
+            if piece_from == from && valid.from < from {
+                kept.extend(index.latest_newer_end(position, valid.from, from));
+            }
+            if piece_to == to && valid.to.is_none_or(|end| end > to) {
+                kept.extend(index.earliest_newer_start(position, to, valid.to.unwrap_or(i64::MAX)));
+            }
+        }
+        cover(&mut covered, lo, hi);
+    }
+    kept
+}
+
+/// A row's versions newest first, answered by examining each: the reference a store's index must agree with.
+pub struct ScannedVersions<'v>(pub &'v [ValidTime]);
+
+impl ScannedVersions<'_> {
+    fn meets(valid: ValidTime, from: i64, to: i64) -> bool {
+        valid.from < to && valid.to.is_none_or(|end| end > from) && from < to
+    }
+}
+
+impl ValidTimeIndex for ScannedVersions<'_> {
+    fn valid(&self, position: usize) -> ValidTime { self.0[position] }
+    fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
+        (0..self.0.len()).filter(|&at| Self::meets(self.0[at], from, to)).collect()
+    }
+    fn earliest_newer_start(&self, than: usize, from: i64, to: i64) -> Option<usize> {
+        (0..than.min(self.0.len())).filter(|&at| Self::meets(self.0[at], from, to)).min_by_key(|&at| self.0[at].from.max(from))
+    }
+    fn latest_newer_end(&self, than: usize, from: i64, to: i64) -> Option<usize> {
+        (0..than.min(self.0.len())).filter(|&at| Self::meets(self.0[at], from, to))
+            .max_by_key(|&at| self.0[at].to.unwrap_or(i64::MAX).min(to))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum PriorImage<T> {
     Readable(T),
@@ -727,6 +792,57 @@ mod tests {
             let images = |edits: &[ValidTime]| prior_images(edits.iter().enumerate().map(|(at, valid)| (*valid, Some(at))), ValidTime::ALWAYS);
             assert_eq!(clip(images(&history[..needed]), &window), clip(images(&history), &window),
                 "history {history:?} read over {select:?}");
+        }
+    }
+
+    /// The test oracle of the closure law (`RTDB.Read.VisibleWindow.closure_sound`): on random histories and windows, the
+    /// slices meeting the window, with their whole extent, are the same from the window's closure as from the whole
+    /// history, and the closure of a long append-style timeline stays small.
+    #[test]
+    fn the_window_closure_reports_what_the_whole_history_reports() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |bound: u64| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed % bound };
+        let meeting = |images: Vec<(ValidTime, usize)>, from: i64, to: i64| -> Vec<(i64, Option<i64>, usize)> {
+            let mut met: Vec<_> = images.into_iter()
+                .filter(|(valid, _)| ScannedVersions::meets(*valid, from, to))
+                .map(|(valid, image)| (valid.from, valid.to, image)).collect();
+            met.sort_unstable();
+            met
+        };
+        let images = |history: &[ValidTime], kept: &dyn Fn(usize) -> bool| prior_images(
+            history.iter().enumerate().filter(|(at, _)| kept(*at)).map(|(at, valid)| (*valid, Some(at))), ValidTime::ALWAYS,
+        );
+        for _ in 0..8_000 {
+            let length = 1 + next(40) as usize;
+            let history: Vec<ValidTime> = (0..length).map(|_| {
+                let from = next(100) as i64 - 50;
+                match next(5) {
+                    0 => ValidTime::ALWAYS,
+                    1 => ValidTime { from, to: None },
+                    2 => ValidTime { from: i64::MIN, to: Some(from) },
+                    _ => ValidTime { from, to: Some(from + 1 + next(30) as i64) },
+                }
+            }).collect();
+            let select = match next(3) {
+                0 => ValidSelect::All,
+                1 => ValidSelect::At(next(120) as i64 - 60),
+                _ => { let from = next(120) as i64 - 60; ValidSelect::Overlaps(ValidTime { from, to: Some(from + 1 + next(20) as i64) }) }
+            };
+            let slice = select.section_window();
+            let kept = window_closure(&ScannedVersions(&history), slice.from, slice.to);
+            assert_eq!(
+                meeting(images(&history, &|at| kept.contains(&at)), slice.from, slice.to),
+                meeting(images(&history, &|_| true), slice.from, slice.to),
+                "history {history:?} read over {select:?} kept {kept:?}",
+            );
+        }
+
+        // An hourly timeline over a base, newest first: a read at any hour examines a few versions.
+        let mut timeline: Vec<_> = (0..50_000i64).rev().map(|hour| ValidTime { from: hour * 10, to: Some(hour * 10 + 5) }).collect();
+        timeline.push(ValidTime::ALWAYS);
+        for at in [7, 12_345, 499_993, 499_990, 600_000] {
+            let kept = window_closure(&ScannedVersions(&timeline), at, at + 1);
+            assert!(kept.len() <= 3, "a read at {at} examines {kept:?}");
         }
     }
 
