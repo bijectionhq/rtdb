@@ -182,7 +182,7 @@ theorem the_first_round_sets_the_wait {wait lower upper : Nat} {s : State} (hd :
       (onUndecided wait s lower upper).phase = s.phase := by
   unfold onUndecided
   simp only [hd, Option.getD_none]
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
   exact ⟨rfl, rfl⟩
 
 /-- A later round keeps the deadline the first one set: a retry continues the same wait. -/
@@ -206,7 +206,7 @@ theorem progress_given_witnessed_advance (wait d : Nat) :
   | [], _, _, _, hex => by simp at hex
   | x :: rounds, s, hs, hd, hex => by
     simp only [List.map_cons, run]
-    rw [if_pos hs]
+    rw [ite_eq_left hs]
     by_cases hx : d ≤ x.1
     · rw [run_stopped wait (s := step wait s (.undecided x.1 x.2)) (by simp [step, onUndecided, hd, hx])]
       simp [step, onUndecided, hd, hx]

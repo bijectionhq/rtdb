@@ -217,7 +217,9 @@ impl Stand {
 
     /// This stand once a live settlement resumed its writer on the same segment: a new opening, so no packet, prefix or
     /// witness captured under the unknown outcome counts as current, and no head lease until a new append is
-    /// acknowledged. The segment's age still runs from its installation.
+    /// acknowledged. The segment's age still runs from its installation. A fence another observer marks on this stand
+    /// after the resumption's authority check is not carried over: the next append still needs a quorum, which a fencing
+    /// writer has removed, so it fails `Fenced` and marks the new stand.
     fn resumed(&self) -> Self {
         Self {
             segment: self.segment.clone(), installed_head: self.installed_head.clone(), tail: self.tail.clone(),
