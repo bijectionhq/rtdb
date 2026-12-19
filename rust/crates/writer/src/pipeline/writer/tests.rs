@@ -522,6 +522,33 @@ async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
     assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
 }
 
+/// A typed submission carries its window in `within`, not in the request's own window, and the arm's fence judges that one.
+#[tokio::test]
+async fn an_armed_submit_applies_within_its_fence_and_is_refused_past_it() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
+    use rtdb_tx::publication;
+    use rtdb_typed::submit::{Evidence, HistoryWindow};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let database = writer.writes().adapter_writer().await.unwrap().db_log;
+    let cut = writer.head().cut();
+    let (principal, fence) = ([3; 32], Timestamp(cut.system_time.0 + 30_000_000));
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
+    let request = settling_key(rtdb_typed::submit::receipt_key(&principal, &key).as_bytes());
+    writer.forks().pin_feed("placed", cut.basis.position(), Timestamp(cut.system_time.0 + 60_000_000), PinClass::Durable,
+        PinTerms { settling: Some(PinSettling { request, on: SettlesOn::Refusal, fence }), account: None }).await.unwrap();
+    let submit = |before| publication::join(database, key.clone(), Some(HistoryWindow::Before(before)), []).unwrap();
+
+    let late = writer.apply_transaction(&GuardedWrite::adapter(principal, submit(Timestamp(fence.0 + 1)))).await.unwrap_err();
+    assert_eq!(late.code, crate::errors::PIN_REQUEST_OUTSIDE_FENCE);
+    let applied = writer.apply_transaction(&GuardedWrite::adapter(principal, submit(fence))).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(writer.head().meta.pin("placed").map(|pin| pin.settling), Some(None), "its receipt records the placement");
+}
+
 #[tokio::test]
 async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
     use crate::test_support::{Cell, DATABASE};

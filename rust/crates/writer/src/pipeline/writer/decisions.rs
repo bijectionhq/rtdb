@@ -1277,7 +1277,7 @@ impl WriterCore {
                 "A definite refusal of this key settled the pins it armed; it is not run again under that key"));
         }
         let armed = self.state().transactions.head().meta.arm_fence(request.key.as_bytes());
-        require_within_arm_fence(armed, request.window.before)
+        require_within_arm_fence(armed, rtdb_tx::time_window::TimeWindow::of(request).before)
     }
 
     async fn require_fresh_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
