@@ -1,4 +1,5 @@
 import Logkeeper.Lease
+import RTDB.Reclaim.Kernel
 
 set_option autoImplicit false
 
@@ -83,7 +84,98 @@ example {w w' : Witness} {b e b' e' c origin x : Int} {retention : Nat}
     (Logkeeper.Lease.expire_passed_ne canon () w' (Logkeeper.Lease.pendingAt x) hpassed
       (Logkeeper.Lease.pendingAt_line x))
 
+/-! ## Terminal history
+
+`LifecycleActs::seal_terminal` arms a positive hold at the sealing round's ceiling.
+`Seats::retained_terminal_cut` checks the same recorded deadline and the sealed parent's restorable floor.
+Both call `rtdb_value::lapse` (shell `terminal-disposal`).
+The disposer uses `retention_hold_step` (`link_hold_until`) through `Reclaim.Kernel.verdict`.
+An admitted fork here means passing this gate, before the independent checks for an undone span and exact cut.
+The gate orders the start of the fork's witness round, without promising when the child finishes.
+-/
+
+open RTDB.Reclaim.Kernel
+
+/-- After looking up a held terminal head, a fork needs both an unexpired lease and a restorable cut.
+A keeper round overlapping expiry retries even when the lower bound alone would keep the hold. -/
+def retainedTerminalCut (w : Witness) (deadline : Int) (floor cut : Nat) : Prop :=
+  canon.judge w deadline = .notYet ∧ floor ≤ cut
+
+/-- The gate's two one-sided checks, in the order used by `retained_terminal_cut`. -/
+theorem retainedTerminalCut_iff (lo hi deadline : Int) (floor cut : Nat) :
+    retainedTerminalCut ⟨some lo, some hi⟩ deadline floor cut ↔
+      canon.passed ⟨some lo, none⟩ deadline = false ∧
+      canon.before ⟨none, some hi⟩ deadline = true ∧ floor ≤ cut := by
+  rw [retainedTerminalCut, Ops.judge_notYet_iff, and_assoc, canon_passed, canon_before]
+  simp only [← Bool.not_eq_true, Witness.passed_some, Witness.before_some]
+
+/-- The sealed history check (`confirm_sealed_hold`, shell `sealed-changes`) tests only lapse.
+Given the same evidence, before a tombstone or a whole-lineage destroy, a pass must wait whenever
+that check keeps the hold. This does not claim that a later read completes before disposal. -/
+theorem sealed_history_blocks_disposal {p : Evidence} {deadline : Int}
+    (held : p.ending.kind = .dropped (some deadline)) (fresh : p.tombstone = false)
+    (intact : p.lineageDestroyed = false) (live : canon.passed p.witness deadline = false) :
+    verdict p = .await (.retentionHeld deadline) := by
+  rw [canon_passed] at live
+  apply a_held_database_awaits
+  cases h : witnessedHold p with
+  | none =>
+    rcases a_released_hold_was_destroyed_or_lapsed held fresh h with destroyed | passed
+    · simp [intact] at destroyed
+    · simp [live] at passed
+  | some d =>
+    have kind := (a_hold_is_dropped_only_and_unlapsed h).1
+    rw [held] at kind
+    cases kind
+    rfl
+
+/-- A tombstone may outlive the witness that licensed it.
+Trace `Gone` back to the releasing pass, including when a later pass has no witness.
+Absent whole-lineage destruction, `Gone` comes no earlier than the promised retention after the sealing
+round began, and strictly after the start of every fork round admitted on that same deadline.
+`held` requires the disposer to receive the same deadline the seal selected.
+`honest` requires X-7 bounds on each pass through `k` and that those rounds finished by `now`. -/
+theorem terminal_gone_after_retention {passes : Nat → Evidence}
+    {sealWitness : Witness} {sealedAt sealedBy upper deadline now : Int} {retention : Nat}
+    (sealed : canon.Bounds sealWitness sealedAt sealedBy) (ceiling : sealWitness.ceiling = some upper)
+    (armed : canon.arm ⟨none, some upper⟩ retention = some deadline)
+    (hrun : Run passes) (held : ∀ i, (passes i).ending.kind = .dropped (some deadline))
+    {k : Nat} {db : Db} (gone : verdict (passes k) = .gone db)
+    (honest : ∀ i, i ≤ k → ∃ b e, canon.Bounds (passes i).witness b e ∧ e ≤ now) :
+    (∃ j, j ≤ k ∧ (passes j).lineageDestroyed = true) ∨
+      (deadline ≤ now ∧ sealedAt + retention ≤ now ∧
+       ∀ (w : Witness) (b e : Int) (floor cut : Nat), canon.Bounds w b e →
+         retainedTerminalCut w deadline floor cut → b < now) := by
+  obtain ⟨j, hj, destroyed | passed⟩ :=
+    keys_are_destroyed_only_after_the_hold_lapses_on_witnessed_time hrun held k db gone
+  · exact Or.inl ⟨j, hj, destroyed⟩
+  obtain ⟨_, _, judged, finished⟩ := honest j hj
+  have ended := Logkeeper.Lease.expire_passed_ne canon () (passes j).witness
+    (Logkeeper.Lease.pendingAt deadline)
+    (by rw [Logkeeper.Lease.pendingAt_fence, canon_passed]; exact passed)
+    (Logkeeper.Lease.pendingAt_line deadline)
+  have reached := Logkeeper.Lease.expire_sound canon_laws judged ended
+  rw [Logkeeper.Lease.pendingAt_fence] at reached
+  have elapsed := stamped_claim_never_lapses_early sealed ceiling (Int.le_refl upper)
+    (Logkeeper.Lease.grant_of_arm armed) judged ended
+  refine Or.inr ⟨Int.le_trans reached finished, Int.le_trans elapsed finished, ?_⟩
+  intro w b e floor cut bounds admitted
+  refine Int.lt_of_lt_of_le (Logkeeper.Lease.use_precedes_end canon_laws bounds (Int.le_refl b) ?_ judged ended) finished
+  rw [Logkeeper.Lease.usable_pending_iff canon w (Logkeeper.Lease.pendingAt_line deadline),
+    Logkeeper.Lease.pendingAt_fence]
+  exact ((canon.judge_notYet_iff w deadline).mp admitted.1).2
+
 namespace Countermodels
+
+/-- At the deadline the sealed-read lapse check alone (`confirm_sealed_hold`) can still keep the hold.
+Using that check alone to admit a fork would let the fork start at the very instant a disposer can answer Gone. -/
+theorem overlapping_floor_does_not_authorize_a_fork :
+    canon.Bounds ⟨some 99, some 100⟩ 100 100 ∧ canon.passed ⟨some 99, none⟩ 100 = false ∧
+      ¬ retainedTerminalCut ⟨some 99, some 100⟩ 100 5 5 ∧
+      canon.Bounds ⟨some 100, none⟩ 100 100 ∧
+      verdict (Controls.heldAbsentDrop ⟨some 100, none⟩) = .gone 1 := by
+  rw [retainedTerminalCut_iff, canon_bounds]
+  decide
 
 /-- Without `above`: a stamp at ceiling 10 over the instant 10, a claim armed for 3 from the origin 5 below it, and a
 judging floor at 8 true of the instant 8. The claim lapses at 8, before 10 + 3. -/

@@ -887,7 +887,11 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "terminal-disposal", "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched",
-            "Some(rtdb_value::timestamp::Timestamp(lower))", ("Some(rtdb_value::timestamp::Timestamp(upper))",),
+            "Some(Timestamp(lower))", ("Some(Timestamp(upper))",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched",
+            "before(Timestamp(until), Timestamp(upper))", ("before(Timestamp(until), Timestamp(lower))",),
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):

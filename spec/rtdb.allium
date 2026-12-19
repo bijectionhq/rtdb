@@ -1233,6 +1233,10 @@ guarantee RetentionSafety {
     -- class: safety.
     -- law: C6 retention row and claim ends; reclamation, storage, log, history; 07 owns claim lifecycle, 06 the restore carry policy.
     -- derivation: the lapse clause (a lease lapse judged by a keeper-witnessed lower bound): Lean RTDB.System.Guarantee_RetentionSafety.claim_never_lapses_before_its_retention, from Logkeeper Lease grant_fence_sound and expire_sound, WitnessedTime Stamp.ceiling_admitted and WitnessedInstant.WitnessIsALowerBound alone; the claim is tx receipt_expired, a Lease armed from the receipt's stamped time (an erase's t_e, a Logkeeper Stamp) and ended at the folded keeper floor (rtdb_value::lapse::lapsed). The durable-end and declared-loss clauses and the retention of dependencies are not yet derived.
+    -- For terminal history, RTDB.System.Guarantee_RetentionSafety.sealed_history_blocks_disposal relates the read's lapse check to a disposal pass on the same evidence.
+    -- terminal_gone_after_retention traces Gone through earlier passes to a whole-lineage destroy or a witnessed lapse of the recorded deadline.
+    -- With X-7 upper bounds for sealing and fork admission too, a lapse protects the requested duration from the start of the sealing round and follows every admitted fork round's start.
+    -- This assumes every pass gets the deadline selected by the seal, including when a later tombstone outlives the original witness.
     for c in Claim:
         c.end == null implies (for o in c.depends_on: o.readable and not o.retired)
 }

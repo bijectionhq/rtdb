@@ -6,6 +6,7 @@ use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::timestamp::Timestamp;
 use super::*;
 use crate::decide::LossEvidence;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
@@ -142,13 +143,13 @@ impl LifecycleActs {
         }
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
             let upper = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-            let duration = i64::try_from(Duration::from_secs(evidence.retain_for).as_micros()).map_err(|_| {
-                Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
-            })?;
-            let until = upper.checked_add(duration).ok_or_else(|| {
-                Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
-            })?;
-            evidence.retain_until_micros = Some(until);
+            let duration = Duration::from_secs(evidence.retain_for);
+            let overflow = || Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range");
+            if duration.as_micros() > i64::MAX as u128 {
+                return Err(overflow());
+            }
+            let until = rtdb_value::lapse::arm(Timestamp(upper), duration).ok_or_else(overflow)?;
+            evidence.retain_until_micros = Some(until.0);
         }
         let key = self.records.terminal_evidence_key(&self.cell, db, predecessor)?;
         if let CasOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
