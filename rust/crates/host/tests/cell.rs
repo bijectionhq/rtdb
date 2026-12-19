@@ -606,19 +606,127 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     let served = [storage_law::ServedTailObservation { db: db.0.as_u128(), served_through: lost_at, frontier: Some(position) }];
     for _read in 0..2 {
         let _ = node.log().lost_end(db.0).await;
-        let raised: Vec<(u128, u64)> = node
-            .log()
-            .revocations()
-            .raised()
-            .into_iter()
-            .filter(|(raised_db, _)| *raised_db == db.0)
-            .map(|(raised_db, incident)| (raised_db.as_u128(), incident.frontier.0))
-            .collect();
-        if let Err(violation) = storage_law::revocations(&served, &raised) {
+        if let Err(violation) = storage_law::revocations(&served, &incident_feed(&node, db), true) {
             panic!("{violation}");
         }
     }
     node.kill().await;
+}
+
+/// The process's incident feed for `db` (`rtdb_log::served::Revocations::raised`, the one sink), as
+/// `storage_law::revocations` reads it.
+fn incident_feed(node: &Node, db: Db) -> Vec<storage_law::RaisedIncident> {
+    node.log()
+        .revocations()
+        .raised()
+        .into_iter()
+        .filter(|(raised, _)| *raised == db.0)
+        .map(|(raised, incident)| storage_law::RaisedIncident {
+            db: raised.as_u128(),
+            claim: incident.claim.position.0,
+            frontier: incident.frontier.0,
+        })
+        .collect()
+}
+
+/// The seeds the seeded cell histories run: `RTDB_CELL_SWEEP_SEED=<n>` replays one, `RTDB_CELL_SWEEP_SEEDS=<count>` runs
+/// `1..=count` (default 3).
+fn cell_seeds() -> std::ops::RangeInclusive<u64> {
+    let read = |name: &str| std::env::var(name).ok().and_then(|value| value.parse::<u64>().ok());
+    match read("RTDB_CELL_SWEEP_SEED") {
+        Some(seed) => seed..=seed,
+        None => 1..=read("RTDB_CELL_SWEEP_SEEDS").unwrap_or(3).max(1),
+    }
+}
+
+/// SplitMix64 over one seed: the order of a seeded cell history's steps.
+struct Steps(u64);
+
+impl Steps {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (z ^ (z >> 31)) % n.max(1)
+    }
+}
+
+// History 8 over history 4: a declared loss, then park and wake cycles, judged on every seed.
+// Setup: one cell, one node; the seed draws every choice below.
+// Actions and assertions:
+// 1. Create D, write a kept row, checkpoint, then write one to three rows the writer serves from its unended tail.
+// 2. Stop two of the segment's keepers and declare D lost: its successor S is born `Cold` on the loss's frontier.
+// 3. Run two to five seeded steps over S and D: wake S by a write, park S once awake, or read a checked head of D.
+//    The step order decides whether D's first checked read comes before, between or after the cycles (09 G9 (b): the
+//    head moved on before the first checked read).
+// 4. After every step the incident feed is judged midway by `storage_law::revocations`: no incident for a claim the
+//    loss kept, none below what was served, never a second for the loss (09 G9 (a)).
+// 5. At the end, two more checked reads of D, and the feed is judged complete: exactly one incident, for the served
+//    claim above the frontier.
+// Must NOT happen: zero incidents once D's end is read; two incidents for the one loss; an incident below the served
+// claim.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_loss_then_park_and_wake_cycles_raise_one_incident_on_every_seed() {
+    for seed in cell_seeds() {
+        let mut steps = Steps(seed);
+        let cell = Cell::new();
+        let node = cell.start_node().await.unwrap();
+        let db = cell.create("orders", &node).await.unwrap();
+        node.put_recorded(db, &[(1, "kept")]).await.unwrap();
+        node.checkpoint(db).await.unwrap();
+        let mut lost_at = 0;
+        for key in 0..1 + steps.below(3) {
+            let id = 2 + i64::try_from(key).unwrap_or(0);
+            (lost_at, _) = node.put_recorded(db, &[(id, "lost")]).await.unwrap();
+        }
+        let stopped: Vec<_> = segment_members(node.log(), db).await.unwrap().into_iter().take(2).collect();
+        for keeper in &stopped {
+            cell.keepers().stop(*keeper);
+        }
+        let evidence = LossEvidence {
+            keepers: stopped.iter().map(|keeper| keeper.0).collect(),
+            terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
+            statement: "both instances terminated by the operator".into(),
+            confirmed: true,
+        };
+        let LifecycleOutcome::Lost { successor, end_position: frontier, .. } =
+            node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap()
+        else {
+            panic!("seed {seed}: the declaration made no successor")
+        };
+        let served = [storage_law::ServedTailObservation { db: db.0.as_u128(), served_through: lost_at, frontier: Some(frontier) }];
+        let judge = |phase: &str, complete: bool| {
+            if let Err(violation) = storage_law::revocations(&served, &incident_feed(&node, db), complete) {
+                panic!("seed {seed} [{phase}]: {violation} (replay: RTDB_CELL_SWEEP_SEED={seed})");
+            }
+        };
+        let (mut written, mut awake) = (10, false);
+        for step in 0..2 + steps.below(4) {
+            match steps.below(3) {
+                0 => {
+                    written += 1;
+                    node.put(successor, &[(written, "after the loss")]).await.unwrap();
+                    awake = true;
+                    judge(&format!("step {step}: wake and write"), false);
+                }
+                1 if awake => {
+                    node.park(successor).await.unwrap();
+                    awake = false;
+                    judge(&format!("step {step}: park"), false);
+                }
+                _ => {
+                    let _ = node.log().lost_end(db.0).await;
+                    judge(&format!("step {step}: checked read"), false);
+                }
+            }
+        }
+        for read in 0..2 {
+            let _ = node.log().lost_end(db.0).await;
+            judge(&format!("final checked read {read}"), true);
+        }
+        node.kill().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
