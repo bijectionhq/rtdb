@@ -1906,22 +1906,28 @@ impl TransactState {
         read_keys(&self.head.meta, self.head.snapshot(), request, authority)
     }
 
-    pub fn resolve(
+    /// A test door: resolves `request` with the caller's `now` taken as a point keeper witness, whose upper bound is the
+    /// ceiling an erase decided here is stamped at. No production path may hand the decision a ceiling it did not
+    /// witness, so the door exists only under `cfg(test)`; the writer decides through its keeper-witnessed pipeline.
+    #[cfg(test)]
+    pub(crate) fn resolve(
         &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier,
     ) -> Result<Resolved> {
         self.resolve_with(request, reads, position, now, features, claims, None)
     }
 
-    /// The driver binds claims and receipt coordinates to the admitted scope.
+    /// The scoped test door: as [`Self::resolve`], with claims and receipt coordinates bound to the admitted scope.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
-    pub fn resolve_scoped(
+    pub(crate) fn resolve_scoped(
         &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: WriteAuthority<'_>,
     ) -> Result<Resolved> {
         self.resolve_with(request, reads, position, now, features, claims, Some(authority))
     }
 
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn resolve_with(
         &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
