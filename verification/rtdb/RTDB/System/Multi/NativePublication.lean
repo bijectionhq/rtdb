@@ -268,7 +268,7 @@ def Recording.localRoots {row : Nat → R} (r : Recording row D) (n : Nat) : Reg
   let slot := r.book.value.roots n
   ⟨slot.live.filterMap id, slot.winner.getD none, slot.pinned.filterMap id⟩
 
-/-- A direct flush stages before the X-3 durable put. Start the new
+/-- A direct flush stages before the X-8 durable put. Start the new
     tenure at its boundary and protect the pending catalog after file 6. -/
 def stage (image : Prepared row D) : Tagged (Option D) :=
   let birth := Proposal.covered (imported D)
@@ -276,7 +276,7 @@ def stage (image : Prepared row D) : Tagged (Option D) :=
   let started := write prior 2 (.hot [0, 3] birth none)
   write started 2 (.hot [0, image.point.1] birth (some image.identity))
 
-/-- The X-3 successful put returns the exact staged object. Follow-up
+/-- The X-8 successful put returns the exact staged object. Follow-up
     operations consume that image and the register that protected its files. -/
 structure Stored (row : Nat → R) (D : Type) where
   image : Prepared row D
@@ -497,7 +497,7 @@ theorem Handover.selected {row : Nat → R} (h : Handover row D) :
   exact ⟨rfl, rfl, rfl, ((reachable_inv NativeHistory.injective reached).verified_history h.verified).1,
     rfl, .inr (.inl List.mem_cons_self)⟩
 
-/-- Only the successful object read with the X-3 pages still accessible.
+/-- Only the successful object read with the X-8 pages still accessible.
     Removing a page is handled by the reader, independently of registration. -/
 def interruptedReplay (row : Nat → R) (prior : D) : Option (Point D) :=
   let h := handover row prior
@@ -816,7 +816,7 @@ theorem parkedRequest {A : Type} (row : Nat → R) (prior catalog : NativeHistor
 
 /-- A published catalog can be shared by two canonical headers.
     The response to this checkpoint must deliver its own obligations.
-    X-1 binds both canonical headers, X-3 supplies the successful page read. -/
+    X-1 binds both canonical headers, X-8 supplies the successful page read. -/
 theorem requestObligations {A : Type} {store : Store A D} {request : RootRef Nat D}
     (binding : Binding store) (read : Opened store request)
     (won : (store.register request.db request.through).winner = some read.fetched.bytes.catalog)
