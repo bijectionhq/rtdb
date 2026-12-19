@@ -72,10 +72,10 @@ theorem Timeline.cellWitness (line : Timeline H d0 key states) {i j S ti : Nat}
 /-- Installed repair is sufficient. No writer fact, original quorum or
 online clock is reconstructed. The wipe budget starts at the repair round. -/
 theorem Timeline.repaired (line : Timeline H d0 key states) (inj : ChainInjective H)
-    {i j S p : Nat} (le : i ≤ j) {seal : SealRec Nat}
-    (sealedAt : (states i).sealed S = some seal)
+    {i j S p : Nat} (le : i ≤ j) {«seal» : SealRec Nat}
+    (sealedAt : (states i).sealed S = some «seal»)
     (positive : 0 < p) (inside : p ≤ seal.E) :
-    (states j).sealed S = some seal ∧ history (states j) p = (states i).log S p ∧
+    (states j).sealed S = some «seal» ∧ history (states j) p = (states i).log S p ∧
     ∃ (g : Genesis Nat W) (b r : Sys Nat W R X),
       (states i).gen S = some g ∧ Steps H d0 b r ∧ Steps H d0 r (states i) ∧ r.now = seal.time ∧
       (((states j).erased S = false →
@@ -256,20 +256,20 @@ theorem acknowledged_range_readable
   have readable : SuccessorReadable H d0 later op.seg p := by
     cases erased : later.erased op.seg with
     | true =>
-      obtain ⟨sr, seal⟩ := (reachable_kinv reached).erased_sealed op.seg erased
+      obtain ⟨sr, «seal»⟩ := (reachable_kinv reached).erased_sealed op.seg erased
       exact Or.inr ((reachable_historyInv injective reached).erased_covered op.seg sr p
-        erased seal (inv.committed_le_E seal committed))
+        erased «seal» (inv.committed_le_E «seal» committed))
     | false =>
       obtain ⟨_, installed⟩ := ack.installed injective
       have present := run.keeps_genesis ack.hasGen
-      rcases inv.current_or_sealed (run.keeps_installed installed) with hot | ⟨sr, seal⟩ | ⟨_, lost⟩
+      rcases inv.current_or_sealed (run.keeps_installed installed) with hot | ⟨sr, «seal»⟩ | ⟨_, lost⟩
       · exact hot_committed_successor_readable injective reached hot present localSlot
           committed (few erased)
       · obtain ⟨gen, _, _, named, _, _, _, read⟩ :=
-          sealed_prefix_successor_readable injective reached seal
+          sealed_prefix_successor_readable injective reached «seal»
         have same : gen = ack.gen := Option.some.inj (named.symm.trans present)
         subst gen
-        refine read later .refl ?_ p localSlot (inv.committed_le_E seal committed)
+        refine read later .refl ?_ p localSlot (inv.committed_le_E «seal» committed)
         intro wiped
         apply few erased
         refine wiped.mono fun _ _ vote => ?_

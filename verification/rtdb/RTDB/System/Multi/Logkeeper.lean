@@ -1050,7 +1050,7 @@ private def sampleEvents (v : Nat) (f : Core.Framed Nat) : Option (List (Retaine
     if key = ⟨"A", toString value⟩ then some [historyTx (UInt8.ofNat value) v] else none
   | _ => none
 
-private def sampleRead (s : Sys Nat Nat Nat Nat) (seal : SealRec Nat) (p : Nat) :=
+private def sampleRead (s : Sys Nat Nat Nat Nat) («seal» : SealRec Nat) (p : Nat) :=
   if p ≤ seal.E then
     (transactionDecoder replacement sampleFrame sampleEvents p (history s p)).map Prod.snd
   else none

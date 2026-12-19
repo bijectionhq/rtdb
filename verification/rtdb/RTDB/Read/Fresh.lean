@@ -114,7 +114,7 @@ inductive Seal where
 
 structure Envelope where
   bounds : Bounds
-  seal : Seal
+  «seal» : Seal
   deriving DecidableEq, Repr
 
 inductive Authority where

@@ -77,11 +77,11 @@ def droppedWitness : Record → Option Decision
 
 inductive Action where
   | retry (decision : Decision)
-  | seal | refuse (reason : Nat) | drop
+  | «seal» | refuse (reason : Nat) | drop
 
 def transition : Record → Action → Option Record
   | .refused _ _, .retry decision => some (.deciding decision)
-  | .deciding decision, .seal => some (.sealed decision)
+  | .deciding decision, .«seal» => some (.sealed decision)
   | .deciding decision, .refuse reason => some (.refused decision reason)
   | .sealed decision, .drop | .dropped decision, .drop => some (.dropped decision)
   | _, _ => none
@@ -158,7 +158,7 @@ theorem transitions_exact (before after : Record) :
     all_goals
       first
       | exact ⟨.retry _, rfl⟩
-      | exact ⟨.seal, rfl⟩
+      | exact ⟨.«seal», rfl⟩
       | exact ⟨.refuse _, rfl⟩
       | exact ⟨.drop, rfl⟩
 

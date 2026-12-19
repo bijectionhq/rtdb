@@ -620,17 +620,17 @@ def stepCold (basis : Basis) (objects : Objects) (h : Head) (atPos : Pos)
     replayCold basis.database basis.table h atPos r
   else none
 
-def seal (h : Head) : Checkpoint × List Summary := (checkpoint h.hot, h.archive)
+def «seal» (h : Head) : Checkpoint × List Summary := (checkpoint h.hot, h.archive)
 def reopen (image : Checkpoint × List Summary) : Head := ⟨restore image.1, image.2⟩
 
-theorem reopen_seal (h : Head) : reopen (seal h) = h := by
+theorem reopen_seal (h : Head) : reopen («seal» h) = h := by
   cases h
-  simp [seal, reopen, checkpoint_roundtrip]
+  simp [«seal», reopen, checkpoint_roundtrip]
 
 theorem replay_and_reopen (b : Basis) (o : Objects) (h : Head) (p : Pos) (r : Replacement)
     (next : Head) (applied : stepCold b o h p r = some next) :
-    replayCold b.database b.table (reopen (seal h)) p r = some (reopen (seal next)) ∧
-    (r.key, r.runs) ∈ (reopen (seal next)).archive ∧
+    replayCold b.database b.table (reopen («seal» h)) p r = some (reopen («seal» next)) ∧
+    (r.key, r.runs) ∈ (reopen («seal» next)).archive ∧
     o r.key = some r.runs ∧ r.first ∉ next.hot.live := by
   rw [reopen_seal, reopen_seal]
   unfold stepCold at applied
@@ -654,7 +654,7 @@ theorem preserves_reachable_files (b : Basis) (o : Objects) (h : Head) (p : Pos)
     (r : Replacement) (next : Head) (file : File)
     (unique : ∀ a ∈ h.hot.live, ∀ b ∈ h.hot.live, a.name = b.name → a = b)
     (applied : stepCold b o h p r = some next) :
-    reachable o (reopen (seal next)) file ↔ reachable o h file := by
+    reachable o (reopen («seal» next)) file ↔ reachable o h file := by
   rw [reopen_seal]
   obtain ⟨replayed, _, stored, _⟩ := replay_and_reopen b o h p r next applied
   rw [reopen_seal, reopen_seal] at replayed
@@ -756,7 +756,7 @@ private def initial : Head := ⟨{ live := [run], life := [⟨run, 2, none⟩] }
 private def basis : Basis := ⟨1, 9, 41, 0, [(1, 0)]⟩
 private def uploads : Objects := fun k => if k = 71 ∨ k = 72 then some [run] else none
 
-example : (stepCold basis uploads initial 3 winner).map (fun h => (reopen (seal h)).archive) =
+example : (stepCold basis uploads initial 3 winner).map (fun h => (reopen («seal» h)).archive) =
     some [(71, [run])] := by decide
 
 example : stepCold basis uploads initial 3 { winner with erase := 1 } = none := by decide
@@ -772,8 +772,8 @@ private def rewritten : Storage where
   permitted := fun _ => true
 
 private def selected (s : Storage) (scope : Nat) : Option Access := do
-  let next ← replayCold 1 9 (reopen (seal initial)) 3 winner
-  let summary ← (reopen (seal next)).archive.head?
+  let next ← replayCold 1 9 (reopen («seal» initial)) 3 winner
+  let summary ← (reopen («seal» next)).archive.head?
   return readRun s scope 2 2 summary run
 
 example : stepCold { basis with ledger := [(1, 1)] } uploads initial 3 winner = none ∧
