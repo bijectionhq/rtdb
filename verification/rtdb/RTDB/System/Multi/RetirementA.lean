@@ -452,8 +452,8 @@ theorem seg1_manifest_covers (row : Nat → R) :
       [publishedBirthPack row, publishedPack row] := by
   refine ⟨rfl, rfl, show 1 ≤ 3 by decide, ?_⟩
   intro p lo hi
-  have casesP : p = 1 ∨ p = 2 ∨ p = 3 := by omega
-  rcases casesP with rfl | rfl | rfl
+  have casesP (n : Nat) (_ : 1 ≤ n) (_ : n ≤ 3) : n = 1 ∨ n = 2 ∨ n = 3 := by omega
+  rcases casesP p lo hi with rfl | rfl | rfl
   · exact ⟨publishedBirthPack row, List.mem_cons_self, rfl, rfl,
       rfl, rfl, ⟨1, rfl, show (100 : Nat) ≠ 1 by decide⟩, build_birthPack row⟩
   · exact ⟨publishedPack row, List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl,
@@ -918,10 +918,8 @@ theorem gated_tail_and_journal (row : Nat → R) (catalog : D) (lease : Nat) :
     unfold journalledDisposition
     rw [ite_eq_right (show ¬ False from fun h => h)]
   refine ⟨hSettled, hPending, hBlocked, ?_, ?_⟩
-  · dsimp only
-    rw [hPending] <;> rfl
-  · dsimp only
-    rw [hSettled] <;> rfl
+  · rw [hPending] <;> rfl
+  · rw [hSettled] <;> rfl
 
 /-- Coupled retirement, 03 winner, gated `dropTail`/journal settlement, cryptographic erasure
     of segment 1 (`¬ SegmentOpenable`, `¬ Opens`), absence of operational predecessor reads,
