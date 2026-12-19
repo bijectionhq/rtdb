@@ -232,15 +232,10 @@ theorem a_row_write_runs_on_its_anchor_s_owner (a : Nat) : admitAt (routeTo fals
 theorem a_home_only_write_anchored_at_home_runs_on_home : admitAt (routeTo true 0) 0 true = none := by
   decide
 
-/-- The lane's answer to a request: admitted on a shard, or refused. -/
-inductive Outcome where
-  | admitted (s : Nat)
-  | refused (r : Refusal)
-  deriving DecidableEq
-
-def answer : Option Refusal → Nat → Outcome
-  | none, target => .admitted target
-  | some r, _ => .refused r
+/-- The lane's answer to a request: `ok s`, admitted on shard `s`, or `error r`, refused (Rust `Result<ShardId, Refusal>`). -/
+def answer : Option Refusal → Nat → Except Refusal Nat
+  | none, target => .ok target
+  | some r, _ => .error r
 
 def isMoved : Option Refusal → Bool
   | some (.moved _) => true
@@ -249,7 +244,7 @@ def isMoved : Option Refusal → Bool
 /-- The lane (`Routes::owner`, then `REROUTES` reroutes of a `Moved`): with `hops` reroutes left, a request is sent
 to `routeTo`; a `Moved` is routed again while reroutes remain and is otherwise answered (`SHARD_MOVED`, Busy); any other
 refusal, and an admission, is answered at once. The placement is fixed over the reroutes. -/
-def laneRun (route : Nat → Nat → Bool → Option Refusal) (homeOnly : Bool) (a : Nat) : Nat → Outcome
+def laneRun (route : Nat → Nat → Bool → Option Refusal) (homeOnly : Bool) (a : Nat) : Nat → Except Refusal Nat
   | 0 => answer (route (routeTo homeOnly a) a homeOnly) (routeTo homeOnly a)
   | hops + 1 =>
     if isMoved (route (routeTo homeOnly a) a homeOnly) = true then laneRun route homeOnly a hops
@@ -268,7 +263,7 @@ theorem a_home_only_write_anchored_off_home_is_refused_definitely_at_home {s : N
 /-- (c) It is refused on its first attempt, before any `Moved`, whatever the reroutes left: the lane answers the
 definite refusal and never reroutes it. -/
 theorem a_home_only_write_anchored_off_home_is_refused_before_any_moved {s : Nat} (other : s ≠ 0) :
-    ∀ hops, laneRun admitAt true s hops = .refused (.homeOnlyAnchorElsewhere s) := by
+    ∀ hops, laneRun admitAt true s hops = .error (.homeOnlyAnchorElsewhere s) := by
   have atHome := (a_home_only_write_anchored_off_home_is_refused_definitely_at_home other).2.1
   intro hops
   cases hops with
@@ -384,10 +379,10 @@ def admitAtReroute (shard anchorOwner : Nat) (homeOnly : Bool) : Option Refusal 
 out and is answered `Moved` (Busy, retryable, never definite), admitted nowhere; refused at home, it is answered the
 definite refusal on its first attempt. -/
 theorem rerouting_a_home_only_write_anchored_elsewhere_never_refuses_it_definitely :
-    laneRun admitAtReroute true 1 2 = .refused (.moved 1) ∧ isDefinite (.moved 1) = false ∧
+    laneRun admitAtReroute true 1 2 = .error (.moved 1) ∧ isDefinite (.moved 1) = false ∧
       admitAtReroute 1 1 true = some (.moved 0) ∧
-      laneRun admitAt true 1 2 = .refused (.homeOnlyAnchorElsewhere 1) := by
-  decide
+      laneRun admitAt true 1 2 = .error (.homeOnlyAnchorElsewhere 1) :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 /-- Mutation: a timed cross-shard write admitted (`admit_cross` without its `window.before` refusal). -/
 def admitsCrossUntimed (homeOnly timed : Bool) : Bool := !homeOnly
