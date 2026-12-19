@@ -567,7 +567,7 @@ pub enum WriteSettlement<T> {
     /// The mutation had not applied as of this observation: either the exact predecessor
     /// `(tag, write)` is still stored (which cannot recur after any mutation), or a non-deletable
     /// family (`CreateOnly` / `Cas`) is still absent. While `in_doubt`, an earlier in-flight send
-    /// may still arrive ([`Self::law_outcome`] is `Ambiguous`): resending this exact
+    /// may still arrive ([`Self::law_outcome`] is `Pending`): resending this exact
     /// [`PreparedWrite`] is sound under single-send conditional-write atomicity, whereas
     /// concluding non-application or issuing a different write requires a provider fence proving
     /// no earlier send can still land.
@@ -588,10 +588,11 @@ impl<T> WriteSettlement<T> {
         }
     }
 
-    /// Projects this settlement to Logkeeper's three-way [`logkeeper_law::CasOutcome`] via
-    /// [`settled_tagged_write`]: `Applied` is `Won`, `NotApplied` is `Lost`, and both `Pending`
-    /// and `Unknown` remain `Ambiguous`.
-    pub fn law_outcome(&self) -> logkeeper_law::CasOutcome {
+    /// Projects this settlement to its verdict in Logkeeper's shared settlement order
+    /// ([`logkeeper_law::Verdict`] over [`logkeeper_law::CasDecision`]) via
+    /// [`settled_tagged_write`]: `Applied` is `Decided(Won)`, `NotApplied` is `Decided(Lost)`, and
+    /// both `Pending` and `Unknown` stay `Pending`.
+    pub fn law_outcome(&self) -> logkeeper_law::Verdict<logkeeper_law::CasDecision> {
         settled_tagged_write(self.tagged())
     }
 }
@@ -1511,17 +1512,17 @@ mod tests {
         let applied = prepared_co.settle_observed(Some(ours.clone()));
         assert_eq!(applied, WriteSettlement::Applied(ours.clone()));
         assert_eq!(applied.tagged(), TaggedSettlement::Landed);
-        assert_eq!(applied.law_outcome(), logkeeper_law::CasOutcome::Won);
+        assert_eq!(applied.law_outcome(), logkeeper_law::Verdict::Decided(logkeeper_law::CasDecision::Won));
 
         let lost = prepared_co.settle_observed(Some(other.clone()));
         assert_eq!(lost, WriteSettlement::NotApplied(Some(other.clone())));
         assert_eq!(lost.tagged(), TaggedSettlement::Lost);
-        assert_eq!(lost.law_outcome(), logkeeper_law::CasOutcome::Lost);
+        assert_eq!(lost.law_outcome(), logkeeper_law::Verdict::Decided(logkeeper_law::CasDecision::Lost));
 
         let pending = prepared_co.settle_observed(None);
         assert_eq!(pending, WriteSettlement::Pending(None));
         assert_eq!(pending.tagged(), TaggedSettlement::Resend);
-        assert_eq!(pending.law_outcome(), logkeeper_law::CasOutcome::Ambiguous);
+        assert_eq!(pending.law_outcome(), logkeeper_law::Verdict::Pending);
 
         let cas_reg: Register<Counter> = store.family(TEST_FAMILY);
         let cas_key = cas_reg.key("pool-a", &["d"]).unwrap();
@@ -1540,7 +1541,7 @@ mod tests {
         let superseded = prepared_replace.settle_observed(Some(rival_same_payload.clone()));
         assert_eq!(superseded, WriteSettlement::Unknown(Some(rival_same_payload.clone())));
         assert_eq!(superseded.tagged(), TaggedSettlement::Superseded);
-        assert_eq!(superseded.law_outcome(), logkeeper_law::CasOutcome::Ambiguous);
+        assert_eq!(superseded.law_outcome(), logkeeper_law::Verdict::Pending);
 
         // PreparedDelete keys on exact (tag, write), so a recreated object with a fresh WriteId
         // (even under an aliased tag) settles Superseded, never Pending/Resend.
