@@ -61,6 +61,19 @@ impl CellLogs {
         Self { keepers, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
     }
 
+    /// Virtual-clock deterministic keepers driven by `monotonic`: zero OS threads, zero `spawn_blocking`,
+    /// zero real-time clock drift.
+    pub fn simulated(
+        storage: DatabaseOpener,
+        jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+        store: Arc<UnitStore>,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    ) -> Self {
+        let keepers = KeeperCell::simulated(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), monotonic)
+            .expect("simulated in-process keepers start");
+        Self { keepers, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
+    }
+
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
     pub fn with_storage(&self, storage: DatabaseOpener) -> Self {
         Self { storage, ..self.clone() }

@@ -40,17 +40,14 @@ pub async fn principal() -> Arc<rtdb_auth::Principal> {
 }
 
 pub async fn eraser() -> Arc<rtdb_auth::Principal> {
-    use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
-
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
     let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::Erase);
-    let config = AuthConfig::UserList {
-        users: [("rtdb".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
-        rules: vec![MethodRule::any(Method::Password)],
-        grants: [("rtdb".into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
-    };
-    let auth = Authenticator::open(config, rtdb_budget::memory::MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None)
-        .await.unwrap();
-    auth.verify_password("rtdb", "secret").await.unwrap()
+    fixtures::authz::configured_principal(
+        "rtdb",
+        [("*".into(), PolicyGrant::rights(rights))].into(),
+        &rtdb_budget::memory::MemoryBudget::new(1 << 20),
+    )
+    .await
 }
 
 /// A clock that moves on a millisecond at every reading unless held, and by whole durations when a test moves it.
@@ -152,7 +149,27 @@ impl Placed {
     /// A placed node with `rtdb` attached and a custom compaction / cold-tier `MergeConfig`.
     pub async fn start_with_merge_config(local: NodeServices, merge_config: rtdb_maintenance::MergeConfig) -> Self {
         let clock = TestClock::starting_at(1_000_000);
-        let placed = Self::open_with_merge(&Self::options(), Self::services(clock.clone(), local), clock, DEFAULT_MEMORY_BYTES, Some(merge_config)).await;
+        let placed = Self::open_with_merge(&Self::options(), Self::services(clock.clone(), local), clock, DEFAULT_MEMORY_BYTES, Some(merge_config), None).await;
+        placed.attach("rtdb").await;
+        placed
+    }
+
+    /// Virtual-clock deterministic placed node backed by `KeeperCell::simulated`.
+    pub async fn start_simulated(
+        local: NodeServices,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        merge_config: Option<rtdb_maintenance::MergeConfig>,
+    ) -> Self {
+        let clock = TestClock::starting_at(1_000_000);
+        let placed = Self::open_with_merge(
+            &Self::options(),
+            Self::services(clock.clone(), local),
+            clock,
+            DEFAULT_MEMORY_BYTES,
+            merge_config,
+            Some(monotonic),
+        )
+        .await;
         placed.attach("rtdb").await;
         placed
     }
@@ -164,7 +181,7 @@ impl Placed {
     }
 
     async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, memory_bytes: usize) -> Self {
-        Self::open_with_merge(options, services, clock, memory_bytes, None).await
+        Self::open_with_merge(options, services, clock, memory_bytes, None, None).await
     }
 
     async fn open_with_merge(
@@ -173,15 +190,17 @@ impl Placed {
         clock: Arc<TestClock>,
         memory_bytes: usize,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
+        simulated_monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
     ) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
         let clock_fn: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new({
             let clock = clock.clone();
             move || Timestamp(clock.now().as_micros())
         });
-        let cell = match merge_config {
-            Some(config) => HostedCell::with_merge_config(clock_fn, memory_bytes, config),
-            None => HostedCell::with_memory(clock_fn, memory_bytes),
+        let cell = match (simulated_monotonic, merge_config) {
+            (Some(monotonic), config) => HostedCell::simulated(clock_fn, monotonic, memory_bytes, config),
+            (None, Some(config)) => HostedCell::with_merge_config(clock_fn, memory_bytes, config),
+            (None, None) => HostedCell::with_memory(clock_fn, memory_bytes),
         };
         let jobs = JobDispatcher::new(Arc::clone(cell.jobs()), Arc::new(InProcess));
         Self {
@@ -253,7 +272,7 @@ impl Placed {
         let db_id = match existing {
             Some(db_id) => db_id,
             None => {
-                let db_id = Uuid::new_v4();
+                let db_id = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
                 self.cell.create(db_id).await;
                 db_id
             }

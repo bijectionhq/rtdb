@@ -280,7 +280,7 @@ impl CellMedia {
     /// A cell on `seed` under `faults`; a fault-free scenario passes `FaultPlan::empty()`.
     pub fn new(seed: Seed, faults: FaultPlan) -> Result<Self> {
         let scheduler = DeterministicEffects::new(seed, faults)?;
-        let media = MemoryMedia::new(scheduler.effects())?;
+        let media = MemoryMedia::simulated(scheduler.effects(), logkeeper_contract::ClockBounds::DEFAULT)?;
         Ok(Self { scheduler, media })
     }
 
@@ -297,7 +297,7 @@ impl CellMedia {
         faults: FaultPlan,
     ) -> Result<Self> {
         let scheduler = DeterministicEffects::with_epoch(seed, epoch, faults)?;
-        let media = MemoryMedia::with_clock_bounds(scheduler.effects(), clock_bounds)?;
+        let media = MemoryMedia::simulated(scheduler.effects(), clock_bounds)?;
         Ok(Self { scheduler, media })
     }
 

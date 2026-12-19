@@ -33,10 +33,15 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, atomic::{AtomicI64, Ordering}},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use rtdb_columnar::read_value;
+use rtdb_effects::{
+    WallTime,
+    buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats},
+    deterministic::{DeterministicEffects, FaultPlan, Seed},
+};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_session::{node_runtime::NodeServices, session::AutonomousTxOptions};
 use rtdb_tx::TxOp;
@@ -45,6 +50,7 @@ use rtdb_value::{
     timestamp::Timestamp,
     value::Value,
 };
+use tokio::time::Instant;
 
 #[path = "support/history_law.rs"]
 mod history_law;
@@ -76,8 +82,17 @@ impl CatalogMetrics for CatalogFixtures {
     }
 }
 
-fn local() -> NodeServices {
-    rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures))
+fn local_for(effects: &rtdb_effects::Effects) -> NodeServices {
+    rtdb_host::node_assembly::local_services(effects, Arc::new(CatalogFixtures))
+}
+
+fn sim_effects(seed: u64) -> DeterministicEffects {
+    DeterministicEffects::with_epoch(
+        Seed(seed),
+        WallTime::from_secs(1_700_000_000).unwrap(),
+        FaultPlan::empty(),
+    )
+    .unwrap()
 }
 
 /// SplitMix64, seeded per actor so each actor's schedule depends on the seed alone.
@@ -963,19 +978,28 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
     judge(world.seed, &guard, &history, phase);
 }
 
-fn run_seed(seed: u64) -> Journal {
+/// Outcome of one `sim_model` seed, including `Sometimes` coverage hits and `BUGGIFY` telemetry.
+struct SeedOutcome {
+    journal: Journal,
+    sometimes_hits: BTreeSet<String>,
+    buggify: BuggifyReport,
+}
+
+fn run_seed(seed: u64) -> SeedOutcome {
     let plan = Arc::new(Plan::for_seed(seed));
-    eprintln!("sim_model: seed {seed} profile={} (replay: RTDB_SIM_MODEL_SEED={seed})", plan.profile);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .rng_seed(tokio::runtime::RngSeed::from_bytes(&seed.to_le_bytes()))
-        .build()
-        .unwrap();
-    runtime.block_on(async move {
+    let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
+    if verbose {
+        eprintln!("sim_model: seed {seed} profile={} (replay: RTDB_SIM_MODEL_SEED={seed})", plan.profile);
+    }
+    let deterministic = sim_effects(seed);
+    let effects = deterministic.effects();
+    let buggify_cfg = BuggifyConfig::swarm_for_seed(seed);
+    deterministic.block_on(async move {
+        let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = Arc::new(World {
-            placed: Placed::start(local()).await,
+            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1009,7 +1033,9 @@ fn run_seed(seed: u64) -> Journal {
         while let Some(joined) = clients.join_next().await {
             joined.unwrap_or_else(|error| panic!("seed {seed}: a client panicked: {error:?}"));
         }
-        eprintln!("sim_model: seed {seed}: maintenance {steps:?}");
+        if verbose {
+            eprintln!("sim_model: seed {seed}: maintenance {steps:?}");
+        }
         final_checks(&world, &journal, "live").await;
         world.judge_storage("live", false).await;
 
@@ -1026,7 +1052,43 @@ fn run_seed(seed: u64) -> Journal {
         let _ = clock_ticker.await;
         let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: the world is still shared"));
         world.placed.stop().await;
-        Arc::try_unwrap(journal).unwrap().into_inner().unwrap()
+        let journal = Arc::try_unwrap(journal).unwrap().into_inner().unwrap();
+        let buggify = buggify_guard.finish();
+
+        let mut sometimes_hits = BTreeSet::new();
+        for step in &steps {
+            sometimes_hits.insert(format!("maint_{step}"));
+        }
+        for attempt in &journal.attempts {
+            match (&attempt.op, &attempt.outcome) {
+                (Op::Erase { .. }, Outcome::Committed(_)) => {
+                    sometimes_hits.insert("erase_committed".to_owned());
+                }
+                (Op::RollbackInsert { .. }, Outcome::Refused(_)) => {
+                    sometimes_hits.insert("rollback_refused".to_owned());
+                }
+                (Op::InteractiveTransfer { .. }, Outcome::Committed(_)) => {
+                    sometimes_hits.insert("interactive_transfer_committed".to_owned());
+                }
+                (Op::Transfer { .. }, Outcome::Committed(_)) => {
+                    sometimes_hits.insert("transfer_committed".to_owned());
+                }
+                (Op::Delete { .. }, Outcome::Committed(_)) => {
+                    sometimes_hits.insert("delete_committed".to_owned());
+                }
+                (_, Outcome::InDoubt(_)) => {
+                    sometimes_hits.insert("in_doubt_observed".to_owned());
+                }
+                _ => {}
+            }
+        }
+        if !journal.reads.is_empty() {
+            sometimes_hits.insert("asof_and_live_reads_checked".to_owned());
+        }
+        if buggify.total_fires() > 0 {
+            sometimes_hits.insert("buggify_fired".to_owned());
+        }
+        SeedOutcome { journal, sometimes_hits, buggify }
     })
 }
 
@@ -1036,7 +1098,21 @@ fn configured_seeds() -> Vec<u64> {
     }
     let count: u64 = std::env::var("RTDB_SIM_MODEL_SEEDS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(4);
     let first: u64 = std::env::var("RTDB_SIM_MODEL_FIRST").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1);
-    (first..first + count).collect()
+    let mut seeds: Vec<u64> = (first..first + count).collect();
+    if let Ok(shard) = std::env::var("RTDB_SIM_MODEL_SHARD") {
+        let (idx_s, total_s) = shard
+            .split_once('/')
+            .expect("RTDB_SIM_MODEL_SHARD must be formatted as '<idx>/<total>' (0-indexed)");
+        let idx: usize = idx_s.trim().parse().expect("invalid shard index");
+        let total: usize = total_s.trim().parse().expect("invalid shard total");
+        assert!(total > 0 && idx < total, "invalid shard {idx}/{total}");
+        seeds = seeds
+            .into_iter()
+            .enumerate()
+            .filter_map(|(pos, seed)| (pos % total == idx).then_some(seed))
+            .collect();
+    }
+    seeds
 }
 
 #[test]
@@ -1047,12 +1123,13 @@ fn timestamp_literals_render_rfc3339_micros() {
 
 #[test]
 fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    runtime.block_on(async move {
+    let deterministic = sim_effects(70);
+    let effects = deterministic.effects();
+    deterministic.block_on(async move {
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = World {
-            placed: Placed::start(local()).await,
+            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1095,12 +1172,13 @@ fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
 
 #[test]
 fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    runtime.block_on(async move {
+    let deterministic = sim_effects(56);
+    let effects = deterministic.effects();
+    deterministic.block_on(async move {
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = World {
-            placed: Placed::start(local()).await,
+            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1140,6 +1218,18 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
 }
 
 #[test]
+fn pinned_wave1_to_3_regression_seeds() {
+    // Historical failing seeds from DST Waves 1–3 that uncovered real RTDB bugs.
+    for seed in [1u64, 56, 70, 84, 89, 93, 285, 401] {
+        let outcome = run_seed(seed);
+        assert!(
+            outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
+            "pinned seed {seed}: nothing committed"
+        );
+    }
+}
+
+#[test]
 fn seeded_model_workload_preserves_history_durability_and_cuts() {
     let seeds = configured_seeds();
     let workers = std::env::var("RTDB_SIM_MODEL_THREADS")
@@ -1148,17 +1238,30 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         .unwrap_or(2usize)
         .clamp(1, seeds.len().max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let sometimes_counts: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
+    let buggify_sweep = BuggifySweepStats::new();
+    let wall_start = std::time::Instant::now();
+
     std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
-                scope.spawn(|| loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&seed) = seeds.get(index) else { break };
-                    let journal = run_seed(seed);
+                let seeds_ref = &seeds;
+                let next_ref = &next;
+                let sometimes_ref = &sometimes_counts;
+                let buggify_ref = &buggify_sweep;
+                scope.spawn(move || loop {
+                    let index = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&seed) = seeds_ref.get(index) else { break };
+                    let outcome = run_seed(seed);
                     assert!(
-                        journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
+                        outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
                         "seed {seed}: nothing committed"
                     );
+                    buggify_ref.merge(&outcome.buggify);
+                    let mut guard = sometimes_ref.lock().unwrap();
+                    for gate in outcome.sometimes_hits {
+                        *guard.entry(gate).or_insert(0) += 1;
+                    }
                 })
             })
             .collect();
@@ -1168,6 +1271,84 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             }
         }
     });
+
+    let elapsed_secs = wall_start.elapsed().as_secs_f64();
+    let seeds_per_sec = seeds.len() as f64 / elapsed_secs.max(1e-6);
+    let sometimes_map = sometimes_counts.into_inner().unwrap();
+    let buggify_snap = buggify_sweep.snapshot();
+    let buggify_total_fires = buggify_sweep.total_fires();
+    eprintln!(
+        "sim_model: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, sometimes={sometimes_map:?}",
+        seeds.len(),
+        rtdb_effects::buggify::is_compiled(),
+    );
+    if rtdb_effects::buggify::is_compiled() && !buggify_snap.is_empty() {
+        eprintln!("sim_model BUGGIFY stats:\n{}", buggify_sweep.format_summary());
+    }
+
+    if let Ok(path) = std::env::var("RTDB_SIM_MODEL_RECEIPT_PATH") {
+        let buggify_sites: serde_json::Map<String, serde_json::Value> = buggify_snap
+            .iter()
+            .map(|(site, s)| {
+                (
+                    (*site).to_owned(),
+                    serde_json::json!({
+                        "active_seeds": s.active_seeds,
+                        "hits": s.hits,
+                        "fires": s.fires,
+                    }),
+                )
+            })
+            .collect();
+        let receipt = serde_json::json!({
+            "suite": "sim_model",
+            "seeds": seeds,
+            "seed_count": seeds.len(),
+            "elapsed_secs": elapsed_secs,
+            "seeds_per_sec": seeds_per_sec,
+            "sometimes_hits": sometimes_map,
+            "buggify_compiled": rtdb_effects::buggify::is_compiled(),
+            "buggify_fires": buggify_total_fires,
+            "buggify_sites": buggify_sites,
+            "failures": [],
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&receipt).unwrap())
+            .unwrap_or_else(|e| panic!("failed to write sim_model receipt to {path}: {e}"));
+    }
+
+    // Systematic "Sometimes" coverage gates for sweeps of >= 8 seeds.
+    if seeds.len() >= 8 {
+        for required in [
+            "maint_restart",
+            "maint_flush+compact+reclaim",
+            "erase_committed",
+            "rollback_refused",
+            "interactive_transfer_committed",
+            "transfer_committed",
+            "delete_committed",
+            "asof_and_live_reads_checked",
+        ] {
+            assert!(
+                sometimes_map.get(required).copied().unwrap_or(0) > 0,
+                "sim_model Sometimes coverage gate never hit across {} seeds: {required} (observed: {sometimes_map:?})",
+                seeds.len()
+            );
+        }
+        let park_hits = sometimes_map.get("maint_park-wake").copied().unwrap_or(0)
+            + sometimes_map.get("maint_park-empty-wake-failover").copied().unwrap_or(0);
+        assert!(
+            park_hits > 0,
+            "sim_model Sometimes coverage gate never hit park-wake across {} seeds (observed: {sometimes_map:?})",
+            seeds.len()
+        );
+        if rtdb_effects::buggify::is_compiled() {
+            assert!(
+                sometimes_map.get("buggify_fired").copied().unwrap_or(0) > 0,
+                "sim_model BUGGIFY was compiled in but never fired across {} seeds!",
+                seeds.len()
+            );
+        }
+    }
 }
 
 #[test]
@@ -1179,30 +1360,31 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
     };
     use rtdb_value::labels::DecisionVisibility;
 
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    runtime.block_on(async move {
-        let table = TableName::new("app", "cas_items").unwrap();
-        let def = TableDef {
-            table: table.clone(),
-            columns: vec![ColumnDef {
-                name: "v".into(),
-                ty: ColumnType::Int64,
-                nullable: false,
-                backfill: None,
-            }],
-            indexes: Vec::new(),
-            valid_time: false,
-            expires: false,
-            place_by: None,
-            domain: None,
-        };
+    for seed in 1..=6u64 {
+        let deterministic = sim_effects(seed ^ 0xCA55_0000);
+        let effects = deterministic.effects();
+        deterministic.block_on(async move {
+            let table = TableName::new("app", "cas_items").unwrap();
+            let def = TableDef {
+                table: table.clone(),
+                columns: vec![ColumnDef {
+                    name: "v".into(),
+                    ty: ColumnType::Int64,
+                    nullable: false,
+                    backfill: None,
+                }],
+                indexes: Vec::new(),
+                valid_time: false,
+                expires: false,
+                place_by: None,
+                domain: None,
+            };
 
-        for seed in 1..=6u64 {
             let mut rng = Rng::new(seed, 0xCA55);
             let principal = placed::eraser().await;
             let started = Instant::now();
             let world = Arc::new(World {
-                placed: Placed::start(local()).await,
+                placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
                 principal,
                 started,
                 keeper_clock_us: AtomicI64::new(0),
@@ -1360,20 +1542,21 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
             let _ = clock_ticker.await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
-        }
-    });
+        });
+    }
 }
 
 #[test]
 fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    runtime.block_on(async move {
-        for seed in 1..=8u64 {
+    for seed in 1..=8u64 {
+        let deterministic = sim_effects(seed ^ 0xB008_0000);
+        let effects = deterministic.effects();
+        deterministic.block_on(async move {
             let mut rng = Rng::new(seed, 0xB008);
             let principal = placed::eraser().await;
             let started = Instant::now();
             let world = Arc::new(World {
-                placed: Placed::start(local()).await,
+                placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
                 principal,
                 started,
                 keeper_clock_us: AtomicI64::new(0),
@@ -1423,8 +1606,8 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
             let _ = clock_ticker.await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
-        }
-    });
+        });
+    }
 }
 
 #[test]
@@ -1433,13 +1616,14 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
     use rtdb_value::coord::DatabaseId;
     use uuid::Uuid;
 
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    runtime.block_on(async move {
-        for seed in 1..=6u64 {
+    for seed in 1..=6u64 {
+        let deterministic = sim_effects(seed ^ 0xF02B_0000);
+        let effects = deterministic.effects();
+        deterministic.block_on(async move {
             let principal = placed::eraser().await;
             let started = Instant::now();
             let world = Arc::new(World {
-                placed: Placed::start(local()).await,
+                placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
                 principal: Arc::clone(&principal),
                 started,
                 keeper_clock_us: AtomicI64::new(0),
@@ -1609,17 +1793,18 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
             let _ = clock_ticker.await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
-        }
-    });
+        });
+    }
 }
 
 #[test]
 fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
     use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
 
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    runtime.block_on(async move {
-        for seed in 1..=4u64 {
+    for seed in 1..=4u64 {
+        let deterministic = sim_effects(seed ^ 0xC01D_0000);
+        let effects = deterministic.effects();
+        deterministic.block_on(async move {
             let principal = placed::eraser().await;
             let started = Instant::now();
             // Configure immediate cold Parquet graduation + ColdManifest offload for historical runs aged past 1970-01-01.
@@ -1630,7 +1815,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 }))
                 .with_cold_promotion_now(Some(Timestamp(30 * 86_400_000_000)));
             let world = Arc::new(World {
-                placed: Placed::start_with_merge_config(local(), merge_config).await,
+                placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), Some(merge_config)).await,
                 principal: Arc::clone(&principal),
                 started,
                 keeper_clock_us: AtomicI64::new(0),
@@ -1813,6 +1998,6 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
             let _ = clock_ticker.await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
-        }
-    });
+        });
+    }
 }

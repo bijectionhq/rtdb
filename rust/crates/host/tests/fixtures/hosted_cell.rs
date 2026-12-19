@@ -63,6 +63,18 @@ impl HostedCell {
         Self::configured(clock, lease, keyrings, None, memory_bytes, Some(merge_config))
     }
 
+    /// Virtual-clock deterministic cell backed by `KeeperCell::simulated` (zero OS threads, zero real-time clock drift).
+    pub fn simulated(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        memory_bytes: usize,
+        merge_config: Option<rtdb_maintenance::MergeConfig>,
+    ) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        Self::configured_with_monotonic(clock, monotonic, true, lease, keyrings, None, memory_bytes, merge_config)
+    }
+
     pub fn with_keyrings(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
         lease: Arc<ManualLeaseClock>,
@@ -84,6 +96,29 @@ impl HostedCell {
         fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>, memory_bytes: usize,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
+        Self::configured_with_monotonic(
+            clock,
+            rtdb_effects::system::monotonic(),
+            false,
+            lease,
+            keyrings,
+            fence_registers,
+            memory_bytes,
+            merge_config,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn configured_with_monotonic(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        simulated_keepers: bool,
+        lease: Arc<ManualLeaseClock>,
+        keyrings: Arc<UnitKeyrings>,
+        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
+        memory_bytes: usize,
+        merge_config: Option<rtdb_maintenance::MergeConfig>,
+    ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
             fn now(&self) -> rtdb_effects::WallTime {
@@ -92,7 +127,7 @@ impl HostedCell {
         }
         let memory = MemoryBudget::new(memory_bytes);
         let settings = DatabaseSettings {
-            monotonic: rtdb_effects::system::monotonic(),
+            monotonic,
             wall: Arc::new(ClosureWall(clock)),
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
@@ -109,7 +144,7 @@ impl HostedCell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
-        Self::from_settings(settings, lease, keyrings, fence_registers, merge_config)
+        Self::from_settings(settings, simulated_keepers, lease, keyrings, fence_registers, merge_config)
     }
 
     pub fn placed(clock: Arc<dyn rtdb_effects::WallClock>) -> Self {
@@ -122,14 +157,14 @@ impl HostedCell {
             rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
         );
         let monotonic = Arc::clone(&settings.monotonic);
-        let mut cell = Self::from_settings(settings, lease, keyrings, None, None).with_scoped_heads();
+        let mut cell = Self::from_settings(settings, false, lease, keyrings, None, None).with_scoped_heads();
         cell.logs = cell.logs.with_append_capacity(monotonic);
         cell.set_keeper_interval(start, start + 1);
         cell
     }
 
     fn from_settings(
-        settings: DatabaseSettings, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
+        settings: DatabaseSettings, simulated_keepers: bool, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
         fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
@@ -190,7 +225,11 @@ impl HostedCell {
         }
         let jobs = Arc::new(jobs);
         let store = Arc::clone(opener.store());
-        let logs = CellLogs::new(opener, jobs, store).with_limits(limits);
+        let logs = if simulated_keepers {
+            CellLogs::simulated(opener, jobs, store, Arc::clone(&settings.monotonic)).with_limits(limits)
+        } else {
+            CellLogs::new(opener, jobs, store).with_limits(limits)
+        };
         logs.set_keeper_interval(0, 1);
         Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, incidents: recorder }
     }

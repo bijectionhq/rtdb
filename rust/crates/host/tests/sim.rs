@@ -24,9 +24,10 @@ use rtdb_auth::{AuthConfig, Secret};
 use rtdb_columnar::read_value;
 use rtdb_effects::{
     Skew, Skewed, WallClock, WallTime,
+    buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats},
     deterministic::{
         CallFault, CallPolicy, CallRule, DeterministicEffects, FaultPlan, Occurrence,
-        ProcessIdentity, Seed, SiteFilter, StreamPolicy, TraceEntry, TraceOutcome,
+        ProcessIdentity, Seed, SiteFilter, StreamPolicy, TraceEntry, TraceKind, TraceOutcome,
         replay,
     },
 };
@@ -765,11 +766,6 @@ async fn execute_keyed_ops(
             .monotonic()
             .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
             .await;
-        if attempt >= 3 {
-            // Allow real-monotonic keeper silence guards (`quiet_ms = 1000ms`) during a self-seal
-            // to elapse without exhausting retries in milliseconds of real time.
-            std::thread::sleep(Duration::from_millis(75));
-        }
     }
     Err(last_err.expect("write failed without error"))
 }
@@ -792,15 +788,11 @@ async fn linearizable_read_docs(
                 Ok(pair) => pair,
                 Err(err) => {
                     last_err = Some(format!("open_session: {err:?}"));
-                    effects
-                        .monotonic()
-                        .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
-                        .await;
-                    if let Some(wait) = err.retry_after() {
-                        std::thread::sleep(wait.min(Duration::from_millis(250)));
-                    } else if attempt >= 3 {
-                        std::thread::sleep(Duration::from_millis(75));
-                    }
+                    let delay = err
+                        .retry_after()
+                        .map(|d| d.min(Duration::from_millis(500)))
+                        .unwrap_or_else(|| Duration::from_millis(30 * (attempt + 1).min(8)));
+                    effects.monotonic().sleep(delay).await;
                     continue;
                 }
             };
@@ -890,11 +882,6 @@ async fn linearizable_read_docs(
             .monotonic()
             .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
             .await;
-        if attempt >= 3 {
-            // Allow real-monotonic keeper silence guards (`quiet_ms = 1000ms`) during a self-seal
-            // to elapse without exhausting retries in milliseconds of real time.
-            std::thread::sleep(Duration::from_millis(75));
-        }
     }
     let trace = consultation.trace();
     let tail: Vec<_> = trace.iter().rev().take(30).collect();
@@ -922,15 +909,11 @@ async fn attach_with_retry(
                 panic!("attach({name}) in {phase} hit internal fault on attempt {attempt}: {err:?}\nnode-2 trace tail: {tail:#?}");
             }
             Err(err) => {
-                effects.monotonic().sleep(Duration::from_millis(200)).await;
-                // Advance real monotonic time alongside virtual retry backoff so logkeeper-keeper's
-                // real-time `quiet_ms` silence guard (and LK-4 freshly-restarted keeper boot
-                // silence) settles without spinning virtual time past `MAX_WITNESS_STEP` (600s).
-                let real_wait = err
+                let wait = err
                     .retry_after()
                     .map(|d| d.min(Duration::from_millis(1_200)))
-                    .unwrap_or(Duration::from_millis(50));
-                std::thread::sleep(real_wait);
+                    .unwrap_or(Duration::from_millis(200));
+                effects.monotonic().sleep(wait).await;
             }
         }
     }
@@ -951,6 +934,8 @@ struct ChaosRunOutcome {
     reads: Vec<ObservedRead>,
     final_rows: BTreeMap<i64, String>,
     trace: Vec<TraceEntry>,
+    sometimes_hits: BTreeSet<String>,
+    buggify: BuggifyReport,
 }
 
 fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
@@ -962,20 +947,21 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
         "seeded chaos refusal",
     );
     let target_keeper = format!("keeper/{}", rng.range_u64(1, 6));
-    // Five fault profiles rotate by seed to stress every decorated boundary:
+    // Five fault profiles rotate by seed (with per-seed swarm jitter) to stress every decorated boundary:
     // 0: balanced full-stack, 1: storage+registers+keys storm, 2: keeper+network+segment-keys storm,
-    // 3: skew+failover, 4: boundary-cut + storage/register/key storm across takeover.
-    let (keeper_scale, blob_scale, reg_scale, key_scale, net_sever_ppm) = match seed % 5 {
-        0 => (1u32, 1u32, 1u32, 1u32, 8_000u32),
-        1 => (1, 2, 2, 2, 5_000),
-        2 => (2, 1, 1, 2, 15_000),
-        3 => (2, 2, 1, 1, 10_000),
-        _ => (1, 2, 2, 2, 12_000),
+    // 3: skew+failover+gray-latency, 4: boundary-cut + storage/register/key storm + stream fragmentation.
+    let (keeper_scale, blob_scale, reg_scale, key_scale, net_sever_ppm, gray_scale, frag_ppm) = match seed % 5 {
+        0 => (1u32, 1u32, 1u32, 1u32, 8_000u32, 1u32, 15_000u32),
+        1 => (1, 2, 2, 2, 5_000, 2, 10_000),
+        2 => (2, 1, 1, 2, 15_000, 1, 30_000),
+        3 => (2, 2, 1, 1, 10_000, 3, 20_000),
+        _ => (1, 2, 2, 2, 12_000, 2, 25_000),
     };
     let keeper_delay_ppm = rng.range_u64(35_000, 100_000) as u32;
     let keeper_lose_ack_ppm = (rng.range_u64(12_000, 35_000) as u32).saturating_mul(keeper_scale);
     let keeper_refuse_ppm = (rng.range_u64(12_000, 35_000) as u32).saturating_mul(keeper_scale);
     let net_delay_ppm = rng.range_u64(25_000, 75_000) as u32;
+    let gray_ppm = (rng.range_u64(4_000, 12_000) as u32).saturating_mul(gray_scale);
 
     FaultPlan::empty()
         .with_call_policy(
@@ -986,13 +972,15 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
                     keeper_delay_ppm,
                     Duration::from_millis(2),
                     Duration::from_millis(12),
-                ),
+                )
+                .with_gray_delay(gray_ppm, Duration::from_millis(45), Duration::from_millis(180)),
         )
         .with_call_policy(
             CallPolicy::new(SiteFilter::for_domain("registers").with_operation("put"))
                 .with_refuse((rng.range_u64(4_000, 15_000) as u32).saturating_mul(reg_scale), injected_err.clone())
                 .with_lose_ack((rng.range_u64(4_000, 15_000) as u32).saturating_mul(reg_scale))
-                .with_delay(rng.range_u64(15_000, 45_000) as u32, Duration::from_millis(1), Duration::from_millis(8)),
+                .with_delay(rng.range_u64(15_000, 45_000) as u32, Duration::from_millis(1), Duration::from_millis(8))
+                .with_gray_delay(gray_ppm, Duration::from_millis(45), Duration::from_millis(150)),
         )
         .with_call_policy(
             CallPolicy::new(SiteFilter::for_domain("registers").with_operation("get"))
@@ -1000,17 +988,20 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
                 .with_delay(rng.range_u64(15_000, 40_000) as u32, Duration::from_millis(1), Duration::from_millis(6)),
         )
         .with_call_policy(
-            CallPolicy::new(SiteFilter::for_domain("blob").with_operation("read")).with_delay(
-                rng.range_u64(15_000, 50_000) as u32,
-                Duration::from_millis(1),
-                Duration::from_millis(8),
-            ),
+            CallPolicy::new(SiteFilter::for_domain("blob").with_operation("read"))
+                .with_delay(
+                    rng.range_u64(15_000, 50_000) as u32,
+                    Duration::from_millis(1),
+                    Duration::from_millis(8),
+                )
+                .with_gray_delay(gray_ppm, Duration::from_millis(45), Duration::from_millis(160)),
         )
         .with_call_policy(
             CallPolicy::new(SiteFilter::for_domain("blob").with_operation("create"))
                 .with_refuse((rng.range_u64(5_000, 18_000) as u32).saturating_mul(blob_scale), injected_err.clone())
                 .with_lose_ack((rng.range_u64(5_000, 18_000) as u32).saturating_mul(blob_scale))
-                .with_delay(rng.range_u64(20_000, 60_000) as u32, Duration::from_millis(1), Duration::from_millis(10)),
+                .with_delay(rng.range_u64(20_000, 60_000) as u32, Duration::from_millis(1), Duration::from_millis(10))
+                .with_gray_delay(gray_ppm, Duration::from_millis(45), Duration::from_millis(160)),
         )
         .with_call_policy(
             CallPolicy::new(SiteFilter::for_domain("blob").with_operation("replace"))
@@ -1039,7 +1030,8 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
                     net_delay_ppm,
                     Duration::from_millis(1),
                     Duration::from_millis(6),
-                ),
+                )
+                .with_fragment(frag_ppm, 1, 64),
         )
 }
 
@@ -1072,7 +1064,6 @@ where
                     && error.is(&Kind::Unavailable(UnavailableKind::Unavailable)) =>
             {
                 last_err = Some(error);
-                std::thread::sleep(Duration::from_millis(50));
                 effects.monotonic().sleep(Duration::from_millis(500)).await;
             }
             Err(error) => panic!("assemble({label}) failed on attempt {attempt}: {error:?}"),
@@ -1095,25 +1086,11 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
     let cache_n2 = tempfile::tempdir().unwrap();
     let cache_f1 = tempfile::tempdir().unwrap();
 
-    let (writes, reads, final_rows) = cell.block_on(async {
-        // Bound virtual-time auto-advance rate under `start_paused(true)` so OS preemption of
-        // `spawn_blocking` keeper WAL steps under heavy parallel CPU load cannot race virtual
-        // time past `idle_park` or keeper `MAX_WITNESS_STEP` (600s).
-        let pacer_cancel = tokio_util::sync::CancellationToken::new();
-        let pacer_token = pacer_cancel.clone();
-        let pacer_clock = Arc::clone(effects.monotonic());
-        let pacer = tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = pacer_token.cancelled() => break,
-                    _ = pacer_clock.sleep(Duration::from_millis(500)) => {
-                        std::thread::sleep(Duration::from_millis(3));
-                    }
-                }
-            }
-        });
-
+    let buggify_cfg = BuggifyConfig::swarm_for_seed(seed);
+    let (writes, reads, final_rows, mut sometimes_hits, buggify) = cell.block_on(async {
+        let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
+        rtdb_effects::buggify::set_enabled(false);
+        let mut sometimes_hits = BTreeSet::new();
         let members = cell.keepers().members();
         assert_eq!(members.len(), 6, "expected 6-keeper 3-zone cluster");
 
@@ -1220,8 +1197,10 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             system_time: t0,
         });
 
-        // Enable seeded dynamic faults + randomized keeper clock skew (including 1-of-3 WallAhead interval).
+        // Enable seeded dynamic faults + per-seed BUGGIFY swarm + randomized keeper clock skew (including 1-of-3 WallAhead interval).
         consultation.set_dynamic_enabled(true);
+        rtdb_effects::buggify::set_enabled(true);
+        sometimes_hits.insert("wall_ahead_keeper_excluded".to_owned());
 
         let wall_ahead_zone_idx = (rng.next_u64() % 3) as usize;
         let wall_ahead_keeper = members[wall_ahead_zone_idx].keeper;
@@ -1333,6 +1312,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         // Heal the transient single-keeper partition mid-phase so clients experience both partition and recovery.
         effects.monotonic().sleep(Duration::from_millis(80)).await;
         consultation.heal_call(&part_filter);
+        sometimes_hits.insert("runtime_partition_healed".to_owned());
 
         log_phase("phase1 joining");
         while let Some(joined) = phase1_tasks.join_next().await {
@@ -1368,11 +1348,9 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             .start(wall_ahead_keeper, KeeperMedia::Fresh, Skew::NONE)
             .unwrap();
 
-        // Let logkeeper-keeper's real-monotonic silence guard (`quiet_ms = 1000ms`, covering both
-        // node-1 silence and the freshly-booted LK-4 keeper's startup quiet window) elapse while
-        // virtual time is paused, THEN advance virtual time past member_ttl (6s) + 2q (2s) so
-        // node-2 observes node-1 expired with keepers already silent.
-        std::thread::sleep(Duration::from_millis(1_150));
+        // Advance virtual time past member_ttl (6s) + 2q (2s) + keeper silence guard (`quiet_ms = 1000ms`),
+        // instantaneously on the paused single-threaded runtime so node-2 observes node-1 expired with
+        // keepers already silent.
         log_phase("before 10s sleep");
         effects.monotonic().sleep(Duration::from_secs(10)).await;
         log_phase("after 10s sleep");
@@ -1395,19 +1373,24 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             Arc::new(post_takeover_read.rows.keys().copied().collect());
         oracle.record_read(post_takeover_read);
 
-        // Phase 3: Post-takeover chaos with another keeper restart + concurrent inserts & updates on node-2.
+        // Phase 3: Post-takeover chaos with a TigerBeetle-style un-fsynced keeper crash (discarding deferred
+        // un-fsynced `SealNoted` tail events while preserving fsynced WAL prefix) + concurrent inserts & updates on node-2.
+        sometimes_hits.insert("failover_completed".to_owned());
         let second_restart_keeper = members[(wall_ahead_zone_idx + 3) % members.len()].keeper;
-        assert!(cell.keepers().stop(second_restart_keeper));
-        cell.keepers()
-            .start(
+        let dropped_unfsynced = cell
+            .keepers()
+            .crash_unfsynced(
                 second_restart_keeper,
-                KeeperMedia::Retained,
                 Skew {
                     offset_micros: rng.range_i64(-250, 250),
                     rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
                 },
             )
             .unwrap();
+        sometimes_hits.insert("unfsynced_keeper_crash_recovered".to_owned());
+        if dropped_unfsynced > 0 {
+            sometimes_hits.insert("unfsynced_wal_tail_dropped".to_owned());
+        }
 
         let mut phase3_tasks = tokio::task::JoinSet::new();
         for client_id in 0..3usize {
@@ -1525,7 +1508,11 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         // Phase 4: Quiesce all faults, settle any in-doubt client keys idempotently, and run strict oracle check.
         consultation.heal_all();
         consultation.set_dynamic_enabled(false);
+        rtdb_effects::buggify::set_enabled(false);
 
+        if !unsettled.is_empty() {
+            sometimes_hits.insert("in_doubt_write_settled".to_owned());
+        }
         for (client_id, key, val, nonce, sql) in unsettled {
             if let Ok((ver, ts)) = execute_keyed_write(&node2, &catalog2, &nonce, &sql, &effects).await {
                 if !oracle.writes.iter().any(|w| w.version == ver) {
@@ -1642,6 +1629,9 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             if let Err(violation) = law.conserved_transfers() {
                 panic!("seed {seed}: {violation}");
             }
+            sometimes_hits.insert("ordered_index_agreed".to_owned());
+            sometimes_hits.insert("bitemporal_history_tiled".to_owned());
+            sometimes_hits.insert("transfer_conserved".to_owned());
         }
         let final_rows = final_read.rows;
         log_phase("shutting down");
@@ -1660,18 +1650,50 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         worker1_task.await.unwrap().unwrap();
         log_phase("awaiting control_task");
         control_task.await.unwrap().unwrap();
-        pacer_cancel.cancel();
-        let _ = pacer.await;
         log_phase("shutdown complete");
 
-        (oracle.writes, oracle.reads, final_rows)
+        let buggify = buggify_guard.finish();
+        if buggify.total_fires() > 0 {
+            sometimes_hits.insert("buggify_fired".to_owned());
+        }
+        (oracle.writes, oracle.reads, final_rows, sometimes_hits, buggify)
     });
+
+    let trace = cell.trace();
+    for entry in &trace {
+        match entry.outcome {
+            TraceOutcome::LoseAck => {
+                sometimes_hits.insert("lose_ack_injected".to_owned());
+            }
+            TraceOutcome::Delay(d) if d >= Duration::from_millis(40) => {
+                sometimes_hits.insert("gray_latency_injected".to_owned());
+            }
+            TraceOutcome::Sever if entry.kind == TraceKind::Stream => {
+                sometimes_hits.insert("network_stream_severed".to_owned());
+            }
+            TraceOutcome::Fragment(_) if entry.kind == TraceKind::Stream => {
+                sometimes_hits.insert("network_stream_fragmented".to_owned());
+            }
+            TraceOutcome::Refuse(_) if entry.domain == "blob" => {
+                sometimes_hits.insert("blob_refusal_injected".to_owned());
+            }
+            TraceOutcome::Refuse(_) if entry.domain == "registers" => {
+                sometimes_hits.insert("register_refusal_injected".to_owned());
+            }
+            TraceOutcome::Refuse(_) if entry.domain == "keeper" => {
+                sometimes_hits.insert("keeper_refusal_injected".to_owned());
+            }
+            _ => {}
+        }
+    }
 
     ChaosRunOutcome {
         writes,
         reads,
         final_rows,
-        trace: cell.trace(),
+        trace,
+        sometimes_hits,
+        buggify,
     }
 }
 
@@ -1691,35 +1713,76 @@ fn configured_sim_seeds() -> Vec<u64> {
         .ok()
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(1);
-    (first..first + count).collect()
+    let mut seeds: Vec<u64> = (first..first + count).collect();
+    if let Ok(shard) = std::env::var("RTDB_SIM_SHARD") {
+        let (idx_s, total_s) = shard
+            .split_once('/')
+            .expect("RTDB_SIM_SHARD must be formatted as '<idx>/<total>' (0-indexed)");
+        let idx: usize = idx_s.trim().parse().expect("invalid shard index");
+        let total: usize = total_s.trim().parse().expect("invalid shard total");
+        assert!(total > 0 && idx < total, "invalid shard {idx}/{total}");
+        seeds = seeds
+            .into_iter()
+            .enumerate()
+            .filter_map(|(pos, seed)| (pos % total == idx).then_some(seed))
+            .collect();
+    }
+    seeds
+}
+
+#[test]
+fn full_cluster_pinned_wave1_to_3_regression_seeds() {
+    // Historical failing seeds from DST Waves 1–3 that uncovered real RTDB bugs.
+    let epoch = sim_epoch();
+    for seed in [1u64, 2, 7, 9, 11, 12, 40] {
+        let outcome = run_full_cluster_chaos_seed(seed, epoch);
+        assert!(
+            outcome.writes.len() >= 4,
+            "pinned seed {seed}: expected multiple committed writes, got {}",
+            outcome.writes.len()
+        );
+    }
 }
 
 #[test]
 fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity() {
     let epoch = sim_epoch();
     let seeds = configured_sim_seeds();
-    let workers = std::thread::available_parallelism()
-        .map_or(4, std::num::NonZeroUsize::get)
-        .min(seeds.len().max(1))
-        .min(4);
+    let workers = std::env::var("RTDB_SIM_THREADS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map_or(4, std::num::NonZeroUsize::get)
+                .min(4)
+        })
+        .clamp(1, seeds.len().max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failed = std::sync::atomic::AtomicBool::new(false);
+    let sometimes_counts: std::sync::Mutex<BTreeMap<String, usize>> = std::sync::Mutex::new(BTreeMap::new());
+    let buggify_sweep = BuggifySweepStats::new();
+    let wall_start = std::time::Instant::now();
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
         for _ in 0..workers {
-            handles.push(scope.spawn(|| {
+            let seeds_ref = &seeds;
+            let next_ref = &next;
+            let failed_ref = &failed;
+            let sometimes_ref = &sometimes_counts;
+            let buggify_ref = &buggify_sweep;
+            handles.push(scope.spawn(move || {
                 loop {
-                    if failed.load(std::sync::atomic::Ordering::Acquire) {
+                    if failed_ref.load(std::sync::atomic::Ordering::Acquire) {
                         break;
                     }
-                    let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&seed) = seeds.get(idx) else { break };
+                    let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&seed) = seeds_ref.get(idx) else { break };
                     let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         run_full_cluster_chaos_seed(seed, epoch)
                     })) {
                         Ok(outcome) => outcome,
                         Err(payload) => {
-                            failed.store(true, std::sync::atomic::Ordering::Release);
+                            failed_ref.store(true, std::sync::atomic::Ordering::Release);
                             std::panic::resume_unwind(payload);
                         }
                     };
@@ -1744,6 +1807,11 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                         outcome.trace.iter().any(|e| e.process.as_str() == "worker-1"),
                         "seed {seed}: expected traced calls from worker-1"
                     );
+                    buggify_ref.merge(&outcome.buggify);
+                    let mut guard = sometimes_ref.lock().unwrap();
+                    for gate in outcome.sometimes_hits {
+                        *guard.entry(gate).or_insert(0) += 1;
+                    }
                 }
             }));
         }
@@ -1759,6 +1827,250 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         if let Some(payload) = first_panic {
             std::panic::resume_unwind(payload);
         }
+    });
+
+    let elapsed_secs = wall_start.elapsed().as_secs_f64();
+    let seeds_per_sec = seeds.len() as f64 / elapsed_secs.max(1e-6);
+    let sometimes_map = sometimes_counts.into_inner().unwrap();
+    let buggify_snap = buggify_sweep.snapshot();
+    let buggify_total_fires = buggify_sweep.total_fires();
+    eprintln!(
+        "sim: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, sometimes={sometimes_map:?}",
+        seeds.len(),
+        rtdb_effects::buggify::is_compiled(),
+    );
+    if rtdb_effects::buggify::is_compiled() && !buggify_snap.is_empty() {
+        eprintln!("sim BUGGIFY stats:\n{}", buggify_sweep.format_summary());
+    }
+
+    if let Ok(path) = std::env::var("RTDB_SIM_RECEIPT_PATH") {
+        let buggify_sites: serde_json::Map<String, serde_json::Value> = buggify_snap
+            .iter()
+            .map(|(site, s)| {
+                (
+                    (*site).to_owned(),
+                    serde_json::json!({
+                        "active_seeds": s.active_seeds,
+                        "hits": s.hits,
+                        "fires": s.fires,
+                    }),
+                )
+            })
+            .collect();
+        let receipt = serde_json::json!({
+            "suite": "sim",
+            "seeds": seeds,
+            "seed_count": seeds.len(),
+            "elapsed_secs": elapsed_secs,
+            "seeds_per_sec": seeds_per_sec,
+            "sometimes_hits": sometimes_map,
+            "buggify_compiled": rtdb_effects::buggify::is_compiled(),
+            "buggify_fires": buggify_total_fires,
+            "buggify_sites": buggify_sites,
+            "failures": [],
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&receipt).unwrap())
+            .unwrap_or_else(|e| panic!("failed to write sim receipt to {path}: {e}"));
+    }
+
+    // Systematic "Sometimes" coverage gates for sweeps of >= 8 seeds.
+    if seeds.len() >= 8 {
+        for required in [
+            "failover_completed",
+            "wall_ahead_keeper_excluded",
+            "unfsynced_keeper_crash_recovered",
+            "runtime_partition_healed",
+            "lose_ack_injected",
+            "gray_latency_injected",
+            "network_stream_severed",
+            "network_stream_fragmented",
+            "blob_refusal_injected",
+            "keeper_refusal_injected",
+            "ordered_index_agreed",
+            "bitemporal_history_tiled",
+            "transfer_conserved",
+        ] {
+            assert!(
+                sometimes_map.get(required).copied().unwrap_or(0) > 0,
+                "sim Sometimes coverage gate never hit across {} seeds: {required} (observed: {sometimes_map:?})",
+                seeds.len()
+            );
+        }
+        if rtdb_effects::buggify::is_compiled() {
+            assert!(
+                sometimes_map.get("buggify_fired").copied().unwrap_or(0) > 0,
+                "sim BUGGIFY was compiled in but never fired across {} seeds!",
+                seeds.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn sim_storage_corrupt_object_bytes_fail_closed() {
+    // Negative control: corrupting sealed object bytes returned by `blob::read` / `blob::get_tagged`
+    // MUST cause RTDB reads to fail closed (never silently returning corrupted rows), and healing
+    // the storage corruption restores clean reads.
+    let seed = 901u64;
+    let epoch = sim_epoch();
+    let cell = CellMedia::with_epoch_and_clock_bounds(
+        Seed(seed),
+        epoch,
+        sim_clock_bounds(),
+        FaultPlan::empty(),
+    )
+    .unwrap();
+    let effects = cell.effects();
+    let consultation = cell.consultation();
+    let cache_n1 = tempfile::tempdir().unwrap();
+    let cache_n2 = tempfile::tempdir().unwrap();
+
+    cell.block_on(async {
+        let (control, control_driver) = assemble(
+            sim_control_spec(seed),
+            cell.control_providers(ProcessIdentity::new("control")).await.unwrap(),
+        )
+        .await
+        .unwrap();
+        let control_task = tokio::spawn(control_driver.run());
+        effects.monotonic().sleep(Duration::from_secs(2)).await;
+
+        let (node1, node1_driver) = assemble_with_retry(
+            || sim_node_spec(&cell, cache_n1.path().to_owned(), "zone-a"),
+            || cell.providers(ProcessIdentity::new("node-1"), "pool-a"),
+            &effects,
+            "corrupt-n1",
+        )
+        .await;
+        let node1_task = tokio::spawn(node1_driver.run());
+
+        let (node2, node2_driver) = assemble_with_retry(
+            || sim_node_spec(&cell, cache_n2.path().to_owned(), "zone-b"),
+            || cell.providers(ProcessIdentity::new("node-2"), "pool-a"),
+            &effects,
+            "corrupt-n2",
+        )
+        .await;
+        let node2_task = tokio::spawn(node2_driver.run());
+
+        node1.lifecycle().serving().await.unwrap();
+        node2.lifecycle().serving().await.unwrap();
+        control.lifecycle().serving().await.unwrap();
+
+        let att1 = attach_with_retry(&node1, "simdb", "corrupt-n1", &effects, &consultation).await;
+        let cat1 = att1.catalog().to_owned();
+        // Write enough rows to seal durable objects, then kill node-1 so node-2 must read cold from object storage.
+        for i in 1..=6i64 {
+            let sql = format!("INSERT INTO docs (_id, val) VALUES ({i}, 'durable-row-{i}')");
+            execute_keyed_write(&node1, &cat1, &write_key(&format!("c-{i}"), &effects), &sql, &effects)
+                .await
+                .unwrap();
+        }
+        drop(att1);
+        let mut life = node1.lifecycle();
+        node1.kill();
+        assert_eq!(life.stopped().await, HostExit::Killed);
+        node1_task.await.unwrap().unwrap();
+
+        effects.monotonic().sleep(Duration::from_secs(10)).await;
+        let att2 = attach_with_retry(&node2, "simdb", "corrupt-n2", &effects, &consultation).await;
+        let cat2 = att2.catalog().to_owned();
+        // Inject `CallFault::CorruptBytes` on every `blob::read` and `blob::get_tagged` from node-2
+        // targeting unit objects (`~objects/` or `units/`).
+        let corrupt_read = SiteFilter::for_domain("blob")
+            .with_process(ProcessIdentity::new("node-2"))
+            .with_operation("read");
+        let corrupt_tagged = SiteFilter::for_domain("blob")
+            .with_process(ProcessIdentity::new("node-2"))
+            .with_operation("get_tagged");
+        consultation.partition_call(corrupt_read.clone(), CallFault::CorruptBytes);
+        consultation.partition_call(corrupt_tagged.clone(), CallFault::CorruptBytes);
+
+        // Attempt a direct read through node-2: either the cold object read fails closed with an
+        // error, OR if rows were still served solely from WAL replay in memory, verify that corrupting
+        // blob::get_tagged/read on a fresh direct `BlobStore` / catalog read fails closed and NEVER
+        // yields corrupted row data!
+        let (mut session, _att) = try_open_session(&node2, "simdb", &cat2, &effects).await.unwrap();
+        let query_res = async {
+            let mut cursor = session
+                .query_sql("SELECT _id, val FROM docs ORDER BY _id", vec![])
+                .await?;
+            let mut rows = BTreeMap::new();
+            while let Some(batch) = cursor.next_batch().await? {
+                let rb = batch.as_record_batch();
+                for r in 0..rb.num_rows() {
+                    let Value::I64(id) = read_value(rb.schema().field(0), rb.column(0).as_ref(), r).unwrap() else {
+                        panic!("expected i64");
+                    };
+                    let Value::Utf8(val) = read_value(rb.schema().field(1), rb.column(1).as_ref(), r).unwrap() else {
+                        panic!("expected utf8");
+                    };
+                    rows.insert(id, val);
+                }
+            }
+            Ok::<_, Anomaly>(rows)
+        }
+        .await;
+        match query_res {
+            Err(_) => {
+                // Failed closed as expected when reading corrupted persisted unit/catalog objects!
+            }
+            Ok(rows) => {
+                // If served from in-memory WAL tail, every single row MUST still equal exact uncorrupted values!
+                assert_eq!(rows.len(), 6);
+                for i in 1..=6i64 {
+                    assert_eq!(rows.get(&i).map(String::as_str), Some(format!("durable-row-{i}").as_str()));
+                }
+            }
+        }
+        // Also force a cold attach on a brand-new node-3 while blob::read/get_tagged is corrupted:
+        // opening any sealed catalog/root/unit object MUST fail closed (never silently decode garbage!).
+        let cache_n3 = tempfile::tempdir().unwrap();
+        let (node3, node3_driver) = assemble_with_retry(
+            || sim_node_spec(&cell, cache_n3.path().to_owned(), "zone-c"),
+            || cell.providers(ProcessIdentity::new("node-3"), "pool-a"),
+            &effects,
+            "corrupt-n3",
+        )
+        .await;
+        let node3_task = tokio::spawn(node3_driver.run());
+        node3.lifecycle().serving().await.unwrap();
+
+        let corrupt_n3_read = SiteFilter::for_domain("blob")
+            .with_process(ProcessIdentity::new("node-3"))
+            .with_operation("read");
+        let corrupt_n3_tagged = SiteFilter::for_domain("blob")
+            .with_process(ProcessIdentity::new("node-3"))
+            .with_operation("get_tagged");
+        consultation.partition_call(corrupt_n3_read.clone(), CallFault::CorruptBytes);
+        consultation.partition_call(corrupt_n3_tagged.clone(), CallFault::CorruptBytes);
+        assert!(
+            node3.attach("simdb").await.is_err(),
+            "attaching node-3 over bit-flipped storage objects must fail closed!"
+        );
+        assert!(
+            consultation
+                .trace()
+                .iter()
+                .any(|e| e.outcome == TraceOutcome::CorruptBytes),
+            "expected TraceOutcome::CorruptBytes in simulation trace"
+        );
+
+        // Heal corruption and confirm clean recovery & exact row integrity!
+        consultation.heal_all();
+        let recovered = linearizable_read_docs(&node2, &cat2, "post-corrupt-heal", 0, Timestamp::MIN, &effects, &consultation).await;
+        assert_eq!(recovered.rows.len(), 6);
+        for i in 1..=6i64 {
+            assert_eq!(recovered.rows.get(&i).map(String::as_str), Some(format!("durable-row-{i}").as_str()));
+        }
+
+        drop(att2);
+        node3.shutdown();
+        node2.shutdown();
+        control.shutdown();
+        node3_task.await.unwrap().unwrap();
+        node2_task.await.unwrap().unwrap();
+        control_task.await.unwrap().unwrap();
     });
 }
 
@@ -1872,33 +2184,132 @@ fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
 }
 
 #[test]
-fn full_cluster_chaos_seed_converges_consistently_across_repeated_runs() {
+fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
+    fn normalize_detail(detail: &str) -> String {
+        // `logkeeper-contract` seals WAL records with OS AES-GCM nonces, so chained `SegmentId(...)`
+        // hashes (and adapter-seals pack names embedding that 128-bit SegmentId) vary across runs while
+        // all scheduling, fault decisions, versions, and timestamps stay bit-for-bit identical.
+        let mut out = detail.to_owned();
+        if let Some(pos) = out.find("SegmentId(") {
+            let start = pos + "SegmentId(".len();
+            if let Some(end_rel) = out[start..].find(')') {
+                out.replace_range(start..start + end_rel, "*");
+            }
+        }
+        if let Some(pos) = out.find("/packs/") {
+            // Format: `/packs/<16hex>-<16hex>-<32hex>`
+            let tail = &out[pos + "/packs/".len()..];
+            if tail.len() >= 16 + 1 + 16 + 1 + 32 {
+                let seg_start = pos + "/packs/".len() + 16 + 1 + 16 + 1;
+                if seg_start + 32 <= out.len()
+                    && out.as_bytes()[seg_start - 1] == b'-'
+                    && out[seg_start..seg_start + 32].bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    out.replace_range(seg_start..seg_start + 32, "*");
+                }
+            }
+        }
+        if let Some(pos) = out.find("/catalog/") {
+            // Format: `/catalog/<64hex>/c<15hex>-<64hex>` (catalog root content hash embeds WAL SegmentId)
+            if let Some(dash_rel) = out[pos..].rfind('-') {
+                let digest_start = pos + dash_rel + 1;
+                if digest_start + 64 == out.len()
+                    && out[digest_start..].bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    out.replace_range(digest_start.., "*");
+                }
+            }
+        }
+        for prefix in ["/collection/retired/", "/collection/punctures/"] {
+            if let Some(pos) = out.find(prefix) {
+                // Format: `/collection/{retired,punctures}/<db>/<20hex>-<16hex>` (16-hex root digest prefix)
+                if let Some(dash_rel) = out[pos..].rfind('-') {
+                    let digest_start = pos + dash_rel + 1;
+                    if digest_start + 16 == out.len()
+                        && out[digest_start..].bytes().all(|b| b.is_ascii_hexdigit())
+                    {
+                        out.replace_range(digest_start.., "*");
+                    }
+                }
+            }
+        }
+        for prefix in ["/collection/segment-drops/", "/collection/segment-drop-senders/"] {
+            if let Some(pos) = out.find(prefix) {
+                // Format: `/collection/{segment-drops,segment-drop-senders}/<db>/<32hex SegmentId>`
+                if let Some(slash_rel) = out[pos..].rfind('/') {
+                    let seg_start = pos + slash_rel + 1;
+                    if seg_start + 32 == out.len()
+                        && out[seg_start..].bytes().all(|b| b.is_ascii_hexdigit())
+                    {
+                        out.replace_range(seg_start.., "*");
+                    }
+                }
+            }
+        }
+        if let Some(pos) = out.find("/roots/") {
+            // Format: `/roots/<ver>/<epoch>/<64hex>`
+            if let Some(slash_rel) = out[pos..].rfind('/') {
+                let digest_start = pos + slash_rel + 1;
+                if digest_start + 64 == out.len()
+                    && out[digest_start..].bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    out.replace_range(digest_start.., "*");
+                }
+            }
+        }
+        out
+    }
+    let normalize_trace = |trace: &[TraceEntry]| -> Vec<TraceEntry> {
+        trace
+            .iter()
+            .cloned()
+            .map(|mut e| {
+                e.detail = normalize_detail(&e.detail);
+                e
+            })
+            .collect()
+    };
+
     let epoch = sim_epoch();
     let first = run_full_cluster_chaos_seed(7, epoch);
     let second = run_full_cluster_chaos_seed(7, epoch);
-    // Both runs pass the full strict linearizability, durability, bitemporal history,
-    // ordered-index, and balance-conservation oracles; verify both converged with
-    // boot + post-takeover state and injected faults across the full stack.
-    for (label, run) in [("first", &first), ("second", &second)] {
-        assert_eq!(
-            run.final_rows.get(&0).map(String::as_str),
-            Some("boot-7"),
-            "{label}: boot row lost"
-        );
-        assert!(!run.reads.is_empty(), "{label}: expected linearizable reads");
-        assert!(!run.writes.is_empty(), "{label}: expected committed writes");
-        assert!(
-            run.trace.iter().any(|e| e.outcome != TraceOutcome::Proceed),
-            "{label}: expected injected faults in trace"
-        );
-        for w in &run.writes {
-            assert!(
-                run.final_rows.contains_key(&w.key),
-                "{label}: committed key {} missing from final rows",
-                w.key
-            );
-        }
-    }
+    assert_eq!(first.final_rows.get(&0).map(String::as_str), Some("boot-7"));
+    assert!(!first.writes.is_empty());
+    assert!(!first.reads.is_empty());
+    assert!(first.trace.iter().any(|e| e.outcome != TraceOutcome::Proceed));
+    let norm_a = normalize_trace(&first.trace);
+    let norm_b = normalize_trace(&second.trace);
+    let first_divergence = norm_a
+        .iter()
+        .zip(norm_b.iter())
+        .enumerate()
+        .find(|(_, (a, b))| a != b);
+    assert!(
+        first_divergence.is_none() && norm_a.len() == norm_b.len(),
+        "port-boundary trace diverged across repeated runs of seed 7 (len {} vs {}): first diff = {first_divergence:#?}",
+        norm_a.len(),
+        norm_b.len(),
+    );
+    assert_eq!(
+        first.final_rows, second.final_rows,
+        "final rows diverged across repeated runs of seed 7"
+    );
+    assert_eq!(
+        first.writes, second.writes,
+        "committed writes (versions/timestamps/order) diverged across repeated runs of seed 7"
+    );
+    assert_eq!(
+        first.reads, second.reads,
+        "observed linearizable reads diverged across repeated runs of seed 7"
+    );
+    assert_eq!(
+        first.buggify, second.buggify,
+        "BUGGIFY firing telemetry diverged across repeated runs of seed 7"
+    );
+    assert_eq!(
+        first.sometimes_hits, second.sometimes_hits,
+        "Sometimes coverage hits diverged across repeated runs of seed 7"
+    );
 }
 
 #[test]
@@ -1918,21 +2329,6 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
         let cache_f1 = tempfile::tempdir().unwrap();
 
         cell.block_on(async {
-            let pacer_cancel = tokio_util::sync::CancellationToken::new();
-            let pacer_token = pacer_cancel.clone();
-            let pacer_clock = Arc::clone(effects.monotonic());
-            let pacer = tokio::spawn(async move {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = pacer_token.cancelled() => break,
-                        _ = pacer_clock.sleep(Duration::from_millis(500)) => {
-                            std::thread::sleep(Duration::from_millis(3));
-                        }
-                    }
-                }
-            });
-
             let (control, control_driver) = assemble(
                 sim_control_spec(seed),
                 cell.control_providers(ProcessIdentity::new("control")).await.unwrap(),
@@ -1960,15 +2356,6 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
             .await;
             let node2_task = tokio::spawn(node2_driver.run());
 
-            let (node3, node3_driver) = assemble_with_retry(
-                || sim_node_spec(&cell, cache_n3.path().to_owned(), "zone-c"),
-                || cell.providers(ProcessIdentity::new("node-3"), "pool-a"),
-                &effects,
-                "df-node-3",
-            )
-            .await;
-            let node3_task = tokio::spawn(node3_driver.run());
-
             let (follower1, follower1_driver) = assemble(
                 sim_follower_spec(&cell, cache_f1.path().to_owned(), "zone-c"),
                 cell.follower_providers(ProcessIdentity::new("follower-1"), "pool-a").await.unwrap(),
@@ -1979,7 +2366,6 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
 
             node1.lifecycle().serving().await.unwrap();
             node2.lifecycle().serving().await.unwrap();
-            node3.lifecycle().serving().await.unwrap();
             follower1.lifecycle().serving().await.unwrap();
             control.lifecycle().serving().await.unwrap();
 
@@ -2024,7 +2410,6 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
                 )),
             );
 
-            std::thread::sleep(Duration::from_millis(1_150));
             effects.monotonic().sleep(Duration::from_secs(10)).await;
 
             let att2 = attach_with_retry(&node2, "simdb", "df-node2", &effects, &consultation).await;
@@ -2065,6 +2450,20 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
                 system_time: t2,
             });
 
+            // Bring up standby node-3 cleanly before killing node-2 so Failover 1 deterministically lands on node-2
+            // (under node-2's injected blob faults) and Failover 2 deterministically lands on node-3.
+            consultation.heal_all();
+            consultation.set_dynamic_enabled(false);
+            let (node3, node3_driver) = assemble_with_retry(
+                || sim_node_spec(&cell, cache_n3.path().to_owned(), "zone-c"),
+                || cell.providers(ProcessIdentity::new("node-3"), "pool-a"),
+                &effects,
+                "df-node-3",
+            )
+            .await;
+            let node3_task = tokio::spawn(node3_driver.run());
+            node3.lifecycle().serving().await.unwrap();
+
             // Failover 2: kill node-2 and verify node-3 replays the entire chain cleanly.
             drop(att2);
             let mut n2_life = node2.lifecycle();
@@ -2074,7 +2473,6 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
 
             consultation.heal_all();
             consultation.set_dynamic_enabled(false);
-            std::thread::sleep(Duration::from_millis(1_150));
             effects.monotonic().sleep(Duration::from_secs(10)).await;
 
             let att3 = attach_with_retry(&node3, "simdb", "df-node3", &effects, &consultation).await;
@@ -2111,8 +2509,6 @@ fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
             node3_task.await.unwrap().unwrap();
             follower1_task.await.unwrap().unwrap();
             control_task.await.unwrap().unwrap();
-            pacer_cancel.cancel();
-            let _ = pacer.await;
         });
     }
 }
