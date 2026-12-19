@@ -1384,14 +1384,15 @@ theorem restored (s : State A) (tx : Tx A) (cap last : Pos) (duration : Nat)
     (live : lapsed s.floor tx.request.slot tx.time duration = false) :
     observe (step (step s (.tx tx)) (.restore cap last)) (.retry tx.request) duration true true =
       .unverifiable tx.pos := by
-  simp [observe, Query.slot, step, fresh, fresh.1, redact, undo, undo.1, undo.2, live]
+  simp [observe, Query.slot, step, fresh, fresh.1, redact, Option.filter_some, undo.1, undo.2, live]
 
 theorem erased (s : State A) (tx : Tx A) (u : Digest) (duration : Nat)
     (fresh : admissible s tx.request.slot) (touches : tx.units.contains u = true)
     (live : lapsed s.floor tx.request.slot tx.time duration = false) :
     observe (step (step s (.tx tx)) (.erase u)) (.retry tx.request) duration true true =
       .unverifiable tx.pos := by
-  simp [observe, Query.slot, step, fresh, fresh.1, redact, touches, live]
+  simp [observe, Query.slot, step, fresh, fresh.1, redact, Option.filter_some,
+    List.contains_iff_mem.mp touches, live]
 
 /-- A fixed owner decoder lowers each authenticated frame once. Unopened
     evidence fails the entire recovery. A decoded non-owner contributes []. -/
@@ -1473,7 +1474,7 @@ theorem miss_outside_window (s : State A) (r : Request) (d window : Nat) (sample
   · intro fresh
     have span := fresh.2
     rw [bounded] at span
-    exact (not_lt_of_ge (le_trans late (le_max_left _ _))) span.1
+    exact (Int.not_lt.mpr (Int.le_trans late (Int.le_max_left _ _))) span.1
 
 /-- A new admission after exclusion of the lost packet can only identify
     its own position, even for an identical request. -/
@@ -1624,12 +1625,15 @@ theorem window_fresh (s : State A) (t : Turn A)
   | none => trivial
   | some h =>
     simp only [checkWindow, horizon] at ok
-    split at ok
-    · contradiction
-    · split at ok
-      · contradiction
+    by_cases expired : h ≤ max t.sample (s.floor.getD t.sample)
+    · simp [expired] at ok
+    · by_cases tooLong : Int.ofNat t.window < h - max t.sample (s.floor.getD t.sample)
+      · simp [expired] at ok
+        simp only [Time, Int.ofNat_eq_natCast] at *
+        omega
       · change max t.sample (s.floor.getD t.sample) < h ∧
           h ≤ max t.sample (s.floor.getD t.sample) + Int.ofNat t.window
+        simp only [Time, Int.ofNat_eq_natCast] at *
         omega
 
 /-- Output inversion recovers the original read, clock and cap. The
@@ -1745,11 +1749,11 @@ theorem mutations_at {E : Type} (writes : A → List E) (k : Slot) (es : List (E
           | nil => simp
           | cons op ops ih =>
             by_cases same : tx.request.slot = k <;>
-              simpa [same, List.filter_cons] using ih
+              simp [same]
       unfold replayMutations decisionsAt at ih ⊢
       by_cases same : tx.request.slot = k <;>
-        simp [List.filterMap_cons, List.filter_append, ih, localOps, same]
-    | erase _ | restore .. | floor _ => exact ih
+        simp [List.filter_append, ih, localOps, same]
+    | erase _ | restore _ _ | floor _ => exact ih
 
 theorem mutations_checkpoint {E : Type} (writes : A → List E) (xs ys : List (Event A)) :
     replayMutations writes (xs ++ ys) = replayMutations writes xs ++ replayMutations writes ys := by
@@ -1771,7 +1775,8 @@ private def turn : Turn Nat :=
     [1, 2], [], 100, 10, 10, 5, 120, some (.applied 42), []⟩
 
 private def seventh : Turn Nat :=
-  { turn with grant := 7, assigned := 130, predecessor := ⟨1, 6, 121⟩,
+  { turn with
+    grant := 7, assigned := 130, predecessor := ⟨1, 6, 121⟩,
     reads := some ⟨⟨1, 6, 121⟩, ticket.slot, [1, 2]⟩ }
 
 theorem sampled_window_controls :
@@ -1789,7 +1794,8 @@ theorem sampled_window_controls :
     the same retained answer. The current reader need not recover the sample. -/
 theorem same_answer_different_sample :
     let predecessor := { turn.predecessor with time := 119 }
-    let order := { turn with predecessor := predecessor,
+    let order := { turn with
+      predecessor := predecessor,
       reads := some ⟨predecessor, ticket.slot, [1, 2]⟩ }
     let early := { fifth with admittedAt := 90 }
     let lookup := fun tx => observe (step beforeFive (.tx tx)) (.retry ticket) 10 true true
@@ -1805,7 +1811,8 @@ theorem read_round_controls :
     judge (step beforeFive (.floor 110)) { turn with reads := none } = .answer .expired ∧
     judge beforeFive { turn with reads := some ⟨turn.predecessor, ticket.slot, [1]⟩ } = .unavailable ∧
     judge beforeFive { turn with reads := some ⟨⟨0, 4, 99⟩, ticket.slot, [1, 2]⟩ } = .unavailable ∧
-    judge beforeFive { turn with reads := some ⟨turn.predecessor,
+    judge beforeFive { turn with
+      reads := some ⟨turn.predecessor,
       { ticket.slot with anchor := some 2 }, [1, 2]⟩ } = .unavailable ∧
     judge (step beforeFive (.tx fifth)) { turn with grant := 7 } = .unavailable ∧
     judge beforeFive { turn with pending := [ticket.slot] } = .join ∧
@@ -1869,7 +1876,7 @@ theorem arms_in_order (m : Machine S (Tx A × E)) (writes : A → List E)
       change es.foldl (applyArm m writes) ((mutations writes tx).foldl m.apply state) = _
       rw [ih]
       simp [replayMutations, List.foldl_append]
-    | erase _ | restore .. | floor _ => exact ih state
+    | erase _ | restore _ _ | floor _ => exact ih state
 
 /-- A single pass computes both projections. The application machine
     can be non-idempotent and can inspect the complete transaction. -/
