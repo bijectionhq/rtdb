@@ -138,83 +138,59 @@ private def phase2Phases : List Scope :=
 private def allPhases : List Scope :=
   ⟨.phase1aRed, phase1aPhases⟩ :: ⟨.phase1b, [.keeperGuard, .adapterServing]⟩ :: phase2Phases
 
-/-! The law each control's judge checks: its Lean name, then the Rust rule the oracle decides
-through (`rust/crates/host/tests/support/`). -/
-
-private def hist (clause rust : String) : String :=
-  s!"RTDB.System.Sim.HostHistory.{clause}; history_law::{rust} (History)"
-private def lin (clause rust : String) : String :=
-  s!"RTDB.System.Sim.Linearized.{clause}; history_law::{rust} (Linearized)"
-private def frontier : String :=
-  "Logkeeper.Settlement.Frontier.survives_iff (RTDB.System.Sim.survivingPrefix); storage_law::declared_loss"
-private def witnessed : String :=
-  "Logkeeper.WitnessedTime.passed_true_at_decision, passed_run_monotone (RTDB.System.Sim.timeWatch); " ++
-    "logkeeper_law::judge_witness, storage_law::TimeWatch"
-private def notYet : String :=
-  "Logkeeper.WitnessedTime.judge_notYet_sound (RTDB.System.Sim.timeWatch); logkeeper_law::judge_witness"
-private def clocks (laws : String) : String :=
-  s!"Logkeeper.WitnessedTime.{laws} (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch"
-private def lease (laws : String) : String :=
-  s!"Logkeeper.Lease.{laws} (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch"
-private def settled (law : String) : String :=
-  s!"Logkeeper.Settlement.Verdict.{law} (RTDB.System.Sim.settlementWatch); logkeeper_law::observe_verdict"
-private def contradicted : String :=
-  settled "observe (Step.contradicted: two decisions), evidence_accepts_iff"
-private def split : String :=
-  "RTDB.System.Sim.split_invariant (Logkeeper.Fold.Fold.readCut_split); storage_law::SplitReads"
-private def budget : String :=
-  "RTDB.System.Sim.resourceBudget (BoundedResources); storage_law::bounded_resources"
+/-! Each control's `law` is a literal: its Lean name, then the Rust rule its judge decides through
+(`rust/crates/host/tests/support/`). -/
 
 def registry : List ClassSpec :=
   [ ⟨.crash, "epoch fence and recovery from synced WAL", [.lkCrash, .rtNode],
       .inModel, false, allPhases,
-      [⟨"NC-EARLYACK", .history, hist "acknowledgedDurable" "acknowledged_durable", .phase1aRed⟩,
-       ⟨"NC-PARKTRIM", .loss, frontier, .phase1aRed⟩]⟩
+      [⟨"NC-EARLYACK", .history, "RTDB.System.Sim.HostHistory.acknowledgedDurable; history_law::acknowledged_durable (History)", .phase1aRed⟩,
+       ⟨"NC-PARKTRIM", .loss, "Logkeeper.Settlement.Frontier.survives_iff (RTDB.System.Sim.survivingPrefix); storage_law::declared_loss", .phase1aRed⟩]⟩
   , ⟨.media, "WAL sync, fail-stop on sync error and signed recovery",
       [.lkStore, .lkLoss, .lkAnchor], .inModel, false,
       [⟨.phase1aRed, [.steady, .lossWindow, .afterRepair, .flush]⟩],
-      [⟨"NC-SYNC", .history, hist "acknowledgedDurable" "acknowledged_durable", .phase1aRed⟩,
-       ⟨"NC-DAMAGED", .history, hist "acknowledgedDurable" "acknowledged_durable", .phase1aRed⟩]⟩
+      [⟨"NC-SYNC", .history, "RTDB.System.Sim.HostHistory.acknowledgedDurable; history_law::acknowledged_durable (History)", .phase1aRed⟩,
+       ⟨"NC-DAMAGED", .history, "RTDB.System.Sim.HostHistory.acknowledgedDurable; history_law::acknowledged_durable (History)", .phase1aRed⟩]⟩
   , ⟨.net, "ordered journal retries and path-local suspicion",
       [.lkSync, .reach, .rtLog], .inModel, false, allPhases,
-      [⟨"NC-STALECUT", .linearizable, lin "readsAtCut" "reads_at_cut", .phase1aRed⟩]⟩
+      [⟨"NC-STALECUT", .linearizable, "RTDB.System.Sim.Linearized.readsAtCut; history_law::reads_at_cut (Linearized)", .phase1aRed⟩]⟩
   , ⟨.clock, "process clocks over scheduler time", [.lkMonotonic, .lkClock, .rtRate],
       .inModel, false, allPhases,
-      [⟨"NC-RATE", .lease, clocks "rate_error_passes_nothing_early, slow_clock_does_not_extend_service", .phase1aRed⟩]⟩
+      [⟨"NC-RATE", .lease, "Logkeeper.WitnessedTime.rate_error_passes_nothing_early, slow_clock_does_not_extend_service (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch", .phase1aRed⟩]⟩
   , ⟨.clockBeyond, "timed actions fail closed", [.lkClock, .rtRate, .confinedFaults],
       .failClosed, true, [⟨.phase1aRed, [.steady, .eraseWindow, .takeover]⟩, ⟨.phase1b, [.keeperGuard]⟩],
-      [⟨"NC-CLOCKCMP", .time, witnessed, .phase1aRed⟩, ⟨"NC-LAMBDA", .time, witnessed, .phase1aRed⟩]⟩
+      [⟨"NC-CLOCKCMP", .time, "Logkeeper.WitnessedTime.passed_true_at_decision, passed_run_monotone (RTDB.System.Sim.timeWatch); logkeeper_law::judge_witness, storage_law::TimeWatch", .phase1aRed⟩, ⟨"NC-LAMBDA", .time, "Logkeeper.WitnessedTime.passed_true_at_decision, passed_run_monotone (RTDB.System.Sim.timeWatch); logkeeper_law::judge_witness, storage_law::TimeWatch", .phase1aRed⟩]⟩
   , ⟨.route, "epoch-ordered holder route hints and ranked activation", [.hint, .routeWriters, .regionalManaged],
       .inModel, false, ⟨.takeoverSwitch, phase1aPhases⟩ :: ⟨.phase1b, [.adapterServing]⟩ :: phase2Phases,
-      [⟨"NC-LEASE", .lease, lease "use_precedes_end", .takeoverSwitch⟩,
-       ⟨"NC-RELEASE", .lease, lease "use_precedes_end, ended_not_usable", .takeoverSwitch⟩,
-       ⟨"NC-READFENCE", .linearizable, lin "readsAboveFloor" "reads_above_floor", .takeoverSwitch⟩]⟩
+      [⟨"NC-LEASE", .lease, "Logkeeper.Lease.use_precedes_end (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch", .takeoverSwitch⟩,
+       ⟨"NC-RELEASE", .lease, "Logkeeper.Lease.use_precedes_end, ended_not_usable (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch", .takeoverSwitch⟩,
+       ⟨"NC-READFENCE", .linearizable, "RTDB.System.Sim.Linearized.readsAboveFloor; history_law::reads_above_floor (Linearized)", .takeoverSwitch⟩]⟩
   , ⟨.reconciler, "duplicate-safe deadline and drill acts", [.hint, .scheduler], .inModel, false,
       [⟨.takeoverSwitch, [.takeover, .steady, .wake]⟩],
-      [⟨"NC-L13", .settlement, settled "line_accepts_iff (Writer.record_stable)", .takeoverSwitch⟩]⟩
+      [⟨"NC-L13", .settlement, "Logkeeper.Settlement.Verdict.line_accepts_iff (Writer.record_stable) (RTDB.System.Sim.settlementWatch); logkeeper_law::observe_verdict", .takeoverSwitch⟩]⟩
   , ⟨.slowNode, "keeper-recorded release and configured quiet before a claim", [.lkSync, .reach, .rtNode],
       .inModel, false, [⟨.takeoverSwitch, [.steady, .takeover]⟩],
-      [⟨"NC-L4", .lease, lease "use_precedes_end", .endgame .routing⟩,
-       ⟨"NC-ACTIVATE-UNADDRESSED-DIRECT", .lease, lease "use_precedes_end", .endgame .routing⟩]⟩
+      [⟨"NC-L4", .lease, "Logkeeper.Lease.use_precedes_end (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch", .endgame .routing⟩,
+       ⟨"NC-ACTIVATE-UNADDRESSED-DIRECT", .lease, "Logkeeper.Lease.use_precedes_end (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch", .endgame .routing⟩]⟩
   , ⟨.deploy, "rolling restart and keeper extend", [.rtNode, .scheduler],
       .inModel, false, [⟨.phase1aRed, [.steady]⟩, ⟨.endgame .segments, [.extend]⟩,
         ⟨.endgame .routing, [.deploy]⟩],
-      [⟨"NC20", .lease, clocks "reboot_invalidates_lease", .phase1aRed⟩]⟩
+      [⟨"NC20", .lease, "Logkeeper.WitnessedTime.reboot_invalidates_lease (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch", .phase1aRed⟩]⟩
   , ⟨.object, "conditional publication and retry", [.rtObject, .createOnly, .deadline],
       .inModel, false, [⟨.phase1aRed, [.flush, .publish, .fork, .wake]⟩,
         ⟨.endgame .archive, [.archive]⟩],
-      [⟨"NC-OVERWRITE", .fold, split, .phase1aRed⟩]⟩
+      [⟨"NC-OVERWRITE", .fold, "RTDB.System.Sim.split_invariant (Logkeeper.Fold.Fold.readCut_split); storage_law::SplitReads", .phase1aRed⟩]⟩
   , ⟨.objectViolation, "managed-store model conformance", [.modelConformance],
-      .control, true, [], [⟨"NC-OBJ-FAKE", .fold, split, .phase1aRed⟩]⟩
+      .control, true, [], [⟨"NC-OBJ-FAKE", .fold, "RTDB.System.Sim.split_invariant (Logkeeper.Fold.Fold.readCut_split); storage_law::SplitReads", .phase1aRed⟩]⟩
   , ⟨.key, "key generation and refusal on unavailability", [.rtKeys, .lkKeys, .kms],
       .inModel, false, [⟨.phase1aRed, [.steady, .eraseWindow, .wake]⟩,
         ⟨.endgame .security, [.issue]⟩],
-      [⟨"NC-EXPIRY", .time, notYet, .endgame .security⟩]⟩
+      [⟨"NC-EXPIRY", .time, "Logkeeper.WitnessedTime.judge_notYet_sound (RTDB.System.Sim.timeWatch); logkeeper_law::judge_witness", .endgame .security⟩]⟩
   , ⟨.gateway, "session resume and original receipt", [.rtNode, .reach],
       .inModel, false, [⟨.phase1aRed, [.steady, .takeover]⟩, ⟨.phase1b, [.adapterServing]⟩,
         ⟨.endgame .routing, [.move]⟩],
-      [⟨"NC-KEYS", .history, hist "tagsNameOneVersion" "tags_name_one_version", .phase1aRed⟩,
-       ⟨"NC-REPEAT", .history, hist "tagsNameOneVersion" "tags_name_one_version", .phase1aRed⟩]⟩
+      [⟨"NC-KEYS", .history, "RTDB.System.Sim.HostHistory.tagsNameOneVersion; history_law::tags_name_one_version (History)", .phase1aRed⟩,
+       ⟨"NC-REPEAT", .history, "RTDB.System.Sim.HostHistory.tagsNameOneVersion; history_law::tags_name_one_version (History)", .phase1aRed⟩]⟩
   , ⟨.keeper, "authenticated quorum, repair and segment continuity",
       [.lkDomain, .lkLoss, .lkIdentity, .segment], .inModel, false, allPhases,
       [⟨"NC-STAMP", .time,
@@ -222,50 +198,50 @@ def registry : List ClassSpec :=
          .phase1aRed⟩]⟩
   , ⟨.majorityLoss, "surviving prefix and loss declaration", [.lkLoss, .lkAnchor],
       .failClosed, true, [⟨.phase1aRed, [.afterLoss]⟩, ⟨.endgame .archive, [.archive]⟩],
-      [⟨"NC-FORGET", .loss, frontier, .endgame .archive⟩]⟩
+      [⟨"NC-FORGET", .loss, "Logkeeper.Settlement.Frontier.survives_iff (RTDB.System.Sim.survivingPrefix); storage_law::declared_loss", .endgame .archive⟩]⟩
   , ⟨.custodian, "keeper guard and custody tenure", [.lkWriters, .lkMonotonic],
       .inModel, false, [⟨.phase1aRed, [.steady, .lossWindow]⟩, ⟨.takeoverSwitch, [.takeover]⟩,
         ⟨.phase1b, [.keeperGuard]⟩],
-      [⟨"NC-GUARD", .history, hist "versionsTile" "versions_tile", .phase1aRed⟩]⟩
+      [⟨"NC-GUARD", .history, "RTDB.System.Sim.HostHistory.versionsTile; history_law::versions_tile (History)", .phase1aRed⟩]⟩
   , ⟨.sealExtend, "witnessed successor and seal floor", [.segment, .archive],
       .inModel, false, [⟨.endgame .segments, [.extend, .flush]⟩],
-      [⟨"NC-FLOOR", .fold, split, .endgame .segments⟩,
-       ⟨"NC-WALK", .fold, split, .endgame .segments⟩]⟩
+      [⟨"NC-FLOOR", .fold, "RTDB.System.Sim.split_invariant (Logkeeper.Fold.Fold.readCut_split); storage_law::SplitReads", .endgame .segments⟩,
+       ⟨"NC-WALK", .fold, "RTDB.System.Sim.split_invariant (Logkeeper.Fold.Fold.readCut_split); storage_law::SplitReads", .endgame .segments⟩]⟩
   , ⟨.worker, "checked publication", [.worker],
       .inModel, false, [⟨.endgame .workers, [.publish, .fork]⟩],
-      [⟨"NC-PUBLISH", .fold, split, .endgame .workers⟩]⟩
+      [⟨"NC-PUBLISH", .fold, "RTDB.System.Sim.split_invariant (Logkeeper.Fold.Fold.readCut_split); storage_law::SplitReads", .endgame .workers⟩]⟩
   , ⟨.principal, "pool-scoped node identities and the tenure's recorded writer key",
       [.streamWriters, .rtAuth, .clientPrincipal, .cloudScope],
       .inModel, false,
       ⟨.endgame .security, phase1aPhases⟩ :: phase2Phases.map
         (fun scope => { scope with gatesFrom := .endgame .security }),
-      [⟨"NC-SP1-STEWARD-WRITES", .history, hist "versionsHaveAuthors" "versions_have_authors", .endgame .security⟩]⟩
+      [⟨"NC-SP1-STEWARD-WRITES", .history, "RTDB.System.Sim.HostHistory.versionsHaveAuthors; history_law::versions_have_authors (History)", .endgame .security⟩]⟩
   , ⟨.load, "bounded admission and queue progress", [.rtNode, .hint], .inModel, false,
       [⟨.phase1aRed, [.takeover, .park, .wake, .steady]⟩,
        ⟨.endgame .elasticity, [.scaleIn, .deploy, .drain]⟩],
-      [⟨"NC-DECLARED", .bounded, budget, .phase1aRed⟩, ⟨"NC-CHARGE", .bounded, budget, .phase1aRed⟩,
-       ⟨"NC-WAKE-UNADMITTED", .bounded, budget, .endgame .routing⟩,
-       ⟨"NC-J8-NEST", .bounded, budget, .endgame .elasticity⟩]⟩
+      [⟨"NC-DECLARED", .bounded, "RTDB.System.Sim.resourceBudget (BoundedResources); storage_law::bounded_resources", .phase1aRed⟩, ⟨"NC-CHARGE", .bounded, "RTDB.System.Sim.resourceBudget (BoundedResources); storage_law::bounded_resources", .phase1aRed⟩,
+       ⟨"NC-WAKE-UNADMITTED", .bounded, "RTDB.System.Sim.resourceBudget (BoundedResources); storage_law::bounded_resources", .endgame .routing⟩,
+       ⟨"NC-J8-NEST", .bounded, "RTDB.System.Sim.resourceBudget (BoundedResources); storage_law::bounded_resources", .endgame .elasticity⟩]⟩
   , ⟨.issuer, "scoped issuance and age-bounded renewal", [.issuer, .kms],
       .inModel, false, [⟨.endgame .security, [.steady, .wake, .takeover, .issue]⟩],
-      [⟨"NC-J20-REGIONAL", .lease, lease "renewed_use_precedes_first_end, renew_keeps_first", .endgame .security⟩]⟩
+      [⟨"NC-J20-REGIONAL", .lease, "Logkeeper.Lease.renewed_use_precedes_first_end, renew_keeps_first (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch", .endgame .security⟩]⟩
   , ⟨.scale, "one decider per count and self-drain on SIGTERM", [.scheduler],
       .inModel, false, [⟨.endgame .routing, [.deploy]⟩,
         ⟨.endgame .elasticity, [.steady, .park, .wake, .scaleIn, .drain]⟩],
-      [⟨"NC-TWO-DECIDERS", .settlement, contradicted, .endgame .elasticity⟩]⟩
+      [⟨"NC-TWO-DECIDERS", .settlement, "Logkeeper.Settlement.Verdict.observe (Step.contradicted: two decisions), evidence_accepts_iff (RTDB.System.Sim.settlementWatch); logkeeper_law::observe_verdict", .endgame .elasticity⟩]⟩
   , ⟨.nameRegistry, "intent-first lifecycle and one open incarnation per name", [.hint],
       .inModel, false, [⟨.endgame .elasticity,
         [.steady, .takeover, .wake, .create, .fork, .drop, .restore, .move]⟩],
-      [⟨"NC-SP3-TWOLIVE", .settlement, contradicted, .endgame .elasticity⟩,
-       ⟨"NC-SP3-RENEWREAD", .lease, lease "renewed_use_precedes_first_end, renew_keeps_first",
+      [⟨"NC-SP3-TWOLIVE", .settlement, "Logkeeper.Settlement.Verdict.observe (Step.contradicted: two decisions), evidence_accepts_iff (RTDB.System.Sim.settlementWatch); logkeeper_law::observe_verdict", .endgame .elasticity⟩,
+       ⟨"NC-SP3-RENEWREAD", .lease, "Logkeeper.Lease.renewed_use_precedes_first_end, renew_keeps_first (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch",
          .endgame .elasticity⟩]⟩
   , ⟨.zone, "one data voter per zone and alternate placement", [.lkDomain, .lkLoss],
       .inModel, false, [⟨.endgame .archive, [.steady, .takeover, .afterRepair]⟩],
-      [⟨"NC-SAME-ZONE-COPIES", .history, hist "acknowledgedDurable" "acknowledged_durable", .endgame .archive⟩]⟩
+      [⟨"NC-SAME-ZONE-COPIES", .history, "RTDB.System.Sim.HostHistory.acknowledgedDurable; history_law::acknowledged_durable (History)", .endgame .archive⟩]⟩
   , ⟨.zonePlusOne, "immediate extend and acknowledgement after confirmed archive",
       [.lkDomain, .lkLoss, .archive], .failClosed, true, [⟨.endgame .archive, [.steady]⟩],
-      [⟨"NC-SP4-LAZYEXTEND", .loss, frontier, .endgame .archive⟩,
-       ⟨"NC-SP4-EARLYACK", .loss, frontier, .endgame .archive⟩]⟩
+      [⟨"NC-SP4-LAZYEXTEND", .loss, "Logkeeper.Settlement.Frontier.survives_iff (RTDB.System.Sim.survivingPrefix); storage_law::declared_loss", .endgame .archive⟩,
+       ⟨"NC-SP4-EARLYACK", .loss, "Logkeeper.Settlement.Frontier.survives_iff (RTDB.System.Sim.survivingPrefix); storage_law::declared_loss", .endgame .archive⟩]⟩
   ]
 
 theorem all_fault_classes_registered (cls : FaultClass) : cls ∈ registry.map ClassSpec.cls := by
