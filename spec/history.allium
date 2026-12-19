@@ -566,8 +566,8 @@ entity PinRegister {
     -- R45. The pin register of one database: every live history pin, each counted in the class it names.
     -- read: holds of live readers, renewed while an owner lives: every cursor enrollment and every feed pin naming read.
     -- The whole read class is the read headroom: no durable holder occupies it.
-    -- durable: holds that outlive their requester's process until their own expiry: version pins, workflow-retained holds and named time pins.
-    -- system: holds the database's host takes for its own machinery (deployments, fork reservations, lagging reactions, copies), until their own expiry.
+    -- durable: holds that outlive their requester's process until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry: version pins, workflow-retained holds and named time pins.
+    -- system: holds the database's host takes for its own machinery (deployments, fork reservations, lagging reactions, copies), until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry.
     -- The system class is the host's reserve: an application pin never occupies it, and a system hold never takes an application pin's slot, so a holder that admits its application pins against its own quotas within the durable budget is never refused by the class.
     -- A pin names its class on the request (PinFeed pin_class) and records it in its HistoryPin record and the retention snapshot.
     -- A record or snapshot without a class is invalid.
@@ -620,6 +620,30 @@ rule ReadPinRegister {
             read_budget: register.read_budget, read_live: register.read_live,
             durable_budget: register.durable_budget, durable_live: register.durable_live,
             system_budget: register.system_budget, system_live: register.system_live)
+}
+
+rule PinLeaseSettlement {
+    -- The one lifecycle of a history pin as a caller holds it: a pin lease, settled by the append that records or ends it (Bijection `store::port::PinLease`, `store::port::pin_settlement::settle_pin_lease`, Lean `Bijection.Laws.Lease.settle`).
+    -- A placement under a fresh identity arms its release before the request, so a refused, unanswered or abandoned request gives back any slot it took; releasing an absent key succeeds (PinRegisterBudget).
+    -- A placement under an identity derived from a record it committed first needs no arming: its retries reuse the key, and the append that ends that record releases it.
+    -- The append that carries a placement settles it: committed or unknown keeps the key for the record that names it, refused releases it.
+    -- The append that ends a record (release, closure, replacement, retraction, supersession, terminal settlement, verification or retirement) frees the key that record names once it commits, and only then.
+    -- An unknown append is settled by its own retry key: once the keeper-witnessed lower bound passes the batch's before fence, a resend under the same key returns its recorded receipt if it was ordered (ReplayRecordedReceipt), and no grant at or past before orders it (TimeWindowFilledAtGrant).
+    -- A receipt settles the append as committed, and a refusal the Store recorded under the key settles it as refused.
+    -- Any other refusal of the resend (unavailable, busy, moved, deposed, not the seat, a fence refusal) answers only the resend, so the append stays unknown and keeps its placements; an expired or unverifiable key leaves it unknown for good.
+    -- The resend's timing is pacing only: an early resend may order the batch once, under its one key, and a late one cannot order it.
+    -- Witnessed expiry frees a key only as the register's safety net: when the caller's process ends before settlement, or when the key is no longer answerable (KeyExpired, RetryUnverifiable).
+    -- So every live record names exactly one live key, and a record that ends gives its slot back by its own commit, never by lapse, whatever its holder (version pin, reaction hold, deployment pin, pre-copy hold or fork reservation).
+    -- A read hold has no record: its last owner releases it, with no append.
+    when: PinLeaseSettled(register, kind, append, released)
+    requires: (kind == placement or kind == recorded)
+        and (append == committed or append == refused or append == unknown)
+
+    ensures:
+        released == ((kind == placement and append == refused) or (kind == recorded and append == committed))
+        register.read_live <= register.read_budget
+        register.durable_live <= register.durable_budget
+        register.system_live <= register.system_budget
 }
 
 rule SelectRecoveryBase {
