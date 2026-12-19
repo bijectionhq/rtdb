@@ -18,6 +18,7 @@ pub mod version_ceiling;
 pub mod scoped_head;
 pub mod seat;
 pub mod segment_continuity;
+pub mod served;
 pub mod signed_time;
 pub mod ended;
 pub mod terminal;

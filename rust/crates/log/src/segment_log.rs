@@ -230,6 +230,16 @@ impl SeatedLog {
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
+    /// Keeps `position`, served now from this seat's database, as a claim on its segment's unended tail
+    /// ([`crate::served`]). A position below the segment's base was read from sealed predecessors and is no claim on it.
+    pub fn serve(&self, position: Lsn) {
+        let segment = self.segment();
+        if position < segment.genesis.base {
+            return;
+        }
+        self.log.revocations().serve(self.log.database(), segment.id, logkeeper_contract::ServedClaim { position });
+    }
+
     /// Local settlement gate. A verified historical observation stays historical even
     /// if recovery has since installed a live capability on this seat.
     pub fn require_current(&self) -> SegmentLogResult<()> {

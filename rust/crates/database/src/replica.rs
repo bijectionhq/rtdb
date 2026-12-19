@@ -14,6 +14,12 @@
 //! segment, or when it was opened on a parked database whose head names no segment, it follows no further and
 //! publishes that it [ended](AppliedHead::ended): its holder opens the database afresh for the next read.
 //!
+//! Until that segment's end is recorded the replica reads an unended tail: it counts keepers' answers without any loss
+//! certificate, so a position it serves may rest on a store a later declared loss revokes (residual R-04a of X-4). Each
+//! position it publishes from the segment is kept as a served claim in its pool's [`rtdb_log::served::Revocations`],
+//! which outlives the replica; once fenced, the replica reads the head, and every checked head read settles the claims,
+//! raising one incident for each a declared loss revokes.
+//!
 //! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
 
@@ -415,6 +421,11 @@ struct Replica {
 impl Replica {
     fn publish(&self) {
         let snapshot = AppliedHead::of(&self.follower, &self.services, self.ended);
+        if snapshot.fault.is_none() && snapshot.head.is_some()
+            && let Some(seat) = self.follower.db_log().seat()
+        {
+            seat.serve(snapshot.position);
+        }
         let applied = snapshot.position;
         self.positions.send_if_modified(|position| {
             let moved = *position != applied;
@@ -501,7 +512,9 @@ impl Replica {
                     match waited {
                         Ok(()) => self.catch_up_and_publish(None, &mut retry_at).await,
                         Err(error) => {
-                            self.handle_catch_up_error(error, &mut retry_at);
+                            if self.handle_catch_up_error(error, &mut retry_at) {
+                                self.settle_served().await;
+                            }
                             self.publish();
                         }
                     }
@@ -528,6 +541,20 @@ impl Replica {
         }
     }
 
+    /// The followed segment was fenced: reads the head once, so that an end it records settles what this replica served
+    /// ([`rtdb_log::checked_head`]). A head that still names the segment, or a failed read, leaves the claims to the
+    /// database's next checked head read.
+    async fn settle_served(&self) {
+        let Some(seat) = self.follower.db_log().seat() else { return };
+        let settled = match seat.log.head().await {
+            Ok(head) => rtdb_log::checked_head(&seat.log, &head.value),
+            Err(error) => Err(rtdb_log::log_error(error)),
+        };
+        if let Err(error) = settled {
+            tracing::debug!(code = %error.code.name, "The fenced replica could not read its head; the next checked head read settles what it served");
+        }
+    }
+
     async fn catch_up_and_publish(&mut self, target: Option<Lsn>, retry_at: &mut Option<Tick>) {
         let caught_up = match target {
             Some(lsn) => {
@@ -540,19 +567,25 @@ impl Replica {
             }
             None => self.follower.catch_up_head().await.map(drop),
         };
-        if let Err(error) = caught_up {
-            self.handle_catch_up_error(error, retry_at);
+        if let Err(error) = caught_up
+            && self.handle_catch_up_error(error, retry_at)
+        {
+            self.settle_served().await;
         }
         self.publish();
     }
 
-    fn handle_catch_up_error(&mut self, error: Anomaly, retry_at: &mut Option<Tick>) {
+    /// Answers whether the followed segment was fenced just now.
+    fn handle_catch_up_error(&mut self, error: Anomaly, retry_at: &mut Option<Tick>) -> bool {
         if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
+            let fenced_now = !self.ended;
             self.ended = true;
+            return fenced_now;
         } else if self.follower.regressed().is_none() {
             tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
             *retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
         }
+        false
     }
 
     /// Catches up to the log head now and answers the writer head's basis and stream version. A fenced log still

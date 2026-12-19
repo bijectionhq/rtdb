@@ -135,8 +135,12 @@ pub fn write_error(error: WriteError) -> Anomaly {
 /// - an `End`'s cause is `Lost` and its basis is not a declared loss's, or the other way round.
 ///
 /// A `Hot` value passes: keepers and the genesis walk check its genesis.
+/// Checks `head`, a head of `log`'s database, and settles by it every tail of the database this process served before
+/// its end was recorded ([`crate::served::Revocations::settle`]): only a checked head names a loss's frontier.
 pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
-    log.check_head(head).map_err(|_| fence_refused())
+    log.check_head(head).map_err(|_| fence_refused())?;
+    log.revocations().settle(log.database(), head);
+    Ok(())
 }
 
 pub fn no_writer() -> Anomaly {

@@ -830,6 +830,11 @@ impl WriterCore {
     fn install_committed(&mut self, state: Committed) {
         let state = state.with_frame_facts(self.db_log.facts());
         let head = state.head;
+        if let Some(seat) = self.db_log.seat() {
+            // What a quorum acknowledged before the segment's end is recorded is served from an unended tail: kept as a
+            // claim before any reader can see the position.
+            seat.serve(head);
+        }
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.seat.phase.install(state);
         self.publish_exact_mirror();

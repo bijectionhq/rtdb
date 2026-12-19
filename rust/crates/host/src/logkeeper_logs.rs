@@ -138,6 +138,9 @@ pub(crate) struct LogkeeperLogs {
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
     advances: advance_reads::AdvanceReads,
+    /// What this node served from unended tails, shared by every pool log it addresses, so the claims a seat of one
+    /// pool log kept are settled by a head another reads ([`rtdb_log::served`]).
+    revocations: Arc<rtdb_log::served::Revocations>,
 }
 
 /// How often a node re-reads the keeper hints.
@@ -284,6 +287,7 @@ impl LogkeeperLogs {
             recovery,
             cell_write_fence,
             advances: advance_reads::AdvanceReads::new(),
+            revocations: Arc::default(),
         }))
     }
 
@@ -307,7 +311,8 @@ impl PoolLogs for LogkeeperLogs {
         let log = PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
             .with_clock_bounds(self.limits.clock_bounds)
             .with_scoped_heads(self.tier.scoped_heads())
-            .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation));
+            .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation))
+            .with_revocations(Arc::clone(&self.revocations));
         let log = match &self.recovery {
             Some(shipper) => log.with_recovery_history(shipper.clone()),
             _ => log,

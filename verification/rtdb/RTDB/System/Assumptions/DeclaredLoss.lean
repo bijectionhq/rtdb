@@ -26,46 +26,29 @@ theorem no_quorum_after_declared_loss {role : StreamRole} {Keeper Zone : Type} [
   rw [permanentlySilent atTime afterDeclaration keeper member gone] at responding
   contradiction
 
-/-! ## The X-4 residue (R-04a), a Settlement theorem
+/-! ## The X-4 residue (R-04a), raised by RTDB's replica
 
 A process that counts keepers' answers for the lost segment without having verified the `End`'s
-`LossCertificate` (the segment's writer before it reads the `End`, a reader of its unended tail) may count a
-named member's store that returned with its old disk. No premise says this does not happen. What such a process
-read is a written `Logkeeper.Settlement` record whose line `i` claims the record `x` at position `p`; the `End`'s
-durable point (`rtdb_log::lost_end::LostEnd::durable`, Logkeeper `DurablePoint::through`) is the loss frontier, and
-the loss observes every line by it. A holder of the certificate counts no answer of the lost segment at all: it reads
-the segment only through the `End`, whose settlement answers `Lost` (`LostClaim.covered`). -/
+`LossCertificate` may count a named member's store that returned with its old disk. No premise says this does not
+happen. RTDB's reader of an unended tail is the followed database's replica (`rtdb_database::replica::Replica`): each
+position it publishes from its writer's hot segment is a claim it served, kept as Logkeeper's single-claim record
+`Settlement.Frontier.served segment (p, ())` (Rust `logkeeper_contract::ServedTail::serve`, held by
+`rtdb_log::served::Revocations` for the process, not the replica). Every checked head read of the database
+(`rtdb_log::checked_head`) settles it by the head's `TailEnd`: a declared loss's frontier is its `RootBasis::Lost`
+durable point. By `Settlement.Frontier.served_settles` the record is never retracted, a claim above the frontier
+raises exactly one incident through `Revocations`, the one sink, and none at or below it or on a second settlement.
+A holder of the certificate never counts a revoked store (`Settlement.Append.holder_counts_no_revoked_store`).
 
-/-- **R-04a as a theorem.** After the declared loss, the reader's record is never retracted; the claim at `p` keeps
-its decision iff the restart image holds it, which for a claim the log held is exactly `p ≤ durable`
-(`Settlement.Frontier.survives_iff`); otherwise it is revoked, and a reader that kept the record would list exactly one
-incident for it. No RTDB reader keeps its served positions of an unended tail, so RTDB raises none (residual R-04a): the
-theorem decides which claims the loss revokes.
-Rust: `law::claim_survives_loss` computes `LostClaim.covered`, which `rtdb_log::seat::settlement_agrees` reads. -/
-theorem unended_tail_reader_settles_by_frontier {Statement Rec : Type} [DecidableEq Rec]
-    (spec : Logkeeper.Settlement.Spec (Nat × Rec)) (reader : Logkeeper.Settlement.Writer Statement (Nat × Rec))
-    {read : Logkeeper.Settlement.Record Statement (Nat × Rec)} (served : reader.record = some read)
-    (log : List Rec) (durable i p : Nat) (x : Rec) (inLog : Logkeeper.Settlement.Frontier.Holds log p x)
-    (claimed : reader.lines[i]? = some (.decided (p, x))) (fresh : i ∉ reader.incidents) :
-    (reader.step spec i (Logkeeper.Settlement.Frontier.lossVerdict durable (p, x))).record = some read ∧
-    ((reader.step spec i (Logkeeper.Settlement.Frontier.lossVerdict durable (p, x))).lines[i]? =
-        some (.decided (p, x)) ↔
-      Logkeeper.Settlement.Frontier.Holds (Logkeeper.Settlement.Frontier.restart log durable) p x) ∧
-    ((reader.step spec i (Logkeeper.Settlement.Frontier.lossVerdict durable (p, x))).lines[i]? = some .revoked ↔
-      ¬ p ≤ durable) ∧
-    (reader.step spec i (Logkeeper.Settlement.Frontier.lossVerdict durable (p, x))).incidents =
-      (if p ≤ durable then reader.incidents else i :: reader.incidents) :=
-  Logkeeper.Settlement.Frontier.loss_settles spec reader served log durable i p x inLog claimed fresh
+The Phase 19 restatement `unended_tail_reader_settles_by_frontier` was `Frontier.loss_settles` with its variables
+renamed and bound to no RTDB reader; it is deleted, and the reader it named is now the replica above. -/
 
-/-- Control: the residue is not empty, so it is no premise to be discharged. A reader served `(2, 20)` and
-`(3, 30)` from the unended tail; the loss's durable point is 2. The claim at 3 raises one incident; the claim at 2
-raises none. -/
+/-- Control: the residue is not empty, so it is no premise to be discharged. The replica served positions 2 and 3
+of its segment; the loss's durable point is 2. The claim at 3 raises one incident, the claim at 2 none. -/
 theorem control_residue_raises_an_incident_above_the_frontier :
-    let reader : Logkeeper.Settlement.Writer Unit (Nat × Nat) :=
-      ⟨(), [.decided (2, 20), .decided (3, 30)], some ⟨(), [(2, 20), (3, 30)], 0⟩, []⟩
-    let spec : Logkeeper.Settlement.Spec (Nat × Nat) := ⟨fun _ => true, fun _ => 0⟩
-    (reader.step spec 1 (Logkeeper.Settlement.Frontier.lossVerdict 2 (3, 30))).incidents = [1] ∧
-      (reader.step spec 0 (Logkeeper.Settlement.Frontier.lossVerdict 2 (2, 20))).incidents = [] := by
+    ((Logkeeper.Settlement.Frontier.served () ((3 : Nat), ())).step Logkeeper.Settlement.Frontier.claimSpec 0
+        (Logkeeper.Settlement.Frontier.lossVerdict 2 (3, ()))).incidents = [0] ∧
+      ((Logkeeper.Settlement.Frontier.served () ((2 : Nat), ())).step Logkeeper.Settlement.Frontier.claimSpec 0
+        (Logkeeper.Settlement.Frontier.lossVerdict 2 (2, ()))).incidents = [] := by
   decide
 
 /-! ## X-10, composed: `aLoss` keeps an acknowledged segment unlost -/

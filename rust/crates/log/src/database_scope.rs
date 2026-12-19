@@ -646,6 +646,9 @@ pub struct PoolLog {
     clock_bounds: ClockBounds,
     policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
+    /// What this process served from unended tails, and the incidents their settlements raised: one per process, given
+    /// by [`Self::with_revocations`]; a pool log built alone has its own.
+    revocations: Arc<crate::served::Revocations>,
 }
 
 fn join_clock_bounds(a: ClockBounds, b: ClockBounds) -> ClockBounds {
@@ -689,6 +692,7 @@ impl PoolLog {
             clock_bounds: limits.clock_bounds,
             policy_floor: Arc::new(std::sync::Mutex::new(limits.clock_bounds)),
             observed_clock_bounds: Arc::new(std::sync::Mutex::new(None)),
+            revocations: Arc::default(),
         }
     }
 
@@ -774,7 +778,17 @@ impl PoolLog {
         self
     }
 
+    /// Shares `revocations` with every other pool log of the process, so a claim one seat kept is settled by any checked
+    /// head read of its database.
+    pub fn with_revocations(mut self, revocations: Arc<crate::served::Revocations>) -> Self {
+        self.revocations = revocations;
+        self
+    }
+
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
+
+    /// What this process served from the pool's unended tails ([`crate::served`]).
+    pub fn revocations(&self) -> &Arc<crate::served::Revocations> { &self.revocations }
 
     /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
     pub async fn lost_end(&self, db: Uuid) -> Result<Option<crate::lost_end::LostEnd>> {
@@ -811,6 +825,7 @@ impl PoolLog {
             clock_bounds: self.clock_bounds,
             policy_floor: Arc::clone(&self.policy_floor),
             observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
+            revocations: Arc::clone(&self.revocations),
         }
     }
 }
@@ -838,6 +853,7 @@ pub struct DatabaseLog {
     clock_bounds: ClockBounds,
     policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
+    revocations: Arc<crate::served::Revocations>,
 }
 
 impl DatabaseLog {
@@ -915,6 +931,7 @@ impl DatabaseLog {
             clock_bounds: self.clock_bounds,
             policy_floor: Arc::clone(&self.policy_floor),
             observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
+            revocations: Arc::clone(&self.revocations),
         }
     }
 
@@ -1017,6 +1034,9 @@ impl DatabaseLog {
     pub fn database(&self) -> Uuid {
         log_address::database(&self.db)
     }
+
+    /// What this process served from the pool's unended tails ([`crate::served`]), shared with the pool.
+    pub fn revocations(&self) -> &Arc<crate::served::Revocations> { &self.revocations }
 
     pub fn recovery_shipper(&self) -> Option<&SegmentShipper> {
         self.recovery.as_ref()
