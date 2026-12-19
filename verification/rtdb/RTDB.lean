@@ -63,6 +63,7 @@ import RTDB.Read.FrozenReceipt
 import RTDB.Read.Readback
 import RTDB.Read.Visibility
 import RTDB.Read.VisibleWindow
+import RTDB.Read.Sections
 import RTDB.Recovery.Controls
 import RTDB.Recovery.Cover
 import RTDB.Recovery.CoverLedger
