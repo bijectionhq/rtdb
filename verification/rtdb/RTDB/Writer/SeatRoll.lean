@@ -284,9 +284,11 @@ theorem different_quorums_can_recover_different_unacknowledged_tails :
 (`spec/writer.allium` Seat lifecycle). Which phase a failure leaves the writer in, over every schedule, is lane 01's
 `RTDB.System.Multi.Schedule` (`settled`, `serving_not_owed`, `recovering_armed`, `retry_progress`, `fence_withdraws`,
 with controls `Schedule.Control.roll_strands` for `9f760b4312` and `idle_unarmed`, `fence_stranded` for `7b1fb9d5c8`);
-`WriterSettled` below is what those laws give a phase, taken as a hypothesis rather than modelled again.
+`WriterSettled` below is what those laws give a phase, taken as a hypothesis rather than modelled again, and
+`Schedule.writer_settled` derives it at every reachable writer state (`Schedule.no_stranded_seat` composes the two).
 This section proves the residency half: every verdict the node residency takes over a held seat is a function of its
-occupancy, so a settled writer's seat is released, redirected, or held by a writer that serves or retries. -/
+occupancy, so a settled writer's seat is released, redirected, held by a writer that serves or retries, or held by a
+writer whose roll is in flight (which `Schedule.roll_resolves` settles). -/
 
 inductive Phase where
   | unseated
@@ -324,18 +326,22 @@ def Occupancy.releases : Occupancy → Nat → Bool
   | .handedOff, _ => false
   | .vacated, _ => true
 
-/-- What lane 01's `Schedule.settled` gives the writer phase at every reachable state: a serving writer owes no
-boundary cut (`serving_not_owed`) and a recovering one owes none and has its retry armed (`recovering_armed`). -/
-structure WriterSettled (phase : Phase) (owed armed : Bool) : Prop where
-  serving : ∀ epoch, phase = .serving epoch → owed = false
+/-- What `Schedule.settled` gives the writer phase at every reachable state (`Schedule.writer_settled`): a serving
+writer with no roll in flight owes no boundary cut (`serving_not_owed`), and a recovering one owes none and has its
+retry armed (`recovering_armed`). A serving writer whose roll is in flight owes its boundary cut
+(`Schedule.Control.roll_in_flight`), so `serving` assumes `rolling = false`. -/
+structure WriterSettled (phase : Phase) (rolling owed armed : Bool) : Prop where
+  serving : ∀ epoch, phase = .serving epoch → rolling = false → owed = false
   recovering : ∀ epoch, phase = .recovering epoch → owed = false ∧ armed = true
 
 /-- No stranded seat: the seat of a settled writer, held by residency at `held`, is released, redirects to a successor,
-serves with no boundary owed, or recovers with its retry armed. -/
-theorem failure_settles (phase : Phase) (owed armed : Bool) (held : Nat) (settled : WriterSettled phase owed armed) :
+serves with no boundary owed, recovers with its retry armed, or serves with its roll in flight. -/
+theorem failure_settles (phase : Phase) (rolling owed armed : Bool) (held : Nat)
+    (settled : WriterSettled phase rolling owed armed) :
     (occupancy phase).releases held = true ∨ occupancy phase = .handedOff ∨
       (phase = .serving held ∧ owed = false) ∨
-      (phase = .recovering held ∧ owed = false ∧ armed = true) := by
+      (phase = .recovering held ∧ owed = false ∧ armed = true) ∨
+      (phase = .serving held ∧ rolling = true) := by
   cases phase with
   | unseated => exact Or.inl rfl
   | vacant epoch => exact Or.inl rfl
@@ -344,12 +350,14 @@ theorem failure_settles (phase : Phase) (owed armed : Bool) (held : Nat) (settle
   | serving epoch =>
       by_cases same : epoch = held
       · subst same
-        exact Or.inr (Or.inr (Or.inl ⟨rfl, settled.serving epoch rfl⟩))
+        cases rolling with
+        | false => exact Or.inr (Or.inr (Or.inl ⟨rfl, settled.serving epoch rfl rfl⟩))
+        | true => exact Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩)))
       · exact Or.inl (by simp [occupancy, Occupancy.releases, same])
   | recovering epoch =>
       by_cases same : epoch = held
       · subst same
-        exact Or.inr (Or.inr (Or.inr ⟨rfl, settled.recovering epoch rfl⟩))
+        exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, settled.recovering epoch rfl⟩)))
       · exact Or.inl (by simp [occupancy, Occupancy.releases, same])
 
 /-- Every residency verdict follows occupancy: released exactly when neither held nor handed off. -/

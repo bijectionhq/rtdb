@@ -1,3 +1,5 @@
+import RTDB.Writer.SeatRoll
+
 set_option autoImplicit false
 
 /-!
@@ -1097,11 +1099,6 @@ theorem cold_replacement_due {w : W} (h : Reachable fixed w) (s : w.rs.stored = 
 theorem recovering_armed {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) : w.armed = true :=
   (settled h).armed r
 
-/-- What `RTDB.Writer.SeatRoll.WriterSettled` takes for a recovering writer. -/
-theorem recovering_settled {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) :
-    w.rs.owed = false ∧ w.armed = true :=
-  ⟨serving_not_owed h (Or.inr r), recovering_armed h r⟩
-
 /-- History 4: from any recovering writer, a recovered retry serves and a fenced
     retry withdraws. -/
 theorem retry_progress {w : W} (h : Reachable fixed w) (r : w.phase = .recovering) :
@@ -1119,6 +1116,92 @@ theorem retry_progress {w : W} (h : Reachable fixed w) (r : w.phase = .recoverin
 /-- History 4: fence evidence leaves the writer withdrawn until a new claim. -/
 theorem fence_withdraws {w : W} (h : Reachable fixed w) (f : w.fenced = true) : w.phase = .withdrawn :=
   (settled h).fenced f
+
+/-! ## The seat lifecycle bridge
+
+`RTDB.Writer.SeatRoll` judges residency over the seat phase and takes `WriterSettled` as its hypothesis.
+`writer_settled` derives it from `settled` at every reachable state: its `serving` field is `Inv.seated` for a free
+serving writer (`serving_not_owed`), and its `recovering` field is `Inv.seated` with `Inv.armed`
+(`serving_not_owed`, `recovering_armed`).
+A serving writer with a roll in flight does owe its boundary cut (`Control.roll_in_flight`); `roll_resolves` shows
+that from every such reachable state the cut serves with nothing owed and a failed cut withdraws. -/
+
+theorem exec_append (fx : Fixes) (w : W) (xs ys : List Event) :
+    exec fx w (xs ++ ys) = exec fx (exec fx w xs) ys := by
+  induction xs generalizing w with
+  | nil => rfl
+  | cons e es ih => exact ih (step fx w e)
+
+theorem reachable_step {fx : Fixes} {w : W} (h : Reachable fx w) (e : Event) : Reachable fx (step fx w e) := by
+  obtain ⟨es, rfl⟩ := h
+  show ∃ xs, exec fx init xs = step fx (exec fx init es) e
+  exact ⟨es ++ [e], exec_append fx init es [e]⟩
+
+/-- The seat phase of the writer at its incarnation's epoch (`SeatPhase`): serving and recovering writers occupy
+    the seat; a fence, a failed roll or recovery and a withdrawal vacate it; a park parks it. -/
+def W.seatPhase (w : W) (epoch : Nat) : _root_.RTDB.Writer.SeatRoll.Phase :=
+  match w.phase with
+  | .serving => .serving epoch
+  | .recovering => .recovering epoch
+  | .withdrawn => .vacant epoch
+  | .parked => .parked epoch
+
+theorem seatPhase_serving {w : W} {epoch e : Nat} (p : w.seatPhase epoch = .serving e) : w.phase = .serving := by
+  cases hw : w.phase <;> simp [W.seatPhase, hw] at p ⊢
+
+theorem seatPhase_recovering {w : W} {epoch e : Nat} (p : w.seatPhase epoch = .recovering e) :
+    w.phase = .recovering := by
+  cases hw : w.phase <;> simp [W.seatPhase, hw] at p ⊢
+
+/-- `Schedule.settled` gives `SeatRoll.WriterSettled` at every reachable state and any epoch. -/
+theorem writer_settled {w : W} (h : Reachable fixed w) (epoch : Nat) :
+    _root_.RTDB.Writer.SeatRoll.WriterSettled (w.seatPhase epoch) w.rolling w.rs.owed w.armed where
+  serving := fun _ p r => serving_not_owed h (Or.inl ⟨seatPhase_serving p, r⟩)
+  recovering := fun _ p =>
+    ⟨serving_not_owed h (Or.inr (seatPhase_recovering p)), recovering_armed h (seatPhase_recovering p)⟩
+
+/-- A roll in flight settles: from every reachable serving writer whose boundary cut is owed and in flight, the cut
+    serves with no boundary owed, and a failed cut withdraws. -/
+theorem roll_resolves {w : W} (h : Reachable fixed w) (s : w.phase = .serving) (r : w.rolling = true) :
+    ((step fixed w .boundaryCut).phase = .serving ∧ (step fixed w .boundaryCut).rolling = false ∧
+        (step fixed w .boundaryCut).rs.owed = false) ∧
+      (step fixed w .boundaryFails).phase = .withdrawn := by
+  have rolls : w.phase = .serving ∧ w.rolling = true := ⟨s, r⟩
+  have cut : step fixed w .boundaryCut = { w.emit .boundary with rolling := false } := by
+    show (if w.phase = .serving ∧ w.rolling = true then { w.emit .boundary with rolling := false } else w) = _
+    rw [ite_eq_left rolls]
+  have fails : (step fixed w .boundaryFails).phase = .withdrawn := by
+    show (if w.phase = .serving ∧ w.rolling = true then
+      (if fixed.rollWithdraws = true ∨ w.log.isEmpty = true then
+        { w with phase := .withdrawn, armed := false, rolling := false }
+       else { w with rolling := false }) else w).phase = .withdrawn
+    have withdraws : fixed.rollWithdraws = true ∨ w.log.isEmpty = true := Or.inl rfl
+    rw [ite_eq_left rolls, ite_eq_left withdraws] <;> rfl
+  have phase : (step fixed w .boundaryCut).phase = .serving := by
+    rw [cut]
+    exact s
+  have rolling : (step fixed w .boundaryCut).rolling = false := by
+    rw [cut] <;> rfl
+  exact ⟨⟨phase, rolling, serving_not_owed (reachable_step h .boundaryCut) (Or.inl ⟨phase, rolling⟩)⟩, fails⟩
+
+/-- No stranded seat over every schedule: the seat a reachable writer projects to at `epoch`, held by residency at
+    `held`, is released, redirects, serves with no boundary owed, recovers with its retry armed, or has a roll in
+    flight whose boundary cut serves with nothing owed and whose failure withdraws. -/
+theorem no_stranded_seat {w : W} (h : Reachable fixed w) (epoch held : Nat) :
+    (_root_.RTDB.Writer.SeatRoll.occupancy (w.seatPhase epoch)).releases held = true ∨
+      _root_.RTDB.Writer.SeatRoll.occupancy (w.seatPhase epoch) = .handedOff ∨
+      (w.seatPhase epoch = .serving held ∧ w.rs.owed = false) ∨
+      (w.seatPhase epoch = .recovering held ∧ w.rs.owed = false ∧ w.armed = true) ∨
+      (w.seatPhase epoch = .serving held ∧ w.rolling = true ∧
+        (step fixed w .boundaryCut).rs.owed = false ∧ (step fixed w .boundaryFails).phase = .withdrawn) := by
+  rcases _root_.RTDB.Writer.SeatRoll.failure_settles (w.seatPhase epoch) w.rolling w.rs.owed w.armed held
+      (writer_settled h epoch) with released | handed | serving | recovering | ⟨p, r⟩
+  · exact Or.inl released
+  · exact Or.inr (Or.inl handed)
+  · exact Or.inr (Or.inr (Or.inl serving))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl recovering)))
+  · have resolved := roll_resolves h (seatPhase_serving p) r
+    exact Or.inr (Or.inr (Or.inr (Or.inr ⟨p, r, resolved.1.2.2, resolved.2⟩)))
 
 /-! ## Negative controls
 
@@ -1237,6 +1320,32 @@ theorem blind_republish :
       replay verify (exec fixed init lostThenRetry).base (exec fixed init lostThenRetry).log =
         some (exec fixed init lostThenRetry).rs := by
   decide
+
+/-- The counterexample to `WriterSettled` before it took `rolling`: on the fixed writer, a roll in flight serves
+    while it owes its boundary cut. -/
+theorem roll_in_flight :
+    (exec fixed init [.roll]).phase = .serving ∧ (exec fixed init [.roll]).rolling = true ∧
+      (exec fixed init [.roll]).rs.owed = true :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- `9f760b4312`'s failed roll: serving, no roll in flight, boundary still owed. -/
+def strandedRoll : W := exec before9f760 init [.roll, .boundaryFails]
+
+/-- `7b1fb9d5c8`'s idle interrupt: recovering with no retry armed. -/
+def idleInterrupt : W := exec before7b1fb init [.interrupt]
+
+/-- States only the pre-fix revisions reach do not yield `SeatRoll.WriterSettled`, so `writer_settled` reads the
+    fixes `9f760b4312` and `7b1fb9d5c8`. -/
+theorem unsettled :
+    ¬ _root_.RTDB.Writer.SeatRoll.WriterSettled (strandedRoll.seatPhase 0) strandedRoll.rolling
+        strandedRoll.rs.owed strandedRoll.armed ∧
+      ¬ _root_.RTDB.Writer.SeatRoll.WriterSettled (idleInterrupt.seatPhase 0) idleInterrupt.rolling
+        idleInterrupt.rs.owed idleInterrupt.armed := by
+  constructor
+  · intro s
+    exact absurd (s.serving 0 rfl rfl) (by decide)
+  · intro s
+    exact absurd (s.recovering 0 rfl).2 (by decide)
 
 end Control
 
