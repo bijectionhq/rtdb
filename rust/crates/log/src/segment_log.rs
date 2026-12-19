@@ -232,6 +232,8 @@ impl SeatedLog {
 
     /// Keeps `position`, served now from this seat's database, as a claim on its segment's unended tail
     /// ([`crate::served`]). A position below the segment's base was read from sealed predecessors and is no claim on it.
+    /// A fenced seat still keeps what it serves: a writer installs what a quorum acknowledged before the fence, and a
+    /// reader sees it, so refusing would leave a served position unclaimed; a tail its loss already revoked adds nothing.
     pub fn serve(&self, position: Lsn) {
         let segment = self.segment();
         if position < segment.genesis.base {

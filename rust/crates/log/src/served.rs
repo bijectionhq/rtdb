@@ -11,7 +11,9 @@
 //!
 //! Every checked head read of the database settles its tails ([`crate::checked_head`]): an open head keeps them, an end
 //! with no loss keeps the claim and drops the tail, and a declared loss whose frontier is below the claim raises one
-//! [`RevocationIncident`], here and nowhere else, then drops the tail. A second settlement raises nothing.
+//! [`RevocationIncident`], here and nowhere else, and keeps the tail as revoked. A second settlement, or a serve from
+//! the lost segment after it (a replica or writer that read past the fence), raises nothing: the revoked tail is final.
+//! Revoked tails are kept for the process's life, one per lost segment served.
 
 use std::collections::HashMap;
 
@@ -22,7 +24,8 @@ use parking_lot::Mutex;
 use uuid::Uuid;
 
 /// Passive Object: the served tails of every database this process served before its segment ended, and the incidents
-/// their settlements raised. One per [`crate::PoolLog`], shared by every [`crate::DatabaseLog`] it builds.
+/// their settlements raised. One per node, given to every [`crate::PoolLog`] it builds
+/// ([`crate::PoolLog::with_revocations`]) and shared by every [`crate::DatabaseLog`] they build.
 #[derive(Default)]
 pub struct Revocations {
     tails: Mutex<HashMap<Uuid, HashMap<SegmentId, ServedTail>>>,
@@ -46,7 +49,7 @@ impl Revocations {
             TailSettled::Open => true,
             TailSettled::Final { revoked: now } => {
                 revoked.extend(now);
-                false
+                tail.revoked()
             }
         });
         if served.is_empty() {
@@ -60,7 +63,9 @@ impl Revocations {
     pub fn raised(&self) -> Vec<(Uuid, RevocationIncident)> { self.raised.lock().clone() }
 
     /// The tails whose segment's end no checked head has recorded yet: claims kept, none settled.
-    pub fn open(&self) -> usize { self.tails.lock().values().map(HashMap::len).sum() }
+    pub fn open(&self) -> usize {
+        self.tails.lock().values().flat_map(HashMap::values).filter(|tail| !tail.revoked()).count()
+    }
 }
 
 /// The one sink: an incident is recorded with its database and reported once.
@@ -123,7 +128,10 @@ mod tests {
             "one incident per served tail, naming the highest position served",
         );
         assert_eq!(revocations.raised().len(), 2);
-        assert!(revocations.settle(db, &head).is_empty(), "the tail was settled and dropped: nothing is raised twice");
+        assert!(revocations.settle(db, &head).is_empty(), "the tail was settled: nothing is raised twice");
+        revocations.serve(db, SegmentId(5), ServedClaim { position: Lsn(3) });
+        assert!(revocations.settle(db, &head).is_empty(), "a serve from the lost segment after it adds nothing");
+        assert_eq!(revocations.raised().len(), 2);
         assert_eq!(revocations.open(), 1, "another database's tail stays open");
     }
 

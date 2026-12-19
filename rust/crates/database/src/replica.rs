@@ -421,7 +421,8 @@ struct Replica {
 impl Replica {
     fn publish(&self) {
         let snapshot = AppliedHead::of(&self.follower, &self.services, self.ended);
-        if snapshot.fault.is_none() && snapshot.head.is_some()
+        // Once ended the replica serves nothing new: its holder reopens the database, and its claim was settled.
+        if !self.ended && snapshot.fault.is_none() && snapshot.head.is_some()
             && let Some(seat) = self.follower.db_log().seat()
         {
             seat.serve(snapshot.position);
