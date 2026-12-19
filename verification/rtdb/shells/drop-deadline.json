@@ -33,7 +33,7 @@
         "rust/crates/cell-records/src/records/drop.rs"
       ],
       "require": {
-        "the per-pool drop CAS preserves and returns its first record": "ControlFamily::DropEvidence\\.key\\(pool\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)[\\s\\S]*?let\\s+key\\s+=\\s+self\\.drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+self\\.drops\\(\\)\\.create\\(\\&key,\\s+record\\)\\.await\\?\\s+\\{\\s+CasOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+CasOutcome::Conflict\\s+=>\\s+self\\s*\\.drops\\(\\)\\s*\\.read\\(\\&key\\)\\s*\\.await\\?\\s*\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
+        "the per-pool drop CAS preserves and returns its first record": "let\\s+mut\\s+prepared\\s+=\\s+reg\\.prepare_create\\(&key,\\s+record\\)\\?;\\s+match\\s+reg\\.send\\(&mut\\s+prepared\\)\\.await\\?\\s+\\{\\s+SendOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+SendOutcome::NotApplied\\s+=>\\s+reg\\s+\\.read\\(&key\\)\\s+\\.await\\?\\s+\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)[\\s\\S]*?Ok\\(WriteSettlement::Applied\\(_\\)\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+Ok\\(WriteSettlement::NotApplied\\(Some\\(existing\\)\\)\\)\\s+=>\\s+Ok\\(existing\\.value\\),"
       },
       "forbid": {
         "dropped registers do not expose a full-pool listing scan": "\\bfn\\s+drop_ids\\b"
@@ -77,7 +77,7 @@
         "the register disposal invitation precedes removal of the drop deadline": "let marker = DueMarker::of_db\\(pool\\.clone\\(\\), 0, DueKind::RegisterDisposal, db\\);\\s*registers\\.timers\\(\\)\\.arm\\(&marker, \"disposal\"\\)\\.await\\?;\\s*drops\\.forget_drop\\(pool, db\\)\\.await\\?;",
         "control checks the exact invitation and retained drop record before cleanup": "let claim = match self\\.0\\.timers\\(\\)\\.invitation\\(&marker\\)\\.await\\? \\{\\s*Invitation::Absent => None,\\s*Invitation::Armed \\{ claim \\} => claim,\\s*\\};[\\s\\S]*?if self\\.0\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
         "control disposes only for the node holding the invitation's claim from a due shard it ranks first for": "if !claim\\.is_some_and\\(\\|claim\\| claim\\.node == \\*node && owners\\.ranks_first\\(pool, node, &claim\\.shard\\.rank_key\\(pool\\), now\\)\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_cell_records::errors::REGISTER_DISPOSAL_NOT_OWNER,[\\s\\S]*?\\}\\s*if self\\.0\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
-        "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left": "DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,\\s*DropProof::Disposed => Ok\\(\\(\\)\\),\\s*DropProof::Unproven => Err\\([\\s\\S]*?async fn drop_proven\\(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db\\) -> Result<DropProof> \\{\\s*let Some\\(head\\) = heads\\.head\\(pool, db\\)\\.await\\? else \\{ return Ok\\(DropProof::Unproven\\) \\};[\\s\\S]*?match LogEnded::read\\(self\\.0\\.directory\\(\\)\\.shared\\(\\), cell, db\\.0, &head\\.value\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(DropProof::Proven \\{ selected_predecessor \\}\\),[\\s\\S]*?if bound_pool != \\*pool && self\\.names_as_its_own\\(&bound_pool, name, db\\)\\.await\\? \\{\\s*named_elsewhere = Some\\(bound_pool\\);\\s*continue;\\s*\\}[\\s\\S]*?if let Some\\(elsewhere\\) = named_elsewhere \\{\\s*return Err\\("
+        "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left": "DropProof::Proven\\s+\\{\\s+selected_predecessor\\s+\\}\\s+=>\\s+self\\.dispose_registers\\(cell,\\s+pool,\\s+db,\\s+selected_predecessor\\)\\.await,\\s+DropProof::Disposed\\s+=>\\s+Ok\\(\\(\\)\\),\\s+DropProof::Unproven\\s+=>\\s+Err\\([\\s\\S]*?let\\s+head\\s+=\\s+match\\s+heads\\.head\\(pool,\\s+db\\)\\.await\\?\\s+\\{\\s+None\\s+=>\\s+return\\s+Ok\\(DropProof::Unproven\\),[\\s\\S]*?match\\s+LogEnded::read\\(self\\.0\\.directory\\(\\)\\.shared\\(\\),\\s+cell,\\s+db\\.0,\\s+&head\\.value\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+Ok\\(DropProof::Proven\\s+\\{\\s+selected_predecessor\\s+\\}\\),[\\s\\S]*?if\\s+bound_pool\\s+!=\\s+\\*pool\\s+&&\\s+self\\.names_as_its_own\\(&bound_pool,\\s+name,\\s+db\\)\\.await\\?\\s+\\{\\s+named_elsewhere\\s+=\\s+Some\\(bound_pool\\);\\s+continue;\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(elsewhere\\)\\s+=\\s+named_elsewhere\\s+\\{\\s+return\\s+Err\\("
       },
       "forbid": {
         "control has no legacy database disposal queue path": "register-disposal/\\{"
@@ -89,14 +89,6 @@
       ],
       "require": {
         "the disposal collector pages within the margin or with an unreadable deadline": "let\\s+late\\s+=\\s+match\\s+unreadable_by\\s+\\{\\s*Some\\(unreadable_by\\)\\s+=>\\s+super::erasure::within_margin\\(\\&self\\.time,\\s*unreadable_by\\)\\.await,\\s*None\\s+=>\\s+true,\\s*\\};\\s*if\\s+late\\s+\\{\\s*super::erasure::ErasureIncident::DropUnreadableLate\\s+\\{\\s*database,\\s*unreadable_by\\s*\\}\\.raise\\(self\\.storage\\.incidents\\(\\)\\);\\s*\\}\\s*late"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erasure/src/passes/erasure.rs"
-      ],
-      "require": {
-        "the paging margin uses the widened upper bound and pages without a witness": "let\\s+margin\\s+=\\s+i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+time\\.witness_scope\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\(\\)\\s+>=\\s+paging_from\\)"
       }
     },
     {
@@ -140,7 +132,7 @@
         "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
-        "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim": "Self::Claim \\{ by \\} => Some\\(DueClaim \\{ node: by\\.clone\\(\\), shard: from\\.clone\\(\\), rearmed: false \\}\\),\\s*Self::Renew => held,\\s*Self::Succeeded \\| Self::Retry \\| Self::Wait => None,[\\s\\S]*?let claim = attempt\\.claim\\(&work\\.shard, entry\\.body\\.claim\\.clone\\(\\)\\);\\s*let body = MarkerBody \\{ failures, claim, \\.\\.entry\\.body\\.clone\\(\\) \\};\\s*if let Some\\(successor\\) = self\\.replace_occurrence\\(&key, index, work, at, body\\)\\.await\\? \\{[\\s\\S]*?async fn replace_occurrence\\([^\\n]*body: MarkerBody\\)[\\s\\S]*?index\\.value\\.insert\\(later\\.index_key\\(\\), IndexedMarker \\{ generation, shard, body \\}\\);"
+        "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim": "let\\s+claim\\s+=\\s+attempt\\.claim\\(&work\\.shard,\\s+entry\\.body\\.claim\\.clone\\(\\)\\);\\s+let\\s+mut\\s+body\\s+=\\s+MarkerBody\\s+\\{\\s+failures,\\s+claim,\\s+\\.\\.entry\\.body\\.clone\\(\\)\\s+\\};[\\s\\S]*?if\\s+let\\s+Some\\(successor\\)\\s+=\\s+self\\.replace_occurrence\\(&key,\\s+index,\\s+work,\\s+at,\\s+body\\)\\.await\\?\\s+\\{"
       }
     },
     {
@@ -229,7 +221,7 @@
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "forbid": {
-        "a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)": "LEGAL_ERASURE_BOUND|erasure_time::legal_erase_by\\("
+        "a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)": "\\A(?:(?!#\\[cfg\\(test\\)\\]\\s*mod \\w+ \\{)[\\s\\S])*?(?:LEGAL_ERASURE_BOUND|erasure_time::legal_erase_by\\()"
       }
     },
     {

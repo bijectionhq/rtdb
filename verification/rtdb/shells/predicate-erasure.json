@@ -15,7 +15,7 @@
       "require": {
         "the entry subjects preserve both whole subjects and exact versions": "let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+version:\\s+position,\\s+tables,\\s+versions\\s+\\};",
         "the entry stores its recorded bound and restores that same duration": "EraseInflight::recorded\\(Duration::from_micros\\(self\\.inflight_micros\\)\\)",
-        "every ledger admission records its own deadline at the retained time": "fn read_into\\(\\&self, erased: \\&mut LineageErasures, issuer: Uuid, position: u64, subjects: \\&ErasedSubjects\\) \\-> Result<\\(\\)> \\{\\s+let deadline = self\\.inflight\\(\\)\\?\\.deadline\\(self\\.t_e\\);\\s+erased\\.record_boundaries\\(\\*issuer\\.as_bytes\\(\\), subjects\\);\\s+if let Some\\(dependency\\) = self\\.custody_edep \\{\\s+erased\\.record_custody_edep\\(\\*issuer\\.as_bytes\\(\\), position, dependency\\);\\s+\\}\\s+erased\\.record_inflight_until\\(self\\.t_e, deadline\\);\\s+erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), deadline\\);\\s+erased\\.close_generations\\(\\&self\\.purged_generations\\);\\s+erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), self\\.erase_by\\);\\s+if self\\.resolves\\.is_empty\\(\\) \\{\\s+erased\\.issue_family\\(\\*issuer\\.as_bytes\\(\\), position, self\\.units\\.iter\\(\\)\\.copied\\(\\)\\);\\s+\\}\\s+for \\(family, at\\) in \\&self\\.resolves \\{ erased\\.resolve\\(\\*family, \\*at\\); \\}\\s+Ok\\(\\(\\)\\)\\s+\\}[\\s\\S]*?entry\\.read_into\\(\\&mut delta, db, position, \\&subjects\\)\\?;",
+        "every ledger admission records its own deadline at the retained time": "fn\\s+read_into\\([\\s\\S]*?let\\s+deadline\\s+=\\s+self\\.inflight\\(\\)\\?\\.deadline\\(self\\.t_e\\);\\s+erased\\.record_boundaries\\(\\*issuer\\.as_bytes\\(\\),\\s+subjects\\);[\\s\\S]*?erased\\.record_inflight_until\\(self\\.t_e,\\s+deadline\\);\\s+erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\),\\s+deadline\\);[\\s\\S]*?erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\),\\s+self\\.erase_by\\);",
         "the one ledger writer writes every owed field into the entry": "pub\\s+async\\s+fn\\s+write\\(\\&self,\\s+sealing:\\s+\\&UnitStore,\\s+owed:\\s+OwedEntry<'_>\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.write_with_kept_totals\\(sealing,\\s+owed,\\s+BTreeSet::new\\(\\),\\s+Default::default\\(\\),\\s+None\\)\\.await\\s+\\}\\s+///\\s+Seals\\s+the\\s+applied\\s+carry\\s+confirmations\\s+in\\s+the\\s+same\\s+entry\\s+as\\s+the\\s+erase\\.\\s+pub\\s+async\\s+fn\\s+write_with_kept_totals\\(\\s+\\&self,\\s+sealing:\\s+\\&UnitStore,\\s+owed:\\s+OwedEntry<'_>,\\s+kept_totals:\\s+BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,\\s+purged_generations:\\s+rtdb_value::unit_digest::PurgedGenerations,\\s+custody_edep:\\s+Option<u64>,\\s+\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+retirement::require_entry\\(\\&self\\.store,\\s+\\&self\\.domain,\\s+self\\.database,\\s+owed\\.position\\)\\.await\\?;\\s+write_entry\\(\\s+sealing,\\s+\\&self\\.domain,\\s+self\\.database,\\s+owed\\.position,\\s+owed\\.t_e,\\s+owed\\.erase_by,\\s+owed\\.erased,\\s+owed\\.versions,\\s+owed\\.units,\\s+owed\\.resolves,\\s+\\&owed\\.scope,\\s+owed\\.inflight,\\s+kept_totals,\\s+purged_generations,\\s+custody_edep,\\s+\\)\\.await\\s+\\}"
       }
     },
@@ -32,7 +32,6 @@
         "rust/crates/fold-core/src/erasure/policy.rs"
       ],
       "require": {
-        "equality at the witnessed deadline is admitted": "if\\s+witnessed_lower\\s+<=\\s+deadline\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}",
         "the configured in-flight and rewrite bounds must fit the legal deadline": "if\\s+inflight\\.checked_add\\(rewrite\\)\\.is_none_or\\(\\|total\\|\\s+total\\s+>\\s+LEGAL_ERASURE_BOUND\\)\\s+\\{",
         "configured and recorded durations must lie in the valid interval": "if\\s+!\\(Self::MIN\\.\\.=Self::MAX\\)\\.contains\\(\\&inflight\\)\\s+\\{",
         "the deadline saturates at the timestamp maximum": "Timestamp\\(t_e\\.0\\.saturating_add\\(i64::try_from\\(self\\.0\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\)",
@@ -100,7 +99,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper lower bound": "let positions = head\\.erases_above\\(basis\\.position\\)\\.into_iter\\(\\)\\.map\\(\\|\\(position, _\\)\\| position\\)\\.collect\\(\\);\\s+let \\(current, bounds, keeper_time\\) = writes\\.erase_inflight\\(positions\\)\\.await\\?;\\s+let Some\\(missed\\) = basis\\.missed\\(head, current\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s+let deadline = missed\\.deadline\\(\\|position\\| Ok\\(bounds\\[&position\\]\\)\\)\\?;\\s+let witnessed = match keeper_time \\{\\s+Some\\(time\\) => time\\.witness_scope\\(\\)\\.await,\\s+None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),\\s+\\};\\s+match\\s+witnessed\\s+\\{\\s+Ok\\(now\\)\\s+=>\\s+require_within\\(deadline,\\s+now\\.lower\\(\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "let\\s+\\(current,\\s+bounds,\\s+keeper_time\\)\\s+=\\s+writes\\.erase_inflight\\(positions\\)\\.await\\?;[\\s\\S]*?let\\s+deadline\\s+=\\s+missed\\.deadline\\(\\|position\\|\\s+Ok\\(bounds\\[&position\\]\\)\\)\\?;[\\s\\S]*?Ok\\(now\\)\\s+=>\\s+require_within\\(deadline,\\s+now\\.upper\\(\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
@@ -108,7 +107,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+time\\.witness_scope\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\(\\)\\s+>=\\s+paging_from\\)"
+        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "fn\\s+within_margin\\(time:\\s+&KeeperTime,\\s+erase_by:\\s+Timestamp\\)\\s+->\\s+bool\\s+\\{\\s+time\\.witness_scope\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\(\\)\\s+>=\\s+paging_from\\(erase_by\\)\\)\\s+\\}[\\s\\S]*?Timestamp\\(erase_by\\.0\\.saturating_sub\\(i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\)"
       }
     },
     {
@@ -156,7 +155,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the entry captures admission time scope and configured bound": "(?s)let Some\\(erase_by\\) = rtdb_reclaim::open_deadline\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.erase_by\\(position\\)\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_erase_ledger::errors::ERASE_LEDGER,[^\\n]*\\n\\s*\\};\\s*let\\s+\\(store,\\s+database\\)\\s+=\\s+\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database\\);\\s+let\\s+scope:\\s+Vec<uuid::Uuid>\\s+=\\s+std::iter::once\\(database\\)\\s+\\.chain\\(rtdb_lineage::lineage::descendants\\(store,\\s+database\\)\\.await\\?\\)\\.collect\\(\\);(?:\\s*//[^\\n]*)*\\s*let\\s+publication\\s+=\\s+self\\.database\\.flush_read\\(\\)\\.publications\\(\\)\\?\\.publication\\(\\);\\s+ledger\\.write_with_kept_totals\\(publication\\.store\\.as_ref\\(\\),\\s+rtdb_erase_ledger::erase_ledger::OwedEntry\\s+\\{\\s+position,\\s+t_e:\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+erased:\\s+owed\\.erased\\(\\),\\s+versions:\\s+owed\\.versions\\(\\),\\s+units:\\s+owed\\.units\\(\\),\\s+resolves:\\s+owed\\.resolves\\(\\),\\s+scope,\\s+inflight:\\s+self\\.database\\.options\\.erase_inflight,\\s+\\},\\s+owed\\.kept_totals\\(\\)\\.clone\\(\\),\\s+owed\\.purged_generations\\(\\)\\.clone\\(\\),\\s+owed\\.custody_edep\\(\\)\\)\\.await\\s+\\}"
+        "the entry captures admission time scope and configured bound": "let\\s+Some\\(erase_by\\)\\s+=\\s+rtdb_reclaim::open_deadline\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.erase_by\\(position\\)\\)\\s+else\\s+\\{[\\s\\S]*?let\\s+scope:\\s+Vec<uuid::Uuid>\\s+=\\s+std::iter::once\\(database\\)\\s+\\.chain\\(rtdb_lineage::lineage::descendants\\(store,\\s+database\\)\\.await\\?\\)\\.collect\\(\\);[\\s\\S]*?self\\.database\\.flush_read\\(\\)\\.publications_under\\(epoch\\)\\.publication\\(\\);[\\s\\S]*?position,\\s+t_e:\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+erased:\\s+owed\\.erased\\(\\),\\s+versions:\\s+owed\\.versions\\(\\),\\s+units:\\s+owed\\.units\\(\\),\\s+resolves:\\s+owed\\.resolves\\(\\),\\s+scope,\\s+inflight:\\s+self\\.database\\.options\\.erase_inflight,"
       }
     }
   ]

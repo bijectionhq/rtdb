@@ -5,8 +5,8 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "\\}\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;\\s*self\\.publish_mask\\(&ledger, position\\)\\.await\\?;",
-        "a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)": "self\\.write_ledger_entry\\(&ledger,\\s*position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;"
+        "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "pub\\(super\\)\\s+async\\s+fn\\s+ensure_owed_ledger_entry\\([\\s\\S]*?self\\.record_owed_entry\\(&ledger,\\s+self\\.seated_epoch\\(\\)\\?,\\s+position\\)\\.await\\?;\\s+self\\.publish_mask\\(&ledger,\\s+position\\)\\.await\\?;[\\s\\S]*?self\\.write_ledger_entry\\(ledger,\\s+epoch,\\s+position\\)\\.await\\?;\\s+\\}\\s+self\\.arm_after_erase\\(position\\)\\.await\\s+\\}",
+        "a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)": "pub\\(super\\)\\s+async\\s+fn\\s+write_owed_ledger_entry\\([\\s\\S]*?self\\.write_ledger_entry\\(&ledger,\\s+self\\.seated_epoch\\(\\)\\?,\\s+position\\)\\.await\\?;\\s+self\\.arm_after_erase\\(position\\)\\.await\\?;\\s+self\\.publish_mask\\(&ledger,\\s+position\\)\\.await\\?;"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/writer/src/due.rs"
       ],
       "require": {
-        "router retirement is one due per issuer and erase": "Self::AfterErase\\(after\\) => DueKey::AfterErase\\(after\\.clone\\(\\)\\)"
+        "router retirement is one due per issuer and erase": "Self::AfterErase\\(after\\)\\s+=>\\s+DueKey::AfterErase\\(match\\s+after\\.purpose\\s+\\{[\\s\\S]*?AfterErasePurpose::RouterRetirement\\s+\\|[\\s\\S]*?=>\\s+after\\.clone\\(\\),"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
-        "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "matches!\\(marker\\.kind, DueKind::AfterErase \\| DueKind::ScopeJob \\| DueKind::Maintenance \\| DueKind::IndexExpiry \\| DueKind::ReactionConversion\\) && armed\\.id == marker\\.id",
+        "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "if\\s+index\\.contains_key\\(item\\)\\s+\\{[\\s\\S]*?armed\\.kind\\s+==\\s+marker\\.kind\\s+&&\\s+\\(\\(matches!\\(marker\\.kind,[\\s\\S]*?DueKind::AfterErase\\s+\\|[\\s\\S]*?\\)\\s+&&\\s+armed\\.id\\s+==\\s+marker\\.id\\)",
         "the router retirement marker is keyed by the issuer and exact erase position": "AfterErasePurpose::RouterRetirement => \\(0, format!\\(\"\\{target\\}\\.\\{:016x\\}-r-u-0000000000000000\", after\\.position\\)\\)",
         "a condemned rewrite marker binds the reader, erase and due time": "AfterErasePurpose::RewriteCondemned \\{ issuer, due, \\.\\. \\} => \\(\\s*pacing_millis\\(due\\.0\\), format!\\(\"\\{target\\}\\.\\{:016x\\}-c-\\{\\}\", after\\.position, issuer\\.simple\\(\\)\\),"
       }
@@ -62,7 +62,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "an erase pass arms a due for a reached reader of a condemned inherited file": "for member in members\\.iter\\(\\)\\.filter\\(\\|member\\| outcome\\.reached\\.contains\\(&member\\.database\\)\\) \\{\\s+if plan\\.reads_condemned\\(member, issuer, position\\)\\.await\\? \\{\\s+rewrite_due\\.arm\\(RewriteCondemned \\{ issuer, position, reader: member\\.database, due \\}\\)\\.await\\?;"
+        "an erase pass arms a due for a reached reader of a condemned inherited file": "for\\s+member\\s+in\\s+members\\.iter\\(\\)\\.filter\\(\\|member\\|\\s+outcome\\.reached\\.contains\\(&member\\.database\\)\\)\\s+\\{\\s+if\\s+plan\\.reads_condemned\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+follow_ups\\.arm_rewrite\\(RewriteCondemned\\s+\\{\\s+issuer,\\s+position,\\s+reader:\\s+member\\.database,\\s+due\\s+\\}\\)\\.await\\?;"
       }
     }
   ]
