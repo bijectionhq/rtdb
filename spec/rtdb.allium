@@ -89,7 +89,7 @@ entity LogSegment {
 entity LossDeclaration {
     -- LossAttestationSound: the members a declared loss attests silent admit nothing from the attestation on.
     -- The attestation precedes the quiet window of the drain, which precedes the declaration.
-    -- It is external (X-4) and speaks of the named members only, toward a process that counts their answers without the End's LossCertificate. It does not bound the lost segment's appends by itself: an unnamed member can complete a quorum that a named member joined before it went silent.
+    -- It is external (X-4) and speaks of the named members' admissions only: what any process read of the lost segment is settled by the frontier (UnendedTailClaimsSettleByFrontier), not by this premise. It does not bound the lost segment's appends by itself: an unnamed member can complete a quorum that a named member joined before it went silent.
     -- A guarantee that needs that bound cites QuorumGoneAfterDeclaration.
     -- A process that verified the certificate counts no answer of the lost segment at all: it reads the segment only through the End, whose settlement answers Lost with the loss frontier (Logkeeper LostClaim.covered, law::claim_survives_loss).
     -- UnendedTailClaimsSettleByFrontier needs no premise: a process that counted answers without the certificate (the lost segment's writer before it reads the End, a reader of its unended tail) may have counted a named member's returning store, and the declared loss settles each claim it read by the frontier, the End's durable point.
