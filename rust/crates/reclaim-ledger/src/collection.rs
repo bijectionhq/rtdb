@@ -532,19 +532,13 @@ impl RetirementWrite {
                 continue;
             };
             let existing = Retirement::decode(&existing_bytes)?;
-            if existing.at != self.retirement.at || existing.root != self.retirement.root {
+            let Some(merged) = existing.join(&self.retirement) else {
                 return Err(StorageError::ConflictingObject(self.key.to_string()).into());
-            }
-            let mut merged_added = existing.added.clone();
-            merged_added.extend(self.retirement.added.iter().cloned());
-            let mut merged_retired = existing.retired.clone();
-            merged_retired.extend(self.retirement.retired.iter().cloned());
-            merged_retired.retain(|object| !merged_added.contains(object));
-            if merged_added == existing.added && merged_retired == existing.retired {
+            };
+            if merged == existing {
                 return Ok(!existing.retired.is_empty());
             }
-            let retired_changed = merged_retired != existing.retired;
-            let merged = Retirement::new(existing.at, existing.root, merged_retired, merged_added);
+            let retired_changed = merged.retired != existing.retired;
             let encoded = merged.encode()?;
             if retired_changed {
                 delete_missing_ok(store, &self.seals_key).await?;
@@ -587,6 +581,18 @@ impl Retirement {
 
     pub fn is_empty(&self) -> bool {
         self.retired.is_empty() && self.added.is_empty()
+    }
+
+    /// The one merge of two records of one root identity `(at, root)`, or `None` for two different roots. A record
+    /// written again (a republished root, a retried write after a crash) is absorbed, and the order of writes does not
+    /// matter: the join is idempotent, commutative and associative, with an added object never retired (K11). These are
+    /// `Logkeeper.Settlement.Verdict.join_{idem,comm,assoc}` and `Writer.step_absorbed` as the root record
+    /// (`RTDB.Writer.RootLife`) reads them; a root's retirement itself is the CutView floor passing it (`RootLife.retired`).
+    pub fn join(&self, other: &Retirement) -> Option<Retirement> {
+        if (self.at, self.root) != (other.at, other.root) { return None; }
+        let added: BTreeSet<_> = self.added.union(&other.added).cloned().collect();
+        let retired = self.retired.union(&other.retired).filter(|object| !added.contains(*object)).cloned().collect();
+        Some(Retirement::new(self.at, self.root, retired, added))
     }
 
     pub fn retired_keys(&self) -> Vec<ObjectKey> {
@@ -2594,6 +2600,32 @@ fn malformed_disposal() -> Anomaly {
 mod tests {
     use std::sync::Arc;
     use super::*;
+
+    fn retired_object(name: &str) -> RetiredObject {
+        RetiredObject::from_key(ObjectKey::new(format!("~objects/{}/{name}", Uuid::from_u128(5).simple())).unwrap()).unwrap()
+    }
+
+    /// `RTDB.Writer.RootLife` (`Settlement.Writer.step_absorbed`, `Verdict.join_{idem,comm,assoc}`): a root's retirement
+    /// record written again after a crash and a republish (`ff4f1d1413`, seed 24) is absorbed, and writes merge in any order.
+    #[test]
+    fn a_root_retirement_record_joins_idempotently_in_any_order_and_never_retires_what_it_adds() {
+        let (a, b, c) = (retired_object("a"), retired_object("b"), retired_object("c"));
+        let first = Retirement::new(7, [1; 32], [a.clone(), b.clone()].into(), BTreeSet::new());
+        let second = Retirement::new(7, [1; 32], [c.clone()].into(), [b.clone()].into());
+        let third = Retirement::new(7, [1; 32], BTreeSet::new(), [a.clone()].into());
+        assert_eq!(first.join(&first), Some(first.clone()));
+        assert_eq!(first.join(&second), second.join(&first));
+        assert_eq!(
+            first.join(&second).unwrap().join(&third),
+            first.join(&second.join(&third).unwrap()),
+        );
+        let merged = first.join(&second).unwrap();
+        assert_eq!(merged.retired, [a.clone(), c].into());
+        assert_eq!(merged.added, [b].into());
+        assert_eq!(merged.join(&first), Some(merged.clone()), "a retried first write is absorbed");
+        assert_eq!(first.join(&Retirement::new(7, [2; 32], BTreeSet::new(), BTreeSet::new())), None);
+        assert_eq!(first.join(&Retirement::new(8, [1; 32], BTreeSet::new(), BTreeSet::new())), None);
+    }
 
     /// P6-10-ended-log-keys: a predecessor known only by name never closes the tile, whatever its base. The complete key
     /// listing closes the log, at the end it was read for and no other.
