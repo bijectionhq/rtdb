@@ -298,7 +298,8 @@ impl Missed {
     }
 }
 
-/// Checks outstanding in-flight erasures against fresh signed keeper time.
+/// Checks outstanding in-flight erasures against fresh signed keeper time: the work is served only while the witnessed
+/// upper bound lies before the earliest missed deadline, so its round provably began before it (X-7, per answer).
 pub(crate) async fn check_erased_since(
     writes: &WriterHandle, head: &HeadState, basis: &InflightBasis,
 ) -> Result<()> {
@@ -321,7 +322,7 @@ pub(crate) async fn check_erased_since(
         None => Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")),
     };
     match witnessed {
-        Ok(now) => require_within(deadline, now.lower()),
+        Ok(now) => require_within(deadline, now.upper()),
         Err(error) => Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, format!(
             "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
             deadline.0, error.code))),

@@ -219,6 +219,7 @@ invariant GenerationStatesDisjoint {
 -- | SerializableDecision | log/src/time.rs WitnessedDeadline judge: row expiry and time-window questions, Verdict::Undetermined refusing | X-7 |
 -- | KeyedRetryOnce | retry key horizon past not_after on the writer's keeper-witnessed lower bound refuses KeyExpired | X-7 |
 -- | PhysicalErasure | reclaim/src/physical.rs judge_deadline: Met only when the witnessed upper bound is at or before the legal deadline | X-7, its upper bound |
+-- | LogicalErasure | database/src/read_progress.rs check_erased_since through fold-core require_within: work in flight whose masks miss an erase is served only while a fresh keeper witness's upper bound lies strictly before the earliest missed in-flight deadline, whose t_e is a system time assigned at or after its own round's witnessed upper bound (tx/src/time.rs assign) | X-7, its upper bound |
 -- | RetentionSafety (receipts) | control-plane.allium receipt_watermark_cutoff: a receipt expires when its issued_at_millis, checked at admission against desk wall time plus max_future_skew_millis, falls below a keeper-witnessed lower bound less the skew allowance | X-15 and X-7 |
 --
 -- A reading that ends a holder's interval (a lease, a cached key, plaintext under a grant) is taken on a clock that counts host suspension; a tick (tokio Instant) stops during suspension and only schedules or ends a waiter's interval.
@@ -1246,8 +1247,9 @@ guarantee KeyedRetryOnce {
 guarantee LogicalErasure {
     -- Once an erase commits at the family root, erased versions are excluded from every later read, capture, continuation, side index, census total and receipt answer of the issuer and its descendants, as if never written.
     -- Keys and valid-time slices of erased addresses are permitted residue, in the embedded and persisted hosts alike (StoredOperation::Redacted): a key is an address, not erased content.
-    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ClockInterval.RateBounded, ClockInterval.CountsSuspension, WitnessedInstant.WitnessIsALowerBound.
-    -- class: safety; host Clock against Keeper for the plaintext delivery window only.
+    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ClockInterval.RateBounded, ClockInterval.CountsSuspension, WitnessedInstant.WitnessIsALowerBound, WitnessedInstant.WitnessIsAnUpperBound.
+    -- class: safety; host Clock against Keeper for the plaintext delivery window only; no host wall clock.
+    -- Work in flight is served only while a keeper witness's upper bound lies before its missed erases' in-flight deadline (Lean RTDB.System.Assumptions.inflight_served_round_began_before_deadline, late_erasure_gate_exact).
     -- law: C7 logical_erasure from C2 + C3; erasure, read, index.
     -- Work charges are outside this instance: erased bytes may still cost until physical settlement.
     -- Receipts: every retained-receipt answer follows transaction.allium's one receipt rule, and a status by key of a row whose body erasure removed discloses no outcome.

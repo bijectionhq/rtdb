@@ -370,6 +370,8 @@ rule FamilyReadAdmitsCommittedErase {
 -- A single protected answer rechecks the closure at release (FamilyReadRelease, or SpeculativeReadRelease comparing the whole admission fingerprint).
 -- A change page rechecks the closure after the page is read and before it returns (require_current_family).
 -- Work that may outlive one delivery window rechecks the closure and judges the recorded in-flight deadline of every erase it missed on fresh keeper time (check_erased_since).
+-- It is served only while the witness's upper bound lies strictly before the earliest such deadline, so its round provably began before it whichever f answering keepers are faulty; a straddling or unavailable witness refuses ErasedSinceBasis.
+-- A lower bound would not do: one slow faulty answer drags it arbitrarily far back.
 -- A live feed takes the closure when it opens and ends IncompleteHistory once an inherited unit mask advances, since an inherited mask has no position on its line.
 -- A sealed continuation stamps the admitted head's erasure fingerprint and refuses a resume under any other before reading a row: section, scan, census, ranked and native query continuations alike.
 -- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) fits inside EraseInflight::DELIVERY_MARGIN, which is shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.

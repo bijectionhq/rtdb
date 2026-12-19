@@ -131,7 +131,8 @@ impl EraseInflight {
 
     pub fn duration(self) -> Duration { self.0 }
 
-    /// The latest keeper-witnessed time at which work whose masks miss the erase admitted at `t_e` is still served.
+    /// The keeper-witnessed instant from which work whose masks miss the erase admitted at `t_e` is no longer served: it is
+    /// served only while a witness places its round strictly before this instant ([`require_within`]).
     pub fn deadline(self, t_e: Timestamp) -> Timestamp {
         Timestamp(t_e.0.saturating_add(i64::try_from(self.0.as_micros()).unwrap_or(i64::MAX)))
     }
@@ -165,12 +166,18 @@ fn add(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.satu
 
 fn sub(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.saturating_sub(micros(duration))) }
 
-/// Refuses [`crate::errors::ERASED_SINCE_BASIS`] once `witnessed_lower`, the lower bound of a fresh keeper witness, is past
-/// `deadline`, the earliest in-flight deadline of an erase the work's masks miss.
-pub fn require_within(deadline: Timestamp, witnessed_lower: Timestamp) -> Result<()> {
-    if witnessed_lower <= deadline { return Ok(()); }
+/// Serves work in flight only while `witnessed_upper`, the upper bound of a fresh keeper witness, lies strictly before
+/// `deadline`, the earliest in-flight deadline of an erase the work's masks miss; refuses
+/// [`crate::errors::ERASED_SINCE_BASIS`] otherwise, both when the deadline has passed and when the witness straddles it.
+///
+/// Under X-7 the witnessed upper bound is at or after the instant its round began, whichever `f` answering keepers are
+/// faulty, so served work was judged in a round that began before the deadline. A lower bound gives no such bound: one
+/// slow faulty answer drags it arbitrarily far back, and work would be served long after its deadline.
+pub fn require_within(deadline: Timestamp, witnessed_upper: Timestamp) -> Result<()> {
+    if witnessed_upper < deadline { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS, format!(
-        "This work's basis predates an acknowledged erase whose in-flight deadline {} has passed: re-open it", deadline.0)))
+        "This work's basis predates an acknowledged erase whose in-flight deadline {} no keeper witness places it before: re-open it",
+        deadline.0)))
 }
 
 impl Default for EraseInflight {
@@ -242,13 +249,23 @@ mod tests {
     }
 
     #[test]
-    fn a_read_finishing_within_the_deadline_is_served_and_one_past_it_is_refused_retryably() {
+    fn a_read_witnessed_wholly_before_the_deadline_is_served_and_one_reaching_it_is_refused_retryably() {
         let inflight = EraseInflight::new(HOUR, ERASE_REWRITE_BOUND).unwrap();
         let hour = i64::try_from(HOUR.as_micros()).unwrap();
         let t_e = Timestamp(1_000);
-        assert!(require_within(inflight.deadline(t_e), Timestamp(1_000 + hour)).is_ok());
-        let refused = require_within(inflight.deadline(t_e), Timestamp(1_000 + hour + 1)).unwrap_err();
+        assert!(require_within(inflight.deadline(t_e), Timestamp(1_000 + hour - 1)).is_ok());
+        let refused = require_within(inflight.deadline(t_e), Timestamp(1_000 + hour)).unwrap_err();
         assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
+    }
+
+    #[test]
+    fn a_witness_straddling_the_deadline_is_refused_however_early_its_lower_bound() {
+        let hour = i64::try_from(HOUR.as_micros()).unwrap();
+        let deadline = Timestamp(1_000 + hour);
+        let slow_faulty_lower = Timestamp(1_000);
+        let honest_upper = Timestamp(1_000 + 2 * hour);
+        assert!(slow_faulty_lower < deadline);
+        assert_eq!(require_within(deadline, honest_upper).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
     }
 
     #[test]
