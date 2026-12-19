@@ -212,8 +212,9 @@ impl Forks<'_> {
     /// exactly rather than by the cursor's batch time, or for a name live in the other register class.
     /// The hold counts in `class`, the register class its holder declared (R45).
     /// `terms` arm the submission whose receipt settles the hold ([`rtdb_history::history_pin::settle_pin`]) and name the
-    /// quota account it is charged to ([`rtdb_history::history_pin::PinAccount`]); a repeat that arms another settlement
-    /// or names another account appends a renewal whatever its expiry.
+    /// quota account it is charged to ([`rtdb_history::history_pin::PinAccount`]); a repeat that first
+    /// arms a settlement or changes the account's quota appends a renewal whatever its expiry. One that names another
+    /// request than the pin's unsettled one, or another account, is refused `rtdb/pin-conflict`.
     pub async fn pin_feed(
         &mut self, name: &str, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms,
     ) -> Result<rtdb_value::coord::TimedCut> {

@@ -656,8 +656,10 @@ rule PinReceiptSettlement {
     -- Every staging of a record settles the pins it arms (rtdb_history::history_pin::settle_pin), so the writer, its followers and every replay settle alike.
     -- A definite refusal that folds no receipt settles by PinRefusalFence: an answered refusal, or an error refusal the adapter fixes as not applied.
     -- An ambiguous error (MayHaveApplied) settles nothing: the pins wait for a definite answer to a retry under the same key, or the arm's fence (PinFenceSettlement), never their expiry.
-    -- A renewal keeps a held pin's first arming until its own request settles it, so no second request re-arms it; a renewal that arms nothing keeps it too. A pin is never disarmed by a request.
+    -- An unsettled arming belongs to its request. A renewal that arms nothing, or repeats that request, keeps the first arming and its fence; a pin is never disarmed by a request.
+    -- A renewal arming another request, or the other receipt, is refused PinConflict and changes nothing. The holder settles the first request by a retry under its key, or waits for its fence, before it arms the pin again.
     -- A held pin its request already settled may be armed afresh only on commit (the release a later request asks for), never on refusal: a delayed duplicate of its placement never re-arms a pin its request's receipt recorded (rtdb_history::history_pin::renewed_arming).
+    -- Lean Bijection.Laws.Lease: arm_keeps_first.
     -- Unarmed pins settle only as before.
     -- Lean Bijection.Laws.Lease: no_token_outlives_its_refusal, the register settling by receipt over every schedule.
     when: PinReceiptFolded(pin, settles_on, applied)
@@ -690,6 +692,7 @@ rule PinAccountQuota {
     -- A new pin that would take the account past its quota is refused CapacityExceeded naming the account (pin-account, pin-quota), before its class is judged.
     -- A live pin the asking pin's own settling submission releases (armed on its commit) is not charged against it: a replacement within one submission takes the slot over.
     -- Until that submission settles, the account holds both, so its live pins exceed its quota by at most its pending replacements.
+    -- A renewal that names another account than the pin's, or the first one of an uncharged pin, is refused PinConflict.
     -- A renewal that names no account keeps the pin's account, and so does a settlement: a recorded pin stays charged until it ends.
     -- Lean Bijection.Laws.Lease: Register.charged, installed_admits_within_quota, acquire_refused_names_account.
     when: PinAccountAsked(account, pin, handed_over)

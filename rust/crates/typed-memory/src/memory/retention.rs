@@ -317,8 +317,9 @@ impl MemoryDatabase {
     /// Records a named hold under the caller's stable principal identity.
     /// A repeat returns the original hold's cut, including when it extends the expiry.
     /// `terms` arm the submission whose answer settles the hold and name the quota account it is charged to, as the
-    /// hosted register takes them: a repeat that arms another settlement or names another account records it whatever
-    /// its expiry, and one that arms nothing keeps the arming.
+    /// hosted register takes them: a repeat that first arms a settlement or changes the account's quota records it
+    /// whatever its expiry, one that arms nothing keeps the arming, and one that names another request than the hold's
+    /// unsettled one, or another account, conflicts.
     pub fn pin_feed(
         &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp,
     ) -> Result<TimedCut> {

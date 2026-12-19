@@ -383,7 +383,7 @@ pub fn check_window(pin: HistoryPinState) -> Result<()> {
 }
 
 /// The arming a renewal of a held pin folds to. A held pin keeps its first arming until its own request settles it, so
-/// no second request re-arms it (Bijection.Laws.Lease `arm_keeps_first`). A held pin that its request already settled
+/// no second request re-arms it (Bijection.Laws.Lease `arm_keeps_first`); [`fold_pin`] refuses one that asks. A held pin that its request already settled
 /// (disarmed) may be armed afresh only on a commit, the release a later request asks for, never on a refusal: a delayed
 /// duplicate of its placement must not re-arm a pin its request's receipt already recorded, or that request's fence would
 /// free a pin its committed record names (`PinFenceSettlement`; RTDB.Core.PinSettlement `place_never_rearms_a_placement`).
@@ -402,7 +402,15 @@ pub fn fold_pin<'a>(
         Some(held) if held.time == pin.time && held.after == pin.after && held.class == pin.class
             && held.cursor_started.is_none() && pin.cursor_started.is_none() =>
         {
-            // A renewal that names no account keeps the held pin's account. Its arming is `renewed_arming`'s.
+            // Another request cannot take over an armed pin: its holder would believe that its own answer settles the
+            // pin. `renewed_arming` decides the rest, and a renewal that names no account keeps the held pin's.
+            let rearmed = held.settling.zip(pin.settling)
+                .is_some_and(|(armed, asked)| !armed.names(&asked.request) || armed.on != asked.on);
+            let recharged = pin.account.is_some_and(|account| held.account.is_none_or(|charged| charged.id != account.id));
+            if rearmed || recharged {
+                return Err(Anomaly::from_code(CONFLICT, "The pin is armed by another request or charged to another account")
+                    .with_context("pin", name.into()));
+            }
             let pin = HistoryPinState { settling: renewed_arming(held.settling, pin.settling), account: pin.account.or(held.account), ..pin };
             Ok(HistoryPinState { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
         }
@@ -623,11 +631,37 @@ mod tests {
         let released = fold_pin("p", release, &recorded, ONE_EACH, None).unwrap();
         assert_eq!(released.settling, release.settling, "a recorded pin may be armed on the request that releases it");
         let other = PinSettling { request: other, on: SettlesOn::Commit, fence: Timestamp(60) };
-        let first = fold_pin("p", HistoryPinState { settling: Some(other), ..placement }, &BTreeMap::from([(String::from("p"), placement)]),
-            ONE_EACH, None).unwrap();
-        assert_eq!(first.settling, placement.settling, "a second request never re-arms a pin armed on the first");
+        let refused = fold_pin("p", HistoryPinState { settling: Some(other), ..placement }, &BTreeMap::from([(String::from("p"), placement)]),
+            ONE_EACH, None).unwrap_err();
+        assert_eq!(refused.code, CONFLICT, "a second request never re-arms a pin armed on the first");
         assert_eq!(SettlesOn::from_number(SettlesOn::Commit.number()).unwrap(), SettlesOn::Commit);
         assert!(SettlesOn::from_number(0).is_err());
+    }
+
+    /// K1 arms the live pin of K0 (Bijection.Laws.Lease `arm_keeps_first`): K0's answer must still settle it.
+    #[test]
+    fn a_renewal_never_takes_over_another_requests_arming_or_account() {
+        let (first, second) = (settling_key(b"first"), settling_key(b"second"));
+        let arm = |request, on| Some(PinSettling { request, on, fence: Timestamp(50) });
+        let pin = |settling, account| HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
+            settling, account,
+        };
+        let table = Some(PinAccount::of(b"orders", 1));
+        let renew = |held, renewal| fold_pin("p", renewal, &BTreeMap::from([(String::from("p"), held)]), DEFAULT_PIN_LIMITS, None);
+        let held = pin(arm(first, SettlesOn::Commit), table);
+        for other in [arm(second, SettlesOn::Commit), arm(second, SettlesOn::Refusal), arm(first, SettlesOn::Refusal)] {
+            assert_eq!(renew(held, pin(other, None)).map_err(|error| error.code), Err(CONFLICT), "the first arming stands");
+        }
+        assert_eq!(renew(held, held).unwrap(), held, "the same request may repeat itself");
+        let later = Some(PinSettling { request: first, on: SettlesOn::Commit, fence: Timestamp(70) });
+        assert_eq!(renew(held, pin(later, None)).unwrap(), held, "and never moves its first fence");
+        let settled = settle_pin(held, &first, false).unwrap();
+        assert_eq!(renew(settled, pin(arm(second, SettlesOn::Commit), None)).unwrap().settling, arm(second, SettlesOn::Commit),
+            "a settled pin may be armed again");
+        let invoices = Some(PinAccount::of(b"invoices", 8));
+        assert_eq!(renew(held, pin(None, invoices)).map_err(|error| error.code), Err(CONFLICT), "a pin never moves between accounts");
+        assert_eq!(renew(pin(None, None), pin(None, table)).map_err(|error| error.code), Err(CONFLICT), "nor joins one uncharged");
     }
 
     #[test]
