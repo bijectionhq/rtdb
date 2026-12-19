@@ -84,7 +84,7 @@ theorem link_hold_until (ending : RTDB.Reclaim.Kernel.Ending) (tombstonePresent 
       | none =>
         cases tombstonePresent <;> cases lineageDestroyed <;>
           simp [hold_until, witness_passed, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
-            Logkeeper.WitnessedTime.Witness.passed]
+            Logkeeper.WitnessedTime.Witness.passed_none]
       | some lower =>
         by_cases hl : deadline ≤ lower <;> cases tombstonePresent <;> cases lineageDestroyed <;>
           simp [hold_until, witness_passed, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,

@@ -10,6 +10,7 @@ floor known, has passed it (`Witness.passed`). No keeper answer selects
 nothing. -/
 theorem link_premise_selected_spec (lower : Option Int) (premise : Int) :
     premise_selected_spec lower premise ↔ Witness.passed ⟨lower, none⟩ premise = true := by
-  cases lower <;> simp [premise_selected_spec, Witness.passed]
+  rw [Witness.passed_iff]
+  cases lower <;> simp [premise_selected_spec]
 
 end RTDB.Link.witness_selection
