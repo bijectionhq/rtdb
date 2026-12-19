@@ -160,7 +160,7 @@ theorem erase_cuts_history (front tail : List (Event K)) (committed : Nat)
     (valid : Interval) (systemAt : Nat) (validAt : Int) :
     tableAt (front ++ ⟨committed, valid, .erase⟩ :: tail) systemAt validAt =
       tableAt tail systemAt validAt := by
-  simp [tableAt, Logkeeper.Fold.machine_checkpoint, step]
+  simp [tableAt, step]
 
 
 /-- The spans holding `validAt`: Logkeeper's tally of the indicator of holding it, a count. -/

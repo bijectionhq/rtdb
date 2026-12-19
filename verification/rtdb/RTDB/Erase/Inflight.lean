@@ -43,12 +43,14 @@ theorem cutoff_from_stamp {w : Witness} {floor b e : Int} {s : Stamp} (entry : E
   have hle := stamp_le_ceiling s
   have horigin := Stamp.origin_sound hb stamped
   have hcap : entry.cutoff ≤ entry.time + (entry.recordedMicros : Int) := Int.min_le_right _ _
-  refine ⟨by omega, fun hfit => ?_⟩
+  rw [isStamp] at hcap
+  refine ⟨Int.le_trans hcap (Int.add_le_add_right hle _), fun hfit => ?_⟩
   have hexact : entry.cutoff = s.time + (entry.recordedMicros : Int) := by
     show deadline entry.time entry.recordedMicros = _
     rw [isStamp]
     exact Int.min_eq_right hfit
-  omega
+  rw [hexact]
+  exact Int.add_le_add_right horigin _
 
 def recordEarlier (prior : Option Time) (cutoff : Time) : Time :=
   prior.elim cutoff (min cutoff)

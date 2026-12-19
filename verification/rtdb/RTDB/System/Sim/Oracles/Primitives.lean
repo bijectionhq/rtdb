@@ -364,6 +364,10 @@ instance decLeaseOrder : (judgements : List LeaseJudgement) → Decidable (Lease
 def LeaseHolds (judgements : List LeaseJudgement) : Prop :=
   (∀ j ∈ judgements, j.Lawful) ∧ LeaseOrder judgements
 
+instance (judgements : List LeaseJudgement) : Decidable (LeaseHolds judgements) := by
+  unfold LeaseHolds
+  infer_instance
+
 def leaseWatch : Oracle (List LeaseJudgement) where
   name := .lease
   Holds := LeaseHolds

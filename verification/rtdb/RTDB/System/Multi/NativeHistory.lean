@@ -1165,7 +1165,7 @@ namespace RTDB.System.Multi.NativePublication
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open NativeHistory RecoveredImage
-open Schedule (Frame Kind)
+open Schedule (Frame Kind predecessorChanges files)
 
 noncomputable section
 

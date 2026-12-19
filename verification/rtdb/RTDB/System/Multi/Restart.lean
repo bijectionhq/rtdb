@@ -1388,12 +1388,15 @@ def parkEvents (registered : Bool) : List Event := promotedEvents ++ [.park regi
 
 def parked (registered : Bool) : W := exec fixed lost (parkEvents registered)
 
-theorem parked_runs (registered : Bool) : Schedule.Reachable fixed (parked registered) :=
-  ⟨firstEvents ++ middleEvents ++ parkEvents registered,
-    (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init (firstEvents ++ middleEvents)
-        (parkEvents registered)).trans
-      (congrArg (fun w => (parkEvents registered).foldl (Schedule.step fixed) w)
-        (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents))⟩
+theorem parked_runs (registered : Bool) : Schedule.Reachable fixed (parked registered) := by
+  have split (w : W) (before after : List Event) :
+      exec fixed w (before ++ after) = exec fixed (exec fixed w before) after :=
+    _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) w before after
+  obtain ⟨events, run⟩ := lost_runs
+  have joined := split init events (parkEvents registered)
+  rw [run] at joined
+  unfold parked
+  exact ⟨_, joined⟩
 
 /-- The park branch is recorded. The park appends nothing (its head is past the position the takeover opened at, so
     it orders no beacon), so the run's record is exactly the native frames through the replacement root at 15, and

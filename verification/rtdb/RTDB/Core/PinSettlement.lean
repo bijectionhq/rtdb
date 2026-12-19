@@ -458,8 +458,8 @@ theorem foldl_fences_placement (rs : List Req) (s : State) (r : Req) (p : Pin) (
   | cons r0 rs ih =>
     by_cases eq : r0 = r
     · subst eq
-      have freed : p ∈ placements s r0 :=
-        List.mem_filter.mpr ⟨hp, by simp [armed, Pin.holds, Logkeeper.Lease.liveAt_iff, live]⟩
+      have holds : p.holds s.lo = true := (Logkeeper.Lease.liveAt_iff _ _).mpr live
+      have freed : p ∈ placements s r0 := List.mem_filter.mpr ⟨hp, by simp [armed, holds]⟩
       obtain ⟨u, le, mem⟩ := refuse_fences freed
       exact ⟨u, le, foldl_fences rs _ _ mem⟩
     · have keep : p ∈ (refuseState s r0).pins :=

@@ -26,7 +26,7 @@ def extend (checkpoint : Checkpoint K) (tail : List (Event K)) : Checkpoint K wh
   agrees := by
     intro systemAt validAt
     rw [replay_refines_table_from, checkpoint.agrees]
-    simp [tableAt, Logkeeper.Fold.machine_checkpoint]
+    simp [tableAt]
 
 def build (events : List (Event K)) : Checkpoint K where
   source := events
@@ -106,7 +106,7 @@ private theorem keysAtBuckets_refines_spans (buckets : Span K → List Bucket)
     let keys := keysAtBuckets buckets point spans
     keys.head? = seekSpan validAt spans ∧ keys.length = hitsSpans validAt spans := by
   induction spans with
-  | nil => simp [keysAtBuckets, seekSpan, hitsSpans]
+  | nil => simp [keysAtBuckets, seekSpan, (hitsSpans_reads (K := K) validAt).tally_nil]
   | cons span rest ih =>
     have head := exact span (by simp)
     obtain ⟨restHead, restLength⟩ := ih (fun row member => exact row (by simp [member]))
@@ -115,7 +115,7 @@ private theorem keysAtBuckets_refines_spans (buckets : Span K → List Bucket)
       (List.replicate (hits point (buckets span)) span.key ++
         keysAtBuckets buckets point rest).length = hitsSpans validAt (span :: rest)
     by_cases contains : span.valid.contains validAt <;>
-      simp [hitsSpans, seekSpan, head, contains, restHead, restLength, Nat.add_comm]
+      simp [(hitsSpans_reads (K := K) validAt).tally_cons, seekSpan, head, contains, restHead, restLength, Nat.add_comm]
 
 /-- Exact tiling and temporal projection give one matching indexed tuple per
 visible IID, with the same point value as the original captured events. -/
@@ -128,7 +128,7 @@ theorem bucket_postings_refine_table (buckets : Span K → List Bucket)
     keys.head? = tableAt events systemAt validAt ∧ keys.length ≤ 1 := by
   obtain ⟨value, count⟩ := keysAtBuckets_refines_spans buckets point validAt _ exact
   exact ⟨value.trans (replay_refines_table events systemAt validAt),
-    count ▸ replay_keeps_one events systemAt validAt [] (by simp [hitsSpans]) ordered⟩
+    count ▸ replay_keeps_one events systemAt validAt [] (by simp [(hitsSpans_reads (K := K) validAt).tally_nil]) ordered⟩
 
 def weight {A : Type} (rows : A → Nat) : List A → Nat
   | [] => 0

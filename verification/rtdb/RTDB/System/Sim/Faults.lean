@@ -252,6 +252,7 @@ theorem unique_fault_classes : (registry.map ClassSpec.cls).Nodup := by decide
 def controls : List Control :=
   registry.flatMap ClassSpec.controls
 
+set_option maxRecDepth 4096 in
 theorem every_class_controlled :
     ∀ spec ∈ registry, spec.controls ≠ [] ∧
       ∀ control ∈ spec.controls, control ∈ controls ∧
