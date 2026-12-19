@@ -1366,11 +1366,11 @@ theorem lost_runs : Schedule.Reachable fixed lost :=
   ⟨firstEvents ++ middleEvents,
     _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents⟩
 
-theorem runs : Schedule.Reachable fixed live :=
-  ⟨firstEvents ++ middleEvents ++ liveEvents,
-    (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init (firstEvents ++ middleEvents) liveEvents).trans
-      (congrArg (fun w => liveEvents.foldl (Schedule.step fixed) w)
-        (_root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents))⟩
+theorem runs : Schedule.Reachable fixed live := by
+  refine ⟨firstEvents ++ middleEvents ++ liveEvents, ?_⟩
+  unfold live lost first Schedule.exec
+  dsimp only [_root_.Logkeeper.Fold.machine]
+  rw [List.foldl_append, List.foldl_append]
 
 theorem embedding :
     placed NativeHistory.alternate = places.zip ((first.log ++ lost.log ++ live.log).map shape) ∧

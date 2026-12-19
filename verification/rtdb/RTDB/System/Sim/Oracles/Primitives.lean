@@ -223,6 +223,10 @@ instance decPastStays : (judgements : List TimeJudgement) → Decidable (PastSta
 def TimeHolds (judgements : List TimeJudgement) : Prop :=
   (∀ j ∈ judgements, j.Lawful) ∧ PastStays judgements
 
+instance (judgements : List TimeJudgement) : Decidable (TimeHolds judgements) := by
+  unfold TimeHolds
+  infer_instance
+
 def timeWatch : Oracle (List TimeJudgement) where
   name := .time
   Holds := TimeHolds

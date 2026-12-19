@@ -672,7 +672,7 @@ theorem replay_snoc {v : RS → Entry → Bool} {base rs : RS} {log : List Entry
     _root_.Logkeeper.Fold.machineM_checkpoint (admit v) base log [e]
   rw [split, h]
   show replay v rs [e] = some (absorb rs e)
-  rw [replay_cons, if_pos ok]
+  rw [replay_cons, ite_eq_left ok]
   rfl
 
 /-- Whether every continuing segment in a log opens with its boundary cut. -/
@@ -706,10 +706,10 @@ theorem replay_opens : ∀ (log : List Entry) (rs r : RS), replay verify rs log 
     have ok : verify rs e = true := by
       by_cases v : verify rs e = true
       · exact v
-      · rw [replay_cons, if_neg v] at h
+      · rw [replay_cons, ite_eq_right v] at h
         cases h
     have rest : replay verify (absorb rs e) es = some r := by
-      rw [replay_cons, if_pos ok] at h
+      rw [replay_cons, ite_eq_left ok] at h
       exact h
     have ih := replay_opens es (absorb rs e) r rest
     cases e with
@@ -1636,71 +1636,71 @@ theorem withdrawn_stays {w : W} (p : w.phase = .withdrawn) (e : Event) (nc : ∀
   cases e with
   | tx =>
     show (if canAppend fixed w then w.emit .tx else if w.phase = .recovering then { w with armed := true } else w) = w
-    rw [if_neg (fun h : canAppend fixed w => ns h.1), if_neg nr]
+    rw [ite_eq_right (fun h : canAppend fixed w => ns h.1), ite_eq_right nr]
   | flush =>
     show (if canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true then w.emit .cut else w) = w
-    rw [if_neg (fun h : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true => ns h.1.1)]
+    rw [ite_eq_right (fun h : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true => ns h.1.1)]
   | publish rp =>
     show W.onPublish fixed w rp = w
     unfold W.onPublish
     split
-    next => rw [if_neg (fun h : canAppend fixed w => ns h.1)]
+    next => rw [ite_eq_right (fun h : canAppend fixed w => ns h.1)]
     next => rfl
   | fault => rfl
   | lost rp =>
     show W.onLost fixed w rp = w
     unfold W.onLost
     split
-    next => rw [if_neg (fun h : canAppend fixed w => ns h.1)]
+    next => rw [ite_eq_right (fun h : canAppend fixed w => ns h.1)]
     next => rfl
   | catalogRoot =>
     show (if canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true then
       w.lands fixed w.rs.current else w) = w
-    rw [if_neg (fun h : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true =>
+    rw [ite_eq_right (fun h : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true =>
       ns h.1.1)]
   | promote r =>
     show (if w.phase = .serving ∧ r ∈ w.retained then w.promoteOn r else w) = w
-    rw [if_neg (fun h : w.phase = .serving ∧ r ∈ w.retained => ns h.1)]
+    rw [ite_eq_right (fun h : w.phase = .serving ∧ r ∈ w.retained => ns h.1)]
   | roll =>
     show (if canAppend fixed w ∧ w.rolling = false then { w.emit .genesis with rolling := true } else w) = w
-    rw [if_neg (fun h : canAppend fixed w ∧ w.rolling = false => ns h.1.1)]
+    rw [ite_eq_right (fun h : canAppend fixed w ∧ w.rolling = false => ns h.1.1)]
   | boundaryCut =>
     show (if w.phase = .serving ∧ w.rolling = true then { w.emit .boundary with rolling := false } else w) = w
-    rw [if_neg (fun h : w.phase = .serving ∧ w.rolling = true => ns h.1)]
+    rw [ite_eq_right (fun h : w.phase = .serving ∧ w.rolling = true => ns h.1)]
   | boundaryFails =>
     show (if w.phase = .serving ∧ w.rolling = true then
       (if fixed.rollWithdraws = true ∨ w.log.isEmpty = true then
         { w with phase := .withdrawn, armed := false, rolling := false }
        else { w with rolling := false }) else w) = w
-    rw [if_neg (fun h : w.phase = .serving ∧ w.rolling = true => ns h.1)]
+    rw [ite_eq_right (fun h : w.phase = .serving ∧ w.rolling = true => ns h.1)]
   | interrupt =>
     show (if canAppend fixed w then { w with phase := .recovering, armed := fixed.backgroundRetry } else w) = w
-    rw [if_neg (fun h : canAppend fixed w => ns h.1)]
+    rw [ite_eq_right (fun h : canAppend fixed w => ns h.1)]
   | retry o =>
     cases o with
     | pending =>
       show (if w.phase = .recovering ∧ w.armed = true then { w with armed := fixed.backgroundRetry } else w) = w
-      rw [if_neg (fun h : w.phase = .recovering ∧ w.armed = true => nr h.1)]
+      rw [ite_eq_right (fun h : w.phase = .recovering ∧ w.armed = true => nr h.1)]
     | decided _ =>
       show (if w.phase = .recovering ∧ w.armed = true then { w with phase := .serving, armed := false } else w) = w
-      rw [if_neg (fun h : w.phase = .recovering ∧ w.armed = true => nr h.1)]
+      rw [ite_eq_right (fun h : w.phase = .recovering ∧ w.armed = true => nr h.1)]
     | revoked =>
       show (if w.phase = .recovering ∧ w.armed = true then
         (if fixed.fenceWithdraws = true then { w with phase := .withdrawn, armed := false, fenced := true }
          else { w with fenced := true, armed := fixed.backgroundRetry }) else w) = w
-      rw [if_neg (fun h : w.phase = .recovering ∧ w.armed = true => nr h.1)]
+      rw [ite_eq_right (fun h : w.phase = .recovering ∧ w.armed = true => nr h.1)]
   | withdraw =>
     show (if w.phase = .serving ∨ w.phase = .recovering then
       { w with phase := .withdrawn, armed := false, rolling := false } else w) = w
-    rw [if_neg (fun h : w.phase = .serving ∨ w.phase = .recovering => h.elim ns nr)]
+    rw [ite_eq_right (fun h : w.phase = .serving ∨ w.phase = .recovering => h.elim ns nr)]
   | park reg =>
     show (if canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false then w.parkOn w.rs.current reg else w) = w
-    rw [if_neg (fun h : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false => ns h.1.1)]
+    rw [ite_eq_right (fun h : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false => ns h.1.1)]
   | wake wall =>
     show W.onWake fixed w wall = w
     unfold W.onWake
     split
-    next => rw [if_neg np]
+    next => rw [ite_eq_right np]
     next => rfl
   | claim r wall => exact absurd rfl (nc r wall)
 
