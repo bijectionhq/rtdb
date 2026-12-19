@@ -1,5 +1,5 @@
 import RTDB.System.Multi.RecoveredImage
-import RTDB.System.Multi.NativePublication
+import RTDB.System.Multi.NativeHistory
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Schedule
 
