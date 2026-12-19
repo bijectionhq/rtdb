@@ -1051,6 +1051,7 @@ entity CensusFencedAppend {
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
 -- An expired segment retains its definite expired refusal across recovery until rolled by the caller or cell.
+-- Recovery of an unknown append withdraws the writer in the same pass when the seat gave up its capability, as when the recovered end disagrees with the unknown claim's settlement by request identity (spec/log.allium UnknownAppendResealsInPlace).
 
 ---- Structural epochs
 

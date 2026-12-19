@@ -431,6 +431,11 @@ impl Writes<'_> {
                         Err(logkeeper_contract::WriteError::Definite(
                             logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
                         )) => step = machine.advance(StepOutcome::AppendFencedOrHeadMoved),
+                        // The seat gave up its capability itself (`Seat::install_settled`: the recovered end disagrees
+                        // with the unknown claim's settlement), so this recovery withdraws now, not on a later retry.
+                        Err(_) if seat.writer.is_withdrawn() => {
+                            step = machine.advance(StepOutcome::AppendFencedOrHeadMoved);
+                        }
                         Err(error) => return Err(rtdb_log::write_error(error)),
                     }
                 }
