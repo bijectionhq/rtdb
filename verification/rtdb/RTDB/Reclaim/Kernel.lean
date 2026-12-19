@@ -1,4 +1,5 @@
 import Std
+import Logkeeper.WitnessedTime
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -97,17 +98,11 @@ def compact (c : Certified) (retainedFrom puncturedThrough settledThrough : Nat)
     { certifiedPrefix := compactThrough retainedFrom puncturedThrough settledThrough pin
       frames := fun g => c.frames g && decide (compactThrough retainedFrom puncturedThrough settledThrough pin + 1 ≤ g) }
 
-/-- `Witness`: a keeper-witnessed lower and upper bound. -/
-structure Witness where
-  lower : Time
-  upper : Time
-  deriving DecidableEq
+/-! The keeper witness is `Logkeeper.WitnessedTime.Witness`: `disposal.rs`'s `Option<Witness>` is its floor
+(`lower`) and ceiling (`upper`), and no witness is `⟨none, none⟩`. A hold lapses only by `Witness.passed`
+(`logkeeper_law::witness_passed`, judged at the floor); this module has no lapse of its own. -/
 
-/-- `witness.is_some_and(|w| w.lower >= until)`. -/
-def lapsed (w : Option Witness) (deadline : Time) : Bool :=
-  match w with
-  | some w => decide (deadline ≤ w.lower)
-  | none => false
+open Logkeeper.WitnessedTime (Witness)
 
 /-- `EndingKind`. -/
 inductive EndingKind where
@@ -203,7 +198,7 @@ inductive Verdict where
 /-- `DisposalEvidence`, with `lineage.parent` as `parent` and `lineage.has_lineage_holds()` as `lineageHolds`. -/
 structure Evidence where
   ending : Ending
-  witness : Option Witness
+  witness : Witness
   lineageDestroyed : Bool
   successorRootedOrEnded : Bool
   predicatesResolved : Bool
@@ -220,12 +215,13 @@ structure Evidence where
   ledgerSwept : Bool
   deriving DecidableEq
 
-/-- `retention_hold_active`. -/
-def retentionHoldActive (ending : Ending) (tombstonePresent lineageDestroyed : Bool) (witness : Option Witness) :
+/-- `retention_hold_active`: the drop's hold, released by a tombstone, a destroyed lineage, or the keeper witness
+having passed its deadline (`Witness.passed`). -/
+def retentionHoldActive (ending : Ending) (tombstonePresent lineageDestroyed : Bool) (witness : Witness) :
     Option Time :=
   match ending.kind with
   | .dropped (some deadline) =>
-    if tombstonePresent || lineageDestroyed || lapsed witness deadline then none else some deadline
+    if tombstonePresent || lineageDestroyed || witness.passed deadline then none else some deadline
   | _ => none
 
 /-- `ending_skips_coverage`. -/
@@ -496,10 +492,10 @@ theorem a_held_floor_stays_known_through_every_compaction {p through : Nat} :
 /-- An active hold belongs to a dropped database with a retention deadline, no tombstone, no destroyed lineage and no
 keeper witness whose lower bound has reached the deadline. -/
 theorem a_hold_is_dropped_only_and_unlapsed {ending : Ending} {tombstonePresent lineageDestroyed : Bool}
-    {witness : Option Witness} {deadline : Time}
+    {witness : Witness} {deadline : Time}
     (h : retentionHoldActive ending tombstonePresent lineageDestroyed witness = some deadline) :
     ending.kind = .dropped (some deadline) ∧ tombstonePresent = false ∧ lineageDestroyed = false ∧
-      lapsed witness deadline = false := by
+      witness.passed deadline = false := by
   cases hk : ending.kind with
   | lost s => simp [retentionHoldActive, hk] at h
   | unborn => simp [retentionHoldActive, hk] at h
@@ -509,22 +505,22 @@ theorem a_hold_is_dropped_only_and_unlapsed {ending : Ending} {tombstonePresent 
     | none => simp [retentionHoldActive, hk] at h
     | some u =>
       have hu : u = deadline := by
-        cases ht : tombstonePresent <;> cases hd : lineageDestroyed <;> cases hl : lapsed witness u <;>
+        cases ht : tombstonePresent <;> cases hd : lineageDestroyed <;> cases hl : witness.passed u <;>
           simp [retentionHoldActive, hk, ht, hd, hl] at h
         exact h
       subst deadline
-      cases ht : tombstonePresent <;> cases hd : lineageDestroyed <;> cases hl : lapsed witness u <;>
+      cases ht : tombstonePresent <;> cases hd : lineageDestroyed <;> cases hl : witness.passed u <;>
         simp [retentionHoldActive, hk, ht, hd, hl] at h ⊢
 
 /-- Only the keeper witness's lower bound lapses a hold; an upper bound past the deadline does not. -/
-theorem an_upper_bound_never_lapses_a_hold (deadline lower upper : Time) (below : lower < deadline) :
-    lapsed (some ⟨lower, upper⟩) deadline = false := by
+theorem an_upper_bound_never_lapses_a_hold (deadline lower : Time) (upper : Option Time) (below : lower < deadline) :
+    Logkeeper.WitnessedTime.Witness.passed ⟨some lower, upper⟩ deadline = false := by
   show decide (deadline ≤ lower) = false
   exact decide_eq_false (Int.not_le.mpr below)
 
 /-- Whole-database destroy releases the hold early. -/
 theorem a_destroyed_lineage_releases_the_hold (ending : Ending) (tombstonePresent : Bool)
-    (witness : Option Witness) : retentionHoldActive ending tombstonePresent true witness = none := by
+    (witness : Witness) : retentionHoldActive ending tombstonePresent true witness = none := by
   cases hk : ending.kind with
   | dropped r =>
     cases r with
@@ -717,11 +713,11 @@ theorem a_tombstone_was_written_by_a_retire {passes : Nat → Evidence} (hrun : 
 
 theorem a_released_hold_was_destroyed_or_lapsed {e : Evidence} {deadline : Time}
     (hk : e.ending.kind = .dropped (some deadline)) (ht : e.tombstone = false) (h : witnessedHold e = none) :
-    e.lineageDestroyed = true ∨ lapsed e.witness deadline = true := by
+    e.lineageDestroyed = true ∨ e.witness.passed deadline = true := by
   cases hd : e.lineageDestroyed with
   | true => exact Or.inl rfl
   | false =>
-    cases hl : lapsed e.witness deadline with
+    cases hl : e.witness.passed deadline with
     | true => exact Or.inr rfl
     | false =>
       exfalso
@@ -733,7 +729,7 @@ releases the hold, so the lapse is found at the pass that retired. -/
 theorem keys_are_destroyed_only_after_the_hold_lapses_on_witnessed_time {passes : Nat → Evidence} {deadline : Time}
     (hrun : Run passes) (held : ∀ i, (passes i).ending.kind = .dropped (some deadline)) :
     ∀ k d, verdict (passes k) = .gone d →
-      ∃ j, j ≤ k ∧ ((passes j).lineageDestroyed = true ∨ lapsed (passes j).witness deadline = true) := by
+      ∃ j, j ≤ k ∧ ((passes j).lineageDestroyed = true ∨ (passes j).witness.passed deadline = true) := by
   intro k d h
   obtain ⟨_, hold, _⟩ := gone_cases h
   cases ht : (passes k).tombstone with
@@ -798,7 +794,7 @@ Each control is one rule with its guard ablated; the theorem exhibits the law it
 namespace Controls
 
 /-- A held, absent drop: every sweep is done, its hold runs to 100, and no keeper has witnessed time. -/
-def heldAbsentDrop (witness : Option Witness) : Evidence :=
+def heldAbsentDrop (witness : Witness) : Evidence :=
   { ending := ⟨1, 5, .dropped (some 100)⟩
     witness := witness
     lineageDestroyed := false
@@ -826,9 +822,9 @@ def localHold (now : Time) (e : Evidence) : Option Time :=
 /-- Gone with a lapsed hold judged on local time: a local clock at 150 destroys the keys of a drop held to 100 that no
 keeper witness has lapsed, while the production verdict holds it. -/
 theorem gone_with_a_hold_lapsed_on_local_time :
-    verdictWith (localHold 150) (heldAbsentDrop none) = .gone 1 ∧
-      lapsed (heldAbsentDrop none).witness 100 = false ∧ (heldAbsentDrop none).lineageDestroyed = false ∧
-      verdict (heldAbsentDrop none) = .await (.retentionHeld 100) := by
+    verdictWith (localHold 150) (heldAbsentDrop ⟨none, none⟩) = .gone 1 ∧
+      (heldAbsentDrop ⟨none, none⟩).witness.passed 100 = false ∧ (heldAbsentDrop ⟨none, none⟩).lineageDestroyed = false ∧
+      verdict (heldAbsentDrop ⟨none, none⟩) = .await (.retentionHeld 100) := by
   decide
 
 /-- Mutation (obligation 6): the hold lapses on the witness's upper bound. -/
@@ -836,13 +832,13 @@ def upperHold (e : Evidence) : Option Time :=
   match e.ending.kind with
   | .dropped (some deadline) =>
     if e.tombstone || e.lineageDestroyed ||
-        (match e.witness with | some w => decide (deadline ≤ w.upper) | none => false) then none
+        (match e.witness.ceiling with | some hi => decide (deadline ≤ hi) | none => false) then none
     else some deadline
   | _ => none
 
 theorem gone_with_a_hold_lapsed_on_the_upper_bound :
-    verdictWith upperHold (heldAbsentDrop (some ⟨99, 150⟩)) = .gone 1 ∧
-      verdict (heldAbsentDrop (some ⟨99, 150⟩)) = .await (.retentionHeld 100) := by
+    verdictWith upperHold (heldAbsentDrop ⟨some 99, some 150⟩) = .gone 1 ∧
+      verdict (heldAbsentDrop ⟨some 99, some 150⟩) = .await (.retentionHeld 100) := by
   decide
 
 /-- Mutation (obligation 6): cert-compact ignores the RH hold pin. -/
@@ -899,7 +895,7 @@ def retireSkippingOnDrop (e : Evidence) : Verdict :=
 
 /-- An undisposed drop on uncertified coverage, its hold released. -/
 def uncertifiedDrop : Evidence :=
-  { heldAbsentDrop none with
+  { heldAbsentDrop ⟨none, none⟩ with
     ending := ⟨1, 5, .dropped none⟩, coverage := .unknown, hasRootObjects := true, hasRootRegister := true,
     remainingObjects := true, progressSwept := false, ledgerSwept := false }
 
@@ -914,7 +910,7 @@ def lostNamingItself (database : Db) (endPosition : Nat) (successor : Option Db)
 
 /-- An undisposed loss whose ending names the database itself: having ended, it counts as its own ended successor. -/
 def selfSuccessorLoss : Evidence :=
-  { heldAbsentDrop none with
+  { heldAbsentDrop ⟨none, none⟩ with
     ending := ⟨1, 5, .lost 1⟩, hasRootObjects := true, hasRootRegister := true, remainingObjects := true,
     progressSwept := false, ledgerSwept := false }
 

@@ -595,7 +595,7 @@ theorem gone_after_turn (e : Kernel.Evidence) (otherWriters : Bool) (slot : Hand
 /-- Hold all unrelated disposal observations fixed. A paid head with a
 sibling, or an interrupted final payment, still blocks destruction. -/
 theorem disposal_restart :
-    let e := { Kernel.Controls.heldAbsentDrop none with tombstone := true }
+    let e := { Kernel.Controls.heldAbsentDrop ⟨none, none⟩ with tombstone := true }
     let h : Handle := ⟨1,2,3,1,4,5,6,7,8,9⟩
     let sibling := { h with operation := 10, generation := 11 }
     let payment := owned h .appliedReplyLost
@@ -912,7 +912,7 @@ def book : Attempts := fun domain child id =>
 
 -- Database 1 denotes CHILD. The previously checked successor 77 is
 -- historical here. A recorded loss uses no successor test in the swept arm.
-def e : Kernel.Evidence := { Kernel.Controls.heldAbsentDrop none with
+def e : Kernel.Evidence := { Kernel.Controls.heldAbsentDrop ⟨none, none⟩ with
   ending := ⟨1, 9, .lost 77⟩, tombstone := true, successorRootedOrEnded := false, parent := some 42 }
 def first : Page := ⟨3, 1, [(2, 8)], some 77⟩
 def second : Page := ⟨3, 1, [(4, 11)], none⟩

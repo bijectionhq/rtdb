@@ -24,15 +24,15 @@
     "name": "hold_lapses_without_a_keeper_witness",
     "theorem": "link_hold_until",
     "file": "rust/crates/reclaim/src/kernel_step.rs",
-    "find": "                None => Some(deadline),",
-    "replace": "                None => None,"
+    "find": "    match floor { Some(lo) => deadline <= lo, None => false }",
+    "replace": "    match floor { Some(lo) => deadline <= lo, None => true }"
   },
   {
     "name": "hold_survives_a_destroyed_lineage",
     "theorem": "link_hold_until",
     "file": "rust/crates/reclaim/src/kernel_step.rs",
-    "find": "        Some(deadline) => if tombstone_present || lineage_destroyed {",
-    "replace": "        Some(deadline) => if tombstone_present {"
+    "find": "        Some(deadline) => if tombstone_present || lineage_destroyed || witness_passed(witness_lower, deadline) {",
+    "replace": "        Some(deadline) => if tombstone_present || witness_passed(witness_lower, deadline) {"
   },
   {
     "name": "unknown_coverage_deleted",

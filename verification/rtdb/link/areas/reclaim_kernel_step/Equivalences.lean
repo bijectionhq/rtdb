@@ -65,29 +65,30 @@ theorem link_compacts_through (retainedFrom puncturedThrough settledThrough : Na
     (repeat' split) <;>
     omega
 
-/-- `retention_hold_step` on the deadline `retention_hold_active` passes (only a drop's) and the witness's lower bound
-is `retentionHoldActive`. -/
+/-- `retention_hold_step` on the deadline `retention_hold_active` passes (only a drop's) and the keeper witness's floor
+is `retentionHoldActive`: its lapse, the kernel's `witness_passed` contract, is `Logkeeper.WitnessedTime`'s
+`Witness.passed`. -/
 theorem link_hold_until (ending : RTDB.Reclaim.Kernel.Ending) (tombstonePresent lineageDestroyed : Bool)
-    (witness : Option RTDB.Reclaim.Kernel.Witness) :
-    hold_until (RTDB.Reclaim.Kernel.disposeDue ending.kind) tombstonePresent lineageDestroyed
-        (witness.map RTDB.Reclaim.Kernel.Witness.lower) =
+    (witness : Logkeeper.WitnessedTime.Witness) :
+    hold_until (RTDB.Reclaim.Kernel.disposeDue ending.kind) tombstonePresent lineageDestroyed witness.floor =
       RTDB.Reclaim.Kernel.retentionHoldActive ending tombstonePresent lineageDestroyed witness := by
   obtain ⟨database, endPosition, kind⟩ := ending
+  obtain ⟨floor, ceiling⟩ := witness
   cases kind with
   | dropped retainUntil =>
     cases retainUntil with
     | none =>
       simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive]
     | some deadline =>
-      cases witness with
+      cases floor with
       | none =>
         cases tombstonePresent <;> cases lineageDestroyed <;>
-          simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
-            RTDB.Reclaim.Kernel.lapsed]
-      | some w =>
-        by_cases hl : deadline ≤ w.lower <;> cases tombstonePresent <;> cases lineageDestroyed <;>
-          simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
-            RTDB.Reclaim.Kernel.lapsed, hl]
+          simp [hold_until, witness_passed, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
+            Logkeeper.WitnessedTime.Witness.passed]
+      | some lower =>
+        by_cases hl : deadline ≤ lower <;> cases tombstonePresent <;> cases lineageDestroyed <;>
+          simp [hold_until, witness_passed, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
+            Logkeeper.WitnessedTime.Witness.passed, hl]
   | lost successor =>
     simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive]
   | unborn =>
