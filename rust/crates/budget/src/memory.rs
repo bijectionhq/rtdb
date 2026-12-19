@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicU64, AtomicUsize, Ordering}};
 /// Default limit for the execution memory available to a serving process.
 pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{budget::count_admits, error::{Anomaly, Result}};
 
 /// Dynamic fair-share admission policy attached to a per-tenant child [`MemoryBudget`].
 pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::fmt::Debug {
@@ -15,6 +15,11 @@ pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::f
 
 /// Finite byte admission shared across retained allocation leases.
 /// Child scopes track their own retained/peak bytes while charging every ancestor.
+///
+/// Each budget is a Logkeeper `Budget.slots limit_bytes` over bytes, admitting by [`count_admits`] alone; a child scope is
+/// a quota inside its parent's installed total, and a reservation is admitted only when every level on its chain admits
+/// it. A child's limit never exceeds its parent's (`scope_with_limit`), so children whose limits sum within the parent's
+/// are never refused by the parent while within their own (`Budget.quotas_compose`); otherwise the parent is the backstop.
 #[derive(Debug)]
 pub struct MemoryBudget {
     limit_bytes: usize,
@@ -166,8 +171,10 @@ impl MemoryBudget {
             let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if funding.settled {
                 let retained = self.used_bytes();
-                let next = retained.checked_add(bytes).filter(|next| *next <= self.limit_bytes)
-                    .ok_or_else(|| self.refuse(Refusal { bytes, limit: self.limit_bytes, retained }))?;
+                if !count_admits(retained, bytes, self.limit_bytes) {
+                    return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained }));
+                }
+                let next = retained + bytes;
                 funding.lease.budget.admit(bytes)?;
                 funding.lease.bytes = next;
             }
@@ -223,8 +230,10 @@ impl MemoryBudget {
     fn acquire(&self, bytes: usize) -> std::result::Result<(), Refusal> {
         let mut current = self.used_bytes.load(Ordering::Relaxed);
         loop {
-            let next = current.checked_add(bytes).filter(|next| *next <= self.limit_bytes)
-                .ok_or_else(|| self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: current }))?;
+            if !count_admits(current, bytes, self.limit_bytes) {
+                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: current }));
+            }
+            let next = current + bytes;
             match self.used_bytes.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => {
                     if next > self.peak_bytes.load(Ordering::Relaxed) { self.peak_bytes.fetch_max(next, Ordering::Relaxed); }

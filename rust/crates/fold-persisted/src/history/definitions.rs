@@ -106,10 +106,10 @@ impl Definitions {
     /// to once the history holds `limit`.
     pub(crate) fn define(&mut self, table: TableRef, definition: BranchTable, head: Cut, floor: Timestamp, limit: usize) -> Result<()> {
         let history = Arc::make_mut(self.tables.entry(table.clone()).or_default());
-        if history.len() >= limit {
+        if !rtdb_value::budget::count_admits_one(history.len(), limit) {
             evict_superseded(history, floor);
         }
-        if history.len() >= limit {
+        if !rtdb_value::budget::count_admits_one(history.len(), limit) {
             return Err(Anomaly::from_code(crate::errors::DEFINITION_HISTORY_FULL,
                 "Every definition the table's history holds can still be read at or after its history floor")
                 .with_context("table", table.to_string().into()));

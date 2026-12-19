@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::pin_budget::slot_admits;
+use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
@@ -16,7 +16,14 @@ pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(36_525 * 24 * 60 * 
 /// never occupies, and is never refused for, a slot of another. `read` is the read headroom: concurrent live
 /// readers. `durable` holds the application's own version pins, which a holder admits by its own quotas before it
 /// asks. `system` is the reserve for the holds a database's host takes for its machinery, so they never take an
-/// application pin's slot. Together the durable and system classes match the scoped-hold cap (256).
+/// application pin's slot.
+///
+/// Each class is an installed total (`Budget.classes`, decided per class by `Budget.classes_admit_one`), owned here and
+/// nowhere else; a quota account ([`PinAccount`]) is a `Budget.slots quota` inside its class. A holder that composes
+/// its uses as accounts whose quotas sum within the class is never refused by the class while each use stays within
+/// its quota (`Budget.quotas_compose`); a holder that does not (every reader's hold in one class, unaccounted) meets the
+/// class as the backstop, which refuses an arbitrary late arrival. The read class is every live reader of the database
+/// together, across every program and every census traversal.
 pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits { read: 64, durable: 192, system: 64 };
 pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
@@ -458,7 +465,7 @@ pub fn fold_pin<'a>(
             .with_context("pin", name.into())),
         None => {
             if let Some(account) = pin.account
-                && !admits_one(account_charge(account, pin.settling, pins.iter().copied(), witnessed), account.quota as usize)
+                && !count_admits_one(account_charge(account, pin.settling, pins.iter().copied(), witnessed), account.quota as usize)
             {
                 return Err(account_refusal(account, name));
             }
@@ -562,7 +569,7 @@ fn live_membership<'a>(
 
 /// Admits a key new to the register against its own class's budget, `count` the class's pins [`charged`] against it (so a
 /// replacement within one request takes its slot over, as for the account). The decision is the Budget shape's
-/// ([`crate::pin_budget::slot_admits`], `Budget.classes_admit_one`): the class's own count against its own limit. A full
+/// ([`rtdb_value::budget::count_admits_one`], `Budget.classes_admit_one`): the class's own count against its own limit. A full
 /// class refuses `CapacityExceeded` naming the class and the requesting holder's own key, never another holder or a count.
 fn admit_new_pin(
     name: &str, pin: HistoryPinState, count: usize, limits: PinLimits, witnessed: Option<Timestamp>,
@@ -570,15 +577,10 @@ fn admit_new_pin(
     if !pin.holds(witnessed) {
         return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
     }
-    if !admits_one(count, limits.of(pin.class)) {
+    if !count_admits_one(count, limits.of(pin.class)) {
         return Err(capacity_refusal(pin.class, name));
     }
     Ok(pin)
-}
-
-/// [`slot_admits`] over the register's `usize` counts: a count is a `u64` on every supported target.
-fn admits_one(held: usize, limit: usize) -> bool {
-    slot_admits(held as u64, limit as u64)
 }
 
 /// The refusal of a full register class, naming the class and the holder whose new pin it refuses.
@@ -612,9 +614,19 @@ pub fn merge_closed_until(existing: Option<Timestamp>, observed: Option<Timestam
     }
 }
 
-/// Deterministic eviction victim when a closed-pin tombstone map reaches [`MAX_CLOSED_PINS`]: prefers the earliest
-/// bounded expiry (`Some(until)`), then deterministic key order.
-pub fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a Option<Timestamp>)>) -> Option<&'a str> {
+/// The tombstone a new closed-pin tombstone evicts, if any: none while the map admits one more under
+/// [`MAX_CLOSED_PINS`] (`Budget.slots MAX_CLOSED_PINS`, [`count_admits_one`]), else the deterministic victim
+/// (`closed_eviction_victim`). The one admission of the durable fold's and the embedded register's tombstone maps.
+pub fn closed_victim<'a, I>(closed: I) -> Option<&'a str>
+where
+    I: ExactSizeIterator<Item = (&'a String, &'a Option<Timestamp>)>,
+{
+    if count_admits_one(closed.len(), MAX_CLOSED_PINS) { None } else { closed_eviction_victim(closed) }
+}
+
+/// Deterministic eviction victim of a full closed-pin tombstone map: prefers the earliest bounded expiry
+/// (`Some(until)`), then deterministic key order.
+fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a Option<Timestamp>)>) -> Option<&'a str> {
     closed
         .into_iter()
         .min_by(|(ka, ua), (kb, ub)| {
@@ -748,6 +760,43 @@ mod tests {
         assert!(check_arm(pin.settling, Some(Timestamp(49))).is_ok());
         assert_eq!(check_arm(pin.settling, Some(Timestamp(50))).unwrap_err().code, OUT_OF_WINDOW, "an arming on a passed fence is refused");
         assert!(check_arm(None, Some(Timestamp(99))).is_ok());
+    }
+
+    /// `Budget.quotas_compose` over the read class: readers composed as accounts whose quotas sum within the class are
+    /// never refused by the class, whatever order their holds arrive in, and a reader past its own quota is refused by
+    /// its account. The countermodel is the unaccounted history (`restore_erasure_dst`): one more reader hold than the
+    /// class holds is refused by the class, at whichever holder arrives last.
+    #[test]
+    fn readers_within_quotas_that_fit_the_read_class_are_never_refused_by_the_class() {
+        let limits = PinLimits { read: 8, durable: 1, system: 1 };
+        let accounts = [PinAccount::of(b"census", 3), PinAccount::of(b"query", 4), PinAccount::of(b"cursor", 1)];
+        assert!(rtdb_value::budget::count_admits(0, accounts.iter().map(|a| a.quota as usize).sum(), limits.read),
+            "the installed quotas fit the class");
+        let hold = |account| HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(100), at: None, after: None, cursor_started: None, class: PinClass::Read,
+            settling: None, account: Some(account),
+        };
+        let mut held = BTreeMap::new();
+        for step in 0..32 {
+            let account = accounts[(step * 5) % accounts.len()];
+            let name = format!("hold-{step}");
+            match fold_pin(&name, hold(account), &held, limits, None) {
+                Ok(pin) => { held.insert(name, pin); }
+                Err(refusal) => {
+                    assert_eq!(refused_account(&refusal), Some(account.id), "only an account's own quota refuses it");
+                    assert_eq!(refused_class(&refusal), None, "the class never refuses a reader within its quota");
+                }
+            }
+        }
+        assert_eq!(held.len(), 8, "every quota filled, and the class with it");
+
+        let unaccounted = |_| HistoryPinState { account: None, ..hold(accounts[0]) };
+        let mut held = BTreeMap::new();
+        for step in 0..8 {
+            held.insert(format!("hold-{step}"), fold_pin(&format!("hold-{step}"), unaccounted(step), &held, limits, None).unwrap());
+        }
+        let refused = fold_pin("hold-8", unaccounted(8), &held, limits, None).unwrap_err();
+        assert_eq!(refused_class(&refused), Some(PinClass::Read), "unaccounted readers meet the class as the backstop");
     }
 
     #[test]
@@ -916,6 +965,11 @@ mod tests {
             (String::from("a"), None),
         ]);
         assert_eq!(closed_eviction_victim(&unbounded), Some("a"));
+        assert_eq!(closed_victim(closed.iter()), None, "a map with room admits a tombstone and evicts nothing");
+        let full: BTreeMap<String, Option<Timestamp>> = (0..MAX_CLOSED_PINS)
+            .map(|n| (format!("pin-{n:05}"), (n == 7).then_some(Timestamp(5))))
+            .collect();
+        assert_eq!(closed_victim(full.iter()), Some("pin-00007"), "a full map (Budget.slots MAX_CLOSED_PINS) evicts its victim");
         assert_eq!(closed_refusal("tok").code, CONFLICT);
         assert_eq!(refused_request_refusal("tok").code, CONFLICT);
     }

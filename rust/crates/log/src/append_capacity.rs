@@ -7,6 +7,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
+use rtdb_value::budget::{count_admits_one, slot_admits};
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_effects::recent_counts::{ObservedCounts, RecentCounts};
 use tokio::sync::Notify;
@@ -88,8 +89,12 @@ impl CapacityState {
         }
     }
 
+    /// Whether another group may be claimed beside `groups` in flight holding `bytes`: always the first, so an append
+    /// never waits on an empty pipe; otherwise one more slot under `depth` and room left under the byte budget
+    /// (Logkeeper `Budget.slots`, [`slot_admits`] each). The byte budget is admitted before the group's size is known, so
+    /// in-flight bytes may pass it by the last admitted group: a pacing bound, not a hard cap.
     fn allows(&self, groups: usize, bytes: u64) -> bool {
-        groups == 0 || (groups < self.depth && self.byte_budget.is_none_or(|budget| bytes < budget))
+        groups == 0 || (count_admits_one(groups, self.depth) && self.byte_budget.is_none_or(|budget| slot_admits(bytes, budget)))
     }
 }
 

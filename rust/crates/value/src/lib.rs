@@ -1,5 +1,6 @@
 //! Passive values, time, numeric text, and errors.
 
+pub mod budget;
 pub mod cell;
 pub mod admission;
 pub mod calendar;

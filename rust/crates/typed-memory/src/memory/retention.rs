@@ -3,8 +3,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
-    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, MAX_CLOSED_PINS, PinAccountAsked, PinClass,
-    PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, closed_eviction_victim, closed_pin_holds,
+    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinAccountAsked, PinClass,
+    PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, closed_victim, closed_pin_holds,
     closed_refusal, feed_pin_name, feed_renewal, fold_pin, merge_closed_until, past_fence, refused_request_refusal,
     settle_pin, settling_key,
 };
@@ -74,7 +74,7 @@ pub(super) struct Retention {
     /// Requests a definite refusal fenced, by settling digest, until the latest expiry among the placements it freed.
     refused: BTreeMap<[u8; 32], Timestamp>,
     /// Pins released before their acquire arrived (out-of-order `[close, acquire]`), bounded by
-    /// [`MAX_CLOSED_PINS`] and pruned once their witnessed expiry lapses.
+    /// [`rtdb_history::history_pin::MAX_CLOSED_PINS`] and pruned once their witnessed expiry lapses.
     closed: BTreeMap<String, Option<Timestamp>>,
     forks: Mutex<Vec<(u64, Weak<()>)>>,
     parent_link: Option<Arc<()>>,
@@ -109,9 +109,7 @@ impl Retention {
             *existing = merge_closed_until(*existing, until);
             return;
         }
-        if self.closed.len() >= MAX_CLOSED_PINS
-            && let Some(victim) = closed_eviction_victim(self.closed.iter()).map(str::to_owned)
-        {
+        if let Some(victim) = closed_victim(self.closed.iter()).map(str::to_owned) {
             self.closed.remove(&victim);
         }
         self.closed.insert(name.to_owned(), until);

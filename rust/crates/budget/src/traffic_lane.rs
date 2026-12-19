@@ -8,7 +8,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use rtdb_value::error::{Anomaly, Overload, Result};
+use rtdb_value::{budget::count_admits_one, error::{Anomaly, Overload, Result}};
 
 /// gRPC metadata header carrying the caller's traffic lane across the Bijection <-> RTDB boundary.
 pub const TRAFFIC_LANE_HEADER: &str = "x-bijection-traffic-lane";
@@ -65,6 +65,11 @@ impl fmt::Display for TrafficLane {
 }
 
 /// Concurrency partition across [`TrafficLane`] values with strict interactive headroom reservation.
+///
+/// A Logkeeper `Budget.slots` at three levels, each admitting by [`count_admits_one`]: the installed `total`; inside it the
+/// non-interactive quota `total - interactive_reserve`; inside that the `bulk_max` and `background_max` quotas. Interactive
+/// work has no quota of its own and is admitted by the total alone, so the reserve is what the non-interactive quota
+/// leaves (`Budget.quotas_compose`: non-interactive work within its quota never takes the reserve).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LaneConcurrencyLimits {
     total: usize,
@@ -212,7 +217,7 @@ impl LaneConcurrencyGate {
     /// [`Overload::IoLane`] when `lane` or the shared non-interactive cap is saturated.
     pub fn try_acquire(self: &Arc<Self>, lane: TrafficLane) -> Result<LanePermit> {
         let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
-        if counts.total() >= self.limits.total {
+        if !count_admits_one(counts.total(), self.limits.total) {
             return Err(Anomaly::overloaded(
                 Overload::IoLane,
                 format!("The {lane} concurrency budget is exhausted"),
@@ -223,8 +228,8 @@ impl LaneConcurrencyGate {
                 counts.interactive += 1;
             }
             TrafficLane::Bulk => {
-                if counts.bulk >= self.limits.bulk_max
-                    || counts.non_interactive() >= self.limits.non_interactive_max()
+                if !count_admits_one(counts.bulk, self.limits.bulk_max)
+                    || !count_admits_one(counts.non_interactive(), self.limits.non_interactive_max())
                 {
                     return Err(Anomaly::overloaded(
                         Overload::IoLane,
@@ -234,8 +239,8 @@ impl LaneConcurrencyGate {
                 counts.bulk += 1;
             }
             TrafficLane::Background => {
-                if counts.background >= self.limits.background_max
-                    || counts.non_interactive() >= self.limits.non_interactive_max()
+                if !count_admits_one(counts.background, self.limits.background_max)
+                    || !count_admits_one(counts.non_interactive(), self.limits.non_interactive_max())
                 {
                     return Err(Anomaly::overloaded(
                         Overload::IoLane,

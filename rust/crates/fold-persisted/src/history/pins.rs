@@ -21,8 +21,8 @@
 //! unarmed pin ends by its own expiry.
 
 use rtdb_history::history_pin::{
-    HistoryPinState, MAX_CLOSED_PINS, PinAccountAsked, PinLimits, PinRegister, SettlesOn, check_window,
-    closed_eviction_victim, closed_pin_holds, fold_cursor_pin, fold_pin, merge_closed_until, past_fence, settle_pin,
+    HistoryPinState, PinAccountAsked, PinLimits, PinRegister, SettlesOn, check_window,
+    closed_victim, closed_pin_holds, fold_cursor_pin, fold_pin, merge_closed_until, past_fence, settle_pin,
     settling_key,
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -140,9 +140,7 @@ impl Retention {
             self.closed.insert(name.to_owned(), merge_closed_until(existing, until));
             return;
         }
-        if self.closed.len() >= MAX_CLOSED_PINS
-            && let Some(victim) = closed_eviction_victim(self.closed.iter()).map(str::to_owned)
-        {
+        if let Some(victim) = closed_victim(self.closed.iter()).map(str::to_owned) {
             self.closed.remove(&victim);
         }
         self.closed.insert(name.to_owned(), until);

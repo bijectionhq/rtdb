@@ -32,7 +32,6 @@ Area owners can register additional links as the source definitions and projecti
 | `trie_leaf_load` | `Repr.Layout` row and path validity | Ready for index bounds and range membership. | Project Arrow lengths, slices and run-end tables. |
 | `reclaim_kernel` | `Reclaim.belowHistoryFloor` over `reclaim/src/history.rs` `below_history_floor` | Ready over positions, an optional cap and the floor time. | The rest of the old reclaim kernel was deleted at `d2aee7a227`; see [Retired link areas](#retired-link-areas). The Pass D decision kernel links through `reclaim_kernel_step`. |
 | `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
-| `pin_budget` | `Logkeeper.Budget.slots` and `classes` over `history/src/pin_budget.rs` `slot_admits_spec` | `link_slot_admits_spec` links the register's one admission decision to `(slots limit).admit held 1` through `slots_admit_one`; `class_admits_is_classes` lifts it to the class partition through `classes_admit_one` (beside a register whose every class fits). | `held` is the `charged` count (`history_pin::charged`, test-bound by `a_replacement_in_one_request_takes_its_class_slot_over_and_exactly_one_pin_survives_settlement`); the count itself iterates the register and is not linked. |
 
 For projected maps, prove the relevant lookup and update commutation before linking any decision that reads them.
 For each differential-only surface, compare the owner's Lean `Exec` twin against Rust using regenerated seeded fixtures.
@@ -78,7 +77,6 @@ These names come from the current area manifests and their matching equivalence 
 | `live_row_address` | `link_ordered_starts` |
 | `page_summary` | `link_minimum_bound`, `link_range_position_covers` |
 | `bound_cutoff` | `link_may_consult`, `link_breaks_ties_by_iid`, `link_iid_before`, `link_row_before` |
-| `pin_budget` | `link_slot_admits_spec` |
 | `reclaim_kernel` | `link_history_floor_refuses` |
 | `retained_change_history` | `link_changes`, `link_changes_erasure_masks`, `link_pending` |
 | `search_member` | `link_begins_by` |
@@ -108,5 +106,6 @@ None of them binds SHARD-v1 code, so none is held for the shard restore.
 | `certified_checkpoint` | `format/src/publication_identity.rs` `same_publication_digest` (`link_same_publication_digest`) | `e70a76bbc5` (unregistered); the source was deleted at `7eca7f4dec` | Retired with classic replication. |
 | `readback_identity` | the Verus area projection `matching_sequence` (`link_matching_sequence`) | `e70a76bbc5` | Retired with classic replication. |
 | `maintenance_class` | the Verus area law `remaining_checkpoint_records` (`link_remaining_checkpoint_records`) | `e70a76bbc5` | Retired with classic replication. |
+| `pin_budget` | `history/src/pin_budget.rs` `slot_admits_spec` (`link_slot_admits_spec`, `class_admits_is_classes`) | Phase 21 lane 15 | Moved to its owner: the admission rule is Logkeeper's `logkeeper_law::{budget_admits, slot_admits, count_admits, count_admits_one}` (`law/src/budget.rs`), each Verus-ensured as the Lean `(Budget.slots limit).admit held ask` in Logkeeper's area `budget`, with `slots_admit_iff`, `slots_admit_one`, `admit_antitone` and `quotas_compose` proved there; RTDB names it through `rtdb_value::budget`. `class_admits_is_classes` was `Budget.classes_admit_one` restated and is not kept. |
 
 No link area binds `hosted_transaction_evidence`, `fold_format_floor` or another area retired on 2026-12-07 beyond those above; every registered area's source file, linked definitions and control `find` strings were checked present and unique at the commit that added this section.

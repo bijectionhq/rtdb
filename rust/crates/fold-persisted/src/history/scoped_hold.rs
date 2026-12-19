@@ -1,6 +1,6 @@
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
-use rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{budget::count_admits_one, labels::LabelScope, error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
@@ -10,6 +10,12 @@ use {crate::history::DbHead, rtdb_value::labels::Visibility};
 use super::{Addresses, HoldChange, Retention, ScopedHoldEdit};
 use rtdb_format::event::written_basis;
 
+/// The projected-retention hold budget of one database (Logkeeper `Budget.slots`), at two levels: each owner's scope is a
+/// quota of [`MAX_SCOPE_HOLDS`] inside the database's installed total of [`MAX_DATABASE_HOLDS`]. A new hold is admitted
+/// only when both admit it ([`count_admits_one`] over the live counts). Eight scopes at their full quota fill the total
+/// exactly, so up to eight owners within their quotas are never refused by the total (`Budget.quotas_compose`); a ninth
+/// owner's holds compete for the total, which refuses `SCOPED_HOLD_QUOTA`. This register is not the pin register: the
+/// two budgets share no slot.
 const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_SCOPE_HOLDS: usize = 32;
 const MAX_HOLD_MICROS: i64 = 3_600_000_000;
@@ -81,7 +87,7 @@ impl DbHead {
                 let live_count = self.index.retention.scoped.values().filter(|prior| now < prior.hold.expires_at).count();
                 let scope_count = self.index.retention.scoped.values()
                     .filter(|prior| prior.hold.owner == hold.owner && now < prior.hold.expires_at).count();
-                if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
+                if !count_admits_one(live_count, MAX_DATABASE_HOLDS) || !count_admits_one(scope_count, MAX_SCOPE_HOLDS) {
                     return Err(Anomaly::from_code(crate::errors::SCOPED_HOLD_QUOTA, "The projected retention quota is full"));
                 }
                 self.check_scoped_publication(&scoped_hold_address(hold, addresses)?, publication)
