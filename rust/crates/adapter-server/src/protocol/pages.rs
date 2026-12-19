@@ -566,6 +566,7 @@ pub async fn typed_read_page(
         audit,
         epochs: None,
         clock_bounds: None,
+        witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),
     })
 }
 

@@ -96,6 +96,9 @@ impl CapturedHead {
 
     pub fn incarnation_at(&self, position: u64) -> u64 { self.0.meta.incarnation_at(position) }
 
+    /// The head's keeper-witnessed lower bound on now ([`rtdb_fold_persisted::history::DbHead::witnessed_lo`]).
+    pub fn witnessed_lo(&self) -> Option<rtdb_value::timestamp::Timestamp> { self.0.meta.witnessed_lo() }
+
     pub async fn live_witness(
         &self, storage: &DatabaseFiles, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: rtdb_value::timestamp::Timestamp,

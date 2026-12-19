@@ -52,6 +52,8 @@ use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 pub struct AdapterRows {
     pub head_epoch: Option<crate::epochs::ObservedEpochs>,
     pub cut: Cut,
+    /// The serving head's keeper-witnessed lower bound on now, whatever `cut` is.
+    pub witnessed_lo: Option<Timestamp>,
     pub incarnation: u64,
     /// One owner can supply complete ordered commit evidence for this cut.
     pub local_sections: bool,
@@ -846,6 +848,7 @@ async fn read_typed_at_mode_inner(
     }
     Ok(AdapterRows {
         head_epoch: None,
+        witnessed_lo: head.witnessed_lo(),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
         register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, frame: None, audit: None, work: merged_work,
         global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,

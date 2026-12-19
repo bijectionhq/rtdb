@@ -491,6 +491,11 @@ message ReadPage {
   // Present on every cut-bearing ReadPage (including Genesis and committed-only reads with no idle beacon);
   // absent on cut-less FamilySubjects pages.
   ClockBoundsEvidence clock_bounds = 19;
+  // The serving head's keeper-witnessed lower bound on now (`DbHead::witnessed_lo`, already widened
+  // once under X-7): true time had reached it before this page was answered, whatever the page's cut.
+  // Logkeeper's witnessed-time rule judges `passed` at this floor. Absent before any witness folded.
+  // The cut's time_micros is no such floor: a commit's time is at or after its round's upper bound.
+  optional sint64 witnessed_lo_micros = 20;
 }
 
 message ReadReply {
