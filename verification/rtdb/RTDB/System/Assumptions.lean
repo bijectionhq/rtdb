@@ -125,7 +125,7 @@ structure Assumptions (params : Params) (env : Environment)
     env.monotonicReading process start ≤ env.monotonicReading process finish ∧
     RateBound params.rateErrorPpm (finish - start)
       (env.monotonicReading process finish - env.monotonicReading process start)
-  /-- X-7 (keeper time), stated more strongly: every process's wall clock, with no faulty-keeper allowance (ledger divergence, owner Phase 17 lane 03); `spec/rtdb.allium` Premise ledger. -/
+  /-- X-7 (keeper time), stated more strongly: every process's wall clock, with no faulty-keeper allowance (open ledger divergence); `spec/rtdb.allium` Premise ledger. -/
   aClock : ∀ process (real : Nat),
     (real : Int) - (params.uncertainty.microseconds : Int) ≤ env.wallReading process real ∧
     env.wallReading process real ≤ (real : Int) + (params.uncertainty.microseconds : Int)
