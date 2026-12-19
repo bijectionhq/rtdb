@@ -18,7 +18,7 @@ use std::fmt;
 
 use logkeeper_contract::{
     DeadlineVerdict, Observed, Verdict as Settled, arm_deadline, claim_survives_loss, judge_witness, meet_ceiling, meet_floor,
-    observe_verdict, witness_before, witness_passed,
+    lease_holds_us, observe_verdict, rate_max_elapsed_us, witness_before, witness_passed,
 };
 
 /// One law a storage oracle checks.
@@ -74,7 +74,7 @@ impl Law {
             }
             Self::ReclamationLiveness => "RTDB.System.Sim.reclaimed (spec/rtdb.allium ReclamationProgress, liveness under X-17 and X-20)",
             Self::Lease => {
-                "RTDB.System.Sim.leaseWatch (Logkeeper.Lease.use_precedes_end, renew_keeps_first, ended_not_usable; Logkeeper.WitnessedTime.host_clock_inert, slow_clock_does_not_extend_service, reboot_invalidates_lease; logkeeper_law::witness_before, witness_passed)"
+                "RTDB.System.Sim.leaseWatch (Logkeeper.Lease.use_precedes_end, monotonic_use_precedes_end, renew_keeps_first, ended_not_usable; Logkeeper.WitnessedTime.host_clock_inert, slow_clock_does_not_extend_service, reboot_invalidates_lease; logkeeper_law::witness_before, witness_passed, rate_max_elapsed_us)"
             }
         }
     }
@@ -580,13 +580,23 @@ pub struct LeaseJudgement {
     pub host: i64,
     pub begun: i64,
     pub decided_at: i64,
+    /// A host-monotonic holder's reading: the send's instant, the monotonic count since it (µs) and the rate bound
+    /// (ppm). X-5 makes the count inflated by the rate its ceiling (`Lease.monotonic_ceiling`).
+    pub reading: Option<(i64, u64, u32)>,
 }
 
 impl LeaseJudgement {
     /// `LeaseJudgement.rule`: the holder's half is `Lease.usable` (`witness_before` at the ceiling, which a reboot
     /// forgets: `Witness.forget`), the end's half is the fence passed at the floor (`witness_passed`, `Lease.expire`).
+    /// A host-monotonic holder's ceiling is `send + inflate(count, rate)` (`Lease.inflate`, `rate_max_elapsed_us`).
     pub fn rule(&self) -> bool {
-        let ceiling = if self.rebooted { None } else { self.ceiling };
+        let read = match self.reading {
+            Some((send, count, rate_ppm)) => {
+                rate_max_elapsed_us(count, rate_ppm).and_then(|max| i64::try_from(max).ok()).and_then(|max| send.checked_add(max))
+            }
+            None => self.ceiling,
+        };
+        let ceiling = if self.rebooted { None } else { read };
         match self.side {
             LeaseSide::Holder => witness_before(ceiling, self.fence),
             LeaseSide::Granter => witness_passed(self.floor, self.fence),
@@ -607,13 +617,15 @@ pub struct LeaseWatch {
 
 impl LeaseWatch {
     pub fn observe(&mut self, label: &str, judgement: &LeaseJudgement) -> Verdict {
-        let LeaseJudgement { lease, fence, side, floor, ceiling, rebooted, verdict, host, begun, decided_at } = judgement;
+        let LeaseJudgement { lease, fence, side, floor, ceiling, rebooted, verdict, host, begun, decided_at, reading } = judgement;
         let rule = judgement.rule();
-        if rule != *verdict {
+        // A host-monotonic holder may refuse more than the rule (its timer precision only raises the ceiling).
+        let departs = if reading.is_some() { *verdict && !rule } else { rule != *verdict };
+        if departs {
             return violated(
                 Law::Lease,
                 format!(
-                    "[{label}] {side:?} judged lease {lease} (fence {fence}) {verdict} where the rule judges {floor:?}/{ceiling:?} (rebooted {rebooted}) {rule}; host clock read {host}"
+                    "[{label}] {side:?} judged lease {lease} (fence {fence}) {verdict} where the rule judges {floor:?}/{ceiling:?} (rebooted {rebooted}, monotonic reading {reading:?}) {rule}; host clock read {host}"
                 ),
             );
         }
@@ -653,16 +665,61 @@ impl LeaseWatch {
 pub struct LeaseProbe {
     fence: Option<i64>,
     rebooted: bool,
+    send: Option<i64>,
+    epoch: u32,
     watch: LeaseWatch,
 }
 
-/// The probe lease's length, in microseconds after the first witness's ceiling.
+/// The head lease's holder rule over the contract's parts (`logkeeper_law::head_lease_holds`: the count inflated by the
+/// rate, `rate_max_elapsed_us` = `Lease.inflate`, plus the timer precision, judged `lease_holds_us` against the quiet
+/// window). The contract's `head_lease_holds` itself takes the bounds a `VerifiedAppend` signed, which no probe has.
+pub fn head_lease_rule(count_us: u64, quiet_us: u64, rate_ppm: u32) -> bool {
+    const LEASE_PRECISION_US: u64 = 1_000;
+    rate_max_elapsed_us(count_us, rate_ppm)
+        .and_then(|inflated| inflated.checked_add(LEASE_PRECISION_US))
+        .is_some_and(|ceiling| lease_holds_us(ceiling, quiet_us))
+}
+
+/// The probe lease's length, in microseconds after the first witness's ceiling (or after the send, for the
+/// host-monotonic holder).
 pub const PROBE_LEASE_US: u64 = 500_000;
 
+/// The host-monotonic probe holder's rate bound (X-5), and how slow its clock actually runs: within the bound.
+pub const PROBE_RATE_PPM: u32 = 100_000;
+pub const PROBE_SLOW_PPM: u64 = 50_000;
+
 impl LeaseProbe {
-    /// The judging process restarted: until its next witness, it relies on no ceiling (`reboot_invalidates_lease`).
+    /// The judging process restarted: until its next witness, it relies on no ceiling (`reboot_invalidates_lease`);
+    /// the host-monotonic holder's count restarts, so it holds nothing until it sends again (a fresh lease).
     pub fn reboot(&mut self) {
         self.rebooted = true;
+        self.send = None;
+        self.epoch += 1;
+    }
+
+    /// Judges the host-monotonic holder (the head lease's shape, `Lease.monotonic_use_precedes_end`) at true instant
+    /// `now`: it sent at its first judgement since a reboot, its clock runs `PROBE_SLOW_PPM` slow (a rate error within
+    /// X-5's bound `PROBE_RATE_PPM`), and `holds(count_us, quiet_us, rate_ppm)` is the holder's rule on that count. A use
+    /// at or past the fence in true time is the slow clock extending service.
+    pub fn observe_monotonic(&mut self, label: &str, now: i64, holds: impl Fn(u64, u64, u32) -> bool) -> Verdict {
+        let send = *self.send.get_or_insert(now);
+        let elapsed = u128::try_from(now.saturating_sub(send)).unwrap_or(0);
+        let count = u64::try_from(elapsed * u128::from(1_000_000 - PROBE_SLOW_PPM) / 1_000_000).unwrap_or(u64::MAX);
+        let verdict = holds(count, PROBE_LEASE_US, PROBE_RATE_PPM);
+        let judgement = LeaseJudgement {
+            lease: format!("head-probe-{}", self.epoch),
+            fence: send.saturating_add(PROBE_LEASE_US as i64),
+            side: LeaseSide::Holder,
+            floor: None,
+            ceiling: None,
+            rebooted: false,
+            verdict,
+            host: i64::try_from(count).unwrap_or(i64::MAX),
+            begun: now,
+            decided_at: now,
+            reading: Some((send, count, PROBE_RATE_PPM)),
+        };
+        self.watch.observe(label, &judgement)
     }
 
     /// Judges one fresh witness `[floor, ceiling]` taken over the true span `[begun, decided_at]` at host clock reading
@@ -693,6 +750,7 @@ impl LeaseProbe {
             host,
             begun,
             decided_at,
+            reading: None,
         };
         if std::mem::take(&mut self.rebooted) {
             self.watch.observe(label, &judgement(LeaseSide::Holder, true, false))?;
@@ -808,7 +866,7 @@ mod controls {
     fn lease_use() -> LeaseJudgement {
         LeaseJudgement {
             lease: "l".into(), fence: 100, side: LeaseSide::Holder, floor: Some(10), ceiling: Some(50), rebooted: false,
-            verdict: true, host: 40, begun: 45, decided_at: 51,
+            verdict: true, host: 40, begun: 45, decided_at: 51, reading: None,
         }
     }
 
@@ -847,6 +905,30 @@ mod controls {
         let mut rearmed = LeaseWatch::default();
         assert_eq!(law_of(rearmed.observe("t", &lease_use())), None);
         assert_eq!(law_of(rearmed.observe("t", &LeaseJudgement { fence: 190, ..lease_use() })), Some(Law::Lease));
+    }
+
+    /// The Rust image of `uninflated_reading_rejected` (`NC-RATE`, `NC-LEASE` on X-5): a host-monotonic holder that
+    /// judged its raw count (99 µs) before the fence (100) where the count inflated by its rate bound (198) is past it.
+    #[test]
+    fn a_monotonic_holder_judged_on_its_uninflated_count_rejected() {
+        let monotonic = |count, verdict| LeaseJudgement {
+            floor: None, ceiling: None, verdict, reading: Some((0, count, 500_000)), ..lease_use()
+        };
+        assert_eq!(law_of(LeaseWatch::default().observe("t", &monotonic(40, true))), None);
+        assert_eq!(law_of(LeaseWatch::default().observe("t", &monotonic(99, false))), None);
+        assert_eq!(law_of(LeaseWatch::default().observe("t", &monotonic(99, true))), Some(Law::Lease));
+    }
+
+    #[test]
+    fn the_head_lease_rule_on_a_slow_monotonic_clock_never_serves_past_its_fence() {
+        let mut probe = LeaseProbe::default();
+        for now in (1_000..2_000_000).step_by(37_000) {
+            assert_eq!(law_of(probe.observe_monotonic("m", now, head_lease_rule)), None, "at {now}");
+        }
+        let raw = |count: u64, quiet: u64, _: u32| count < quiet;
+        let mut uninflated = LeaseProbe::default();
+        let late = (0..2_000_000).step_by(1_000).map(|now| law_of(uninflated.observe_monotonic("m", now, raw)));
+        assert!(late.into_iter().any(|law| law == Some(Law::Lease)), "a raw count serves past the fence");
     }
 
     #[test]

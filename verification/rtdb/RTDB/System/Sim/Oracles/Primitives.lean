@@ -36,7 +36,10 @@ Lean oracle with the Lean name in its `Law`:
   follows it in true time (`Lease.use_precedes_end`, `expire_true_at_decision`), no host clock
   reading decides (`WitnessedTime.host_clock_inert`, `rate_error_passes_nothing_early`,
   `slow_clock_does_not_extend_service`), a lease keeps its first fence (`Lease.renew_keeps_first`)
-  and an ended lease is never usable (`Lease.ended_not_usable`).
+  and an ended lease is never usable (`Lease.ended_not_usable`). A holder on a host monotonic clock
+  (the head and holder leases) is judged on its X-5 ceiling, the count inflated by the rate bound
+  (`Lease.monotonic_ceiling`, `monotonic_use_precedes_end`): a slow clock or a rate error extends
+  its service only through an uninflated reading, which the oracle refuses.
 * `survivingPrefix` (`Law::DeclaredLoss`, `declared_loss`): a declared loss's successor serves
   exactly the acknowledged writes at or below the frontier (`Settlement.Frontier.survives_iff`), and
   the lost database answers no read once the successor has served (the drain clause).
@@ -298,7 +301,10 @@ inductive LeaseSide where
 
 /-- One judgement of lease `lease` with fence `fence`: the witness it read, whether the judging
 process rebooted since that witness, the verdict (holder: usable; granter: ended), the host clock
-reading, the true instant the witness's span began and the true instant of the verdict. -/
+reading, the true instant the witness's span began and the true instant of the verdict. A
+host-monotonic holder (the head and holder leases) reads no witness: its `reading` is the send's
+instant `s`, the monotonic count `k` since it and the rate bound `ρ` ppm, and X-5 makes
+`s + inflate k ρ` its ceiling (`Logkeeper.Lease.monotonic_ceiling`). -/
 structure LeaseJudgement where
   lease : Nat
   fence : Int
@@ -310,11 +316,15 @@ structure LeaseJudgement where
   host : Int
   begun : Int
   decidedAt : Int
+  reading : Option (Int × Nat × Nat)
   deriving DecidableEq, Repr
 
 /-- The witness the judgement may rely on: a reboot is drift (`Witness.forget`). -/
 def LeaseJudgement.witness (j : LeaseJudgement) : Witness :=
-  if j.rebooted then canon.forget ⟨j.floor, j.ceiling⟩ else ⟨j.floor, j.ceiling⟩
+  let read : Witness := match j.reading with
+    | some (s, k, ρ) => ⟨none, some (s + (Logkeeper.Lease.inflate k ρ : Int))⟩
+    | none => ⟨j.floor, j.ceiling⟩
+  if j.rebooted then canon.forget read else read
 
 /-- The shipped rule: the holder's half is `Lease.usable`, the end's half is the fence passed on the
 witness (`Lease.expire`). The host reading is not an argument. -/
@@ -323,10 +333,11 @@ def LeaseJudgement.rule (j : LeaseJudgement) : Bool :=
   | .holder => Logkeeper.Lease.usable canon j.witness (⟨j.fence, .pending⟩ : Logkeeper.Lease.Lease Unit)
   | .granter => canon.passed j.witness j.fence
 
-/-- Lawful: the verdict is the rule's, a use is judged on a span that began before the fence, and an
-end is taken at or after the fence in true time. -/
+/-- Lawful: the verdict is the rule's (a host-monotonic holder may refuse more: its production rule
+adds the timer's precision, which only raises the ceiling), a use is judged on a span that began
+before the fence, and an end is taken at or after the fence in true time. -/
 def LeaseJudgement.Lawful (j : LeaseJudgement) : Prop :=
-  j.verdict = j.rule ∧
+  (if j.reading.isSome = true then (j.verdict = true → j.rule = true) else j.verdict = j.rule) ∧
   (j.side = .holder → j.verdict = true → j.begun < j.fence) ∧
   (j.side = .granter → j.verdict = true → j.fence ≤ j.decidedAt)
 
@@ -372,8 +383,22 @@ theorem lawful_use_precedes_end {h g : LeaseJudgement} (hh : h.Lawful) (hg : g.L
   have h2 := hg.2.2 gside ended
   omega
 
-private def aUse : LeaseJudgement := ⟨1, 100, .holder, some 10, some 50, false, true, 40, 45, 51⟩
-private def anEnd : LeaseJudgement := ⟨1, 100, .granter, some 120, some 130, false, true, 0, 125, 131⟩
+private def aUse : LeaseJudgement := ⟨1, 100, .holder, some 10, some 50, false, true, 40, 45, 51, none⟩
+private def anEnd : LeaseJudgement := ⟨1, 100, .granter, some 120, some 130, false, true, 0, 125, 131, none⟩
+
+/-- A host-monotonic holder 40 µs after its send, rate bound 50%: its X-5 ceiling is
+`inflate 40 500000 = 80`, before the fence 100. -/
+example : leaseWatch.check
+    [{ aUse with floor := none, ceiling := none, reading := some (0, 40, 500000) }] = true := by
+  decide
+
+/-- `NC-RATE`, `NC-LEASE` (X-5): a host-monotonic holder judged its raw count (99 µs, before the fence
+100) where the count inflated by the rate bound (`inflate 99 500000 = 198`) is past it: the reading
+that serves late in `Logkeeper.Lease.Independence.uninflated_reading_serves_late`. -/
+theorem uninflated_reading_rejected :
+    leaseWatch.check
+      [{ aUse with floor := none, ceiling := none, reading := some (0, 99, 500000) }] = false := by
+  decide
 
 example : leaseWatch.check [aUse, anEnd, { aUse with verdict := false, floor := some 120, ceiling := some 130 }] = true := by
   decide

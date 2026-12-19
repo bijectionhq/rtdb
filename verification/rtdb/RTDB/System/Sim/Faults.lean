@@ -156,7 +156,7 @@ def registry : List ClassSpec :=
       [⟨"NC-STALECUT", .linearizable, "RTDB.System.Sim.Linearized.readsAtCut; history_law::reads_at_cut (Linearized)", .phase1aRed⟩]⟩
   , ⟨.clock, "process clocks over scheduler time", [.lkMonotonic, .lkClock, .rtRate],
       .inModel, false, allPhases,
-      [⟨"NC-RATE", .lease, "Logkeeper.WitnessedTime.rate_error_passes_nothing_early, slow_clock_does_not_extend_service (RTDB.System.Sim.leaseWatch); storage_law::LeaseWatch", .phase1aRed⟩]⟩
+      [⟨"NC-RATE", .lease, "Logkeeper.Lease.monotonic_use_precedes_end, monotonic_ceiling; Logkeeper.WitnessedTime.rate_error_passes_nothing_early, slow_clock_does_not_extend_service (RTDB.System.Sim.leaseWatch); logkeeper_contract::head_lease_holds, storage_law::LeaseWatch", .phase1aRed⟩]⟩
   , ⟨.clockBeyond, "timed actions fail closed", [.lkClock, .rtRate, .confinedFaults],
       .failClosed, true, [⟨.phase1aRed, [.steady, .eraseWindow, .takeover]⟩, ⟨.phase1b, [.keeperGuard]⟩],
       [⟨"NC-CLOCKCMP", .time, "Logkeeper.WitnessedTime.passed_true_at_decision, passed_run_monotone (RTDB.System.Sim.timeWatch); logkeeper_law::judge_witness, storage_law::TimeWatch", .phase1aRed⟩, ⟨"NC-LAMBDA", .time, "Logkeeper.WitnessedTime.passed_true_at_decision, passed_run_monotone (RTDB.System.Sim.timeWatch); logkeeper_law::judge_witness, storage_law::TimeWatch", .phase1aRed⟩]⟩

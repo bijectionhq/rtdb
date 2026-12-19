@@ -629,7 +629,10 @@ impl World {
     /// witness is judged by the holder's production rule (the generation lease's `rtdb_value::lapse::before` at the
     /// witnessed upper bound) and the granter's (`WitnessedDeadline::judge` is `Past`), with this process's own clock
     /// (`started.elapsed()`, which runs at its own rate and is never synchronised to the keepers) recorded as the host
-    /// reading no rule may read, and every restart judged as a reboot that forgets the ceiling (`World::restart`).
+    /// reading no rule may read, and every restart judged as a reboot that forgets the ceiling (`World::restart`). A
+    /// host-monotonic holder (the head lease's rule, `storage_law::head_lease_rule`) sent at the first judgement after
+    /// each reboot is judged on a count that runs slow against the keeper clock, within its X-5 rate bound
+    /// (`Logkeeper.Lease.monotonic_use_precedes_end`).
     async fn judge_time(&self, phase: &str) {
         let begun = self.keeper_clock_us.load(Ordering::SeqCst);
         let Ok(witness) = self.placed.cell.keeper_time(self.placed.database_id(DB)).witness().await else { return };
@@ -654,6 +657,8 @@ impl World {
             |fence| rtdb_value::lapse::before(Timestamp(fence), witness.upper()),
             |fence| rtdb_log::WitnessedDeadline::from_micros(fence).judge(witness) == logkeeper_contract::DeadlineVerdict::Past,
         );
+        self.verdict(phase, verdict);
+        let verdict = self.lease.lock().unwrap().observe_monotonic(phase, begun, storage_law::head_lease_rule);
         self.verdict(phase, verdict);
     }
 
