@@ -906,15 +906,16 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<O
 }
 
 /// Synchronizes `meta`'s compact per-table cold archive summaries onto `snapshot`'s `TrieCatalog`.
+/// `ColdArchiveIndex` admits only validated archives, so a snapshot never silently loses one and every reader sees the
+/// cold runs its head names.
 fn attach_cold_archives(snapshot: Snapshot, meta: &DbHead) -> Snapshot {
     let archives = meta.cold_index().tables();
     if archives.is_empty() && snapshot.trie_catalog().cold_archives().next().is_none() {
         return snapshot;
     }
-    match snapshot.trie_catalog().with_cold_archives(archives) {
-        Ok(tries) => snapshot.with_trie_catalog(Arc::new(tries)),
-        Err(_) => snapshot,
-    }
+    let tries = snapshot.trie_catalog().with_cold_archives(archives)
+        .expect("a head's cold archive index holds only validated archives");
+    snapshot.with_trie_catalog(Arc::new(tries))
 }
 
 /// The files of `tries` as a scan reads them, each fork ancestor's under the cap `meta` records for it.
