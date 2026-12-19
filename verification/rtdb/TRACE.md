@@ -581,3 +581,77 @@ Its selected mutations exclude refusal housekeeping and the proof does not verif
 Read.Fresh.WireClock.applyRetryFloor projects Core.FoldMetaLaws.State.witnessLower into Core.Resolve.Retained.step.
 silent_fold and folded_equality connect DbHead.effective_retry_floor to receipt observation at equality.
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.
+
+## Simulation oracles
+
+This section maps every oracle of the host deterministic simulations to the law it checks, and every system guarantee to the oracles that check it.
+The host oracle is one law, `RTDB.System.Sim.HostHistory` and `RTDB.System.Sim.Linearized` in `RTDB/System/Sim/Oracles/HostHistory.lean`.
+`rust/crates/host/tests/support/history_law.rs` executes it clause by clause, each function named after its Lean clause, and every violation names the clause and its guarantee.
+`sim.rs` and `sim_model.rs` judge every seed through it, so the simulations check the law and the law names what they check.
+Premises are cited by id from `spec/rtdb.allium` § Premise ledger.
+The simulations inject only in-model faults: keeper stops within X-10, keeper clock skew within the configured bounds (X-7), transient object faults (X-8), a lost register reply (X-2) and process kills (X-13).
+A seed that leaves those premises is a premise violation, not a law violation.
+Nothing in this section was executed in the phase that wrote it.
+
+### Oracle to law
+
+| Oracle | Law | Negative control (Lean) and the pre-fix revision the oracle fires on |
+| --- | --- | --- |
+| `sim.rs` `LinearizabilityOracle::verify_strict` | `Linearized.receiptsStrictlyIncrease` (`SerialHistory`), `readsAboveFloor` (`SerialHistory`, head-lease reading), `readsAtCut` (`ExactCut`), `finalReadComplete` (`DurableAcknowledgement`) | `regressed_receipt_time_rejected`, `read_below_floor_rejected`, `stale_cut_rejected`, `final_read_lost_write_rejected`; no post-Phase 16 history fired it |
+| `sim.rs` quiescent `FOR SYSTEM_TIME ALL` check | `HostHistory.versionsTile` (`SerialHistory`), `currentIsOpen` (`ExactCut`) | `overlapping_versions_rejected`, `stale_current_rejected` |
+| `sim.rs` quiescent account total | `HostHistory.conservedTransfers` (`SerializableDecision`) | `torn_transfer_rejected` |
+| `sim.rs` quiescent ordered-index read | `ReferenceAnswer` (read.allium `IndexSeekAnswersAsPlaceSeek`); no Lean clause | none: **oracle with no Lean law** |
+| `sim.rs` `attach_with_retry` (an attach answering a `Fault`) and `assemble_with_retry`; `sim_model.rs` `World::read` (a read that never completes) | replay completeness `RTDB.System.Multi.Schedule.replay_total` (01) under `ExactRecovery`; the bounded retry is `ServiceProgress`, a liveness guarantee with no theorem | `Schedule.Control.live_head` (`2412bb4e28`, before `06a35bec38`), `Schedule.Control.live_floor` (`83995cab00`, before `c6204b4056`; Wave 3 seed 40), `Schedule.Control.roll_strands` (`dff60dfc7d`, before `9f760b4312`); the bounded-retry half is **oracle with no Lean law** |
+| `sim.rs` `full_cluster_boundary_cut_fault_and_double_failover_dst` final rows | history 1 at the system level: `Schedule.replay_total` and `republish_accepted` (01); the row assertions are a hand-written instance of `Linearized.finalReadComplete` | `Schedule.Control.live_head`, `live_floor` |
+| `sim_model.rs` `judge` (phases `live`, `after-reclaim-restart`, `boundary-park-wake`) | `HostHistory.Holds`: `erasedVersionsInvisible` (`LogicalErasure`), `tagsNameOneVersion` (`KeyedRetryOnce`, `SerialHistory`), `versionsHaveAuthors` (`DefiniteOutcome`, `DurableAcknowledgement`), `acknowledgedDurable` (`DurableAcknowledgement`), `versionsTile`, `incrementsFollow` (`SerializableDecision`), `exactCuts` (`ExactCut`, `ReferenceAnswer`), `conservedTransfers`; after restart it also checks `ExactRecovery` | `erased_version_visible_rejected`, `refused_write_visible_rejected`, `acknowledged_insert_lost_rejected`, `overlapping_versions_rejected`, `lost_update_rejected`, `wrong_cut_rejected`, `torn_transfer_rejected`; no post-Phase 16 history fired it |
+| `sim_model.rs` `final_checks` current answer | `HostHistory.currentIsOpen` (`ExactCut`) | `stale_current_rejected` |
+| `sim_model.rs` `final_checks` ordered-index and search-index reads | `ReferenceAnswer` and `LogicalErasure` (a deleted or erased key matches no token); no Lean clause | none: **oracle with no Lean law** |
+| `sim_model.rs` `consecutive_unpublished_roots_survive_restart_and_retained_root`, `withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root` | history 3: `Schedule.basis_published`, `Schedule.cold_replacement_due` (01) | `Schedule.Control.newest_only`, `cold_idle` (`e5513a6add`, before `dff60dfc7d`) |
+| `sim_model.rs` `boundary_cut_empty_wake_failover_and_park_wake_stress` | history 1 over park and wake: `Schedule.republish_accepted`, `replay_total` (01), then `HostHistory.Holds` | `Schedule.Control.live_head`, `live_floor` |
+| `sim_model.rs` `typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts` | `SerializableDecision` guard answers at the order point; no law names the reported `competitor_version` | none: **oracle with no named law clause** |
+| `sim_model.rs` `bitemporal_fork_branch_isolation_erasure_and_reclaim_dst` | `ExactLineage` and `DatabaseNoninterference` (a fork at `(v, t)` answers the parent's cut; a child's erase leaves parent and sibling), `LogicalErasure` (a parent's erase reaches both children); Lean `Erase/Forks` (`fork_domain_exact`, `inherited_erase_exact`) | the assertions are hand-written; no Lean control binds them |
+| `sim_model.rs` `cold_manifest_graduation_offload_erasure_and_restart_dst` | `ReferenceAnswer` (cold Parquet and `ColdManifest` runs answer as hot runs; `System/Execution/Compaction` `compacted_reread_preserves_winners`), `LogicalErasure`, the change feed's completeness (read.allium `FrontierCoversEveryDeliveredCommit`) | none in Lean |
+| `sim.rs` `component_seeds_are_independent_of_component_order`, `identical_seed_and_fault_plan_reproduce_identical_decision_traces`, `seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink`, `full_cluster_chaos_seed_converges_consistently_across_repeated_runs`, `generic_reducer_shrinks_step_sequences_preserving_original_failure` | harness fidelity: closed nondeterminism (`Sim.Faults` `Assumption.closedNondeterminism`, `rtDeterminism`, measured outside the simulation) | **oracle with no law** by design: it checks the simulator, not RTDB |
+| `sim.rs` `skewed_wall_clock_*`, `register_put_lose_ack_commits_storage_and_records_trace_outcome`, `cell_media_decorates_follower_ingress_and_segment_key_ports` | harness fidelity of the fault model to X-5, X-2 and the port decoration | **oracle with no law** by design |
+| `sim.rs` `keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifecycle` | `ServiceProgress` (liveness) | **oracle with no Lean law** |
+
+`Linearized.readsAtCut` is deliberately weaker than `ExactCut` for writes in doubt: the oracle never saw them acknowledged and cannot order them, so a stale in-doubt value is admitted.
+The Lean docstring and this row state the weakening; the law does not claim more than the oracle checks.
+
+### Law to oracle
+
+| Guarantee | Simulation oracles that check it |
+| --- | --- |
+| `SerialHistory` | `Linearized.receiptsStrictlyIncrease`, `readsAboveFloor`; `HostHistory.versionsTile`, `tagsNameOneVersion` |
+| `SerializableDecision` | `HostHistory.incrementsFollow`, `conservedTransfers`; the guard competitor scenario |
+| `DurableAcknowledgement` | `HostHistory.acknowledgedDurable`, `versionsHaveAuthors`; `Linearized.finalReadComplete` |
+| `ReferenceAnswer` | `HostHistory.exactCuts`; index and search agreement and the cold manifest scenario (no Lean clause) |
+| `ExactCut` | `HostHistory.exactCuts`, `currentIsOpen`; `Linearized.readsAtCut` (weakened for in-doubt writes) |
+| `ExactRecovery` | every check repeated after restart; the attach-fault and read-progress oracles through `Schedule.replay_total` |
+| `KeyedRetryOnce` | `HostHistory.tagsNameOneVersion` only. `sim.rs` settles in-doubt client keys by retry and records the version it is told, but asserts no single application: **law without an asserting oracle** |
+| `LogicalErasure` | `HostHistory.erasedVersionsInvisible`; search agreement; the fork and cold manifest scenarios |
+| `DefiniteOutcome` | `HostHistory.versionsHaveAuthors` (a refused write never appears) |
+| `DatabaseNoninterference`, `ExactLineage` | the fork scenario only |
+| `ServiceProgress` | bounded retries in `attach_with_retry`, `assemble_with_retry` and `World::read` (liveness, no theorem) |
+| `RetentionSafety` | implicit only: a read after reclaim and restart that lost an object fails through `World::read`. **No explicit oracle** |
+| `ReclamationProgress`, `DeclaredLoss`, `PhysicalErasure`, `LocationTransparency`, `VerifiableHistory`, `CapabilityIsolation`, `BoundedResources` | **none**: no host simulation checks them |
+
+### Lean simulation oracles with no harness
+
+The catalogue `RTDB.System.Sim.oracleCatalog` names 26 oracles.
+`history` and `linearizable` are the host simulations above.
+The other 24 (`authority`, `serving`, `failover`, `progress`, `durable`, `bounded`, `storage`, `fork`, `reads`, `time`, `keepers`, `loss`, `chain`, `idle`, `size`, `identity`, `security`, `erase`, `admission`, `stamp`, `clocks`, `outcomes`, `routing`, `churn`) are decidable laws over the framed trace wire of `Sim/Wire.lean` and `Sim/ObservationWire.lean`, which no Rust harness emits.
+Each is a **law with no oracle** until a harness emits that wire, and `Sim.Closure.closed` cannot hold for any campaign while they stay unexercised.
+`reads` and `outcomes` state the same properties as `Linearized.readsAtCut` and `HostHistory.versionsHaveAuthors` over cut identities and retry keys that the SQL harness does not observe; they are the shapes to emit once it does.
+
+### Post-Phase 16 histories
+
+| History | Fix | Oracle that found or now guards it | Law |
+| --- | --- | --- | --- |
+| 1 Republish after a transient fault | `06a35bec38`, `c6204b4056`, `43790e6e2a` | attach fault in `sim.rs` (Wave 3 seed 40 for `c6204b4056`), `boundary_cut_empty_wake_failover_and_park_wake_stress`, `tx/tests/boundary_republish.rs` | `Schedule.replay_total`, `republish_accepted` (01) |
+| 2 Roll fails before the boundary cut | `9f760b4312` | attach fault and read progress | `Schedule.serving_not_owed` (01), `Writer.SeatRoll.settled_step` (05) |
+| 3 Withheld roots | `dff60dfc7d` | the two withheld-root scenarios in `sim_model.rs` | `Schedule.basis_published`, `cold_replacement_due` (01) |
+| 4 Idle and fenced recovery | `7b1fb9d5c8` | read progress (liveness) | `Schedule.recovering_armed`, `retry_progress`, `fence_withdraws` (01), `SeatRoll.fenced_recovery_withdraws` (05) |
+| 5 Vacant seats | `b6d4ca691a` | attach progress after takeover | `SeatRoll.verdicts_follow_occupancy` (05) |
+| 6 Adopted units' keyring | `5ce2b273ee` | none in the host simulations: their erase checks read through the keyring but no oracle names the keyring an adopted unit holds | 06's keyring provenance law |
+| 7 Keeper clocks | `e5513a6add` | the chaos plan's skewed keepers, now inside X-7 | X-7 as narrowed by 03 |
