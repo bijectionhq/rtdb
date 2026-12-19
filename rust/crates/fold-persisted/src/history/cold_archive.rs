@@ -25,6 +25,14 @@ use crate::{
 };
 
 /// Compact per-table map of [`ColdArchiveRoot`] summaries stored in [`super::IndexHead`].
+///
+/// Invariant: every root held here satisfies [`ColdArchiveRoot::validate`]. The map is private and only these
+/// constructors build one: [`Schema::try_decode`] admits each summary through [`ColdArchiveRoot::push_summary`], which
+/// performs exactly `validate`'s checks; [`Self::with_table_archive`] validates the whole root; [`Self::replace_manifest`]
+/// goes through [`ColdArchiveRoot::replace_summary`]; and [`Self::retire_compartment`] only removes summaries. A restored
+/// or imported head is decoded through `try_decode`, and an in-place restore keeps its predecessor's index, so an invalid
+/// archive in a checkpoint is refused there as a typed anomaly. `attach_cold_archives` therefore treats a refusal from
+/// `TrieCatalog::with_cold_archives`, whose only failure is `validate`, as an invariant breach.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ColdArchiveIndex(BTreeMap<TableRef, ColdArchiveRoot>);
 
@@ -228,6 +236,44 @@ mod tests {
         let decoded: ColdArchiveIndex = encoded.decode()?;
         assert_eq!(decoded, index);
         assert!(Framed::encode(&ColdArchiveIndex::default()).is_err());
+        Ok(())
+    }
+
+    fn wire_summary(key: &str, run_count: u32, min_recency: u64, max_recency: u64) -> wire::Summary {
+        wire::Summary {
+            manifest_sha256: vec![7; 32], manifest_key: key.to_owned(), min_system_from: 100, max_system_from: 500,
+            min_recency, max_recency, run_count, byte_len: 1024, erase_settled_through: 0, compartment: None, max_through: 9,
+        }
+    }
+
+    fn decode(manifests: Vec<wire::Summary>) -> Result<ColdArchiveIndex> {
+        let bytes = proto::ColdArchiveIndex {
+            tables: vec![wire::TableArchive { schema: "public".into(), table: "ledger".into(), manifests }],
+        }.encode_to_vec();
+        ColdArchiveIndex::try_decode(&bytes)
+    }
+
+    #[test]
+    fn a_checkpointed_archive_that_would_fail_validation_is_refused_at_decode() {
+        assert!(decode(vec![wire_summary("tables/1/cold/a.rcm", 0, 200, 900)]).is_err(), "no runs");
+        assert!(decode(vec![wire_summary("tables/1/cold/a.rcm", 3, 900, 200)]).is_err(), "inverted recency");
+        assert!(decode(vec![
+            wire_summary("tables/1/cold/a.rcm", 3, 200, 900),
+            wire_summary("tables/1/cold/a.rcm", 4, 300, 950),
+        ]).is_err(), "repeated manifest key");
+    }
+
+    #[test]
+    fn every_decoded_archive_attaches_to_a_trie_catalog() -> Result<()> {
+        let index = decode(vec![
+            wire_summary("tables/1/cold/a.rcm", 3, 200, 900),
+            wire_summary("tables/1/cold/b.rcm", 4, 300, 950),
+        ])?;
+        for archive in index.tables().values() {
+            archive.validate()?;
+        }
+        let tries = rtdb_catalog::TrieCatalog::default().with_cold_archives(index.tables())?;
+        assert_eq!(tries.cold_archive(&TableRef::new("public", "ledger")).map(ColdArchiveRoot::len), Some(2));
         Ok(())
     }
 }

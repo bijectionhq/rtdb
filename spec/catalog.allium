@@ -275,5 +275,6 @@ invariant CoveredArtefactMatchesOwnerView {
 -- Historical time-travel reads (`AS OF T` or `[T1, T2]`) prune `ColdManifestSummary` entries in memory, load only overlapping `ColdManifest` objects through `BufferPool`, and yield matching runs into the scan pipeline.
 -- Zero-copy forks (`ForkEdge`) inherit `ColdArchiveRoot` pointers without copying cold manifests or cold runs, and `ForkCap` clips inherited cold runs identically to hot runs while lowering the recency pruning bound to `min(floor, cap.system_time)`.
 -- Replacing a cold manifest on erasure rewrite, `PageView` patch, or `erase_settled_through` advance swaps its summary atomically in `ColdArchiveRoot`.
+-- A head's `ColdArchiveIndex` holds only roots that pass `ColdArchiveRoot::validate`: a restored or imported checkpoint whose archive would fail it is refused at decode as a typed anomaly, so attaching a head's archives to its snapshot never fails and an attach failure is an invariant breach.
 -- Offload binds each input descriptor, its producer, source version line and admission in the ordered manifest.
 -- Physical erasure follows the same scoped successors as hot files without changing the historical root.

@@ -906,8 +906,9 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<O
 }
 
 /// Synchronizes `meta`'s compact per-table cold archive summaries onto `snapshot`'s `TrieCatalog`.
-/// `ColdArchiveIndex` admits only validated archives, so a snapshot never silently loses one and every reader sees the
-/// cold runs its head names.
+/// `ColdArchiveIndex` admits only validated archives, including every restored or imported checkpoint, which its decode
+/// refuses as a typed anomaly (see its invariant), so a snapshot never silently loses one and every reader sees the cold
+/// runs its head names. A failure here is a breach of that invariant, not a reachable input error.
 fn attach_cold_archives(snapshot: Snapshot, meta: &DbHead) -> Snapshot {
     let archives = meta.cold_index().tables();
     if archives.is_empty() && snapshot.trie_catalog().cold_archives().next().is_none() {
