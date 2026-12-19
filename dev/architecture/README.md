@@ -89,8 +89,9 @@ It adapts typed declarations and row images to the index model and executes cut-
 Foundation's value and decision code receives time as data or through a port, and `rtdb-effects` supplies the clock and runtime implementations.
 Observation recorders and exporters belong at the roots.
 
-**Allowed dependencies.** Foundation only, plus Logkeeper's dependency-free `logkeeper-law` for `rtdb-value`'s `lapse` module.
+**Allowed dependencies.** Foundation only, plus Logkeeper's dependency-free `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
+`settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 
 ## 2. Storage and log
 

@@ -9,11 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement};
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
-use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, MemberDischarge, PurgeFacts, Retirement, record_at};
+use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, MemberDischarge, PurgeFacts, Retirement};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     coord::{Cut as Basis, DatabaseId, TimedCut, Version},
     error::{Anomaly, Result},
+    settle::record_at,
     timestamp::Timestamp,
 };
 use uuid::Uuid;
@@ -82,7 +83,7 @@ impl<'a> ErasureRecords<'a> {
     }
 
     /// The state of the committed erase at `erased`. It is purged only once every line of its receipt settled, and dated
-    /// by the latest of them ([`rtdb_typed::purge::record_at`]); until then it is pending.
+    /// by the latest of them ([`rtdb_value::settle::record_at`]); until then it is pending.
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was acknowledged.
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained, and `backups`
     /// counts the history pins taken before a time.

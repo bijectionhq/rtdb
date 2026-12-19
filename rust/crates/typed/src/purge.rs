@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
+use rtdb_value::settle::{join_line, record_at};
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -86,19 +87,6 @@ pub struct SurfaceLine {
     /// evidence (the passing audit, each log's frame destruction, each database's image retirement, each router
     /// retirement), or the erase's commit for the head index mask. `None` while the line is owed.
     pub settled: Option<Timestamp>,
-}
-
-/// One line joined into the rest of a record that waits for its evidence (`Logkeeper.Settlement`; Bijection's
-/// `custody::survivor::purge::join_line`): owed if either is owed, else the later settlement.
-pub fn join_line(line: Option<Timestamp>, rest: Option<Timestamp>) -> Option<Timestamp> {
-    line.zip(rest).map(|(at, later)| at.max(later))
-}
-
-/// The record that waits for its evidence: `None` while any line is owed, else the time of its latest settlement. A
-/// record claiming that something happened is written only from `Some`, and dated by it, so it never precedes a line's
-/// evidence (`Logkeeper.Settlement`'s `inv_run` and `stamp_upper`; Bijection's `custody::survivor::purge::record_at`).
-pub fn record_at(lines: impl IntoIterator<Item = Option<Timestamp>>) -> Option<Timestamp> {
-    lines.into_iter().fold(Some(Timestamp(0)), |rest, line| join_line(line, rest))
 }
 
 /// The durable position that discharged a member database.

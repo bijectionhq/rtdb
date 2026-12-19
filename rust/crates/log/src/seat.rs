@@ -11,9 +11,9 @@ use std::{
 };
 
 use logkeeper_contract::{
-    AcknowledgedClockBounds, AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
+    AcknowledgedClockBounds, AppendDecision, AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
     DurablePoint, EndCause, Head, HeadVersion, IdentityVerifier, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
-    SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
+    SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, Verdict, VerifiedAppend,
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer,
 };
 use rtdb_history::writer_evidence::segment_genesis_digest;
@@ -1478,42 +1478,37 @@ pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis:
 async fn settlement_agrees(log: &DatabaseLog, stand: &Stand, end: Lsn) -> bool {
     let Some(claim) = stand.unknown_claim() else { return true };
     let settled = claim.settle(log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref()).await;
-    end_agrees(ClaimSettled::of(&settled), claim.at(), claim.last(), end)
+    let through = match &settled {
+        Ok(AppendSettlement::Excluded { through }) => Some(*through),
+        _ => None,
+    };
+    let covered = matches!(&settled, Ok(AppendSettlement::Lost(lost)) if lost.covered);
+    end_agrees(claim_verdict(&settled), through, covered, claim.at(), claim.last(), end)
 }
 
-/// What [`end_agrees`] reads of one claim's settlement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ClaimSettled {
-    Admitted,
-    Excluded { through: Lsn },
-    /// A declared loss; `covered` when its durable point holds every position of the claim.
-    Lost { covered: bool },
-    /// The evidence contradicts the claim.
-    Contradicted,
-    /// Undecided, or the evidence is unreachable.
-    Open,
-}
-
-impl ClaimSettled {
-    fn of(settled: &ReadResult<AppendSettlement>) -> Self {
-        match settled {
-            Ok(AppendSettlement::Admitted(_)) => Self::Admitted,
-            Ok(AppendSettlement::Excluded { through }) => Self::Excluded { through: *through },
-            Ok(AppendSettlement::Lost(lost)) => Self::Lost { covered: lost.covered },
-            Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Self::Contradicted,
-            Ok(AppendSettlement::Undecided) | Err(_) => Self::Open,
-        }
+/// One settlement read of a claim in the settlement order (`Logkeeper.Settlement`, `RTDB.Log.Settle.readVerdict`): the
+/// answer's own verdict ([`AppendSettlement::verdict`]), a read that found evidence contradicting the claim
+/// `decided corrupted`, and a read that reached no evidence `pending`.
+fn claim_verdict(settled: &ReadResult<AppendSettlement>) -> Verdict<AppendDecision> {
+    match settled {
+        Ok(settlement) => settlement.verdict(),
+        Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Verdict::Decided(AppendDecision::Corrupted),
+        Err(_) => Verdict::Pending,
     }
 }
 
-/// Whether a recovered `end` agrees with the claim `[at, last]` as `settled` decides it.
-fn end_agrees(settled: ClaimSettled, at: Lsn, last: Lsn, end: Lsn) -> bool {
-    match settled {
-        ClaimSettled::Admitted => end >= last,
-        ClaimSettled::Excluded { through } => through == end && end < at,
-        ClaimSettled::Lost { covered } => !covered || end >= last,
-        ClaimSettled::Contradicted => false,
-        ClaimSettled::Open => true,
+/// Whether a recovered `end` agrees with the claim `[at, last]` as its `verdict` decides it (`RTDB.Log.Settle.endAgrees`):
+/// `pending` requires nothing, `decided admitted` an end covering the claim, `decided excluded` exactly the installed
+/// cut's end `through` before the claim, `decided corrupted` never agrees. At the top, `revoked`, only what the loss
+/// frontier still promises is required: an end covering the claim when the frontier covers it (`covered`,
+/// `LostClaim::covered`, `Settlement.Frontier.covered_iff`), nothing otherwise.
+fn end_agrees(verdict: Verdict<AppendDecision>, through: Option<Lsn>, covered: bool, at: Lsn, last: Lsn, end: Lsn) -> bool {
+    match verdict {
+        Verdict::Pending => true,
+        Verdict::Decided(AppendDecision::Admitted) => end >= last,
+        Verdict::Decided(AppendDecision::Excluded) => through == Some(end) && end < at,
+        Verdict::Decided(AppendDecision::Corrupted) => false,
+        Verdict::Revoked => !covered || end >= last,
     }
 }
 
@@ -1683,15 +1678,25 @@ mod tests {
     #[test]
     fn a_loss_that_covers_the_claim_requires_the_end_to_cover_it() {
         let (at, last) = (Lsn(5), Lsn(7));
-        assert!(!end_agrees(ClaimSettled::Lost { covered: true }, at, last, Lsn(6)));
-        assert!(end_agrees(ClaimSettled::Lost { covered: true }, at, last, Lsn(7)));
+        let admitted = Verdict::Decided(AppendDecision::Admitted);
+        let excluded = Verdict::Decided(AppendDecision::Excluded);
+        assert!(!end_agrees(Verdict::Revoked, None, true, at, last, Lsn(6)));
+        assert!(end_agrees(Verdict::Revoked, None, true, at, last, Lsn(7)));
         // A loss whose durable point ends before the claim checks nothing.
-        assert!(end_agrees(ClaimSettled::Lost { covered: false }, at, last, Lsn(4)));
-        assert!(!end_agrees(ClaimSettled::Admitted, at, last, Lsn(6)));
-        assert!(end_agrees(ClaimSettled::Excluded { through: Lsn(4) }, at, last, Lsn(4)));
-        assert!(!end_agrees(ClaimSettled::Excluded { through: Lsn(4) }, at, last, Lsn(5)));
-        assert!(!end_agrees(ClaimSettled::Contradicted, at, last, Lsn(7)));
-        assert!(end_agrees(ClaimSettled::Open, at, last, Lsn(0)));
+        assert!(end_agrees(Verdict::Revoked, None, false, at, last, Lsn(4)));
+        assert!(!end_agrees(admitted, None, false, at, last, Lsn(6)));
+        assert!(end_agrees(excluded, Some(Lsn(4)), false, at, last, Lsn(4)));
+        assert!(!end_agrees(excluded, Some(Lsn(4)), false, at, last, Lsn(5)));
+        assert!(!end_agrees(Verdict::Decided(AppendDecision::Corrupted), None, false, at, last, Lsn(7)));
+        assert!(end_agrees(Verdict::Pending, None, false, at, last, Lsn(0)));
+    }
+
+    #[test]
+    fn a_read_maps_into_the_settlement_order() {
+        assert_eq!(claim_verdict(&Ok(AppendSettlement::Undecided)), Verdict::Pending);
+        assert_eq!(claim_verdict(&Ok(AppendSettlement::Excluded { through: Lsn(4) })), Verdict::Decided(AppendDecision::Excluded));
+        assert_eq!(claim_verdict(&Err(Refusal::Corrupted)), Verdict::Decided(AppendDecision::Corrupted));
+        assert_eq!(claim_verdict(&Err(Refusal::Unreachable)), Verdict::Pending);
     }
 
     fn identities(world: &Arc<std::sync::Mutex<MemoryLogWorld>>) -> Arc<dyn IdentityVerifier> {
