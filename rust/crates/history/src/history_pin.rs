@@ -669,7 +669,6 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    #[test]
     const ONE_EACH: PinLimits = PinLimits { read: 1, durable: 1, system: 1 };
 
     #[test]
