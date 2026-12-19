@@ -22,9 +22,9 @@ laws and named premises only, with no shape unfolded and no induction of its own
 
 The claim is the production one: `tx` `Receipts::expired` and the release check call `adapter_resolve::receipt_expired`,
 which is `rtdb_value::lapse::lapsed` (`logkeeper_law::Lease::expire` at the folded floor) of the receipt's deadline armed
-from its stamped time (`logkeeper_law::arm_deadline`, the arming of `logkeeper_law::Lease::grant`; until `tx` arms it
-through `rtdb_value::lapse::arm`, the saturating `lapse::deadline` puts a refused arming at `Timestamp::MAX`, which only
-a floor at the end of time passes, so it only holds longer). An erasing receipt's time is its `t_e`,
+from its stamped time by `rtdb_value::lapse::arm` (`adapter_resolve::receipt_deadline`; `logkeeper_law::arm_deadline`,
+the arming of `logkeeper_law::Lease::grant`); a refused arming never lapses, so it only holds longer (Phase 21 lane 01,
+the one arming rule). An erasing receipt's time is its `t_e`,
 a Logkeeper `Stamp` at its round's ceiling; any other witnessed grant's time is at or above that ceiling (`above`).
 No retained receipt lapses early, so no retry executes twice (R15). Only the late side, an origin an ordering sample
 pushed above the ceiling, is unbounded, and that is liveness.

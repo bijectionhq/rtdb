@@ -1445,7 +1445,7 @@ theorem publishing_park_misplaced :
 
 end Alternate
 
-/-! ## Every ideal run drives the writer (history 5)
+/-! ## Every ideal run whose decoded log the writer's guard admits drives the writer (history 5)
 
 A Logkeeper ideal run carries records, not writer events. The writer view (`Logkeeper.Ideal.WriterView`, a
 `Catalog.CutView` instance, owner decision 2) reads the entries an annotation `a` decodes from the run's history, each
