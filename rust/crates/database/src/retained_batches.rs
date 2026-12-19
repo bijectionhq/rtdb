@@ -1,4 +1,4 @@
-//! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog under a stated byte budget.
+//! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog and its offloaded cold runs under a stated byte budget.
 
 use super::read_capture::CapturedHead;
 
@@ -8,7 +8,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::event::written_basis;
-use rtdb_fold_persisted::persisted::ReadKey;
+use rtdb_fold_persisted::persisted::{ColdReadWindow, ReadKey};
 use super::{read_capture, read_files::{DatabaseFiles, ReadBudget}};
 use rtdb_fold_core::temporal::time_map;
 use {
@@ -132,7 +132,14 @@ pub async fn read_applied_batches(
             }
         }
         let Some(entry) = snapshot.table_entry(&table) else { continue };
-        for trie in snapshot.trie_entries_covering(&table, Version(window.after), Version(window.upper)) {
+        // An offloaded historical run still holds writes of the positions it covers: a feed resuming before it reads it too.
+        let cold = rtdb_fold_persisted::persisted::load_cold_tries(
+            snapshot, storage.engine_files(), memory, &table,
+            ColdReadWindow::Range { from: window.from, to: window.through }, None, None,
+        ).await?;
+        let mut tries = snapshot.trie_entries_covering(&table, Version(window.after), Version(window.upper));
+        tries.extend(cold.iter().filter(|trie| trie.covers(Version(window.after), Version(window.upper))));
+        for trie in tries {
             storage.visit_full_trie_events(memory, &cancellation, &entry.slug, trie, |events| {
                 visit_file_writes(trie, events, &mut keep)
             }).await?;

@@ -1784,6 +1784,24 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 "seed {seed}: expected at least one ColdManifest offload (total_offloads={total_offloads}, cold_archive={archive:?})",
             );
 
+            // A change feed resuming from genesis reads every write, the offloaded historical ones included.
+            let captured = rtdb_database::read_capture::CapturedHead::from(head_after_offload.clone());
+            let files = world.placed.seat(DB).handle().files();
+            let feed_memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+            let batches = rtdb_database::retained_batches::read_applied_batches(
+                &captured, &files, &feed_memory, &BTreeSet::from([docs_table.clone()]), 0, u64::MAX,
+            ).await.unwrap();
+            let fed: BTreeSet<String> = batches.iter().flat_map(|batch| &batch.writes).filter_map(|write| match &write.event.operation {
+                rtdb_format::event::StoredOperation::Put(cells) => cells.get("val").map(text),
+                _ => None,
+            }).collect();
+            for round in 0..4i64 {
+                for key in 1..=4i64 {
+                    let tag = format!("cold-s{seed}-r{round}-k{key}");
+                    assert!(fed.contains(&tag), "seed {seed}: the change feed dropped {tag} after cold-manifest offload: {fed:?}");
+                }
+            }
+
             // Verify historical valid-time full scan AND point read served from offloaded cold Parquet / ColdManifests!
             let read_valid = |valid_ts: &str| {
                 read_bitemporal(format!(

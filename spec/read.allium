@@ -124,6 +124,7 @@
 -- Negative zero precedes positive zero, and every NaN compares equal after positive infinity.
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
 -- A change feed clips inherited writes to the file's fork cut before slicing change rows at prior image boundaries.
+-- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- Ancestral erases keep their full valid interval in owned cells.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.
