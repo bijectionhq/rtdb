@@ -591,7 +591,7 @@ class ReadShellTests(ShellCase):
         )
         for law, original, replacement in (
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
-             "if now.lower() >= retain_until {", "if now.upper() >= retain_until {"),
+             "if rtdb_value::lapse::lapsed(retain_until, Some(now.lower())) {", "if rtdb_value::lapse::lapsed(retain_until, Some(now.upper())) {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(reader.views.pool()).await?",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(reader.views.pool()).await?"),
