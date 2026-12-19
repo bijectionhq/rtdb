@@ -1221,7 +1221,11 @@ The same physical keys drive seeding, guard membership, live repair and a fresh 
 Complete fused legs can hold rows past their fixed depth.
 Only the ranked window supplies keys, so a promoted lookahead row can require a refill even if its left image was already resident.
 Change images cover the union of both roles, so a full right row can widen a self-join feed without widening another source.
-Inner and left joins need full partner rows, while semi and anti joins fetch filter, join and order fields and store markers with index keys.
+`JoinedPartnerSpec.project` is the partner's output: inner and left pairs keep and return it, and `All` keeps the whole row.
+Every mode fetches the filter, join and order fields beside it, because admission and repair read them, and the index keeps keys and keysets apart from the payload.
+Semi and anti joins store markers with their index keys.
+A seed or a repaired change stores only the projected copy of a partner row, and charges that copy.
+A projection naming a column the partner lacks fails the describe check with `IndexVersionChanged`, and a fetch omitting an admitted filter or order column is refused by the caller's answer admission, so a narrow partner refuses rather than misses.
 After scoring, ranked payloads retain output, fused vector ceilings and hidden left keys.
 During seed and refill the first occurrence of a repeated table row also keeps the fetched fields missing from that retained image.
 The seed moves these fields out of the page, charges the full image once and reserves overlapping map slots before ingestion.
