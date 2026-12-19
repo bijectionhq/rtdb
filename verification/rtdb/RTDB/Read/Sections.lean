@@ -21,6 +21,9 @@ position defining each instant; its `op` is a pointwise `max`, so it commutes:
 * `show_newest`: on a newest-first history, the version the row-history fold
   shows (`RTDB.Read.VisibleWindow.show_`) is the one at that newest position,
   so the two folds agree on what a read returns;
+* `Controls.show_newest_needs_the_order`: `show_newest` is not a
+  `Logkeeper.Fold.Morphism` (Logkeeper 9a4606ee) between the two folds; it holds only on a
+  newest-first history, which appending does not preserve;
 * `Controls.dropped_tombstone_resurrects`: an offloaded run must keep its
   erases. Over an older live version in another run, dropping an erase
   changes the read.
@@ -138,6 +141,15 @@ in another run, resurrects it. -/
 theorem dropped_tombstone_resurrects :
     join (newestOf [erase]) (newestOf [live]) 0 = some 2 ∧
       join (newestOf ([] : List (Version Unit))) (newestOf [live]) 0 = some 1 := by
+  decide
+
+/-- The shown version's position is not a morphism from the row-history fold
+(`VisibleWindow.history`) to the section fold: `show_newest` needs the history
+newest first. Two versions defining instant 0, oldest first, show the older
+one while the section fold reads the newer. -/
+theorem show_newest_needs_the_order :
+    (show_ [(⟨0, 10, false, 1, ()⟩ : Version Unit), ⟨0, 10, false, 2, ()⟩] 0).map Version.at_ = some 1 ∧
+      newestOf [(⟨0, 10, false, 1, ()⟩ : Version Unit), ⟨0, 10, false, 2, ()⟩] 0 = some 2 := by
   decide
 
 end Controls
