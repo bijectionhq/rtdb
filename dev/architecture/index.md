@@ -49,10 +49,14 @@ The section carries no application cells and receives no live-row retractions.
 Flush and replay use the ordinary signed-section path, while compaction rebuilds occupancy from its retained outputs and erasure masks exact versions and closed units.
 An inherited section applies its fork cap, while a filtered fork materializes occupancy from its inherited rows during birth.
 Old files enter coverage through index maintenance.
-Runs a SQL table offloaded to its cold archive before it gained the index enter it after `DomainJobs::section_requests` plans a `JobKind::ColdRehydration` for their manifest and the catalog returns them to the hot catalog; until then `cold_unsectioned` counts them missing and every section read refuses `section-missing`.
-Planning returns one manifest per table per pass, and only in a pass that plans no hot section of the table, so a table's archive comes back one manifest at a time, each backfilled before the next.
-A manifest that can never return (a run read through an erase overlay) is remembered by digest in a bounded memo and not read again.
-Rehydration is permanent: offload withholds the table while it maintains the index, so adding an index to a table with a long offloaded history moves that history back into the hot catalog for good, with the checkpoint and failover size offload exists to avoid.
+One section reader serves hot and cold runs (`spec/index.allium` S1-S6).
+`index::section_files` enumerates a key's hot files and then the cold runs of every archive manifest that reaches the key's generation, each a `CatalogTrie` of its published descriptor read through the database's successors under its own cap (`persisted::cold_run_trie`), and `index::file_section` selects the sections of either.
+Every section read (`repaired_sections_at`, `visit_occupancy_runs`, `materialize_total_clearance`, and the unit mask of `section_mask`) goes through it.
+A manifest summary records the keys all its runs advertise or predate (`ColdManifestSummary::sections`), so `cold_unsectioned` and `cold_sectioned` count coverage from summaries alone, and a read loads only the manifests it opens.
+A run offloaded before its table gained the index owes the key's section where it lies: `DomainJobs::section_requests` plans a `JobKind::ColdSections` for each such manifest (at most four per table and key per pass), and `build_cold_sections` derives the sections of its owing runs with the same `section_outcome` a hot backfill uses, stores the successor manifest, and publishes `Publication.cold_sections`.
+The head replaces the predecessor's summary by the successor's; no run returns to the hot catalog, so an index over long offloaded history costs its sections, not the history's return to the checkpoint.
+Until a manifest's successor lands, every section read of the key refuses `section-missing`.
+Offload carries a run's sections on its descriptor, and keeps a run that still owes a maintained key's section hot until its backfill lands.
 The serving read requires complete coverage and opens only index sections.
 
 ## Scope and invariants

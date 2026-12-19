@@ -45,7 +45,7 @@ pub use rtdb_index::section::HeadSection;
 pub async fn materialize_total_clearance(
     snapshot: &Snapshot, storage: &BufferPool, key: &SectionKey, cut: u64, budget: &Arc<MemoryBudget>,
 ) -> Result<ClearanceSection> {
-    if cold_unsectioned(snapshot, key) != 0 { return Err(section_missing(&key.table)); }
+    let files = section_files(snapshot, storage, key, budget, || section_missing(&key.table)).await?;
     let erased = snapshot.lineage_erasures();
     let mut sections = Vec::new();
     let mut admit = |section: Section| -> Result<()> {
@@ -70,7 +70,7 @@ pub async fn materialize_total_clearance(
     for overlay in snapshot.index_overlays(key) {
         admit(Section::new(overlay.ok_or_else(|| section_missing(&key.table))?.to_vec()))?;
     }
-    for trie in snapshot.trie_entries(&key.table) {
+    for trie in files.iter() {
         match file_section(trie, key) {
             FileSection::Predates => {}
             FileSection::Missing => return Err(section_missing(&key.table)),
@@ -234,6 +234,32 @@ impl SectionDerivation for NoIndexes {
     }
 }
 
+/// The files a section read of one key opens: every live file of the key's table, then every cold run of each archive
+/// manifest that reaches the key's generation (the one enumeration, S1 in `spec/index.allium`). A hot file and a cold
+/// run are both a [`CatalogTrie`] of their published descriptor, read through the successors the database follows under
+/// their own cap, and [`file_section`] selects the sections of either.
+pub struct SectionFiles<'a> {
+    hot: Vec<&'a CatalogTrie>,
+    cold: Vec<CatalogTrie>,
+}
+
+impl SectionFiles<'_> {
+    pub fn iter(&self) -> impl Iterator<Item = &CatalogTrie> + '_ {
+        self.hot.iter().map(|trie| &**trie).chain(self.cold.iter())
+    }
+}
+
+/// The [`SectionFiles`] of `key` in `snapshot`, or `uncovered()` where a manifest of the table's cold archive reaches the
+/// key's generation without recording its section: its runs carry none of the key's entries, and a read never omits their
+/// rows (S4). Cold manifests are loaded through `storage` only for the runs the read opens.
+pub async fn section_files<'a>(
+    snapshot: &'a Snapshot, storage: &BufferPool, key: &SectionKey, memory: &Arc<MemoryBudget>, uncovered: impl FnOnce() -> Anomaly,
+) -> Result<SectionFiles<'a>> {
+    if cold_unsectioned(snapshot, key) != 0 { return Err(uncovered()); }
+    let cold = crate::persisted::cold_section_tries(snapshot, storage, memory, key).await?;
+    Ok(SectionFiles { hot: snapshot.trie_entries(&key.table), cold })
+}
+
 /// Each live file of `key`'s table in `snapshot` that holds rows of the key's generation and carries no section of it.
 pub fn unsectioned<'a>(snapshot: &'a Snapshot, key: &SectionKey) -> Vec<&'a CatalogTrie> {
     snapshot.trie_entries(&key.table).into_iter().filter(|trie| matches!(file_section(trie, key), FileSection::Missing)).collect()
@@ -292,6 +318,7 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
         }
     }
     missing += cold_unsectioned(snapshot, key);
+    held += cold_sectioned(snapshot, key);
     let (live_held, live_missing) = snapshot.live().section_coverage(key, cut);
     // A speculative overlay with rows of the generation that did not derive the projection owes the section too.
     let overlay = u64::from(!snapshot.covers_overlay_sections(key));
@@ -323,13 +350,24 @@ pub fn file_section<'a>(
     }
 }
 
-/// How many of `key`'s table's offloaded cold runs may hold rows of the key's generation. Offload never moves a run that
-/// carries a section or a table whose indexes maintain one, so such a run carries none of the key's entries and section
-/// maintenance cannot reach it: every reader of the key counts it as missing coverage and refuses rather than omit its
-/// rows. A manifest whose newest run ends below the generation holds no row of it.
+/// How many of `key`'s table's offloaded cold runs may hold rows of the key's generation without carrying its section:
+/// every run of each manifest that reaches the generation and does not record the key ([`rtdb_catalog::ColdManifestSummary::covers`]).
+/// Every reader of the key counts them as missing coverage and refuses rather than omit their rows, until section
+/// maintenance publishes the manifest's successor (`Publication.cold_sections`). A manifest whose newest run ends below
+/// the generation holds no row of it.
 pub fn cold_unsectioned(snapshot: &Snapshot, key: &SectionKey) -> u64 {
+    cold_runs(snapshot, key, false)
+}
+
+/// How many of `key`'s table's offloaded cold runs reaching the key's generation carry its section, from the archive's
+/// summaries alone: coverage never loads a manifest.
+pub fn cold_sectioned(snapshot: &Snapshot, key: &SectionKey) -> u64 {
+    cold_runs(snapshot, key, true)
+}
+
+fn cold_runs(snapshot: &Snapshot, key: &SectionKey, covered: bool) -> u64 {
     snapshot.cold_archive(&key.table).map_or(0, |archive| archive.manifests.iter()
-        .filter(|summary| summary.reaches(key.generation))
+        .filter(|summary| summary.reaches(key.generation) && summary.covers(key) == covered)
         .map(|summary| u64::from(summary.run_count))
         .fold(0, u64::saturating_add))
 }
@@ -663,7 +701,7 @@ pub async fn visit_occupancy_runs(
     let erased = snapshot.lineage_erasures();
     let uncovered = || Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
         format!("Retained occupancy of {table} is awaiting complete index coverage"));
-    if cold_unsectioned(snapshot, &key) != 0 { return Err(uncovered()); }
+    let files = section_files(snapshot, storage, &key, budget, &uncovered).await?;
     let admitted = |entry: &SignedEntry| -> Result<bool> {
         Ok(entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
                 && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?)
@@ -685,7 +723,7 @@ pub async fn visit_occupancy_runs(
         let section = Section::new(overlay.ok_or_else(uncovered)?.to_vec());
         run(section.in_range(range).iter(), admitted, &mut visit)?;
     }
-    for trie in snapshot.trie_entries(table) {
+    for trie in files.iter() {
         match file_section(trie, &key) {
             FileSection::Predates => {}
             FileSection::Missing => return Err(uncovered()),
@@ -713,7 +751,7 @@ pub async fn repaired_sections_at(
     if crate::erasure::masked_router_sections(erased).contains(&key.identity) {
         return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, "The requested vector router has an erased model"));
     }
-    if cold_unsectioned(snapshot, key) != 0 { return Err(section_missing(&key.table)); }
+    let files = section_files(snapshot, storage, key, repair.memory, || section_missing(&key.table)).await?;
     let mut memory = Admission::read(repair.memory)?;
     let mut sections = Vec::new();
     let mut resident = Vec::new();
@@ -729,20 +767,21 @@ pub async fn repaired_sections_at(
         memory.charge(section.read_bytes())?;
         sections.push(section);
     }
-    for trie in snapshot.trie_entries(&key.table) {
+    for trie in files.iter() {
         for run in file_sections(snapshot, storage, trie, key, repair, range, &mut memory).await? {
             sections.push(run.section);
             resident.extend(run.resident);
         }
     }
-    let mask = section_mask(snapshot, storage, &key.table, &sections, cut, repair.memory, &mut memory).await?;
+    let mask = section_mask(snapshot, storage, &key.table, &files, &sections, cut, repair.memory, &mut memory).await?;
     Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: vec![Arc::new(memory)], _resident: resident })
 }
 
 /// A retraction can name a put from a different segment. Check the original version's
 /// attachments within the same snapshot before either sign contributes to an answer.
+#[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and files, and the sections it masks within its budgets")]
 async fn section_mask(
-    snapshot: &Snapshot, storage: &Arc<BufferPool>, table: &TableRef, sections: &[Section], cut: u64,
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, table: &TableRef, files: &SectionFiles<'_>, sections: &[Section], cut: u64,
     budget: &Arc<MemoryBudget>, memory: &mut Admission,
 ) -> Result<EraseMask> {
     let erased = snapshot.lineage_erasures();
@@ -799,7 +838,7 @@ async fn section_mask(
     }
     if let Some(entry) = snapshot.table_entry(table) {
         let cancellation = CancellationToken::new();
-        for trie in snapshot.trie_entries(table) {
+        for trie in files.iter() {
             if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }
             crate::persisted::trie_events_in(storage, budget, &cancellation, &entry.slug, trie, selected, Some(&columns), |event| {
                 if trie.hides(&event.header()) { Ok(()) } else { observe(event) }
@@ -901,20 +940,22 @@ mod tests {
     }
 
     #[test]
-    fn offloaded_runs_reaching_a_keys_generation_leave_its_coverage_incomplete() {
+    fn offloaded_runs_are_covered_exactly_where_their_manifest_records_the_key() {
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, TableCatalog, TrieCatalog};
         use rtdb_value::{coord::Version, timestamp::Timestamp};
 
         let table = TableRef::new("public", "docs");
-        let summary = |name: &str, through: u64| ColdManifestSummary {
+        let summary = |name: &str, through: u64, sections: Vec<([u8; 32], u64)>| ColdManifestSummary {
             manifest_sha256: [7; 32], manifest_key: ObjectKey::new(format!("tables/1/cold/{name}.rcm")).unwrap(),
             min_system_from: Timestamp(1), max_system_from: Timestamp(2), min_recency: Timestamp(2), max_recency: Timestamp(3),
             run_count: 3, byte_len: 1024, erase_settled_through: Version(0), compartment: None, max_through: Version(through),
+            sections,
         };
         let mut root = ColdArchiveRoot::default();
-        root.push_summary(summary("old", 3)).unwrap();
-        root.push_summary(summary("new", 9)).unwrap();
+        root.push_summary(summary("old", 3, Vec::new())).unwrap();
+        root.push_summary(summary("new", 9, Vec::new())).unwrap();
+        root.push_summary(summary("sectioned", 9, vec![([1; 32], 4)])).unwrap();
         let snapshot = Snapshot::new(
             Arc::new(TrieCatalog::default().with_cold_archive(table.clone(), root).unwrap()),
             Arc::new(TableCatalog::default().with_entries_for([table.clone()]).unwrap()),
@@ -923,9 +964,12 @@ mod tests {
         );
         let key = SectionKey { table: table.clone(), identity: [1; 32], generation: 4 };
 
-        assert_eq!(cold_unsectioned(&snapshot, &key), 3, "only the manifest reaching the generation can hold its rows");
+        assert_eq!(cold_unsectioned(&snapshot, &key), 3, "only the unsectioned manifest reaching the generation owes its section");
+        assert_eq!(cold_sectioned(&snapshot, &key), 3, "a manifest recording the key covers its runs where they lie");
         let coverage = section_coverage(&snapshot, &key, 9);
-        assert!(coverage.missing >= 3 && !coverage.complete());
+        assert!(coverage.missing >= 3 && coverage.held >= 3 && !coverage.complete());
+        let other = SectionKey { identity: [2; 32], ..key.clone() };
+        assert_eq!(cold_unsectioned(&snapshot, &other), 6, "a manifest records only the keys its runs carry");
         assert_eq!(cold_unsectioned(&snapshot, &SectionKey { generation: 10, ..key }), 0);
     }
 
@@ -1082,8 +1126,10 @@ mod tests {
         let mut assertion = entry(b"kept", 1, 2, Sign::Plus);
         assertion.version = derive::version_of(&kept);
         let sections = [Section::new(vec![redacted, assertion.clone()]), Section::new(vec![retraction])];
+        let files = SectionFiles { hot: snapshot.trie_entries(&table), cold: Vec::new() };
         for cut in [2, 3] {
-            let mask = section_mask(&snapshot, &storage, &table, &sections, cut, &memory, &mut Admission::read(&memory).unwrap()).await.unwrap();
+            let mask = section_mask(&snapshot, &storage, &table, &files, &sections, cut, &memory, &mut Admission::read(&memory).unwrap())
+                .await.unwrap();
             assert!(mask.hides(&hidden));
             let found = IndexRead::new(&sections, cut, &mask).entries(&(Vec::new(), Vec::new()), rtdb_index::section::ScanDirection::Forward)
                 .cloned().collect::<Vec<_>>();

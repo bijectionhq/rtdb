@@ -799,7 +799,7 @@ impl BoundedCatalog {
         Ok(Ok(next))
     }
 
-    /// Resolve the oid and require a cold replacement or rehydration to agree with the registry and catalog space.
+    /// Resolve the oid and require a cold replacement or a cold manifest's successor to agree with the registry and catalog space.
     pub fn published_table(&self, record: &PublishRecord) -> std::result::Result<&TableRef, CatalogRefusal> {
         let oid = record.publication().table_oid;
         let table = self.schema.table_of(oid).ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
@@ -808,11 +808,10 @@ impl BoundedCatalog {
         {
             return Err(Decision::InvalidHeldEvidence(record.publication().inputs[0]).into());
         }
-        if let Some(cold) = record.cold_rehydration() {
-            let foreign = &cold.table != table || database_id(uuid::Uuid::from_bytes(cold.database)) != self.database_id();
-            if let Some(run) = cold.runs().iter().find(|run| foreign || run.file.descriptor().require_held_unit_evidence(table).is_err()) {
-                return Err(Decision::InvalidHeldEvidence(run.name()).into());
-            }
+        if let Some(cold) = record.cold_sections()
+            && (&cold.table != table || database_id(uuid::Uuid::from_bytes(cold.database)) != self.database_id())
+        {
+            return Err(Decision::InvalidHeldEvidence(cold.object_names().next().expect("a cold section adds an object")).into());
         }
         for file in record.files() {
             if file.descriptor().require_held_unit_evidence(table).is_err() {

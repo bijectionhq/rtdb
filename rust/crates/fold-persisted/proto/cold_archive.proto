@@ -16,6 +16,12 @@ message ColdArchiveIndex {
     optional bytes compartment = 9;
     uint64 max_through = 10;
     bytes manifest_sha256 = 11;
+    // The index section keys every run of the manifest advertises or predates, ascending by (identity, generation).
+    repeated SectionKey sections = 12;
+  }
+  message SectionKey {
+    bytes identity = 1;
+    uint64 generation = 2;
   }
   message TableArchive {
     string schema = 1;

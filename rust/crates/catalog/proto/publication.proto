@@ -192,10 +192,12 @@ message Publication {
         optional PlannedMark planned = 9;
     }
     optional ColdReplacement cold_replacement = 14;
-    // The inverse of a cold replacement: the manifest `manifest_key` of the table's cold archive, its ordered bytes
-    // `manifest`, returns every run to the hot catalog under the descriptor and lifetime its offload recorded, planned at
-    // the root `root` covering `through` and `frontier`. Set only on a publication with no other change.
-    message ColdRehydration {
+    // The successor of the manifest `manifest_key` of the table's cold archive, whose ordered bytes `manifest` it carries:
+    // the same runs, each run `runs[i].trie_key` with the index section outcome `runs[i].backfill` of one projection and
+    // generation recorded on its descriptor, stored under `successor_key`, planned at the root `root` covering `through`
+    // and `frontier`. Cold runs are sectioned where they lie; no run returns to the hot catalog. Set only on a publication
+    // with no other change.
+    message ColdSections {
         optional bytes database = 1;
         optional string schema = 2;
         optional string table = 3;
@@ -204,8 +206,14 @@ message Publication {
         optional uint64 frontier = 6;
         optional string manifest_key = 7;
         optional bytes manifest = 8;
+        optional string successor_key = 9;
+        repeated ColdRunBackfill runs = 10;
     }
-    optional ColdRehydration cold_rehydration = 15;
-    reserved 12, 1000;
-    reserved "filtered_custody", "ordered_index_erase";
+    message ColdRunBackfill {
+        optional string trie_key = 1;
+        optional IndexBackfill backfill = 2;
+    }
+    optional ColdSections cold_sections = 16;
+    reserved 12, 15, 1000;
+    reserved "filtered_custody", "ordered_index_erase", "cold_rehydration";
 }

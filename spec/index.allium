@@ -101,13 +101,18 @@ value PurgeLine {
 -- Section planning point-reads the definition of each table with retained files at the owner's root.
 -- An unreadable table leaves its section plan outstanding while other tables can publish their admitted plans.
 -- Activation requires complete section coverage at the same planned basis and admitted training units.
--- Section reads, coverage and backfill enumerate the hot catalog's files only, so a run that carries or owes a section is never offloaded to a cold manifest.
--- A table offloaded before it gained an index keeps cold runs no section covers: each cold run whose manifest reaches the key's generation counts as missing coverage, and every section read of the key refuses until no such run remains.
--- Section planning rehydrates each such manifest: one catalog publication returns its runs to the hot catalog under the lifetimes their offload recorded, after which backfill sections them and activation follows complete coverage.
--- A manifest waits while its erasure settlement lags the table's latest erase, and stays cold while a run cannot return under a published descriptor or a restore or inherited cap would clip it; its key keeps refusing `section-missing` meanwhile.
--- Offload withholds the rehydrated runs while the table maintains a section, so they never return cold under a maintained index.
--- Planning offers at most one rehydration per table per pass, and none while a hot run of the table still owes a maintained key's section.
--- The cost is permanent: the rehydrated history stays in the hot catalog while the table maintains the index.
+-- One section reader serves hot and cold runs (the section primitive of the Bijection-RTDB boundary).
+-- S1 One rule: every run, a live hot file or a cold run of an archive manifest, has one published descriptor, read through the successors its database follows under the run's own cap, and its section of a key is selected from that descriptor alone (`index::file_section`).
+-- Section reads, coverage and backfill enumerate the table's hot files and then the cold runs of every manifest that reaches the key's generation (`index::section_files`); where a run lives never changes an answer, a coverage count or a refusal.
+-- A manifest's summary records the keys every one of its runs advertises or predates, so coverage is decided from summaries without loading a manifest, and a read loads only the manifests it opens.
+-- S2 No return: no operation moves a run from cold to hot; an index added after offload is answered from cold sections, and nothing is rehydrated.
+-- S3 Successor manifest: section maintenance derives a key's section of each run of a manifest that owes it, from the run as every reader views it and its rows' retained history, and publishes the manifest's successor, which records each outcome on its run's descriptor and changes nothing else.
+-- The successor applies iff the archive holds the predecessor's exact summary, no restore follows its planning frontier, it was planned after the table's latest erase and the predecessor's erasure settlement reaches that erase; it is already applied iff the archive holds the successor.
+-- S4 Fail closed: a manifest that reaches a key's generation without recording the key counts its runs as missing coverage, and every section read of the key refuses `rtdb.index/section-missing` until its successor lands.
+-- S5 Caps: a cold run's sections are read under the cap and coordinate its rows are, and no publication re-admits a run under another coordinate, so fork-capped and restore-capped manifests need no rule of their own.
+-- S6 Erase overlays: an erase never edits a manifest; it records successors on the run's sealed metadata, whose view (the overlay and the rewritten section set) every reader of the run follows wherever the run lives.
+-- Offload carries a run's sections into the archive on its descriptor; a run that still owes a maintained key's section stays hot until its backfill lands.
+-- Planning offers the successors of at most four manifests per table and key per pass, each deriving at most 256 runs' sections.
 -- Taint precludes activation and retirement requires removal of the learned model.
 -- The owner orders these transactions under its writer authority and its current lineage erase marks.
 -- Training uses normalized vectors from one place and learns splits with a minimum leaf population.

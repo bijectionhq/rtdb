@@ -24,7 +24,8 @@ use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;
 use rtdb_catalog::{PublishRecord, proto::publication};
-use rtdb_fold_persisted::index::{Repair, derive_section_runs, unsectioned};
+use rtdb_fold_persisted::index::{FileSection, Repair, derive_section_runs, file_section, unsectioned};
+use rtdb_fold_persisted::persisted::cold_run_trie;
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
 use crate::{allocation::FreshNames, key_tables::put_section_object};
@@ -126,7 +127,6 @@ pub struct DomainJobs {
     erase_ledger_bytes: u64,
     monotonic: Arc<dyn Monotonic>,
     removal: Removal,
-    stays_cold: index_planning::StaysCold,
 }
 
 /// The time the physical removal is judged on (SHARD-v2 §5.1 K11, X20): the keepers' witness through the effects port, the same
@@ -159,6 +159,50 @@ struct Removal {
 
 fn section_failure_is_permanent(cancelled: bool, category: AnomalyCategory) -> bool {
     !cancelled && matches!(category, AnomalyCategory::Incorrect | AnomalyCategory::Unsupported)
+}
+
+/// The outcome of deriving `key`'s section of one run, hot or cold (`input`, as every reader views it): its stored runs,
+/// or the failure marker of a derivation that can never succeed. `None` where the run already records that failure and
+/// derivation failed again, so nothing new is published.
+#[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the run and key, and the output store")]
+async fn section_outcome(
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>,
+    input: &rtdb_catalog::CatalogTrie, key: &SectionKey, store: &Arc<UnitStore>, names: &mut FreshNames,
+    cancellation: &CancellationToken,
+) -> Result<Option<publication::index_backfill::Outcome>> {
+    use publication::index_backfill::Outcome;
+    let derived: Result<Vec<Section>> = async {
+        let runs = derive_section_runs(snapshot, storage, repair, input, key, cancellation);
+        futures::pin_mut!(runs);
+        let mut sections = Vec::new();
+        while let Some(section) = runs.try_next().await? {
+            if section.is_empty() { continue; }
+            sections.push(section);
+        }
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        Ok(sections)
+    }.await;
+    match derived {
+        Ok(sections) => {
+            let mut objects = Vec::new();
+            for section in &sections {
+                objects.push(put_section_object(store, names, section).await?);
+            }
+            if objects.is_empty() {
+                objects.push(put_section_object(store, names, &Section::default()).await?);
+            }
+            if cancellation.is_cancelled() { return Err(crate::closed()); }
+            Ok(Some(Outcome::Runs(publication::IndexRuns { objects })))
+        }
+        Err(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => Err(error),
+        Err(error) => {
+            tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name,
+                "Building an index section failed");
+            if input.index_sections().failure(key).is_some() { return Ok(None); }
+            let marker = put_section_object(store, names, &Section::default()).await?;
+            Ok(Some(Outcome::Failure(publication::IndexBuildFailure { marker: Some(marker), error_code: Some(error.code.name.to_owned()) })))
+        }
+    }
 }
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
@@ -444,12 +488,13 @@ impl DomainJobs {
         if catalog.retirement(table).is_some() {
             return Ok(None);
         }
-        // Index sections, their coverage and their backfill read the hot catalog only. A table whose indexes maintain
-        // sections keeps every run hot, so no ranked, ordered or occupancy answer loses an offloaded run's signs.
+        // A run carries its sections into the archive on its descriptor, where every section read finds them (S1 in
+        // `spec/index.allium`). A run that still owes a maintained key's section stays hot until its backfill lands, so
+        // offload never turns a hot backfill into a cold one.
         let storage = self.section_storage();
-        if self.maintained(head, &storage, table).await?.keys.iter().any(|key| key.table == *table) {
-            return Ok(None);
-        }
+        let keys = self.maintained(head, &storage, table).await?.keys;
+        let owing: std::collections::BTreeSet<String> = keys.iter().filter(|key| key.table == *table)
+            .flat_map(|key| unsectioned(head.snapshot(), key)).map(|trie| trie.key.to_string()).collect();
         let tries = catalog.tries(table).await?;
         let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
         let mut compartment_units = std::collections::BTreeMap::new();
@@ -467,6 +512,7 @@ impl DomainJobs {
                 || file.meta.class != rtdb_format::trie::FileClass::Historical
                 || file.meta.level < 1
                 || file.descriptor.run_index.is_some()
+                || file.descriptor.trie_key.as_deref().is_some_and(|trie| owing.contains(trie))
             {
                 continue;
             }
@@ -644,41 +690,64 @@ impl DomainJobs {
         if file.tainted { return Ok(None); }
         let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
         let mut names = FreshNames::new();
-        let derived: Result<Vec<Section>> = async {
-            let runs = derive_section_runs(snapshot, &storage, repair, input, key, cancellation);
-            futures::pin_mut!(runs);
-            let mut sections = Vec::new();
-            while let Some(section) = runs.try_next().await? {
-                if section.is_empty() { continue; }
-                sections.push(section);
-            }
-            if cancellation.is_cancelled() { return Err(crate::closed()); }
-            Ok(sections)
-        }.await;
-        use publication::index_backfill::Outcome;
-        let outcome = match derived {
-            Ok(sections) => {
-                let mut objects = Vec::new();
-                for section in &sections {
-                    objects.push(put_section_object(store, &mut names, section).await?);
-                }
-                if objects.is_empty() {
-                    objects.push(put_section_object(store, &mut names, &Section::default()).await?);
-                }
-                if cancellation.is_cancelled() { return Err(crate::closed()); }
-                Outcome::Runs(publication::IndexRuns { objects })
-            }
-            Err(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => return Err(error),
-            Err(error) => {
-                tracing::warn!(table = %key.table, %trie, projection = ?key.identity, code = %error.code.name,
-                    "Building an index section failed");
-                if input.index_sections().failure(key).is_some() { return Ok(None); }
-                let marker = put_section_object(store, &mut names, &Section::default()).await?;
-                Outcome::Failure(publication::IndexBuildFailure { marker: Some(marker), error_code: Some(error.code.name.to_owned()) })
-            }
-        };
+        let Some(outcome) = section_outcome(snapshot, &storage, repair, input, key, store, &mut names, cancellation).await?
+            else { return Ok(None) };
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
         rtdb_catalog::index_backfill(oid, catalog.at(), file.meta.object.name, key.identity, key.generation, outcome).map(Some)
+    }
+
+    /// Builds the successor of `key`'s table's cold manifest `manifest`: each of its runs that owes `key`'s section gets
+    /// it, derived by the same [`section_outcome`] a hot file's backfill is, from the run as every reader views it and its
+    /// rows' retained history, hot and cold. The successor manifest is stored before the publication that names it, so
+    /// its backfills carry the job's planning mark already. Nothing is built for a manifest whose erasure settlement lags
+    /// the table's latest erase: the next pass plans it again once settlement catches up.
+    #[expect(clippy::too_many_arguments, reason = "the job's coordinates and its publication store, as `execute_job` holds them")]
+    pub(in crate::jobs) async fn build_cold_sections(
+        &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, head: &HeadState, key: &SectionKey, manifest: &str,
+        store: &Arc<UnitStore>, cancellation: &CancellationToken,
+    ) -> Result<Option<PublishRecord>> {
+        let catalog = head.catalog();
+        let storage = self.section_storage();
+        let maintained = self.maintained(head, &storage, &key.table).await?;
+        if !maintained.keys.contains(key) || catalog.retirement(&key.table).is_some() { return Ok(None); }
+        let settled = catalog.last_erase(&key.table).unwrap_or(rtdb_value::coord::Version(0));
+        let Some(summary) = head.cold_archive(&key.table)
+            .and_then(|archive| archive.manifests.iter().find(|summary| summary.manifest_key.as_str() == manifest))
+            .filter(|summary| summary.reaches(key.generation) && !summary.covers(key) && summary.erase_settled_through >= settled)
+            .cloned()
+            else { return Ok(None) };
+        let loaded = rtdb_catalog::read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
+        if loaded.summary(summary.manifest_key.clone())? != summary {
+            return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "A cold manifest differs from its root's archive"));
+        }
+        let snapshot = head.snapshot();
+        let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
+        let planned = publication::PlannedMark {
+            ledgers: ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect(),
+        };
+        let mut names = FreshNames::new();
+        let mut runs = Vec::new();
+        for run in &loaded.entries {
+            let trie = cold_run_trie(snapshot, &key.table, run).await?;
+            if !matches!(file_section(&trie, key), FileSection::Missing) { continue; }
+            let Some(outcome) = section_outcome(snapshot, &storage, repair, &trie, key, store, &mut names, cancellation).await?
+                else { continue };
+            runs.push((run.trie_key.clone(), publication::IndexBackfill {
+                identity: Some(key.identity.to_vec()), generation: Some(key.generation), outcome: Some(outcome),
+                planned: Some(planned.clone()),
+            }));
+        }
+        if runs.is_empty() { return Ok(None); }
+        let successor_key = rtdb_blob::key::ObjectKey::new(names.next().to_string()).map_err(crate::invalid)?;
+        let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
+        let record = PublishRecord::cold_sections_of(
+            oid, catalog.at(), *db_id.as_bytes(), &key.table, root.digest, root.through, root.frontier(),
+            &summary.manifest_key, &loaded, &successor_key, runs,
+        )?;
+        let successor = &record.cold_sections().expect("a cold manifest's successor").successor;
+        rtdb_catalog::put_cold_manifest(store.as_ref(), successor_key, successor).await?;
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        Ok(Some(record))
     }
 
     /// The intrinsic entity-history jobs offered by the pinned root.
@@ -768,7 +837,7 @@ impl DomainJobs {
                 .map_or(JobReply::NotOffered, JobReply::Built),
             JobKind::ColdOffload { .. } => self.build_cold_offload(&head, erased, request, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::ColdOffloaded),
-            JobKind::ColdRehydration { table, manifest } => self.build_cold_rehydration(db_id, root, &head, table, manifest).await?
+            JobKind::ColdSections { key, manifest } => self.build_cold_sections(db_id, root, &request.ledger, &head, key, manifest, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::Built),
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -1467,50 +1536,72 @@ mod tests {
         assert_eq!(custody.files().len(), 1);
         assert_eq!(custody.files()[0].descriptor.cold_compartment()?, owner);
 
-        // An index whose generation the manifest reaches plans its rehydration; one beyond its newest run does not.
+        // An index whose generation the manifest reaches owes the manifest's runs its section; one beyond its newest run
+        // does not, and every read of the owed key refuses until the manifest's successor lands.
         let root4 = JobRoot::covering(4, 4, top.digest, Timestamp::MIN, 1);
         let reached = SectionKey { table: archive_table.clone(), identity: [1; 32], generation: 0 };
         let beyond = SectionKey { generation: cold.summary.max_through.0 + 1, ..reached.clone() };
-        let other = SectionKey { table: indexed_table.clone(), ..reached.clone() };
-        assert!(jobs.cold_rehydrations(database, root4, &reopened, &archive_table, &[beyond, other], None).await?.is_empty());
-        let mut planned = jobs.cold_rehydrations(database, root4, &reopened, &archive_table, &[reached], None).await?;
-        assert_eq!(planned.len(), 1);
-        let rehydration = planned.pop().unwrap();
-        let returned = rehydration.cold_rehydration().unwrap();
-        assert_eq!((&returned.table, &returned.summary), (&archive_table, &cold.summary));
-        assert_eq!(rehydration.object_names().filter(|name| *name == cold_data_name).count(), 1);
-        let manifest_name = cold.summary.manifest_key.to_string();
-        let request = JobRequest::cold_rehydration(*database.as_bytes(), root4, offloads[0].ledger.clone(), archive_table.clone(), manifest_name);
-        JobReply::Built(rehydration.clone()).check_request(&request)?;
-        let elsewhere = JobRequest::cold_rehydration(*database.as_bytes(), root2, offloads[0].ledger.clone(), archive_table.clone(), cold.summary.manifest_key.to_string());
-        assert!(JobReply::Built(rehydration.clone()).check_request(&elsewhere).is_err());
-        assert!(JobReply::Built(rehydration.clone()).check_request(&compactions[0]).is_err());
+        assert!(DomainJobs::owed_cold_sections(&reopened, &beyond).is_empty());
+        assert_eq!(DomainJobs::owed_cold_sections(&reopened, &reached), vec![&cold.summary]);
+        assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(reopened.snapshot(), &reached), 1);
 
-        // The ordered rehydration survives its section codec and refuses any second catalog change.
-        let bytes = CatalogPublish(rehydration.clone()).encode()?;
-        assert_eq!(CatalogPublish::try_decode(&bytes)?.0, rehydration);
-        let mut wire = rehydration.wire().clone();
+        // The successor records the key's section on the run's descriptor where it lies; no run returns to the hot catalog.
+        let mut names = FreshNames::new();
+        let section = put_section_object(&store, &mut names, &Section::default()).await?;
+        let planned_mark = publication::PlannedMark { ledgers: offloads[0].ledger.0.iter().map(|(issuer, newest)|
+            publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect() };
+        let backfill = publication::IndexBackfill {
+            identity: Some(reached.identity.to_vec()), generation: Some(reached.generation),
+            outcome: Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects: vec![section] })),
+            planned: Some(planned_mark),
+        };
+        let successor_key = ObjectKey::new(names.next().to_string())?;
+        let sectioned = PublishRecord::cold_sections_of(
+            oid, Version(4), *database.as_bytes(), &archive_table, top.digest, 4, root4.frontier(), &cold.summary.manifest_key,
+            &manifest, &successor_key, vec![(manifest.entries[0].trie_key.clone(), backfill.clone())],
+        )?;
+        let successor = sectioned.cold_sections().unwrap();
+        assert_eq!(successor.successor_summary.sections, vec![(reached.identity, reached.generation)]);
+        assert_eq!(successor.successor.entries.len(), manifest.entries.len());
+        assert_eq!((successor.successor.entries[0].first, &successor.successor.entries[0].trie_key),
+            (manifest.entries[0].first, &manifest.entries[0].trie_key));
+        assert!(sectioned.clone().planned_under(&offloads[0].ledger.0).is_ok());
+        assert!(sectioned.clone().planned_under(&[(*database.as_bytes(), Some(99))]).is_err());
+        let request = JobRequest::cold_sections(*database.as_bytes(), root4, offloads[0].ledger.clone(), reached.clone(), cold.summary.manifest_key.to_string());
+        JobReply::Built(sectioned.clone()).check_request(&request)?;
+        let elsewhere = JobRequest::cold_sections(*database.as_bytes(), root2, offloads[0].ledger.clone(), reached.clone(), cold.summary.manifest_key.to_string());
+        assert!(JobReply::Built(sectioned.clone()).check_request(&elsewhere).is_err());
+        assert!(JobReply::Built(sectioned.clone()).check_request(&compactions[0]).is_err());
+
+        // The ordered successor survives its section codec and refuses any second catalog change or a section the run holds.
+        let bytes = CatalogPublish(sectioned.clone()).encode()?;
+        assert_eq!(CatalogPublish::try_decode(&bytes)?.0, sectioned);
+        let mut wire = sectioned.wire().clone();
         wire.inputs.push(cold_data_name.into());
         assert!(PublishRecord::try_from(wire).is_err());
-        let mut wire = rehydration.wire().clone();
+        let mut wire = sectioned.wire().clone();
         wire.cold_replacement = decoded.wire().cold_replacement.clone();
         assert!(PublishRecord::try_from(wire).is_err());
+        let mut wire = sectioned.wire().clone();
+        wire.cold_sections.as_mut().unwrap().manifest = Some(successor.successor.encode()?);
+        assert!(PublishRecord::try_from(wire).is_err(), "a run's section is added once");
 
-        // Rehydration returns the run under the lifetime its offload recorded, and drops the manifest from the archive.
-        let event = CatalogEvent::Publish(rehydration.clone());
-        let rehydrated = reopened.make_event_resident(&event).await?.step(Version(5), &event)?;
-        assert!(rehydrated.cold_archive(&archive_table).is_none());
-        assert!(rehydrated.snapshot().cold_archive(&archive_table).is_none());
-        let hot = rehydrated.catalog().tries(&archive_table).await?;
-        assert_eq!(hot.files().iter().map(|file| file.meta.object.name).collect::<Vec<_>>(), vec![cold_data_name]);
-        let (back, held) = (&hot.files()[0], &custody.files()[0]);
-        assert_eq!((back.first, back.admitted, back.producer, back.source_catalog), (held.first, held.admitted, held.producer, held.source_catalog));
-        assert_eq!(back.descriptor, held.descriptor);
-        assert!(rehydrated.step(Version(6), &event).is_err(), "a second rehydration of the same manifest is refused");
-        assert!(prior.make_event_resident(&event).await?.step(Version(5), &event).is_err(),
-            "a head that still holds the run live refuses its rehydration");
-        assert!(jobs.cold_rehydrations(database, root4, &rehydrated, &archive_table,
-            &[SectionKey { table: archive_table.clone(), identity: [1; 32], generation: 0 }], None).await?.is_empty());
+        // The head replaces the manifest by its successor; the run stays cold and the key is covered from the summary alone.
+        rtdb_catalog::put_cold_manifest(&store, successor_key.clone(), &successor.successor).await?;
+        let event = CatalogEvent::Publish(sectioned.clone());
+        let stepped = reopened.make_event_resident(&event).await?.step(Version(5), &event)?;
+        assert_eq!(stepped.cold_archive(&archive_table).unwrap().manifests, vec![successor.successor_summary.clone()]);
+        assert!(stepped.holds_cold_sections(successor) && !reopened.holds_cold_sections(successor));
+        assert!(stepped.catalog().tries(&archive_table).await?.files().is_empty(), "no run returns to the hot catalog");
+        assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(stepped.snapshot(), &reached), 0);
+        assert_eq!(rtdb_fold_persisted::index::cold_sectioned(stepped.snapshot(), &reached), 1);
+        assert!(DomainJobs::owed_cold_sections(&stepped, &reached).is_empty());
+        assert!(stepped.step(Version(6), &event).is_err(), "a successor whose predecessor the archive no longer holds is refused");
+        let storage = jobs.section_storage();
+        let cold_tries = rtdb_fold_persisted::persisted::cold_section_tries(stepped.snapshot(), &storage, &memory, &reached).await?;
+        assert_eq!(cold_tries.len(), 1);
+        assert!(matches!(rtdb_fold_persisted::index::file_section(&cold_tries[0], &reached),
+            rtdb_fold_persisted::index::FileSection::Advertised(_)));
 
         // Disabling cold tier policy suppresses both graduation and offload planning.
         let disabled = jobs.with_cold_tier_policy(None);

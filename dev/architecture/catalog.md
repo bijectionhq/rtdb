@@ -94,9 +94,10 @@ A missing dependency blocks that observation while the receipt fold and retireme
 An opened pending root can skip this event only with both the exact summary and the input lifetimes closed at that version.
 The selector budgets 512 KiB for runs including source descriptors and overlays, and planning limits table names and ledger entries to 256 KiB.
 The encoded publication is capped at 1 MiB before framing, leaving room under the 4 MiB append bound even without compression.
-A cold rehydration (`PublishRecord::cold_rehydration`, wire `Publication.cold_rehydration`) is the inverse publication: it carries one manifest of the archive and its planning root and no other change.
-`TableCat::publish` re-admits each run under the `ColdSource` its offload recorded (descriptor, admission, producer, source version line, first version), and the head fold drops the summary after `HeadState::check_cold_rehydration` confirms the summary is its archive's own and no restore or cap clips a run.
-A run with no source, or with a page-view overlay an erase patched after offload, has no published descriptor to return under, so its manifest stays cold.
+A cold manifest's successor (`PublishRecord::cold_sections`, wire `Publication.cold_sections`) carries one manifest of the archive, its planning root, a fresh successor key and one index section outcome per run that owed it, and no other change.
+`ColdSections` derives the successor from the predecessor (`ColdManifest::with_index_backfills`): every run, bound, source and erase settlement stays, and each named run's descriptor records its backfill, so a cold run's sections are read from its descriptor exactly as a hot file's are.
+`TableCat` changes no live file for it; the head fold replaces the summary after `HeadState::check_cold_sections` confirms the predecessor summary is its archive's own and no restore follows the planning root.
+No publication returns a cold run to the hot catalog.
 `ColdArchiveIndex` admits a root only through validating constructors, its checkpoint decode included, so attaching a head's archives to a snapshot cannot fail on a restored or imported checkpoint.
 Zero-copy forks (`ForkEdge`) inherit `ColdArchiveRoot` pointers directly without copying cold manifests or runs, and `ForkCap` clips inherited cold runs identically to hot runs.
 In `rtdb-fold-persisted::persisted::cold_manifests`, present-time OLTP reads skip cold archives completely in memory whenever `max_recency < warm_floor`, while historical `AS OF T` and `[T1, T2]` reads prune summaries in memory and load only overlapping `ColdManifest` objects through `BufferPool`.

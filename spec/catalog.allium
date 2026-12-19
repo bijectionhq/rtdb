@@ -215,33 +215,24 @@ rule PublishColdReplacement {
         cat.cold_manifests[replacement.key] = replacement.manifest_sha256
 }
 
--- A cold rehydration is the inverse of a replacement: it carries one manifest of the table's archive, its canonical bytes and its planning root, and no other catalog change.
--- Each run returns live under the descriptor, admission, producer, source version line and first version its offload recorded, so it reads, caps and taints as it did before offload.
--- The head fold drops the manifest's summary from `ColdArchiveRoot` in the same step, after checking that the summary is its archive's own and that no restore after the planning root and no inherited or restore cap clips a run under either the archive's or the hot catalog's coordinate.
--- A run without its offload source, or read through a page-view overlay an erase patched after offload, cannot return under a published descriptor, so its manifest stays cold.
--- A rehydration is already applied once every run is live under its recorded descriptor, and refused while any run is live otherwise, a merge is pending, or the manifest's erasure settlement lags the table's latest erase.
--- A rehydration names every run's objects as objects its publication adds, so the tail holds them until a root names them.
-rule PublishColdRehydration {
-    when: ColdRehydrationOrdered(cat, rehydration)
+-- A cold manifest's successor carries one manifest of the table's archive, its canonical bytes, its planning root, a fresh successor key and, for each run that owed it, one index section outcome of a single key, and no other catalog change.
+-- The successor is derived from the predecessor and the outcomes: every run, bound, source and erase settlement stays, and each named run's descriptor records its outcome, carrying the job's planning ledger mark.
+-- The publication changes no live file; the head fold replaces the predecessor's summary in `ColdArchiveRoot` by the successor's in the same step, after checking that the predecessor summary is its archive's own and that no restore follows the planning root.
+-- It is refused when planned at or after its position, when the table's latest erase follows its plan, or when the predecessor's erasure settlement lags that erase.
+-- It names its section objects and the successor manifest as objects its publication adds, so the tail holds them until a root names them.
+-- No publication returns a cold run to the hot catalog.
+rule PublishColdSections {
+    when: ColdSectionsOrdered(cat, sections)
     requires: not cat.retired
-        and rehydration.table == cat.table
-        and cat.cold_manifests.contains(rehydration.key)
-        and cat.cold_manifests[rehydration.key] == rehydration.manifest_sha256
-        and rehydration.erase_settled_through >= cat.last_erase
-        and (for run in rehydration.runs: not (cat.tries.contains(run.key) and cat.tries[run.key].state == live))
+        and sections.table == cat.table
+        and cat.cold_manifests.contains(sections.key)
+        and cat.cold_manifests[sections.key] == sections.manifest_sha256
+        and sections.erase_settled_through >= cat.last_erase
+        and not cat.cold_manifests.contains(sections.successor_key)
 
     ensures:
-        for run in rehydration.runs:
-            cat.tries[run.key] = TrieEntry {
-                key: run.key,
-                state: live,
-                admitted_at: run.admitted_at,
-                producer_stream: run.producer_stream,
-                source_catalog: run.source_catalog,
-                owner_view: run.owner_view,
-                data_size_bytes: run.data_size_bytes
-            }
-        not cat.cold_manifests.contains(rehydration.key)
+        not cat.cold_manifests.contains(sections.key)
+        cat.cold_manifests[sections.successor_key] = sections.successor_sha256
 }
 
 rule StageAndPublishDerivedArtefact {

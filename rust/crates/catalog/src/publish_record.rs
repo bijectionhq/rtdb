@@ -535,18 +535,20 @@ impl ColdReplacement {
     }
 }
 
-/// The one exchange between a table's hot catalog and its cold archive a publication may carry.
+/// The one change to a table's cold archive a publication may carry.
 #[derive(Clone, Debug, PartialEq)]
 enum ColdChange {
     Offload(ColdReplacement),
-    Rehydration(ColdRehydration),
+    Sections(ColdSections),
 }
 
-/// The inverse of a [`ColdReplacement`]: one manifest of `table`'s cold archive, whose every run returns to the hot catalog
-/// under the descriptor and lifetime its offload recorded, planned at the root `root` covering `through` and `frontier`.
-/// Checked once on construction and on every wire decode; the ordering head checks that `summary` is its archive's own.
+/// The successor of one manifest of `table`'s cold archive that records one index section key's outcome on the
+/// descriptor of each of its runs that owed it, planned at the root `root` covering `through` and `frontier` (S3 in
+/// `spec/index.allium`). `manifest` and `summary` are the predecessor the archive holds; `successor`, derived here from
+/// it and the backfills, is what the archive holds after, stored under `successor_summary.manifest_key`. Checked once on
+/// construction and on every wire decode; the ordering head checks that `summary` is its archive's own.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ColdRehydration {
+pub struct ColdSections {
     pub database: [u8; 16],
     pub table: rtdb_value::id::TableRef,
     pub root: [u8; 32],
@@ -554,68 +556,89 @@ pub struct ColdRehydration {
     pub frontier: u64,
     pub manifest: crate::ColdManifest,
     pub summary: crate::ColdManifestSummary,
-    runs: Vec<RehydratedRun>,
+    pub successor: crate::ColdManifest,
+    pub successor_summary: crate::ColdManifestSummary,
+    /// The section key `(projection identity, generation)` every backfill carries.
+    pub key: ([u8; 32], u64),
+    backfills: Vec<publication::IndexBackfill>,
 }
 
-/// One run a [`ColdRehydration`] returns: the live file its offload retired, and the lifetime that file had.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RehydratedRun {
-    pub file: LiveFile,
-    pub first: Version,
-    pub admitted: Version,
-    pub producer: rtdb_value::coord::SpaceId,
-    pub source_catalog: rtdb_value::coord::SpaceId,
-}
-
-impl RehydratedRun {
-    /// The run's data object, the name the hot catalog keys it by.
-    pub fn name(&self) -> ObjectName { self.file.meta().object.name }
-
-    /// The lifetime the run is live under again: its admission, producer and version line as its offload recorded them,
-    /// so it reads, caps and taints exactly as it did before offload.
-    pub fn life(&self) -> crate::publish::Life {
-        crate::publish::Life {
-            admitted: self.admitted, removed: None, first: self.first, producer: self.producer, source_catalog: self.source_catalog,
-        }
+impl ColdSections {
+    /// Every object the backfills add: each section run or failure marker.
+    pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
+        self.backfills.iter().flat_map(publication::IndexBackfill::objects).filter_map(object_name)
     }
-}
 
-impl ColdRehydration {
-    /// The runs in manifest order.
-    pub fn runs(&self) -> &[RehydratedRun] { &self.runs }
-
-    fn decode(cold: &publication::ColdRehydration, wire: &proto::Publication, p: &Publication) -> Result<Self> {
-        let database: [u8; 16] = cold.database.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("rehydration database"))?;
-        let root = cold.root.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("rehydration root"))?;
-        let through = cold.through.ok_or_else(|| missing("rehydration root position"))?;
-        let frontier = cold.frontier.ok_or_else(|| missing("rehydration frontier"))?;
+    fn decode(cold: &publication::ColdSections, wire: &proto::Publication, p: &Publication) -> Result<Self> {
+        let database: [u8; 16] = cold.database.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold sections database"))?;
+        let root = cold.root.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold sections root"))?;
+        let through = cold.through.ok_or_else(|| missing("cold sections root position"))?;
+        let frontier = cold.frontier.ok_or_else(|| missing("cold sections frontier"))?;
         let table = rtdb_value::id::TableRef::new(
-            cold.schema.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("rehydration schema"))?,
-            cold.table.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("rehydration table"))?,
+            cold.schema.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold sections schema"))?,
+            cold.table.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold sections table"))?,
         );
         if !p.inputs.is_empty() || p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
             || p.drop_markers_below.is_some() || !wire.derivations.is_empty() || !wire.retirements.is_empty()
         {
-            return Err(invalid_publication("A cold rehydration carries no other catalog change"));
+            return Err(invalid_publication("A cold manifest's sections carry no other catalog change"));
         }
-        let bytes = cold.manifest.as_deref().ok_or_else(|| missing("rehydration manifest"))?;
-        let manifest = crate::ColdManifest::decode(bytes)?;
-        let key = rtdb_blob::key::ObjectKey::new(cold.manifest_key.clone().ok_or_else(|| missing("rehydration manifest key"))?)?;
-        key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
-            .map_err(|_| invalid_publication("A rehydrated manifest must name a publication object"))?;
-        let summary = manifest.summary(key)?;
-        let runs = manifest.entries.iter().map(|entry| {
-            let (descriptor, source, first) = entry.rehydrated()?;
-            Ok(RehydratedRun {
-                file: LiveFile::new(descriptor)?, first, admitted: source.admitted, producer: source.producer,
-                source_catalog: source.source_catalog,
-            })
-        }).collect::<Result<Vec<_>>>()?;
+        let publication_key = |field: &Option<String>, what: &str| -> Result<rtdb_blob::key::ObjectKey> {
+            let key = rtdb_blob::key::ObjectKey::new(field.clone().ok_or_else(|| missing(what))?)?;
+            key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
+                .map_err(|_| invalid_publication("A cold manifest must name a publication object"))?;
+            Ok(key)
+        };
+        let manifest_key = publication_key(&cold.manifest_key, "cold sections manifest key")?;
+        let successor_key = publication_key(&cold.successor_key, "cold sections successor key")?;
+        let manifest = crate::ColdManifest::decode(cold.manifest.as_deref().ok_or_else(|| missing("cold sections manifest"))?)?;
+        let summary = manifest.summary(manifest_key.clone())?;
+        if cold.runs.is_empty() {
+            return Err(invalid_publication("A cold manifest's sections name at least one run"));
+        }
+        let mut key = None;
+        let mut runs = Vec::with_capacity(cold.runs.len());
+        let mut backfills = Vec::with_capacity(cold.runs.len());
         let mut names = std::collections::BTreeSet::new();
-        if runs.iter().any(|run| !names.insert(run.name())) {
-            return Err(invalid_publication("A cold rehydration returns one run twice"));
+        for run in &cold.runs {
+            let trie_key: rtdb_format::table_keys::TrieKey =
+                run.trie_key.as_deref().ok_or_else(|| missing("cold sections run trie key"))?.parse()?;
+            let backfill = run.backfill.clone().ok_or_else(|| missing("cold sections run backfill"))?;
+            let held = backfill.check()?;
+            if key.is_some_and(|key| key != held) {
+                return Err(invalid_publication("A cold manifest's sections carry one projection and generation"));
+            }
+            key = Some(held);
+            if runs.iter().any(|(named, _)| named == &trie_key) {
+                return Err(invalid_publication("A cold manifest's sections name one run twice"));
+            }
+            let entry = manifest.entries.iter().find(|entry| entry.trie_key == trie_key)
+                .ok_or_else(|| invalid_publication("A cold manifest's sections name a run the manifest does not hold"))?;
+            let source = entry.source.as_ref().ok_or_else(|| missing("cold run source descriptor"))?;
+            let file = source.file()?;
+            let advertised = crate::CatalogTrie::published(&file)?.index_sections().runs(&rtdb_index::section::SectionKey {
+                table: table.clone(), identity: held.0, generation: held.1,
+            }).next().is_some();
+            if advertised {
+                return Err(invalid_publication("A cold manifest's sections add a section a run already carries"));
+            }
+            if backfill.objects().filter_map(object_name).any(|name| !names.insert(name)
+                || file.object_names().any(|held| held == name))
+            {
+                return Err(invalid_publication("A cold manifest's sections name an object twice"));
+            }
+            runs.push((trie_key, backfill.clone()));
+            backfills.push(backfill);
         }
-        Ok(Self { database, table, root, through, frontier, manifest, summary, runs })
+        let key = key.expect("at least one run");
+        let successor = manifest.with_index_backfills(runs.iter().map(|(trie_key, backfill)| (trie_key, backfill)))?;
+        let successor_summary = successor.summary(successor_key.clone())?;
+        if successor_key == manifest_key || manifest.referenced_objects()?.contains(&successor_key)
+            || successor.referenced_objects()?.contains(&successor_key)
+        {
+            return Err(invalid_publication("A cold manifest's successor must be a fresh object"));
+        }
+        Ok(Self { database, table, root, through, frontier, manifest, summary, successor, successor_summary, key, backfills })
     }
 }
 
@@ -623,32 +646,38 @@ impl PublishRecord {
     pub fn cold_replacement(&self) -> Option<&ColdReplacement> {
         match &self.cold {
             Some(ColdChange::Offload(cold)) => Some(cold),
-            Some(ColdChange::Rehydration(_)) | None => None,
+            Some(ColdChange::Sections(_)) | None => None,
         }
     }
 
-    pub fn cold_rehydration(&self) -> Option<&ColdRehydration> {
+    pub fn cold_sections(&self) -> Option<&ColdSections> {
         match &self.cold {
-            Some(ColdChange::Rehydration(cold)) => Some(cold),
+            Some(ColdChange::Sections(cold)) => Some(cold),
             Some(ColdChange::Offload(_)) | None => None,
         }
     }
 
-    /// The rehydration of `manifest` of `table`, the `oid`, planned at the root `root` covering `through` and `frontier`
-    /// of the catalog at `base`.
-    #[expect(clippy::too_many_arguments, reason = "the planning root's three coordinates and the manifest's two, from one planner")]
-    pub fn cold_rehydration_of(
+    /// The successor of `manifest` of `table`, the `oid`, stored under `successor_key`, recording each of `runs`' index
+    /// section outcome on the run its trie key names, planned at the root `root` covering `through` and `frontier` of the
+    /// catalog at `base`.
+    #[expect(clippy::too_many_arguments, reason = "the planning root's three coordinates and the manifest's, from one planner")]
+    pub fn cold_sections_of(
         table_oid: u32, base: Version, database: [u8; 16], table: &rtdb_value::id::TableRef, root: [u8; 32], through: u64,
         frontier: u64, manifest_key: &rtdb_blob::key::ObjectKey, manifest: &crate::ColdManifest,
+        successor_key: &rtdb_blob::key::ObjectKey, runs: Vec<(rtdb_format::table_keys::TrieKey, publication::IndexBackfill)>,
     ) -> Result<Self> {
         Self::try_from(proto::Publication {
             table_oid: Some(table_oid),
             base: Some(base.0),
-            cold_rehydration: Some(publication::ColdRehydration {
+            cold_sections: Some(publication::ColdSections {
                 database: Some(database.to_vec()),
                 schema: Some(table.schema.clone()), table: Some(table.table.clone()),
                 root: Some(root.to_vec()), through: Some(through), frontier: Some(frontier),
                 manifest_key: Some(manifest_key.to_string()), manifest: Some(manifest.encode()?),
+                successor_key: Some(successor_key.to_string()),
+                runs: runs.into_iter().map(|(trie_key, backfill)| publication::ColdRunBackfill {
+                    trie_key: Some(trie_key.to_string()), backfill: Some(backfill),
+                }).collect(),
             }),
             ..Default::default()
         })
@@ -674,7 +703,7 @@ impl PublishRecord {
             horizon: horizon.map(|horizon| horizon.0),
             pruning_horizon: None,
             cold_replacement: None,
-            cold_rehydration: None,
+            cold_sections: None,
             derivations: Vec::new(),
             retirements: Vec::new(),
         })?;
@@ -699,12 +728,12 @@ impl PublishRecord {
     /// Validated files in output order.
     pub fn files(&self) -> &[LiveFile] { &self.files }
 
-    /// Every object this publication adds to its table's catalog: each output file's data, metadata and derived files,
-    /// each derivation's derived files, and every object of each run a rehydration returns.
+    /// Every object this publication adds to its table's catalog or archive: each output file's data, metadata and derived
+    /// files, each derivation's derived files, and every section object a cold manifest's successor adds.
     pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
-        let rehydrated = self.cold_rehydration().into_iter().flat_map(ColdRehydration::runs).map(|run| &run.file);
-        self.files.iter().chain(rehydrated).flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
+        self.files.iter().flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
             .chain(self.derivations.iter().flat_map(Derivation::object_names))
+            .chain(self.cold_sections().into_iter().flat_map(ColdSections::object_names))
     }
 
     /// The live tries a derived publication extends; empty for any other publication.
@@ -750,6 +779,12 @@ impl PublishRecord {
         if let Some(cold) = &wire.cold_replacement && cold.planned.as_ref() != Some(&planned) {
             return Err(invalid_publication("Cold offload was built under another ledger mark"));
         }
+        // A cold manifest's successor is stored before it is published, so its backfills carry their mark already.
+        if let Some(cold) = &wire.cold_sections
+            && cold.runs.iter().any(|run| run.backfill.as_ref().and_then(|backfill| backfill.planned.as_ref()) != Some(&planned))
+        {
+            return Err(invalid_publication("A cold manifest's successor was built under another ledger mark"));
+        }
         for derivation in &mut wire.derivations {
             for artefact in &mut derivation.artefacts {
                 artefact.planned = Some(planned.clone());
@@ -769,6 +804,9 @@ impl PublishRecord {
             {
                 return Err(invalid_publication(format!("Derivation of {:?} has no planned ledger mark", derivation.trie())));
             }
+        }
+        if self.cold_sections().is_some_and(|cold| cold.backfills.iter().any(|backfill| backfill.planned.is_none())) {
+            return Err(invalid_publication("A cold manifest's successor has a section with no planned ledger mark"));
         }
         Ok(())
     }
@@ -835,14 +873,14 @@ impl TryFrom<proto::Publication> for PublishRecord {
         if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|retirement| retirement.matches(file))) {
             return Err(invalid_publication("A derived publication adds a derived file it retires"));
         }
-        if (wire.cold_replacement.is_some() || wire.cold_rehydration.is_some()) && wire.encoded_len() > 1024 * 1024 {
+        if (wire.cold_replacement.is_some() || wire.cold_sections.is_some()) && wire.encoded_len() > 1024 * 1024 {
             return Err(invalid_publication("Cold publication exceeds the single-record budget"));
         }
-        let cold = match (&wire.cold_replacement, &wire.cold_rehydration) {
+        let cold = match (&wire.cold_replacement, &wire.cold_sections) {
             (None, None) => None,
             (Some(cold), None) => Some(ColdChange::Offload(ColdReplacement::decode(cold, &publication)?)),
-            (None, Some(cold)) => Some(ColdChange::Rehydration(ColdRehydration::decode(cold, &wire, &publication)?)),
-            (Some(_), Some(_)) => return Err(invalid_publication("A publication both offloads and rehydrates cold runs")),
+            (None, Some(cold)) => Some(ColdChange::Sections(ColdSections::decode(cold, &wire, &publication)?)),
+            (Some(_), Some(_)) => return Err(invalid_publication("A publication both offloads and sections cold runs")),
         };
         Ok(Self { wire, cold, publication, files, derivations, retirements })
     }

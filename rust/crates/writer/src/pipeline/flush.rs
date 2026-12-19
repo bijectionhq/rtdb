@@ -1514,7 +1514,7 @@ impl FlushWriter<'_> {
         let resident = prepared.resident(self.database, writer_epoch, exact)?;
         let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, upload_expires, .. } = prepared;
         let cold = request.record().cold_replacement().cloned();
-        let rehydration = request.record().cold_rehydration().cloned();
+        let sectioned = request.record().cold_sections().cloned();
         let missing_sketches = request.record().absorbs_erase_rewrite()
             && resident.catalog().absorbed_sketches(request.record()).is_none();
         let decision = if exact && compaction_horizon == horizon {
@@ -1535,10 +1535,11 @@ impl FlushWriter<'_> {
                 resident.check_cold_archive(&cold)?;
                 resident.catalog().verify_cold_manifest(&cold).await?;
             }
-            // Unlike an offload, a rehydration reads nothing at its planning root that the ordered head does not check
-            // again here: the exact summary, a restore after the root's frontier and every cap. It stays valid across roots.
-            if let Some(cold) = rehydration {
-                resident.check_cold_rehydration(&cold)?;
+            // Unlike an offload, a cold manifest's successor reads nothing at its planning root that the ordered head does
+            // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections
+            // were derived under the planning ledger, which `ledger_overtaken` checks below. It stays valid across roots.
+            if let Some(cold) = sectioned {
+                resident.check_cold_sections(&cold)?;
             }
             // Confirm the lease still covered every claim write. After this handoff the
             // tail protects the objects even if the final ledger read stalls.
@@ -2691,9 +2692,13 @@ pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
         keys.push(cold.summary.manifest_key.clone());
         keys.extend(cold.manifest.referenced_objects()?);
     }
-    // A rehydration uploads nothing: the runs it returns are held from the tail like an offload's until a root names them.
-    if let Some(cold) = record.cold_rehydration() {
-        keys.extend(cold.manifest.referenced_objects()?);
+    // A cold manifest's successor uploads its section objects and the successor manifest itself; the tail holds both
+    // until a root names them.
+    if let Some(cold) = record.cold_sections() {
+        for name in cold.object_names() {
+            keys.push(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
+        }
+        keys.push(cold.successor_summary.manifest_key.clone());
     }
     Ok(keys)
 }

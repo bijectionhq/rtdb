@@ -729,6 +729,7 @@ mod tests {
             erase_settled_through: Version(200),
             compartment: None,
             max_through: Version(10),
+            sections: Vec::new(),
         };
 
         // Pure single-compartment manifest: also NEVER read/rewritten during O(1) crypto-shredding.
@@ -745,6 +746,7 @@ mod tests {
             erase_settled_through: Version(0),
             compartment: Some(tenant_shred),
             max_through: Version(50),
+            sections: Vec::new(),
         };
 
         // Shared multi-subject manifest backed by our real sealed 4-RG Parquet file.

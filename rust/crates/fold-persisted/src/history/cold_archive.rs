@@ -146,6 +146,9 @@ impl Schema for ColdArchiveIndex {
                     erase_settled_through: summary.erase_settled_through.0,
                     compartment: summary.compartment.map(|unit| unit.0.to_vec()),
                     max_through: summary.max_through.0,
+                    sections: summary.sections.iter().map(|(identity, generation)| wire::SectionKey {
+                        identity: identity.to_vec(), generation: *generation,
+                    }).collect(),
                 })
                 .collect();
             tables.push(wire::TableArchive {
@@ -196,6 +199,11 @@ impl Schema for ColdArchiveIndex {
                     erase_settled_through: Version(summary.erase_settled_through),
                     compartment,
                     max_through: Version(summary.max_through),
+                    sections: summary.sections.into_iter().map(|key| Ok((
+                        <[u8; 32]>::try_from(key.identity.as_slice())
+                            .map_err(|_| invalid("A cold manifest section identity must be 32 bytes"))?,
+                        key.generation,
+                    ))).collect::<Result<_>>()?,
                 })?;
             }
             if index.insert(table, root).is_some() {
@@ -228,6 +236,7 @@ mod tests {
             erase_settled_through: Version(42),
             compartment: Some(tenant),
             max_through: Version(100),
+            sections: vec![([3; 32], 7), ([3; 32], 9), ([4; 32], 1)],
         };
         let mut root = ColdArchiveRoot::default();
         root.push_summary(summary)?;

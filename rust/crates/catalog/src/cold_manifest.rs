@@ -55,10 +55,6 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::COLD_MANIFEST, format!("A cold manifest is malformed: {message}"))
 }
 
-fn unrehydratable(missing: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::COLD_MANIFEST, format!("A cold run without {missing} cannot return to the hot catalog"))
-}
-
 /// Original file and version line required for lineage-scoped erasure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdSource {
@@ -198,18 +194,27 @@ impl ColdRunEntry {
         Ok(keys)
     }
 
-    /// The descriptor this run returns to the hot catalog under, and the source recording its first version and its
-    /// lifetime there before offload. Refused for a run without its source or first version, and for one read through a
-    /// page-view overlay an erase patched after offload: a published descriptor carries no overlay, so the hot catalog
-    /// would read the patched pages unpatched.
-    pub fn rehydrated(&self) -> Result<(crate::proto::publication::File, &ColdSource, Version)> {
-        let source = self.source.as_ref().ok_or_else(|| unrehydratable("its offload source"))?;
-        let first = self.first.ok_or_else(|| unrehydratable("its first version"))?;
-        if self.page_view.is_some() {
-            return Err(Anomaly::from_code(crate::errors::COLD_MANIFEST,
-                format!("Cold run {} is read through an erase patch overlay and stays cold", self.trie_key)));
-        }
-        Ok((source.file()?, source, first))
+    /// The index section keys this run's descriptor advertises, and the newest log position its rows were written at,
+    /// where the descriptor records it: what [`crate::CatalogTrie::index_sections`] reads of the same descriptor, so a
+    /// cold run's sections are selected by the one rule a hot file's are. A run without a source advertises none.
+    fn section_keys(&self) -> Result<(BTreeSet<([u8; 32], u64)>, Option<u64>)> {
+        let Some(source) = &self.source else { return Ok((BTreeSet::new(), None)); };
+        let trie = CatalogTrie::published(&source.file()?)?;
+        let sections = trie.index_sections();
+        Ok((sections.sections.iter().map(|(key, _)| *key).collect(), sections.last_written))
+    }
+
+    /// This run with `backfill` of one index section key recorded on its descriptor, replacing any earlier outcome of
+    /// the same key, as the hot catalog records a backfill on a live file's descriptor.
+    fn with_index_backfill(mut self, backfill: &crate::proto::publication::IndexBackfill) -> Result<Self> {
+        let source = self.source.as_mut().ok_or_else(|| corrupt("a run without its source descriptor holds no section"))?;
+        let mut file = source.file()?;
+        let key = backfill.key()?;
+        file.index_backfills.retain(|held| held.key().ok() != Some(key));
+        file.index_backfills.push(backfill.clone());
+        source.descriptor = file.descriptor_body();
+        self.validate()?;
+        Ok(self)
     }
 
     /// Replaces this run's in-place Row-Group/page redaction overlay, verifying its base matches `data_key`.
@@ -412,6 +417,11 @@ impl ColdManifest {
             max_through = max_through.max(entry.trie_key.through());
         }
 
+        let runs = self.entries.iter().map(ColdRunEntry::section_keys).collect::<Result<Vec<_>>>()?;
+        let sections = runs.iter().flat_map(|(keys, _)| keys.iter().copied()).collect::<BTreeSet<_>>().into_iter()
+            .filter(|key| runs.iter().all(|(keys, last)| keys.contains(key) || last.is_some_and(|last| last < key.1)))
+            .collect();
+
         let run_count = u32::try_from(self.entries.len())
             .map_err(|_| corrupt("cold manifest run count overflow"))?;
         Ok(ColdManifestSummary {
@@ -426,6 +436,7 @@ impl ColdManifest {
             erase_settled_through,
             compartment,
             max_through,
+            sections,
         })
     }
 
@@ -461,6 +472,21 @@ impl ColdManifest {
             .iter()
             .filter(|entry| entry.erase_settled_through < target_erase_cut)
             .collect()
+    }
+
+    /// The successor manifest recording `backfills`, each the outcome of one index section key for the run its trie key
+    /// names, on that run's descriptor: every run, bound and source stays as it is, so the successor reads exactly the
+    /// rows this manifest does and advertises one more section (S3 in `spec/index.allium`).
+    pub fn with_index_backfills<'a>(
+        &self, backfills: impl IntoIterator<Item = (&'a TrieKey, &'a crate::proto::publication::IndexBackfill)>,
+    ) -> Result<Self> {
+        let mut next = self.entries.clone();
+        for (trie_key, backfill) in backfills {
+            let position = next.iter().position(|entry| &entry.trie_key == trie_key)
+                .ok_or_else(|| corrupt(format!("cold manifest does not hold run {trie_key}")))?;
+            next[position] = next[position].clone().with_index_backfill(backfill)?;
+        }
+        Self::new(next)
     }
 
     /// Returns a copy-on-write successor manifest replacing the run matching `target_trie_key`.
@@ -521,6 +547,11 @@ pub struct ColdManifestSummary {
     /// Highest `TrieKey::through()` among runs in this manifest, binding inherited [`ForkCap`]s.
     #[serde(default)]
     pub max_through: Version,
+    /// The index section keys `(projection identity, generation)` that every run of this manifest either advertises on
+    /// its descriptor or predates, ascending: a read or coverage count of such a key reads this manifest's runs' own
+    /// sections, and one of any other key it reaches counts the manifest's runs as missing.
+    #[serde(default)]
+    pub sections: Vec<([u8; 32], u64)>,
 }
 
 impl ColdManifestSummary {
@@ -537,6 +568,9 @@ impl ColdManifestSummary {
                 "summary run_count {} is outside 1..={MAX_COLD_MANIFEST_RUNS}",
                 self.run_count,
             )));
+        }
+        if self.sections.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(corrupt("summary section keys are not strictly ascending"));
         }
         Ok(())
     }
@@ -571,6 +605,12 @@ impl ColdManifestSummary {
     /// `through` reaches it. A manifest that does not holds no row an index section of that generation covers.
     pub fn reaches(&self, generation: u64) -> bool {
         self.max_through.0 >= generation
+    }
+
+    /// Whether every run of this manifest a read of `key` reads carries `key`'s section: the manifest holds no row of the
+    /// key's generation, or its summary records the key.
+    pub fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
+        !self.reaches(key.generation) || self.sections.binary_search(&(key.identity, key.generation)).is_ok()
     }
 
     /// Whether every run in this manifest belongs to `compartment_unit`.

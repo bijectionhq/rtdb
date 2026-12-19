@@ -106,29 +106,24 @@ impl HeadState {
         Ok(())
     }
 
-    /// Check that a rehydration returns a manifest this head's archive holds, exactly as its summary records it, and that
-    /// the hot catalog would read every run as the archive does: no restore after its planning root, and no inherited or
-    /// restore cap on any run, under either coordinate a cap compares (the run's `through` as the archive reads it, its
-    /// recorded admission as the hot catalog does).
-    pub fn check_cold_rehydration(&self, cold: &rtdb_catalog::ColdRehydration) -> Result<()> {
+    /// Check that a cold manifest's successor replaces a manifest this head's archive holds, exactly as its summary
+    /// records it, planned at or after the last restore. Its runs keep their coordinates in the archive, so every cap reads
+    /// them as before (S5 in `spec/index.allium`): nothing else of the head constrains it.
+    pub fn check_cold_sections(&self, cold: &rtdb_catalog::ColdSections) -> Result<()> {
         let refused = |message: &str| Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, message.to_owned()));
         if !self.cold_archive(&cold.table).is_some_and(|archive| archive.manifests.contains(&cold.summary)) {
-            return refused("Cold rehydration names a manifest this head's archive does not hold");
+            return refused("A cold manifest's successor names a manifest this head's archive does not hold");
         }
         if self.meta.restores().last().is_some_and(|restore| restore.at > cold.frontier) {
-            return refused("Cold rehydration predates a restore");
-        }
-        let own = self.catalog().database_id();
-        for run in cold.runs() {
-            let hot = if run.producer == own { run.admitted } else { run.file.through() };
-            if self.meta.inherited_file_cap(&cold.table, run.file.through()).is_some()
-                || self.meta.inherited_file_cap(&cold.table, hot).is_some()
-                || (self.meta.fork_edge().is_some() && run.admitted == Version(0))
-            {
-                return refused("Cold rehydration would read a capped run uncapped");
-            }
+            return refused("A cold manifest's successor predates a restore");
         }
         Ok(())
+    }
+
+    /// Whether this head's archive already holds the successor `cold` publishes in place of its predecessor.
+    pub fn holds_cold_sections(&self, cold: &rtdb_catalog::ColdSections) -> bool {
+        self.cold_archive(&cold.table).is_some_and(|archive| archive.manifests.contains(&cold.successor_summary)
+            && !archive.manifests.contains(&cold.summary))
     }
 
     /// Replaces `table`'s [`rtdb_catalog::ColdArchiveRoot`] on this head and its snapshot view.
@@ -849,11 +844,9 @@ impl HeadState {
             let mut archive = self.cold_archive(&cold.table).cloned().unwrap_or_default();
             archive.push_summary(cold.summary.clone())?;
             Arc::new(self.meta.with_cold_archive(cold.table.clone(), archive)?)
-        } else if let Some(cold) = record.and_then(rtdb_catalog::PublishRecord::cold_rehydration) {
-            self.check_cold_rehydration(cold)?;
-            let mut archive = self.cold_archive(&cold.table).cloned().unwrap_or_default();
-            archive.remove_summary(&cold.summary.manifest_key);
-            Arc::new(self.meta.with_cold_archive(cold.table.clone(), archive)?)
+        } else if let Some(cold) = record.and_then(rtdb_catalog::PublishRecord::cold_sections) {
+            self.check_cold_sections(cold)?;
+            Arc::new(self.meta.replace_cold_manifest(&cold.table, &cold.summary.manifest_key, cold.successor_summary.clone())?)
         } else {
             Arc::clone(&self.meta)
         };

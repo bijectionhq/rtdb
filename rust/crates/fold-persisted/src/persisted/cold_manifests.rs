@@ -135,28 +135,53 @@ pub(super) async fn matching_cold_tries(
             if !matches(entry)? {
                 continue;
             }
-            let trie = if let Some(source) = &entry.source {
-                let original = Arc::new(source.file()?);
-                let file = snapshot.cold_successors.follow(&original).await?;
-                file.require_held_unit_evidence(table)?;
-                let mut trie = CatalogTrie::published(&file)?.with_fork_cap(entry_cap);
-                if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {
-                    return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
-                        "A selected cold run requires sealed metadata identity and length"));
-                }
-                if file.metadata != original.metadata { trie = trie.with_followed_metadata(); }
-                if let Some(first) = entry.first { trie = trie.with_first(first); }
-                trie
-            } else {
-                entry.to_catalog_trie(entry_cap)?
-            };
-            tries.push(trie);
+            tries.push(cold_run_trie(snapshot, table, entry).await?);
             if let Some(stats) = stats.as_deref_mut() {
                 stats.cold_runs_selected = stats.cold_runs_selected.saturating_add(1);
             }
         }
     }
     tries.sort_by(|left, right| left.key.scan_precedence().cmp(&right.key.scan_precedence()));
+    Ok(tries)
+}
+
+/// The scan view of one cold run: its descriptor read through the successors the reading database follows, under the
+/// run's own inherited cap, exactly as a hot file's descriptor is read. Its rows and its index sections are both read
+/// through this one view.
+pub async fn cold_run_trie(snapshot: &Snapshot, table: &TableRef, entry: &ColdRunEntry) -> Result<CatalogTrie> {
+    let cap = snapshot.inherited_cold_cap(table, entry.trie_key.through());
+    let Some(source) = &entry.source else { return entry.to_catalog_trie(cap) };
+    let original = Arc::new(source.file()?);
+    let file = snapshot.cold_successors.follow(&original).await?;
+    file.require_held_unit_evidence(table)?;
+    let mut trie = CatalogTrie::published(&file)?.with_fork_cap(cap);
+    if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {
+        return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
+            "A selected cold run requires sealed metadata identity and length"));
+    }
+    if file.metadata != original.metadata { trie = trie.with_followed_metadata(); }
+    if let Some(first) = entry.first { trie = trie.with_first(first); }
+    Ok(trie)
+}
+
+/// The cold runs a section read of `key` opens: every run of each manifest of the key's table that reaches the key's
+/// generation and records the key's section ([`ColdManifestSummary::covers`]), as [`cold_run_trie`] views it. A manifest
+/// that reaches the generation without the key is the caller's refusal (`index::cold_unsectioned`), never skipped here.
+pub async fn cold_section_tries(
+    snapshot: &Snapshot, storage: &BufferPool, memory: &Arc<MemoryBudget>, key: &rtdb_index::section::SectionKey,
+) -> Result<Vec<CatalogTrie>> {
+    let Some(archive) = snapshot.cold_archive(&key.table) else { return Ok(Vec::new()) };
+    let mut tries = Vec::new();
+    for summary in archive.manifests.iter().filter(|summary| summary.reaches(key.generation) && summary.covers(key)) {
+        let manifest = load_cold_manifest(storage, &summary.manifest_key, memory).await?;
+        if manifest.summary(summary.manifest_key.clone())? != *summary {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
+                "The loaded cold manifest disagrees with its checkpoint"));
+        }
+        for entry in &manifest.entries {
+            tries.push(cold_run_trie(snapshot, &key.table, entry).await?);
+        }
+    }
     Ok(tries)
 }
 
