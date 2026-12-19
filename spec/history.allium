@@ -578,11 +578,22 @@ entity PinRegister {
     read_live: Integer
     durable_live: Integer
     system_live: Integer
+    -- The live keys the one charge rule (history_pin::charged) counts against a new key: every live key but one an unsettled handover takes over.
+    read_charged: Integer
+    durable_charged: Integer
+    system_charged: Integer
+    -- Requests whose placement holds a slot the key it hands over still holds, until the request's receipt or fence settles it.
+    read_unsettled_handovers: Integer
+    durable_unsettled_handovers: Integer
+    system_unsettled_handovers: Integer
 
     invariant EachClassStaysWithinItsBudget {
-        read_live <= read_budget
-        and durable_live <= durable_budget
-        and system_live <= system_budget
+        read_charged <= read_budget
+        and durable_charged <= durable_budget
+        and system_charged <= system_budget
+        and read_live <= read_budget + read_unsettled_handovers
+        and durable_live <= durable_budget + durable_unsettled_handovers
+        and system_live <= system_budget + system_unsettled_handovers
     }
 }
 
@@ -597,16 +608,22 @@ rule PinRegisterBudget {
     -- Out-of-order `[close, acquire]`: releasing a key that is not currently live records a bounded closed tombstone (capped at MAX_CLOSED_PINS) rather than dropping the close as a no-op; a late acquire for a closed key is refused (PinConflict) on admission and ignored on fold, never holds a slot, and bounds the tombstone to the rejected pin's expiry so it compacts at witnessed expiry.
     -- The default budget is 64 read, 192 durable and 64 system slots per database (DEFAULT_PIN_LIMITS).
     -- A holder composes its own quotas inside a class before it asks (Bijection admits a program's table quotas against the durable class at install); the register is the backstop that names the class.
+    -- One charge rule counts the class, the account quota and the register read (history_pin::charged): a live key charges unless the new key is a placement settled on its request's refusal and the held key is released by that same request's commit (a handover).
+    -- A handover takes the held key's slot over, so a full class admits it and holds budget + 1 live keys until the request settles; its receipt frees the held key and its fence frees the placement, so exactly one of the two survives (settle_pin).
+    -- So the budget bounds the charged keys at every admission and the live keys once no handover is unsettled; it is not a bound on live keys while one is.
     when: PinRequested(register, class, is_new_key)
     requires: is_new_key implies (
-        (class == read and register.read_live < register.read_budget)
-        or (class == durable and register.durable_live < register.durable_budget)
-        or (class == system and register.system_live < register.system_budget))
+        (class == read and register.read_charged < register.read_budget)
+        or (class == durable and register.durable_charged < register.durable_budget)
+        or (class == system and register.system_charged < register.system_budget))
 
     ensures:
-        register.read_live <= register.read_budget
-        register.durable_live <= register.durable_budget
-        register.system_live <= register.system_budget
+        register.read_charged <= register.read_budget
+        register.durable_charged <= register.durable_budget
+        register.system_charged <= register.system_budget
+        register.read_live <= register.read_budget + register.read_unsettled_handovers
+        register.durable_live <= register.durable_budget + register.durable_unsettled_handovers
+        register.system_live <= register.system_budget + register.system_unsettled_handovers
 }
 
 rule ReadPinRegister {
