@@ -435,7 +435,8 @@ impl HeadAccess {
         let admission = handle.admit_replica_read(None).await?;
         let head = admission.mask(&CapturedHead::from(replayed));
         let mut pinned_floor = hold.pinned_floor;
-        if let Some(position) = admission.floor_in_force().filter(|position| *position > pinned_floor.position) {
+        let position = admission.floor_in_force();
+        if position > pinned_floor.position {
             pinned_floor = RestorableFloor { position, time_micros: None };
         }
         Ok(SealedDatabase {
@@ -507,7 +508,8 @@ impl HeadAccess {
         let opened = Arc::new(opened);
         let handle = DatabaseHandle::open(Arc::clone(&opened));
         let admission = handle.admit_replica_read(None).await?;
-        if let Some(position) = admission.floor_in_force().filter(|position| *position > floor.position) {
+        let position = admission.floor_in_force();
+        if position > floor.position {
             floor = RestorableFloor { position, time_micros: None };
         }
         let (applied, home) = opened.replayed_head().await?;

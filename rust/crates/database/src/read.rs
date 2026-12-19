@@ -55,17 +55,17 @@ pub enum ReplicaCut {
 
 /// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut.
 pub struct ReadAdmission {
-    floor: Option<u64>,
+    floor: u64,
     masks: Arc<LineageErasures>,
 }
 
 impl ReadAdmission {
     /// An admission of `floor` and the committed `masks`, as a test reads them.
     #[cfg(test)]
-    pub(crate) fn committed(floor: Option<u64>, masks: Arc<LineageErasures>) -> Self { Self { floor, masks } }
+    pub(crate) fn committed(floor: u64, masks: Arc<LineageErasures>) -> Self { Self { floor, masks } }
 
     /// The floor read from the live head register by [`DatabaseHandle::admit_replica_read`].
-    pub fn floor_in_force(&self) -> Option<u64> { self.floor }
+    pub fn floor_in_force(&self) -> u64 { self.floor }
 
     pub fn require_cut(&self, position: u64) -> Result<()> {
         require_floor(self.floor, position)
@@ -85,8 +85,8 @@ impl ReadAdmission {
 
 }
 
-fn require_floor(floor: Option<u64>, position: u64) -> Result<()> {
-    if let Some(floor) = floor.filter(|floor| position < *floor) {
+fn require_floor(floor: u64, position: u64) -> Result<()> {
+    if position < floor {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The read cut is below the floor in force")
             .with_context("position", position.into()).with_context("floor", floor.into()));
     }
@@ -137,9 +137,6 @@ impl DatabaseHandle {
     /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
     pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
         let floor = self.floor_in_force.run(false, |_| self.writes.read_floor_in_force()).await?;
-        if self.follows() && floor.is_none() {
-            return Err(follower_unavailable());
-        }
         if let Some(position) = requested {
             require_floor(floor, position)?;
         }
@@ -151,7 +148,7 @@ impl DatabaseHandle {
         &self, generation: rtdb_value::coord::SpeculativeGeneration, position: u64, epoch: Option<u64>, pool: Option<&str>,
     ) -> Result<ReadAdmission> {
         let (floor, masks) = self.writes.speculative_read_admission(generation, epoch, pool).await?;
-        let admission = ReadAdmission { floor: Some(floor), masks };
+        let admission = ReadAdmission { floor, masks };
         admission.require_cut(position)?;
         Ok(admission)
     }
@@ -284,7 +281,7 @@ mod tests {
         assert_eq!((exact.cut(), exact.applied_through()), (ReplicaCut::Exact(5), 5));
     }
 
-    fn admission(floor: Option<u64>) -> ReadAdmission {
+    fn admission(floor: u64) -> ReadAdmission {
         ReadAdmission { floor, masks: Arc::new(LineageErasures::default()) }
     }
 
@@ -292,10 +289,10 @@ mod tests {
     /// the follower folded the raise, since the floor is the admission's and not the folded head's.
     #[test]
     fn a_shard_followers_cut_below_the_raised_floor_is_refused_cut_retired() {
-        let raised = admission(Some(9));
+        let raised = admission(9);
         let refused = raised.require_cut(8).unwrap_err();
         assert_eq!(refused.code.name, rtdb_fold_persisted::errors::CUT_RETIRED.name);
         raised.require_cut(9).unwrap();
-        admission(None).require_cut(0).unwrap();
+        admission(0).require_cut(0).unwrap();
     }
 }

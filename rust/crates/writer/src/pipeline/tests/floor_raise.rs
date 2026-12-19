@@ -287,6 +287,13 @@ async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next
     assert_eq!(follower.history_floor(), at.system_time, "replay folds the same floor");
     assert_eq!(follower.head().meta.raised_floor(), writer.head().meta.raised_floor());
     assert!(refused_below_the_floor(&follower, below));
+    for seat in [&writer, &follower] {
+        let register = seat.seat_status().floor_register().expect("a seat opened at a head keeps its head register");
+        assert_eq!(crate::pipeline::flush::history_floor_in_force(&register).await.unwrap(), raised.floor.position,
+            "the floor in force comes from the register, for a writer and a reader alike");
+    }
+    let unopened = cell.storage.writer_state(DATABASE).await.unwrap();
+    assert!(unopened.seat_status().floor_register().is_none(), "a database opened at no head has no floor to admit under");
     drop(writer);
     let next = cell.writer(DATABASE, 2).await;
     assert_eq!(next.history_floor(), at.system_time, "the next writer opens from the root at the raised floor");

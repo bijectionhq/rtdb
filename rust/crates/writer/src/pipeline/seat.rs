@@ -64,6 +64,10 @@ pub(super) struct WriterState {
     pub(super) witnessed: Arc<rtdb_log::WitnessedTime>,
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
+    /// The head register this database was opened or seated at, whatever the seat: every read admission reads the
+    /// floor in force from it (`CutView` CV1), so a cut below the retired floor refuses `cut-retired` on a writer, a
+    /// follower, a cut view and a recorded, sealed or ended-member reader alike.
+    pub(super) register: Option<DatabaseLog>,
     pub(super) assigned_follower: std::sync::Weak<()>,
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`
     /// or promoting a pre-warmed reader directly into a writer during two-phase `TakeOver`.
@@ -94,6 +98,7 @@ impl WriterState {
             phase: SeatPhase::Unseated { prefix: Health::Unloaded },
             witnessed: Arc::new(rtdb_log::WitnessedTime::new()),
             fresh: None,
+            register: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
             withheld_roots: Vec::new(),
@@ -810,6 +815,7 @@ impl SeatLifecycle<'_> {
         ).await?;
         database.hold_birth_erases(&root)?;
         database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });
+        database.seat.register = Some(log);
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
@@ -846,6 +852,7 @@ impl SeatLifecycle<'_> {
         if state.head != through { return Err(incomplete()); }
         database.hold_birth_erases(&root)?;
         database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });
+        database.seat.register = Some(log);
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
@@ -955,7 +962,7 @@ impl SeatLifecycle<'_> {
         };
         let Won { log, writer, version: _, root, tail } = won;
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
-            self.database.seat.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
+            self.read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         }
         let monotonic = self.database.monotonic();
         let lease_clock = Arc::clone(&monotonic);

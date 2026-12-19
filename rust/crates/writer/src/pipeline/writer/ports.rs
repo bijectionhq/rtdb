@@ -975,14 +975,15 @@ impl WriterHandle {
         self.call_control(WriterControl::ReadMasks).await
     }
 
-    /// Reads the current head register's floor and applies any checked boundary established on the reader open.
-    pub async fn read_floor_in_force(&self) -> Result<Option<u64>> {
-        let probe = self.fresh.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        let durable = match probe {
-            Some(probe) => Some(super::super::flush::history_floor_in_force(probe.log()).await?),
-            None => None,
-        };
-        Ok(durable)
+    /// Reads the floor in force now from the head register this database was opened or seated at (`CutView` CV1).
+    /// Every seat opened at a head has one, whether it writes, follows or only reads; a database opened at none refuses
+    /// `rtdb/floor-unread` rather than admitting every cut.
+    pub async fn read_floor_in_force(&self) -> Result<u64> {
+        let register = self.register.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let register = register.ok_or_else(|| Anomaly::from_code(
+            crate::errors::FLOOR_UNREAD, "A database opened at no head register has no floor in force to admit a cut under",
+        ))?;
+        super::super::flush::history_floor_in_force(&register).await
     }
 
     /// The writer's latest locally published durable head, without a Logkeeper quorum round.

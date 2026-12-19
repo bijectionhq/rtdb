@@ -38,7 +38,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "opening a sealed reader refreshes erase and custody ledgers afresh": "let\\s+image\\s+=\\s+ColdImage::of_end_head\\(&head\\.value\\)(?:(?!^    \\})[\\s\\S])*?database\\.hold_birth_erases\\(&root\\)\\?;\\s+database\\.seat\\.opening_root = Some\\(OpeningRoot \\{ root, last_masking: image\\.last_masking \\}\\);\\s+database\\.install_committed\\(state\\);\\s+database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;"
+        "opening a sealed reader refreshes erase and custody ledgers afresh": "let\\s+image\\s+=\\s+ColdImage::of_end_head\\(&head\\.value\\)(?:(?!^    \\})[\\s\\S])*?database\\.hold_birth_erases\\(&root\\)\\?;\\s+database\\.seat\\.opening_root = Some\\(OpeningRoot \\{ root, last_masking: image\\.last_masking \\}\\);\\s+database\\.seat\\.register = Some\\(log\\);\\s+database\\.install_committed\\(state\\);\\s+database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;"
       }
     },
     {

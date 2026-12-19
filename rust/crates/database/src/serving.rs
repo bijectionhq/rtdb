@@ -1038,7 +1038,7 @@ impl HostedDatabase {
             let head = self.linearizable_head().await?;
             let admission = self.handle.admit_replica_read(None).await?;
             let birth = head.fold().meta.inherited_birth_version().unwrap_or_default();
-            let floor = Version(admission.floor_in_force().unwrap_or(0)).max(birth);
+            let floor = Version(admission.floor_in_force()).max(birth);
             let page = head.fold().meta.named_global_changes_through(keys, floor, after, head.fold().applied_version())?;
             Ok((page, progress))
         }).await
@@ -1657,7 +1657,7 @@ impl HostedDatabase {
             let admission = self.handle.admit_replica_read(None).await?;
             let head = admission.mask(&head);
             let page = crate::feeds::read_adapter_changes_from_floor(
-                &head, &self.storage, &request, admission.floor_in_force().unwrap_or(0),
+                &head, &self.storage, &request, admission.floor_in_force(),
             ).await?;
             self.handle.require_current_family(&InflightBasis::of(&head)).await?;
             Ok(page)
@@ -1677,7 +1677,7 @@ impl HostedDatabase {
                 let head = admission.mask(&head);
                 let keyed_basis = InflightBasis::of(&head);
                 let page = crate::feeds::read_adapter_keyed_changes(
-                    &head, &self.storage, &request, admission.floor_in_force().unwrap_or(0), place, key, lane,
+                    &head, &self.storage, &request, admission.floor_in_force(), place, key, lane,
                 ).await?;
                 self.handle.require_current_family(&keyed_basis).await?;
                 Ok(page)
@@ -1749,7 +1749,7 @@ impl HostedDatabase {
     pub async fn admitted_change_head(&self) -> Result<(CapturedHead, u64)> {
         let head = self.current_head().await?;
         let admission = self.handle.admit_replica_read(None).await?;
-        Ok((admission.mask(&head), admission.floor_in_force().unwrap_or(0)))
+        Ok((admission.mask(&head), admission.floor_in_force()))
     }
 
     pub async fn adapter_witness_head(&self) -> Result<AdapterWitnessHead> {

@@ -556,6 +556,8 @@ pub struct WriterHandle {
     exact_mirror: Arc<std::sync::RwLock<Option<crate::exact_mirror::VerifiedExactState>>>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
+    /// The head register the floor in force is read from (`CutView` CV1), published with the seat.
+    register: Arc<std::sync::Mutex<Option<rtdb_log::DatabaseLog>>>,
     status: watch::Receiver<WriterStatus>,
     /// The speculative head the writer last published, at which [`Self::order`] prefetches a write's reads.
     snapshot: watch::Receiver<Option<Arc<PublishedSnapshot>>>,
@@ -599,6 +601,7 @@ impl WriterStatus {
 struct Observations {
     status: watch::Sender<WriterStatus>,
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
+    register: Arc<std::sync::Mutex<Option<rtdb_log::DatabaseLog>>>,
     snapshot: watch::Sender<Option<Arc<PublishedSnapshot>>>,
 }
 
@@ -616,6 +619,7 @@ impl Observations {
     /// Publishes the Home writer's status and, while it can serve, its speculative head.
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
+        *self.register.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().floor_register();
         self.status.send_replace(WriterStatus::of(database));
         self.publish_snapshot(database);
     }
@@ -867,6 +871,7 @@ impl WriterHandle {
         let exact_mirror = Arc::clone(&database.exact_mirror);
         let on_progress = Arc::clone(&database.on_progress);
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
+        let register = Arc::new(std::sync::Mutex::new(database.seat_status().floor_register()));
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
@@ -875,7 +880,9 @@ impl WriterHandle {
         let (snapshots, snapshot) = watch::channel(None);
         let memory = Arc::clone(&database.options.memory);
         let prefetch_memory = Arc::clone(&database.write_state.prefetch_memory);
-        let observations = Observations { status: observations, fresh: Arc::clone(&fresh), snapshot: snapshots };
+        let observations = Observations {
+            status: observations, fresh: Arc::clone(&fresh), register: Arc::clone(&register), snapshot: snapshots,
+        };
         observations.publish(&database);
         let writer = Writer {
             database,
@@ -900,6 +907,7 @@ impl WriterHandle {
             exact_mirror,
             on_progress,
             fresh,
+            register,
             status,
             snapshot,
             memory,

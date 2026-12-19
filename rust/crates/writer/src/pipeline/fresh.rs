@@ -17,8 +17,10 @@ impl ReadIndex {
 
 impl SeatLifecycle<'_> {
     /// Has this database's fresh reads, and its exact mirror's probe, share `probe`'s rounds. A writer that opens
-    /// without one takes a probe of its own over its won log.
+    /// without one takes a probe of its own over its won log. The probe's register is the one the floor in force is
+    /// read from.
     pub fn read_fresh(&mut self, probe: FreshProbe) {
+        self.database.seat.register = Some(probe.log().clone());
         self.database.seat.fresh = Some(probe);
     }
 
@@ -142,6 +144,9 @@ impl SeatLifecycle<'_> {
 impl SeatStatus<'_> {
     /// The probe this database's fresh reads go through, once it has one.
     pub fn fresh_probe(&self) -> Option<FreshProbe> { self.database.seat.fresh.clone() }
+
+    /// The head register the floor in force is read from, once this database was opened or seated at one.
+    pub fn floor_register(&self) -> Option<rtdb_log::DatabaseLog> { self.database.seat.register.clone() }
 }
 
 pub(super) fn unprobed() -> Anomaly {

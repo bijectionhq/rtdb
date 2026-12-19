@@ -171,7 +171,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "speculative admission rejects a position below the live floor": "let \\(floor, masks\\) = self\\.writes\\.speculative_read_admission\\(generation, epoch, pool\\)\\.await\\?;\\s*let admission = ReadAdmission \\{ floor: Some\\(floor\\), masks \\};\\s*admission\\.require_cut\\(position\\)\\?;\\s*Ok\\(admission\\)"
+        "speculative admission rejects a position below the live floor": "let \\(floor, masks\\) = self\\.writes\\.speculative_read_admission\\(generation, epoch, pool\\)\\.await\\?;\\s*let admission = ReadAdmission \\{ floor, masks \\};\\s*admission\\.require_cut\\(position\\)\\?;\\s*Ok\\(admission\\)"
       }
     },
     {
