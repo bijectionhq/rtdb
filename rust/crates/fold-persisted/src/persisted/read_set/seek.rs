@@ -1,32 +1,5 @@
 use super::*;
 
-/// The physical population a complete scan of `table` at `at` reads, from the catalog alone: every version of every
-/// file and live segment the read sees, whatever its bounds, page limit or continuation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TableWork {
-    pub files: u64,
-    /// The versions those files and segments hold, obsolete ones included. `None` when a file's catalog entry records
-    /// no row count, or when a file is read masked (SHARD-v2 R60 P1 §5): its recorded count holds rows of cells it is not
-    /// read at, so it answers nothing.
-    pub versions: Option<u64>,
-}
-
-/// The [`TableWork`] of a [`ReadKey::Range`] over `table` at `at`, read off `head`, which has to hold `table` resident.
-pub fn range_work(head: &impl ReadBasis, table: &TableRef, at: Cut) -> Result<Option<TableWork>> {
-    if !head.unresident([table]).is_empty() {
-        return Err(Anomaly::from_code(crate::errors::RANGE_WORK_UNRESIDENT, "A range's work is read off a head that holds its table"));
-    }
-    let (snapshot, _, at_head) = view_at(head, at)?;
-    let files = files_at(&snapshot, at_head, table, None);
-    let segments = snapshot.iter_segments(table).map(|segment| u64::from(segment.row_count())).sum::<u64>();
-    let versions = files.iter().try_fold(segments, |total, trie| {
-        if !trie.answers_from_metadata() { return None; }
-        let rows = u64::try_from(trie.metadata.as_ref()?.row_count?).ok()?;
-        total.checked_add(rows)
-    });
-    Ok(Some(TableWork { files: files.len() as u64, versions }))
-}
-
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -79,7 +79,6 @@ pub const QUERY_CANCELLED: Code = Code::new("rtdb.query/cancelled", Kind::Interr
 pub const SECTION_ROW_BUDGET: Code = Code::new("rtdb.index/section-row-budget", Kind::Busy(BusyKind::ResourceExhausted));
 pub const QUERY_FLUSHED_POSITION: Code = Code::new("rtdb/query-flushed-position", Kind::Fault(FaultKind::Internal));
 pub const RANGE_SEEK_UNRESIDENT: Code = Code::new("rtdb/range-seek-unresident", Kind::Fault(FaultKind::Internal));
-pub const RANGE_WORK_UNRESIDENT: Code = Code::new("rtdb/range-work-unresident", Kind::Fault(FaultKind::Internal));
 /// A birth's composition (SHARD-v2 R60 P1 §4) was given owners whose shares are empty or overlap, a table its registry
 /// does not hold, or no listing at all.
 pub const BIRTH_COMPOSE: Code = Code::new("rtdb.shard/birth-compose", Kind::Fault(FaultKind::Internal));
