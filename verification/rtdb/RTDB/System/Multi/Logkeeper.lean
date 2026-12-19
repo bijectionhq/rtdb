@@ -333,24 +333,21 @@ theorem applied_retry (basis : StreamBasis) (decode : Nat → B → Option (Core
 
 /-- Check each original at its own ordered predecessor, before step could
     silently ignore a duplicate. This is separate from route authorization. -/
-def orderedEvents (s : Retained.State A) : List (Retained.Event A) → Prop
-  | [] => True
-  | e :: es =>
-    (match e with
-      | .tx tx => Retained.admissible s tx.request.slot
-      | _ => True) ∧ orderedEvents (Retained.step s e) es
+def orderedOk (s : Retained.State A) : Retained.Event A → Prop
+  | .tx tx => Retained.admissible s tx.request.slot
+  | .erase _ | .restore .. | .floor _ => True
+
+/-- The guarded run of `orderedOk` (`Logkeeper.Fold.guarded`). -/
+def orderedEvents (s : Retained.State A) (es : List (Retained.Event A)) : Prop :=
+  Logkeeper.Fold.guarded orderedOk Retained.step s es
 
 private theorem ordered_cons (s : Retained.State A) (e : Retained.Event A) (es : List (Retained.Event A)) :
-    orderedEvents s (e :: es) ↔
-      (match e with
-        | .tx tx => Retained.admissible s tx.request.slot
-        | _ => True) ∧ orderedEvents (Retained.step s e) es := Iff.rfl
+    orderedEvents s (e :: es) ↔ orderedOk s e ∧ orderedEvents (Retained.step s e) es := Iff.rfl
 
+/-- `Logkeeper.Fold.guarded_append`; Bijection cites it by this name. -/
 theorem ordered_append (s : Retained.State A) (xs ys : List (Retained.Event A)) :
-    orderedEvents s (xs ++ ys) ↔ orderedEvents s xs ∧ orderedEvents (xs.foldl Retained.step s) ys := by
-  induction xs generalizing s with
-  | nil => simp [orderedEvents]
-  | cons e xs ih => simp only [List.cons_append, orderedEvents, List.foldl_cons, ih, and_assoc]
+    orderedEvents s (xs ++ ys) ↔ orderedEvents s xs ∧ orderedEvents (xs.foldl Retained.step s) ys :=
+  Logkeeper.Fold.guarded_append orderedOk Retained.step s xs ys
 
 theorem ordered_distinct (s : Retained.State A) (x y : Retained.Tx A)
     (middle tail : List (Retained.Event A))

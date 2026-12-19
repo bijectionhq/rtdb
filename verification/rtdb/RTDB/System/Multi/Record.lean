@@ -176,19 +176,21 @@ def Agrees (producer : Producer V A) (prior : Retained.State A) : Item V A C →
       (i.turn.predecessor.pos, i.turn.predecessor.time) = prior.lastTx.getD producer.birth ∧
       i.globalThrough + 1 = t.pos ∧ Retained.judge prior i.turn = .append t ∧ i.selected = effects
 
-def Valid (producer : Producer V A) (prior : Retained.State A) : List (Item V A C) → Prop
-  | [] => True
-  | r :: rest => Agrees producer prior r ∧
-      Valid producer (r.events.foldl Retained.step prior) rest
+/-- The guarded run of `Agrees` over items, each item stepping the retained
+    state by its events (`Logkeeper.Fold.guarded`). -/
+def Valid (producer : Producer V A) (prior : Retained.State A) (items : List (Item V A C)) : Prop :=
+  Logkeeper.Fold.guarded (Agrees producer) (fun prior r => r.events.foldl Retained.step prior) prior items
 
+/-- `Logkeeper.Fold.guarded_append`, with the item fold read as the fold of
+    the flattened events; Bijection cites it by this name. -/
 theorem valid_append (producer : Producer V A) (prior : Retained.State A)
     (xs ys : List (Item V A C)) :
     Valid producer prior (xs ++ ys) ↔ Valid producer prior xs ∧
       Valid producer ((xs.map Item.events).flatten.foldl Retained.step prior) ys := by
-  induction xs generalizing prior with
-  | nil => simp [Valid]
-  | cons r xs ih => simp only [List.cons_append, Valid, ih, and_assoc, List.map_cons,
-      List.flatten_cons, List.foldl_append]
+  rw [show (xs.map Item.events).flatten.foldl Retained.step prior =
+      xs.foldl (fun prior r => r.events.foldl Retained.step prior) prior by
+    rw [List.foldl_flatten, List.foldl_map]]
+  exact Logkeeper.Fold.guarded_append _ _ prior xs ys
 
 theorem Valid.serialized (valid : Valid p s rs) :
     Retained.Serialized p.orders s (rs.map Item.events).flatten := by
@@ -199,14 +201,15 @@ theorem Valid.serialized (valid : Valid p s rs) :
     rw [List.map_cons, List.flatten_cons, Retained.serialized_append]
     refine ⟨?_, ih valid.2⟩
     cases r with
-    | control _ c => cases c <;> simp [Item.events, Retained.Serialized]
+    | control _ c => cases c <;> simp [Item.events, Retained.Serialized, Logkeeper.Fold.guarded, Retained.serializedOk]
     | tx t effects =>
       have agree := valid.1
       cases h : p.input t.pos with
       | none => simp [Agrees, h] at agree
       | some i =>
         simp only [Agrees, h] at agree
-        simp [Item.events, Retained.Serialized, Producer.orders, h, agree.2.2.1]
+        simp [Item.events, Retained.Serialized, Logkeeper.Fold.guarded, Retained.serializedOk, Producer.orders, h,
+          agree.2.2.1]
 
 /-- A second original cannot hide behind receipt deduplication. -/
 theorem distinct {other : Retained.Tx A} {more : List (Core.Op V)}

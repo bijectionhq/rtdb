@@ -1726,19 +1726,20 @@ theorem ordered_read (s : State A) (t : Turn A) (tx : Tx A)
 
 /-- Historical provenance for one selected run. The same turn map
     applies across page boundaries. Followers only consume decoded events. -/
-def Serialized (orders : Orders A) (s : State A) : List (Event A) → Prop
-  | [] => True
-  | e :: es =>
-    (match e with
-      | .tx tx => (orders tx.pos).map (judge s) = some (.append tx)
-      | _ => True) ∧ Serialized orders (step s e) es
+def serializedOk (orders : Orders A) (s : State A) : Event A → Prop
+  | .tx tx => (orders tx.pos).map (judge s) = some (.append tx)
+  | .erase _ | .restore .. | .floor _ => True
 
+/-- The guarded run of `serializedOk` (`Logkeeper.Fold.guarded`): every
+    transaction is the append its own turn judged, at the state it meets. -/
+def Serialized (orders : Orders A) (s : State A) (es : List (Event A)) : Prop :=
+  Logkeeper.Fold.guarded (serializedOk orders) step s es
+
+/-- `Logkeeper.Fold.guarded_append`. -/
 theorem serialized_append (orders : Orders A) (s : State A) (xs ys : List (Event A)) :
     Serialized orders s (xs ++ ys) ↔
-      Serialized orders s xs ∧ Serialized orders (xs.foldl step s) ys := by
-  induction xs generalizing s with
-  | nil => simp [Serialized]
-  | cons e xs ih => simp only [List.cons_append, Serialized, List.foldl_cons, ih, and_assoc]
+      Serialized orders s xs ∧ Serialized orders (xs.foldl step s) ys :=
+  Logkeeper.Fold.guarded_append (serializedOk orders) step s xs ys
 
 theorem original_turn {orders : Orders A} {s : State A} {tx : Tx A} {es : List (Event A)}
     (run : Serialized orders s (.tx tx :: es)) :
@@ -1891,7 +1892,7 @@ theorem application_controls :
       .original 5 (.applied 42) ∧
     replayMutations writes [.tx fifth, .tx rival] =
       [(fifth, 42), (fifth, 43), (rival, 43), (rival, 44)] := by
-  simp only [Serialized]
+  simp only [Serialized, Logkeeper.Fold.guarded, serializedOk]
   decide
 
 end WriterControls
