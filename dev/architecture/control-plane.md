@@ -278,7 +278,7 @@ Coordinate the upgrade of membership participants before enabling the signal bec
 A member advertises one of `Node`, `Worker`, `Follower`, `AnalyticalReader` or `Control` (`rtdb-cell-records::records::MemberRole`).
 A read follower and a stateless analytical reader are two roles, not one.
 A follower runs under a `PoolRole::Follower` certificate and serves the reads its pool's nodes relay to it.
-A reader runs under a `PoolRole::Member` certificate, and only Flight SQL tickets planned by a read-write node reach it (see [Stateless analytical readers](#stateless-analytical-readers)).
+A reader runs under a `PoolRole::AnalyticalReader` certificate, and only Flight SQL tickets planned by a read-write node reach it (see [Stateless analytical readers](#stateless-analytical-readers)).
 `PoolView` holds readers apart from its followers, so no relay ranking, follower count, read placement or scaling ever sees a reader.
 `PoolView` keeps the pool's followers beside its nodes, and `PoolView::followers` ranks the live, undrained ones for a database by headroom-weighted rendezvous (`rank::follower_order`), as `placement_order` ranks nodes, so every node relays one database's reads to the same followers.
 Followers serve caller-bounded reads and writer-certified head reads after they apply the required cut.
@@ -1059,7 +1059,10 @@ When `analytical.mode` is `read_write`, `rtdb-host` instantiates the `rtdb_cell:
 ### Stateless analytical readers
 
 A stateless analytical reader is a pool member, not a read follower (`spec/control-plane.allium` `AnalyticalReaderRole`).
-It is assembled from a node section, so `rtdb-host::assemble::certified_as` requires a `PoolRole::Member` certificate, and it advertises `MemberRole::AnalyticalReader`.
+It is assembled from a node section, and `rtdb-host::assemble::certified_as` requires a `PoolRole::AnalyticalReader` certificate for it, and starts nothing else under one.
+The issuance function names that role from the task role `rtdb.<cell>.<pool>.analytical`, and the certificate carries `urn:rtdb:role:analytical-reader`.
+Like a follower's certificate, it sends no cell act (`peer::admits`) and passes no member-only peer check.
+The reader advertises `MemberRole::AnalyticalReader`.
 Before the split, a reader advertised `Follower` under its `Member` certificate.
 Nodes then ranked it among relay followers (`PoolView::followers`, `Membership::resolve_followers`, `Mover::has_read_followers`), and every relay to it failed `FollowerPeer::authenticates`.
 The directory also published real followers as Flight endpoints.

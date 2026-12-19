@@ -22,7 +22,7 @@ pub struct OperatorSubject {
 
 impl OperatorSubject {
     pub fn new(cell: &str, name: &str) -> Result<Self> {
-        if !(1..=64).contains(&name.len()) || matches!(name, "node" | "worker" | "follower")
+        if !(1..=64).contains(&name.len()) || matches!(name, "node" | "worker" | "follower" | "analytical")
             || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
         {
             return Err(invalid("Invalid operator name"));

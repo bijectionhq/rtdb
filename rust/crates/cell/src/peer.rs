@@ -2,7 +2,8 @@
 //!
 //! Every message is a request the receiver may refuse (R3). There is no shared secret and no token: a receiver
 //! authorizes by the `{node, cell, pool}` its peer's certificate names and by the registers, never by a field the peer
-//! chose. A certificate can name [`rtdb_identity::PoolRole::Follower`], which admits relayed reads.
+//! chose. A certificate can name [`rtdb_identity::PoolRole::Follower`], which admits relayed reads, or
+//! [`rtdb_identity::PoolRole::AnalyticalReader`], which, like a follower, sends no cell act.
 //! A framed peer connection carries one process request, answered once.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
@@ -235,9 +236,9 @@ impl Answer {
 
 /// Which pools may send which requests to a process of scope `own`, both of one cell.
 /// A handoff seal comes from the source writer in the receiver's own pool.
-/// Read followers send no cell acts.
+/// Only members send cell acts: read followers and analytical readers send none.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
-    if peer.role == rtdb_identity::PoolRole::Follower {
+    if peer.role != rtdb_identity::PoolRole::Member {
         return false;
     }
     if peer.scope.is_ingress() || own.is_ingress() {

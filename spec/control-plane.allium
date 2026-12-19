@@ -852,7 +852,9 @@ entity ReadFollowerPlacement {
 
 entity AnalyticalReaderRole {
     -- A pool's stateless analytical readers: processes assembled in `analytical.mode = stateless_reader` that advertise the AnalyticalReader member role, never the Follower role.
-    -- A reader runs under a pool Member certificate, writes no database, holds no writer key, writer tenure or Logkeeper write seat, and runs no compaction, cold-tier or reclaim job.
+    -- A reader runs only under a pool AnalyticalReader certificate, which the issuance function names from the caller's platform identity and which starts nothing but a stateless analytical node; no other certificate starts one.
+    -- Like a read follower's, its certificate sends no cell act and passes no member-only peer check.
+    -- A reader writes no database, holds no writer key, writer tenure or Logkeeper write seat, and runs no compaction, cold-tier or reclaim job.
     -- A reader is not a read follower: no node relays a bounded or certified read to it, no read placement, follower count or follower scaling counts it, and it takes no ring position, home, handoff or cache-zone duty.
     -- A reader's peer end admits no adapter relay and refuses every peer request; its reads arrive only as Flight SQL tickets on its client listener.
     -- A read-write node's analytical reader directory lists exactly the pool's live AnalyticalReader advertisements, and plans a Flight slice only on an undrained one; a read follower is never an analytical endpoint.

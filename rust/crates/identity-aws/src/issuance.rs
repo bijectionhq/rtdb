@@ -48,10 +48,15 @@ impl AwsAttestation {
         let (cell, pool, role) = match parts.as_slice() {
             ["rtdb", cell, "control"] if home => (*cell, CONTROL_POOL, PoolRole::Member),
             ["rtdb", cell, "ingress"] if home => (*cell, INGRESS_POOL, PoolRole::Member),
-            ["rtdb", cell, pool, kind @ ("node" | "worker" | "follower")]
+            ["rtdb", cell, pool, kind @ ("node" | "worker" | "follower" | "analytical")]
                 if !matches!(*pool, CONTROL_POOL | INGRESS_POOL | KEEPERS_POOL) =>
             {
-                (*cell, *pool, if *kind == "follower" { PoolRole::Follower } else { PoolRole::Member })
+                let role = match *kind {
+                    "follower" => PoolRole::Follower,
+                    "analytical" => PoolRole::AnalyticalReader,
+                    _ => PoolRole::Member,
+                };
+                (*cell, *pool, role)
             }
             _ => return Err(forbidden("The caller's role is not an RTDB task role")),
         };
@@ -74,10 +79,7 @@ impl AwsAttestation {
                 return Err(forbidden("The caller's account is outside the cell"));
             }
         }
-        match role {
-            PoolRole::Member => Ok(NodeSubject::member(node, scope)),
-            PoolRole::Follower => NodeSubject::follower(node, scope),
-        }
+        NodeSubject::of_role(node, scope, role)
     }
 }
 
@@ -103,7 +105,7 @@ impl PlatformAttestation for AwsAttestation {
             return Err(forbidden("Only the keeper role can request a zone URI"));
         }
         if let Some(name) = role.strip_prefix(&format!("rtdb.{}.operator.", self.cell))
-            && !matches!(name, "node" | "worker" | "follower")
+            && !matches!(name, "node" | "worker" | "follower" | "analytical")
         {
             if account != self.account.as_str() || session.is_empty() || session.contains('/') {
                 return Err(forbidden("Only a home-account operator role can administer this cell"));
@@ -279,7 +281,7 @@ mod tests {
         assert!(issuer.attest(&caller_in("222233334444", role), None).await.is_err());
         assert!(issuer.attest(&caller("rtdb.cell-b.operator.alice"), None).await.is_err());
         assert!(issuer.attest(&caller("rtdb.cell-a.operator.bad.name"), None).await.is_err());
-        for kind in ["node", "worker", "follower"] {
+        for kind in ["node", "worker", "follower", "analytical"] {
             let task = issued_task(&issuer, &caller(&format!("rtdb.cell-a.operator.{kind}"))).await.unwrap();
             assert_eq!(task.scope.pool(), "operator");
         }
@@ -333,7 +335,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_follower_task_role_is_issued_a_certificate_naming_a_role() {
+    async fn only_a_follower_or_analytical_task_role_is_issued_a_certificate_naming_a_role() {
         let (_, issuance) = attestation();
         for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control", "rtdb.cell-a.ingress"] {
             let subject = issued_task(&issuance, &caller(role)).await.unwrap();
@@ -345,6 +347,11 @@ mod tests {
         assert_eq!((follower.role, &follower.scope), (PoolRole::Follower, &PoolAddress::new("cell-a", "pool-1").unwrap()));
         let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &follower);
         assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
+        let reader = issued_task(&issuance, &caller("rtdb.cell-a.pool-1.analytical")).await.unwrap();
+        assert_eq!((reader.role, &reader.scope), (PoolRole::AnalyticalReader, &PoolAddress::new("cell-a", "pool-1").unwrap()));
+        let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &reader);
+        assert!(uris.contains(&"urn:rtdb:role:analytical-reader".to_owned()));
+        assert!(issued_task(&issuance, &caller("rtdb.cell-a.control.analytical")).await.is_err());
     }
 
     #[tokio::test]

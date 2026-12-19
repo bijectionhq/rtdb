@@ -155,16 +155,39 @@ impl fmt::Display for ClientDomain {
 
 /// What a certificate's holder is to its pool. A member holds, moves or compacts the pool's databases (a node or a
 /// worker, which no certificate tells apart); a read follower serves the reads its pool's nodes relay to it and writes
-/// nothing. The issuance function decides it from the caller's platform identity, so a process never takes it from
-/// its own configuration, and only a follower's certificate names it.
+/// nothing; an analytical reader serves cut views of its pool's databases to its own clients, writes nothing and
+/// sends no cell act. The issuance function decides it from the caller's platform identity, so a process never takes
+/// it from its own configuration, and only a follower's or an analytical reader's certificate names it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum PoolRole {
     Member,
     Follower,
+    AnalyticalReader,
+}
+
+impl PoolRole {
+    /// The value this role's certificate role URI carries; a member's certificate carries none.
+    const fn uri_value(self) -> Option<&'static str> {
+        match self {
+            Self::Member => None,
+            Self::Follower => Some(FOLLOWER_ROLE),
+            Self::AnalyticalReader => Some(ANALYTICAL_READER_ROLE),
+        }
+    }
+
+    fn from_uri_value(value: &str) -> Option<Self> {
+        match value {
+            FOLLOWER_ROLE => Some(Self::Follower),
+            ANALYTICAL_READER_ROLE => Some(Self::AnalyticalReader),
+            _ => None,
+        }
+    }
 }
 
 /// The value a follower certificate's role URI carries.
 const FOLLOWER_ROLE: &str = "follower";
+/// The value an analytical reader certificate's role URI carries.
+const ANALYTICAL_READER_ROLE: &str = "analytical-reader";
 
 /// The placement asserted by a certificate's subject.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -212,6 +235,23 @@ impl NodeSubject {
         Ok(Self { node, scope, role: PoolRole::Follower, placement: None })
     }
 
+    /// A stateless analytical reader of `scope`'s data pool; the control pool has none.
+    pub fn analytical_reader(node: NodeId, scope: PoolAddress) -> Result<Self> {
+        if !scope.is_data() {
+            return Err(invalid("Only a data pool has analytical readers"));
+        }
+        Ok(Self { node, scope, role: PoolRole::AnalyticalReader, placement: None })
+    }
+
+    /// The subject `role` names for `node` in `scope`.
+    pub fn of_role(node: NodeId, scope: PoolAddress, role: PoolRole) -> Result<Self> {
+        match role {
+            PoolRole::Member => Ok(Self::member(node, scope)),
+            PoolRole::Follower => Self::follower(node, scope),
+            PoolRole::AnalyticalReader => Self::analytical_reader(node, scope),
+        }
+    }
+
     pub(crate) fn keeper(node: NodeId, cell: impl Into<String>, zone: AvailabilityZoneId) -> Result<Self> {
         let scope = PoolAddress::new(cell, KEEPERS_POOL)?;
         let placement = Some(CertificatePlacement::KeeperZone(zone));
@@ -255,7 +295,8 @@ impl UrnSubjectCodec {
         Self::new("urn:rtdb:")
     }
 
-    /// The deployed certificate namespace. RTDB's follower role is outside Logkeeper's subject URIs.
+    /// The deployed certificate namespace. RTDB's follower and analytical reader roles are outside Logkeeper's subject
+    /// URIs.
     pub const fn logkeeper() -> Self {
         Self { prefix: "urn:logkeeper:", role_prefix: "urn:rtdb:" }
     }
@@ -269,8 +310,8 @@ impl SubjectCodec for UrnSubjectCodec {
             format!("{prefix}cell:{}", subject.scope.cell),
             format!("{prefix}pool:{}", subject.scope.pool),
         ];
-        if subject.role == PoolRole::Follower {
-            names.push(format!("{}role:{FOLLOWER_ROLE}", self.role_prefix));
+        if let Some(role) = subject.role.uri_value() {
+            names.push(format!("{}role:{role}", self.role_prefix));
         }
         match &subject.placement {
             Some(CertificatePlacement::StorageDomain(domain)) => names.push(format!("{prefix}domain:{domain}")),
@@ -288,10 +329,10 @@ impl SubjectCodec for UrnSubjectCodec {
                 return Err(invalid("A process certificate cannot name an operator"));
             }
             if let Some(value) = uri.strip_prefix(self.role_prefix).and_then(|name| name.strip_prefix("role:")) {
-                if value != FOLLOWER_ROLE || role == PoolRole::Follower {
-                    return Err(invalid("The certificate must name a follower role at most once"));
-                }
-                role = PoolRole::Follower;
+                let named = PoolRole::from_uri_value(value)
+                    .filter(|_| role == PoolRole::Member)
+                    .ok_or_else(|| invalid("The certificate must name one follower or analytical reader role at most once"))?;
+                role = named;
                 continue;
             }
             let Some(name) = uri.strip_prefix(self.prefix) else { continue; };
@@ -330,10 +371,7 @@ impl SubjectCodec for UrnSubjectCodec {
         if zone.is_some() {
             return Err(invalid("Only a keeper certificate names an Availability Zone"));
         }
-        let subject = match role {
-            PoolRole::Member => NodeSubject::member(node, scope),
-            PoolRole::Follower => NodeSubject::follower(node, scope)?,
-        };
+        let subject = NodeSubject::of_role(node, scope, role)?;
         match domain {
             Some(domain) => {
                 let domain = DomainName::try_from(domain.to_owned())
@@ -350,7 +388,7 @@ impl SubjectCodec for UrnSubjectCodec {
 pub struct Certified {
     pub node: NodeId,
     pub scope: PoolAddress,
-    /// Whether the peer is a member of its pool or a read follower, as its certificate names it.
+    /// Whether the peer is a member of its pool, a read follower or an analytical reader, as its certificate names it.
     pub role: PoolRole,
     pub placement: Option<CertificatePlacement>,
     pub not_after: SystemTime,
@@ -418,6 +456,29 @@ mod tests {
         let mut control_follower = codec.encode(&NodeSubject::member(member.node, control));
         control_follower.push("urn:rtdb:role:follower".into());
         assert!(codec.decode(&mut control_follower.iter().map(String::as_str)).is_err());
+    }
+
+    #[test]
+    fn an_analytical_reader_certificate_names_its_own_role_once_and_only_in_a_data_pool() {
+        let codec = UrnSubjectCodec::rtdb();
+        let member = subject("pool-a");
+        let reader = NodeSubject::analytical_reader(member.node, member.scope.clone()).unwrap();
+        let uris = codec.encode(&reader);
+        assert_eq!(uris.iter().filter(|uri| *uri == "urn:rtdb:role:analytical-reader").count(), 1);
+        assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap().role, PoolRole::AnalyticalReader);
+
+        let mut both = uris.clone();
+        both.push("urn:rtdb:role:follower".into());
+        assert!(codec.decode(&mut both.iter().map(String::as_str)).is_err());
+        let mut twice = uris;
+        twice.push("urn:rtdb:role:analytical-reader".into());
+        assert!(codec.decode(&mut twice.iter().map(String::as_str)).is_err());
+
+        let control = PoolAddress::control("cell-a").unwrap();
+        assert!(NodeSubject::analytical_reader(member.node, control.clone()).is_err());
+        let mut control_reader = codec.encode(&NodeSubject::member(member.node, control));
+        control_reader.push("urn:rtdb:role:analytical-reader".into());
+        assert!(codec.decode(&mut control_reader.iter().map(String::as_str)).is_err());
     }
 
     #[test]

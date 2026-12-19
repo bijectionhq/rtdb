@@ -153,7 +153,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A transient proactive cloud credential refresh failure may use the cached credential only while it is still live.
 -- The AWS token-file source requires a positive refresh TTL and reloads at that deadline when the file supplies no absolute expiry.
 -- The source refuses a token-file expiry that has ended or exceeds the wall clock range.
--- A follower certificate carries its role under urn:rtdb:role:follower, alongside the Logkeeper identity SANs.
+-- A follower certificate carries its role under urn:rtdb:role:follower, and an analytical reader certificate under urn:rtdb:role:analytical-reader, alongside the Logkeeper identity SANs; a certificate names at most one role.
+-- The issuance function names the analytical reader role only from a data pool's task role rtdb.<cell>.<pool>.analytical.
 -- Certificate validation, renewal and AWS signing fail when the required wall time cannot be represented.
 -- The EC2 placement lookup accepts only a canonical EC2 instance ID.
 -- The AWS Lambda issuer bounds runtime API connection, invocation polling, event-body reads and response reporting.
@@ -161,7 +162,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A keeper's signed CSR carries exactly one urn:logkeeper:zone:<id>, read from IMDS placement/availability-zone-id.
 -- An operator certificate contains exactly one SAN, urn:rtdb:operator:<cell>/<name>, and is valid only for client authentication.
 -- Only the home account's rtdb.<cell>.operator.<name> role establishes the name, independent of the session and CSR.
--- The name contains one to 64 lowercase ASCII letters, digits, underscores or hyphens and excludes node, worker and follower.
+-- The name contains one to 64 lowercase ASCII letters, digits, underscores or hyphens and excludes node, worker, follower and analytical.
 -- The cell CA and certificate lifetime are shared with processes, but no process certificate may name an operator.
 -- Operator admission requires the same cell, HTTP/2 and a live chain on both sides, with Control as the server.
 -- The issuer matches that claim against the regional EC2 control plane's Availability Zone ID for the exact caller account and instance.

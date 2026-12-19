@@ -71,7 +71,8 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
 }
 
 /// A process runs as what its certificate names it, never as what its configuration asks: a read follower's
-/// certificate starts only a follower, and the dedicated ingress identity serves only client ingress.
+/// certificate starts only a follower, an analytical reader's only a stateless analytical node (and such a node runs
+/// under nothing else), and the dedicated ingress identity serves only client ingress.
 fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
     let identity = match providers {
         Providers::Node(providers) => &providers.identity,
@@ -82,8 +83,12 @@ fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
     };
     let certified = identity.role();
     let follower = matches!(role, Role::Follower(_));
+    let analytical = matches!(role, Role::Node(sections) if sections.configuration.is_stateless_analytical_reader());
     let ingress = matches!(providers, Providers::Ingress(_));
-    if identity.scope().is_ingress() != ingress || follower != (certified == PoolRole::Follower) {
+    if identity.scope().is_ingress() != ingress
+        || follower != (certified == PoolRole::Follower)
+        || analytical != (certified == PoolRole::AnalyticalReader)
+    {
         return Err(Anomaly::from_code(
             crate::errors::CERTIFICATE_ROLE,
             format!("A {} process cannot run under a {certified:?} certificate", role.name()),

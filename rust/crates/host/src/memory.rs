@@ -176,16 +176,13 @@ impl MemoryMedia {
         self.authority.root()
     }
 
-    /// Issues and spawns renewal for a fresh identity in `pool`: a member's, or a read follower's.
+    /// Issues and spawns renewal for a fresh identity in `pool`: a member's, a read follower's or an analytical reader's.
     async fn issue_identity(&self, pool: &str, role: PoolRole) -> Result<(NodeIdentity, Certification)> {
         let mut node = [0; 16];
         self.effects.entropy().fill_bytes(&mut node)?;
         let node = rtdb_domain::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
         let scope = PoolAddress::new(MEMORY_CELL, pool)?;
-        let subject = match role {
-            PoolRole::Member => NodeSubject::member(node, scope),
-            PoolRole::Follower => NodeSubject::follower(node, scope)?,
-        };
+        let subject = NodeSubject::of_role(node, scope, role)?;
         let wall = Arc::clone(self.effects.wall());
         let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
         let identity = NodeIdentity::obtain(&self.authority.caller(subject.clone()), self.authority.trust(), now).await?;
@@ -206,7 +203,17 @@ impl MemoryMedia {
     /// shared registers, a keeper boundary presenting that identity's key, and the shared storage domain, whose key
     /// service the node opens with its own retirement.
     pub async fn providers(&self, pool: &str) -> Result<Providers> {
-        let (identity, certification) = self.issue_identity(pool, PoolRole::Member).await?;
+        self.node_providers(pool, PoolRole::Member).await
+    }
+
+    /// The port handles of one stateless analytical reader node of `pool`: as [`Self::providers`], under a fresh
+    /// identity certified as an analytical reader, which starts only a stateless analytical node.
+    pub async fn analytical_providers(&self, pool: &str) -> Result<Providers> {
+        self.node_providers(pool, PoolRole::AnalyticalReader).await
+    }
+
+    async fn node_providers(&self, pool: &str, role: PoolRole) -> Result<Providers> {
+        let (identity, certification) = self.issue_identity(pool, role).await?;
         let keeper_pool = self.registered_log_pool(pool).await?;
         let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()),
             keeper_pool);

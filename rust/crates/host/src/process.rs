@@ -1683,12 +1683,16 @@ mod tests {
         assert_eq!(coord_server.node().serving_role(), ServingRole::ReadWrite);
         assert!(coord_server.analytical_directory().is_some());
 
-        let reader_spec = node_spec_from_yaml(
-            &media,
-            reader_cache.path(),
-            "authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: stateless_reader, analyticalMemoryBytes: 33554432}",
+        let reader_yaml =
+            "authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: stateless_reader, analyticalMemoryBytes: 33554432}";
+        let reader_spec = node_spec_from_yaml(&media, reader_cache.path(), reader_yaml);
+        let as_member = node_spec_from_yaml(&media, reader_cache.path(), reader_yaml);
+        assert_eq!(
+            assemble(as_member, media.providers("analytics").await.unwrap()).await.err().map(|error| error.code),
+            Some(crate::errors::CERTIFICATE_ROLE),
+            "a member certificate cannot start a stateless analytical node",
         );
-        let reader_providers = media.providers("analytics").await.unwrap();
+        let reader_providers = media.analytical_providers("analytics").await.unwrap();
         let (reader_handle, reader_driver) = assemble(reader_spec, reader_providers).await.unwrap();
         let reader_task = tokio::spawn(reader_driver.run());
         let mut reader_life = reader_handle.lifecycle();
