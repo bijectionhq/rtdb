@@ -1444,6 +1444,26 @@ theorem installed_checkpoint {V : Type} (xs : List (Event A))
         subst groups
         simpa [installed_cons, h, checkpoint, List.foldl_append] using ih (xs ++ es) tail rest
 
+/-- Scenario 1 at the frame replay: one unopened frame refuses the whole
+    recovery, wherever it sits, because `installed` is a `machineM` run and a
+    refused prefix refuses every extension (`Logkeeper.Fold.machineM_checkpoint`). -/
+theorem an_unopened_frame_refuses_the_recovery {V : Type} (root : State A)
+    (decode : Framed V → Option (List (Event A))) (xs : List (Framed V)) (f : Framed V)
+    (rest : List (Framed V)) (unopened : decode f = none) :
+    installed root decode (xs ++ f :: rest) = none := by
+  rw [installed, Logkeeper.Fold.machineM_checkpoint]
+  cases xs.foldlM (installFrame decode) root with
+  | none => rfl
+  | some s =>
+    show List.foldlM (installFrame decode) s (f :: rest) = none
+    rw [List.foldlM_cons, installFrame, unopened]
+    rfl
+
+/-- The countermodel for `unopened`: a frame that opens to no owner events
+    (a decoded non-owner) is not a refusal, and the recovery continues. -/
+theorem a_decoded_non_owner_frame_does_not_refuse {V : Type} (root : State A) (f : Framed V) :
+    installed root (fun _ => some []) [f] = some root := rfl
+
 theorem missing_intent (tx : Tx A) (intent : Digest) (missing : tx.request.intent = none) :
     compareBody (.publish tx.request.slot intent) tx = .unverifiable tx.pos := by
   simp [compareBody, missing]
