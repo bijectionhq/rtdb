@@ -1,5 +1,4 @@
 import Logkeeper.KeyHome
-import RTDB.System.Assumptions.KeyLease
 import RTDB.Reclaim.CheckpointReplayClosure
 import RTDB.Reclaim.CheckpointSourceHandoff
 import RTDB.Reclaim.CheckpointMetadataRetention
@@ -395,37 +394,10 @@ theorem regions_stay_closed {runs : Address → Run} {home : Nat} {targets : Lis
   obtain ⟨_, _, _, _, closed⟩ := current_revision_covered confirmed member later
   exact closed
 
-open RTDB.System
-
 /-- Model a successful digest comparison by equality of the canonical
 preimages (X-1). The maximum includes every deadline for this digest. -/
 def ImageRelease (registered current : List Target) (previous upper duration lower : Nat) : Prop :=
   registered = current ∧ max previous (upper + duration) ≤ lower
-
-/-- A live member's image requires the same closed set and a separate
-keeper lower bound. A lease is charged from its request, even if the
-ciphertext or key reply is delayed. -/
-theorem image_release_safe {runs : Address → Run} {home : Nat} {registered current : List Target}
-    {barrier observed previous upper lower now requested startNanos useNanos rate : Nat}
-    {params : Params} {env : Environment}
-    (shared : Assumptions params env)
-    (reader : env.Process) (lease : Units.Duration)
-    (confirmed : Confirmed runs home registered barrier observed)
-    (sample : observed ≤ upper) (witness : lower ≤ now)
-    (release : ImageRelease registered current previous upper (Assumptions.keyLeaseWait lease rate) lower)
-    (before : requested ≤ observed) (covers : params.rateErrorPpm ≤ rate) (valid : rate ≤ 5000)
-    (requestSample : env.monotonicReading reader requested = startNanos / 1000)
-    (useSample : env.monotonicReading reader now = useNanos / 1000) :
-    (∀ t ∈ current, ∀ base, ¬ CanLand t.generation base ((runs ⟨home, t.ring⟩).h now).primary) ∧
-    ¬ RTDB.Serve.Lease.valid startNanos useNanos (lease.microseconds * 1000) := by
-  obtain ⟨rfl, past⟩ := release
-  have reached := Nat.le_trans (Nat.le_max_right _ _) past
-  constructor
-  · intro t member base
-    have both := regions_stay_closed confirmed member (show observed ≤ now by omega)
-    exact both.1.excludes (registered_covered member) base
-  · exact Assumptions.regional_reader_expired shared reader lease before sample reached
-      witness covers valid requestSample useSample
 
 theorem rebuild_reopens :
     let a : Target := ⟨1, 1, 7, 15⟩

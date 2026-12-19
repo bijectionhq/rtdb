@@ -1,4 +1,5 @@
 import RTDB.System.Assumptions.Erasure
+import RTDB.System.Assumptions.KeyLease
 import RTDB.Erase.Live
 import RTDB.Reclaim.Log
 
@@ -138,3 +139,35 @@ theorem erasure_unrecoverable_by_physical_bound {params : Params} {env : Environ
   exact ⟨destroyedAt, by omega, recorded⟩
 
 end RTDB.System.Assumptions
+
+namespace RTDB.Reclaim.Residual
+
+open RTDB.System
+open Logkeeper.KeyHome
+
+/-- A live member's image requires the same closed set and a separate
+keeper lower bound. A lease is charged from its request, even if the
+ciphertext or key reply is delayed. -/
+theorem image_release_safe {runs : Address → Run} {home : Nat} {registered current : List Target}
+    {barrier observed previous upper lower now requested startNanos useNanos rate : Nat}
+    {params : Params} {env : Environment}
+    (shared : Assumptions params env)
+    (reader : env.Process) (lease : Units.Duration)
+    (confirmed : Confirmed runs home registered barrier observed)
+    (sample : observed ≤ upper) (witness : lower ≤ now)
+    (release : ImageRelease registered current previous upper (Assumptions.keyLeaseWait lease rate) lower)
+    (before : requested ≤ observed) (covers : params.rateErrorPpm ≤ rate) (valid : rate ≤ 5000)
+    (requestSample : env.monotonicReading reader requested = startNanos / 1000)
+    (useSample : env.monotonicReading reader now = useNanos / 1000) :
+    (∀ t ∈ current, ∀ base, ¬ CanLand t.generation base ((runs ⟨home, t.ring⟩).h now).primary) ∧
+    ¬ RTDB.Serve.Lease.valid startNanos useNanos (lease.microseconds * 1000) := by
+  obtain ⟨rfl, past⟩ := release
+  have reached := Nat.le_trans (Nat.le_max_right _ _) past
+  constructor
+  · intro t member base
+    have both := regions_stay_closed confirmed member (show observed ≤ now by omega)
+    exact both.1.excludes (registered_covered member) base
+  · exact Assumptions.regional_reader_expired shared reader lease before sample reached
+      witness covers valid requestSample useSample
+
+end RTDB.Reclaim.Residual
