@@ -119,13 +119,24 @@ impl Revocations {
     /// Keeps `claim`, about to be served by a reader of `db`'s unended `segment` (first position `base`): returns once
     /// the claim is in the served log, or refuses, and then the position must not be served. A claim the one kept
     /// implies appends nothing.
+    /// A claim above a loss frontier the log already records raises its incident and is refused
+    /// (`claim_above_loss_once`).
     pub async fn serve(&self, db: Uuid, segment: SegmentId, base: Lsn, claim: ServedClaim) -> Result<()> {
         let db = DbId(db.as_u128());
         let log = self.log().await?;
         let Some(record) = self.ledger.lock().claim(db, segment, base, claim.position) else { return Ok(()) };
         log.append(&[record]).await.map_err(served_log_error)?;
         if let Some(incident) = self.ledger.lock().apply(&record) {
+            // The claim is above a loss frontier already in the log: its store is revoked, so the position is not
+            // served (09 H11c). The claim's record stays, an over-approximation like any write-ahead claim.
             raise(&incident);
+            return Err(Anomaly::from_code(
+                crate::errors::REFUSED_FORBIDDEN,
+                format!(
+                    "Position {} of segment {} is above its declared loss's frontier {}: not served",
+                    incident.claim.position.0, incident.segment, incident.frontier.0,
+                ),
+            ));
         }
         Ok(())
     }
