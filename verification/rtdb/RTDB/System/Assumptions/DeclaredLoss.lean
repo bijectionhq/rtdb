@@ -43,13 +43,18 @@ The Phase 19 restatement `unended_tail_reader_settles_by_frontier` was `Frontier
 renamed and bound to no RTDB reader; it is deleted, and the reader it named is now the replica above. -/
 
 /-- Control: the residue is not empty, so it is no premise to be discharged. The replica served positions 2 and 3
-of its segment; the loss's durable point is 2. The claim at 3 raises one incident, the claim at 2 none. -/
+of its segment; the loss's durable point is 2. The claim at 3 raises one incident, the claim at 2 none. Stated through
+`served_settles` only (the shape's law), with no unfold of the Settlement writer. -/
 theorem control_residue_raises_an_incident_above_the_frontier :
     ((Logkeeper.Settlement.Frontier.served () ((3 : Nat), ())).step Logkeeper.Settlement.Frontier.claimSpec 0
         (Logkeeper.Settlement.Frontier.lossVerdict 2 (3, ()))).incidents = [0] ∧
       ((Logkeeper.Settlement.Frontier.served () ((2 : Nat), ())).step Logkeeper.Settlement.Frontier.claimSpec 0
         (Logkeeper.Settlement.Frontier.lossVerdict 2 (2, ()))).incidents = [] := by
-  decide
+  obtain ⟨-, -, above, -⟩ := Logkeeper.Settlement.Frontier.served_settles () [(), (), ()] 2 3 ()
+    (Logkeeper.Settlement.Frontier.Holds.intro (by decide) rfl) _ rfl
+  obtain ⟨-, -, at_frontier, -⟩ := Logkeeper.Settlement.Frontier.served_settles () [(), (), ()] 2 2 ()
+    (Logkeeper.Settlement.Frontier.Holds.intro (by decide) rfl) _ rfl
+  exact ⟨by simpa using above, by simpa using at_frontier⟩
 
 /-! ## X-10, composed: `aLoss` keeps an acknowledged segment unlost -/
 
