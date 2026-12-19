@@ -508,9 +508,7 @@ impl HeadAccess {
             let floor = RestorableFloor::from_head(&observed).map_err(keeper_refusal)?;
             let home = Pool::new(home_pool);
             let views = reader.views.in_pool(home.clone(), self.logs.of(&home).await?);
-            let view = views.open_cut_view(db_id, HeadSelector::Latest).await?;
-            view.require_register(&observed)?;
-            (view, floor)
+            (views.open_cut_view(db_id, HeadSelector::Observed(observed.clone())).await?, floor)
         };
         let position = view.admission().floor_in_force();
         if position > floor.position {

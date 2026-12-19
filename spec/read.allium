@@ -1487,7 +1487,7 @@ entity FollowedRead {
 
 entity CutView {
     -- One read of a database at a fixed cut, opened by the node's one opener (`CutViews::open_cut_view`) for an analytical statement or any other one-off cut read.
-    -- The opener takes a head selector: Latest (the live head, after the pool, head scope and standing are checked), Recorded (a family member's recorded head), Sealed (a confirmed sealed hold's terminal head) or Ended (an ended member's head).
+    -- The opener takes a head selector: Latest (the live head, after the pool, head scope and standing are checked), Observed (a live head version the caller already read, under the same check), Recorded (a family member's recorded head), Sealed (a confirmed sealed hold's terminal head) or Ended (an ended member's head).
     -- Sealed changes, the owner feed archive, row deadline reads, dormant family members, analytical statements and typed reads on an analytical reader all open their view through it; none opens a read-only seat of its own.
     -- A view opens a read-only seat replayed to the head its selector names and captures that head once.
     -- It runs no task: nothing follows the log on its behalf, and its head and cut never change.
@@ -1501,7 +1501,7 @@ entity CutView {
     -- A commit acknowledged before the open is covered: Logkeeper acknowledges an append only once it is durable in the segment, and the seat replays to the segment end the observation names.
     -- Every row is masked by the captured family masks, and delivery rechecks the floor and masks, refusing CutRetired or ErasedSinceBasis.
     -- A view counts against its opener's bound of open views until it is dropped, whatever its selector; one more refuses `rtdb.analytical/views-full` (Busy) and never queues.
-    -- A caller that must read at the head it observed refuses `rtdb.cell/view-head-moved` (Unavailable) when the view was opened at another head-register version, and retries with a new view.
+    -- A caller that derived its read from a head version opens the view at exactly that version, so a commit after its observation neither moves nor refuses the view.
     -- A Flight statement holds its view, and so its permit, until its last batch has been delivered or its stream is dropped.
     -- A pool follower is never opened for one read: followers serve repeated bounded reads and admit each under the same floor, mask and cut rules.
     cut: Integer

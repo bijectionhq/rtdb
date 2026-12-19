@@ -191,12 +191,18 @@ pub(crate) struct CheckedReader {
     pub(crate) head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
 }
 
-/// Opens a read-only seat at the database's live head register after the one scope check (CV6): the follower's open
-/// and a cut view's `HeadSelector::Latest` share it.
-pub(crate) async fn checked_reader(pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId) -> Result<CheckedReader> {
+/// Opens a read-only seat at the database's live head register, or at the live version `observed` when the caller
+/// already read it, after the one scope check (CV6): the follower's open and a cut view's `HeadSelector::Latest` and
+/// `HeadSelector::Observed` share it.
+pub(crate) async fn checked_reader(
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId, observed: Option<logkeeper_contract::Versioned<logkeeper_contract::Head>>,
+) -> Result<CheckedReader> {
     let db = Db(db_id.uuid());
     let read = log.database(db.0);
-    let head = read.head().await.map_err(log_error)?;
+    let head = match observed {
+        Some(head) => head,
+        None => read.head().await.map_err(log_error)?,
+    };
     if head.pool != read.db.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     rtdb_log::checked_head(&read, &head.value)?;
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
@@ -212,7 +218,7 @@ pub(crate) async fn checked_reader(pool: &Pool, log: &PoolLog, opener: &Database
 pub(crate) async fn open_pool_follower(
     pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId,
 ) -> Result<(DatabaseHandle, logkeeper_contract::HeadVersion)> {
-    let CheckedReader { seat, scope, head } = checked_reader(pool, log, opener, db_id).await?;
+    let CheckedReader { seat, scope, head } = checked_reader(pool, log, opener, db_id, None).await?;
     Ok((DatabaseHandle::follow_pool(Arc::new(seat), scope).await?, head.version))
 }
 

@@ -35,6 +35,10 @@ use crate::head_access::SealedHold;
 pub enum HeadSelector {
     /// The live head register, read now by the opener, after the one pool, scope and standing check (CV6).
     Latest,
+    /// A live head-register version the caller already observed and derived its read from, under the same check as
+    /// `Latest`: the seat replays to exactly that version, so a commit after the observation neither moves the view
+    /// nor refuses it.
+    Observed(Versioned<Head>),
     /// A checked register version the caller observed, cold or awake: the seat replays its recorded prefix.
     Recorded(Versioned<Head>),
     /// A terminal register version under a confirmed, keeper-witnessed retention hold.
@@ -52,7 +56,6 @@ pub struct ViewPermit(#[allow(dead_code)] OwnedSemaphorePermit);
 pub struct CutView {
     seat: Arc<WriterHandle>,
     handle: Arc<DatabaseHandle>,
-    head: Versioned<Head>,
     admission: ReadAdmission,
     permit: ViewPermit,
 }
@@ -63,23 +66,8 @@ impl CutView {
     /// The read-only seat the view replayed, for a read that walks its retained sealed stream.
     pub fn seat(&self) -> &Arc<WriterHandle> { &self.seat }
 
-    /// The head-register version the view opened at (`h`).
-    pub fn head_register(&self) -> &Versioned<Head> { &self.head }
-
     /// The floor in force and family masks read after the seat replayed (CV1, CV5, N12-03a).
     pub fn admission(&self) -> &ReadAdmission { &self.admission }
-
-    /// Refuses `rtdb.cell/view-head-moved` (Unavailable, retryable) unless the view opened at exactly the register version the caller observed, so a
-    /// caller never reads what it derived from one version against a seat at another.
-    pub fn require_register(&self, observed: &Versioned<Head>) -> Result<()> {
-        if &self.head != observed {
-            return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::VIEW_HEAD_MOVED,
-                "The head register moved between its observation and the cut view's open",
-            ));
-        }
-        Ok(())
-    }
 
     /// Serves the view as a hosted read-only database under `memory`, with the permit the caller holds until its reply
     /// is delivered.
@@ -148,22 +136,25 @@ impl CutViews {
             "The node holds its bound of open cut views",
         ))?;
         let log = self.log.database(db_id.uuid());
-        let (seat, head, scope): (WriterHandle, Versioned<Head>, Option<Arc<dyn ViewScope>>) = match selector {
-            HeadSelector::Latest => {
-                let CheckedReader { seat, scope, head } = checked_reader(&self.pool, &self.log, &self.opener, db_id).await?;
-                (seat, head, Some(scope as Arc<dyn ViewScope>))
-            }
-            HeadSelector::Recorded(head) => (self.opener.recorded_reader_at_head(log, head.clone()).await?, head, None),
-            HeadSelector::Sealed(hold) => {
-                let head = hold.into_head();
-                (self.opener.sealed_reader_at_head(log, head.clone()).await?, head, None)
-            }
-            HeadSelector::Ended(head) => (self.opener.ended_member_reader(log, head.clone()).await?, head, None),
+        let (seat, scope): (WriterHandle, Option<Arc<dyn ViewScope>>) = match selector {
+            HeadSelector::Latest => self.live_seat(db_id, None).await?,
+            HeadSelector::Observed(head) => self.live_seat(db_id, Some(head)).await?,
+            HeadSelector::Recorded(head) => (self.opener.recorded_reader_at_head(log, head).await?, None),
+            HeadSelector::Sealed(hold) => (self.opener.sealed_reader_at_head(log, hold.into_head()).await?, None),
+            HeadSelector::Ended(head) => (self.opener.ended_member_reader(log, head).await?, None),
         };
         let seat = Arc::new(seat);
         let handle = DatabaseHandle::view(Arc::clone(&seat), scope).await?;
         let admission = handle.admit_replica_read(None).await?;
-        Ok(CutView { seat, handle: Arc::new(handle), head, admission, permit: ViewPermit(permit) })
+        Ok(CutView { seat, handle: Arc::new(handle), admission, permit: ViewPermit(permit) })
+    }
+
+    /// A live selector's seat after the one pool, head scope and standing check, with the scope the view keeps (CV6).
+    async fn live_seat(
+        &self, db_id: DatabaseId, observed: Option<Versioned<Head>>,
+    ) -> Result<(WriterHandle, Option<Arc<dyn ViewScope>>)> {
+        let CheckedReader { seat, scope, .. } = checked_reader(&self.pool, &self.log, &self.opener, db_id, observed).await?;
+        Ok((seat, Some(scope as Arc<dyn ViewScope>)))
     }
 
     /// Opens a cut view of `db_id` at its latest head and captures from it a cut-pinned [`StatelessAnalyticalReader`]

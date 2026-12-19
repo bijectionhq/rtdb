@@ -4441,8 +4441,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_owner_archive_uses_only_sealed_sources_and_a_certified_cell_window(self):
         for shell, law, original, mutants in (
             ("owner-archive-passive", "OP2 a placed archive opens only the retained terminal or passive confirmed head",
-             "let view = views.open_cut_view(db_id, HeadSelector::Latest).await?;\n            view.require_register(&observed)?;",
-             ("let view = views.open_cut_view(db_id, HeadSelector::Latest).await?;",)),
+             "(views.open_cut_view(db_id, HeadSelector::Observed(observed.clone())).await?, floor)",
+             ("(views.open_cut_view(db_id, HeadSelector::Latest).await?, floor)",)),
             ("owner-archive-passive", "OP2 clipped erase markers require a signed routing cell",
              "|| cells.is_some_and(|cells| !cells.contains(row.cell))", ("|| false",)),
             ("owner-archive-passive", "OP2 the archive rechecks custody and lineage before emitting a page",

@@ -142,8 +142,6 @@ pub const ROW_DEADLINE_UNRESOLVED: Code = Code::new("rtdb.cell/row-deadline-unre
 /// enforced, so the fire fails loudly and the cell raises an incident. A row genuinely removed ends its slot first, and
 /// its due is forgotten, so it never reaches this.
 pub const ROW_DEADLINE_SLOT_MISSING: Code = Code::new("rtdb.cell/row-deadline-slot-missing", Kind::Fault(FaultKind::Internal));
-/// A cut view opened at a head-register version other than the one its caller observed and derived its read from.
-pub const VIEW_HEAD_MOVED: Code = Code::new("rtdb.cell/view-head-moved", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A member advertised a role its certificate does not name: a pool member cannot advertise a stateless analytical
 /// reader, and a reader or follower cannot advertise another role.
 pub const MEMBER_CERTIFICATE_ROLE: Code = Code::new("rtdb.cell/member-certificate-role", Kind::Incorrect(IncorrectKind::Invalid));

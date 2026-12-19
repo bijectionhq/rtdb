@@ -342,19 +342,15 @@ impl HeadAccess {
             RowDeadlineHead::Frozen { fired, .. } if admit_terminal => (true, RowDeadlineRoots { slots: None, fired }),
             _ => return Ok(None),
         };
-        if !terminal {
-            Standing::read_live(&log, &observed.head).await?.require_unquarantined(Db(database))?;
-        }
         let db_id = rtdb_value::coord::DatabaseId::from(database);
         let selector = if terminal {
             let hold = self.confirm_sealed_hold(reader, pool, database).await?;
             if hold.head != observed.head { return Err(changed().into()); }
             HeadSelector::Sealed(hold)
         } else {
-            HeadSelector::Latest
+            HeadSelector::Observed(observed.head.clone())
         };
         let view = reader.views.open_cut_view(db_id, selector).await?;
-        if view.head_register() != &observed.head { return Err(changed().into()); }
         Ok(Some(RowDeadlineRead { log, observed, view, terminal, roots }))
     }
 
