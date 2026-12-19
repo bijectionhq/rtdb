@@ -460,42 +460,39 @@ impl KeeperTime {
         self.advance_online(round.online_bounds())
     }
 
+    /// Logkeeper's witnessed-time rule (`Logkeeper.WitnessedTime`): the retained floor, shared across clones, survives
+    /// drift (`forget`) and meets the fresh round (`meet`). Honest rounds overlap and finish out of order, so the merged
+    /// floor may pass the fresh round's ceiling; that is no clock fault, and the round is never refused for it.
     fn advance_online(&self, online: OnlineBounds) -> Result<Witnessed> {
         let bounded: BoundedInterval = online.into_bounded_interval();
         let (lo, hi) = bounded.enclosing_interval();
         let policy_floor = bounded.policy_floor();
-        let effective_bounds = bounded.clock_bounds();
-        let mut retained = self.retained.lock();
-        // Retain monotonicity ONLY from a previously witnessed lower bound whose policy floor
-        // already covers this round's `policy_floor`. When policy widens mid-process (e.g.
-        // 1.5 s -> 120 s), never relabel an earlier narrow-policy lower bound under the wider policy.
-        let lower = match *retained {
-            Some((prev_lo, prev_policy)) if prev_policy.covers(policy_floor) => {
-                let merged = prev_lo.max(lo);
-                if merged > hi {
-                    return Err(unwitnessed("the interval precedes an already witnessed lower bound"));
-                }
-                let merged_policy = if lo >= prev_lo { policy_floor } else { prev_policy };
-                *retained = Some((merged, merged_policy));
-                merged
-            }
-            _ => {
-                if lo > hi {
-                    return Err(unwitnessed("the witnessed lower bound exceeds its upper bound"));
-                }
-                *retained = Some((lo, policy_floor));
-                lo
-            }
-        };
-        drop(retained);
+        let (lower, upper) = advance_retained(&mut self.retained.lock(), lo, hi, policy_floor);
         Witnessed::from_verified_with_policy_and_origin(
             Timestamp(lower),
-            Timestamp(hi),
+            Timestamp(upper),
             policy_floor,
-            effective_bounds,
+            bounded.clock_bounds(),
             bounded.origin(),
         )
     }
+}
+
+/// `enclose (meet (forget retained) [lo, hi])` (RTDB Lean `RecordedTime.keeperAdvance`), total.
+///
+/// The floor is the larger of the fresh `lo` and a retained floor whose policy covers `policy_floor`; a retained floor
+/// under a narrower policy is never relabelled under a wider one. When that floor passes `hi`, the ceiling rises to it:
+/// every span the meet admits began at or before `hi`, so the raised ceiling stays sound, and [`Witnessed`]'s
+/// `lower <= upper`, which `rtdb_tx::time::assign`, `time_window::check_not_before`, fork birth times and the decision
+/// frame rely on, holds without refusing an honest overlapping round.
+fn advance_retained(retained: &mut Option<(i64, ClockBounds)>, lo: i64, hi: i64, policy_floor: ClockBounds) -> (i64, i64) {
+    debug_assert!(lo <= hi, "an enclosing interval is ordered");
+    let (lower, policy) = match *retained {
+        Some((prev_lo, prev_policy)) if prev_policy.covers(policy_floor) && prev_lo > lo => (prev_lo, prev_policy),
+        _ => (lo, policy_floor),
+    };
+    *retained = Some((lower, policy));
+    (lower, hi.max(lower))
 }
 
 pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
@@ -543,6 +540,21 @@ impl crate::DatabaseLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RTDB Lean `RecordedTime.keeperAdvance_answers_honest_overlap`: round A spans `[0, 10]` witnessed `[1, 9]`, round B
+    /// spans `[1, 12]` witnessed `[2, 2]`; A is retained first. B is answered, not refused, and stays true of the hull.
+    #[test]
+    fn an_honest_overlapping_round_is_answered_on_the_retained_floor() {
+        let policy = ClockBounds::default();
+        let mut retained = None;
+        assert_eq!(advance_retained(&mut retained, 1, 9, policy), (1, 9));
+        retained = Some((9, policy));
+        assert_eq!(advance_retained(&mut retained, 2, 2, policy), (9, 9));
+        assert_eq!(retained, Some((9, policy)));
+        assert_eq!(advance_retained(&mut retained, 4, 20, policy), (9, 20));
+        assert_eq!(advance_retained(&mut retained, 15, 20, policy), (15, 20));
+        assert_eq!(retained, Some((15, policy)));
+    }
 
     #[test]
     fn online_duration_requires_continuity_and_rounds_outward() {

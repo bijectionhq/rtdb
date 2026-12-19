@@ -3306,7 +3306,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "terminal-disposal", "keeper bounds used by disposal retain the greatest witnessed lower bound",
-            "*retained = Some((merged, merged_policy));", ("",),
+            "*retained = Some((lower, policy));", ("",),
         )
         for law, original, mutant in (
             ("A reported idle time advances the HeadWitness and the current line time",

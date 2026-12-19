@@ -105,6 +105,52 @@ theorem keeper_time_lapse_sound
     deadline ≤ lastTime t₀ sched :=
   passed_true_at_decision canon_laws sched t₀ deadline (keeperSchedule_honest shared t₀ sched schedule) passed
 
+open Logkeeper.WitnessedTime in
+/-- `rtdb_log::time::advance_retained`, total: the retained floor survives drift and meets the fresh round's enclosing
+interval `[lo, hi]`; when the merged floor passes `hi` the ceiling rises to it, keeping `Witnessed`'s `lower ≤ upper`
+(which `rtdb_tx::time::assign`, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
+refusing `Overlap.rtdbAdvance`. -/
+def keeperAdvance (retained : Option Int) (lo hi : Int) : Int × Int :=
+  let merged := match retained with | some r => max r lo | none => lo
+  (merged, max hi merged)
+
+open Logkeeper.WitnessedTime in
+/-- Its floor is the rule's `meet (forget retained) fresh`, so `passed` judges exactly as `canon` does. -/
+theorem keeperAdvance_floor (retained : Option Int) (lo hi : Int) :
+    (canon.meet (canon.forget ⟨retained, none⟩) ⟨some lo, some hi⟩).floor = some (keeperAdvance retained lo hi).1 := by
+  cases retained <;> simp [keeperAdvance, canon, Witness.meet, Witness.forget, joinFloor]
+
+theorem keeperAdvance_ordered (retained : Option Int) (lo hi : Int) :
+    (keeperAdvance retained lo hi).1 ≤ (keeperAdvance retained lo hi).2 :=
+  Int.le_max_right _ _
+
+open Logkeeper.WitnessedTime in
+/-- Sound on the hull: a retained floor true of an earlier span and a fresh round true of its own span give an answer
+true of both spans' hull, however the rounds overlap or order their finishes. Raising the ceiling only weakens it. -/
+theorem keeperAdvance_bounds {retained : Option Int} {lo hi b₀ e₀ b e : Int}
+    (hr : canon.Bounds ⟨retained, none⟩ b₀ e₀) (hf : canon.Bounds ⟨some lo, some hi⟩ b e) :
+    canon.Bounds ⟨some (keeperAdvance retained lo hi).1, some (keeperAdvance retained lo hi).2⟩
+      (min b₀ b) (max e₀ e) := by
+  cases retained <;> simp_all [keeperAdvance, canon, Witness.Bounds] <;> omega
+
+open Logkeeper.WitnessedTime in
+/-- Where the refusing rule answered, the total rule answers the same. -/
+theorem keeperAdvance_extends {retained : Option Int} {lo hi m h : Int}
+    (hok : Overlap.rtdbAdvance retained lo hi = some (m, h)) : keeperAdvance retained lo hi = (m, h) := by
+  cases retained <;> simp only [Overlap.rtdbAdvance] at hok <;> split at hok <;>
+    simp_all [keeperAdvance] <;> omega
+
+open Logkeeper.WitnessedTime in
+/-- **The false clock-fault alarm is gone.** `Overlap.rtdbAdvance_refuses_honest_overlap`'s rounds: `A` spans `[0, 10]`
+witnessed `(9, 1)` and is retained; `B` spans `[1, 12]` witnessed `(2, 2)`. The refusing rule refused `B`; the total
+rule answers `(9, 9)`, true of the hull `[0, 12]` (`rust/crates/log/src/time.rs`
+`an_honest_overlapping_round_is_answered_on_the_retained_floor`). -/
+theorem keeperAdvance_answers_honest_overlap :
+    Overlap.rtdbAdvance (some 9) 2 2 = none ∧
+    keeperAdvance (some 9) 2 2 = (9, 9) ∧
+    (⟨some 9, some 9⟩ : Witness).Bounds 0 12 := by
+  refine ⟨?_, ?_, ?_⟩ <;> decide
+
 theorem fast_keeper_witnesses_can_reach_a_future_deadline :
     let returned : Int := 100
     let skew : Int := 2
