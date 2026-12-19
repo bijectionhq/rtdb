@@ -925,11 +925,13 @@ def short : List Page := [{ first with next := none }]
 -- retire roots but cannot install a tombstone. On a subsequent Retired
 -- observation, Rust translates Sweep into the deferred tombstone plan.
 def loss : Kernel.Evidence :=
-  { e with tombstone := false, lineageHolds := true, successorRootedOrEnded := true,
+  { e with
+    tombstone := false, lineageHolds := true, successorRootedOrEnded := true,
     hasForkStagingWriters := true, progressSwept := false, ledgerSwept := false }
 
 def retired (pages : List Page) : Kernel.Evidence :=
-  { loss with hasFinalRetirement := true, successorRootedOrEnded := false,
+  { loss with
+    hasFinalRetirement := true, successorRootedOrEnded := false,
     hasForkStagingWriters := observed book 3 1 pages }
 
 theorem retirement_with_live_successor :

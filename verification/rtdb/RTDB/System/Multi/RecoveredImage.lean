@@ -392,7 +392,8 @@ def Register.protects (r : Register D) (d : D) : Prop :=
   r.winner = some d ∨ d ∈ r.live ∨ d ∈ r.pinned
 
 def Register.add (r : Register D) (d : D) (publish : Bool) : Register D :=
-  { r with live := d :: r.live,
+  { r with
+    live := d :: r.live,
     winner := if publish then r.winner.orElse (fun _ => some d) else r.winner }
 
 theorem Register.race (r : Register D) (a b : D) (won : r.winner = some a) (other : b ≠ a) :

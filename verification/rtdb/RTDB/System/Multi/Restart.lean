@@ -623,9 +623,11 @@ theorem missing_pages (row : Nat → R) (decode : R → Option (Retained.Tx A)) 
 private theorem refused (decode : R → Option (Retained.Tx A)) (s : Survives R A)
     (l : Lookup R A) (top : Top R A) (data : List (Nat × R)) (retry : Directory A)
     (bad : ¬ (Checked s l top ∧ commit data = top.data ∧ commit retry = top.retry)) :
-    resume decode emptyLedger { s with lookup := some l, catalog := some top,
+    resume decode emptyLedger { s with
+      lookup := some l, catalog := some top,
       data := some data, retry := some retry } = none := by
-  have no : reopen { s with lookup := some l, catalog := some top,
+  have no : reopen { s with
+      lookup := some l, catalog := some top,
       data := some data, retry := some retry } = none := by
     change checkPages s l top data retry = none
     unfold checkPages
@@ -675,7 +677,8 @@ theorem rival_catalog (row : Nat → R) (decode : R → Option (Retained.Tx A))
     (other : List (Nat × R)) (different : other ≠ [(42,row 2)]) :
     let v := frozen row decode
     let s := issue row v
-    resume decode emptyLedger { s with data := some other,
+    resume decode emptyLedger { s with
+      data := some other,
       catalog := some { topOf v with data := commit other } } = none := by
   let v := frozen row decode
   refine refused decode (issue row v) (objectAt row v) { topOf v with data := commit other }

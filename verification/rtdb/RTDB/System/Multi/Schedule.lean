@@ -474,7 +474,8 @@ def W.claimWithheld (fx : Fixes) (w : W) (r : Root) : List Root :=
   else if r ∈ w.register then [] else [r]
 
 def W.reopen (fx : Fixes) (w : W) (r : Root) (o : RS) (rolling : Bool) : W :=
-  { w with base := o, rs := o, log := [], phase := .serving, rolling := rolling, armed := false,
+  { w with
+    base := o, rs := o, log := [], phase := .serving, rolling := rolling, armed := false,
     fenced := false, opening := r, parked := none, withheld := w.claimWithheld fx r }
 
 /-- A wake opens the parked root; the parked segment owes no boundary cut. The

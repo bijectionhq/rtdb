@@ -325,8 +325,9 @@ example : hostHistory.check hostBase = true := by decide
 
 /-- A lost update: the increment's version did not add one to its predecessor. -/
 theorem lost_update_rejected : hostHistory.check
-    { hostBase with versions := [⟨hostRow 1 "a" 0, 10, some 20⟩, ⟨hostRow 1 "b" 0, 20, none⟩],
-                reads := [] } = false := by decide
+    { hostBase with
+      versions := [⟨hostRow 1 "a" 0, 10, some 20⟩, ⟨hostRow 1 "b" 0, 20, none⟩],
+      reads := [] } = false := by decide
 
 /-- An acknowledged insert whose version is gone after restart (lost acknowledged write). -/
 theorem acknowledged_insert_lost_rejected : hostHistory.check
@@ -334,8 +335,9 @@ theorem acknowledged_insert_lost_rejected : hostHistory.check
 
 /-- A definitely refused write that nevertheless left a version (phantom write). -/
 theorem refused_write_visible_rejected : hostHistory.check
-    { hostBase with attempts := hostBase.attempts ++ [⟨.insert 2 "c", .refused⟩],
-                versions := hostBase.versions ++ [⟨hostRow 2 "c" 0, 30, none⟩], reads := [] } = false := by decide
+    { hostBase with
+      attempts := hostBase.attempts ++ [⟨.insert 2 "c", .refused⟩],
+      versions := hostBase.versions ++ [⟨hostRow 2 "c" 0, 30, none⟩], reads := [] } = false := by decide
 
 /-- Two versions of one row overlap in system time. -/
 theorem overlapping_versions_rejected : hostHistory.check

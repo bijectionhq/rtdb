@@ -1574,7 +1574,8 @@ def walkPuncture (target base p : Nat) (key : KeyHomeStatus) (late : ArchiveOutc
 
 def afterFirstDrop (row : Nat → R) : Sys Nat Nat R Nat :=
   let s := applied row
-  { s with keys := upd s.keys 1 .deleted, erased := upd s.erased 1 true,
+  { s with
+    keys := upd s.keys 1 .deleted, erased := upd s.erased 1 true,
     dropped := upd s.dropped 1 true, now := s.now + 2 }
 
 theorem two_successors (row : Nat → PublicOpening) :
