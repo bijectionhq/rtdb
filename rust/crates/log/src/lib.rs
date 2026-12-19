@@ -39,7 +39,7 @@ pub use signed_time::{FoldedWitness, LatestWitness, WitnessedTime};
 pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
 pub use logkeeper_contract::{
     BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin,
-    IrreversibleDeadline, OfflineBounds, OnlineBounds, RawSignedRange, RealTimeBounds,
+    IrreversibleDeadline, OfflineBounds, OnlineBounds, RealTimeBounds,
     SafeLowerBound, SignedReading,
 };
 
