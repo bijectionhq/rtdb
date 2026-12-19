@@ -541,8 +541,65 @@ pub trait ValidTimeIndex {
 /// it, and that newer version is the one with the nearest end or start ([`ValidTimeIndex`]). Those versions, and no others,
 /// decide what the read reports, so a read charges only them, however long the row's history.
 pub fn window_closure(index: &impl ValidTimeIndex, from: i64, to: i64) -> BTreeSet<usize> {
+    let (meeting, edges) = window_edges(index, from, to);
+    let mut kept: BTreeSet<usize> = meeting.into_iter().collect();
+    kept.extend(edges.iter().filter_map(|edge| edge.bound(index)));
+    kept
+}
+
+/// Which edge of the window a slice crosses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeSide {
+    /// The slice extends before the window: the newer version with the latest end in `[from, to)` bounds it.
+    Before,
+    /// The slice extends after the window: the newer version with the earliest start in `[from, to)` bounds it.
+    After,
+}
+
+/// A slice of the version at `position` that crosses an edge of the window, and the range where a newer version
+/// would bound it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowEdge {
+    pub position: usize,
+    pub side: EdgeSide,
+    pub from: i64,
+    pub to: i64,
+}
+
+impl WindowEdge {
+    /// The newer version that bounds the slice, as `index` answers it.
+    pub fn bound(&self, index: &impl ValidTimeIndex) -> Option<usize> {
+        match self.side {
+            EdgeSide::Before => index.latest_newer_end(self.position, self.from, self.to),
+            EdgeSide::After => index.earliest_newer_start(self.position, self.from, self.to),
+        }
+    }
+
+    /// Where the bounding version found so far stops the slice: its end, or its start, clipped to the range.
+    pub fn reach(&self, valid: ValidTime) -> i64 {
+        match self.side {
+            EdgeSide::Before => valid.to.unwrap_or(i64::MAX).min(self.to),
+            EdgeSide::After => valid.from.max(self.from),
+        }
+    }
+
+    /// Whether a version within `[lower, upper)` could stop the slice nearer than `found`: a store reads a page of
+    /// versions only while one could.
+    pub fn may_improve(&self, lower: i64, upper: i64, found: Option<i64>) -> bool {
+        if lower >= self.to || upper <= self.from { return false; }
+        match (self.side, found) {
+            (_, None) => true,
+            (EdgeSide::Before, Some(found)) => upper.min(self.to) > found,
+            (EdgeSide::After, Some(found)) => lower.max(self.from) < found,
+        }
+    }
+}
+
+/// The versions meeting `[from, to)`, newest first, and the edges their slices cross ([`window_closure`]). Every
+/// version meeting the window must be in `index` for the edges to be exact.
+pub fn window_edges(index: &impl ValidTimeIndex, from: i64, to: i64) -> (Vec<usize>, Vec<WindowEdge>) {
     let meeting = index.meeting(from, to);
-    let mut kept: BTreeSet<usize> = meeting.iter().copied().collect();
+    let mut edges = Vec::new();
     let mut covered = Vec::new();
     for &position in &meeting {
         let valid = index.valid(position);
@@ -551,22 +608,22 @@ pub fn window_closure(index: &impl ValidTimeIndex, from: i64, to: i64) -> BTreeS
         if lo >= hi { continue; }
         for (piece_from, piece_to) in uncovered(&covered, lo, hi) {
             if piece_from == from && valid.from < from {
-                kept.extend(index.latest_newer_end(position, valid.from, from));
+                edges.push(WindowEdge { position, side: EdgeSide::Before, from: valid.from, to: from });
             }
             if piece_to == to && valid.to.is_none_or(|end| end > to) {
-                kept.extend(index.earliest_newer_start(position, to, valid.to.unwrap_or(i64::MAX)));
+                edges.push(WindowEdge { position, side: EdgeSide::After, from: to, to: valid.to.unwrap_or(i64::MAX) });
             }
         }
         cover(&mut covered, lo, hi);
     }
-    kept
+    (meeting, edges)
 }
 
 /// A row's versions newest first, answered by examining each: the reference a store's index must agree with.
 pub struct ScannedVersions<'v>(pub &'v [ValidTime]);
 
 impl ScannedVersions<'_> {
-    fn meets(valid: ValidTime, from: i64, to: i64) -> bool {
+    pub fn meets(valid: ValidTime, from: i64, to: i64) -> bool {
         valid.from < to && valid.to.is_none_or(|end| end > from) && from < to
     }
 }

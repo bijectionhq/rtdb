@@ -40,6 +40,9 @@ pub(super) struct VisibleHistory<E> {
     /// The valid time the read asks for. The stop rule is the one every row read shares
     /// ([`rtdb_typed::changes::HistoryWindow`]).
     window: rtdb_typed::changes::HistoryWindow,
+    /// The key's persisted versions are found by valid time, not by recency ([`Self::enter_closure`]); the older
+    /// versions this history would otherwise want are read by the window's closure instead.
+    closure: bool,
 }
 
 impl<E> Default for VisibleHistory<E> {
@@ -49,7 +52,7 @@ impl<E> Default for VisibleHistory<E> {
 impl<E> VisibleHistory<E> {
     /// The history a read over `window` needs.
     pub(super) fn within(window: rtdb_typed::changes::HistoryWindow) -> Self {
-        Self { events: Vec::new(), settled: false, window }
+        Self { events: Vec::new(), settled: false, window, closure: false }
     }
 }
 
@@ -70,9 +73,31 @@ impl<E: HistoryEvent> VisibleHistory<E> {
         Some(rtdb_typed::changes::window_closure(&HeadersByValid(headers), from, to))
     }
 
+    /// After the live segments: a history the live versions leave unsettled over a window narrower than all of valid
+    /// time reads its persisted versions by valid time, through the window's closure. Answers whether it does.
+    pub(super) fn enter_closure(&mut self) -> bool {
+        let (from, to) = self.window.bounds();
+        self.closure = !self.settled && !(from == i64::MIN && to == i64::MAX);
+        self.closure
+    }
+
+    pub(super) fn in_closure(&self) -> bool { self.closure }
+
+    pub(super) fn window_bounds(&self) -> (i64, i64) { self.window.bounds() }
+
+    /// The versions held so far, newest first, leaving none.
+    pub(super) fn take_events(&mut self) -> Vec<E> { std::mem::take(&mut self.events) }
+
+    /// Ends a closure read with the versions it keeps, newest first.
+    pub(super) fn finish_closure(&mut self, events: Vec<E>) {
+        self.events = events;
+        self.settled = true;
+    }
+
     /// Whether a version with `header` could still be seen at the cut: any version while the history is unsettled, and
-    /// after, only one newer than the version that settled it.
+    /// after, only one newer than the version that settled it. A closure read takes no version offered by recency.
     pub(super) fn wants(&self, header: &EventHeader) -> bool {
+        if self.closure { return false; }
         !self.settled || self.events.last().is_none_or(|last| header_recency(header) > event_recency(last))
     }
 
@@ -125,11 +150,11 @@ fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
     *covered = merged;
 }
 
-/// Live headers newest first as a [`rtdb_typed::changes::ValidTimeIndex`]; an erase defines every instant.
-struct HeadersByValid<'h>(&'h [EventHeader]);
+/// Headers newest first as a [`rtdb_typed::changes::ValidTimeIndex`]; an erase defines every instant.
+pub(super) struct HeadersByValid<'h>(pub(super) &'h [EventHeader]);
 
 impl HeadersByValid<'_> {
-    fn valid_of(header: &EventHeader) -> rtdb_typed::model::ValidTime {
+    pub(super) fn valid_of(header: &EventHeader) -> rtdb_typed::model::ValidTime {
         if header.op == EventOp::Erase { rtdb_typed::model::ValidTime::ALWAYS } else { valid_time(header.valid_time) }
     }
 

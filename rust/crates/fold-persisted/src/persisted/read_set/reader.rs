@@ -1188,6 +1188,13 @@ impl<'a> Reader<'a> {
                 }
             }
         }
+        // A history the live versions leave unsettled over a narrower window reads its persisted versions by valid
+        // time (`window_closure`), below. An audited read keeps the recency order its audit records.
+        if !A::ENABLED {
+            for history in &mut histories {
+                if let SoughtHistory::Visible(history) = history { history.enter_closure(); }
+            }
+        }
         for (trie, keyed) in keyed.iter_mut().enumerate() {
             let compiled = history_zone_map.and_then(|q| keyed.compile_zone_map_query(q));
             let mut pages = keyed.pages.iter()
@@ -1244,7 +1251,86 @@ impl<'a> Reader<'a> {
                 }
             }
         }
+        for (index, &iid) in iids.iter().enumerate() {
+            let SoughtHistory::Visible(history) = &mut histories[index] else { continue; };
+            if !history.in_closure() { continue; }
+            let (from, to) = history.window_bounds();
+            let candidates: Vec<(usize, super::super::page_reader::KeyedPage)> = keyed.iter().enumerate()
+                .flat_map(|(trie, keyed)| keyed.pages.iter()
+                    .filter(|page| page.iids.is_none_or(|(first, last)| first <= iid && iid <= last))
+                    .map(move |page| (trie, page.clone())))
+                .collect();
+            let mut collected = history.take_events();
+            let mut read = BTreeSet::new();
+            // Every version meeting the window: the pages whose valid bounds meet it.
+            for (trie, page) in candidates.iter().filter(|(_, page)| page.may_meet(from, to)) {
+                read.insert((*trie, page.page));
+                self.read_iid_page(table, tries, keyed, *trie, page.page, iid, decoded, allowance.as_deref_mut(), open, &admitted, &mut collected).await?;
+            }
+            // Each slice crossing an edge of the window: the pages that could hold a nearer newer bound, nearest first.
+            loop {
+                collected.sort_by_key(|event| {
+                    let header = event.header();
+                    std::cmp::Reverse(visible::recency(header.system_from, header.position))
+                });
+                let headers: Vec<EventHeader> = collected.iter().map(|event| event.header()).collect();
+                let index_of = visible::HeadersByValid(&headers);
+                let (_, edges) = rtdb_typed::changes::window_edges(&index_of, from, to);
+                let mut next = None;
+                for edge in &edges {
+                    let found = edge.bound(&index_of).map(|position| edge.reach(visible::HeadersByValid::valid_of(&headers[position])));
+                    let than = headers[edge.position].system_from;
+                    let nearest = candidates.iter()
+                        .filter(|(trie, page)| !read.contains(&(*trie, page.page)))
+                        .filter(|(_, page)| page.max_system_from.is_none_or(|newest| newest >= than))
+                        .filter(|(_, page)| {
+                            let (lower, upper) = page.valid.map_or((i64::MIN, i64::MAX), |(lower, upper)| (lower.0, upper.0));
+                            edge.may_improve(lower, upper, found)
+                        })
+                        .min_by_key(|(_, page)| {
+                            let (lower, upper) = page.valid.map_or((i64::MIN, i64::MAX), |(lower, upper)| (lower.0, upper.0));
+                            match edge.side {
+                                rtdb_typed::changes::EdgeSide::After => lower.max(edge.from),
+                                rtdb_typed::changes::EdgeSide::Before => -(upper.min(edge.to).saturating_sub(1)),
+                            }
+                        });
+                    if let Some((trie, page)) = nearest { next = Some((*trie, page.page)); break; }
+                }
+                let Some((trie, page)) = next else { break; };
+                read.insert((trie, page));
+                self.read_iid_page(table, tries, keyed, trie, page, iid, decoded, allowance.as_deref_mut(), open, &admitted, &mut collected).await?;
+            }
+            // Keep, charge and hold only the closure, newest first.
+            let headers: Vec<EventHeader> = collected.iter().map(|event| event.header()).collect();
+            let kept = rtdb_typed::changes::window_closure(&visible::HeadersByValid(&headers), from, to);
+            let mut events = Vec::with_capacity(kept.len());
+            for (position, event) in collected.into_iter().enumerate() {
+                if !kept.contains(&position) { continue; }
+                retain(&event, &mut allowance)?;
+                events.push(event);
+            }
+            history.finish_closure(events);
+        }
         Ok(histories.into_iter().map(SoughtHistory::into_events).collect())
+    }
+
+    /// Decodes one persisted page and adds the versions of `iid` admitted at the cut to `collected`, once per page.
+    #[allow(clippy::too_many_arguments)]
+    async fn read_iid_page<E: HistoryEvent + Send>(
+        &self, _table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::super::page_reader::KeyedTrie],
+        trie: usize, page: usize, iid: Iid, decoded: &mut BTreeMap<(usize, usize), u64>,
+        allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, admitted: &impl Fn(EventHeader) -> bool,
+        collected: &mut Vec<E>,
+    ) -> Result<()> {
+        if !keyed[trie].admits_points(page, &[iid], &self.memory).await? { return Ok(()); }
+        let window = allowance.filter(|_| !decoded.contains_key(&(trie, page)));
+        let (events, iids_sorted, _charge) = keyed[trie].event_page_with_order(page, &self.memory, None, window).await?;
+        decoded.insert((trie, page), events.len() as u64);
+        let held = collect_matching_page_rows(tries[trie], &events, iids_sorted, &[iid], Some((iid, iid)), admitted)?;
+        for (_, row, header) in held {
+            if let Some(event) = open(&events, row, header)? { collected.push(event); }
+        }
+        Ok(())
     }
 
     /// Prefetched shared-reference variant of [`Self::seek_histories_with_audit_and_zone_map`]
@@ -1627,6 +1713,7 @@ pub(super) fn needs_history_page(
     let start = iids.partition_point(|iid| *iid < first);
     let end = iids.partition_point(|iid| *iid <= last);
     histories[start..end].iter().any(|history| match (history, newest) {
+        (SoughtHistory::Visible(history), _) if history.in_closure() => false,
         (SoughtHistory::Visible(history), Some(newest)) => {
             history.settled_system_from().is_none_or(|settled| newest >= settled)
         }
