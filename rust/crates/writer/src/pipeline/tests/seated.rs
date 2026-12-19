@@ -693,6 +693,32 @@ async fn a_crash_before_the_parkers_drop_leaves_the_segment_for_wake() {
 }
 
 #[tokio::test]
+async fn cold_woken_empty_segment_publishes_current_root_via_beacon() {
+    // Regression test for seed 24 (Bug #2): waking from `Head::Cold` opens an empty segment whose
+    // predecessor is `Predecessor::Checkpoint` rather than `Predecessor::Segment`. Calling
+    // `publish_current_root` before any write lands must order a bare Beacon first so Logkeeper
+    // certifies the new root on the active segment instead of failing with `rtdb/unknown-database`.
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before-cold-park")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    let mut woken = wake(&cell, &handle, sealed).await;
+    let epoch = woken.authority().unwrap();
+    let base = woken.db_log.seat().unwrap().segment().genesis.base;
+    assert!(woken.state().head < base, "woken segment must be empty before publish_current_root");
+
+    let published = woken.flush_writer().publish_current_root(epoch).await.unwrap();
+    assert!(published > base, "Beacon at base followed by RootPublish must advance past base");
+    let (_, newest) = woken.state().root_publishes.as_ref().expect("published root present");
+    assert_eq!(newest.at, published);
+    assert_eq!(newest.root_publish.through.0, base.0);
+}
+
+#[tokio::test]
 async fn a_committed_parked_checkpoint_reads_only_under_its_exact_quorum_fence() {
     use rtdb_log::{SegmentKeyState, SegmentRetirementProbe};
 

@@ -1424,6 +1424,25 @@ impl FlushWriter<'_> {
 
     pub(super) async fn publish_current_root(&mut self, writer_epoch: AppendAuthority) -> Result<Lsn> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
+        // An idle writer whose active segment holds no record yet (`head < segment.base`) and does not
+        // continue a sealed predecessor segment at `head` (for example after waking from `Head::Cold` or
+        // an empty-wake failover) has no position in its segment or sealed-predecessor list that Logkeeper
+        // can certify for a new root. Order a bare control Beacon first (matching `park_cold_with`) so the
+        // new root is certified on the current segment.
+        let needs_beacon = {
+            let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+            let stand = seat.stand();
+            let head = self.database.state().head;
+            head < stand.segment.genesis.base
+                && !matches!(
+                    stand.segment.genesis.predecessor,
+                    logkeeper_contract::Predecessor::Segment { base, end, .. }
+                        if base <= head && head == end
+                )
+        };
+        if needs_beacon {
+            self.database.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await?;
+        }
         self.publish_root(writer_epoch, RootCut::Head).await
     }
 
