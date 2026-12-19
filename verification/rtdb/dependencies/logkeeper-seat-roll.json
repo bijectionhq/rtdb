@@ -43,8 +43,8 @@
       ],
       "require": {
         "genesis readiness requires the key creation to have succeeded": "if created == members \\|\\| \\(last_attempt && created >= quorum\\) \\{\\s*if key_created \\{\\s*GenesisStep::Ready\\s*\\} else \\{\\s*GenesisStep::KeyFailed",
-        "the CAS law installs only on a win": "CasOutcome::Won => AfterCas \\{\\s*install: true,[^}]*\\},\\s*CasOutcome::Lost => AfterCas \\{\\s*install: false,[^}]*\\},\\s*CasOutcome::Ambiguous => AfterCas \\{\\s*install: false,",
-        "a losing hot genesis is a deferred orphan without an installed capability": "CasOutcome::Lost\\s+=>\\s+AfterCas\\s+\\{\\s+install:\\s+false,\\s+record_orphan:\\s+true,\\s+fence_unused:\\s+true,\\s+delete_orphans:\\s+false,\\s+\\},"
+        "the CAS law installs only on a win": "Verdict::Decided\\(CasDecision::Won\\) => AfterCas \\{\\s*install: true,[^}]*\\},\\s*Verdict::Decided\\(CasDecision::Lost\\) => AfterCas \\{\\s*install: false,[^}]*\\},\\s*Verdict::Pending \\| Verdict::Revoked => AfterCas \\{\\s*install: false,",
+        "a losing hot genesis is a deferred orphan without an installed capability": "Verdict::Decided\\(CasDecision::Lost\\)\\s+=>\\s+AfterCas\\s+\\{\\s+install:\\s+false,\\s+record_orphan:\\s+true,\\s+fence_unused:\\s+true,\\s+delete_orphans:\\s+false,\\s+\\},"
       }
     },
     {
