@@ -137,7 +137,7 @@ theorem acknowledged_erase_releases_every_missed_answer_before_its_cutoff
     releasedAt < entry.cutoff := by
   obtain ⟨bound, same, early⟩ := checked
   have equal := Option.some.inj same
-  unfold acknowledgeBy at early
+  simp only [acknowledgeBy, Time] at *
   omega
 
 theorem unavailable_witness_refuses_acknowledgement (entry : Entry) (margin : Nat) :
@@ -149,7 +149,7 @@ theorem a_witness_at_or_past_the_bound_refuses_acknowledgement {entry : Entry} {
     (late : acknowledgeBy entry margin ≤ upper) : ¬ acknowledgeable entry margin (some upper) := by
   rintro ⟨bound, same, early⟩
   have equal := Option.some.inj same
-  omega
+  exact Int.lt_irrefl _ (Int.lt_of_le_of_lt late (equal ▸ early))
 
 /-- Negative control: an erase with `T_INFLIGHT = MIN` that becomes visible at 35 s, after its
 15 s acknowledgement bound, lets an answer captured just before visibility be released past the

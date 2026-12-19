@@ -259,11 +259,11 @@ theorem next_after_removed (last first : Nat) (low high : List Nat)
     nextId (low ++ first :: high) (some last) = some first := by
   have found : (low ++ first :: high).find? (fun id => decide (last < id)) = some first := by
     induction low with
-    | nil => simp [List.find?, ahead]
+    | nil => simp [ahead]
     | cons i rest ih =>
       have old := passed i (by simp)
       have tail := ih (fun j hj => passed j (by simp [hj]))
-      simp [List.find?, Nat.not_lt.mpr old, tail]
+      simp [Nat.not_lt.mpr old, tail]
   simp only [nextId, found]
 
 theorem wrap_after_last (last first : Nat) (rest : List Nat)
@@ -277,7 +277,7 @@ theorem wrap_after_last (last first : Nat) (rest : List Nat)
     | cons i xs ih =>
       intro prior
       simp [List.find?, Nat.not_lt.mpr (prior i (by simp)), ih (fun j hj => prior j (by simp [hj]))]
-  simp only [nextId, missed _ passed]
+  simp only [nextId, missed _ passed, List.head?_cons]
 
 /-- A visit can lose an exact result before its payment CAS. A concurrent
 lookup supplies ownership only. Other conclusions use a post-fence read. -/
@@ -369,8 +369,8 @@ theorem foreign_native_unpaid (h other : Handle) (slot receipt : Slot)
       h.providerNamespace ≠ other.providerNamespace ∨ h.qualifiedKey ≠ other.qualifiedKey) :
     removes h slot ⟨receipt, openReply h other answer, base, result⟩ = false := by
   have mismatch : h.native ≠ other.native := by
-    simp only [Handle.native, Prod.mk.injEq]
     intro eq
+    simp only [Handle.native, Prod.mk.injEq] at eq
     rcases foreign with op | gen | ns | key
     · exact op eq.2.2.1
     · exact gen eq.2.2.2
@@ -1025,7 +1025,7 @@ theorem restarted_grant :
   exact (grant_requires_payments (book := book) (domain := 3) (pages := [finalPage])
     (start := 19) (stop := 20) (e := inventoryAt 21) (db := 1) (f := ⟨4,16,22⟩)
     (id := 4) (a := debtRow) (first := 3) (second := 3) (third := 3)
-    (by decide) (by decide) listed fresh rfl keyed (by simp [passes])).2
+    (by decide) (by decide) listed fresh rfl keyed (by simp [passes, debtRow])).2
 
 def residual (t : Nat) :=
   (remaining (earlier.uploads ++ debtRow.uploads) t).map Debt.handle

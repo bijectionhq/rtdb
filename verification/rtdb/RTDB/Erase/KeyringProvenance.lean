@@ -383,16 +383,10 @@ theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fi
     exact (show s.stored p = some q by rw [hq, hp]; exact existing)
   | publish o r k _ sealedUnder _ =>
     by_cases hk : k = r
-    · have h' : nameOn s.named r o q p = true := by
-        have g := h
-        simp only [ite_eq_right (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)] at g
-        exact g
+    · have h' : nameOn s.named r o q p = true := by simpa [hk] using h
       obtain ⟨hq, hp⟩ := nameOn_new h' fresh
       exact (show s.stored p = some q by rw [hq, hp, ← hk]; exact sealedUnder)
-    · have h' : s.named q p = true := by
-        have g := h
-        simp only [ite_eq_left (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)] at g
-        exact g
+    · have h' : s.named q p = true := by simpa [hk] using h
       rw [fresh] at h'
       cases h'
   | crash _ => simp [fresh] at h

@@ -140,13 +140,13 @@ theorem preserves {s t : State} (h : Step s t) (prior : ∃ g, s.due = some g) :
     ∃ g, t.due = some g := by
   cases h with
   | interrupt => exact prior
-  | retime s claim next =>
+  | retime claim next =>
     unfold retimeClaim
     split
     · exact ⟨next, rfl⟩
     · exact prior
   | change => exact prior
-  | finish s claim next r claimed accepted => exact ⟨next, rfl⟩
+  | finish _ next _ _ _ => exact ⟨next, rfl⟩
 
 theorem restart_discovery (run : Nat → State) (initial : ∃ g, (run 0).due = some g)
     (steps : ∀ i, Step (run i) (run (i + 1))) (n : Nat) :

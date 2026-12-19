@@ -801,8 +801,8 @@ def covers (a b : Bounds) : Bool :=
 
 theorem joined_covers_both (a b : Bounds) :
     covers (join a b) a = true ∧ covers (join a b) b = true := by
-  simp [covers, join]
-  <;> omega
+  exact ⟨decide_eq_true ⟨Nat.le_max_left _ _, Nat.le_max_left _ _, Nat.le_max_left _ _⟩,
+    decide_eq_true ⟨Nat.le_max_right _ _, Nat.le_max_right _ _, Nat.le_max_right _ _⟩⟩
 
 /-- One projection of ReceiptSweep/clock and its target register.
 The version abstracts the non-reused write identity and its conditional tag.
@@ -1338,7 +1338,7 @@ theorem empty_scan (floor : Option Int) (files : List (Option Int)) (w : Work) :
         exact absent h (by simp)
       constructor
       · rintro ⟨cleared, _⟩
-        unfold observe at cleared
+        simp only [observe] at cleared
         split at cleared <;> simp [empty] at cleared
       · intro clear
         exact (present clear.2).elim

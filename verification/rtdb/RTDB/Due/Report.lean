@@ -325,7 +325,7 @@ theorem a_row_deadline_fires_once_after_resume (r : Nat) (instant : Int) (n : Na
   | zero => simp [rowFiresWith, fire]
   | succ n ih => simp [List.replicate_succ, rowFiresWith, fire, ih]
 
-/-- The two index CAS operations racing after announcement of a fresh generation.
+/-! The two index CAS operations racing after announcement of a fresh generation.
 Tags are revision ordinals under X-2, so replacing an unchanged value advances the tag too.
 The queue may expose the announcement before the retimer runs. -/
 namespace Repair
