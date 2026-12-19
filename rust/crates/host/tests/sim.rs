@@ -8,6 +8,8 @@
 //! `Providers`; fault-free scenarios pass `FaultPlan::empty()`, and fixed fault cases assert both
 //! the fault's observable outcome and its replay trace entry.
 
+#[path = "support/history_law.rs"]
+mod history_law;
 mod support;
 
 use std::{
@@ -405,6 +407,21 @@ struct ObservedRead {
     rows: BTreeMap<i64, String>,
 }
 
+impl ObservedRead {
+    /// The read as `RTDB.System.Sim.CutObservation` sees it.
+    fn law(&self) -> history_law::CutObservation<'_> {
+        history_law::CutObservation {
+            reader: &self.reader,
+            floor_version: self.min_known_version,
+            floor_time: self.min_known_time.0,
+            cut_version: self.cut_version,
+            cut_time: self.cut_system_time.0,
+            rows: &self.rows,
+        }
+    }
+}
+
+/// Records what the clients were told; [`Self::verify_strict`] judges it by `RTDB.System.Sim.Linearized`.
 #[derive(Default)]
 struct LinearizabilityOracle {
     writes: Vec<CommittedWrite>,
@@ -432,111 +449,22 @@ impl LinearizabilityOracle {
             .map_or((0, Timestamp::MIN), |w| (w.version, w.system_time))
     }
 
+    /// `RTDB.System.Sim.Linearized` (`support/history_law.rs`): strictly increasing receipts, no read below its
+    /// causal floor, every read exactly its cut up to in-doubt values, and a complete quiescent read.
     fn verify_strict(&self, seed: u64, final_read: &ObservedRead) {
-        assert!(
-            !self.writes.is_empty(),
-            "seed {seed}: simulation produced no committed writes"
-        );
-
-        // 1. Strict bitemporal monotonicity across every observed write receipt.
-        let mut sorted = self.writes.clone();
-        sorted.sort_by_key(|w| w.version);
-        for pair in sorted.windows(2) {
-            let prev = &pair[0];
-            let next = &pair[1];
-            assert!(
-                prev.version < next.version,
-                "seed {seed}: duplicate or regressed write version: {prev:?} vs {next:?}"
-            );
-            assert!(
-                prev.system_time < next.system_time,
-                "seed {seed}: non-monotonic system_time: v{} ({:?}) -> v{} ({:?})",
-                prev.version,
-                prev.system_time,
-                next.version,
-                next.system_time
-            );
-        }
-
-        // 2. Every linearizable read must observe at least its causal floor and all committed writes <= cut_version.
-        let mut all_reads: Vec<&ObservedRead> = self.reads.iter().collect();
-        all_reads.push(final_read);
-        for read in all_reads {
-            assert!(
-                read.cut_version >= read.min_known_version,
-                "seed {seed}: linearizable read '{}' regressed version: cut={} < known={}",
-                read.reader,
-                read.cut_version,
-                read.min_known_version
-            );
-            assert!(
-                read.cut_system_time >= read.min_known_time,
-                "seed {seed}: linearizable read '{}' regressed system_time: cut={:?} < known={:?}",
-                read.reader,
-                read.cut_system_time,
-                read.min_known_time
-            );
-
-            // Reconstruct exact committed state at `read.cut_version`.
-            let mut expected = BTreeMap::<i64, String>::new();
-            for w in &sorted {
-                if w.version <= read.cut_version {
-                    expected.insert(w.key, w.value.clone());
-                }
-            }
-            for (k, expected_val) in &expected {
-                let observed = read.rows.get(k);
-                let allowed_in_doubt = self
-                    .in_doubt_values
-                    .get(k)
-                    .is_some_and(|vals| observed.is_some_and(|v| vals.contains(v)));
-                assert!(
-                    observed == Some(expected_val) || allowed_in_doubt,
-                    "seed {seed}: read '{}' at v{} missing/mismatched key {k}: expected={expected_val:?}, observed={observed:?}",
-                    read.reader,
-                    read.cut_version
-                );
-            }
-            for (k, obs_val) in &read.rows {
-                let matches_expected = expected.get(k) == Some(obs_val);
-                let matches_in_doubt = self
-                    .in_doubt_values
-                    .get(k)
-                    .is_some_and(|vals| vals.contains(obs_val));
-                assert!(
-                    matches_expected || matches_in_doubt,
-                    "seed {seed}: read '{}' at v{} observed phantom value ({k} -> {obs_val:?})",
-                    read.reader,
-                    read.cut_version
-                );
-            }
-        }
-
-        // 3. Final quiescent read must be >= highest committed version and contain every committed write.
-        let (max_ver, max_ts) = self.latest_committed();
-        assert!(
-            final_read.cut_version >= max_ver,
-            "seed {seed}: final read cut {} < max committed version {}",
-            final_read.cut_version,
-            max_ver
-        );
-        assert!(
-            final_read.cut_system_time >= max_ts,
-            "seed {seed}: final read time {:?} < max committed time {:?}",
-            final_read.cut_system_time,
-            max_ts
-        );
-        let mut expected_final = BTreeMap::<i64, String>::new();
-        for w in &sorted {
-            expected_final.insert(w.key, w.value.clone());
-        }
-        for (k, expected_val) in &expected_final {
-            let observed = final_read.rows.get(k);
-            assert_eq!(
-                observed,
-                Some(expected_val),
-                "seed {seed}: final quiescent read lost/diverged key {k}"
-            );
+        let receipts: Vec<history_law::Receipt> = self
+            .writes
+            .iter()
+            .map(|w| history_law::Receipt { key: w.key, value: w.value.clone(), version: w.version, time: w.system_time.0 })
+            .collect();
+        let law = history_law::Linearized {
+            receipts: &receipts,
+            in_doubt: &self.in_doubt_values,
+            reads: self.reads.iter().map(ObservedRead::law).collect(),
+            final_read: final_read.law(),
+        };
+        if let Err(violation) = law.judge() {
+            panic!("seed {seed}: {violation}");
         }
     }
 }
@@ -1618,7 +1546,8 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                 .await;
         oracle.verify_strict(seed, &final_read);
 
-        // Verify ordered-index agreement and bitemporal history non-overlap at quiescence.
+        // Quiescent reference checks: ordered-index agreement (`ReferenceAnswer`, no Lean clause), the history law over
+        // the bitemporal history, and transfer conservation.
         {
             let (mut session, _att) = try_open_session(&node2, "simdb", &catalog2, &effects).await.unwrap();
             let mut idx_rows = Vec::new();
@@ -1649,7 +1578,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                 "seed {seed}: ordered index disagrees with final quiescent base rows"
             );
 
-            // Check bitemporal history: every open version equals final_read and no two versions of one key overlap.
+            // Bitemporal history read back: versions tile per key and the open versions are the final quiescent read.
             let mut hist_cursor = session
                 .query_sql(
                     "SELECT _id, val, _system_from, _system_to FROM docs FOR SYSTEM_TIME ALL FOR VALID_TIME AS OF TIMESTAMP '2200-01-01T00:00:00Z'",
@@ -1657,7 +1586,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                 )
                 .await
                 .unwrap();
-            let mut by_key: BTreeMap<i64, Vec<(i64, Option<i64>, String)>> = BTreeMap::new();
+            let mut versions: Vec<history_law::Version> = Vec::new();
             while let Some(batch) = hist_cursor.next_batch().await.unwrap() {
                 let rb = batch.as_record_batch();
                 for row in 0..rb.num_rows() {
@@ -1675,38 +1604,22 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                         Value::Timestamp { value, .. } => Some(value),
                         other => panic!("expected nullable timestamp _system_to, got {other:?}"),
                     };
-                    by_key.entry(id).or_default().push((from, to, val));
+                    versions.push(history_law::Version { row: history_law::Row { id, val, n: 0 }, from, to });
                 }
             }
-            let mut open_from_hist = BTreeMap::new();
-            for (id, mut versions) in by_key {
-                versions.sort_by_key(|(from, _, _)| *from);
-                for pair in versions.windows(2) {
-                    let prev_to = pair[0].1.unwrap_or_else(|| {
-                        panic!("seed {seed}: _id {id} has open version before {:?}", pair[1]);
-                    });
-                    assert!(
-                        pair[0].0 < prev_to && prev_to <= pair[1].0,
-                        "seed {seed}: _id {id} overlapping/inverted versions: {:?} -> {:?}",
-                        pair[0],
-                        pair[1]
-                    );
-                }
-                for (_, to, val) in versions {
-                    if to.is_none() {
-                        assert!(
-                            open_from_hist.insert(id, val).is_none(),
-                            "seed {seed}: _id {id} has multiple open versions"
-                        );
-                    }
-                }
+            // `RTDB.System.Sim.HostHistory.versionsTile` and `currentIsOpen` over the history read back.
+            let final_rows: Vec<history_law::Row> = final_read
+                .rows
+                .iter()
+                .map(|(&id, val)| history_law::Row { id, val: val.clone(), n: 0 })
+                .collect();
+            if let Err(violation) =
+                history_law::versions_tile(&versions).and_then(|()| history_law::current_is_open(&versions, &final_rows))
+            {
+                panic!("seed {seed}: FOR SYSTEM_TIME ALL: {violation}");
             }
-            assert_eq!(
-                open_from_hist, final_read.rows,
-                "seed {seed}: FOR SYSTEM_TIME ALL open versions disagree with final quiescent read"
-            );
 
-            // Verify acct balance conservation across failover.
+            // `RTDB.System.Sim.HostHistory.conservedTransfers`: acct balances are conserved across failover.
             let mut bal_cursor = session.query_sql("SELECT bal FROM acct", vec![]).await.unwrap();
             let mut total_bal = 0i64;
             while let Some(batch) = bal_cursor.next_batch().await.unwrap() {
@@ -1718,7 +1631,17 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                     total_bal += b;
                 }
             }
-            assert_eq!(total_bal, 300, "seed {seed}: acct balance sum diverged from 300");
+            let balances = [history_law::Balance { label: "final-quiescent", cut: None, total: total_bal }];
+            let law = history_law::History {
+                attempts: &[],
+                versions: &[],
+                reads: Vec::new(),
+                balances: balances.into(),
+                opening_total: 300,
+            };
+            if let Err(violation) = law.conserved_transfers() {
+                panic!("seed {seed}: {violation}");
+            }
         }
         let final_rows = final_read.rows;
         log_phase("shutting down");

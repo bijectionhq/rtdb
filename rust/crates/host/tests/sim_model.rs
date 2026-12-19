@@ -5,14 +5,19 @@
 //! bitemporal history.
 //!
 //! Every write tags the version it creates with a value unique to that operation, so the history read back names, for
-//! each version, the operation that made it. The oracles then judge that history against what the clients were told:
+//! each version, the operation that made it. The oracle is the law `RTDB.System.Sim.HostHistory`
+//! (`verification/rtdb/RTDB/System/Sim/Oracles/HostHistory.lean`), executed clause by clause by
+//! `support/history_law.rs`; `verification/rtdb/TRACE.md` § Simulation oracles maps each clause to its guarantee:
 //!
-//! - acknowledged durability: an acknowledged write's version is in the history, at the acknowledged system time;
-//! - no phantom writes: no definitely refused write and no erased version ever appears;
-//! - serial history: per row, versions tile system time, and an increment's version is its predecessor's plus one;
-//! - exact cut: the current answer, and every `FOR SYSTEM_TIME AS OF` answer, equals the history sliced at that instant;
-//! - atomic transfers: every answer of the transfer table sums to the opening balance;
-//! - index agreement: an ordered read served by the declared index equals the reference ordering;
+//! - `acknowledgedDurable`: an acknowledged write's version is in the history, at the acknowledged system time;
+//! - `versionsHaveAuthors` and `erasedVersionsInvisible`: no definitely refused write and no erased version appears;
+//! - `versionsTile` and `incrementsFollow`: per row, versions tile system time, and an increment's version is its
+//!   predecessor's plus one;
+//! - `exactCuts` and `currentIsOpen`: the current answer, and every `FOR SYSTEM_TIME AS OF` answer, equals the history
+//!   sliced at that instant;
+//! - `conservedTransfers`: every answer of the transfer table sums to the opening balance;
+//! - index agreement (`ReferenceAnswer`, no Lean clause): an ordered or search read served by a declared index equals
+//!   the reference answer over the base rows;
 //! - no resurrection: all of the above still hold after a final flush, compaction and restart.
 //!
 //! `RTDB_SIM_MODEL_SEED=<n>` replays one seed; `RTDB_SIM_MODEL_SEEDS=<count>` sweeps seeds `1..=count`
@@ -34,8 +39,11 @@ use rtdb_value::{
     value::Value,
 };
 
+#[path = "support/history_law.rs"]
+mod history_law;
 #[path = "support/placed.rs"]
 mod placed;
+use history_law::{Row, Version};
 use placed::Placed;
 
 const DB: &str = "rtdb";
@@ -112,13 +120,6 @@ impl Op {
             Self::Erase { key } => vec![format!("ERASE FROM docs WHERE _id = {key}")],
         }
     }
-
-    fn tag(&self) -> Option<&str> {
-        match self {
-            Self::Insert { tag, .. } | Self::Increment { tag, .. } | Self::RollbackInsert { tag, .. } => Some(tag),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,18 +138,24 @@ struct Attempt {
     outcome: Outcome,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Row {
-    id: i64,
-    val: String,
-    n: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Version {
-    row: Row,
-    from: i64,
-    to: Option<i64>,
+impl Attempt {
+    /// The attempt as `RTDB.System.Sim.HostAttempt` sees it.
+    fn law(&self) -> history_law::Attempt {
+        let act = match &self.op {
+            Op::Insert { key, tag } => history_law::Act::Insert { key: *key, tag: tag.clone() },
+            Op::Increment { key, tag } => history_law::Act::Increment { key: *key, tag: tag.clone() },
+            Op::RollbackInsert { key, tag } => history_law::Act::RollbackInsert { key: *key, tag: tag.clone() },
+            Op::Delete { key } => history_law::Act::Delete { key: *key },
+            Op::Erase { key } => history_law::Act::Erase { key: *key },
+            Op::Transfer { .. } | Op::InteractiveTransfer { .. } => history_law::Act::Transfer,
+        };
+        let answer = match &self.outcome {
+            Outcome::Committed(at) => history_law::Answer::Committed(at.0),
+            Outcome::Refused(_) => history_law::Answer::Refused,
+            Outcome::InDoubt(_) => history_law::Answer::InDoubt,
+        };
+        history_law::Attempt { act, answer }
+    }
 }
 
 /// What the run saw, in a form two runs of one seed can be compared by.
@@ -789,202 +796,41 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
 }
 
 /// Judges every observation in `journal` against `history`, the database's own account of every version.
+/// Judges one phase's journal against the database's own history by `RTDB.System.Sim.HostHistory`
+/// (`support/history_law.rs`).
 fn judge(seed: u64, journal: &Journal, history: &[Version], phase: &str) {
-    let fail = |what: String| -> ! { panic!("seed {seed} [{phase}]: {what}\n(replay: RTDB_SIM_MODEL_SEED={seed})") };
-
-    // Erasures: the latest committed erase of each key, and the in-doubt ones.
-    let mut erased_at: BTreeMap<i64, i64> = BTreeMap::new();
-    let mut erase_in_doubt: BTreeSet<i64> = BTreeSet::new();
-    for attempt in &journal.attempts {
-        if let Op::Erase { key } = attempt.op {
-            match attempt.outcome {
-                Outcome::Committed(at) => {
-                    let entry = erased_at.entry(key).or_insert(at.0);
-                    *entry = (*entry).max(at.0);
-                }
-                Outcome::InDoubt(_) => {
-                    erase_in_doubt.insert(key);
-                }
-                Outcome::Refused(_) => {}
-            }
-        }
-    }
-    let touched_by_erase = |key: i64| erased_at.contains_key(&key) || erase_in_doubt.contains(&key);
-
-    // No erased version is visible.
-    for version in history {
-        if let Some(&at) = erased_at.get(&version.row.id) {
-            if version.from < at {
-                fail(format!("version {version:?} predates the erase of _id {} at {at} yet is still visible", version.row.id));
-            }
-        }
-    }
-
-    // Tags: each version names the operation that made it, exactly once.
-    let mut by_tag: BTreeMap<&str, &Version> = BTreeMap::new();
-    for version in history {
-        if let Some(previous) = by_tag.insert(version.row.val.as_str(), version) {
-            fail(format!("tag {} names two versions: {previous:?} and {version:?}", version.row.val));
-        }
-    }
-    let tags: BTreeMap<&str, Vec<&Attempt>> = journal.attempts.iter().filter_map(|a| a.op.tag().map(|t| (t, a))).fold(
-        BTreeMap::new(),
-        |mut acc, (tag, attempt)| {
-            acc.entry(tag).or_default().push(attempt);
-            acc
-        },
-    );
-    for (tag, version) in &by_tag {
-        let Some(attempts) = tags.get(tag) else { fail(format!("version {version:?} carries a tag no client wrote")) };
-        if attempts.iter().all(|a| matches!(a.outcome, Outcome::Refused(_))) {
-            fail(format!("version {version:?} was written by refused attempts {attempts:?}"));
-        }
-        let committed: Vec<i64> = attempts.iter().filter_map(|a| match a.outcome {
-            Outcome::Committed(at) => Some(at.0),
-            _ => None,
-        }).collect();
-        if let Some(&at) = committed.first() {
-            if version.from != at {
-                fail(format!("version {version:?} starts at {} but its write was acknowledged at {at}", version.from));
-            }
-        }
-    }
-
-    // Acknowledged durability: an acknowledged insert left its version; an acknowledged increment or delete of a row
-    // present just before it acted on that row. Note that a 0-row no-op UPDATE/DELETE returns the snapshot cut's
-    // `system_time` without minting a new timestamp, so a version whose `to == Some(at)` was already ended at `at`
-    // if another committed or in-doubt Delete/mutation on `key` acted at `at`.
-    let alive_before = |key: i64, at: i64| history.iter().find(|v| v.row.id == key && v.from < at && v.to.is_none_or(|to| at <= to));
-    let other_closed_key_at = |key: i64, at: i64, skip_tag: Option<&str>| {
-        journal.attempts.iter().any(|other| match (&other.op, &other.outcome) {
-            (Op::Delete { key: k }, Outcome::Committed(t)) if *k == key && t.0 == at => true,
-            (Op::Delete { key: k }, Outcome::InDoubt(_)) if *k == key => true,
-            (Op::Increment { key: k, tag } | Op::Insert { key: k, tag }, Outcome::Committed(t))
-                if *k == key && t.0 == at && Some(tag.as_str()) != skip_tag =>
-            {
-                true
-            }
-            _ => false,
-        })
-    };
-    for attempt in &journal.attempts {
-        let Outcome::Committed(at) = attempt.outcome else { continue };
-        let at = at.0;
-        match &attempt.op {
-            Op::Insert { key, tag } if !touched_by_erase(*key) => {
-                if !by_tag.contains_key(tag.as_str()) {
-                    fail(format!("acknowledged insert {attempt:?} left no version"));
-                }
-            }
-            Op::Increment { key, tag } if !touched_by_erase(*key) => {
-                if !by_tag.contains_key(tag.as_str()) {
-                    if let Some(present) = alive_before(*key, at) {
-                        let already_ended = present.to == Some(at) && other_closed_key_at(*key, at, Some(tag.as_str()));
-                        if !already_ended {
-                            fail(format!("acknowledged increment {attempt:?} left no version although {present:?} was present"));
-                        }
-                    }
-                }
-            }
-            Op::Delete { key } if !touched_by_erase(*key) => {
-                if let Some(present) = alive_before(*key, at) {
-                    if present.to != Some(at) {
-                        fail(format!("acknowledged delete {attempt:?} did not end {present:?} at its commit"));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    // Serial history: per row, versions do not overlap, and an increment's version follows its predecessor by one.
-    let mut per_key: BTreeMap<i64, Vec<&Version>> = BTreeMap::new();
-    for version in history {
-        per_key.entry(version.row.id).or_default().push(version);
-    }
-    let op_of = |tag: &str| tags.get(tag).and_then(|attempts| attempts.first()).map(|a| a.op.clone());
-    for (key, versions) in &per_key {
-        for pair in versions.windows(2) {
-            let (prev, next) = (pair[0], pair[1]);
-            let Some(prev_to) = prev.to else {
-                fail(format!("_id {key}: open version {prev:?} precedes {next:?}"));
-            };
-            if prev.from >= prev_to {
-                fail(format!("_id {key}: empty or inverted version {prev:?}"));
-            }
-            if prev_to > next.from {
-                fail(format!("_id {key}: versions overlap: {prev:?} then {next:?}"));
-            }
-            if let Some(Op::Increment { .. }) = op_of(&next.row.val) {
-                if prev_to != next.from {
-                    fail(format!("_id {key}: increment {next:?} starts after a gap from {prev:?}"));
-                }
-                if next.row.n != prev.row.n + 1 {
-                    fail(format!("_id {key}: lost update: {prev:?} then increment {next:?}"));
-                }
-            }
-        }
-        if let Some(first) = versions.first() {
-            if let Some(Op::Increment { .. }) = op_of(&first.row.val) {
-                if !touched_by_erase(*key) {
-                    fail(format!("_id {key}: the first version {first:?} is an increment of nothing"));
-                }
-            }
-        }
-        for version in versions {
-            if let Some(Op::Insert { .. }) = op_of(&version.row.val) {
-                if version.row.n != 0 {
-                    fail(format!("_id {key}: inserted version {version:?} does not hold n = 0"));
-                }
-            }
-        }
-    }
-
-    // Exact cut: every read equals the history sliced at its cut.
-    let slice = |at: Option<i64>| -> Vec<Row> {
-        let mut rows: Vec<Row> = history
+    let attempts: Vec<history_law::Attempt> = journal.attempts.iter().map(Attempt::law).collect();
+    let law = history_law::History {
+        attempts: &attempts,
+        versions: history,
+        reads: journal
+            .reads
             .iter()
-            .filter(|v| match at {
-                None => v.to.is_none(),
-                Some(at) => v.from <= at && v.to.is_none_or(|to| at < to),
-            })
-            .map(|v| v.row.clone())
-            .collect();
-        rows.sort();
-        rows
+            .map(|(label, cut, rows)| history_law::Read { label: label.as_str(), cut: *cut, rows: rows.as_slice() })
+            .collect(),
+        balances: journal
+            .balances
+            .iter()
+            .map(|(label, cut, total)| history_law::Balance { label: label.as_str(), cut: *cut, total: *total })
+            .collect(),
+        opening_total: ACCOUNTS * OPENING_BALANCE,
     };
-    for (label, at, rows) in &journal.reads {
-        let expected = slice(*at);
-        if at.is_some() && rows != &expected {
-            fail(format!("read {label} at {at:?} answered {rows:?}, the history holds {expected:?}"));
-        }
-        // A current read made during the run saw some cut: each row it saw is a version of the history.
-        if at.is_none() {
-            for row in rows {
-                if !history.iter().any(|v| &v.row == row) && !touched_by_erase(row.id) {
-                    fail(format!("read {label} answered {row:?}, which is no version of the history"));
-                }
-            }
-        }
-    }
-
-    // Atomic transfers.
-    for (label, at, balance) in &journal.balances {
-        if *balance != ACCOUNTS * OPENING_BALANCE {
-            fail(format!("transfer table read {label} at {at:?} sums to {balance}, not {}", ACCOUNTS * OPENING_BALANCE));
-        }
+    if let Err(violation) = law.judge() {
+        panic!("seed {seed} [{phase}]: {violation}\n(replay: RTDB_SIM_MODEL_SEED={seed})");
     }
 }
 
 async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
     let history = world.history().await;
     let current = world.rows_at(None).await;
+    if let Err(violation) = history_law::current_is_open(&history, &current) {
+        panic!("seed {} [{phase}]: {violation}", world.seed);
+    }
     let open: Vec<Row> = {
         let mut rows: Vec<Row> = history.iter().filter(|v| v.to.is_none()).map(|v| v.row.clone()).collect();
         rows.sort();
         rows
     };
-    assert_eq!(current, open, "seed {} [{phase}]: the current answer is not the history's open versions", world.seed);
     let mut by_index = world.indexed_order().await;
     let mut expected: Vec<(i64, i64)> = open.iter().map(|row| (row.n, row.id)).collect();
     expected.sort();

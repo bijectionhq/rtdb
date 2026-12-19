@@ -73,6 +73,7 @@ inductive OracleId where
   | authority | serving | failover | progress | durable | bounded | storage | fork
   | reads | time | keepers | loss | chain | idle | size | identity | security
   | erase | admission | stamp | clocks | outcomes | routing | churn
+  | history | linearizable
   deriving DecidableEq, Repr
 
 def oracleCatalog : List (OracleId × Stage) :=
@@ -84,7 +85,7 @@ def oracleCatalog : List (OracleId × Stage) :=
    (.identity, .phase1aRed), (.security, .endgame .security),
    (.erase, .phase1aRed), (.admission, .phase1aRed), (.stamp, .phase1aRed),
    (.clocks, .phase1aRed), (.outcomes, .phase1aRed), (.routing, .takeoverSwitch),
-   (.churn, .endgame .elasticity)]
+   (.churn, .endgame .elasticity), (.history, .phase1aRed), (.linearizable, .phase1aRed)]
 
 theorem all_oracles_catalogued (oracle : OracleId) : oracle ∈ oracleCatalog.map Prod.fst := by
   cases oracle <;> decide
