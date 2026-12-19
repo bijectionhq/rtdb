@@ -34,7 +34,10 @@ it (`Retention::expire_pins`, `settle_past_fence`). An arming whose fence has al
 (`check_arm`). `armed_waits_only_until_its_fence`: after any witness fold, no armed pin is past its fence. So an armed
 pin is a `Logkeeper.Settlement` waiting record, decided kept or released by its request's evidence and never left to its
 own expiry. `fence_settled_never_recorded`: once the fence settled `r`, no attempt of `r` applies while the freed
-placement would still hold. `unfenced_arm_lapses` is the control: without the fence settlement, an unanswered placement
+placement would still hold. `clock_keeps_settled`: a fence settles only pins whose current arming names a request past
+it, so a pin its request's receipt recorded is never freed by a fence; `place_never_rearms_a_placement` and
+`place_keeps_first_arming` keep a late duplicate placement or a second request from re-arming it (control
+`rearm_frees_a_recorded_pin`). `unfenced_arm_lapses` is the control: without the fence settlement, an unanswered placement
 stays armed past its fence until its expiry (Native 12 N12-01d).
 
 Premise G, stated and not modelled: the model's events are atomic folds. In RTDB a decision is staged after it is made,
@@ -116,6 +119,18 @@ def armedPast (s : State) : List Req :=
 /-- `PinFenceSettlement`: every request past its fence settles as a definite refusal. -/
 def settleFenced (s : State) : State := (armedPast s).foldl refuseState s
 
+/-- The pin a placement of `p` folds to (`fold_pin`, `renewed_arming`). A held pin keeps its first arming, and its
+fence with it; a held pin its request already settled may be armed afresh only on a commit (a release), never on a
+refusal, so a late duplicate of its placement never re-arms it. -/
+def placed (s : State) (p : Pin) : Pin :=
+  match s.pins.find? (·.name == p.name) with
+  | none => p
+  | some h =>
+    match h.settling, p.settling with
+    | some a, _ => { p with settling := some a, fence := h.fence }
+    | none, some (r, .commit) => { p with settling := some (r, .commit) }
+    | none, _ => { p with settling := none }
+
 inductive Event where
   | place (p : Pin)
   | decide (r : Req) (apply : Bool)
@@ -135,7 +150,7 @@ inductive Answer where
 def step (s : State) : Event → State × Answer
   | .place p =>
     if p.settling.isSome && decide (p.fence ≤ s.lo) then (s, .refused)
-    else ({ s with pins := p :: s.pins.filter (·.name ≠ p.name) }, .none)
+    else ({ s with pins := placed s p :: s.pins.filter (·.name ≠ p.name) }, .none)
   | .decide r apply =>
     match s.receipts.lookup r with
     | some b => (s, .replayed b)
@@ -461,6 +476,31 @@ theorem fence_settled_never_recorded (s : State) (t : Time) (r : Req) (p : Pin) 
     armed (Int.lt_of_le_of_lt rises within) (mem_armedPast (s := { s with lo := max s.lo t }) hp armed past)
   exact fenced_never_applies (fenced_of_mem (run_fences (step s (.clock t)).1 post _ mem) (Int.lt_of_lt_of_le within le))
 
+theorem foldl_keeps (rs : List Req) (s : State) (p : Pin) (hp : p ∈ s.pins)
+    (other : ∀ r ∈ rs, ∀ on, p.settling ≠ some (r, on)) : p ∈ (rs.foldl refuseState s).pins := by
+  induction rs generalizing s with
+  | nil => exact hp
+  | cons r rs ih =>
+    exact ih (refuseState s r) (refuseState_keeps hp (other r List.mem_cons_self))
+      (fun r' h => other r' (List.mem_cons_of_mem _ h))
+
+/-- A fence settles only pins whose current arming names a request past it: a pin its request already settled
+(disarmed, recorded) survives every witness fold, so "decided kept" is final. -/
+theorem clock_keeps_settled (s : State) (t : Time) (p : Pin) (hp : p ∈ s.pins) (settled : p.settling = none) :
+    p ∈ (step s (.clock t)).1.pins :=
+  foldl_keeps (armedPast { s with lo := max s.lo t }) { s with lo := max s.lo t } p hp
+    (fun _ _ on e => by rw [settled] at e; cases e)
+
+/-- A late duplicate of a placement never re-arms a pin its request already settled. -/
+theorem place_never_rearms_a_placement (s : State) (p h : Pin) (r : Req) (hfind : s.pins.find? (·.name == p.name) = some h)
+    (settled : h.settling = none) (asked : p.settling = some (r, .refusal)) : (placed s p).settling = none := by
+  simp [placed, hfind, settled, asked]
+
+/-- A held pin keeps its first arming: a second request never re-arms it. -/
+theorem place_keeps_first_arming (s : State) (p h : Pin) (a : Req × SettlesOn)
+    (hfind : s.pins.find? (·.name == p.name) = some h) (armed : h.settling = some a) : (placed s p).settling = some a := by
+  simp [placed, hfind, armed]
+
 /-- Completeness: a witness fold that passes no fence settles nothing. -/
 theorem clock_before_every_fence (s : State) (t : Time) (none : armedPast { s with lo := max s.lo t } = []) :
     (step s (.clock t)).1.pins = s.pins := by
@@ -547,9 +587,35 @@ theorem unfenced_arm_lapses : placement ∈ (runNoFence start unanswered).pins :
 /-- With it, the same schedule frees the placement at the fence and fences its request. -/
 theorem fence_settles_the_unanswered : (run start unanswered).pins = [] ∧ fenced (run start unanswered) 1 = true := by decide
 
+/-! ## Control: a placement that takes the last arming frees a recorded pin at the fence -/
+
+/-- The register before `renewed_arming`: a placement replaces the held pin, arming included. -/
+def stepRearm (s : State) : Event → State × Answer
+  | .place p =>
+    if p.settling.isSome && decide (p.fence ≤ s.lo) then (s, .refused)
+    else ({ s with pins := p :: s.pins.filter (·.name ≠ p.name) }, .none)
+  | e => step s e
+
+def runRearm (s : State) : List Event → State
+  | [] => s
+  | e :: es => runRearm (stepRearm s e).1 es
+
+/-- `placement` is sent, its request 1 applies and records it, then a delayed duplicate of the placement folds, then the
+bound passes request 1's fence. -/
+def duplicated : List Event := [.place placement, .decide 1 true, .place placement, .clock 7]
+
+/-- Taking the last arming re-arms the recorded pin on request 1, and the fence frees it although request 1 applied. -/
+theorem rearm_frees_a_recorded_pin :
+    (runRearm start duplicated).pins = [] ∧ (runRearm start duplicated).receipts.lookup 1 = some true := by decide
+
+/-- Keeping the first arming leaves the recorded pin held, disarmed. -/
+theorem first_arming_keeps_the_recorded_pin :
+    (run start duplicated).pins = [{ placement with settling := none }] := by decide
+
 #print axioms freed_placement_never_recorded
 #print axioms applied_records
 #print axioms armed_waits_only_until_its_fence
 #print axioms fence_settled_never_recorded
+#print axioms clock_keeps_settled
 
 end RTDB.Core.PinSettlement

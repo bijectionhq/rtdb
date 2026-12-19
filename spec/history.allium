@@ -656,7 +656,9 @@ rule PinReceiptSettlement {
     -- Every staging of a record settles the pins it arms (rtdb_history::history_pin::settle_pin), so the writer, its followers and every replay settle alike.
     -- A definite refusal that folds no receipt settles by PinRefusalFence: an answered refusal, or an error refusal the adapter fixes as not applied.
     -- An ambiguous error (MayHaveApplied) settles nothing: the pins wait for a definite answer to a retry under the same key, or the arm's fence (PinFenceSettlement), never their expiry.
-    -- A renewal that arms nothing keeps the arming; a pin is never disarmed by a request. Unarmed pins settle only as before.
+    -- A renewal keeps a held pin's first arming until its own request settles it, so no second request re-arms it; a renewal that arms nothing keeps it too. A pin is never disarmed by a request.
+    -- A held pin its request already settled may be armed afresh only on commit (the release a later request asks for), never on refusal: a delayed duplicate of its placement never re-arms a pin its request's receipt recorded (rtdb_history::history_pin::renewed_arming).
+    -- Unarmed pins settle only as before.
     -- Lean Bijection.Laws.Lease: no_token_outlives_its_refusal, the register settling by receipt over every schedule.
     when: PinReceiptFolded(pin, settles_on, applied)
     ensures:
