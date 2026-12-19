@@ -442,6 +442,7 @@ entity PublicationReceipt {
 -- It reopens the exact live generation of its own region before decrypting each object, and opens only that region's seals.
 -- The checked image verifies the certified base and contiguous suffix, applies later closure effects and compares the family revision again at exposure.
 -- The reader is judged before and after each object read on a fresh keeper round, so a reply is kept only if the read ended before the grant did.
+-- The regional opening, the exposure's image and the source lineage key are likewise kept only if a keeper round begun after the act still admits the reader.
 -- Exposure admits the reader on a fresh keeper round, checks the settled loss fence and records the replacement's exact custody before the image can be installed.
 -- Control has no keepers and judges no reader time: the designated recovery node admits the reader before it opens, exposes or bears anything.
 -- The replacement accepts the checked history under its fresh authority and seals it under its own keys.

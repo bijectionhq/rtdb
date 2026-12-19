@@ -287,7 +287,8 @@ impl PartnerRecovery {
         if opening.family.region() != self.region {
             return Err(out_of_scope("Family material is outside the admitted recovery region"));
         }
-        Ok((opening, prefix, expires_at))
+        // The round before the open refuses early; one begun after the open completed admits it.
+        Ok((fence.keep_after(self.clock.as_ref(), opening).await?, prefix, expires_at))
     }
 }
 
@@ -333,6 +334,8 @@ impl PartnerNode for PartnerRecovery {
             self.clock.as_ref(),
         ).await?;
         let lineage = opening.authority.inherited_lineage(&database.bucket, self.clock.round().await?).await?;
+        // A round begun after the key was read admits it; on refusal the key is dropped before the birth wraps it.
+        let lineage = fence.keep_after(self.clock.as_ref(), lineage).await?;
         let binding = image.check_certified(database)?;
         let (_, logical) = RecoveryImage::cut(&image);
         let born = self.plane.bear(ReplacementBirth {

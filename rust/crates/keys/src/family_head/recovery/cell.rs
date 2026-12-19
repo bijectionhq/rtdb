@@ -478,6 +478,14 @@ impl WriterFence {
     pub fn admit_reader(&self, now: OnlineBounds) -> Result<()> {
         reader_live(self.reader_expires_at, now)
     }
+
+    /// Keeps `done`, the result of an act the reader just completed, only if a round of `clock` begun after it still
+    /// admits the reader: Logkeeper's `Lease.use_precedes_end` covers an act at or before the admitting round's start, so
+    /// a round taken before the act only refuses early. On refusal `done` is dropped.
+    pub async fn keep_after<T>(&self, clock: &dyn KeeperClock, done: T) -> Result<T> {
+        self.admit_reader(clock.round().await?)?;
+        Ok(done)
+    }
 }
 
 /// Whether a reader whose grant ends at `expires_at` may read on `now`, a fresh online keeper round: Logkeeper's
@@ -487,7 +495,10 @@ impl WriterFence {
 /// a round that truly began before the grant ended, whatever any host clock reads. `Past` and `Undetermined` refuse
 /// `KeyExpired`: a round that straddles the expiry admits nothing. The verdict is true only at its own round
 /// (`before_forget_false`), so every admission takes a fresh one ([`KeeperClock::round`]); this is the holder's half of
-/// the grant as a Logkeeper `Lease` (`Lease.usable`, `use_precedes_end`).
+/// the grant as a Logkeeper `Lease` (`Lease.usable`, `use_precedes_end`). That law covers an act at or before the start
+/// of the admitting round (`Lease.Independence.use_after_round_serves_late`), so each act is admitted on a round begun
+/// after it completed and its result is discarded on refusal: each object read (`ScopedReader`), the regional open, the
+/// exposure's image and the lineage key read. A round before an act only refuses early.
 pub fn reader_live(expires_at: Timestamp, now: OnlineBounds) -> Result<()> {
     match IrreversibleDeadline::at(expires_at.0).judge(now.into_bounded_interval()) {
         DeadlineVerdict::NotYet => Ok(()),
@@ -523,6 +534,16 @@ pub mod keeper_rounds {
     /// A [`super::KeeperClock`] answering [`round_at`] the instant it holds.
     #[derive(Clone)]
     pub struct KeeperAt(pub Arc<AtomicI64>);
+
+    /// A [`super::KeeperClock`] whose every round answers `step` later than the one before, from `next`.
+    pub struct KeeperSteps { pub next: AtomicI64, pub step: i64 }
+
+    #[async_trait::async_trait]
+    impl super::KeeperClock for KeeperSteps {
+        async fn round(&self) -> Result<OnlineBounds> {
+            Ok(round_at(self.next.fetch_add(self.step, Ordering::SeqCst)))
+        }
+    }
 
     #[async_trait::async_trait]
     impl super::KeeperClock for KeeperAt {
@@ -791,6 +812,24 @@ mod tests {
         ).unwrap();
         assert!(straddling.earliest_end_us() < expiry.0 && straddling.latest_begin_us() >= expiry.0);
         assert!(reader_live(expiry, straddling).unwrap_err().is(&expired), "a round that straddles the expiry admits nothing");
+    }
+
+    #[tokio::test]
+    async fn an_act_is_kept_only_if_a_round_begun_after_it_still_admits_the_reader() {
+        use keeper_rounds::KeeperSteps;
+        let loss = RegionLoss {
+            operation: Uuid::from_u128(12), source_cell: "source".into(), replacement_cell: "replacement".into(),
+            partner_region: "west".into(), manifest_digest: [17; 32], expected_writer_generation: NonZeroU64::new(4).unwrap(),
+        };
+        let fence = WriterFence { loss, generation: NonZeroU64::new(5).unwrap(), reader_expires_at: Timestamp(500) };
+        let crossing = KeeperSteps { next: std::sync::atomic::AtomicI64::new(499), step: 1 };
+        fence.admit_reader(crossing.round().await.unwrap()).unwrap();
+        let expired = Kind::NotFound(NotFoundKind::KeyExpired);
+        assert!(fence.keep_after(&crossing, "opened").await.unwrap_err().is(&expired),
+            "an act admitted before it began but completed at the expiry is dropped");
+        let inside = KeeperSteps { next: std::sync::atomic::AtomicI64::new(497), step: 1 };
+        fence.admit_reader(inside.round().await.unwrap()).unwrap();
+        assert_eq!(fence.keep_after(&inside, "opened").await.unwrap(), "opened");
     }
 
     #[tokio::test]

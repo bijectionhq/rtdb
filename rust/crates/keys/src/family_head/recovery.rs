@@ -936,7 +936,9 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
         match authority.register_exposure(RecoveryExposure {
             cut, region: regional, fence: request.fence, observed_family: opening.observed, replacement: request.member, now,
         }).await? {
-            Exposure::Registered => return Ok(image),
+            // A round begun after the registration admits the image, dropped on refusal; the registration stays, as a
+            // record of custody.
+            Exposure::Registered => return request.fence.keep_after(clock, image).await,
             Exposure::HeadChanged => continue,
         }
     }
