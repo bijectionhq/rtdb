@@ -1328,6 +1328,22 @@ impl WriterCore {
         self.resolve_admitted_serial_transaction(request, order, premises, None, None).await
     }
 
+    /// An answered (unrecorded) refusal folds no receipt, so the history pins armed to be freed by its refusal are
+    /// released by a logged `HistoryPinReleased` before the answer goes out: no pin outlives its settling request,
+    /// whatever its holder does next (Bijection.Laws.Lease `no_token_outlives_its_refusal`).
+    async fn release_refusal_armed_pins(&mut self, request: &GuardedWrite) -> Result<()> {
+        let armed = self.state().transactions.head().meta.refusal_armed_pins(request.key.as_bytes());
+        if armed.is_empty() {
+            return Ok(());
+        }
+        let writer = self.authority()?;
+        let sections = armed.into_iter()
+            .map(|name| rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name })
+                .map(|section| section.into_untyped()))
+            .collect::<Result<Vec<_>>>()?;
+        self.writes().append_sections(writer, rtdb_history::Entry::new(sections)?).await
+    }
+
     async fn resolve_admitted_serial_transaction(
         &mut self,
         request: &GuardedWrite,
@@ -1373,6 +1389,9 @@ impl WriterCore {
                 Planned::Answer(_) => error,
                 Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
             });
+        }
+        if matches!(planned, Planned::Answer(_)) {
+            self.release_refusal_armed_pins(request).await?;
         }
         let write = match planned {
             Planned::Answer(receipt) => {

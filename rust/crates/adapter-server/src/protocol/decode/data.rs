@@ -309,10 +309,13 @@ pub struct DecodedPinFeed {
 }
 
 pub enum PinFeedOrder {
-    Record(FeedPinRequest),
+    /// The pin, and the submission whose receipt settles it when the request arms one.
+    Record(FeedPinRequest, Option<typed_wire::FeedPinSettlement>),
     MissingExpiry,
     /// The request names no register class (R45).
     Unclassed,
+    /// The request arms a settlement that names no valid retry identity or no freeing receipt.
+    InvalidSettlement,
     UnboundDatabase,
 }
 
@@ -323,8 +326,12 @@ impl From<&proto::PinFeedRequest> for DecodedPinFeed {
         } else if rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_err() {
             PinFeedOrder::Unclassed
         } else {
-            // With an expiry and a class, the codec can refuse only the database identifier.
-            FeedPinRequest::try_from(request).map_or(PinFeedOrder::UnboundDatabase, PinFeedOrder::Record)
+            match typed_wire::feed_pin_settlement(request) {
+                // With an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
+                Ok(settlement) => FeedPinRequest::try_from(request)
+                    .map_or(PinFeedOrder::UnboundDatabase, |hold| PinFeedOrder::Record(hold, settlement)),
+                Err(_) => PinFeedOrder::InvalidSettlement,
+            }
         };
         Self { name: request.database.clone(), reply_id: request.database_id.clone(), order }
     }

@@ -2108,7 +2108,7 @@ impl TransactState {
             write_admission: tx.write_admission.as_ref(),
             text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
             row_addresses: RecordRowAddresses::Replay(tx.appended.as_ref().and_then(|sections| sections.row_addresses.as_ref())),
-            erase_by: receipt.erasure,
+            erase_by: receipt.erasure, settles: &receipt,
         };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
@@ -2324,6 +2324,7 @@ pub(crate) fn prepare(
                 write_admission: tx.write_admission.as_ref(),
                 text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
                 row_addresses: RecordRowAddresses::Author(receipt_keys.as_ref()), erase_by: tx.receipt.erasure,
+                settles: &tx.receipt,
             };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.

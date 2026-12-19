@@ -105,6 +105,7 @@ impl Forks<'_> {
         let pin = rtdb_fold_persisted::sections::HistoryPin {
             name, time: time.unwrap_or(Timestamp::MIN).0, expires: window.expires.0, after: Some(after),
             original_at, cursor_started: Some(started.0), class: PinClass::Read,
+            settling: None,
         };
         let enrollment = self.database.writes().order_cursor_pin(epoch, pin, append_before).await?;
         Ok(CursorPinGrant {
@@ -120,11 +121,11 @@ impl Forks<'_> {
     /// A named time pin outlives its caller until its expiry, so it is a durable hold (R45).
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HistoryPinState> {
         self.database.refresh().await?;
-        self.pin_from(name, time, expires, None, PinClass::Durable).await
+        self.pin_from(name, time, expires, None, PinClass::Durable, None).await
     }
 
     async fn pin_from(
-        &mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>, class: PinClass,
+        &mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>, class: PinClass, settling: Option<rtdb_history::history_pin::PinSettling>,
     ) -> Result<HistoryPinState> {
         Box::pin(async move {
             let writer_epoch = self.database.authority()?;
@@ -147,6 +148,7 @@ impl Forks<'_> {
             let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
                 class,
+                settling,
             })?.into_untyped();
             let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
             let held = pinned.pin(name).map(|held| HistoryPinState { at: original_at, ..held })
@@ -156,6 +158,7 @@ impl Forks<'_> {
                 original_at: held.at.map(rtdb_value::coord::Version),
                 cursor_started: None,
                 class,
+                settling,
             })?.into_untyped();
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             Ok(held)
@@ -185,19 +188,25 @@ impl Forks<'_> {
     /// Refuses as [`Forks::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
     /// exactly rather than by the cursor's batch time, or for a name live in the other register class.
     /// The hold counts in `class`, the register class its holder declared (R45).
-    pub async fn pin_feed(&mut self, name: &str, after: u64, until: Timestamp, class: PinClass) -> Result<rtdb_value::coord::TimedCut> {
+    /// `settling` arms the submission whose receipt settles the hold ([`rtdb_history::history_pin::settle_pin`]); a
+    /// repeat that arms another settlement appends a renewal whatever its expiry.
+    pub async fn pin_feed(
+        &mut self, name: &str, after: u64, until: Timestamp, class: PinClass, settling: Option<rtdb_history::history_pin::PinSettling>,
+    ) -> Result<rtdb_value::coord::TimedCut> {
         self.database.refresh().await?;
         let existing = self.database.head().meta.pin(name);
         let held = match existing {
             Some(held) => {
-                if let Some(until) = feed_renewal(name, held, after, until, class)? {
-                    self.pin_from(name, held.time, until, Some(after), class).await?;
+                let extended = feed_renewal(name, held, after, until, class)?;
+                let arms = settling.is_some() && settling != held.settling;
+                if extended.is_some() || arms {
+                    self.pin_from(name, held.time, extended.unwrap_or(held.expires), Some(after), class, settling).await?;
                 }
                 held
             }
             None => {
                 let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
-                self.pin_from(name, time, until, Some(after), class).await?;
+                self.pin_from(name, time, until, Some(after), class, settling).await?;
                 self.database.head().meta.pin(name).ok_or_else(pin_unknown)?
             }
         };

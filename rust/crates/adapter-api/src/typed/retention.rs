@@ -1,6 +1,6 @@
 //! The typed data-plane codec for a feed history pin and the pin register it is counted in.
 
-use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinLimits, PinOccupancy, PinRegister};
+use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinLimits, PinOccupancy, PinRegister, SettlesOn};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
 
@@ -25,6 +25,22 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
             class,
         })
     }
+}
+
+/// A feed pin's settling submission, before scoping its retry identity to the authenticated principal.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FeedPinSettlement {
+    pub retry_key: rtdb_value::retry_identity::RetryIdentity,
+    pub on: SettlesOn,
+}
+
+/// The settlement a pin request arms, if any. A settlement names a retry identity and which receipt frees the pin.
+pub fn feed_pin_settlement(request: &PinFeedRequest) -> Result<Option<FeedPinSettlement>, Status> {
+    let Some(settlement) = &request.settlement else { return Ok(None) };
+    let retry_key = super::submit::retry_key_from_wire(settlement.retry_key.as_ref())?;
+    let on = SettlesOn::from_number(settlement.settles_on)
+        .map_err(|_| invalid_request_status("adapter feed pin settlement must name the receipt that frees it"))?;
+    Ok(Some(FeedPinSettlement { retry_key, on }))
 }
 
 const CLASSES: [PinClass; 3] = [PinClass::Read, PinClass::Durable, PinClass::System];

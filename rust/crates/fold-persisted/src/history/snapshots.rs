@@ -330,6 +330,8 @@ impl Schema for Retention {
                 original_at: pin.at,
                 cursor_started_at_micros: pin.cursor_started.map(|time| time.0),
                 pin_class: Some(pin.class.number()),
+                settling_request: pin.settling.map(|settling| settling.request.to_vec()),
+                settles_on: pin.settling.map(|settling| settling.on.number()),
             }).collect(),
             window_micros: Some(self.window_micros),
             raised_position: self.raised.map(|raised| raised.position),
@@ -369,6 +371,7 @@ impl Schema for Retention {
                 after: pin.after,
                 cursor_started: pin.cursor_started_at_micros.map(Timestamp),
                 class: rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?,
+                settling: crate::sections::settling_of(pin.settling_request, pin.settles_on)?,
             };
             if pins.insert(name, held).is_some() {
                 return Err(invalid("A retention snapshot names a pin twice"));
@@ -1185,10 +1188,11 @@ mod tests {
     fn retention_erasure_witness_and_catalog_round_trip() -> Result<()> {
         let mut retention = Retention::default();
         retention.set_window(60_000_000)?;
-        retention.apply_pin("nightly".into(), HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable }, None, rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
+        retention.apply_pin("nightly".into(), HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable, settling: None }, None, rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
         let window = rtdb_history::history_pin::CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?;
         retention.apply_cursor_pin("cursor".into(), HistoryPinState {
             time: Timestamp(10), expires: window.expires, at: Some(4), after: Some(3), cursor_started: Some(Timestamp(20)), class: rtdb_history::history_pin::PinClass::Read,
+            settling: None,
         }, 4, Some(Timestamp(20)), rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
         let hold = ScopedHold {
             id: [8; 16], owner: [7; 32], basis: Basis::new([1; 16], 2), valid_at: Timestamp(5), expires_at: Timestamp(50),

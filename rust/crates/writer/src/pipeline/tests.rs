@@ -4931,10 +4931,10 @@ async fn a_feed_hold_pins_the_cursors_batch_and_is_recorded_after_it() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let first = writer.apply_transaction(&put(1, 1, "held")).await.unwrap();
     let after = first.basis.position();
-    let recorded = writer.forks().pin_feed("feed", after, longest(first.system_time), rtdb_history::history_pin::PinClass::Read).await.unwrap();
+    let recorded = writer.forks().pin_feed("feed", after, longest(first.system_time), rtdb_history::history_pin::PinClass::Read, None).await.unwrap();
     assert!(recorded.basis.position() > after, "the hold is recorded after its cursor");
     assert_eq!(writer.head().meta.pin("feed").map(|pin| pin.time), Some(first.system_time));
-    let beyond = writer.forks().pin_feed("late", after, Timestamp(longest(first.system_time).0 + 1), rtdb_history::history_pin::PinClass::Read).await.unwrap_err();
+    let beyond = writer.forks().pin_feed("late", after, Timestamp(longest(first.system_time).0 + 1), rtdb_history::history_pin::PinClass::Read, None).await.unwrap_err();
     assert_eq!(beyond.code.name, rtdb_value::error::PIN_OUT_OF_WINDOW);
 }
 
@@ -4944,19 +4944,19 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let first = writer.apply_transaction(&put(1, 1, "held")).await.unwrap();
-    let recorded = writer.forks().pin_feed("feed", first.basis.position(), longest(first.system_time), rtdb_history::history_pin::PinClass::Read).await.unwrap();
+    let recorded = writer.forks().pin_feed("feed", first.basis.position(), longest(first.system_time), rtdb_history::history_pin::PinClass::Read, None).await.unwrap();
     let second = writer.apply_transaction(&put(2, 2, "later")).await.unwrap();
-    let repeated = writer.forks().pin_feed("feed", first.basis.position(), longest(first.system_time), rtdb_history::history_pin::PinClass::Read).await.unwrap();
+    let repeated = writer.forks().pin_feed("feed", first.basis.position(), longest(first.system_time), rtdb_history::history_pin::PinClass::Read, None).await.unwrap();
     assert_eq!(repeated, recorded, "a retry answers with the cut of the hold's own record");
     assert_eq!(writer.head().cut().basis.position(), second.basis.position(), "a retry appends nothing");
-    let moved = writer.forks().pin_feed("feed", second.basis.position(), longest(second.system_time), rtdb_history::history_pin::PinClass::Read).await.unwrap_err();
+    let moved = writer.forks().pin_feed("feed", second.basis.position(), longest(second.system_time), rtdb_history::history_pin::PinClass::Read, None).await.unwrap_err();
     assert_eq!(moved.code.name, rtdb_value::error::PIN_CONFLICT);
     assert_eq!(moved.category(), rtdb_value::error::AnomalyCategory::Incorrect);
     drop(writer);
 
     let mut reopened = cell.writer(DATABASE, 2).await;
     assert_eq!(
-        reopened.forks().pin_feed("feed", first.basis.position(), longest(first.system_time), rtdb_history::history_pin::PinClass::Read).await.unwrap(), recorded,
+        reopened.forks().pin_feed("feed", first.basis.position(), longest(first.system_time), rtdb_history::history_pin::PinClass::Read, None).await.unwrap(), recorded,
         "replay folds the record's position into the pin",
     );
 }
@@ -4974,12 +4974,12 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     let after = first.basis.position();
     let first_until = Timestamp(first.system_time.0 + 1_000_000);
     let renewed_until = Timestamp(first.system_time.0 + 3_000_000);
-    let recorded = writer.forks().pin_feed("feed", after, first_until, rtdb_history::history_pin::PinClass::Read).await.unwrap();
+    let recorded = writer.forks().pin_feed("feed", after, first_until, rtdb_history::history_pin::PinClass::Read, None).await.unwrap();
     cell.at(first_until.0 + 1_000_000);
     let writer_epoch = writer.authority().unwrap();
     writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
     assert!(writer.head().meta.witnessed_lo().unwrap() < first_until);
-    assert_eq!(writer.forks().pin_feed("feed", after, renewed_until, rtdb_history::history_pin::PinClass::Read).await.unwrap(), recorded);
+    assert_eq!(writer.forks().pin_feed("feed", after, renewed_until, rtdb_history::history_pin::PinClass::Read, None).await.unwrap(), recorded);
     let renewed_head = writer.head().applied_version();
     let witnessed = writer.head().meta.witnessed_lo().unwrap();
     assert!(first_until <= witnessed && witnessed < renewed_until);
@@ -4987,11 +4987,11 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     assert_eq!(writer.head().cut().basis, first.basis);
 
     for until in [first_until, renewed_until] {
-        assert_eq!(writer.forks().pin_feed("feed", after, until, rtdb_history::history_pin::PinClass::Read).await.unwrap(), recorded);
+        assert_eq!(writer.forks().pin_feed("feed", after, until, rtdb_history::history_pin::PinClass::Read, None).await.unwrap(), recorded);
         assert_eq!(writer.head().applied_version(), renewed_head);
     }
     let beyond = Timestamp(longest(first.system_time).0 + 1);
-    let refused = writer.forks().pin_feed("feed", after, beyond, rtdb_history::history_pin::PinClass::Read).await.unwrap_err();
+    let refused = writer.forks().pin_feed("feed", after, beyond, rtdb_history::history_pin::PinClass::Read, None).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::PIN_OUT_OF_WINDOW);
     assert_eq!(writer.head().applied_version(), renewed_head);
     assert_eq!(writer.head().meta.pin("feed").unwrap().expires, renewed_until);
@@ -5007,7 +5007,7 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     assert_eq!(floor.position, after);
     assert!(watched.has_changed().unwrap(), "the raise wakes a change feed's floor watch");
     assert_eq!(*watched.borrow(), floor.position);
-    assert_eq!(writer.forks().pin_feed("feed", after, renewed_until, rtdb_history::history_pin::PinClass::Read).await.unwrap(), recorded);
+    assert_eq!(writer.forks().pin_feed("feed", after, renewed_until, rtdb_history::history_pin::PinClass::Read, None).await.unwrap(), recorded);
 }
 
 #[tokio::test]

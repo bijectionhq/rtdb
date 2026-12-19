@@ -1324,6 +1324,7 @@ mod tests {
             after: None,
             original_at: None,
             cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
+            settling: None,
         };
         let mut pin_write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         pin_write.entry.sections = rtdb_history::Entry::single(&pin).unwrap();

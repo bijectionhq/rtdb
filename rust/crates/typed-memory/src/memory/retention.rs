@@ -193,6 +193,7 @@ impl MemoryDatabase {
         let held = HistoryPinState {
             time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at),
             after: Some(cursor.version().0), cursor_started: Some(started), class: PinClass::Read,
+            settling: None,
         };
         let held = fold_pin(&name, held, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
         self.retention.holds.insert(name.clone(), held);
@@ -309,6 +310,7 @@ impl MemoryDatabase {
         let at = self.next_cut(time)?;
         let pin = HistoryPinState {
             time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
+            settling: None,
         };
         check_window(pin)?;
         let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;

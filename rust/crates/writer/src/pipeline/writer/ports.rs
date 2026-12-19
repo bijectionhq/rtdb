@@ -71,7 +71,7 @@ pub(super) enum WriterControl {
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     AdapterAcknowledgedCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
-    HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, reply: Reply<Cut> },
+    HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, settling: Option<rtdb_history::history_pin::PinSettling>, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
     OpenReactionLane {
         address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
@@ -377,8 +377,8 @@ impl WriterControl {
                 let result = db.require_scope_in_pool(writer_epoch, pool.as_deref()).await;
                 finish(db, status, reply, result);
             }
-            Self::HoldFeed { name, after, until, class, reply } => {
-                let result = db.forks().pin_feed(&name, after, until, class).await;
+            Self::HoldFeed { name, after, until, class, settling, reply } => {
+                let result = db.forks().pin_feed(&name, after, until, class, settling).await;
                 finish(db, status, reply, result);
             }
             Self::UpdateCursorPin { name, command, reply } => {
@@ -919,9 +919,9 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::RequireScopeInPool { writer_epoch, pool, reply }).await
     }
 
-    pub async fn pin_feed(&self, name: &str, after: u64, until: Timestamp, class: PinClass) -> Result<Cut> {
+    pub async fn pin_feed(&self, name: &str, after: u64, until: Timestamp, class: PinClass, settling: Option<rtdb_history::history_pin::PinSettling>) -> Result<Cut> {
         let name = name.to_owned();
-        self.call_control(|reply| WriterControl::HoldFeed { name, after, until, class, reply }).await
+        self.call_control(|reply| WriterControl::HoldFeed { name, after, until, class, settling, reply }).await
     }
 
     pub async fn update_cursor_pin(&self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {

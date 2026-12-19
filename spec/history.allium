@@ -634,6 +634,7 @@ rule PinLeaseSettlement {
     -- The resend's timing is pacing only: an early resend may order the batch once, under its one key, and a late one cannot order it.
     -- Witnessed expiry frees a key only as the register's safety net: when the caller's process ends before settlement, or when the key is no longer answerable (KeyExpired, RetryUnverifiable).
     -- So every live record names exactly one live key, and a record that ends gives its slot back by its own commit, never by lapse, whatever its holder (version pin, reaction hold, deployment pin, pre-copy hold or fork reservation).
+    -- The register settles an armed pin itself (PinReceiptSettlement), so the settlement above needs no release the holder sends after the receipt.
     -- A read hold has no record: its last owner releases it, with no append.
     when: PinLeaseSettled(register, kind, append, released)
     requires: (kind == placement or kind == recorded)
@@ -644,6 +645,21 @@ rule PinLeaseSettlement {
         register.read_live <= register.read_budget
         register.durable_live <= register.durable_budget
         register.system_live <= register.system_budget
+}
+
+rule PinReceiptSettlement {
+    -- A PinFeed request may arm a settlement: the submission (by its retry key, scoped to the principal as its receipt is) and the receipt that frees the pin.
+    -- Armed on refusal (a placement its submission records): a refused submission frees the pin; an applied one records it, disarmed.
+    -- Armed on commit (a recorded pin its submission releases): an applied submission frees the pin; a refused one leaves it held, disarmed.
+    -- A submission applied when it took its then effects and its adapter outcome, if any, is applied; every other folded receipt refused it.
+    -- Every staging of a record settles the pins it arms (rtdb_history::history_pin::settle_pin), so the writer, its followers and every replay settle alike.
+    -- An answered refusal folds no receipt: before the answer goes out the writer logs HistoryPinReleased for every pin it frees.
+    -- A refusal returned as an error carries no receipt and settles nothing; its pin waits for its holder or its expiry.
+    -- A renewal that arms nothing keeps the arming; a pin is never disarmed by a request. Unarmed pins settle only as before.
+    -- Lean Bijection.Laws.Lease: no_token_outlives_its_refusal, the register settling by receipt over every schedule.
+    when: PinReceiptFolded(pin, settles_on, applied)
+    ensures:
+        pin.freed == ((settles_on == refusal and not applied) or (settles_on == commit and applied))
 }
 
 rule SelectRecoveryBase {

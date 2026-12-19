@@ -1334,6 +1334,7 @@ async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_thr
         .define(secret.clone(), definition.clone(), Timestamp::MIN).unwrap()
         .fold_control(&crate::history::control_section(&crate::sections::HistoryPin {
             name: "secret_pin".into(), time: 0, expires: 1_000, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
+            settling: None,
         }), 1).unwrap();
     let catalog = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![secret.clone()], at: Version(1) }).unwrap()
         .with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();

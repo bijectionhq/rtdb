@@ -529,6 +529,8 @@ pub(crate) struct RecordBody<'a> {
     /// own: the bound in force at the commit, never recomputed from a configuration at replay (SHARD-v2 §5.1 K11). `None` for a
     /// record that erases nothing.
     pub(crate) erase_by: Option<Timestamp>,
+    /// The receipt the record folds, which settles the history pins its transaction arms ([`settled_pins`]).
+    pub(crate) settles: &'a crate::model::Receipt,
 }
 
 #[derive(Clone, Copy)]
@@ -607,8 +609,30 @@ pub(super) fn admits_text_erase(head: &DbHead) -> bool {
 ///
 /// The staged write carries the signed index entries it derives ([`crate::typed::derive::derive_write`]) over the row
 /// versions `histories` holds at `base`: the leader's decision reads, or a follower's prefetch of the entry it applies.
+///
+/// The staged metadata has settled the history pins the record's transaction arms ([`settled_pins`]), so every head
+/// a record is folded into, the writer's own candidates included, settles them alike.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
+    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>, floor: Timestamp,
+    memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
+) -> Result<Staged> {
+    let staged = stage_unsettled(base, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories)?;
+    Ok(Staged { meta: settled_pins(staged.meta, record.settles), ..staged })
+}
+
+/// The metadata after a folded receipt settled the history pins its transaction arms
+/// ([`rtdb_fold_persisted::history::DbHead::settle_pins`]). The transaction committed when it took its `then` effects
+/// and its adapter outcome, if any, is applied: what Bijection's `AppendFate::Applied` names. Every other folded receipt
+/// (an `otherwise` branch, a recorded refusal, a validation) refused it.
+fn settled_pins(meta: Arc<DbHead>, receipt: &crate::model::Receipt) -> Arc<DbHead> {
+    let committed = matches!(receipt.outcome, crate::transaction_api::settlement::Outcome::Then)
+        && matches!(receipt.adapter, None | Some(rtdb_typed::submit::Evidence::Applied { .. }));
+    Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_unsettled(
     base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>, floor: Timestamp,
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
@@ -637,7 +661,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
+    let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());

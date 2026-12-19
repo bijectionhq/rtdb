@@ -581,6 +581,25 @@ message PinFeedRequest {
   // Required. The register class the pin is counted in. A renewal names the class of the live pin, or is refused
   // PinConflict. UNSPECIFIED is refused InvalidRequest.
   PinClass pin_class = 6;
+  // The submission whose receipt settles the pin. The register settles it from that receipt itself, so no release
+  // the holder sends after it is needed: a refused submission frees a pin armed on its refusal, an applied one records
+  // it; an applied submission frees a pin armed on its commit, a refused one leaves it held. Arm a placement before
+  // its submission is sent. Absent leaves a renewal's arming unchanged; a pin is never disarmed by a request.
+  PinSettlement settlement = 7;
+}
+
+// The submission a pin is settled by: its retry identity, scoped to the authenticated principal as its receipt is.
+message PinSettlement {
+  RetryKey retry_key = 1;
+  PinSettlesOn settles_on = 2;
+}
+
+enum PinSettlesOn {
+  PIN_SETTLES_ON_UNSPECIFIED = 0;
+  // The submission's refusal frees the pin; its commit records it (a placement the submission records).
+  PIN_SETTLES_ON_REFUSAL = 1;
+  // The submission's commit frees the pin; its refusal leaves it held (a recorded pin the submission releases).
+  PIN_SETTLES_ON_COMMIT = 2;
 }
 
 message PinFeedReply {

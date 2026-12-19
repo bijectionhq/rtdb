@@ -1257,7 +1257,7 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     let first = maintenance.applied_head().await.unwrap().cut();
     let request = |database: DatabaseId| proto::PinFeedRequest {
         database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: 3, after: first.basis.position(),
-        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32,
+        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32, settlement: None,
     };
     let proto::pin_feed_reply::Outcome::Recorded(cut) = pin_feed(&mut client, request(database)).await else { panic!("expected a recorded hold") };
     assert_eq!(cut.database_id, Bytes::copy_from_slice(&database.0));
@@ -1289,7 +1289,7 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     let first = maintenance.applied_head().await.unwrap().cut();
     let request = proto::PinFeedRequest {
         database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: 3, after: first.basis.position(),
-        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32,
+        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32, settlement: None,
     };
     let proto::pin_feed_reply::Outcome::Recorded(recorded) = pin_feed(&mut owner, request).await else { panic!("expected a recorded hold") };
     assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
@@ -2515,7 +2515,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = proto::PinFeedRequest {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
             pin_id: 81, after: anchor.basis.position(), until_micros: Some(anchor.system_time.0 + 60_000_000),
-            pin_class: proto::PinClass::Read as i32,
+            pin_class: proto::PinClass::Read as i32, settlement: None,
         };
         assert!(matches!(super::pin_feed(&mut client, request).await, proto::pin_feed_reply::Outcome::Recorded(_)));
         let held_census = |start, limit| proto::PlaceCensusRequest { pin_id: Some(81), limit, ..census(start) };

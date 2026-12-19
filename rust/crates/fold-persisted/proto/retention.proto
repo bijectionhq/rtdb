@@ -13,6 +13,12 @@ message HistoryPin {
   optional sint64 cursor_started_at_micros = 6;
   // Required. R45: the register class the pin is counted in, numbered by rtdb_history::history_pin::PinClass::number.
   optional int32 pin_class = 7;
+  // The request whose receipt settles the pin: rtdb_history::history_pin::settling_key of its transaction key. Present
+  // with settles_on, or not at all.
+  optional bytes settling_request = 8;
+  // Which receipt of the settling request frees the pin, numbered by rtdb_history::history_pin::SettlesOn::number:
+  // 1 its refusal (a placement its append records), 2 its commit (a recorded pin that append releases).
+  optional int32 settles_on = 9;
 }
 
 // Releases the named history pin.

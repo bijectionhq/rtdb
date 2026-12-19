@@ -42,6 +42,8 @@ pub struct HistoryPin {
     pub cursor_started: Option<i64>,
     /// The register class the pin is counted in (R45).
     pub class: rtdb_history::history_pin::PinClass,
+    /// The request whose receipt settles the pin ([`rtdb_history::history_pin::settle_pin`]).
+    pub settling: Option<rtdb_history::history_pin::PinSettling>,
 }
 
 impl Schema for HistoryPin {
@@ -57,6 +59,8 @@ impl Schema for HistoryPin {
             original_at: self.original_at.map(|version| version.0),
             cursor_started_at_micros: self.cursor_started,
             pin_class: Some(self.class.number()),
+            settling_request: self.settling.map(|settling| settling.request.to_vec()),
+            settles_on: self.settling.map(|settling| settling.on.number()),
         }.encode_to_vec())
     }
 
@@ -73,6 +77,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
         let time = pin.time.ok_or_else(|| invalid("A history pin requires its time"))?;
         let expires = pin.expires.ok_or_else(|| invalid("A history pin requires its expiry"))?;
         let class = rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?;
+        let settling = settling_of(pin.settling_request, pin.settles_on)?;
         Ok(Self {
             name,
             time,
@@ -81,7 +86,20 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
             original_at: pin.original_at.map(Version),
             cursor_started: pin.cursor_started_at_micros,
             class,
+            settling,
         })
+    }
+}
+
+/// A pin's settlement from its record: both fields or neither.
+pub(crate) fn settling_of(request: Option<Vec<u8>>, on: Option<i32>) -> Result<Option<rtdb_history::history_pin::PinSettling>> {
+    match (request, on) {
+        (None, None) => Ok(None),
+        (Some(request), Some(on)) => Ok(Some(rtdb_history::history_pin::PinSettling {
+            request: request.try_into().map_err(|_| invalid("A pin's settling request is a 32-byte digest"))?,
+            on: rtdb_history::history_pin::SettlesOn::from_number(on)?,
+        })),
+        _ => Err(invalid("A pin names its settling request and the receipt that frees it together")),
     }
 }
 
@@ -398,6 +416,7 @@ mod tests {
         let pin = HistoryPin {
             name: "nightly".into(), time: 150, expires: 350,
             after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable,
+            settling: None,
         };
         let framed = Framed::encode(&pin)?.into_untyped();
         assert_eq!(framed.decode::<HistoryPin>()?, pin);
@@ -419,13 +438,14 @@ mod tests {
             original_at: Some(Version(8)),
             cursor_started: Some(33),
             class: rtdb_history::history_pin::PinClass::Read,
+            settling: None,
         };
         assert_eq!(HistoryPin::try_decode(&pin.encode().unwrap()).unwrap(), pin);
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1) }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1) }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1) }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None, pin_class: Some(1), settling_request: None, settles_on: None }.encode_to_vec()).is_err());
 
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None }.encode_to_vec()).is_err(),
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None, pin_class: None, settling_request: None, settles_on: None }.encode_to_vec()).is_err(),
             "a pin names its register class");
 
         let released = HistoryPinReleased { name: "nightly".into() };

@@ -877,7 +877,7 @@ where
 pub async fn pin_feed<F>(
     bound: DatabaseId,
     request: DecodedPinFeed,
-    record: impl FnOnce(FeedPinRequest) -> F,
+    record: impl FnOnce(FeedPinRequest, Option<rtdb_adapter_api::typed::FeedPinSettlement>) -> F,
 ) -> Result<Answered<proto::PinFeedReply>, Status>
 where
     F: Future<Output = Outcome<proto::Cut>>,
@@ -889,17 +889,17 @@ where
                 latest_until_micros: None,
             },
         )),
-        PinFeedOrder::Unclassed => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
-        PinFeedOrder::Record(hold) if hold.database == bound => Ok(hold),
-        PinFeedOrder::Record(_) | PinFeedOrder::UnboundDatabase => Err(rebound(bound)),
+        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
+        PinFeedOrder::Record(hold, settlement) if hold.database == bound => Ok((hold, settlement)),
+        PinFeedOrder::Record(..) | PinFeedOrder::UnboundDatabase => Err(rebound(bound)),
     };
     let mut after_handoff = false;
     let post = |error| status_after_handoff(Verb::PinFeed, error);
     let outcome = match admitted {
-        Ok(hold) => {
+        Ok((hold, settlement)) => {
             let after = hold.after;
             after_handoff = true;
-            match record(hold).await {
+            match record(hold, settlement).await {
                 Ok(cut) => {
                     fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
                     if cut.position <= after.0 {

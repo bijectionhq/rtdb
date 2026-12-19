@@ -245,9 +245,10 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn pin_feed(&self, request: FeedPinRequest) -> Outcome<proto::Cut> {
+    async fn pin_feed(&self, request: FeedPinRequest, settlement: Option<rtdb_adapter_api::typed::FeedPinSettlement>) -> Outcome<proto::Cut> {
         use rtdb_value::{timestamp::Timestamp, coord::Version};
 
+        assert_eq!(settlement, None);
         assert_eq!(
             request,
             FeedPinRequest {
@@ -289,7 +290,7 @@ impl TestBackend {
     }
 
     async fn pin_feed_verb(&self, request: proto::PinFeedRequest) -> Result<Answered<proto::PinFeedReply>, Status> {
-        verbs::pin_feed(BOUND, DecodedPinFeed::from(&request), |request| self.pin_feed(request)).await
+        verbs::pin_feed(BOUND, DecodedPinFeed::from(&request), |request, settlement| self.pin_feed(request, settlement)).await
     }
 
     async fn release_feed_pin_verb(&self, request: proto::ReleaseFeedPinRequest) -> Result<Answered<proto::ReleaseFeedPinReply>, Status> {
@@ -2161,7 +2162,7 @@ async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
         let unhold = DecodedReleaseFeedPin::from(&proto::ReleaseFeedPinRequest {
             database_id: database_id.clone(), ..Default::default()
         });
-        let held = verbs::pin_feed(BOUND, hold, |_| async { panic!("dispatched a rebound hold") }).await.unwrap();
+        let held = verbs::pin_feed(BOUND, hold, |_, _| async { panic!("dispatched a rebound hold") }).await.unwrap();
         let released = verbs::release_feed_pin(BOUND, unhold, |_| async { panic!("dispatched a rebound unhold") }).await.unwrap();
         assert!(!held.handed_off);
         assert!(!released.handed_off);
@@ -2172,6 +2173,18 @@ async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
         assert_eq!(hold.reason, Some(rebound(BOUND)));
         assert_eq!(unhold.reason, Some(rebound(BOUND)));
     }
+}
+
+#[tokio::test]
+async fn a_hold_arming_an_invalid_settlement_is_refused_before_dispatch() {
+    let hold = DecodedPinFeed::from(&proto::PinFeedRequest {
+        database_id: Bytes::from_static(&DATABASE), until_micros: Some(23), pin_class: rtdb_history::history_pin::PinClass::Durable.number(),
+        settlement: Some(proto::PinSettlement { retry_key: None, settles_on: proto::PinSettlesOn::Refusal as i32 }),
+        ..Default::default()
+    });
+    let held = verbs::pin_feed(BOUND, hold, |_, _| async { panic!("dispatched a hold with no settling identity") }).await.unwrap();
+    let Some(proto::pin_feed_reply::Outcome::Refusal(refusal)) = held.reply.outcome else { panic!("expected PinFeed refusal") };
+    assert_eq!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(proto::Empty {})));
 }
 
 #[test]
