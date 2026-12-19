@@ -1,9 +1,8 @@
 //! Apply a verified retained log prefix to transaction and catalog state.
 //!
-//! The reader is an instance of the log fold, and it states no replay law of its own. [`Committed`] implements
-//! [`logkeeper_contract::Replay`] with `LAW = ReplayLaw::MachineMCheckpoint` (`ReplayLaw::lean` names
-//! `Logkeeper.Fold.machineM_checkpoint`): a [`ReplayError`] refuses the prefix it stops at, and a later replay resumes
-//! from the longest applied prefix. The laws by part:
+//! The reader is an instance of the log fold, and it states no replay law of its own. [`Committed`]'s replay is a
+//! refusing fold (`Logkeeper.Fold.machineM_checkpoint`): a [`ReplayError`] refuses the prefix it stops at, and a later
+//! replay resumes from the longest applied prefix. The laws by part:
 //! - Transaction state is `RTDB.Core.Resolve.Retained.project`, the run of `Logkeeper.Fold.machine step`. The catalog
 //!   is `RTDB.Repr.Catalog.foldCatalog`, the run of `machine` over catalog records. Resuming from a root or a prewarmed
 //!   prefix and folding the retained suffix is `Logkeeper.Fold.machine_checkpoint`.
@@ -567,11 +566,6 @@ fn root_reader_pin(
     head: &rtdb_fold_persisted::head::HeadState, root: &RootPublish,
 ) -> Option<Timestamp> {
     head.meta.oldest_pin().into_iter().chain([root.reader_lease_floor]).min()
-}
-
-/// The retained-log replay is a refusing fold: `Logkeeper.Fold.machineM_checkpoint`.
-impl logkeeper_contract::Replay for Committed {
-    const LAW: logkeeper_contract::ReplayLaw = logkeeper_contract::ReplayLaw::MachineMCheckpoint;
 }
 
 impl Committed {
@@ -2812,18 +2806,5 @@ mod idle_witness_replay_tests {
         state.apply(Lsn(5), idle_entry(Lsn(5), Timestamp(18_500_000), ClockBounds::DEFAULT, ClockBounds::EXACT), 0).await.unwrap();
         assert_eq!(state.transactions.head().meta.witnessed_lo(), Some(Timestamp(18_500_000)));
         assert_eq!(state.witnessed.map(|fact| fact.safe_lower_us()), Some(18_500_000));
-    }
-}
-
-#[cfg(test)]
-mod replay_law_tests {
-    use logkeeper_contract::{Replay, ReplayLaw};
-
-    use super::Committed;
-
-    #[test]
-    fn the_retained_log_replay_is_a_refusing_fold() {
-        assert_eq!(<Committed as Replay>::LAW, ReplayLaw::MachineMCheckpoint);
-        assert_eq!(<Committed as Replay>::LAW.lean(), "Logkeeper.Fold.machineM_checkpoint");
     }
 }

@@ -1,7 +1,7 @@
 //! Schedule replay under the writer's I/O class and install or withdraw the applied prefix.
 //!
-//! The replay itself is `rtdb_tx::replay`, a `Logkeeper.Fold.machineM` instance
-//! (`logkeeper_contract::ReplayLaw::MachineMCheckpoint`, implemented by `Committed`). A refused prefix refuses the log
+//! The replay itself is `rtdb_tx::replay`, a `Logkeeper.Fold.machineM` instance, bound by the prefix-replay test
+//! `pipeline::tests::replaying_to_any_prefix_then_the_rest_ends_where_one_whole_replay_ends`. A refused prefix refuses the log
 //! (`machineM_checkpoint`), and that is why a replay refusal (`rtdb/multi-replay`) is permanent here. Lean's
 //! `RTDB.System.Multi.Schedule.replay` is the same refusing fold over writer entries.
 
