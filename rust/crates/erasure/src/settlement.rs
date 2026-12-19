@@ -444,7 +444,10 @@ mod tests {
         let shared = Uuid::from_u128(11);
         let child = Uuid::from_u128(12);
         let ring = |id| KeyringId { lineage: LineageId([id; 16]), keyring: [id; 16] };
-        let log = |logged, frames_destroyed| MemberLog { logged, frames_destroyed, images_retired: frames_destroyed, found: None };
+        let log = |logged, gone: bool| {
+            let at = gone.then_some(1);
+            MemberLog { logged, frames_destroyed: at, images_retired: at, found: None }
+        };
         let mut purge = MemberPurge {
             progress: EraseEvidence {
                 patched: 1, punctured: 2, sketch_pages: 3, index_sections: 4, settled: Some(5),
