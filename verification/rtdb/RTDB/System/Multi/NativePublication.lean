@@ -117,7 +117,7 @@ theorem retained (s : Inventory D) (epoch n : Nat) (required : List Nat)
     (d : D) (won : (s.roots n).winner = some d) :
     ((s.hot epoch required newest staging).roots n).winner = some d := by
   have selected : ((s.select epoch required newest staging).roots n).winner = some d := by
-    simp [Inventory.select, List.contains_iff_mem.mpr held, won]
+    simp [Inventory.select, held, won]
   have applied : (((s.select epoch required newest staging).propose newest).roots n).winner = some d := by
     cases newest with
     | absent => exact selected
@@ -425,7 +425,7 @@ theorem afterPromotion [DecidableEq D] :
       (prepare row catalog).identity = .covered (prepare row catalog).identity := by
     exact ite_eq_left confirmed
   simp only [recognized]
-  exact ⟨rfl, rfl, rfl⟩
+  exact ⟨trivial, rfl, rfl⟩
 
 /-! The alternate run. The two objects are distinct by position even if
     their catalogs are equal. The ledger view projects membership only.
@@ -605,9 +605,13 @@ def AlternateNames (row : Nat → R) (prior catalog : D)
 
 def alternateFromRecord (row : Nat → R) (decodeRoot : R → Option (Nat × Nat × D)) :
     Option (Register D) :=
-  let some (a, v, old) := decodeRoot ((Alt.takeover row).log 2 11) | none
-  let some (b, w, next) := decodeRoot ((Alt.applied row).log 3 15) | none
-  if a = 2 ∧ v = 42 ∧ b = 11 ∧ w = 51 then some (alternateRegister row old next) else none
+  match decodeRoot ((Alt.takeover row).log 2 11) with
+  | none => none
+  | some (a, v, old) =>
+    match decodeRoot ((Alt.applied row).log 3 15) with
+    | none => none
+    | some (b, w, next) =>
+      if a = 2 ∧ v = 42 ∧ b = 11 ∧ w = 51 then some (alternateRegister row old next) else none
 
 theorem alternateBound (row : Nat → R) (prior catalog : D)
     (decodeRoot : R → Option (Nat × Nat × D)) (names : AlternateNames row prior catalog decodeRoot) :
@@ -651,7 +655,7 @@ theorem actualSections (digest : Nat → D) :
     sectionRoot (sectionRow digest 12) = none := by
   have names : AlternateNames (sectionRow digest) (digest 11) (digest 15) sectionRoot := ⟨rfl, rfl⟩
   obtain ⟨observed, winner⟩ := alternateBound _ _ _ _ names
-  exact ⟨names, by rw [observed] <;> exact winner, rfl, rfl⟩
+  exact ⟨names, (by rw [observed] <;> exact winner), rfl, rfl⟩
 
 /-- A live writer needs the matching applied control. A reader opened
     from that catalog has only a synthetic position at through, even if
@@ -676,7 +680,7 @@ theorem liveOnly (row : Nat → R) (prior catalog : D)
   have reached := ack.append.reachable (s.prepare.reachable
     (s.inherited.sealStep.reachable (s.inherited.lands.reachable s.inherited.ready)))
   refine ⟨reached, ((reachable_inv NativeHistory.injective reached).verified_history ack.verified).1,
-    ⟨by decide, Nat.le_refl _, rfl, 51, s.mapped, ?_⟩, fun h => (Nat.lt_irrefl 11) h.1, ?_⟩
+    ⟨(by decide : (11 : Nat) < 15), Nat.le_refl _, rfl, 51, s.mapped, ?_⟩, fun h => (Nat.lt_irrefl 11) h.1, ?_⟩
   · exact (congrArg decodeRoot ack.original).trans names.2
   · intro h
     have impossible : (none : Option D) = some catalog := h.2.2.1
@@ -722,6 +726,52 @@ def Park.book {row : Nat → R} (p : Park row D) (stop : ParkStop) : Tagged (Opt
   let latest := write p.live.staged p.live.inherited.epoch (p.live.commitEdit p.applied [.current])
   p.transition latest stop
 
+/- The values of the register after each admitted write. Each write tests the
+   previous tag and epoch, so evaluating the raw chain repeats all earlier
+   writes at every step. The theorems below compute from these values. -/
+private def stagedValue (prior catalog : D) : Tagged (Option D) :=
+  let birth := Proposal.covered (imported D)
+  let inherited := Proposal.withheld (2, some prior)
+  ⟨5, ((((empty (Option D)).edit 1 (.hot [0] birth none)).edit 2 (.hot [0, 2] birth none)).edit 2
+    (.hot [0, 2] birth (some (2, some prior)))).edit 3 (.hot [0, 2, 11] inherited none) |>.edit 3
+    (.hot [0, 2, 11] inherited (some (11, some catalog)))⟩
+
+private def pendingValue (latest : Tagged (Option D)) (catalog parked : D) : Tagged (Option D) :=
+  ⟨latest.tag + 1, latest.value.edit 3
+    (.hot [11] (.covered (11, some catalog)) (some (15, some parked)))⟩
+
+private def parkedValue (latest : Tagged (Option D)) (catalog parked : D) : Tagged (Option D) :=
+  ⟨latest.tag + 2, (pendingValue latest catalog parked).value.edit 3 (.parked (15, some parked))⟩
+
+private theorem written (s : Tagged D) (epoch : Nat) (op : Edit D) (live : ¬ epoch < s.value.epoch) :
+    write s epoch op = ⟨s.tag + 1, s.value.edit epoch op⟩ := by
+  simp [write, cas, live]
+
+private theorem staged_value (row : Nat → R) (prior catalog : D) :
+    (successor row prior catalog).staged = stagedValue prior catalog := rfl
+
+private theorem transition_value (row : Nat → R) (prior catalog parked : D) (latest : Tagged (Option D))
+    (current : latest.value.epoch = 3) :
+    let p := park row prior catalog parked
+    p.transition latest .sealed = pendingValue latest catalog parked ∧
+    p.transition latest .stored = pendingValue latest catalog parked ∧
+    p.transition latest .registered = parkedValue latest catalog parked := by
+  have pending : write latest 3 (.hot [11] (.covered (11, some catalog)) (some (15, some parked))) =
+      pendingValue latest catalog parked := written _ _ _ (by rw [current]; decide)
+  have parking : write (pendingValue latest catalog parked) 3 (.parked (15, some parked)) =
+      parkedValue latest catalog parked := written _ _ _ (Nat.lt_irrefl 3)
+  exact ⟨pending, pending, (congrArg (fun b => write b 3 (.parked (15, some parked))) pending).trans parking⟩
+
+private def promotedValue (prior catalog : D) : Tagged (Option D) :=
+  ⟨6, (stagedValue prior catalog).value.edit 3 (.hot [0, 2, 11] (.covered (11, some catalog)) none)⟩
+
+private theorem book_value (row : Nat → R) (prior catalog parked : D) (stop : ParkStop) :
+    (park row prior catalog parked).book stop =
+      (park row prior catalog parked).transition (promotedValue prior catalog) stop := by
+  have promoted : write (stagedValue prior catalog) 3 (.hot [0, 2, 11] (.covered (11, some catalog)) none) =
+      promotedValue prior catalog := written _ _ _ (Nat.lt_irrefl 3)
+  exact congrArg (fun b => (park row prior catalog parked).transition b stop) promoted
+
 /-- Two legal CAS orders after the writer staged the image at 11.
     A delayed promoter only observes a winner at that same cut.
     The loser stays reachable through the next edit, and is omitted only
@@ -754,8 +804,26 @@ theorem competing (row : Nat → R) :
       (localAt cold 15).winner = some 40 ∧
       ¬ (localAt cold 11).protects 30 ∧
       recovery cold 3 other .promote = none := by
-  refine ⟨_, _, _, rfl, rfl, rfl, rfl, .inr (.inl ?_), ?_, rfl, rfl, rfl,
-    .inr (.inl List.mem_cons_self), ?_, rfl, .inr (.inl ?_), ?_, rfl, rfl, rfl, ?_, rfl⟩
+  intro p s other edit
+  have held : s.staged = stagedValue 10 20 := staged_value row 10 20
+  let both : Tagged (Option Nat) := ⟨6, (stagedValue 10 20).value.edit 3 (.add other false)⟩
+  let won : Tagged (Option Nat) := ⟨7, both.value.edit 3 edit⟩
+  let lost : Tagged (Option Nat) := ⟨7, both.value.edit 3 (.add other true)⟩
+  obtain ⟨_, stored, cold⟩ := transition_value row 10 20 40 won rfl
+  rw [held]
+  refine ⟨both, won, lost, rfl, rfl, rfl, rfl, .inr (.inl ?_), ?_, rfl, rfl, rfl,
+    .inr (.inl List.mem_cons_self), ?_, rfl, ?_⟩
+  rotate_left 3
+  change (localAt (p.transition won .stored) 11).protects 30 ∧
+    ¬ (localAt (p.transition won .stored) 2).protects 10 ∧
+    recovery (p.transition won .stored) 3 (2, some 10) .promote = none ∧
+    (localAt (p.transition won .stored) 15).winner = none ∧
+    (localAt (p.transition won .registered) 15).winner = some 40 ∧
+    ¬ (localAt (p.transition won .registered) 11).protects 30 ∧
+    recovery (p.transition won .registered) 3 other .promote = none
+  rw [stored, cold]
+  refine ⟨.inr (.inl ?_), ?_, rfl, rfl, rfl, ?_, rfl⟩
+  rotate_right 3
   · exact List.mem_cons_of_mem _ List.mem_cons_self
   · exact show ¬ ((some 20 : Option Nat) = some 30 ∨ 30 ∈ ([] : List Nat)) by decide
   · intro bad
@@ -773,7 +841,10 @@ def parkedRegister (row : Nat → R) (prior catalog parked : D) : Register D :=
   parkedRoots row prior catalog parked (Alt.coldRoot row).through
 
 theorem parkedWon (row : Nat → R) (prior catalog parked : D) :
-    (parkedRegister row prior catalog parked).winner = some parked := rfl
+    (parkedRegister row prior catalog parked).winner = some parked := by
+  unfold parkedRegister parkedRoots
+  rw [book_value, (transition_value row prior catalog parked _ rfl).2.2]
+  rfl
 
 theorem parkInterrupted (row : Nat → R) (prior catalog parked : D) :
     let p := park row prior catalog parked
@@ -787,6 +858,10 @@ theorem parkInterrupted (row : Nat → R) (prior catalog parked : D) :
     (parkedRegister row prior catalog parked).winner = some parked ∧
     (parkedRoots row prior catalog parked 11).live = [] ∧
     (parkedRoots row prior catalog parked 11).winner = none := by
+  intro p
+  obtain ⟨sealed, stored, cold⟩ := transition_value row prior catalog parked (promotedValue prior catalog) rfl
+  unfold parkedRegister parkedRoots
+  rw [book_value, book_value, book_value, sealed, stored, cold]
   exact ⟨(park row prior catalog parked).head, rfl, rfl, rfl, .inr (.inl List.mem_cons_self),
     rfl, rfl, rfl, rfl, rfl⟩
 
