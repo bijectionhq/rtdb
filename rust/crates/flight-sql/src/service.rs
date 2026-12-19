@@ -106,7 +106,11 @@ impl Call {
         self.egress.admit(grant, release, relay).map_err(status)
     }
 
-    pub(crate) fn delivery_headers(
+    /// The response headers of an answer whose first frame `grant` delivers, and the routed cutoff every frame of it is
+    /// fenced by. A routed answer carries the keeper witness of a fresh round of the call's database, with the cutoff's
+    /// window capped from its floor (Lean `Logkeeper.WitnessedTime.Relay`); a database not attached here has none, and
+    /// its routed answer is refused.
+    pub(crate) async fn delivery_headers(
         &self, grant: &DeliveryGrant, streaming: bool,
     ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
         let mut headers = self.response(())?.metadata().clone();
@@ -114,8 +118,11 @@ impl Call {
             rtdb_database::delivery::egress::routed_answer_cutoff(grant.transport_deadline(), streaming, self.monotonic(), self.wall())
         } else { None };
         if let Some(cutoff) = &cutoff {
-            let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("Flight answer deadline cannot be routed"))?;
-            headers.insert(rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER, wire.to_string().parse().map_err(arrow)?);
+            let attachment = self.service.0.node.catalog().database(&self.database)
+                .map_err(|_| Status::unavailable("The Flight answer has no keeper witness to route"))?;
+            let witness = attachment.placed().relay_witness(cutoff).await.map_err(status)?;
+            let wire = rtdb_database::delivery::relay_witness_header(&witness);
+            headers.insert(rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER, wire.parse().map_err(arrow)?);
         }
         Ok((headers, cutoff))
     }
@@ -380,7 +387,7 @@ impl Service {
             }
         }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let delivery_route = request.metadata().get(rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER);
+        let delivery_route = request.metadata().get(rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER);
         let isolated_watch = delivery_route.is_some_and(|header| header == rtdb_grpc::origin::ISOLATED_WATCH_FORWARD);
         let trace_parent = request.metadata().get("traceparent")
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);

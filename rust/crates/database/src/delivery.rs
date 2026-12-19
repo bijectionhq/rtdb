@@ -1,7 +1,8 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
 use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis, serving::SpeculativeReadRelease};
-use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
+use rtdb_effects::{Monotonic, RelayAnchor, Tick, WallClock, WallTime};
+pub use rtdb_value::relay::RelayWitness;
 pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleaseHold};
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};
 use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
@@ -47,8 +48,12 @@ impl DeliveryCutoff {
         DeliveryDeadline::from_clock_sample(now, wall_now, allowance, monotonic, wall).map(Self)
     }
 
-    pub fn from_wire_nanos(until: u64, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Option<Self> {
-        DeliveryDeadline::from_wire_nanos(until, monotonic, wall).map(Self)
+    /// The cutoff of a relayed answer, judged by the keeper `witness` it carries and this hop's `anchor`
+    /// ([`DeliveryDeadline::relayed`], Lean `Logkeeper.WitnessedTime.Relay`).
+    pub fn relayed(
+        witness: &RelayWitness, anchor: &RelayAnchor, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+    ) -> Option<Self> {
+        DeliveryDeadline::relayed(witness, anchor, monotonic, wall).map(Self)
     }
 
     pub fn answer_window(monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Self {
@@ -78,9 +83,29 @@ impl DeliveryCutoff {
         self.0.instant()
     }
 
-    pub fn wire_nanos(&self) -> Option<u64> {
-        self.0.wire_nanos()
+    /// The witness a routed answer carries: the keeper witness `(floor_us, ceiling_us)` of a round that began after
+    /// the request arrived, with this cutoff's remaining window capped from its floor
+    /// ([`DeliveryDeadline::relay_witness`]).
+    pub fn relay_witness(&self, floor_us: i64, ceiling_us: i64) -> Option<RelayWitness> {
+        self.0.relay_witness(floor_us, ceiling_us)
     }
+}
+
+/// The relay witness as one metadata value, `floor/ceiling/deadline` in signed decimal µs (the routed unary answer's
+/// response header and the ingress forwarding header; a stream's frames carry the message itself).
+pub fn relay_witness_header(witness: &RelayWitness) -> String {
+    format!("{}/{}/{}", witness.floor_us, witness.ceiling_us, witness.deadline_us)
+}
+
+/// Parses [`relay_witness_header`]'s form; anything else is no witness, and a hop with no witness is refused.
+pub fn parse_relay_witness_header(value: &str) -> Option<RelayWitness> {
+    let mut parts = value.split('/');
+    let witness = RelayWitness {
+        floor_us: parts.next()?.parse().ok()?,
+        ceiling_us: parts.next()?.parse().ok()?,
+        deadline_us: parts.next()?.parse().ok()?,
+    };
+    parts.next().is_none().then_some(witness)
 }
 
 impl From<DeliveryDeadline> for DeliveryCutoff {

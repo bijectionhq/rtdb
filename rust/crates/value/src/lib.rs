@@ -34,6 +34,7 @@ pub mod interval_step;
 pub mod key_range;
 pub mod labels;
 pub mod lapse;
+pub mod relay;
 #[cfg(feature = "arrow")]
 pub mod list_value;
 pub mod logical;

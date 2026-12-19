@@ -9,13 +9,14 @@ use std::{
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
-    time::{Duration, UNIX_EPOCH},
+    time::Duration,
 };
 
 use parking_lot::Mutex;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
+use rtdb_effects::{Monotonic, RelayAnchor, Tick, WallClock, WallTime};
+use rtdb_value::relay::RelayWitness;
 use rtdb_observe::CertifiedRead;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -164,31 +165,38 @@ impl DeliveryDeadline {
         self.instant
     }
 
-    pub fn wire_nanos(&self) -> Option<u64> {
-        let (wall, _) = self.wall.as_ref()?;
-        wall.to_system_time()?.duration_since(UNIX_EPOCH).ok()?.as_nanos().try_into().ok()
-    }
-
-    /// A relayed cutoff: the wire deadline `until` as its wall arm, and the wall time left before it counted out on the
-    /// monotonic arm at the slowest rate X-5 admits ([`rtdb_effects::within_true_span`]), so a write in progress ends by
-    /// `until` up to this host's wall clock error.
-    pub fn from_wire_nanos(
-        until: u64,
-        monotonic: Arc<dyn Monotonic>,
-        wall_clock: Arc<dyn WallClock>,
-    ) -> Option<Self> {
-        let now = monotonic.now();
-        let wall = WallTime::from_system_time(UNIX_EPOCH.checked_add(Duration::from_nanos(until))?);
-        let remaining = rtdb_effects::within_true_span(wall.duration_since(wall_clock.now())?).min(GRANT_WINDOW);
+    /// The witness a routed answer carries (Lean `Logkeeper.WitnessedTime.Relay.cap`): the origin's keeper witness
+    /// `(floor_us, ceiling_us)` of a round that began after the request arrived and ended before this call, with the
+    /// deadline the time this cutoff still leaves, on every arm, after that floor. Capping from the floor never
+    /// lengthens the window (`Relay.cap_le`). `None` once the cutoff has passed or past the timestamp range.
+    pub fn relay_witness(&self, floor_us: i64, ceiling_us: i64) -> Option<RelayWitness> {
+        let mut remaining = self.instant.saturating_duration_since(self.monotonic.now());
+        if let Some(deadline) = self.through_suspend {
+            remaining = remaining.min(deadline.checked_sub(self.monotonic.through_suspend()?)?);
+        }
+        if let Some((deadline, clock)) = &self.wall {
+            remaining = remaining.min(deadline.duration_since(clock.now())?);
+        }
         if remaining.is_zero() {
             return None;
         }
-        Some(Self {
-            instant: now.checked_add(remaining)?,
-            wall: Some((wall, wall_clock)),
-            through_suspend: Self::suspend_cutoff(monotonic.as_ref(), remaining),
-            monotonic,
-        })
+        RelayWitness::capped(floor_us, ceiling_us, u64::try_from(remaining.as_micros()).ok()?)
+    }
+
+    /// A relayed cutoff (Lean `Logkeeper.WitnessedTime.Relay`): the origin's `witness` carried forward by the true time
+    /// this host's count since its `anchor` can stand for, judged by Logkeeper's rule, and the time left counted out on
+    /// every arm of this host's clocks at the slowest rate X-5 admits ([`rtdb_value::relay::hop_allowance`]), no
+    /// longer than one answer window. `None` unless the verdict is "not yet": no host wall clock judges a relayed
+    /// answer, and a hop with no witness has nothing to deliver.
+    pub fn relayed(
+        witness: &RelayWitness,
+        anchor: &RelayAnchor,
+        monotonic: Arc<dyn Monotonic>,
+        wall_clock: Arc<dyn WallClock>,
+    ) -> Option<Self> {
+        let allowance = rtdb_value::relay::hop_allowance(witness, anchor.counted(monotonic.as_ref())?)?.min(GRANT_WINDOW);
+        let wall = wall_clock.now();
+        Self::from_clock_sample(monotonic.now(), wall, allowance, monotonic, wall_clock)
     }
 
     pub async fn writing<T>(
@@ -811,12 +819,15 @@ mod tests {
         assert!(!window.is_live(), "the suspend closed the window");
     }
 
+    /// Scenario 2 (Phase 20): the origin's keeper witness already places the deadline in the past while this host's
+    /// wall clock reads the epoch. The hop judges the carried witness, never its wall clock, and refuses. A hop whose
+    /// witness lost its ceiling to the timestamp range is refused too (`Relay.dropped_witness_refused`).
     #[test]
-    fn a_relayed_answer_window_can_expire_on_wall_time_alone() {
-        struct ManualWall(AtomicI64);
-        impl WallClock for ManualWall {
+    fn a_relayed_answer_past_its_keeper_deadline_is_refused_whatever_the_wall_clock_says() {
+        struct EpochWall;
+        impl WallClock for EpochWall {
             fn now(&self) -> WallTime {
-                WallTime::from_secs(self.0.load(Ordering::SeqCst)).unwrap()
+                WallTime::from_secs(0).unwrap()
             }
         }
 
@@ -825,20 +836,17 @@ mod tests {
             rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
-        let wall = Arc::new(ManualWall(AtomicI64::new(0)));
-        let window = DeliveryDeadline::from_wire_nanos(
-            Duration::from_secs(1).as_nanos() as u64,
-            Arc::clone(&monotonic),
-            Arc::clone(&wall) as Arc<dyn WallClock>,
-        ).unwrap();
-        assert!(window.is_live());
-        wall.0.store(1, Ordering::SeqCst);
-        assert!(monotonic.now() < window.instant());
-        assert!(!window.is_live());
+        let anchor = RelayAnchor::sample(monotonic.as_ref());
+        let late = RelayWitness { floor_us: 40_000_000, ceiling_us: 41_000_000, deadline_us: 35_000_000 };
+        assert!(DeliveryDeadline::relayed(&late, &anchor, Arc::clone(&monotonic), Arc::new(EpochWall)).is_none());
+        let unbounded = RelayWitness { floor_us: 0, ceiling_us: i64::MAX, deadline_us: i64::MAX };
+        assert!(DeliveryDeadline::relayed(&unbounded, &anchor, Arc::clone(&monotonic), Arc::new(EpochWall)).is_none());
+        let fresh = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: 3_000_000 };
+        assert!(DeliveryDeadline::relayed(&fresh, &anchor, monotonic, Arc::new(EpochWall)).is_some());
     }
 
     #[test]
-    fn a_relayed_cutoff_counts_the_wall_time_left_at_the_slowest_clock_rate() {
+    fn a_relayed_cutoff_counts_the_carried_window_at_the_slowest_clock_rate() {
         struct FixedWall;
         impl WallClock for FixedWall {
             fn now(&self) -> WallTime {
@@ -851,14 +859,36 @@ mod tests {
             rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
-        let before = monotonic.now();
-        let window = DeliveryDeadline::from_wire_nanos(
-            Duration::from_secs(3).as_nanos() as u64, Arc::clone(&monotonic), Arc::new(FixedWall),
+        det.block_on(async move {
+            let before = monotonic.now();
+            let anchor = RelayAnchor::sample(monotonic.as_ref());
+            let wire = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: 3_000_000 };
+            let window = DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic), Arc::new(FixedWall)).unwrap();
+            assert!(window.instant() <= before.saturating_add(Duration::from_secs(2)));
+            assert!(window.instant() > before.saturating_add(Duration::from_secs(1)));
+            monotonic.sleep(Duration::from_secs(1)).await;
+            let later = DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic), Arc::new(FixedWall)).unwrap();
+            assert!(later.instant() <= before.saturating_add(Duration::from_secs(2)), "the hop's elapsed count is carried");
+            monotonic.sleep(Duration::from_secs(1)).await;
+            assert!(DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic), Arc::new(FixedWall)).is_none());
+            let open = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: i64::MAX };
+            let capped = DeliveryDeadline::relayed(&open, &RelayAnchor::sample(monotonic.as_ref()), Arc::clone(&monotonic), Arc::new(FixedWall)).unwrap();
+            assert!(capped.instant() <= monotonic.now().saturating_add(GRANT_WINDOW));
+        });
+    }
+
+    #[test]
+    fn an_origin_caps_its_wire_deadline_from_the_keeper_floor_within_its_own_window() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(4),
+            rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
-        assert!(window.instant() <= before.saturating_add(Duration::from_secs(2)));
-        assert!(window.instant() > before.saturating_add(Duration::from_secs(1)));
-        let capped = DeliveryDeadline::from_wire_nanos(u64::MAX, Arc::clone(&monotonic), Arc::new(FixedWall)).unwrap();
-        assert!(capped.instant() <= monotonic.now().saturating_add(GRANT_WINDOW));
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let wall = Arc::clone(det.effects().wall());
+        let window = DeliveryDeadline::answer_window(monotonic, wall);
+        let wire = window.relay_witness(10, 12).unwrap();
+        assert_eq!((wire.floor_us, wire.ceiling_us), (10, 12));
+        assert!(wire.deadline_us > 10 && wire.deadline_us <= 10 + i64::try_from(GRANT_WINDOW.as_micros()).unwrap());
     }
 
     #[tokio::test]

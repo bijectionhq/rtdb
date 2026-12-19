@@ -1,0 +1,69 @@
+//! A relay hop's instance of Logkeeper's witnessed time (Lean `Logkeeper.WitnessedTime.Relay`).
+//!
+//! A relayed answer carries the origin's keeper witness on the wire ([`RelayWitness`]): the witness of a round that
+//! began after the origin received the request, and the delivery deadline capped from its floor. A hop samples its own
+//! clock before it sends the request (its anchor, `rtdb_effects::RelayAnchor`). At any later instant it judges the
+//! witness carried forward by the true time its count since the anchor can stand for ([`elapsed_bound_us`], X-5),
+//! and may deliver only for a count within the true time left ([`hop_allowance`]). No host wall clock is an input:
+//! X-19 is not a premise of the hop's judgement, which rests on the wire carrying the origin's witness.
+//!
+//! The arithmetic is Logkeeper's (`logkeeper_law::{RelayWitness, rate_max_elapsed_us, counted_within_us}`); this
+//! module only fixes the rate X-5 admits and converts units.
+
+use std::time::Duration;
+
+pub use logkeeper_law::RelayWitness;
+
+use crate::lapse::micros_up;
+
+/// The slowest rate Premise ledger X-5 admits a host's monotonic clock, two thirds of true time, as Logkeeper's rate
+/// bound: `1_000_000 - 333_334 = 666_666` counted µs per true million, just under two thirds, so a count never stands
+/// for less true time than it may have taken.
+pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;
+
+/// The true time, µs, that `counted` on this host's clock can stand for (X-5), rounded up; `None` past `u64` µs.
+pub fn elapsed_bound_us(counted: Duration) -> Option<u64> {
+    logkeeper_law::rate_max_elapsed_us(micros_up(counted), HOST_SLOWEST_RATE_PPM)
+}
+
+/// The longest count on this host's clock that stands for at most `true_us` µs of true time.
+pub fn counted_within(true_us: u64) -> Option<Duration> {
+    logkeeper_law::counted_within_us(true_us, HOST_SLOWEST_RATE_PPM).map(Duration::from_micros)
+}
+
+/// The one hop judgement: `witness` carried forward by what `counted` since the hop's anchor can stand for, judged by
+/// Logkeeper's rule ([`RelayWitness::judge`]), and the count the hop may still deliver for. `None` unless the verdict
+/// is `NotYet` (`Relay.relay_notYet_sound`): a past, undetermined or unreadable judgement delivers nothing.
+pub fn hop_allowance(witness: &RelayWitness, counted: Duration) -> Option<Duration> {
+    counted_within(witness.left_us(elapsed_bound_us(counted)?)?).filter(|allowance| !allowance.is_zero())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hop_delivers_only_for_a_count_within_the_carried_window() {
+        // Round [0, 0]: floor 0, ceiling 0, deadline 30 s. After 3 s counted the carried ceiling is 4.5 s.
+        let wire = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: 30_000_000 };
+        let allowance = hop_allowance(&wire, Duration::from_secs(3)).unwrap();
+        assert!(elapsed_bound_us(Duration::from_secs(3)).unwrap() + elapsed_bound_us(allowance).unwrap() <= 30_000_000);
+        assert_eq!(hop_allowance(&wire, Duration::from_secs(20)), None);
+    }
+
+    #[test]
+    fn a_relay_that_forwards_past_the_keeper_deadline_is_refused_whatever_its_wall_clock_says() {
+        // Scenario 2: the origin's floor is already past the deadline; no count makes it deliverable.
+        let late = RelayWitness { floor_us: 40_000_000, ceiling_us: 41_000_000, deadline_us: 35_000_000 };
+        assert_eq!(late.judge(0), logkeeper_law::DeadlineVerdict::Past);
+        assert_eq!(hop_allowance(&late, Duration::ZERO), None);
+    }
+
+    #[test]
+    fn a_count_stands_for_at_least_itself_and_at_most_one_and_a_half_times() {
+        let counted = Duration::from_secs(2);
+        let bound = elapsed_bound_us(counted).unwrap();
+        assert!(bound >= 3_000_000 && bound <= 3_000_010);
+        assert!(counted_within(3_000_000).unwrap() <= Duration::from_secs(2));
+    }
+}

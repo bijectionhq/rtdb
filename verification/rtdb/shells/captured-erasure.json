@@ -395,10 +395,20 @@
     },
     {
       "paths": [
+        "rust/crates/value/src/relay.rs"
+      ],
+      "require": {
+        "a relay hop judges the carried keeper witness and counts only the time left within it at the slowest clock rate": "counted_within\\(witness\\.left_us\\(elapsed_bound_us\\(counted\\)\\?\\)\\?\\)\\.filter\\(\\|allowance\\| !allowance\\.is_zero\\(\\)\\)",
+        "a relay hop carries the witness forward by the most true time its count can stand for": "logkeeper_law::rate_max_elapsed_us\\(micros_up\\(counted\\), HOST_SLOWEST_RATE_PPM\\)",
+        "the slowest clock rate X-5 admits is just under two thirds of true time": "pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/trust/src/release.rs"
       ],
       "require": {
-        "a relay hop counts the wall time left before its origin's deadline at the slowest clock rate": "let allowance = rtdb_effects::within_true_span\\(left\\)"
+        "a relayed release is the carried witness's allowance counted from the hop's anchor": "let held = rtdb_value::relay::hop_allowance\\(witness, anchor\\.counted\\(monotonic\\)\\?\\)\\?;"
       }
     },
     {
@@ -406,7 +416,8 @@
         "rust/crates/delivery/src/delivery.rs"
       ],
       "require": {
-        "a relayed cutoff counts the wall time left at the slowest clock rate": "let remaining = rtdb_effects::within_true_span\\(wall\\.duration_since\\(wall_clock\\.now\\(\\)\\)\\?\\)\\.min\\(GRANT_WINDOW\\);"
+        "a relayed cutoff is the carried witness's allowance counted from the hop's anchor": "let allowance = rtdb_value::relay::hop_allowance\\(witness, anchor\\.counted\\(monotonic\\.as_ref\\(\\)\\)\\?\\)\\?\\.min\\(GRANT_WINDOW\\);",
+        "an origin caps the wire deadline from the keeper floor within its own window": "RelayWitness::capped\\(floor_us, ceiling_us, u64::try_from\\(remaining\\.as_micros\\(\\)\\)\\.ok\\(\\)\\?\\)"
       }
     },
     {
@@ -414,7 +425,7 @@
         "rust/crates/effects/src/monotonic.rs"
       ],
       "require": {
-        "a span counted at the slowest clock rate is two thirds of the true span": "pub fn within_true_span\\(true_span: Duration\\) -> Duration \\{\\s*true_span / 3 \\* 2\\s*\\}"
+        "a relay anchor counts the larger of the tick and suspend-inclusive spans and refuses a lost suspend clock": "match self\\.through_suspend \\{\\s*Some\\(then\\) => Some\\(ticks\\.max\\(monotonic\\.through_suspend\\(\\)\\?\\.checked_sub\\(then\\)\\?\\)\\),"
       }
     }
   ]

@@ -116,8 +116,13 @@ impl NativeService {
         };
         let schema = wire::OwnedSchema::of_fields(cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &memory).map_err(status::map_status)?;
         let initial = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+        let witnessed = match &target {
+            QueryTarget::Catalog(database) => Some(database.serving().placed().as_ref()),
+            QueryTarget::ExactReplica(_) => None,
+        };
         let (headers, cutoff) = call
-            .delivery_headers(&initial, true)
+            .delivery_headers(&initial, true, witnessed)
+            .await
             .map_err(status::map_status)?;
         let service = self.clone();
         let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {

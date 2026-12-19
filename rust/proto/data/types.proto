@@ -20,6 +20,16 @@ package rtdb.data.v1;
 
 message Empty {}
 
+// The keeper witness a routed answer carries (Logkeeper `RelayWitness`, Lean `Logkeeper.WitnessedTime.Relay`): the
+// origin's witness of a keeper round begun after it received the request, and the delivery deadline capped from its
+// floor, in microseconds since the Unix epoch. Each hop judges it carried forward by its own count since it sent the
+// request and forwards it unchanged.
+message RelayWitness {
+  sfixed64 floor_us = 1;
+  sfixed64 ceiling_us = 2;
+  sfixed64 deadline_us = 3;
+}
+
 // A bounded retry identity whose receipt expires once keeper-witnessed time reaches horizon_micros.
 message BoundedRetryKey {
   // Nonnegative count of microseconds since the Unix epoch.

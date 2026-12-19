@@ -1715,6 +1715,26 @@ impl HostedDatabase {
     }
 
 
+    /// The keeper witness a routed answer of this database carries (Lean `Logkeeper.WitnessedTime.Relay`): a fresh
+    /// round joined after this call, so it began after the request that asked for the answer arrived, read once it
+    /// ended, with `cutoff`'s remaining window capped from its floor ([`crate::delivery::DeliveryCutoff::relay_witness`]).
+    /// Refused when no witness can be taken: a routed answer without one is never sent.
+    pub async fn relay_witness(&self, cutoff: &crate::delivery::DeliveryCutoff) -> Result<crate::delivery::RelayWitness> {
+        let (floor, ceiling) = self.keeper_round().await?;
+        cutoff.relay_witness(floor, ceiling).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer's delivery window has no time left to route")
+        })
+    }
+
+    /// A fresh keeper witness `(floor, ceiling)` of this database's log, µs, of a round joined after this call: what a
+    /// routed answer read here caps its window from once the read is done.
+    pub async fn keeper_round(&self) -> Result<(i64, i64)> {
+        self.serve(async {
+            let now = self.handle.writes.keeper_time().await?.witness().await?;
+            Ok((now.lower().0, now.upper().0))
+        }).await
+    }
+
     /// A fresh keeper witness's true-time lower bound (X-7): the only time a live feed lapses a clock premise at.
     pub async fn adapter_witnessed_lower(&self) -> Result<Timestamp> {
         self.serve(async {

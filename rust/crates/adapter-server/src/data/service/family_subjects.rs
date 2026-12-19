@@ -11,7 +11,7 @@ use rtdb_database::{
     feeds::AdapterReadGrant,
     serving::{FamilySubjectGrant, MemberRead, MemberSubjectPosition, MemberSubjectWork, HostedDatabase},
 };
-use rtdb_grpc::{admission::Admitted, origin::{RequestOrigin, GATEWAY_ANSWER_DEADLINE_HEADER}};
+use rtdb_grpc::{admission::Admitted, origin::{RequestOrigin, GATEWAY_RELAY_WITNESS_HEADER}};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::{
     erase::binding::{BoundUnit, SubjectScan},
@@ -30,9 +30,9 @@ use rtdb_domain::{
 use sha2::{Digest, Sha256};
 
 use rtdb_auth::{AnswerRelease, Right, chain::ChainAdmission};
-use rtdb_database::delivery::{DeliveryCutoff, egress::{StreamEgress, routed_answer_cutoff}};
+use rtdb_database::delivery::{DeliveryCutoff, RelayWitness, egress::{StreamEgress, routed_answer_cutoff}};
 use rtdb_database::serving::ServingCatalog;
-use rtdb_effects::{Monotonic, WallClock};
+use rtdb_effects::{Monotonic, RelayAnchor, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
@@ -44,7 +44,7 @@ use crate::protocol::{
 };
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::data::adapter::{AdapterIngress, FamilyMemberRouting, FamilyMemberTarget, WriterTarget};
-use super::{RelayAnswer, answer_deadline, REQUIRE_FEATURES, authorize, handoff, pre, read_index_refusal, relay_read_deadline, relay_to_peer};
+use super::{RelayAnswer, from_wire_witness, relay_witness, REQUIRE_FEATURES, authorize, handoff, pre, read_index_refusal, relay_read_deadline, relay_to_peer};
 
 mod cursor;
 mod descendant;
@@ -259,16 +259,29 @@ impl FamilySubjectGrant for OwnerGrant<'_> {
 }
 
 pub(super) enum Delivery {
-    /// A page read here, under its custody grant and the release its member authority minted for it.
-    Local { grant: AdapterReadGrant, release: AnswerRelease },
-    Remote { cutoff: DeliveryCutoff, release: AnswerRelease },
+    /// A page read here, under its custody grant and the release its member authority minted for it, with the keeper
+    /// round `(floor, ceiling)` taken once the read was done, which a routed answer caps its window from.
+    Local { grant: AdapterReadGrant, release: AnswerRelease, round: (i64, i64) },
+    /// A page relayed from its serving peer: the cutoff and release this hop judged from the origin's `witness`, which
+    /// a routed answer forwards unchanged.
+    Remote { cutoff: DeliveryCutoff, release: AnswerRelease, witness: RelayWitness },
 }
 
 impl Delivery {
     pub(super) fn cutoff(&self) -> Option<DeliveryCutoff> {
         match self {
-            Self::Local { grant, release } => grant.transport().transport_deadline()?.bounded_by(release),
+            Self::Local { grant, release, .. } => grant.transport().transport_deadline()?.bounded_by(release),
             Self::Remote { cutoff, .. } => Some(cutoff.clone()),
+        }
+    }
+
+    /// The keeper witness a routed answer of this page carries (Lean `Logkeeper.WitnessedTime.Relay`): the page's own
+    /// round with `cutoff`'s window capped from its floor when it was read here, the origin's witness unchanged when it
+    /// was relayed.
+    pub(super) fn relay_witness(&self, cutoff: &DeliveryCutoff) -> Result<RelayWitness, Status> {
+        match self {
+            Self::Local { round: (floor, ceiling), .. } => cutoff.relay_witness(*floor, *ceiling).ok_or_else(relay_read_deadline),
+            Self::Remote { witness, .. } => Ok(*witness),
         }
     }
 
@@ -278,8 +291,8 @@ impl Delivery {
         cutoff: Option<DeliveryCutoff>,
     ) -> Result<(), Status> {
         match self {
-            Self::Local { grant, release } => handoff(egress, grant.into_transport(), release, cutoff),
-            Self::Remote { cutoff: relay, release } => {
+            Self::Local { grant, release, .. } => handoff(egress, grant.into_transport(), release, cutoff),
+            Self::Remote { cutoff: relay, release, .. } => {
                 let cutoff = cutoff.map_or_else(|| relay.clone(), |cutoff| cutoff.earlier(&relay));
                 egress.admit_relay(release, cutoff).map(|_| ()).map_err(|_| relay_read_deadline())
             }
@@ -456,6 +469,7 @@ impl FamilySubjects {
                         authorized_pool: capability.pool().as_str().to_owned(),
                     }),
                 };
+                let anchor = RelayAnchor::sample(self.monotonic.as_ref());
                 let result = relay.read(pool, request).await?;
                 let reply = result.page.ok_or_else(incomplete)?;
                 selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;
@@ -465,9 +479,10 @@ impl FamilySubjects {
                 let now = self.wall.now();
                 let release = capability.authorize_member_page(root.0, now)
                     .and_then(|permit| permit.into_answer_release(sampled, now)).map_err(member_error)?;
-                let cutoff = DeliveryCutoff::from_wire_nanos(result.answer_deadline_nanos, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
+                let witness = from_wire_witness(result.relay_witness.as_ref().ok_or_else(relay_read_deadline)?);
+                let cutoff = DeliveryCutoff::relayed(&witness, &anchor, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
                     .and_then(|cutoff| cutoff.bounded_by(&release)).ok_or_else(relay_read_deadline)?;
-                return Ok(MemberPage { reply, delivery: Delivery::Remote { cutoff, release } });
+                return Ok(MemberPage { reply, delivery: Delivery::Remote { cutoff, release, witness } });
             }
             let signer = capability.pool_signer().ok_or_else(incomplete)?;
             let mut delegation = proto::MemberReadDelegation {
@@ -684,6 +699,7 @@ impl FamilySubjects {
                 let ceiling = request.ceiling;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);
+                let anchor = RelayAnchor::sample(self.monotonic.as_ref());
                 let response = peer.family_member_page(request).await.map_err(|error| {
                     if error.code() == tonic::Code::Unavailable
                         || error.code() == tonic::Code::Unknown
@@ -693,7 +709,7 @@ impl FamilySubjects {
                         error
                     }
                 })?;
-                let delivery = self.member_delivery(&session, response.metadata())?;
+                let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;
                 let reply = response.into_inner();
                 selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;
                 Ok(MemberPage {
@@ -770,13 +786,15 @@ impl FamilySubjects {
         Ok((target, authority))
     }
 
+    /// A member page relayed from its serving peer, judged by the origin's witness it carries from this hop's
+    /// `anchor`, sampled before the request was sent.
     fn member_delivery(
-        &self, session: &rtdb_identity::network_caps::RelaySession, metadata: &MetadataMap,
+        &self, session: &rtdb_identity::network_caps::RelaySession, metadata: &MetadataMap, anchor: &RelayAnchor,
     ) -> Result<Delivery, Status> {
-        let until = answer_deadline(metadata).ok_or_else(relay_read_deadline)?;
-        let RelayAnswer { cutoff, release } = RelayAnswer::new(session, until, &self.monotonic, &self.wall)
+        let witness = relay_witness(metadata).ok_or_else(relay_read_deadline)?;
+        let RelayAnswer { cutoff, release, witness } = RelayAnswer::new(session, witness, anchor, &self.monotonic, &self.wall)
             .ok_or_else(relay_read_deadline)?;
-        Ok(Delivery::Remote { cutoff, release })
+        Ok(Delivery::Remote { cutoff, release, witness })
     }
 
     async fn local_family_subject_page(
@@ -807,6 +825,7 @@ impl FamilySubjects {
             return Err(relay_read_deadline());
         }
         let release = authority.release(self.monotonic.now()).await.map_err(member_error)?;
+        let round = database.keeper_round().await.map_err(member_error)?;
         Ok(MemberPage {
             reply: proto::FamilyMemberPageReply {
                 ceiling: page.ceiling,
@@ -822,22 +841,11 @@ impl FamilySubjects {
                 }).collect(),
                 member_database_id: to_wire(DatabaseId(database.database_id())),
             },
-            delivery: Delivery::Local { grant, release },
+            delivery: Delivery::Local { grant, release, round },
         })
     }
 
 
-}
-
-pub(super) fn set_cutoff(metadata: &mut MetadataMap, cutoff: &DeliveryCutoff) -> Result<(), Status> {
-    let value = cutoff
-        .wire_nanos()
-        .ok_or_else(relay_read_deadline)?
-        .to_string()
-        .parse()
-        .map_err(|_| relay_read_deadline())?;
-    metadata.insert(GATEWAY_ANSWER_DEADLINE_HEADER, value);
-    Ok(())
 }
 
 #[cfg(test)]

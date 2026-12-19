@@ -36,19 +36,22 @@ impl AnswerRelease {
         Self { bounds: Vec::new() }
     }
 
-    /// Consumes the serving connection's proof for this answer. Neither the wire deadline nor
-    /// either certificate clock can extend the local thirty-second answer window.
-    /// The wall time left before the wire deadline is counted out on the monotonic clock at the slowest rate X-5 admits
-    /// ([`rtdb_effects::within_true_span`]), so a write in progress, which ends only on that clock, still ends by the
-    /// wire deadline up to this host's wall clock error: no relay hop re-arms its origin's window.
+    /// Consumes the serving connection's proof for this answer, judged by the keeper witness the answer carries
+    /// (Lean `Logkeeper.WitnessedTime.Relay`): the origin's witness carried forward by the true time this host's count
+    /// since its `anchor` (sampled before it sent the request) can stand for, released only while Logkeeper's rule
+    /// says "not yet" ([`rtdb_value::relay::hop_allowance`]). No host wall clock judges the answer, and no relay hop
+    /// re-arms its origin's window. The window is further bounded by the peer proof's own deadline, its certificate's
+    /// `not_after` (an identity lifetime, which can only shorten it) and one local thirty-second answer window.
     #[cfg(feature = "relay")]
     pub fn relayed(
-        peer: rtdb_identity::network_caps::RelayPeer, until_nanos: u64, sampled: Tick, wall: WallTime,
+        peer: rtdb_identity::network_caps::RelayPeer, witness: &rtdb_value::relay::RelayWitness,
+        anchor: &rtdb_effects::RelayAnchor, monotonic: &dyn rtdb_effects::Monotonic, wall: WallTime,
     ) -> Option<Self> {
+        let sampled = monotonic.now();
         let (deadline, not_after) = peer.into_bounds();
-        let until = std::time::UNIX_EPOCH.checked_add(Duration::from_nanos(until_nanos))?;
-        let left = WallTime::from_system_time(until.min(not_after)).duration_since(wall)?;
-        let allowance = rtdb_effects::within_true_span(left)
+        let held = rtdb_value::relay::hop_allowance(witness, anchor.counted(monotonic)?)?;
+        let allowance = held
+            .min(WallTime::from_system_time(not_after).duration_since(wall)?)
             .min(deadline.checked_duration_since(sampled)?)
             .min(Duration::from_secs(30));
         if allowance.is_zero() || wall == WallTime::MIN || wall == WallTime::MAX {

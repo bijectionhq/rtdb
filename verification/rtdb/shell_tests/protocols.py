@@ -1890,7 +1890,7 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_a_relay_refuses_a_page_without_installing_its_deadline(self):
-        law = "each relay fences pages at the serving deadline"
+        law = "each relay fences pages at the origin's carried keeper witness"
         for original in (
             "            Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)",
             "                    Err(relay_read_deadline())?;",
@@ -2022,12 +2022,12 @@ class ProtocolsShellTests(ShellCase):
              "if route.value.pool != *home || *home == self.pool || root == member", "if root == member"),
             ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
              "!lineage::has_child(store, parent, current).await?", "false"),
-            ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
-             "DeliveryCutoff::from_wire_nanos(result.answer_deadline_nanos,", "DeliveryCutoff::from_wire_nanos(u64::MAX,"),
-            ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
+            ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
+             "DeliveryCutoff::relayed(&witness, &anchor,", "DeliveryCutoff::relayed(&witness, &RelayAnchor::sample(self.monotonic.as_ref()),"),
+            ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
              "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;",
              "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, None, rows_scanned, None)?;"),
-            ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
+            ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
              "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;",
              "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, u32::MAX, position.as_ref())?;"),
             ("FX5 the addressed target must advertise family relay support before processing the remote page",

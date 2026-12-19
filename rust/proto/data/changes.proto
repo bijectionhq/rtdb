@@ -411,8 +411,10 @@ message ChangeRangeCompleteness {
 }
 
 message ChangesReply {
-  // Exclusive release deadline for this frame on a routed hop only.
-  optional fixed64 answer_deadline_nanos = 101;
+  // The origin's keeper witness for this frame on a routed hop only; a routed frame without one is refused.
+  RelayWitness relay_witness = 102;
+  reserved 101;
+  reserved "answer_deadline_nanos";
   reserved 7;
   reserved "renewed";
   bytes database_id = 100;

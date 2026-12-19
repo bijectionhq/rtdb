@@ -13,9 +13,10 @@ use rtdb_wire::gateway::v1::RoutedClient;
 use tonic::{Status, metadata::{MetadataMap, MetadataValue}};
 
 /// A gateway's request marker: its value is `forward` when the gateway routes the call's answers, so each answer is
-/// fenced by a routed cutoff, and the response carries that cutoff under the same name.
-pub const GATEWAY_ANSWER_DEADLINE_HEADER: &str = "x-rtdb-answer-deadline";
-/// The gateway's confirmation, as the value of [`GATEWAY_ANSWER_DEADLINE_HEADER`], that the call has an isolated socket.
+/// fenced by a routed cutoff, and the response carries the origin's keeper witness for it under the same name
+/// (`rtdb_database::delivery::relay_witness_header`, Lean `Logkeeper.WitnessedTime.Relay`).
+pub const GATEWAY_RELAY_WITNESS_HEADER: &str = "x-rtdb-relay-witness";
+/// The gateway's confirmation, as the value of [`GATEWAY_RELAY_WITNESS_HEADER`], that the call has an isolated socket.
 pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 
 /// The transport facts admission reads: the key the TLS handshake proved, the peer address, and whether a pool

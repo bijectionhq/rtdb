@@ -105,8 +105,9 @@ impl FamilySubjects {
                 let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);
+                let anchor = rtdb_effects::RelayAnchor::sample(self.monotonic.as_ref());
                 let response = peer.descendant_binding_probe(request).await?;
-                let delivery = self.member_delivery(&session, response.metadata())?;
+                let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;
                 return Ok(MemberPage { reply: response.into_inner(), delivery });
             }
             FamilyMemberTarget::Writer(WriterTarget::Local { catalog, hold }) => {
@@ -135,7 +136,8 @@ impl FamilySubjects {
         }
         let grant = delivery.grant(cancellation).await.map_err(member_error)?;
         if !grant.is_bounded() { return Err(relay_read_deadline()); }
-        Ok(MemberPage { reply: encode(results)?, delivery: Delivery::Local { grant, release } })
+        let round = database.keeper_round().await.map_err(member_error)?;
+        Ok(MemberPage { reply: encode(results)?, delivery: Delivery::Local { grant, release, round } })
     }
 
 

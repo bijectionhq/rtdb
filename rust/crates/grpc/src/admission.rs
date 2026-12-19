@@ -24,7 +24,7 @@ use rtdb_auth::chain::ChainAdmission;
 
 use super::{
     login::{self, Credentials},
-    origin::{GATEWAY_ANSWER_DEADLINE_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
+    origin::{GATEWAY_RELAY_WITNESS_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
 };
 
 type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
@@ -222,7 +222,7 @@ impl AdmissionLayer {
         if origin.relayed && !matches!(route, Route::Read | Route::Writer | Route::OwnerChanges | Route::FamilyMember) {
             return Err(Status::permission_denied("The peer relay serves only data reads and writer calls"));
         }
-        let delivery_route = headers.get(GATEWAY_ANSWER_DEADLINE_HEADER);
+        let delivery_route = headers.get(GATEWAY_RELAY_WITNESS_HEADER);
         let (memory, permit) = match route {
             Route::Watch => {
                 if !origin.proof.is_keyed() || origin.relayed || delivery_route.is_some() {

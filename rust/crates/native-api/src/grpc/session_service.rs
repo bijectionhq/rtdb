@@ -28,7 +28,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{StreamEgress, routed_answer_cutoff}};
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
-use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
+use rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::key_births::settle_origin;
@@ -122,10 +122,14 @@ impl NativeCall {
 
     /// The response headers of an answer whose first frame `grant` delivers, and the routed cutoff every frame of it
     /// is fenced by when a gateway routes the call's answers.
-    pub fn delivery_headers(
+    /// A routed answer carries the keeper witness of a fresh round of `database`, the database it reads, with the
+    /// cutoff's window capped from its floor (Lean `Logkeeper.WitnessedTime.Relay`); an answer with no database here
+    /// to witness it (an exact replica's) is refused when routed.
+    pub async fn delivery_headers(
         &self,
         grant: &DeliveryGrant,
         streaming: bool,
+        database: Option<&rtdb_database::serving::HostedDatabase>,
     ) -> Result<(MetadataMap, Option<DeliveryCutoff>), Status> {
         let cutoff = if self.admitted.routed_delivery() {
             routed_answer_cutoff(grant.transport_deadline(), streaming, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
@@ -134,9 +138,11 @@ impl NativeCall {
         };
         let mut headers = MetadataMap::new();
         if let Some(cutoff) = &cutoff {
-            let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("The answer deadline cannot be routed"))?;
-            let wire = wire.to_string().parse().map_err(|_| Status::internal("Invalid answer deadline"))?;
-            headers.insert(GATEWAY_ANSWER_DEADLINE_HEADER, wire);
+            let database = database.ok_or_else(|| Status::unavailable("The answer has no keeper witness to route"))?;
+            let witness = database.relay_witness(cutoff).await.map_err(rtdb_wire::grpc::anomaly)?;
+            let wire = rtdb_database::delivery::relay_witness_header(&witness)
+                .parse().map_err(|_| Status::internal("Invalid relay witness"))?;
+            headers.insert(GATEWAY_RELAY_WITNESS_HEADER, wire);
         }
         Ok((headers, cutoff))
     }

@@ -43,9 +43,10 @@ impl<T> ReleasedFrames<T> {
         Self { frames: frames.into(), cutoff }
     }
 
-    /// The exclusive deadline to forward with each frame of this batch.
-    pub fn wire_nanos(&self) -> Option<u64> {
-        self.cutoff.wire_nanos()
+    /// The cutoff every frame of this batch is fenced by, which a routed origin caps its keeper witness by
+    /// ([`DeliveryCutoff::relay_witness`]).
+    pub fn cutoff(&self) -> &DeliveryCutoff {
+        &self.cutoff
     }
 
     /// The next frame to enter the stream; once the release's window has lapsed, a refusal in place of every frame

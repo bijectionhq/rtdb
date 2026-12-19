@@ -1282,8 +1282,10 @@ entity ReadIndexBatch {
 entity RelayedRead {
     -- Authenticated pool relays admit data reads under the original caller's credentials.
     -- Before forwarding a bounded page, each relay spends a release from the server certificate on the connection that answered for the requested pool.
-    -- The exclusive deadline is the earliest of the serving deadline, the certificate's wall and monotonic bounds and thirty seconds from the local sample.
-    -- A missing, ambiguous, malformed or lapsed deadline cannot release a page.
+    -- The serving process carries its keeper witness on the wire: the floor and ceiling of a keeper round it joined after its release check, and a deadline capped from that floor.
+    -- The relay judges that witness carried forward from its own clock sample taken before it sent the request (Logkeeper WitnessedTime.Relay), and forwards it unchanged.
+    -- The exclusive deadline is the earliest of the witness's allowance, the certificate's wall and monotonic bounds and thirty seconds from the local sample.
+    -- A missing, ambiguous, malformed or past witness cannot release a page.
     -- On a cross-pool family scan, ingress spends the target member release and the home pool release on the same client stream.
     forwarded_page: Boolean
     has_live_serving_deadline: Boolean

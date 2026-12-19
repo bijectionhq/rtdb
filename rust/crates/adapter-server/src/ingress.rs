@@ -11,9 +11,10 @@ use rtdb_cell::peer::Dialer;
 use rtdb_cell_membership::routing::{Candidate, CellRouter};
 use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
-use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, answer_deadline, relayed_feed};
-use rtdb_effects::{Effects, Tick};
-use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
+use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, from_wire_witness, relay_witness, relayed_feed, set_relay_witness, to_wire_witness};
+use rtdb_database::delivery::RelayWitness;
+use rtdb_effects::{Effects, RelayAnchor, Tick};
+use rtdb_grpc::origin::{GATEWAY_RELAY_WITNESS_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
@@ -119,10 +120,10 @@ impl RoutedIngress {
                 rtdb_adapter_api::data_paths::PLACE_CENSUS | rtdb_adapter_api::data_paths::PLAN_JOIN_ORDER
             );
             let family = read && family::requires_family_hits(request.headers());
-            let report_deadline = request.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER).is_some_and(|value| value == "forward");
-            request.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+            let report_deadline = request.headers().get(GATEWAY_RELAY_WITNESS_HEADER).is_some_and(|value| value == "forward");
+            request.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
             if !watch {
-                request.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, http::HeaderValue::from_static("forward"));
+                request.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, http::HeaderValue::from_static("forward"));
             }
             if family {
                 return Ok(self.forward_family(request.map(Body::new), client, hint, remote, pool, fence, report_deadline).await);
@@ -135,10 +136,11 @@ impl RoutedIngress {
                 return Ok(self.forward_changes(request.map(Body::new), channel, report_deadline).await);
             }
             let after_handoff = forwarded_effect(request.uri().path());
+            let anchor = RelayAnchor::sample(self.effects.monotonic().as_ref());
             let mut response = Self::send(&mut channel.channel, request.map(Body::new), after_handoff).await?;
-            self.admit_answer(&mut response, bounded, &channel.peer, &fence, after_handoff)?;
+            self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;
             if !report_deadline {
-                response.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+                response.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
             }
             Ok(response)
         })
@@ -179,9 +181,10 @@ impl RoutedIngress {
             let mut client = rtdb_adapter_api::DataClient::new(upstream.channel)
                 .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
+            let anchor = RelayAnchor::sample(monotonic.as_ref());
             let response = client.changes(request).await?;
             let (mut metadata, mut replies, extensions) = response.into_parts();
-            metadata.remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+            metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
             let stream = async_stream::try_stream! {
                 while let Some(reply) = replies.message().await? {
                     yield reply;
@@ -190,7 +193,7 @@ impl RoutedIngress {
                     Err(error)?;
                 }
             };
-            let released = relayed_feed(Box::pin(stream), upstream.peer, monotonic, wall, report_deadline);
+            let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, wall, report_deadline);
             Ok::<_, Status>(tonic::Response::from_parts(metadata, released, extensions))
         };
         crate::dispatch::grpc(CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
@@ -199,10 +202,10 @@ impl RoutedIngress {
 
     fn admit_answer(
         &self, response: &mut http::Response<Body>, bounded: bool, peer: &RelaySession, fence: &StreamEgress,
-        after_handoff: RefusalEffect,
+        anchor: &RelayAnchor, after_handoff: RefusalEffect,
     ) -> std::result::Result<(), Status> {
-        let refused = || unknown_transport_status("The pool did not supply a usable answer cutoff", after_handoff);
-        let mut values = response.headers().get_all(GATEWAY_ANSWER_DEADLINE_HEADER).iter();
+        let refused = || unknown_transport_status("The pool did not supply a usable keeper witness for its answer", after_handoff);
+        let mut values = response.headers().get_all(GATEWAY_RELAY_WITNESS_HEADER).iter();
         let Some(value) = values.next() else {
             if bounded && !has_terminal_status(response.headers()) {
                 return Err(refused());
@@ -215,10 +218,11 @@ impl RoutedIngress {
         if values.next().is_some() {
             return Err(refused());
         }
-        let until = value.to_str().ok().and_then(|value| value.parse().ok()).ok_or_else(refused)?;
-        let until = RelayAnswer::new(peer, until, self.effects.monotonic(), self.effects.wall())
+        let witness = value.to_str().ok().and_then(rtdb_database::delivery::parse_relay_witness_header).ok_or_else(refused)?;
+        let witness = RelayAnswer::new(peer, witness, anchor, self.effects.monotonic(), self.effects.wall())
             .and_then(|answer| answer.admit(fence)).ok_or_else(refused)?;
-        response.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, until.to_string().parse().map_err(|_| refused())?);
+        let value = rtdb_database::delivery::relay_witness_header(&witness).parse().map_err(|_| refused())?;
+        response.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, value);
         Ok(())
     }
 

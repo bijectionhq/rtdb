@@ -893,7 +893,7 @@ impl Service {
         let stream_memory = read.analytical_memory.clone().unwrap_or_else(|| Arc::clone(self.memory()));
         let schema = wire::OwnedSchema::of_fields(cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &stream_memory).map_err(|error| call.error(error))?;
         let initial = cursor.delivery_grant().await.map_err(status)?;
-        let (headers, cutoff) = call.delivery_headers(&initial, true)?;
+        let (headers, cutoff) = call.delivery_headers(&initial, true).await?;
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _call = call;

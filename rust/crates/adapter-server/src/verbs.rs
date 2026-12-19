@@ -336,7 +336,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         Feed(Option<Result<FeedFrame, Status>>),
     }
     let database_id = to_wire(open.database);
-    let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome), answer_deadline_nanos: None };
+    let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome), relay_witness: None };
     let refused = |reason| Reply::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true));
     let ended = |id, refusal| Reply::Ended(proto::InterestEnded {
         id, refusal: Some(refusal),

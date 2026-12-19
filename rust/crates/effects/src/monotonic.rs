@@ -83,11 +83,32 @@ impl Sub<Tick> for Tick {
     }
 }
 
-/// The longest span a host monotonic clock may count out so that it ends within `true_span` of true time, at the
-/// slowest rate Premise ledger X-5 admits: two thirds of true time. A window derived from a remaining span of another
-/// clock (a relayed wall deadline) is timed by this, since a write in progress ends only on the monotonic instant.
-pub fn within_true_span(true_span: Duration) -> Duration {
-    true_span / 3 * 2
+/// A relay hop's own clock sample, taken before it sends the request a relayed answer replies to (Lean
+/// `Logkeeper.WitnessedTime.Relay`, the anchor `r`). The origin's keeper round begins after the request arrives, so the
+/// true time since this sample bounds the true time since that round began: what the hop carries the origin's witness
+/// forward by (`rtdb_value::relay`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelayAnchor {
+    tick: Tick,
+    through_suspend: Option<Duration>,
+}
+
+impl RelayAnchor {
+    /// Samples `monotonic` now, on its suspend-counting clock too when it has one.
+    pub fn sample(monotonic: &dyn Monotonic) -> Self {
+        Self { tick: monotonic.now(), through_suspend: monotonic.through_suspend() }
+    }
+
+    /// What `monotonic` has counted since this anchor: the larger of the scheduling clock's count and the
+    /// suspend-counting clock's, so a suspend is counted whenever the port can count it. `None` when the anchor read a
+    /// suspend-counting clock that can no longer be read: absent evidence of elapsed time never shortens a count.
+    pub fn counted(&self, monotonic: &dyn Monotonic) -> Option<Duration> {
+        let ticks = monotonic.now().saturating_duration_since(self.tick);
+        match self.through_suspend {
+            Some(then) => Some(ticks.max(monotonic.through_suspend()?.checked_sub(then)?)),
+            None => Some(ticks),
+        }
+    }
 }
 
 /// Passive port issuing [`Tick`] and waiting on the same monotonic timeline.

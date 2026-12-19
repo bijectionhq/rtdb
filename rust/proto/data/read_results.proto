@@ -87,8 +87,11 @@ message FamilyScanCommand {
 }
 
 message FamilyScanResult {
+  reserved 2;
+  reserved "answer_deadline_nanos";
   FamilyMemberPageReply page = 1;
-  uint64 answer_deadline_nanos = 2;
+  // Required: a member page without the origin's keeper witness is refused.
+  RelayWitness relay_witness = 3;
 }
 
 message FamilyScanMember {
@@ -104,8 +107,10 @@ message FamilyScanStep {
 }
 
 message FamilyScanFinished {
+  reserved 2;
+  reserved "answer_deadline_nanos";
   ReadReply reply = 1;
-  optional uint64 answer_deadline_nanos = 2;
+  RelayWitness relay_witness = 3;
 }
 
 message DescendantBindingProbeReply {

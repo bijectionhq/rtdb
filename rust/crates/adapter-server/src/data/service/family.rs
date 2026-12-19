@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 use super::*;
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
 use rtdb_domain::names::PoolName;
-use super::family_subjects::{Selection, incomplete, protected, set_cutoff, timeout};
+use super::family_subjects::{Selection, incomplete, protected, timeout};
 use proto::{family_scan_command::Command, family_scan_step::Step};
 
 pub(in crate::data) struct FamilyRelay {
@@ -87,7 +87,7 @@ impl DataService {
                 )
                 .await
                 .map_err(|error| read_status(error, &report))?;
-            let answer_deadline_nanos = answer_deadline(response.metadata());
+            let witness = relay_witness(response.metadata()).as_ref().map(to_wire_witness);
             let mut replies = response.into_inner();
             let reply = replies
                 .next()
@@ -97,7 +97,7 @@ impl DataService {
             Ok(proto::FamilyScanStep {
                 step: Some(Step::Finished(proto::FamilyScanFinished {
                     reply: Some(reply),
-                    answer_deadline_nanos,
+                    relay_witness: witness,
                 })),
             })
         };
@@ -131,7 +131,17 @@ impl DataService {
         relay: Option<FamilyRelay>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let page = FamilySubjects::read(self.family_subjects(), &admitted, metadata, body, report, relay).await?;
-        let wire_cutoff = admitted.routed_delivery().then(|| page.cutoff.clone()).flatten();
+        let wire_witness = match page.cutoff.as_ref().filter(|_| admitted.routed_delivery()) {
+            Some(cutoff) => Some(match &page.delivery {
+                Some(delivery) => delivery.relay_witness(cutoff)?,
+                None => {
+                    let root = self.0.catalog.serving_database(page.reply.database_id.as_ref().try_into().map_err(|_| incomplete())?)
+                        .ok_or_else(relay_read_deadline)?;
+                    origin_witness(root.placed(), cutoff).await?
+                }
+            }),
+            None => None,
+        };
         let mut response = Response::new(Box::pin(async_stream::try_stream! {
             let _charged = charged;
             if let Some(delivery) = page.delivery {
@@ -139,8 +149,8 @@ impl DataService {
             }
             yield page.reply;
         }) as Replies<proto::ReadReply>);
-        if let Some(cutoff) = wire_cutoff {
-            set_cutoff(response.metadata_mut(), &cutoff)?;
+        if let Some(witness) = wire_witness {
+            set_relay_witness(response.metadata_mut(), &witness)?;
         }
         Ok(response)
     }
@@ -174,8 +184,9 @@ impl DataService {
             )).await.ok_or_else(incomplete)??
         };
         let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
+        let witness = page.delivery.relay_witness(&cutoff)?;
         let mut response = Response::new(page.reply);
-        set_cutoff(response.metadata_mut(), &cutoff)?;
+        set_relay_witness(response.metadata_mut(), &witness)?;
         page.delivery.handoff(&egress, Some(cutoff))?;
         Ok(response)
     }
@@ -206,8 +217,9 @@ impl DataService {
             ).await.ok_or_else(incomplete)??
         };
         let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
+        let witness = page.delivery.relay_witness(&cutoff)?;
         let mut response = Response::new(page.reply);
-        set_cutoff(response.metadata_mut(), &cutoff)?;
+        set_relay_witness(response.metadata_mut(), &witness)?;
         page.delivery.handoff(&egress, Some(cutoff))?;
         Ok(response)
     }

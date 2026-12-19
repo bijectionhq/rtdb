@@ -31,7 +31,7 @@ pub use logkeeper_law::{
 };
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
-fn micros_up(duration: Duration) -> u64 {
+pub(crate) fn micros_up(duration: Duration) -> u64 {
     u64::try_from(duration.as_micros() + u128::from(duration.subsec_nanos() % 1_000 != 0)).unwrap_or(u64::MAX)
 }
 

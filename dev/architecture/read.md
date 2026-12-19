@@ -568,7 +568,8 @@ The resulting `ReadIndex` names the position that the probe observed, or the app
 A followed attachment accepts the certified cut for its own database through `ReplicaRead::from_read_index` and uses the same exact-applied path as a caller's exact read.
 Its live-floor and family-closure admission also applies to the certified cut.
 The authenticated pool relay admits `Data.Read` under the caller's own credentials.
-The serving process returns a protected page's delivery deadline in `x-rtdb-answer-deadline`, which each relay bounds by its authenticated peer's lifetime and spends on the downstream stream before forwarding any page.
+The serving process returns a protected page's keeper witness in `x-rtdb-relay-witness` (`floor/ceiling/deadline`, µs of keeper time): a fresh keeper round of the database it read, with the deadline capped from the round's floor.
+Each relay judges that witness from its own clock sample taken before it sent the request, bounds the result by its authenticated peer's lifetime, spends it on the downstream stream before forwarding any page, and forwards the origin's witness unchanged.
 
 A hosted `rtdb.data.v1.Data.Read` without a read selector is a certified head read, including when the client requests exact or covering seal evidence or supplies its writer epoch.
 The peer ReadIndex call checks the admitted database before certification and checks the returned cut before choosing a follower.
@@ -742,9 +743,9 @@ This section records how release is gated, the endgame in which every release sp
   4. `rtdb_auth::ConfiguredRead::into_answer_release` consumes a configured read admitted by `Principal::configured_read`.
   5. `rtdb_auth::ConfiguredFootprint::into_answer_release` consumes a whole-database ReadFootprint grant admitted by `Principal::configured_footprint`.
      Both configured consumers call `AnswerRelease::for_configured_read` because configured grants carry no window of their own.
-  6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection and a wire deadline.
-     It takes the earliest of that deadline, both certificate cutoffs and 30 seconds from the local clock sample.
-     The wall time left before the deadline is counted on the local monotonic clock at two thirds (`rtdb_effects::within_true_span`, the slowest rate Premise ledger X-5 admits), so a hop never re-arms its origin's window (spec/erasure.allium, Read-time family admission).
+  6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection, the origin's keeper witness the answer carries (`rtdb_value::relay::RelayWitness`, Logkeeper's `law::RelayWitness`) and the hop's `rtdb_effects::RelayAnchor`, sampled before it sent the request.
+     It takes the earliest of the witness's allowance, the certificate's `not_after`, the peer deadline and 30 seconds from the local clock sample.
+     The allowance is Logkeeper's judgement of the witness carried forward by what the hop's count since its anchor can stand for at the slowest rate Premise ledger X-5 admits (`rtdb_value::relay::hop_allowance`), so a hop never re-arms its origin's window and no host wall clock judges it (spec/erasure.allium, Read-time family admission).
      The adapter enables Trust's `relay` feature to use the private proof owned by `rtdb-identity`.
   7. `Authorized<DirectoryPageTarget>::into_answer_release` consumes the permit that `AdmittedCapability::authorize_directory_page` issues for one selection at the current root observation.
      Root freshness and chain expiry bound the release.
@@ -858,10 +859,10 @@ A stream's admitted cutoff only moves earlier, so a long-lived stream releases e
   A retained-floor catch-up names only the newly registered interest and consumes only its authority's footprint release.
   If no eligible authority admits the observation or sealing fails, the feed sends no advance.
 - The data service's `released_feed` turns each batch into `ReleasedFrames`, bounded by the release's earliest window and one answer window from the release, so a configured reader's batch is bounded too.
-- A routed feed carries `ChangesReply.answer_deadline_nanos` on every frame because a single response header cannot express successive batch deadlines.
-  The source reports the batch's deadline or one answer window for a control.
-  Both the writer relay and cell ingress use `relayed_feed` to spend a new proof through `ReleasedFrames` for each incoming frame.
-  A missing or expired deadline ends the stream, and only a forwarding hop receives the bounded deadline.
+- A routed feed carries `ChangesReply.relay_witness` on every frame because a single response header cannot express successive batch witnesses.
+  The source takes a fresh keeper round of its database for each batch, capped from its floor by the batch's cutoff, or by one answer window for a control.
+  Both the writer relay and cell ingress use `relayed_feed`, anchored when the feed opened, to judge the meet of the witnesses received so far (`RelayWitness::meet`: the first ceiling, the latest floor) and spend a new proof through `ReleasedFrames` for each incoming frame.
+  A missing or past witness ends the stream, and only a forwarding hop receives the origin's witness, unchanged.
 - A frame enters its HTTP/2 stream when the response body pulls it, and `ReleasedFrames::next_frame` refuses it, and every frame left in its batch, once that bound has lapsed; the refusal ends the stream with a status.
 - A control frame whose reply carries rows, a cut, floor evidence or witness state (`change_feed::answers`) is refused: only a release lets an answer into the stream.
 
@@ -1119,7 +1120,7 @@ Every decision returns a `PlanChoice<T>` pairing the typed execution plan with a
 Callers can finish a validated `JoinOrderDecision::Static` before dispatch, with no statistics or read authority.
 Competing alternatives still require source admission, including reader scope for materialized counts.
 Only an explicitly snapshot-less read uses `plan_without_snapshot`, with committed table statistics unavailable.
-Remote multiway join-order planning executes the exact same `rtdb_typed::planning::plan_join_order_from_source` planner inside `HostedDatabase::plan_join_order` over unary `rtdb.data.v1.Data/PlanJoinOrder` (capability `typed.plan-join-order`, 64 KiB pre-decode receive ceiling, `Route::Read` admission, read-index / bounded replica routing, custody `edep_evidence`, and `AdapterReadDelivery` + `AnswerRelease` + `GATEWAY_ANSWER_DEADLINE_HEADER` protected delivery).
+Remote multiway join-order planning executes the exact same `rtdb_typed::planning::plan_join_order_from_source` planner inside `HostedDatabase::plan_join_order` over unary `rtdb.data.v1.Data/PlanJoinOrder` (capability `typed.plan-join-order`, 64 KiB pre-decode receive ceiling, `Route::Read` admission, read-index / bounded replica routing, custody `edep_evidence`, and `AdapterReadDelivery` + `AnswerRelease` + `GATEWAY_RELAY_WITNESS_HEADER` protected delivery).
 Requests carry only structural relationship metadata (never raw sketches or client-supplied table counts), disclosure and reader-scope checks precede historical cut staleness, active pre-compaction erasure masks fail closed on snapshot statistics, untrusted `Materialized` counts require unrestricted authority and strict cardinality invariants, and both server and client validate permutation bijection, parent/barrier precedence, and receipt consistency without downgrading transport, admission, authority, or malformed-reply refusals into static fallback.
 
 `rtdb_typed::planning::join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
