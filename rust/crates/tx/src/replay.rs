@@ -1,6 +1,7 @@
 //! Apply a verified retained log prefix to transaction and catalog state.
 //!
-//! The reader is an instance of the log fold, and it states no replay law of its own:
+//! The reader is an instance of the log fold, and it states no replay law of its own. Its replay-law marker is
+//! `logkeeper_law::ReplayLaw::MachineMCheckpoint`; the laws by part:
 //! - Transaction state is `RTDB.Core.Resolve.Retained.project`, the run of `Logkeeper.Fold.machine step`. The catalog
 //!   is `RTDB.Repr.Catalog.foldCatalog`, the run of `machine` over catalog records. Resuming from a root or a prewarmed
 //!   prefix and folding the retained suffix is `Logkeeper.Fold.machine_checkpoint`.
