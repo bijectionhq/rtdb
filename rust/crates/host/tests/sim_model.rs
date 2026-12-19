@@ -26,6 +26,9 @@
 //! (`publication_names_only_what_it_sealed`) and a retired keyring never reads live again
 //! (`retired_keyring_stays_retired`); after the final reclaim and restart, the collection audit names no stray
 //! (`ReclamationProgress`).
+//! Every keeper witness also judges the time oracle's deadlines (`timeWatch`) and a probe lease from both sides
+//! (`leaseWatch`): used only before its fence, ended only after it, never decided by the host clock, and forgotten
+//! across every restart.
 //!
 //! `RTDB_SIM_MODEL_SEED=<n>` replays one seed; `RTDB_SIM_MODEL_SEEDS=<count>` sweeps seeds `1..=count`
 //! (default 4) and `RTDB_SIM_MODEL_FIRST=<n>` moves the sweep's first seed. Every failure names its seed.
@@ -267,6 +270,8 @@ struct World {
     keyrings: Mutex<(BTreeSet<rtdb_keys::names::KeyringId>, storage_law::KeyringWatch)>,
     /// The deadlines the time oracle armed on the first witness, and the witness accumulated since.
     time: Mutex<storage_law::DeadlineProbe>,
+    /// The lease the lease oracle granted on the first witness, judged from both sides at every later one.
+    lease: Mutex<storage_law::LeaseProbe>,
 }
 
 impl World {
@@ -619,10 +624,17 @@ impl World {
     /// True time is the keepers' manual clock, which `sync_keeper_clock` holds at `[t, t + 1]`: the round began no
     /// earlier than the reading before it and ended no later than one past the reading after it. A round that does not
     /// complete is not judged.
+    ///
+    /// The same witness drives `storage_law::LeaseProbe` (`RTDB.System.Sim.leaseWatch`): a lease granted on the first
+    /// witness is judged by the holder's production rule (the generation lease's `rtdb_value::lapse::before` at the
+    /// witnessed upper bound) and the granter's (`WitnessedDeadline::judge` is `Past`), with this process's own clock
+    /// (`started.elapsed()`, which runs at its own rate and is never synchronised to the keepers) recorded as the host
+    /// reading no rule may read, and every restart judged as a reboot that forgets the ceiling (`World::restart`).
     async fn judge_time(&self, phase: &str) {
         let begun = self.keeper_clock_us.load(Ordering::SeqCst);
         let Ok(witness) = self.placed.cell.keeper_time(self.placed.database_id(DB)).witness().await else { return };
         let decided_at = self.keeper_clock_us.load(Ordering::SeqCst).saturating_add(1);
+        let host = i64::try_from(self.started.elapsed().as_micros()).unwrap_or(i64::MAX);
         let verdict = self.time.lock().unwrap().observe(
             phase,
             witness.lower().0,
@@ -632,6 +644,23 @@ impl World {
             |deadline| rtdb_log::WitnessedDeadline::from_micros(deadline).judge(witness),
         );
         self.verdict(phase, verdict);
+        let verdict = self.lease.lock().unwrap().observe(
+            phase,
+            witness.lower().0,
+            witness.upper().0,
+            host,
+            begun,
+            decided_at,
+            |fence| rtdb_value::lapse::before(Timestamp(fence), witness.upper()),
+            |fence| rtdb_log::WitnessedDeadline::from_micros(fence).judge(witness) == logkeeper_contract::DeadlineVerdict::Past,
+        );
+        self.verdict(phase, verdict);
+    }
+
+    /// Restarts the database and tells the lease oracle its holder rebooted.
+    async fn restart(&self) {
+        self.placed.restart(DB).await;
+        self.lease.lock().unwrap().reboot();
     }
 
     /// Collection passes over the quiescent database after every lease has passed, until one deletes nothing and owes
@@ -876,7 +905,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
         match rng.below(1000) {
             roll if roll < plan.restart_per_mille => {
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} restart start", world.seed); }
-                world.placed.restart(DB).await;
+                world.restart().await;
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} restart done", world.seed); }
                 steps.push("restart".into());
             }
@@ -893,14 +922,14 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
                         world.placed.attach(DB).await;
                         if rng.chance(500) {
                             // Immediate failover after cold wake exercises empty-wake boundary cut + republish.
-                            world.placed.restart(DB).await;
+                            world.restart().await;
                             steps.push("park-empty-wake-failover".into());
                         } else {
                             steps.push("park-wake".into());
                         }
                     }
                     Err(_) => {
-                        world.placed.restart(DB).await;
+                        world.restart().await;
                         steps.push("park-fallback-restart".into());
                     }
                 }
@@ -1053,6 +1082,7 @@ fn run_seed(seed: u64) -> SeedOutcome {
             seed,
             keyrings: Default::default(),
             time: Default::default(),
+            lease: Default::default(),
         });
         let journal = Arc::new(Mutex::new(Journal::default()));
         let clock_stop = tokio_util::sync::CancellationToken::new();
@@ -1092,7 +1122,7 @@ fn run_seed(seed: u64) -> SeedOutcome {
         world.compact_traced("final").await;
         world.run_erasure_and_reclaim().await;
         world.sync_keeper_clock();
-        world.placed.restart(DB).await;
+        world.restart().await;
         final_checks(&world, &journal, "after-reclaim-restart").await;
         world.judge_storage("after-reclaim-restart", true).await;
         let passes = world.collect_to_quiescence("after-reclaim-restart").await;
@@ -1187,6 +1217,7 @@ fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
             seed: 70,
             keyrings: Default::default(),
             time: Default::default(),
+            lease: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1214,7 +1245,7 @@ fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
         // Fail over / restart: withhold_unpublished_root must withhold BOTH r2 and r3 so
         // retained_root(None) never selects evicted r2 (which used to fail with rtdb/basis-retired).
         world.sync_keeper_clock();
-        world.placed.restart(DB).await;
+        world.restart().await;
         world.sync_keeper_clock();
         let (through, _digest) = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
         assert!(through >= r1.0);
@@ -1237,6 +1268,7 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
             seed: 56,
             keyrings: Default::default(),
             time: Default::default(),
+            lease: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1253,14 +1285,14 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
         world.sync_keeper_clock();
         let r2 = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
         world.sync_keeper_clock();
-        world.placed.restart(DB).await;
+        world.restart().await;
 
         // Mark r2 pending (unpublished) in RootRegister, then restart with no writes above r2.
         let reg = records.read_root_register(db_id).await.unwrap().expect("root register present");
         records.write_root_register(db_id, reg.epoch, [r2], Some(r2)).await.unwrap();
 
         world.sync_keeper_clock();
-        world.placed.restart(DB).await;
+        world.restart().await;
         world.sync_keeper_clock();
         // catalog_due must recognize withheld_root() even when state.root_publishes is None and
         // state.head < state.floor, replacing the withheld cold root instead of failing basis-retired.
@@ -1444,6 +1476,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 seed,
                 keyrings: Default::default(),
                 time: Default::default(),
+                lease: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let db_id = world.placed.database_id(DB);
@@ -1517,7 +1550,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                     world.flush_checked("cas-flush").await;
                 }
                 if step % 8 == 5 {
-                    world.placed.restart(DB).await;
+                    world.restart().await;
                 }
 
                 // Mutate one chosen place unconditionally to advance its commit version.
@@ -1617,6 +1650,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 seed,
                 keyrings: Default::default(),
                 time: Default::default(),
+                lease: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let journal = Mutex::new(Journal::default());
@@ -1640,7 +1674,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 world.sync_keeper_clock();
                 world.placed.park_and_wake(DB).await;
                 // Empty wake segment -> failover -> FlushCut::Boundary { through_tx: None } republishing the parked root.
-                world.placed.restart(DB).await;
+                world.restart().await;
 
                 // Immediately write more rows + transfers after empty-wake failover and flush + restart.
                 let post_op = Op::Insert { key: 1 + (cycle as i64 % KEYS), tag: format!("post-bw-{cycle}") };
@@ -1653,7 +1687,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 }
                 world.flush_checked(&format!("bw-cycle-{cycle}")).await;
                 world.compact_traced(&format!("bw-cycle-{cycle}")).await;
-                world.placed.restart(DB).await;
+                world.restart().await;
             }
 
             final_checks(&world, &journal, "boundary-park-wake").await;
@@ -1685,6 +1719,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 seed,
                 keyrings: Default::default(),
                 time: Default::default(),
+                lease: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let query_db = |db_name: &str, sql: &str| {
@@ -1878,6 +1913,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 seed,
                 keyrings: Default::default(),
                 time: Default::default(),
+                lease: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
 
@@ -2020,7 +2056,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
             world.flush_checked("post-cold-erase").await;
             let _ = world.placed.compact_and_offload(DB).await;
             world.run_erasure_and_reclaim().await;
-            world.placed.restart(DB).await;
+            world.restart().await;
 
             // Verify key 2 is absent across current, bounded-valid-time cold reads (scan + point), and ALL historical AS-OF cuts!
             let current_after = world.rows_at(None).await;

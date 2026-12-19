@@ -5,7 +5,8 @@
 //! module judges what reclamation, erasure, the resource envelopes, a declared loss and the publication keyrings did
 //! to storage, and what the three shared Logkeeper primitives promise of every run: Settlement never retracts and
 //! raises one incident per revocation, a Fold read does not depend on its hot/cold split, and a WitnessedTime verdict
-//! is sound against true time and never retracts. Each oracle with a Lean statement transliterates one oracle of
+//! is sound against true time and never retracts, and a Lease (a WitnessedTime fence with a Settlement end) is used only
+//! before its fence and ended only after it, whatever the host clock read. Each oracle with a Lean statement transliterates one oracle of
 //! `verification/rtdb/RTDB/System/Sim/Oracles/Primitives.lean` and decides through the Logkeeper rule it cites, never
 //! a private copy. `verification/rtdb/TRACE.md` § Simulation oracles maps every oracle to its law and back, and says
 //! where each oracle is weaker than its law.
@@ -15,7 +16,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use logkeeper_contract::{DeadlineVerdict, Verdict as Settled, arm_deadline, judge_witness, meet_ceiling, meet_floor, verdict_le};
+use logkeeper_contract::{
+    DeadlineVerdict, Observed, Verdict as Settled, arm_deadline, judge_witness, meet_ceiling, meet_floor, observe_verdict, witness_before,
+    witness_passed,
+};
 
 /// One law a storage oracle checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +47,10 @@ pub enum Law {
     WitnessedTime,
     /// Collection at quiescence, past every lease, reaches a pass that deletes nothing and owes nothing.
     ReclamationLiveness,
+    /// A lease is used only on a witness that judges its fence not yet reached (forgotten across a reboot), and before
+    /// the fence in true time; it ends only once a witness judges the fence passed, at or after it in true time; it keeps
+    /// its first fence and is never used once ended. No host clock reading decides.
+    Lease,
 }
 
 impl Law {
@@ -58,13 +66,16 @@ impl Law {
             Self::PublicationNamesOnlyWhatItSealed => "RTDB.Erase.KeyringProvenance.publication_names_only_what_it_sealed",
             Self::RetiredKeyringStaysRetired => "RTDB.Erase.KeyringProvenance.retired_keyring_stays_retired",
             Self::Settlement => {
-                "RTDB.System.Sim.settlementWatch (Logkeeper.Settlement.Writer.lines_mono, Writer.incident_once; logkeeper_law::verdict_le)"
+                "RTDB.System.Sim.settlementWatch (Logkeeper.Settlement.Writer.lines_mono, Writer.incident_once; logkeeper_law::observe_verdict)"
             }
             Self::SplitReads => "RTDB.System.Sim.splitReads (RTDB.System.Sim.split_invariant, Logkeeper.Fold.Fold.read_split, offload_preserves)",
             Self::WitnessedTime => {
                 "RTDB.System.Sim.timeWatch (Logkeeper.WitnessedTime.passed_true_at_decision, BeforeSound, passed_run_monotone; logkeeper_law::judge_witness)"
             }
             Self::ReclamationLiveness => "RTDB.System.Sim.reclaimed (spec/rtdb.allium ReclamationProgress, liveness under X-17 and X-20)",
+            Self::Lease => {
+                "RTDB.System.Sim.leaseWatch (Logkeeper.Lease.use_precedes_end, renew_keeps_first, ended_not_usable; Logkeeper.WitnessedTime.host_clock_inert, slow_clock_does_not_extend_service, reboot_invalidates_lease; logkeeper_law::witness_before, witness_passed)"
+            }
         }
     }
 
@@ -76,6 +87,7 @@ impl Law {
             Self::Settlement => "DefiniteOutcome, PhysicalErasure",
             Self::SplitReads => "ReferenceAnswer, ExactCut",
             Self::WitnessedTime => "PhysicalErasure, ServiceProgress",
+            Self::Lease => "SerialHistory, PhysicalErasure",
             Self::PhysicalErasure | Self::RetiredKeyringStaysRetired => "PhysicalErasure",
             Self::BoundedResources => "BoundedResources",
             Self::PublicationNamesOnlyWhatItSealed => "RetentionSafety, PhysicalErasure",
@@ -305,12 +317,15 @@ impl KeyringWatch {
     }
 }
 
-/// `RTDB.System.Sim.settlementWatch`: every observation of a settled claim (a purge receipt, a hold, an append claim)
-/// rises in the information order `pending < decided < revoked` (`logkeeper_law::verdict_le`), so no observation
-/// retracts a decision (`Settlement.Writer.lines_mono`); a decided claim raised to `revoked` owes exactly one incident
-/// (`Settlement.Writer.incident_once`), and an incident no such revocation owes is a violation. The watch is keyed by
-/// claim identity, so a restarted writer's replay is judged from the verdict already observed, never from `pending`
-/// (`Logkeeper.Fold.machineM_checkpoint`).
+/// `RTDB.System.Sim.settlementWatch`: every observation of a settled claim's line (a purge receipt, a hold, a served
+/// claim, a lease end) goes through the one retraction rule `logkeeper_law::observe_verdict` (Lean
+/// `Settlement.Verdict.observe`) as a reader of the line: it must rise in the information order
+/// `pending < decided < revoked` (`Observed::line_accepts`, `Verdict.line_accepts_iff`), so no observation retracts a
+/// decision (`Settlement.Writer.lines_mono`); a decided claim raised to `revoked` (`Observed::Revoked`) owes exactly one
+/// incident (`Settlement.Writer.incident_once`), and an incident no such revocation owes is a violation. Logkeeper O15
+/// reads quorum evidence through the same rule as a reader of evidence (`Observed::evidence_accepts`). The watch is
+/// keyed by claim identity, so a restarted writer's replay is judged from the verdict already observed, never from
+/// `pending` (`Logkeeper.Fold.machineM_checkpoint`).
 pub struct SettlementWatch<D> {
     verdicts: BTreeMap<String, Settled<D>>,
     owed: BTreeSet<String>,
@@ -327,13 +342,17 @@ impl<D: Clone + PartialEq + fmt::Debug> SettlementWatch<D> {
     /// Judges `claim` read as `verdict` against every earlier observation of it.
     pub fn observe(&mut self, claim: &str, verdict: Settled<D>) -> Verdict {
         let before = self.verdicts.get(claim).cloned().unwrap_or(Settled::Pending);
-        if !verdict_le(&before, &verdict) {
-            return violated(Law::Settlement, format!("claim {claim} read {verdict:?} after {before:?}: a settled verdict retracted"));
+        let (held, step) = observe_verdict(before.clone(), verdict.clone());
+        if !step.line_accepts() {
+            return violated(
+                Law::Settlement,
+                format!("claim {claim} read {verdict:?} after {before:?} ({step:?}): a settled verdict retracted"),
+            );
         }
-        if matches!((&before, &verdict), (Settled::Decided(_), Settled::Revoked)) {
+        if step == Observed::Revoked {
             self.owed.insert(claim.to_owned());
         }
-        self.verdicts.insert(claim.to_owned(), verdict);
+        self.verdicts.insert(claim.to_owned(), held);
         Ok(())
     }
 
@@ -501,6 +520,152 @@ impl DeadlineProbe {
     }
 }
 
+/// Who judged a lease (`RTDB.System.Sim.LeaseSide`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeaseSide {
+    /// The holder asks whether it may use the lease.
+    Holder,
+    /// The granter asks whether the lease has ended.
+    Granter,
+}
+
+/// One lease judgement as `RTDB.System.Sim.LeaseJudgement` sees it: the lease and its fence, the witness read, whether
+/// the judging process rebooted since that witness, the verdict (holder: usable; granter: ended), the host clock reading
+/// (recorded, never read by the rule), the true instant the witness's span began and the true instant of the verdict.
+#[derive(Clone, Debug)]
+pub struct LeaseJudgement {
+    pub lease: String,
+    pub fence: i64,
+    pub side: LeaseSide,
+    pub floor: Option<i64>,
+    pub ceiling: Option<i64>,
+    pub rebooted: bool,
+    pub verdict: bool,
+    pub host: i64,
+    pub begun: i64,
+    pub decided_at: i64,
+}
+
+impl LeaseJudgement {
+    /// `LeaseJudgement.rule`: the holder's half is `Lease.usable` (`witness_before` at the ceiling, which a reboot
+    /// forgets: `Witness.forget`), the end's half is the fence passed at the floor (`witness_passed`, `Lease.expire`).
+    pub fn rule(&self) -> bool {
+        let ceiling = if self.rebooted { None } else { self.ceiling };
+        match self.side {
+            LeaseSide::Holder => witness_before(ceiling, self.fence),
+            LeaseSide::Granter => witness_passed(self.floor, self.fence),
+        }
+    }
+}
+
+/// `RTDB.System.Sim.leaseWatch`: each judgement is the rule's, never the host clock's (`host_clock_inert`,
+/// `rate_error_passes_nothing_early`); a use is judged on a span that began before the fence
+/// (`slow_clock_does_not_extend_service`, `Lease.use_precedes_end`); an end is taken at or after the fence in true time
+/// (`Lease.expire_true_at_decision`); a reboot forgets the ceiling (`reboot_invalidates_lease`); a lease keeps its first
+/// fence (`Lease.renew_keeps_first`); and once ended it is never judged usable (`Lease.ended_not_usable`).
+#[derive(Default)]
+pub struct LeaseWatch {
+    fences: BTreeMap<String, i64>,
+    ended: BTreeSet<String>,
+}
+
+impl LeaseWatch {
+    pub fn observe(&mut self, label: &str, judgement: &LeaseJudgement) -> Verdict {
+        let LeaseJudgement { lease, fence, side, floor, ceiling, rebooted, verdict, host, begun, decided_at } = judgement;
+        let rule = judgement.rule();
+        if rule != *verdict {
+            return violated(
+                Law::Lease,
+                format!(
+                    "[{label}] {side:?} judged lease {lease} (fence {fence}) {verdict} where the rule judges {floor:?}/{ceiling:?} (rebooted {rebooted}) {rule}; host clock read {host}"
+                ),
+            );
+        }
+        if *verdict && *side == LeaseSide::Holder && begun >= fence {
+            return violated(Law::Lease, format!("[{label}] lease {lease} used on a span that began at {begun}, at or past its fence {fence}"));
+        }
+        if *verdict && *side == LeaseSide::Granter && fence > decided_at {
+            return violated(Law::Lease, format!("[{label}] lease {lease} ended at true instant {decided_at}, before its fence {fence}"));
+        }
+        match self.fences.get(lease) {
+            Some(first) if first != fence => {
+                return violated(Law::Lease, format!("[{label}] lease {lease} re-armed from fence {first} to {fence}"));
+            }
+            Some(_) => {}
+            None => {
+                self.fences.insert(lease.clone(), *fence);
+            }
+        }
+        match side {
+            LeaseSide::Holder if *verdict && self.ended.contains(lease) => {
+                violated(Law::Lease, format!("[{label}] lease {lease} judged usable after it ended"))
+            }
+            LeaseSide::Granter if *verdict => {
+                self.ended.insert(lease.clone());
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A lease granted from the first witness's ceiling (`arm_deadline`) and judged at every later witness from both sides
+/// by the production rules the caller passes: the holder's (`holds(fence)`, the generation lease's
+/// `rtdb_value::lapse::before` at the witnessed upper bound) and the granter's (`ended(fence)`, `WitnessedDeadline::judge`
+/// is `Past`), with the host clock reading recorded and a reboot of the judging process forgetting the ceiling.
+#[derive(Default)]
+pub struct LeaseProbe {
+    fence: Option<i64>,
+    rebooted: bool,
+    watch: LeaseWatch,
+}
+
+/// The probe lease's length, in microseconds after the first witness's ceiling.
+pub const PROBE_LEASE_US: u64 = 500_000;
+
+impl LeaseProbe {
+    /// The judging process restarted: until its next witness, it relies on no ceiling (`reboot_invalidates_lease`).
+    pub fn reboot(&mut self) {
+        self.rebooted = true;
+    }
+
+    /// Judges one fresh witness `[floor, ceiling]` taken over the true span `[begun, decided_at]` at host clock reading
+    /// `host`; `holds` and `ended` are the production judgements of the fence against that witness. After a reboot the
+    /// rebooted holder is judged first, holding no ceiling, before the fresh witness lands.
+    pub fn observe(
+        &mut self, label: &str, floor: i64, ceiling: i64, host: i64, begun: i64, decided_at: i64, holds: impl Fn(i64) -> bool,
+        ended: impl Fn(i64) -> bool,
+    ) -> Verdict {
+        let fence = match self.fence {
+            Some(fence) => fence,
+            None => match arm_deadline(Some(ceiling), PROBE_LEASE_US) {
+                Some(fence) => {
+                    self.fence = Some(fence);
+                    fence
+                }
+                None => return Ok(()),
+            },
+        };
+        let judgement = |side, rebooted, verdict| LeaseJudgement {
+            lease: "probe".to_owned(),
+            fence,
+            side,
+            floor: Some(floor),
+            ceiling: Some(ceiling),
+            rebooted,
+            verdict,
+            host,
+            begun,
+            decided_at,
+        };
+        if std::mem::take(&mut self.rebooted) {
+            self.watch.observe(label, &judgement(LeaseSide::Holder, true, false))?;
+        }
+        self.watch.observe(label, &judgement(LeaseSide::Holder, false, holds(fence)))?;
+        self.watch.observe(label, &judgement(LeaseSide::Granter, false, ended(fence)))
+    }
+}
+
 /// `RTDB.System.Sim.reclaimed` (`ReclamationProgress`, the liveness half): at quiescence, past every lease and with
 /// witnessed time advanced, collection passes reach one that deletes nothing and owes nothing, so every accounted object
 /// no live root reaches is gone. `passes` are `(deleted, pending)` per pass, in order. That the objects a root reaches
@@ -591,6 +756,75 @@ mod controls {
         let mut unowed = SettlementWatch::<&str>::default();
         assert_eq!(law_of(unowed.observe("e", Settled::Revoked)), None);
         assert_eq!(law_of(unowed.incident("e")), Some(Law::Settlement));
+    }
+
+    /// The Rust images of `two_deciders_rejected` (`NC-TWO-DECIDERS`, `NC-SP3-TWOLIVE`) and
+    /// `duplicated_act_rewrites_rejected` (`NC-L13`): two different decisions on one line are `Observed::Contradicted`;
+    /// the same decision again is lawful.
+    #[test]
+    fn two_decisions_on_one_line_rejected() {
+        let mut watch = SettlementWatch::default();
+        assert_eq!(law_of(watch.observe("count", Settled::Decided(3))), None);
+        assert_eq!(law_of(watch.observe("count", Settled::Decided(3))), None);
+        assert_eq!(law_of(watch.observe("count", Settled::Decided(4))), Some(Law::Settlement));
+    }
+
+    fn lease_use() -> LeaseJudgement {
+        LeaseJudgement {
+            lease: "l".into(), fence: 100, side: LeaseSide::Holder, floor: Some(10), ceiling: Some(50), rebooted: false,
+            verdict: true, host: 40, begun: 45, decided_at: 51,
+        }
+    }
+
+    fn lease_end() -> LeaseJudgement {
+        LeaseJudgement {
+            side: LeaseSide::Granter, floor: Some(120), ceiling: Some(130), host: 0, begun: 125, decided_at: 131, ..lease_use()
+        }
+    }
+
+    /// The Rust images of `host_clock_use_rejected` and `slow_clock_extension_rejected` (`NC-RATE`),
+    /// `reboot_keeps_lease_rejected` (`NC20`), `use_after_end_rejected` (`NC-LEASE`, `NC-RELEASE`, `NC-L4`,
+    /// `NC-ACTIVATE-UNADDRESSED-DIRECT`), `early_end_rejected` and `rearmed_lease_rejected` (`NC-J20-REGIONAL`,
+    /// `NC-SP3-RENEWREAD`).
+    #[test]
+    fn a_lease_judged_off_its_witness_or_used_past_its_end_rejected() {
+        let mut lawful = LeaseWatch::default();
+        assert_eq!(law_of(lawful.observe("t", &lease_use())), None);
+        assert_eq!(law_of(lawful.observe("t", &lease_end())), None);
+        let after = LeaseJudgement { verdict: false, floor: Some(120), ceiling: Some(130), ..lease_use() };
+        assert_eq!(law_of(lawful.observe("t", &after)), None);
+
+        let on_host_clock = LeaseJudgement { ceiling: Some(120), host: 40, ..lease_use() };
+        assert_eq!(law_of(LeaseWatch::default().observe("t", &on_host_clock)), Some(Law::Lease));
+        let slow = LeaseJudgement { ceiling: Some(95), begun: 105, ..lease_use() };
+        assert_eq!(law_of(LeaseWatch::default().observe("t", &slow)), Some(Law::Lease));
+        let rebooted = LeaseJudgement { rebooted: true, ..lease_use() };
+        assert_eq!(law_of(LeaseWatch::default().observe("t", &rebooted)), Some(Law::Lease));
+
+        let mut ended = LeaseWatch::default();
+        assert_eq!(law_of(ended.observe("t", &lease_end())), None);
+        assert_eq!(law_of(ended.observe("t", &lease_use())), Some(Law::Lease));
+
+        let early = LeaseJudgement { decided_at: 90, ..lease_end() };
+        assert_eq!(law_of(LeaseWatch::default().observe("t", &early)), Some(Law::Lease));
+
+        let mut rearmed = LeaseWatch::default();
+        assert_eq!(law_of(rearmed.observe("t", &lease_use())), None);
+        assert_eq!(law_of(rearmed.observe("t", &LeaseJudgement { fence: 190, ..lease_use() })), Some(Law::Lease));
+    }
+
+    #[test]
+    fn a_probe_lease_over_honest_witnesses_is_lawful_and_one_held_past_a_reboot_is_not() {
+        let holds = |ceiling: i64| move |fence: i64| witness_before(Some(ceiling), fence);
+        let ended = |floor: i64| move |fence: i64| witness_passed(Some(floor), fence);
+        let mut probe = LeaseProbe::default();
+        assert_eq!(law_of(probe.observe("s", 100, 110, 7, 100, 111, holds(110), ended(100))), None);
+        probe.reboot();
+        assert_eq!(law_of(probe.observe("t", 200, 210, 7, 200, 211, holds(210), ended(200))), None);
+        assert_eq!(law_of(probe.observe("u", 600_200, 600_210, 7, 600_200, 600_211, holds(600_210), ended(600_200))), None);
+        let mut stale = LeaseProbe::default();
+        assert_eq!(law_of(stale.observe("s", 100, 110, 7, 100, 111, holds(110), ended(100))), None);
+        assert_eq!(law_of(stale.observe("u", 600_200, 600_210, 7, 600_200, 600_211, holds(110), ended(600_200))), Some(Law::Lease));
     }
 
     /// The Rust image of `split_disagreement_rejected`.

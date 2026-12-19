@@ -1,4 +1,5 @@
 import Logkeeper.Fold
+import Logkeeper.Lease
 import Logkeeper.Settlement
 import Logkeeper.WitnessedTime
 import RTDB.System.Sim.Oracle
@@ -13,10 +14,12 @@ Each oracle is the executable side of a Logkeeper primitive's law, stated over w
 observes, and `rust/crates/host/tests/support/storage_law.rs` transliterates it, one Rust oracle per
 Lean oracle with the Lean name in its `Law`:
 
-* `settlementWatch` (`Law::Settlement`, `SettlementWatch`): every claim's observed verdict rises in
-  the information order `Logkeeper.Settlement.Verdict.le` and never retracts
-  (`Settlement.Writer.lines_mono`, `Settlement.Append.settle_mono`), and every revocation of a decided
-  claim raises exactly one incident (`Settlement.Writer.incident_once`). The oracle is itself a
+* `settlementWatch` (`Law::Settlement`, `SettlementWatch`): every observation of a claim's line goes
+  through the one retraction rule `Logkeeper.Settlement.Verdict.observe` (`logkeeper_law::observe_verdict`)
+  as a reader of the line: it rises in the information order and never retracts
+  (`Verdict.line_accepts_iff`, `Settlement.Writer.lines_mono`), and every revocation of a decided
+  claim raises exactly one incident (`Verdict.observe_revoked_iff`, `Settlement.Writer.incident_once`);
+  the incidents are the ones the system raised through its one sink (03's `rtdb_log::served::Revocations`). The oracle is itself a
   refusing state machine, so it judges a restarted run from its checkpointed state
   (`Logkeeper.Fold.machineM_checkpoint`), never from `pending`.
 * `splitReads` (`Law::SplitReads`, `SplitReads`): every read of one section at one cut answers the
@@ -27,6 +30,13 @@ Lean oracle with the Lean name in its `Law`:
   instant it was taken (`passed_true_at_decision`), `notYet` is true of the instant the witness's
   span began (`BeforeSound`), and a `past` verdict of one accumulating witness never retracts
   (`passed_run_monotone`). `canon_judgement_lawful` shows an honest witness never fails it.
+* `leaseWatch` (`Law::Lease`, `LeaseWatch`): each holder judgement is `Logkeeper.Lease.usable` on the
+  holder's witness (forgotten across a reboot, `WitnessedTime.reboot_invalidates_lease`), each end is
+  the fence passed on the granter's witness (`Lease.expire`), a use precedes its fence and an end
+  follows it in true time (`Lease.use_precedes_end`, `expire_true_at_decision`), no host clock
+  reading decides (`WitnessedTime.host_clock_inert`, `rate_error_passes_nothing_early`,
+  `slow_clock_does_not_extend_service`), a lease keeps its first fence (`Lease.renew_keeps_first`)
+  and an ended lease is never usable (`Lease.ended_not_usable`).
 * `survivingPrefix` (`Law::DeclaredLoss`, `declared_loss`): a declared loss's successor serves
   exactly the acknowledged writes at or below the frontier (`Settlement.Frontier.survives_iff`), and
   the lost database answers no read once the successor has served (the drain clause).
@@ -66,19 +76,18 @@ def init : SettleState D := ⟨[], [], []⟩
 def verdictOf (s : SettleState D) (claim : Nat) : Verdict D :=
   ((s.verdicts.find? (fun entry => entry.1 == claim)).map Prod.snd).getD .pending
 
-/-- A decided claim raised to the top owes one incident. -/
-def raises : Verdict D → Verdict D → Bool
-  | .decided _, .revoked => true
-  | _, _ => false
-
-/-- One observation, refused when it leaves the information order or raises an incident that no
-revocation owes. -/
+/-- One observation, decided by the one retraction rule as a reader of the line
+(`Verdict.observe`, `Verdict.lineAccepts`): refused when it leaves the information order, and owing
+one incident when it raises a decision to the top (`Step.revoked`); an incident is refused when no
+such revocation owes it. -/
 def step (s : SettleState D) : SettleEvent D → Option (SettleState D)
   | .observe claim verdict =>
-    if Verdict.leb (s.verdictOf claim) verdict then
+    if Verdict.lineAccepts (Verdict.observe (s.verdictOf claim) verdict).2 then
       some { s with
-        verdicts := (claim, verdict) :: s.verdicts.filter (fun entry => entry.1 != claim)
-        owed := if raises (s.verdictOf claim) verdict then claim :: s.owed else s.owed }
+        verdicts := (claim, (Verdict.observe (s.verdictOf claim) verdict).1) ::
+          s.verdicts.filter (fun entry => entry.1 != claim)
+        owed := if (Verdict.observe (s.verdictOf claim) verdict).2 = .revoked then claim :: s.owed
+          else s.owed }
     else none
   | .incident claim =>
     if s.owed.contains claim && !s.raised.contains claim then
@@ -89,8 +98,9 @@ def step (s : SettleState D) : SettleEvent D → Option (SettleState D)
 lawful run never takes (`Settlement.Writer.lines_mono`) is the one it refuses. -/
 theorem observe_accepted_iff (s : SettleState D) (claim : Nat) (verdict : Verdict D) :
     (s.step (.observe claim verdict)).isSome = true ↔ Verdict.le (s.verdictOf claim) verdict := by
-  unfold step Verdict.le
-  by_cases h : Verdict.leb (s.verdictOf claim) verdict = true <;> simp [h]
+  rw [← Verdict.line_accepts_iff]
+  unfold step
+  by_cases h : Verdict.lineAccepts (Verdict.observe (s.verdictOf claim) verdict).2 = true <;> simp [h]
 
 end SettleState
 
@@ -142,6 +152,19 @@ theorem second_incident_rejected :
 
 theorem incident_without_revocation_rejected :
     settleCheck [SettleEvent.observe (D := Bool) 1 (.decided true), .incident 1] = false := by
+  decide
+
+/-- `NC-TWO-DECIDERS`, `NC-SP3-TWOLIVE`: two deciders (two live incarnations) write two different
+decisions on one claim; the rule classifies it `contradicted` and the watch refuses it. -/
+theorem two_deciders_rejected :
+    settleCheck [SettleEvent.observe (D := Nat) 1 (.decided 3), .observe 1 (.decided 4)] = false := by
+  decide
+
+/-- `NC-L13`: a duplicated deadline act re-settles a written record with another decision. The same
+decision again is lawful (duplicate-safe). -/
+theorem duplicated_act_rewrites_rejected :
+    settleCheck [SettleEvent.observe (D := Nat) 7 (.decided 1), .observe 7 (.decided 1)] = true ∧
+    settleCheck [SettleEvent.observe (D := Nat) 7 (.decided 1), .observe 7 (.decided 2)] = false := by
   decide
 
 /-! ## Fold: a read does not depend on its split -/
@@ -257,6 +280,129 @@ theorem retracted_lapse_rejected :
 
 theorem early_not_yet_rejected :
     timeWatch.check [⟨1, 10, none, some 4, .notYet, 10, 11⟩] = false := by decide
+
+/-! ## Lease: a WitnessedTime fence and a Settlement end, judged against true time
+
+The archived `Clocks` oracle judged service on a host clock reading. Its three clauses (rate error,
+a reboot invalidates a lease, a slow clock does not extend service) are now `Logkeeper.WitnessedTime`
+laws (section `Clocks`), and this oracle judges every lease judgement of a run against them and
+against `Logkeeper.Lease`. Each judgement records the host clock reading it was taken at, which the
+rule never reads: a judgement that followed the host clock instead of the witness is the fault
+`NC-RATE` plants. -/
+
+/-- Who judged: the holder (may I use it?) or the granter (has it ended?). -/
+inductive LeaseSide where
+  | holder
+  | granter
+  deriving DecidableEq, Repr
+
+/-- One judgement of lease `lease` with fence `fence`: the witness it read, whether the judging
+process rebooted since that witness, the verdict (holder: usable; granter: ended), the host clock
+reading, the true instant the witness's span began and the true instant of the verdict. -/
+structure LeaseJudgement where
+  lease : Nat
+  fence : Int
+  side : LeaseSide
+  floor : Option Int
+  ceiling : Option Int
+  rebooted : Bool
+  verdict : Bool
+  host : Int
+  begun : Int
+  decidedAt : Int
+  deriving DecidableEq, Repr
+
+/-- The witness the judgement may rely on: a reboot is drift (`Witness.forget`). -/
+def LeaseJudgement.witness (j : LeaseJudgement) : Witness :=
+  if j.rebooted then canon.forget ⟨j.floor, j.ceiling⟩ else ⟨j.floor, j.ceiling⟩
+
+/-- The shipped rule: the holder's half is `Lease.usable`, the end's half is the fence passed on the
+witness (`Lease.expire`). The host reading is not an argument. -/
+def LeaseJudgement.rule (j : LeaseJudgement) : Bool :=
+  match j.side with
+  | .holder => Logkeeper.Lease.usable canon j.witness (⟨j.fence, .pending⟩ : Logkeeper.Lease.Lease Unit)
+  | .granter => canon.passed j.witness j.fence
+
+/-- Lawful: the verdict is the rule's, a use is judged on a span that began before the fence, and an
+end is taken at or after the fence in true time. -/
+def LeaseJudgement.Lawful (j : LeaseJudgement) : Prop :=
+  j.verdict = j.rule ∧
+  (j.side = .holder → j.verdict = true → j.begun < j.fence) ∧
+  (j.side = .granter → j.verdict = true → j.fence ≤ j.decidedAt)
+
+instance (j : LeaseJudgement) : Decidable j.Lawful := by
+  unfold LeaseJudgement.Lawful
+  infer_instance
+
+/-- Across a run, in order: a lease keeps its first fence (`renew_keeps_first`), and once ended it
+is never judged usable again (`ended_not_usable`). -/
+def LeaseOrder : List LeaseJudgement → Prop
+  | [] => True
+  | j :: rest =>
+    (∀ k ∈ rest, k.lease = j.lease → k.fence = j.fence) ∧
+    (j.side = .granter → j.verdict = true →
+      ∀ k ∈ rest, k.lease = j.lease → k.side = .holder → k.verdict = false) ∧
+    LeaseOrder rest
+
+instance decLeaseOrder : (judgements : List LeaseJudgement) → Decidable (LeaseOrder judgements)
+  | [] => isTrue trivial
+  | j :: rest => by
+    unfold LeaseOrder
+    haveI := decLeaseOrder rest
+    infer_instance
+
+def LeaseHolds (judgements : List LeaseJudgement) : Prop :=
+  (∀ j ∈ judgements, j.Lawful) ∧ LeaseOrder judgements
+
+def leaseWatch : Oracle (List LeaseJudgement) where
+  name := .lease
+  Holds := LeaseHolds
+  check := fun judgements => decide (LeaseHolds judgements)
+  decides := by
+    intro judgements
+    simp only [decide_eq_true_eq]
+  antecedent := fun judgements => !judgements.isEmpty
+
+/-- Exclusion in true time follows from two lawful judgements of one fence: every use precedes
+every end (`Logkeeper.Lease.use_precedes_end`, here over the oracle's observations). -/
+theorem lawful_use_precedes_end {h g : LeaseJudgement} (hh : h.Lawful) (hg : g.Lawful)
+    (hside : h.side = .holder) (gside : g.side = .granter) (fence : h.fence = g.fence)
+    (used : h.verdict = true) (ended : g.verdict = true) : h.begun < g.decidedAt := by
+  have h1 := hh.2.1 hside used
+  have h2 := hg.2.2 gside ended
+  omega
+
+private def aUse : LeaseJudgement := ⟨1, 100, .holder, some 10, some 50, false, true, 40, 45, 51⟩
+private def anEnd : LeaseJudgement := ⟨1, 100, .granter, some 120, some 130, false, true, 0, 125, 131⟩
+
+example : leaseWatch.check [aUse, anEnd, { aUse with verdict := false, floor := some 120, ceiling := some 130 }] = true := by
+  decide
+
+/-- `NC-RATE`: the holder judged on its host clock (reading 40, before the fence) while its witness
+does not admit "not yet" (ceiling 120 ≥ fence 100). -/
+theorem host_clock_use_rejected :
+    leaseWatch.check [{ aUse with ceiling := some 120, host := 40 }] = false := by decide
+
+/-- `NC-RATE` (slow clock): a witness whose span began after the fence cannot extend service. -/
+theorem slow_clock_extension_rejected :
+    leaseWatch.check [{ aUse with ceiling := some 95, begun := 105 }] = false := by decide
+
+/-- `NC20`: after a reboot the holder still judged the lease usable on the ceiling it held before. -/
+theorem reboot_keeps_lease_rejected :
+    leaseWatch.check [{ aUse with rebooted := true }] = false := by decide
+
+/-- `NC-LEASE`, `NC-RELEASE`, `NC-L4`, `NC-ACTIVATE-UNADDRESSED-DIRECT`: the lease is used after its
+end (a holder serving past the end, or an end the holder did not see). -/
+theorem use_after_end_rejected :
+    leaseWatch.check [anEnd, aUse] = false := by decide
+
+/-- An end taken before the fence in true time (a granter's lying floor). -/
+theorem early_end_rejected :
+    leaseWatch.check [{ anEnd with decidedAt := 90 }] = false := by decide
+
+/-- `NC-J20-REGIONAL`, `NC-SP3-RENEWREAD`: a renewal re-armed the fence instead of keeping the first. -/
+theorem rearmed_lease_rejected :
+    leaseWatch.check [aUse, { aUse with fence := 190 }] = false := by decide
 
 /-! ## Declared loss: the frontier, and the drain -/
 
