@@ -141,7 +141,7 @@ impl SimulatedKeepers {
         };
         for member in &shared.members {
             let mut slot = KeeperSlot::new();
-            let running = shared.build_running(member, None, Skew::NONE, 0, &[])?;
+            let running = shared.build_running(member, None, Skew::NONE, &[])?;
             slot.running = Some(running);
             slots.insert(member.keeper, Mutex::new(slot));
         }
@@ -193,7 +193,6 @@ impl SimulatedKeepers {
         member: &Member,
         last_signed: Option<i64>,
         skew: Skew,
-        now_ms: u64,
         wal: &[Event],
     ) -> Result<RunningKeeper> {
         let identity = KeeperIdentity::signed(
@@ -204,7 +203,7 @@ impl SimulatedKeepers {
         );
         let mut segments = Segments::new(identity.clone(), self.quiet_ms, 1 << 20);
         for event in wal {
-            segments.replay(event.clone(), now_ms).map_err(|refusal| {
+            segments.replay(event.clone()).map_err(|refusal| {
                 Anomaly::from_code(
                     crate::errors::KEEPER_OPEN,
                     format!(
@@ -272,8 +271,7 @@ impl SimulatedKeepers {
         } else {
             guard.synced = guard.wal.len();
         }
-        let now_ms = self.now_ms();
-        let running = self.build_running(&member, guard.last_signed, skew, now_ms, &guard.wal)?;
+        let running = self.build_running(&member, guard.last_signed, skew, &guard.wal)?;
         guard.running = Some(running);
         Ok(())
     }
@@ -301,8 +299,7 @@ impl SimulatedKeepers {
         let lost = guard.wal.len().saturating_sub(guard.synced);
         let synced = guard.synced;
         guard.wal.truncate(synced);
-        let now_ms = self.now_ms();
-        let running = self.build_running(&member, guard.last_signed, skew, now_ms, &guard.wal)?;
+        let running = self.build_running(&member, guard.last_signed, skew, &guard.wal)?;
         guard.running = Some(running);
         Ok(lost)
     }
