@@ -1730,6 +1730,10 @@ def serializedOk (orders : Orders A) (s : State A) : Event A → Prop
   | .tx tx => (orders tx.pos).map (judge s) = some (.append tx)
   | .erase _ | .restore .. | .floor _ => True
 
+instance [DecidableEq A] (orders : Orders A) (s : State A) : ∀ e, Decidable (serializedOk orders s e)
+  | .tx tx => inferInstanceAs (Decidable ((orders tx.pos).map (judge s) = some (.append tx)))
+  | .erase _ | .restore .. | .floor _ => instDecidableTrue
+
 /-- The guarded run of `serializedOk` (`Logkeeper.Fold.guarded`): every
     transaction is the append its own turn judged, at the state it meets. -/
 def Serialized (orders : Orders A) (s : State A) (es : List (Event A)) : Prop :=

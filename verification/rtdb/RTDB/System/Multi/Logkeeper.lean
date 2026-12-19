@@ -337,6 +337,10 @@ def orderedOk (s : Retained.State A) : Retained.Event A → Prop
   | .tx tx => Retained.admissible s tx.request.slot
   | .erase _ | .restore .. | .floor _ => True
 
+instance (s : Retained.State A) : ∀ e, Decidable (orderedOk s e)
+  | .tx tx => inferInstanceAs (Decidable (Retained.admissible s tx.request.slot))
+  | .erase _ | .restore .. | .floor _ => instDecidableTrue
+
 /-- The guarded run of `orderedOk` (`Logkeeper.Fold.guarded`). -/
 def orderedEvents (s : Retained.State A) (es : List (Retained.Event A)) : Prop :=
   Logkeeper.Fold.guarded orderedOk Retained.step s es
