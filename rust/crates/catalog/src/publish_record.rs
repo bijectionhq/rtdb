@@ -539,16 +539,16 @@ impl ColdReplacement {
 #[derive(Clone, Debug, PartialEq)]
 enum ColdChange {
     Offload(ColdReplacement),
-    Sections(ColdSections),
+    Successor(ColdSuccessor),
 }
 
-/// The successor of one manifest of `table`'s cold archive that records one index section key's outcome on the
-/// descriptor of each of its runs that owed it, planned at the root `root` covering `through` and `frontier` (S3 in
-/// `spec/index.allium`). `manifest` and `summary` are the predecessor the archive holds; `successor`, derived here from
-/// it and the backfills, is what the archive holds after, stored under `successor_summary.manifest_key`. Checked once on
-/// construction and on every wire decode; the ordering head checks that `summary` is its archive's own.
+/// The successor of one manifest of `table`'s cold archive, planned at the root `root` covering `through` and `frontier`:
+/// the same runs with exactly one [`ColdSuccession`]. `manifest` and `summary` are the predecessor the archive holds;
+/// `successor`, derived here from it and the change, is what the archive holds after, stored under
+/// `successor_summary.manifest_key`. Checked once on construction and on every wire decode; the ordering head checks that
+/// `summary` is its archive's own, and the catalog decides the change against the table's latest erase.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ColdSections {
+pub struct ColdSuccessor {
     pub database: [u8; 16],
     pub table: rtdb_value::id::TableRef,
     pub root: [u8; 32],
@@ -558,30 +558,123 @@ pub struct ColdSections {
     pub summary: crate::ColdManifestSummary,
     pub successor: crate::ColdManifest,
     pub successor_summary: crate::ColdManifestSummary,
-    /// The section key `(projection identity, generation)` every backfill carries.
-    pub key: ([u8; 32], u64),
-    backfills: Vec<publication::IndexBackfill>,
+    pub change: ColdSuccession,
 }
 
-impl ColdSections {
-    /// Every object the backfills add: each section run or failure marker.
-    pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
-        self.backfills.iter().flat_map(publication::IndexBackfill::objects).filter_map(object_name)
+/// What a cold manifest's successor changes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ColdSuccession {
+    /// One index section key's outcome recorded on the descriptor of each run that owed it (S3 in `spec/index.allium`):
+    /// the key `(projection identity, generation)` every backfill carries.
+    Sections { key: ([u8; 32], u64), backfills: Vec<publication::IndexBackfill> },
+    /// Every run's erase settlement advanced to the table's latest erase (`spec/erasure.allium` `SettleColdErasure`).
+    EraseSettled(ColdEraseSettlement),
+}
+
+/// The record that waits (`Logkeeper.Settlement`, `RTDB.Log.Settle.coldSpec`) for a cold manifest's erase settlement: its
+/// runs are settled through `through`, the table's latest erase, by `lines`, one per erase of the database's ledger after
+/// the predecessor's settlement through `through`, each proved at the keeper-witnessed time the erase job's audit settled
+/// it. Only a record whose every line is proved exists; it is dated by the latest proof ([`Self::at`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColdEraseSettlement {
+    through: Version,
+    lines: Vec<(u64, Timestamp)>,
+}
+
+impl ColdEraseSettlement {
+    /// The one decision of a cold manifest's erase settlement (`RTDB.Log.Settle.coldSettle`): from `lines`, each an
+    /// erase position with its proof time, `None` while owed, in strictly increasing position order and ending at
+    /// `through` itself, the record settling through `through` once every line is proved, dated by the latest proof;
+    /// `None` while any line is owed. Lines out of order or not ending at `through` refuse.
+    pub fn settle(through: Version, lines: Vec<(u64, Option<Timestamp>)>) -> Result<Option<Self>> {
+        if lines.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+            return Err(invalid_publication("A cold erase settlement's lines are in strictly increasing position order"));
+        }
+        if lines.last().map(|(position, _)| *position) != Some(through.0) {
+            return Err(invalid_publication("A cold erase settlement's last line is the erase it settles through"));
+        }
+        if rtdb_value::settle::record_at(lines.iter().map(|(_, at)| *at)).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(Self { through, lines: lines.into_iter().map(|(position, at)| (position, at.expect("every line is proved"))).collect() }))
     }
 
-    fn decode(cold: &publication::ColdSections, wire: &proto::Publication, p: &Publication) -> Result<Self> {
-        let database: [u8; 16] = cold.database.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold sections database"))?;
-        let root = cold.root.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold sections root"))?;
-        let through = cold.through.ok_or_else(|| missing("cold sections root position"))?;
-        let frontier = cold.frontier.ok_or_else(|| missing("cold sections frontier"))?;
+    pub fn through(&self) -> Version { self.through }
+
+    pub fn lines(&self) -> &[(u64, Timestamp)] { &self.lines }
+
+    /// The record's date: its latest line's proof, never earlier (`rtdb_value::settle::record_at`).
+    pub fn at(&self) -> Timestamp {
+        rtdb_value::settle::record_at(self.lines.iter().map(|(_, at)| Some(*at)))
+            .expect("every line of a written settlement is proved")
+    }
+
+    fn decode(wire: &publication::ColdEraseSettlement) -> Result<Self> {
+        let through = Version(wire.through.ok_or_else(|| missing("cold erase settlement through"))?);
+        let lines = wire.lines.iter().map(|line| Ok((
+            line.position.ok_or_else(|| missing("cold erase settlement line position"))?,
+            line.settled_micros.map(Timestamp),
+        ))).collect::<Result<Vec<_>>>()?;
+        Self::settle(through, lines)?
+            .ok_or_else(|| invalid_publication("A cold erase settlement is written only once every line is proved"))
+    }
+
+    fn encode(&self) -> publication::ColdEraseSettlement {
+        publication::ColdEraseSettlement {
+            through: Some(self.through.0),
+            lines: self.lines.iter().map(|(position, at)| publication::ErasureLine {
+                position: Some(*position), settled_micros: Some(at.0),
+            }).collect(),
+        }
+    }
+}
+
+impl ColdSuccessor {
+    /// Every object the change adds: each section run or failure marker; a settlement adds none but the successor manifest.
+    pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
+        let backfills = match &self.change {
+            ColdSuccession::Sections { backfills, .. } => backfills.as_slice(),
+            ColdSuccession::EraseSettled(_) => &[],
+        };
+        backfills.iter().flat_map(publication::IndexBackfill::objects).filter_map(object_name)
+    }
+
+    /// The successor manifest's object, which every successor adds: what a refusal of the successor names.
+    pub fn successor_object(&self) -> Result<ObjectName> {
+        self.successor_summary.manifest_key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
+            .map(rtdb_value::object::PhysicalObjectName::history_name)
+            .map_err(|_| invalid_publication("A cold manifest must name a publication object"))
+    }
+
+    /// The section key a sections successor records; `None` for an erase settlement.
+    pub fn section_key(&self) -> Option<([u8; 32], u64)> {
+        match &self.change {
+            ColdSuccession::Sections { key, .. } => Some(*key),
+            ColdSuccession::EraseSettled(_) => None,
+        }
+    }
+
+    /// The erase settlement an erase-settled successor records; `None` for a sections successor.
+    pub fn erase_settlement(&self) -> Option<&ColdEraseSettlement> {
+        match &self.change {
+            ColdSuccession::EraseSettled(settled) => Some(settled),
+            ColdSuccession::Sections { .. } => None,
+        }
+    }
+
+    fn decode(cold: &publication::ColdSuccessor, wire: &proto::Publication, p: &Publication) -> Result<Self> {
+        let database: [u8; 16] = cold.database.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold successor database"))?;
+        let root = cold.root.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold successor root"))?;
+        let through = cold.through.ok_or_else(|| missing("cold successor root position"))?;
+        let frontier = cold.frontier.ok_or_else(|| missing("cold successor frontier"))?;
         let table = rtdb_value::id::TableRef::new(
-            cold.schema.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold sections schema"))?,
-            cold.table.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold sections table"))?,
+            cold.schema.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold successor schema"))?,
+            cold.table.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold successor table"))?,
         );
         if !p.inputs.is_empty() || p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
             || p.drop_markers_below.is_some() || !wire.derivations.is_empty() || !wire.retirements.is_empty()
         {
-            return Err(invalid_publication("A cold manifest's sections carry no other catalog change"));
+            return Err(invalid_publication("A cold manifest's successor carries no other catalog change"));
         }
         let publication_key = |field: &Option<String>, what: &str| -> Result<rtdb_blob::key::ObjectKey> {
             let key = rtdb_blob::key::ObjectKey::new(field.clone().ok_or_else(|| missing(what))?)?;
@@ -589,13 +682,40 @@ impl ColdSections {
                 .map_err(|_| invalid_publication("A cold manifest must name a publication object"))?;
             Ok(key)
         };
-        let manifest_key = publication_key(&cold.manifest_key, "cold sections manifest key")?;
-        let successor_key = publication_key(&cold.successor_key, "cold sections successor key")?;
-        let manifest = crate::ColdManifest::decode(cold.manifest.as_deref().ok_or_else(|| missing("cold sections manifest"))?)?;
+        let manifest_key = publication_key(&cold.manifest_key, "cold successor manifest key")?;
+        let successor_key = publication_key(&cold.successor_key, "cold successor key")?;
+        let manifest = crate::ColdManifest::decode(cold.manifest.as_deref().ok_or_else(|| missing("cold successor manifest"))?)?;
         let summary = manifest.summary(manifest_key.clone())?;
-        if cold.runs.is_empty() {
-            return Err(invalid_publication("A cold manifest's sections name at least one run"));
+        let (successor, change) = match (cold.runs.is_empty(), &cold.settled) {
+            (false, None) => Self::decode_sections(cold, &manifest, &table)?,
+            (true, Some(settled)) => {
+                let settled = ColdEraseSettlement::decode(settled)?;
+                if settled.through <= summary.erase_settled_through
+                    || settled.lines.first().is_some_and(|(position, _)| Version(*position) <= summary.erase_settled_through)
+                {
+                    return Err(invalid_publication("A cold erase settlement advances past the predecessor's, by the erases after it"));
+                }
+                (manifest.with_erase_settled_through(settled.through), ColdSuccession::EraseSettled(settled))
+            }
+            _ => return Err(invalid_publication("A cold manifest's successor carries exactly one of sections and an erase settlement")),
+        };
+        let successor_summary = successor.summary(successor_key.clone())?;
+        if let ColdSuccession::EraseSettled(settled) = &change
+            && successor_summary.erase_settled_through != settled.through
+        {
+            return Err(invalid_publication("A cold erase settlement settles every run through its erase"));
         }
+        if successor_key == manifest_key || manifest.referenced_objects()?.contains(&successor_key)
+            || successor.referenced_objects()?.contains(&successor_key)
+        {
+            return Err(invalid_publication("A cold manifest's successor must be a fresh object"));
+        }
+        Ok(Self { database, table, root, through, frontier, manifest, summary, successor, successor_summary, change })
+    }
+
+    fn decode_sections(
+        cold: &publication::ColdSuccessor, manifest: &crate::ColdManifest, table: &rtdb_value::id::TableRef,
+    ) -> Result<(crate::ColdManifest, ColdSuccession)> {
         let mut key = None;
         let mut runs = Vec::with_capacity(cold.runs.len());
         let mut backfills = Vec::with_capacity(cold.runs.len());
@@ -633,13 +753,7 @@ impl ColdSections {
         }
         let key = key.expect("at least one run");
         let successor = manifest.with_index_backfills(runs.iter().map(|(trie_key, backfill, view)| (trie_key, backfill, view)))?;
-        let successor_summary = successor.summary(successor_key.clone())?;
-        if successor_key == manifest_key || manifest.referenced_objects()?.contains(&successor_key)
-            || successor.referenced_objects()?.contains(&successor_key)
-        {
-            return Err(invalid_publication("A cold manifest's successor must be a fresh object"));
-        }
-        Ok(Self { database, table, root, through, frontier, manifest, summary, successor, successor_summary, key, backfills })
+        Ok((successor, ColdSuccession::Sections { key, backfills }))
     }
 }
 
@@ -647,13 +761,13 @@ impl PublishRecord {
     pub fn cold_replacement(&self) -> Option<&ColdReplacement> {
         match &self.cold {
             Some(ColdChange::Offload(cold)) => Some(cold),
-            Some(ColdChange::Sections(_)) | None => None,
+            Some(ColdChange::Successor(_)) | None => None,
         }
     }
 
-    pub fn cold_sections(&self) -> Option<&ColdSections> {
+    pub fn cold_successor(&self) -> Option<&ColdSuccessor> {
         match &self.cold {
-            Some(ColdChange::Sections(cold)) => Some(cold),
+            Some(ColdChange::Successor(cold)) => Some(cold),
             Some(ColdChange::Offload(_)) | None => None,
         }
     }
@@ -668,19 +782,43 @@ impl PublishRecord {
         successor_key: &rtdb_blob::key::ObjectKey,
         runs: Vec<(rtdb_format::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey)>,
     ) -> Result<Self> {
+        Self::cold_successor_of(table_oid, base, publication::ColdSuccessor {
+            database: Some(database.to_vec()),
+            schema: Some(table.schema.clone()), table: Some(table.table.clone()),
+            root: Some(root.to_vec()), through: Some(through), frontier: Some(frontier),
+            manifest_key: Some(manifest_key.to_string()), manifest: Some(manifest.encode()?),
+            successor_key: Some(successor_key.to_string()),
+            runs: runs.into_iter().map(|(trie_key, backfill, view)| publication::ColdRunBackfill {
+                trie_key: Some(trie_key.to_string()), backfill: Some(backfill), view: Some(view.to_string()),
+            }).collect(),
+            settled: None,
+        })
+    }
+
+    /// The successor of `manifest` of `table`, the `oid`, stored under `successor_key`, settling every run's erasure
+    /// through `settled`'s erase, planned at the root `root` covering `through` and `frontier` of the catalog at `base`.
+    #[expect(clippy::too_many_arguments, reason = "the planning root's three coordinates and the manifest's, from one planner")]
+    pub fn cold_erase_settlement_of(
+        table_oid: u32, base: Version, database: [u8; 16], table: &rtdb_value::id::TableRef, root: [u8; 32], through: u64,
+        frontier: u64, manifest_key: &rtdb_blob::key::ObjectKey, manifest: &crate::ColdManifest,
+        successor_key: &rtdb_blob::key::ObjectKey, settled: &ColdEraseSettlement,
+    ) -> Result<Self> {
+        Self::cold_successor_of(table_oid, base, publication::ColdSuccessor {
+            database: Some(database.to_vec()),
+            schema: Some(table.schema.clone()), table: Some(table.table.clone()),
+            root: Some(root.to_vec()), through: Some(through), frontier: Some(frontier),
+            manifest_key: Some(manifest_key.to_string()), manifest: Some(manifest.encode()?),
+            successor_key: Some(successor_key.to_string()),
+            runs: Vec::new(),
+            settled: Some(settled.encode()),
+        })
+    }
+
+    fn cold_successor_of(table_oid: u32, base: Version, successor: publication::ColdSuccessor) -> Result<Self> {
         Self::try_from(proto::Publication {
             table_oid: Some(table_oid),
             base: Some(base.0),
-            cold_sections: Some(publication::ColdSections {
-                database: Some(database.to_vec()),
-                schema: Some(table.schema.clone()), table: Some(table.table.clone()),
-                root: Some(root.to_vec()), through: Some(through), frontier: Some(frontier),
-                manifest_key: Some(manifest_key.to_string()), manifest: Some(manifest.encode()?),
-                successor_key: Some(successor_key.to_string()),
-                runs: runs.into_iter().map(|(trie_key, backfill, view)| publication::ColdRunBackfill {
-                    trie_key: Some(trie_key.to_string()), backfill: Some(backfill), view: Some(view.to_string()),
-                }).collect(),
-            }),
+            cold_successor: Some(successor),
             ..Default::default()
         })
     }
@@ -705,7 +843,7 @@ impl PublishRecord {
             horizon: horizon.map(|horizon| horizon.0),
             pruning_horizon: None,
             cold_replacement: None,
-            cold_sections: None,
+            cold_successor: None,
             derivations: Vec::new(),
             retirements: Vec::new(),
         })?;
@@ -735,7 +873,7 @@ impl PublishRecord {
     pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
         self.files.iter().flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
             .chain(self.derivations.iter().flat_map(Derivation::object_names))
-            .chain(self.cold_sections().into_iter().flat_map(ColdSections::object_names))
+            .chain(self.cold_successor().into_iter().flat_map(ColdSuccessor::object_names))
     }
 
     /// The live tries a derived publication extends; empty for any other publication.
@@ -782,7 +920,7 @@ impl PublishRecord {
             return Err(invalid_publication("Cold offload was built under another ledger mark"));
         }
         // A cold manifest's successor is stored before it is published, so its backfills carry their mark already.
-        if let Some(cold) = &wire.cold_sections
+        if let Some(cold) = &wire.cold_successor
             && cold.runs.iter().any(|run| run.backfill.as_ref().and_then(|backfill| backfill.planned.as_ref()) != Some(&planned))
         {
             return Err(invalid_publication("A cold manifest's successor was built under another ledger mark"));
@@ -807,7 +945,9 @@ impl PublishRecord {
                 return Err(invalid_publication(format!("Derivation of {:?} has no planned ledger mark", derivation.trie())));
             }
         }
-        if self.cold_sections().is_some_and(|cold| cold.backfills.iter().any(|backfill| backfill.planned.is_none())) {
+        if self.cold_successor().is_some_and(|cold| matches!(&cold.change, ColdSuccession::Sections { backfills, .. }
+            if backfills.iter().any(|backfill| backfill.planned.is_none())))
+        {
             return Err(invalid_publication("A cold manifest's successor has a section with no planned ledger mark"));
         }
         Ok(())
@@ -875,14 +1015,14 @@ impl TryFrom<proto::Publication> for PublishRecord {
         if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|retirement| retirement.matches(file))) {
             return Err(invalid_publication("A derived publication adds a derived file it retires"));
         }
-        if (wire.cold_replacement.is_some() || wire.cold_sections.is_some()) && wire.encoded_len() > 1024 * 1024 {
+        if (wire.cold_replacement.is_some() || wire.cold_successor.is_some()) && wire.encoded_len() > 1024 * 1024 {
             return Err(invalid_publication("Cold publication exceeds the single-record budget"));
         }
-        let cold = match (&wire.cold_replacement, &wire.cold_sections) {
+        let cold = match (&wire.cold_replacement, &wire.cold_successor) {
             (None, None) => None,
             (Some(cold), None) => Some(ColdChange::Offload(ColdReplacement::decode(cold, &publication)?)),
-            (None, Some(cold)) => Some(ColdChange::Sections(ColdSections::decode(cold, &wire, &publication)?)),
-            (Some(_), Some(_)) => return Err(invalid_publication("A publication both offloads and sections cold runs")),
+            (None, Some(cold)) => Some(ColdChange::Successor(ColdSuccessor::decode(cold, &wire, &publication)?)),
+            (Some(_), Some(_)) => return Err(invalid_publication("A publication both offloads and succeeds a cold manifest")),
         };
         Ok(Self { wire, cold, publication, files, derivations, retirements })
     }
@@ -938,6 +1078,34 @@ fn invalid_descriptor(error: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_value::id::Iid;
+
+    #[test]
+    fn a_cold_erase_settlement_waits_for_every_line_and_is_dated_by_the_latest() {
+        let owed = vec![(3, Some(Timestamp(40))), (5, None), (7, Some(Timestamp(10)))];
+        assert_eq!(ColdEraseSettlement::settle(Version(7), owed).unwrap(), None);
+        let proved = vec![(3, Some(Timestamp(40))), (5, Some(Timestamp(90))), (7, Some(Timestamp(10)))];
+        let settled = ColdEraseSettlement::settle(Version(7), proved).unwrap().unwrap();
+        assert_eq!(settled.through(), Version(7));
+        assert_eq!(settled.at(), Timestamp(90));
+        assert_eq!(ColdEraseSettlement::decode(&settled.encode()).unwrap(), settled);
+    }
+
+    #[test]
+    fn a_cold_erase_settlement_refuses_unordered_lines_and_a_last_line_short_of_through() {
+        assert!(ColdEraseSettlement::settle(Version(7), vec![(5, Some(Timestamp(1))), (3, Some(Timestamp(1))), (7, Some(Timestamp(1)))]).is_err());
+        assert!(ColdEraseSettlement::settle(Version(7), vec![(3, Some(Timestamp(1))), (3, Some(Timestamp(1))), (7, Some(Timestamp(1)))]).is_err());
+        assert!(ColdEraseSettlement::settle(Version(7), vec![(3, Some(Timestamp(1)))]).is_err());
+        assert!(ColdEraseSettlement::settle(Version(7), Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_cold_erase_settlement_wire_with_an_owed_line_refuses() {
+        let wire = publication::ColdEraseSettlement {
+            through: Some(7),
+            lines: vec![publication::ErasureLine { position: Some(7), settled_micros: None }],
+        };
+        assert!(ColdEraseSettlement::decode(&wire).is_err());
+    }
 
     #[test]
     fn publication_descriptor_digest_hashes_only_the_file_body() {

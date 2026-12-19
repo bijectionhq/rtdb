@@ -428,23 +428,27 @@ impl TableCat {
     }
 
     /// A cold manifest's successor changes no live file: it applies iff it was planned before `at` at a root whose frontier
-    /// is below `at`, and neither the table's latest erase follows its plan nor the manifest's erasure settlement lags
-    /// that erase, so its sections were derived from the rows every reader reads. Whether the archive holds the
-    /// predecessor, and so whether it applies or is already applied, is the ordering head's (`HeadState::check_cold_sections`).
-    fn decide_cold_sections(&self, at: Version, p: &Publication, cold: &crate::ColdSections) -> Decision {
+    /// is below `at`, and no erase of the table follows its plan. A sections successor also needs the manifest's erasure
+    /// settlement to reach the table's latest erase, so its sections were derived from the rows every reader reads; an
+    /// erase settlement must settle through exactly that erase, which no later erase has overtaken
+    /// (`spec/erasure.allium` `SettleColdErasure`). Whether the archive holds the predecessor, and so whether it applies or
+    /// is already applied, is the ordering head's (`HeadState::check_cold_successor`).
+    fn decide_cold_successor(&self, at: Version, p: &Publication, cold: &crate::ColdSuccessor) -> Decision {
         if at <= p.base_version() || cold.frontier >= at.0 { return Decision::BaseNotBeforePublication; }
-        if let Some(erase) = self.last_erase
-            && (at <= erase || erase_since_plan(p.base_version(), erase, at, None) || cold.summary.erase_settled_through < erase)
-        {
-            return Decision::ErasedSincePlan(erase);
+        match self.last_erase {
+            Some(erase) if at <= erase || erase_since_plan(p.base_version(), erase, at, None) => Decision::ErasedSincePlan(erase),
+            last_erase => cold_successor_settles(
+                last_erase,
+                cold.summary.erase_settled_through,
+                cold.erase_settlement().map(crate::ColdEraseSettlement::through),
+            ),
         }
-        Decision::Applied
     }
 
     fn decide_files(&self, at: Version, own: SpaceId, record: &PublishRecord, fence: MergeFence<'_>) -> Decision {
         let p = record.publication();
         if self.retired.is_some() { return Decision::TableRetired; }
-        if let Some(cold) = record.cold_sections() { return self.decide_cold_sections(at, p, cold); }
+        if let Some(cold) = record.cold_successor() { return self.decide_cold_successor(at, p, cold); }
         let output_names: Vec<_> = p.outputs.iter().map(|output| output.name).collect();
         if !output_names.is_empty() && output_names.iter().all(|name| self.life_of(name).is_some())
             && p.inputs.iter().all(|input| self.life_of(input).is_some_and(|life| life.removed.is_some()))
@@ -519,7 +523,7 @@ impl TableCat {
             other => return Err(CatalogRefusal(other)),
         }
         if record.is_derived() { return Ok(self.derive(record)); }
-        if record.cold_sections().is_some() { return Ok(self.clone()); }
+        if record.cold_successor().is_some() { return Ok(self.clone()); }
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
             .chain(p.tail.map(|(lo, _)| Version(lo.0.saturating_add(1)))).min().unwrap_or(at);
         let mut next = self.clone();
@@ -790,11 +794,39 @@ fn retires(file: &publication::File, retirement: &crate::Retirement) -> bool {
             .any(|object| retirement.matches_object(object))
 }
 
+/// The erase gate of a cold manifest successor planned after `last_erase`, over a predecessor settled through
+/// `settled`: a sections successor (`settles` is `None`) needs the predecessor settled through `last_erase`, and an erase
+/// settlement must settle through exactly `last_erase` (`RTDB.Log.Settle.settlementApplies`). A settlement with no erase
+/// to settle never applies.
+fn cold_successor_settles(last_erase: Option<Version>, settled: Version, settles: Option<Version>) -> Decision {
+    match (last_erase, settles) {
+        (Some(erase), None) if settled < erase => Decision::ErasedSincePlan(erase),
+        (Some(erase), Some(through)) if through != erase || settled >= erase => Decision::ErasedSincePlan(erase),
+        (None, Some(_)) => Decision::BaseNotBeforePublication,
+        _ => Decision::Applied,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_value::coord::SpaceId;
 
     use super::*;
+
+    #[test]
+    fn a_cold_erase_settlement_applies_only_through_the_latest_erase_over_a_lagging_manifest() {
+        assert_eq!(cold_successor_settles(Some(Version(9)), Version(4), Some(Version(9))), Decision::Applied);
+        assert_eq!(cold_successor_settles(Some(Version(9)), Version(4), Some(Version(6))), Decision::ErasedSincePlan(Version(9)));
+        assert_eq!(cold_successor_settles(Some(Version(9)), Version(9), Some(Version(9))), Decision::ErasedSincePlan(Version(9)));
+        assert_eq!(cold_successor_settles(None, Version(0), Some(Version(9))), Decision::BaseNotBeforePublication);
+    }
+
+    #[test]
+    fn a_cold_sections_successor_applies_only_over_a_settled_manifest() {
+        assert_eq!(cold_successor_settles(Some(Version(9)), Version(4), None), Decision::ErasedSincePlan(Version(9)));
+        assert_eq!(cold_successor_settles(Some(Version(9)), Version(9), None), Decision::Applied);
+        assert_eq!(cold_successor_settles(None, Version(0), None), Decision::Applied);
+    }
 
     #[test]
     fn a_root_covers_its_version_frontier_on_an_offset_log() {

@@ -80,7 +80,8 @@ Readers refuse retired placed variants of format 27, format 28 and format 29 bef
 ## Hierarchical cold manifests
 
 Aged historical `r<date>` runs (level > 0) offload out of the hot `TrieCatalog` into immutable copy-on-write `ColdManifest` objects (`rtdb-catalog::cold_manifest`, canonical `RCM1` wire form, up to 256 `ColdRunEntry` entries per manifest).
-Each `ColdRunEntry` addresses `.parquet`, `.arrow`, or content-addressed data keys beside its metadata key, optional compartment `UnitDigest`, optional `PageView` overlay, IID prefix bounds, and `erase_settled_through` watermark.
+Each `ColdRunEntry` addresses `.parquet`, `.arrow`, or content-addressed data keys beside its metadata key, optional compartment `UnitDigest`, IID prefix bounds, and `erase_settled_through` watermark.
+A run carries no page overlay of its own: it reads through its source descriptor's view, and an erase that reaches it publishes lineage successors, never a manifest edit (`rtdb.cold-manifest.v3`).
 Each table retains only a compact `ColdArchiveRoot` of `ColdManifestSummary` records inside `IndexHead` / `DbHead` (`ColdArchiveIndex`, checkpointed lazily on the sealed schema page when non-empty) and mirrored onto `TrieCatalog`.
 The worker builds a candidate in `TrieCatalog`.
 The ordered `PublishRecord` binds the immutable name, canonical manifest bytes, database, table, planning root, base, frontier, inputs and ledger mark.
@@ -94,9 +95,11 @@ A missing dependency blocks that observation while the receipt fold and retireme
 An opened pending root can skip this event only with both the exact summary and the input lifetimes closed at that version.
 The selector budgets 512 KiB for runs including source descriptors and overlays, and planning limits table names and ledger entries to 256 KiB.
 The encoded publication is capped at 1 MiB before framing, leaving room under the 4 MiB append bound even without compression.
-A cold manifest's successor (`PublishRecord::cold_sections`, wire `Publication.cold_sections`) carries one manifest of the archive, its planning root, a fresh successor key and one index section outcome per run that owed it, and no other change.
-`ColdSections` derives the successor from the predecessor (`ColdManifest::with_index_backfills`): every run, bound, source and erase settlement stays, and each named run's descriptor records its backfill, so a cold run's sections are read from its descriptor exactly as a hot file's are.
-`TableCat` changes no live file for it; the head fold replaces the summary after `HeadState::check_cold_sections` confirms the predecessor summary is its archive's own and no restore follows the planning root.
+A cold manifest's successor (`PublishRecord::cold_successor`, wire `Publication.cold_successor`) carries one manifest of the archive, its planning root, a fresh successor key and exactly one `ColdSuccession`, and no other change.
+`ColdSuccession::Sections` records one index section outcome per run that owed it (`ColdManifest::with_index_backfills`): every run, bound, source and erase settlement stays, and each named run's descriptor records its backfill, so a cold run's sections are read from its descriptor exactly as a hot file's are.
+`ColdSuccession::EraseSettled` carries a `ColdEraseSettlement`, the record that waits for the erase job's evidence (`ColdManifest::with_erase_settled_through`): every run is settled through the table's latest erase and nothing else changes (`spec/erasure.allium` `SettleColdErasure`).
+`TableCat` changes no live file for either; it applies a settlement only through exactly the table's latest erase, and a sections successor only over a settled manifest.
+The head fold replaces the summary after `HeadState::check_cold_successor` confirms the predecessor summary is its archive's own and no restore follows the planning root.
 No publication returns a cold run to the hot catalog.
 `ColdArchiveIndex` admits a root only through validating constructors, its checkpoint decode included, so attaching a head's archives to a snapshot cannot fail on a restored or imported checkpoint.
 Zero-copy forks (`ForkEdge`) inherit `ColdArchiveRoot` pointers directly without copying cold manifests or runs, and `ForkCap` clips inherited cold runs identically to hot runs.

@@ -192,12 +192,13 @@ message Publication {
         optional PlannedMark planned = 9;
     }
     optional ColdReplacement cold_replacement = 14;
-    // The successor of the manifest `manifest_key` of the table's cold archive, whose ordered bytes `manifest` it carries:
-    // the same runs, each run `runs[i].trie_key` with the index section outcome `runs[i].backfill` of one projection and
-    // generation recorded on its descriptor, stored under `successor_key`, planned at the root `root` covering `through`
-    // and `frontier`. Cold runs are sectioned where they lie; no run returns to the hot catalog. Set only on a publication
-    // with no other change.
-    message ColdSections {
+    // The successor of the manifest `manifest_key` of the table's cold archive, whose ordered bytes `manifest` it carries,
+    // stored under `successor_key` and planned at the root `root` covering `through` and `frontier`: the same runs, with
+    // exactly one change. Either `runs`, each run `runs[i].trie_key` with the index section outcome `runs[i].backfill` of
+    // one projection and generation recorded on its descriptor, or `settled`, the erase settlement of every run advanced
+    // to the table's latest erase. Cold runs are sectioned and settled where they lie; no run returns to the hot catalog.
+    // Set only on a publication with no other change.
+    message ColdSuccessor {
         optional bytes database = 1;
         optional string schema = 2;
         optional string table = 3;
@@ -208,6 +209,7 @@ message Publication {
         optional bytes manifest = 8;
         optional string successor_key = 9;
         repeated ColdRunBackfill runs = 10;
+        optional ColdEraseSettlement settled = 11;
     }
     message ColdRunBackfill {
         optional string trie_key = 1;
@@ -216,7 +218,18 @@ message Publication {
         // when its section was derived.
         optional string view = 3;
     }
-    optional ColdSections cold_sections = 16;
+    // A record that waits (`Logkeeper.Settlement`): the manifest's runs are erase-settled through `through`, the table's
+    // latest erase, written once the erase job's audit settled every erase of the database's ledger after the
+    // predecessor's settlement through `through`, each a line proved at its keeper-witnessed time, and dated by the latest.
+    message ColdEraseSettlement {
+        optional uint64 through = 1;
+        repeated ErasureLine lines = 2;
+    }
+    message ErasureLine {
+        optional uint64 position = 1;
+        optional int64 settled_micros = 2;
+    }
+    optional ColdSuccessor cold_successor = 16;
     reserved 12, 15, 1000;
     reserved "filtered_custody", "ordered_index_erase", "cold_rehydration";
 }

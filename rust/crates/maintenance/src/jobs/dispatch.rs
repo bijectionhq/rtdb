@@ -163,8 +163,8 @@ impl JobDispatcher {
         match reply {
             Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
-                Err(error) if matches!(&request.job, JobKind::Sections { .. } | JobKind::ColdSections { .. }) => {
-                    tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing an index section failed; the next pass plans it again");
+                Err(error) if matches!(&request.job, JobKind::Sections { .. } | JobKind::ColdSections { .. } | JobKind::ColdErasure { .. }) => {
+                    tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a cold manifest successor or an index section failed; the next pass plans it again");
                     Ok(None)
                 }
                 decided => decided.map(Some),

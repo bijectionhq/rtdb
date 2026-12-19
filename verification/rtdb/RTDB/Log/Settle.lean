@@ -31,7 +31,8 @@ Every decision here is settled from evidence read later, so it is a verdict in t
    round) and `nothing_acknowledged_while_undecided`, each at least as strong as before. Acknowledging reads the
    order: only `decided admitted` acknowledges.
 3. **Records that wait.** The purge receipt (`timed`, `recordAt_is_ready_stamp`), the disposing-child hold
-   (`holdSpec`) and the recovered end (`endSpec`) are `Settlement.Writer` instances: written only when every line is
+   (`holdSpec`), the recovered end (`endSpec`) and a cold manifest's erase settlement (`coldSpec`, `coldSettle`) are
+   `Settlement.Writer` instances: written only when every line is
    proved, dated by the latest proof, write-once derived (`Writer.record_stable`), and a line revoked after writing
    raises one incident (`Writer.incident_once`).
 
@@ -412,6 +413,94 @@ theorem recovered_end_agrees (at_ last n : Nat) (es : List (Nat × Verdict Cut))
     ∀ c ∈ r.proofs, endAgrees c.claim c.through c.covered at_ last c.end_ = true :=
   fun c hc => (Writer.never_dated_before_a_proof (endSpec at_ last) () n es h c hc).1
 
+/-! ### A cold manifest's erase settlement
+
+`spec/erasure.allium` `SettleColdErasure`; `rust/crates/catalog/src/publish_record.rs` `ColdEraseSettlement::settle` (the
+one decider, over `logkeeper_law::record_at`) and `TableCat::decide_cold_successor` (`publish.rs`);
+`rust/crates/erasure/src/settlement.rs` `ProgressCoverage::lines` (`Coverage.line`);
+`rust/crates/maintenance/src/jobs/domain/cold_erasure.rs` `build_cold_erasure`. -/
+
+/-- What the erase job recorded for one erase a cold manifest's settlement waits on: the keeper-witnessed time a pass
+    whose audit passed settled it (`EraseEvidence::settled`), and whether a pass covered the settling database
+    (`EraseProgress::Covered`). -/
+structure Coverage where
+  settled : Option Nat
+  covered : Bool
+  deriving DecidableEq, Repr
+
+/-- The line `ProgressCoverage::lines` reads: proved at the audit's time only for a covering audit, else owed. -/
+def Coverage.line (c : Coverage) : Option Nat := if c.covered then c.settled else none
+
+/-- `ColdEraseSettlement::settle` over the lines: the settlement's date, `none` while any line is owed. -/
+def coldSettle (cs : List Coverage) : Option Nat := recordAt (cs.map Coverage.line)
+
+/-- A proved line is a covering audit's, dated by its witnessed time. -/
+def coldSpec : Spec Coverage := ⟨fun c => c.covered && c.settled.isSome, fun c => c.settled.getD 0⟩
+
+/-- A written record's date bounds every line, and every line is proved. -/
+theorem recordAt_bounds (ls : List (Option Nat)) :
+    ∀ t, recordAt ls = some t → ∀ l ∈ ls, ∃ s, l = some s ∧ s ≤ t := by
+  induction ls with
+  | nil => intro t _ l hl; simp at hl
+  | cons l ls ih =>
+    intro t h l' hl'
+    cases l with
+    | none => simp [recordAt] at h
+    | some a =>
+      cases hr : recordAt ls with
+      | none => simp [recordAt, hr] at h
+      | some b =>
+        have hab : max a b = t := by simpa [recordAt, hr] using h
+        rcases List.mem_cons.mp hl' with rfl | hm
+        · exact ⟨a, rfl, hab ▸ Nat.le_max_left a b⟩
+        · obtain ⟨s, hs, hsb⟩ := ih b hr l' hm
+          exact ⟨s, hs, hab ▸ Nat.le_trans hsb (Nat.le_max_right a b)⟩
+
+/-- The Rust decision is the Settlement record over the lines (`recordAt_is_ready_stamp`). -/
+theorem coldSettle_is_ready_stamp (cs : List Coverage) :
+    coldSettle cs = (timed.ready ((cs.map Coverage.line).map line)).map timed.stamp :=
+  recordAt_is_ready_stamp _
+
+/-- Scenario 4: a settlement is written only when every erase's audit covered the database and settled, and it is dated
+    no earlier than any of them. -/
+theorem cold_settlement_never_precedes_a_line {cs : List Coverage} {t : Nat} (h : coldSettle cs = some t) :
+    ∀ c ∈ cs, c.covered = true ∧ ∃ s, c.settled = some s ∧ s ≤ t := by
+  intro c hc
+  obtain ⟨s, hs, hst⟩ := recordAt_bounds _ t h c.line (List.mem_map.mpr ⟨c, hc, rfl⟩)
+  by_cases hcov : c.covered = true
+  · simp [Coverage.line, hcov] at hs
+    exact ⟨hcov, s, hs, hst⟩
+  · simp [Coverage.line, hcov] at hs
+
+/-- Scenario 4: while any erase's line is owed the manifest stays unsettled, and every section over it refuses. -/
+theorem cold_settlement_waits_for_every_line {cs : List Coverage} {c : Coverage} (hc : c ∈ cs)
+    (h : c.line = none) : coldSettle cs = none := by
+  cases hs : coldSettle cs with
+  | none => rfl
+  | some t =>
+    obtain ⟨s, hs', _⟩ := recordAt_bounds _ t hs c.line (List.mem_map.mpr ⟨c, hc, rfl⟩)
+    rw [h] at hs'
+    cases hs'
+
+/-- On every schedule of evidence, a written settlement rests only on covering audits and is dated after each. -/
+theorem cold_settlement_rests_on_covered_audits (n : Nat) (es : List (Nat × Verdict Coverage))
+    {r : Record Unit Coverage} (h : (Writer.run coldSpec (Writer.start () n) es).record = some r) :
+    ∀ c ∈ r.proofs, coldSpec.proves c = true ∧ coldSpec.time c ≤ r.at_ :=
+  fun c hc => Writer.never_dated_before_a_proof coldSpec () n es h c hc
+
+/-- `cold_successor_settles` (`publish.rs`, under `TableCat::decide_cold_successor`) for a settlement: it applies iff the predecessor lags the table's latest erase and
+    the settlement is through exactly that erase. -/
+def settlementApplies (settled through lastErase : Nat) : Bool :=
+  decide (settled < lastErase) && decide (through = lastErase)
+
+/-- An applied settlement raises the manifest's settlement to the latest erase: monotone, and it leaves no lag. -/
+theorem settlement_applies_only_at_the_latest_erase {settled through lastErase : Nat}
+    (h : settlementApplies settled through lastErase = true) : settled < through ∧ through = lastErase := by
+  simp [settlementApplies] at h
+  obtain ⟨h1, h2⟩ := h
+  subst h2
+  exact ⟨h1, rfl⟩
+
 /-! ## Controls: each hypothesis is needed -/
 
 namespace Control
@@ -507,6 +596,28 @@ theorem recovered_end_revoked_raises_one_incident :
     let w' := w.step (endSpec 5 7) 0 .revoked
     w.record.isSome = true ∧ w'.record = w.record ∧ w'.incidents = [0] ∧
       (w'.step (endSpec 5 7) 0 .revoked).incidents = [0] := by
+  decide
+
+/-- Without the coverage check, an audit that never covered the settling database settles its manifest. -/
+def settledOnly (cs : List Coverage) : Option Nat := recordAt (cs.map Coverage.settled)
+
+theorem settledOnly_settles_an_uncovered_manifest :
+    settledOnly [⟨some 5, false⟩] = some 5 ∧ coldSettle [⟨some 5, false⟩] = none := by
+  decide
+
+/-- Written at the first proved line, a settlement lands while a later erase's audit is still owed. -/
+def firstProved (cs : List Coverage) : Option Nat := (cs.map Coverage.line).findSome? id
+
+theorem firstProved_settles_while_a_line_is_owed :
+    firstProved [⟨some 3, true⟩, ⟨none, true⟩] = some 3 ∧ coldSettle [⟨some 3, true⟩, ⟨none, true⟩] = none := by
+  decide
+
+/-- Applied through a superseded erase, a settlement leaves the manifest lagging the table's latest erase, so its
+    sections never plan. -/
+def staleApplies (settled through _lastErase : Nat) : Bool := decide (settled < through)
+
+theorem staleApplies_leaves_a_lag :
+    staleApplies 1 3 5 = true ∧ settlementApplies 1 3 5 = false := by
   decide
 
 end Control

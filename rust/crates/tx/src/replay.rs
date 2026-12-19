@@ -1298,8 +1298,8 @@ impl Committed {
                     .is_some_and(|archive| archive.manifests.contains(&cold.summary))
             }
             // The root's archive holds the successor in place of the manifest it replaced.
-            CatalogEvent::Publish(record) if record.cold_sections().is_some() => {
-                self.transactions.head().holds_cold_sections(record.cold_sections().expect("checked above"))
+            CatalogEvent::Publish(record) if record.cold_successor().is_some() => {
+                self.transactions.head().holds_cold_successor(record.cold_successor().expect("checked above"))
             }
             _ => matches!(catalog.step(version, event),
                 Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied)))),
@@ -1737,7 +1737,7 @@ impl Committed {
                             // The ordered record embeds the checked manifest. Opening its objects is
                             // a dependency of historical reads and collection, not of receipt recovery.
                         }
-                        if let Some(cold) = publication.cold_sections()
+                        if let Some(cold) = publication.cold_successor()
                             && (self.cut.is_some() || cold.through >= lsn.0)
                         {
                             return Err(invalid("A cold manifest's successor must follow its planning root outside a flush cut"));

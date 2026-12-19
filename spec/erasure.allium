@@ -709,6 +709,33 @@ rule PurgeLeavesTombstones {
         masked.slotted = true
 }
 
+---- Cold erase settlement
+
+-- An erase steps its table's `last_erase` (catalog.allium), which taints the hot files admitted before it for a rewrite; a cold run is never rewritten into the hot catalog.
+-- The erase job reaches a cold run where it lies, through the issuer's lineage successors on its data and metadata, and never edits its manifest.
+-- Its audit reads every retained root of the subtree as its database reads it, cold archives included, so a passed audit with the settling database covered proves that the erase's successors cover each run that database's archive holds.
+-- A manifest whose `erase_settled_through` lags its table's latest erase plans no index section or backfill (index.allium S3), so an index over a table erased after offload answers from cold sections only once its manifests settle.
+-- The production producer is the maintenance job `ColdErasure`, planned with a table's sections for each lagging manifest.
+-- Its record is a record that waits for its evidence (Logkeeper.Settlement, `RTDB.Log.Settle.coldSpec`): one line per erase of the database's own ledger after the manifest's settlement through the table's latest erase, each naming the table, and that latest erase itself.
+-- A line is proved at the keeper-witnessed upper bound read after a pass whose audit passed (`EraseProgress::Settled`), and only once the pass recorded the settling database covered (`EraseProgress::Covered`); a settled line with no recorded time stays owed.
+-- An erase whose ledger entry retirement already collected owes no line: only a landed purge receipt retires an entry, and the receipt waits on the same audit.
+-- The record is written only once every line is proved and is dated by its latest line, never before one; while any line is owed, nothing is published and the manifest keeps refusing sections.
+-- One decision owns readiness and date (`rtdb_catalog::ColdEraseSettlement::settle`, over `logkeeper_law::record_at`); the builder writes through it and every wire decode checks through it.
+-- The successor settles every run through exactly the table's latest erase, applies only while no later erase has overtaken it (catalog.allium `PublishColdErasureSettlement`), and is otherwise refused and planned again at the newer erase.
+-- Settlement is monotone: a manifest's `erase_settled_through` only rises, and a successor never retracts a settled line.
+-- A cold run carries no page overlay of its own; its page view is its source descriptor's.
+
+rule SettleColdErasure {
+    -- A cold manifest's erase settlement advances only on proved evidence, through the table's latest erase, dated by its latest proof.
+    when: ColdErasureLinesProved(manifest, settlement)
+    requires: manifest.erase_settled_through < manifest.table_last_erase
+        and settlement.through == manifest.table_last_erase
+        and settlement.every_line_proved
+    ensures:
+        manifest.erase_settled_through = settlement.through
+        manifest.settled_at = settlement.latest_line
+}
+
 ---- Kept totals and change boundaries
 
 -- A total declared with keeps_erased may use only measures and group inputs outside the coverage of every erased unit.

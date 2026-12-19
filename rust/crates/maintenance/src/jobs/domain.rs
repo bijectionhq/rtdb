@@ -40,7 +40,9 @@ use uuid::Uuid;
 
 use super::{ColdOffloadRecord, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, offered_compaction_with_cold};
 
+mod cold_erasure;
 mod index_planning;
+pub use cold_erasure::ErasureCoverage;
 use crate::compact::cold_tier::{
     ColdTierPolicy, publish_cold_manifest_offload, select_offloadable_cold_runs, table_cold_profile,
 };
@@ -127,6 +129,8 @@ pub struct DomainJobs {
     erase_ledger_bytes: u64,
     monotonic: Arc<dyn Monotonic>,
     removal: Removal,
+    /// The erase job's evidence a cold manifest's erase settlement waits on.
+    coverage: Arc<dyn ErasureCoverage>,
 }
 
 /// The time the physical removal is judged on (SHARD-v2 §5.1 K11, X20): the keepers' witness through the effects port, the same
@@ -717,7 +721,7 @@ impl DomainJobs {
         let settled = catalog.last_erase(&key.table).unwrap_or(rtdb_value::coord::Version(0));
         let Some(summary) = head.cold_archive(&key.table)
             .and_then(|archive| archive.manifests.iter().find(|summary| summary.manifest_key.as_str() == manifest))
-            .filter(|summary| summary.reaches(key.generation) && !summary.covers(key) && summary.erase_settled_through >= settled)
+            .filter(|summary| summary.reaches(key.generation) && !summary.covers(key) && !summary.needs_erasure_settlement(settled))
             .cloned()
             else { return Ok(None) };
         let loaded = rtdb_catalog::read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
@@ -748,7 +752,7 @@ impl DomainJobs {
             oid, catalog.at(), *db_id.as_bytes(), &key.table, root.digest, root.through, root.frontier(),
             &summary.manifest_key, &loaded, &successor_key, runs,
         )?;
-        let successor = &record.cold_sections().expect("a cold manifest's successor").successor;
+        let successor = &record.cold_successor().expect("a cold manifest's successor").successor;
         rtdb_catalog::put_cold_manifest(store.as_ref(), successor_key, successor).await?;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         Ok(Some(record))
@@ -842,6 +846,8 @@ impl DomainJobs {
             JobKind::ColdOffload { .. } => self.build_cold_offload(&head, erased, request, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::ColdOffloaded),
             JobKind::ColdSections { key, manifest } => self.build_cold_sections(db_id, root, &request.ledger, &head, key, manifest, store, cancellation).await?
+                .map_or(JobReply::NotOffered, JobReply::Built),
+            JobKind::ColdErasure { table, manifest } => self.build_cold_erasure(db_id, root, &head, table, manifest, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::Built),
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -1283,6 +1289,17 @@ mod tests {
         }
     }
 
+    /// An erase job that has settled nothing: every cold erase settlement waits.
+    struct ErasureNotCovered;
+    #[async_trait::async_trait]
+    impl ErasureCoverage for ErasureNotCovered {
+        async fn lines(
+            &self, _: &UnitStore, _: &str, _: Uuid, _: &TableRef, _: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
+        ) -> Result<Vec<(u64, Option<rtdb_value::timestamp::Timestamp>)>> {
+            Ok(vec![(through.0, None)])
+        }
+    }
+
     struct NoSuccessorsSource;
     impl SuccessorSource for NoSuccessorsSource {
         fn followed_successors(&self, _: Arc<UnitStore>, _: UnitStore, _: Uuid) -> Arc<dyn FollowedSuccessors> {
@@ -1434,7 +1451,7 @@ mod tests {
             DerivedKinds::default(),
             Arc::clone(&memory),
             64 << 20,
-            Arc::new(rtdb_effects::system::SystemEffects::new()),
+            Arc::new(rtdb_effects::system::SystemEffects::new()), Arc::new(ErasureNotCovered),
         );
         assert_eq!(jobs.cold_tier_policy(), Some(ColdTierPolicy::default()));
         let archive_cfg = jobs.merge_config_for(&head_meta, &archive_table);
@@ -1565,7 +1582,7 @@ mod tests {
             &manifest, &successor_key,
             vec![(manifest.entries[0].trie_key.clone(), backfill.clone(), manifest.entries[0].meta_key.clone())],
         )?;
-        let successor = sectioned.cold_sections().unwrap();
+        let successor = sectioned.cold_successor().unwrap();
         assert_eq!(successor.successor_summary.sections, vec![(reached.identity, reached.generation)]);
         assert_eq!(successor.successor.entries.len(), manifest.entries.len());
         assert_eq!((successor.successor.entries[0].first, &successor.successor.entries[0].trie_key),
@@ -1589,7 +1606,7 @@ mod tests {
         wire.cold_replacement = decoded.wire().cold_replacement.clone();
         assert!(PublishRecord::try_from(wire).is_err());
         let mut wire = sectioned.wire().clone();
-        wire.cold_sections.as_mut().unwrap().manifest = Some(successor.successor.encode()?);
+        wire.cold_successor.as_mut().unwrap().manifest = Some(successor.successor.encode()?);
         assert!(PublishRecord::try_from(wire).is_err(), "a run's section is added once");
 
         // The head replaces the manifest by its successor; the run stays cold and the key is covered from the summary alone.
@@ -1597,7 +1614,7 @@ mod tests {
         let event = CatalogEvent::Publish(sectioned.clone());
         let stepped = reopened.make_event_resident(&event).await?.step(Version(5), &event)?;
         assert_eq!(stepped.cold_archive(&archive_table).unwrap().manifests, vec![successor.successor_summary.clone()]);
-        assert!(stepped.holds_cold_sections(successor) && !reopened.holds_cold_sections(successor));
+        assert!(stepped.holds_cold_successor(successor) && !reopened.holds_cold_successor(successor));
         assert!(stepped.catalog().tries(&archive_table).await?.files().is_empty(), "no run returns to the hot catalog");
         assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(stepped.snapshot(), &reached), 0);
         assert_eq!(rtdb_fold_persisted::index::cold_sectioned(stepped.snapshot(), &reached), 1);

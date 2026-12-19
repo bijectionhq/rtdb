@@ -1520,7 +1520,7 @@ impl FlushWriter<'_> {
         let resident = prepared.resident(self.database, writer_epoch, exact)?;
         let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, upload_expires, .. } = prepared;
         let cold = request.record().cold_replacement().cloned();
-        let sectioned = request.record().cold_sections().cloned();
+        let sectioned = request.record().cold_successor().cloned();
         let missing_sketches = request.record().absorbs_erase_rewrite()
             && resident.catalog().absorbed_sketches(request.record()).is_none();
         let decision = if exact
@@ -1548,7 +1548,7 @@ impl FlushWriter<'_> {
             // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections
             // were derived under the planning ledger, which `ledger_overtaken` checks below. It stays valid across roots.
             if let Some(cold) = sectioned {
-                resident.check_cold_sections(&cold)?;
+                resident.check_cold_successor(&cold)?;
             }
             // Confirm the lease still covered every claim write. After this handoff the
             // tail protects the objects even if the final ledger read stalls.
@@ -2708,7 +2708,7 @@ pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
     }
     // A cold manifest's successor uploads its section objects and the successor manifest itself; the tail holds both
     // until a root names them.
-    if let Some(cold) = record.cold_sections() {
+    if let Some(cold) = record.cold_successor() {
         for name in cold.object_names() {
             keys.push(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
         }

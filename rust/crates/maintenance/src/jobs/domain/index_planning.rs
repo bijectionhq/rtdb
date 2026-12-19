@@ -19,7 +19,7 @@ use uuid::Uuid;
 /// [`rtdb_catalog::MAX_COLD_MANIFEST_RUNS`] runs' sections, so a table's archive is sectioned a few manifests at a time.
 const COLD_SECTIONS_PER_PASS: usize = 4;
 
-use super::{DomainJobs, JobRequest, JobRoot, JobWriter, Removal, SectionPlan, SuccessorSource};
+use super::{DomainJobs, ErasureCoverage, JobRequest, JobRoot, JobWriter, Removal, SectionPlan, SuccessorSource};
 use crate::{MergeConfig, unit_purge::UnitPurge};
 
 impl DomainJobs {
@@ -31,13 +31,13 @@ impl DomainJobs {
     pub fn new(
         domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
         successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
-        monotonic: Arc<dyn Monotonic>,
+        monotonic: Arc<dyn Monotonic>, coverage: Arc<dyn ErasureCoverage>,
     ) -> Self {
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
-            merge_config: MergeConfig::default(), erase_ledger_bytes, monotonic, removal,
+            merge_config: MergeConfig::default(), erase_ledger_bytes, monotonic, removal, coverage,
         }
     }
 
@@ -85,12 +85,13 @@ impl DomainJobs {
         if catalog.retirement(&key.table).is_some() { return Vec::new(); }
         let settled = catalog.last_erase(&key.table).unwrap_or(Version(0));
         head.cold_archive(&key.table).map_or_else(Vec::new, |archive| archive.manifests.iter()
-            .filter(|summary| summary.reaches(key.generation) && !summary.covers(key) && summary.erase_settled_through >= settled)
+            .filter(|summary| summary.reaches(key.generation) && !summary.covers(key) && !summary.needs_erasure_settlement(settled))
             .take(COLD_SECTIONS_PER_PASS)
             .collect())
     }
 
-    /// The missing index sections at `root`, each published independently.
+    /// The missing index sections at `root`, each published independently, and the cold erase settlements cold sections
+    /// wait on.
     pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<SectionPlan> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(SectionPlan::default()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
@@ -103,6 +104,7 @@ impl DomainJobs {
                 let resident = head.make_resident(std::slice::from_ref(table)).await?;
                 let cold = resident.cold_archive(table).is_some();
                 if resident.snapshot().trie_entries(table).is_empty() && !cold { return Ok(()); }
+                plan.requests.extend(Self::cold_erasure_requests(db_id, root, &ledger, &resident, table));
                 let maintained = self.maintained(&resident, &storage, table).await?;
                 for key in &maintained.keys {
                     for trie in unsectioned(resident.snapshot(), key) {

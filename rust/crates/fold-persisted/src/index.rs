@@ -351,7 +351,7 @@ pub fn file_section<'a>(
 /// How many of `key`'s table's offloaded cold runs may hold rows of the key's generation without carrying its section:
 /// every run of each manifest that reaches the generation and does not record the key ([`rtdb_catalog::ColdManifestSummary::covers`]).
 /// Every reader of the key counts them as missing coverage and refuses rather than omit their rows, until section
-/// maintenance publishes the manifest's successor (`Publication.cold_sections`). A manifest whose newest run ends below
+/// maintenance publishes the manifest's successor (`Publication.cold_successor`). A manifest whose newest run ends below
 /// the generation holds no row of it.
 pub fn cold_unsectioned(snapshot: &Snapshot, key: &SectionKey) -> u64 {
     cold_runs(snapshot, key, false)

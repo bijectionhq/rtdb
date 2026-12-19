@@ -10,6 +10,7 @@ mod storage;
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, LossReleaseRefusal, Reclamation};
 pub use passes::collector::Collector;
 pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{FrameStanding, FramesHeld, Standing}, images::{ImageStanding, ImagesHeld}};
+pub use settlement::ProgressCoverage;
 pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 
 #[cfg(feature = "test-support")]

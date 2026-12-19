@@ -109,7 +109,7 @@ impl HeadState {
     /// Check that a cold manifest's successor replaces a manifest this head's archive holds, exactly as its summary
     /// records it, planned at or after the last restore. Its runs keep their coordinates in the archive, so every cap reads
     /// them as before (S5 in `spec/index.allium`): nothing else of the head constrains it.
-    pub fn check_cold_sections(&self, cold: &rtdb_catalog::ColdSections) -> Result<()> {
+    pub fn check_cold_successor(&self, cold: &rtdb_catalog::ColdSuccessor) -> Result<()> {
         let refused = |message: &str| Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, message.to_owned()));
         if !self.cold_archive(&cold.table).is_some_and(|archive| archive.manifests.contains(&cold.summary)) {
             return refused("A cold manifest's successor names a manifest this head's archive does not hold");
@@ -121,7 +121,7 @@ impl HeadState {
     }
 
     /// Whether this head's archive already holds the successor `cold` publishes in place of its predecessor.
-    pub fn holds_cold_sections(&self, cold: &rtdb_catalog::ColdSections) -> bool {
+    pub fn holds_cold_successor(&self, cold: &rtdb_catalog::ColdSuccessor) -> bool {
         self.cold_archive(&cold.table).is_some_and(|archive| archive.manifests.contains(&cold.successor_summary)
             && !archive.manifests.contains(&cold.summary))
     }
@@ -844,8 +844,8 @@ impl HeadState {
             let mut archive = self.cold_archive(&cold.table).cloned().unwrap_or_default();
             archive.push_summary(cold.summary.clone())?;
             Arc::new(self.meta.with_cold_archive(cold.table.clone(), archive)?)
-        } else if let Some(cold) = record.and_then(rtdb_catalog::PublishRecord::cold_sections) {
-            self.check_cold_sections(cold)?;
+        } else if let Some(cold) = record.and_then(rtdb_catalog::PublishRecord::cold_successor) {
+            self.check_cold_successor(cold)?;
             Arc::new(self.meta.replace_cold_manifest(&cold.table, &cold.summary.manifest_key, cold.successor_summary.clone())?)
         } else {
             Arc::clone(&self.meta)

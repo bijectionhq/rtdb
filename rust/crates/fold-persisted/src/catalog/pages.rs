@@ -808,10 +808,11 @@ impl BoundedCatalog {
         {
             return Err(Decision::InvalidHeldEvidence(record.publication().inputs[0]).into());
         }
-        if let Some(cold) = record.cold_sections()
+        if let Some(cold) = record.cold_successor()
             && (&cold.table != table || database_id(uuid::Uuid::from_bytes(cold.database)) != self.database_id())
         {
-            return Err(Decision::InvalidHeldEvidence(cold.object_names().next().expect("a cold section adds an object")).into());
+            let named = cold.successor_object().map_err(|_| CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
+            return Err(Decision::InvalidHeldEvidence(named).into());
         }
         for file in record.files() {
             if file.descriptor().require_held_unit_evidence(table).is_err() {

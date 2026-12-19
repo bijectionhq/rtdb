@@ -53,9 +53,10 @@ One section reader serves hot and cold runs (`spec/index.allium` S1-S6).
 `index::section_files` enumerates a key's hot files and then the cold runs of every archive manifest that reaches the key's generation, each a `CatalogTrie` of its published descriptor read through the database's successors under its own cap (`persisted::cold_run_trie`), and `index::file_section` selects the sections of either.
 Every section read (`repaired_sections_at`, `visit_occupancy_runs`, `materialize_total_clearance`, and the unit mask of `section_mask`) goes through it.
 A manifest summary records the keys all its runs advertise or predate (`ColdManifestSummary::sections`), so `cold_unsectioned` and `cold_sectioned` count coverage from summaries alone, and a read loads only the manifests it opens.
-A run offloaded before its table gained the index owes the key's section where it lies: `DomainJobs::section_requests` plans a `JobKind::ColdSections` for each such manifest (at most four per table and key per pass), and `build_cold_sections` derives the sections of its owing runs with the same `section_outcome` a hot backfill uses, stores the successor manifest, and publishes `Publication.cold_sections`.
+A run offloaded before its table gained the index owes the key's section where it lies: `DomainJobs::section_requests` plans a `JobKind::ColdSections` for each such manifest (at most four per table and key per pass), and `build_cold_sections` derives the sections of its owing runs with the same `section_outcome` a hot backfill uses, stores the successor manifest, and publishes `Publication.cold_successor` with `ColdSuccession::Sections`.
 The head replaces the predecessor's summary by the successor's; no run returns to the hot catalog, so an index over long offloaded history costs its sections, not the history's return to the checkpoint.
 Until a manifest's successor lands, every section read of the key refuses `section-missing`.
+A manifest whose erase settlement lags its table's latest erase plans no sections until `JobKind::ColdErasure` settles it (`spec/erasure.allium` `SettleColdErasure`).
 Offload carries a run's sections on its descriptor, and keeps a run that still owes a maintained key's section hot until its backfill lands.
 The serving read requires complete coverage and opens only index sections.
 

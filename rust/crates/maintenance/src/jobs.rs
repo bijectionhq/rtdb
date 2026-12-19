@@ -32,7 +32,7 @@ use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 mod dispatch;
 mod domain;
 pub use dispatch::{JobDispatcher, JobWorkers};
-pub use domain::{DomainJobs, ErasureTime, JobWriter, SectionPlan, SuccessorSource, lineage_chain};
+pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobWriter, SectionPlan, SuccessorSource, lineage_chain};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
@@ -143,6 +143,10 @@ pub enum JobKind {
     /// The successor of `key`'s table's cold manifest `manifest` recording `key`'s section on every run of it that owes it:
     /// cold runs are sectioned where they lie.
     ColdSections { key: SectionKey, manifest: String },
+    /// The successor of `table`'s cold manifest `manifest` settling every run's erasure through the table's latest erase,
+    /// once the erase job's audit settled each erase after the manifest's settlement (`spec/erasure.allium`
+    /// `SettleColdErasure`).
+    ColdErasure { table: TableRef, manifest: String },
 }
 
 impl JobKind {
@@ -150,7 +154,8 @@ impl JobKind {
         match self {
             Self::Compaction { table, .. }
             | Self::Artefact { table, .. }
-            | Self::ColdOffload { table } => table,
+            | Self::ColdOffload { table }
+            | Self::ColdErasure { table, .. } => table,
             Self::Sections { key, .. } | Self::ColdSections { key, .. } => &key.table,
         }
     }
@@ -193,6 +198,11 @@ impl JobRequest {
     /// The request to record `key`'s section on the runs of its table's cold manifest `manifest` that owe it.
     pub fn cold_sections(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, key: SectionKey, manifest: String) -> Self {
         Self { database_id, root, ledger, job: JobKind::ColdSections { key, manifest } }
+    }
+
+    /// The request to settle the erasure of every run of `table`'s cold manifest `manifest` through the table's latest erase.
+    pub fn cold_erasure(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef, manifest: String) -> Self {
+        Self { database_id, root, ledger, job: JobKind::ColdErasure { table, manifest } }
     }
 
     /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.
@@ -261,8 +271,8 @@ impl JobReply {
                 Err(malformed("Cold offload reply kind does not match request")),
             (Self::Built(record), JobKind::ColdSections { key, manifest }) => {
                 let root = &request.root;
-                if !record.cold_sections().is_some_and(|cold| cold.database == request.database_id && cold.table == key.table
-                    && cold.key == (key.identity, key.generation)
+                if !record.cold_successor().is_some_and(|cold| cold.database == request.database_id && cold.table == key.table
+                    && cold.section_key() == Some((key.identity, key.generation))
                     && cold.summary.manifest_key.as_str() == manifest.as_str()
                     && (cold.through, cold.root, cold.frontier) == (root.through, root.digest, root.frontier()))
                 {
@@ -270,7 +280,18 @@ impl JobReply {
                 }
                 Ok(())
             }
-            (Self::Built(record), _) if record.cold_replacement().is_some() || record.cold_sections().is_some() =>
+            (Self::Built(record), JobKind::ColdErasure { table, manifest }) => {
+                let root = &request.root;
+                if !record.cold_successor().is_some_and(|cold| cold.database == request.database_id && cold.table == *table
+                    && cold.erase_settlement().is_some()
+                    && cold.summary.manifest_key.as_str() == manifest.as_str()
+                    && (cold.through, cold.root, cold.frontier) == (root.through, root.digest, root.frontier()))
+                {
+                    return Err(malformed("A cold erase settlement names another database, table, manifest or planning root"));
+                }
+                Ok(())
+            }
+            (Self::Built(record), _) if record.cold_replacement().is_some() || record.cold_successor().is_some() =>
                 Err(malformed("Unexpected cold replacement or cold manifest successor")),
             (Self::Built(_), _) => Ok(()),
         }

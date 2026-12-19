@@ -218,7 +218,7 @@ impl HostedCell {
         let mut jobs = rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_host::node_assembly::default_derived_kinds(), Arc::clone(&memory), settings.erase_ledger_bytes,
-            Arc::clone(&settings.monotonic),
+            Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
         ).with_head_codec(opener.head_codec());
         if let Some(merge_config) = merge_config {
             jobs = jobs.with_merge_config(merge_config);

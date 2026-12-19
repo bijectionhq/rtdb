@@ -146,7 +146,7 @@ pub fn node_domain(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
         collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         opened.settings.erase_ledger_bytes,
-        Arc::clone(effects.monotonic()),
+        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage),
     ).with_head_codec(runtime.head_codec())
         .with_merge_config(merge_config)
         .with_removal(removal, Arc::clone(collection.erasure_behind_registry()), erasure_time));
@@ -210,7 +210,7 @@ pub(crate) fn worker_jobs(
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
         Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory), opened.settings.erase_ledger_bytes,
-        Arc::clone(effects.monotonic()),
+        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage),
     ).with_head_codec(crate::database_runtime::install().head_codec())
         .with_merge_config(merge_config)))
 }
