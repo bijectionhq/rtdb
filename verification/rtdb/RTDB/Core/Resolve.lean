@@ -1910,16 +1910,10 @@ def applyArm (m : Machine S (Tx A × E)) (writes : A → List E) (state : S) : E
 
 theorem arms_in_order (m : Machine S (Tx A × E)) (writes : A → List E)
     (state : S) (es : List (Event A)) :
-    es.foldl (applyArm m writes) state = (replayMutations writes es).foldl m.apply state := by
-  induction es generalizing state with
-  | nil => rfl
-  | cons e es ih =>
-    cases e with
-    | tx tx =>
-      change es.foldl (applyArm m writes) ((mutations writes tx).foldl m.apply state) = _
-      rw [ih]
-      simp [replayMutations, List.foldl_append]
-    | erase _ | restore _ _ | floor _ => exact ih state
+    es.foldl (applyArm m writes) state = (replayMutations writes es).foldl m.apply state :=
+  (Logkeeper.Fold.Morphism.machine_view (applyArm m writes) m.apply (fun e => replayMutations writes [e]) id
+    (fun s e => by cases e <;> simp [applyArm, replayMutations]) state es).trans
+    (by simp [replayMutations])
 
 /-- A single pass computes both projections. The application machine
     can be non-idempotent and can inspect the complete transaction. -/

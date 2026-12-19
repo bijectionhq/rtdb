@@ -38,14 +38,18 @@ theorem control_invariance (m : Machine S (Batch V)) (h : List (Entry V)) :
     cases e <;> simp only [List.filter_cons, Entry.isBatch, Bool.false_eq_true,
       ite_true, ite_false, List.foldl_cons, applyEntry, ih]
 
+/-- Each component of the product machine is a view maintained by that
+    component's machine (`Logkeeper.Fold.Morphism.machine_view`, one entry
+    for one entry). -/
 theorem product_fold (left : Machine S E) (right : Machine T E) (h : List E) :
-    (left.product right).run h = (left.run h, right.run h) := by
-  simp only [Machine.run, Machine.product]
-  generalize left.init = s
-  generalize right.init = t
-  induction h generalizing s t with
-  | nil => rfl
-  | cons e h ih => simpa [Machine.product] using ih (left.apply s e) (right.apply t e)
+    (left.product right).run h = (left.run h, right.run h) :=
+  Prod.ext
+    ((Logkeeper.Fold.Morphism.machine_view (left.product right).apply left.apply (fun e => [e]) Prod.fst
+      (fun s e => by cases s; rfl) (left.product right).init h).trans
+      (by rw [List.flatMap_singleton']; rfl))
+    ((Logkeeper.Fold.Morphism.machine_view (left.product right).apply right.apply (fun e => [e]) Prod.snd
+      (fun s e => by cases s; rfl) (left.product right).init h).trans
+      (by rw [List.flatMap_singleton']; rfl))
 
 theorem replay_from_exact (codec : ChainCodec) (d : Incarnation) (h : List (StoredEntry V))
     (first last : Pos) (frame : Framed V) (member : frame ∈ seg codec d h first last) :
