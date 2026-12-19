@@ -23,7 +23,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "hosted primary Rows share one allowance across ranges and stop after one lookahead": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let mut allowance = RowWindowAllowance::new\\(limit\\);.*?for range in ranges \\{\\s*let Some\\(remaining\\) = NonZeroUsize::new\\(wanted - window\\.candidates\\) else \\{ break; \\};.*?let seek = OrderedSeek \\{ range: &keys, reverse: range\\.reverse, wanted: Some\\(remaining\\.get\\(\\)\\) \\};.*?self\\.range\\.seek_projected\\(\\s*&table, &\\[seek\\], valid, &counts, Some\\(&mut allowance\\), budget,.*?\\)\\.await\\?\\.entries.*?;\\s*for \\(id, events\\) in found \\{\\s*window\\.candidates \\+= usize::from\\(counts\\(&events\\)\\);"
+        "hosted primary Rows share one allowance across ranges and stop after one lookahead": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let mut allowance = RowWindowAllowance::new\\(limit\\);.*?for range in ranges \\{\\s*let Some\\(remaining\\) = NonZeroUsize::new\\(wanted - window\\.candidates\\) else \\{ break; \\};.*?let seek = OrderedSeek \\{ range: &keys, reverse: range\\.reverse, wanted: Some\\(remaining\\.get\\(\\)\\) \\};.*?self\\.range\\.seek_projected\\(\\s*&table, &\\[seek\\], valid, shown_from\\(def, valid, self\\.cut\\), &counts, Some\\(&mut allowance\\), budget,.*?\\)\\.await\\?\\.entries.*?;\\s*for \\(id, events\\) in found \\{\\s*window\\.candidates \\+= usize::from\\(counts\\(&events\\)\\);"
       }
     },
     {

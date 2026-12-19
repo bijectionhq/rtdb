@@ -132,15 +132,16 @@ impl<T> HistoryEvent for ProjectedEvent<T> {
     fn header(&self) -> EventHeader { self.header }
 }
 
-/// Seeks ordered histories and projects their admitted puts while their Arrow pages are in memory.
+/// Seeks ordered histories and projects their admitted puts while their Arrow pages are in memory. The caller shows
+/// versions at valid times from `valid_from` on; one it leaves later than the cut reads from the cut's time.
 pub async fn seek_projected<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
-    valid: rtdb_typed::filter::ValidSelect,
+    valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
 ) -> Result<RangeSeek<ProjectedEvent<T>>> {
-    seek_projected_with_zone_map(head, storage, table, at, seeks, valid, counts, allowance, admission, None, None, project, retained_bytes).await
+    seek_projected_with_zone_map(head, storage, table, at, seeks, valid, valid_from, counts, allowance, admission, None, None, project, retained_bytes).await
 }
 
 /// Seeks ordered histories with automatic O(1) `RTDBDIR3` [`rtdb_format::zone_map::ZoneMapQuery`]
@@ -150,7 +151,7 @@ pub async fn seek_projected<T: Send>(
 #[allow(clippy::too_many_arguments)]
 pub async fn seek_projected_with_zone_map<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
-    valid: rtdb_typed::filter::ValidSelect,
+    valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
@@ -158,7 +159,7 @@ pub async fn seek_projected_with_zone_map<T: Send>(
     project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
 ) -> Result<RangeSeek<ProjectedEvent<T>>> {
     seek_projected_with_zone_map_prefetch(
-        head, storage, table, at, seeks, valid, counts, allowance, admission, zone_map, stats,
+        head, storage, table, at, seeks, valid, valid_from, counts, allowance, admission, zone_map, stats,
         crate::persisted::page_reader::PrefetchConfig::default(), project, retained_bytes,
     ).await
 }
@@ -167,7 +168,7 @@ pub async fn seek_projected_with_zone_map<T: Send>(
 #[allow(clippy::too_many_arguments)]
 pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
-    valid: rtdb_typed::filter::ValidSelect,
+    valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
@@ -183,7 +184,7 @@ pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch);
+    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from);
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
     reader.seek_projecting_with_zone_map(
@@ -203,6 +204,7 @@ pub async fn seek_iids_projected_with_zone_map<T: Send>(
     storage: &Arc<BufferPool>,
     table: &TableRef,
     at: Cut,
+    valid_from: Timestamp,
     iids: &[Iid],
     put_columns: Option<&[String]>,
     admission: &mut Admission,
@@ -216,6 +218,7 @@ pub async fn seek_iids_projected_with_zone_map<T: Send>(
         storage,
         table,
         at,
+        valid_from,
         iids,
         put_columns,
         admission,
@@ -235,6 +238,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send>(
     storage: &Arc<BufferPool>,
     table: &TableRef,
     at: Cut,
+    valid_from: Timestamp,
     iids: &[Iid],
     put_columns: Option<&[String]>,
     admission: &mut Admission,
@@ -255,7 +259,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send>(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch);
+    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from);
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
     reader.seek_iids_projecting_with_zone_map(
@@ -368,7 +372,7 @@ pub struct IidWindow<T> {
 /// Resolves a physical-IID prefix at one retained cut, without splitting any cell.
 pub async fn seek_iid_window<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
-    cells: rtdb_domain::cell::CellRange, target: std::num::NonZeroUsize, admission: &mut Admission,
+    valid_from: Timestamp, cells: rtdb_domain::cell::CellRange, target: std::num::NonZeroUsize, admission: &mut Admission,
     project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
 ) -> Result<IidWindow<T>> {
     const MAX_CELL_ROWS: usize = 4096;
@@ -379,7 +383,7 @@ pub async fn seek_iid_window<T: Send>(
     if !head.unresident([table]).is_empty() {
         return Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, "An IID window needs a resident table"));
     }
-    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
+    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?.from_valid(valid_from);
     let Some(entry) = reader.snapshot.table_entry(table) else { return Ok(IidWindow { histories: Vec::new(), next: None }); };
     let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
     let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
@@ -491,11 +495,13 @@ pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64,
     Ok((snapshot, position, at_head))
 }
 
-/// The live files holding `iid`, or all of them: at the head a historical file holds no version with an open system time,
-/// unless a fork's cap hides the version that closed it.
-pub(super) fn files_at<'s>(snapshot: &'s Snapshot, at_head: bool, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
+/// The live files holding `iid`, or all of them. With a `floor`, those that may hold a version current at a valid and a
+/// system time both at or after it: a historical file is skipped once its date does not pass the floor, unless a fork's
+/// cap hides the version that closed one of its rows. A dated file does hold current versions: compaction files a row
+/// with a bounded valid time under the date that time ends by.
+pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
     snapshot.trie_entries(table).into_iter().filter(|trie| {
-        (!at_head || trie.key.level() == 0 || trie.key.recency().is_none() || trie.fork_cap.is_some())
+        (trie.fork_cap.is_some() || floor.is_none_or(|floor| trie.key.may_hold_at(floor)))
             && iid.is_none_or(|iid| rtdb_format::metadata::iid_path::path_contains(trie.key.part(), iid))
     }).collect()
 }

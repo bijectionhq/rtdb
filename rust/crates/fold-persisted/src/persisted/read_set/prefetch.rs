@@ -2,7 +2,8 @@ use super::*;
 
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
-/// Head reads use class Live ∪ L0 ∪ Current; an older exact cut reads every live file under the system-time cap.
+/// Head reads use the live index, L0, the current files, and each historical file that may hold a version current at the
+/// cut's time or at an earlier valid time a key names; an older exact cut reads every live file under the system-time cap.
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
 pub async fn prefetch(
@@ -29,7 +30,11 @@ pub async fn prefetch(
         &resident
     };
     let memory = Arc::clone(admission.reservation_mut().budget());
-    let reader = Reader::new(head, storage, at, memory)?;
+    let valid_from = keys.iter().filter_map(|key| match key {
+        ReadKey::Count { range, .. } => range.valid_at(),
+        _ => None,
+    }).min().unwrap_or(at.system_time);
+    let reader = Reader::new(head, storage, at, memory)?.from_valid(valid_from);
     let mut set = ReadSet::new(at);
     let mut charge = Charge { admission, bytes: 0 };
     let mut keys = keys.iter().peekable();

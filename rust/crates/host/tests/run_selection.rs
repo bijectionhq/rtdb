@@ -1,0 +1,157 @@
+//! Which runs a read at the head takes: a compacted row stays visible to every read while its valid time lasts.
+#![recursion_limit = "256"]
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold_persisted::{meta::{CountRange as Range, IndexDefinition}, persisted::{CountRange, ReadKey, prefetch}};
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_session::node_runtime::NodeServices;
+use rtdb_tx::transact::{CatalogEffect, Declaration, Effects, Guard, GuardedWrite, RowEffect, Version, Window};
+use rtdb_tx::transaction_api::settlement::Outcome;
+use rtdb_tx::valid_time::{ValidTime, ValidTimeBound};
+use rtdb_value::{error::Result, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use tokio_util::sync::CancellationToken;
+
+#[path = "support/placed.rs"]
+mod placed;
+use placed::Placed;
+
+const DAY: i64 = 86_400_000_000;
+
+struct CatalogFixtures;
+impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
+fn services() -> NodeServices { rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures)) }
+fn table(name: &str) -> TableRef { TableRef::new("public", name) }
+fn document(id: i64, value: &str) -> StructFields<Value> {
+    [("_id".to_owned(), Value::I64(id)), ("v".to_owned(), Value::Utf8(value.into()))].into_iter().collect()
+}
+fn valid(from: i64, to: i64) -> Option<ValidTime> {
+    Some(ValidTime::new(ValidTimeBound::Instant(Timestamp(from)), ValidTimeBound::Instant(Timestamp(to))).unwrap())
+}
+
+async fn write(placed: &Placed, key: u8, requires: Vec<Guard>, then: Effects) -> Outcome {
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap();
+    let request = GuardedWrite {
+        key, require: Vec::new(), window: Window::default(), guards: Vec::new(), then, otherwise: Effects::default(), requires,
+        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+    };
+    placed.serving("rtdb").write().transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt().outcome
+}
+
+async fn scanned(placed: &Placed, table: &str) -> usize {
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
+    let mut cursor = session.query_sql(&format!("SELECT _id FROM {table}"), vec![]).await.unwrap();
+    let mut rows = 0;
+    while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.as_record_batch().num_rows(); }
+    rows
+}
+
+/// The rows `table` shows at the head's cut to a scan, to point reads of `ids`, to a range read and to a count.
+async fn shown(placed: &Placed, name: &str, ids: &[i64]) -> [usize; 4] {
+    let table = table(name);
+    let scan = scanned(placed, name).await;
+    let head = placed.head_with_table("rtdb", &table).await;
+    let iids: Vec<_> = ids.iter().map(|id| head.snapshot().iids(&table).of(&EntityId::Integer(*id))).collect();
+    let count = ReadKey::Count { table: table.clone(), range: CountRange::Present { columns: vec!["_id".into()], valid_at: None } };
+    let keys: BTreeSet<_> = iids.iter().map(|&iid| ReadKey::Point { table: table.clone(), iid })
+        .chain([ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }, count.clone()]).collect();
+    let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: u32::MAX }).unwrap();
+    let at = head.cut();
+    let reads = prefetch(&head, &placed.cell.buffers, &keys, at, &mut budget.admit(0, 0).unwrap()).await.unwrap();
+    let visible = |events: &[StoredEvent]| events.iter().find(|event| event.valid_time.contains(at.system_time))
+        .is_some_and(|event| matches!(event.operation, StoredOperation::Put(_)));
+    let points = iids.iter().filter(|&&iid| visible(reads.point(&table, iid).unwrap())).count();
+    let ranged = reads.range(&table, &[], &[]).unwrap().iter().filter(|(_, events)| visible(events)).count();
+    [scan, points, ranged, reads.count(&count).unwrap() as usize]
+}
+
+async fn runs(placed: &Placed, name: &str) -> Vec<String> {
+    let table = table(name);
+    placed.trie_catalog("rtdb", &table).await.current_tries(&table).iter().map(|trie| trie.key.to_string()).collect()
+}
+
+/// The files a point read of `id` at the head opens, as an I/O observer of its own counts them.
+async fn files_opened(placed: &Placed, name: &str, id: i64) -> u64 {
+    let table = table(name);
+    let head = placed.head_with_table("rtdb", &table).await;
+    let iid = head.snapshot().iids(&table).of(&EntityId::Integer(id));
+    let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: u32::MAX }).unwrap();
+    let (buffers, io) = placed.cell.buffers.observe_io();
+    prefetch(&head, &buffers, &[ReadKey::Point { table, iid }].into(), head.cut(), &mut budget.admit(0, 0).unwrap()).await.unwrap();
+    io.routed_files()
+}
+
+/// Whether a transaction requiring that row 1 of `name` be absent went ahead, as `key`.
+async fn found_absent(placed: &Placed, key: u8, name: &str) -> bool {
+    let absent = Guard::Version { table: table(name), id: EntityId::Integer(1), valid_at: None, expect: Version::Absent };
+    let witness = RowEffect::Put { table: table("witness"), rows: vec![placed::row(document(1, "w"), None)], if_absent: false };
+    matches!(write(placed, key, vec![absent], witness.into()).await, Outcome::Then)
+}
+
+#[tokio::test]
+async fn a_compacted_row_with_a_bounded_valid_time_is_read_by_every_path_until_it_ends() {
+    let placed = Placed::start(services()).await;
+    let declare = |name: &str, change| Effects::from(CatalogEffect::Declare { table: table(name), change });
+    placed.transact("rtdb", vec![declare("sessions", Declaration::Ttl(Some(30 * DAY as u64)))]).await;
+    let index = IndexDefinition { name: "one_v".into(), column: "v".into(), additional_columns: Vec::new() };
+    placed.transact("rtdb", vec![
+        declare("single", Declaration::Index(index)),
+        declare("single", Declaration::Constraint { name: "at_most_one".into(), range: Some(Range {
+            table: table("single"), index: "one_v".into(), lower: None, upper: None, valid_at: None, n: 1 }) }),
+    ]).await;
+    placed.put_valid("rtdb", "bounded", vec![document(1, "a")], valid(0, 30 * DAY)).await;
+    placed.put_valid("rtdb", "replaced_later", vec![document(1, "old")], valid(0, i64::MAX)).await;
+    placed.put_valid("rtdb", "replaced_later", vec![document(1, "new")], valid(30 * DAY, i64::MAX)).await;
+    placed.put("rtdb", "unbounded", vec![document(1, "a")]).await;
+    placed.put("rtdb", "sessions", vec![document(1, "a")]).await;
+    placed.put_valid("rtdb", "single", vec![document(1, "a")], valid(0, 30 * DAY)).await;
+
+    let names = ["bounded", "replaced_later", "unbounded", "sessions", "single"];
+    let mut key = 1;
+    for (stage, day) in [("live", 0), ("flushed", 0), ("compacted", 0), ("a day before its end", 29)] {
+        match stage { "flushed" => placed.flush("rtdb").await, "compacted" => placed.compact_all("rtdb").await, _ => {} }
+        if day > 0 { placed.clock.set(day * DAY); placed.put("rtdb", "tick", vec![document(day, "t")]).await; }
+        for name in names {
+            let runs = runs(&placed, name).await;
+            if stage == "compacted" { assert_eq!(runs.iter().any(|run| run.contains("-r19")), name != "unbounded", "{name}: {runs:?}"); }
+            assert_eq!(shown(&placed, name, &[1]).await, [1; 4], "scan, point, range and count of {name}, {stage}: {runs:?}");
+            assert!(!found_absent(&placed, key, name).await, "{name} exists, {stage}: {runs:?}");
+            key += 1;
+        }
+        let second = RowEffect::Put { table: table("single"), rows: vec![placed::row(document(2, "b"), valid(0, 30 * DAY))], if_absent: false };
+        assert!(matches!(write(&placed, key, vec![], second.into()).await, Outcome::Refused { .. }), "the constraint counts the first row, {stage}");
+        let again = RowEffect::Put { table: table("bounded"), rows: vec![placed::row(document(1, "b"), None)], if_absent: true };
+        assert!(matches!(write(&placed, key + 1, vec![], again.into()).await, Outcome::Refused { .. }), "an insert finds the row, {stage}");
+        key += 2;
+    }
+    placed.clock.set(40 * DAY);
+    placed.put("rtdb", "tick", vec![document(40, "t")]).await;
+    for (name, rows) in names.into_iter().zip([0, 1, 1, 0, 0]) {
+        assert_eq!(shown(&placed, name, &[1]).await, [rows; 4], "{name} once its valid time ended");
+    }
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_head_point_read_opens_no_run_whose_date_has_passed() {
+    const WEEKS: i64 = 20;
+    let placed = Placed::start(services()).await;
+    for week in 0..WEEKS {
+        if week > 0 { placed.clock.set(week * 7 * DAY); }
+        placed.put("rtdb", "busy", vec![document(1, "v")]).await;
+        if week == WEEKS - 1 { placed.put_valid("rtdb", "busy", vec![document(2, "v")], valid(0, (WEEKS + 4) * 7 * DAY)).await; }
+        placed.flush("rtdb").await;
+        placed.compact_all("rtdb").await;
+    }
+    let runs = runs(&placed, "busy").await;
+    let dated = runs.iter().filter(|run| run.contains("-r19")).count();
+    let opened = [files_opened(&placed, "busy", 1).await, files_opened(&placed, "busy", 2).await];
+    eprintln!("MEASURED {} files, {dated} dated ({} undated, which is all a point read opened before); opened for an unbounded and for a bounded row: {opened:?}", runs.len(), runs.len() - dated);
+    assert!(dated as i64 >= WEEKS / 2, "most versions lie in dated runs: {runs:?}");
+    // The undated files, the run that holds the bounded row, and the run whose week has not ended yet.
+    let most = (runs.len() - dated) as u64 + 2;
+    assert!(opened.iter().all(|&files| files <= most), "{opened:?} of {runs:?}");
+    assert_eq!(shown(&placed, "busy", &[1, 2]).await, [2; 4]);
+    placed.stop().await;
+}

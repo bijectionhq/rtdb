@@ -7,6 +7,7 @@ use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
     ordered_hex::{invalid_storage_key, lex_hex, parse_lex_hex},
+    timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -234,6 +235,12 @@ impl TrieKey {
     pub fn l0_in(part: Vec<u8>, through: Version) -> Result<Self> { Self::new(0, None, part, through) }
     pub fn level(&self) -> i64 { self.level }
     pub fn recency(&self) -> Option<CivilDate> { self.recency }
+    /// Whether a version in this file can be current at a valid and a system time both at or after `floor`: a version's
+    /// recency is the last instant at which it can, and a historical file holds none past its date. A file without a
+    /// date bounds nothing.
+    pub fn may_hold_at(&self, floor: Timestamp) -> bool {
+        self.recency.and_then(|date| date.epoch_day().checked_mul(86_400_000_000)).is_none_or(|end| floor.0 < end)
+    }
     pub fn part(&self) -> &[u8] { &self.part }
     pub fn through(&self) -> Version { self.through }
 

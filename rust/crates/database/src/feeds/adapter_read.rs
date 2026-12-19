@@ -1447,6 +1447,7 @@ impl SectionSource for DurableSections<'_> {
                     self.cut,
                     &[key_seek],
                     valid,
+                    shown_from(def, valid, self.cut),
                     &counts,
                     Some(&mut allowance),
                     &mut budget.0,
@@ -1457,7 +1458,7 @@ impl SectionSource for DurableSections<'_> {
                 ).await?.entries.into_iter().next().expect("one storage-key range")
             } else {
                 self.range.seek_projected(
-                    &table, &[seek], valid, &counts, Some(&mut allowance), budget,
+                    &table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance), budget,
                     typed_put(def, visibility, access), put_bytes,
                 ).await?.entries.into_iter().next().expect("one storage-key range")
             };
@@ -1511,6 +1512,12 @@ impl SectionSource for DurableSections<'_> {
     }
 }
 
+/// The least valid time a read of `def`'s rows selecting `valid` shows at `cut`. A row of a table without valid time holds
+/// over all of it, so the version shown at the cut is the one shown at every instant.
+fn shown_from(def: &Defined, valid: rtdb_typed::filter::ValidSelect, cut: Cut) -> Timestamp {
+    if def.def.valid_time { Timestamp(valid.section_window().from) } else { cut.system_time }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn seek_rank_rows(
     head: &CapturedHead, storage: &DatabaseFiles, captured: &OrderedRanges<'_>, cut: Cut, scope: &ReaderScope, def: &Defined,
@@ -1525,7 +1532,8 @@ async fn seek_rank_rows(
     let visibility = visibility_at_cut(head, &table, cut.basis);
     let access = scope.for_table(visibility.is_some());
     let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-        head.fold(), storage.engine_files(), &table, cut, &seeks, rtdb_typed::filter::ValidSelect::All, &|_| true, None, &mut budget.0,
+        head.fold(), storage.engine_files(), &table, cut, &seeks, rtdb_typed::filter::ValidSelect::All,
+        shown_from(def, rtdb_typed::filter::ValidSelect::All, cut), &|_| true, None, &mut budget.0,
         zone_map, stats, typed_put(def, visibility, access), put_bytes,
     ).await?.entries;
     let mut entries = Vec::with_capacity(found.len());
@@ -2985,6 +2993,7 @@ async fn eval_primary_columnar(
             source.cut,
             &[seek],
             query.predicate.valid,
+            shown_from(defined, query.predicate.valid, source.cut),
             &counts,
             Some(&mut allowance),
             &mut budget.0,
@@ -4416,6 +4425,7 @@ async fn eval_late_materialize_exists(
             source.storage.engine_files(),
             &table,
             source.cut,
+            shown_from(defined, query.predicate.valid, source.cut),
             &batch_iids,
             put_columns.as_deref(),
             &mut budget.0,
@@ -4586,6 +4596,7 @@ async fn eval_late_materialize_count(
                 source.storage.engine_files(),
                 &table,
                 source.cut,
+                shown_from(defined, query.predicate.valid, source.cut),
                 chunk,
                 put_columns.as_deref(),
                 &mut budget.0,
@@ -5507,6 +5518,7 @@ async fn eval_late_materialize_rows(
             source.storage.engine_files(),
             &table,
             source.cut,
+            shown_from(defined, query.predicate.valid, source.cut),
             &batch_iids,
             put_columns.as_deref(),
             &mut budget.0,

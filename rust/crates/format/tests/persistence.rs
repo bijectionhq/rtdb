@@ -289,3 +289,12 @@ fn a_compaction_output_is_named_through_the_highest_of_its_inputs() {
     assert!(TrieKey::compacted(1, None, Vec::new(), &[]).is_err(), "an output with no input has no position");
     assert!(TrieKey::compacted(0, None, Vec::new(), &inputs).is_err(), "level 0 is a flush, never a compaction");
 }
+
+#[test]
+fn a_dated_run_may_hold_a_current_version_until_its_date() {
+    const DAY: i64 = 86_400_000_000;
+    let holds = |key: &str, floor: i64| key.parse::<TrieKey>().unwrap().may_hold_at(rtdb_value::timestamp::Timestamp(floor));
+    assert!(holds("l02-r19700202-b00", 32 * DAY - 1));
+    assert!(!holds("l02-r19700202-b00", 32 * DAY), "no version is current at the instant its recency names");
+    assert!(holds("l01-rc-b00", i64::MAX) && holds("l00-rc-b00", i64::MAX), "a file without a date bounds nothing");
+}

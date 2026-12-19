@@ -22,6 +22,8 @@ pub(super) struct Reader<'a> {
     pub(super) at_head: bool,
     pub(super) prefetch: PrefetchConfig,
     pub(super) cold_window: Option<crate::persisted::ColdReadWindow>,
+    /// The least valid time the read answers at. A version that ended before it, in either time, cannot be shown.
+    pub(super) valid_from: Timestamp,
 }
 
 impl<'a> Reader<'a> {
@@ -37,7 +39,14 @@ impl<'a> Reader<'a> {
             at_head,
             prefetch: PrefetchConfig::default(),
             cold_window: None,
+            valid_from: cut.system_time,
         })
+    }
+
+    /// A reader that answers at valid times from `valid_from` on, where that is before the cut's own time.
+    pub(super) fn from_valid(mut self, valid_from: Timestamp) -> Self {
+        self.valid_from = self.valid_from.min(valid_from);
+        self
     }
 
     pub(super) fn with_prefetch(mut self, prefetch: PrefetchConfig) -> Self {
@@ -55,6 +64,7 @@ impl<'a> Reader<'a> {
     pub(super) fn history(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let mut reader = Self::new(head, storage, head.cut(), memory)?;
         reader.at_head = false;
+        reader.valid_from = Timestamp::MIN;
         reader.cold_window = Some(crate::persisted::ColdReadWindow::Range {
             from: Timestamp::MIN,
             to: reader.cut.system_time,
@@ -78,6 +88,7 @@ impl<'a> Reader<'a> {
                 from: Timestamp::MIN,
                 to: Timestamp::MAX,
             }),
+            valid_from: Timestamp::MIN,
         }
     }
 
@@ -85,15 +96,15 @@ impl<'a> Reader<'a> {
         if let Some(window) = self.cold_window {
             return window;
         }
-        if self.at_head {
-            crate::persisted::ColdReadWindow::Head { warm_floor: self.cut.system_time }
-        } else {
-            crate::persisted::ColdReadWindow::AsOf { as_of: self.cut.system_time }
-        }
+        crate::persisted::ColdReadWindow::Range { from: self.floor(), to: self.cut.system_time }
     }
 
+    /// The earlier of the read's least valid time and its system time: a run whose recency does not pass it holds no
+    /// version the read can show.
+    fn floor(&self) -> Timestamp { self.valid_from.min(self.cut.system_time) }
+
     /// Resolves overlapping cold runs from `table`'s [`rtdb_catalog::ColdArchiveRoot`] through `BufferPool`.
-    /// Present-time OLTP reads skip cold archives completely in memory with zero `BufferPool` I/O.
+    /// A read at the present skips every aged archive in memory with zero `BufferPool` I/O.
     pub(super) async fn resolve_cold_files(&self, table: &TableRef, iid: Option<Iid>) -> Result<Vec<CatalogTrie>> {
         crate::persisted::load_cold_tries(
             &self.snapshot,
@@ -113,7 +124,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn files(&self, table: &TableRef, iid: Option<Iid>) -> Vec<&CatalogTrie> {
-        files_at(&self.snapshot, self.at_head, table, iid)
+        files_at(&self.snapshot, self.at_head.then(|| self.floor()), table, iid)
     }
 
     /// Recency partitions use both time axes. A file can hold a version
