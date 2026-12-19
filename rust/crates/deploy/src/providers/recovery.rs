@@ -156,7 +156,6 @@ async fn partner_ports(
     Ok(PartnerOpeningPorts {
         active,
         region,
-        clock: wall,
         view: witness,
         source: Arc::new(source),
     })

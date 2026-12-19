@@ -15,13 +15,17 @@ use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
-use rtdb_effects::WallClock;
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore,
-    cell::{CellRecoveryRead, DatabaseCut, VerifiedCellCut, WriterFence, verify_cell_cut, verify_fenced_database_cut},
+    cell::{
+        CellRecoveryRead, DatabaseCut, KeeperClock, VerifiedCellCut, WriterFence, verify_cell_cut,
+        verify_fenced_database_cut,
+    },
     image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageClass},
 };
+use logkeeper_contract::OnlineBounds;
+use rtdb_log::database_scope::PoolLog;
 use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, family_root, inherit_birth, lineage_of};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
@@ -203,10 +207,28 @@ pub struct PartnerRecoveryPorts {
     pub cell: CellName,
     /// This Cell's region, the partner region every admitted loss names.
     pub region: String,
-    pub clock: Arc<dyn WallClock>,
+    /// This node's keepers' clock: every reader admission under the loss's grant is judged on a fresh round of it.
+    pub clock: Arc<dyn KeeperClock>,
     pub view: Arc<dyn CellRecoveryRead>,
     pub source: Arc<dyn RegionalSource>,
     pub plane: ReplacementPlane,
+}
+
+/// The keepers' clock of this node's own pool: each round is a fresh cell-clock round of the pool's keepers
+/// (`rtdb_log::KeeperTime::scope_round` under the pool's own policy floor), as fork expiry takes it, needing no held
+/// database.
+pub struct PoolKeeperClock(PoolLog);
+
+impl PoolKeeperClock {
+    pub fn new(logs: PoolLog) -> Self { Self(logs) }
+}
+
+#[async_trait]
+impl KeeperClock for PoolKeeperClock {
+    async fn round(&self) -> Result<OnlineBounds> {
+        let time = rtdb_log::KeeperTime::new(&self.0.database(Uuid::nil()));
+        time.scope_round(time.policy_floor()).await
+    }
 }
 
 /// Passive Object: the designated recovery node's end of [`PartnerNode`].
@@ -214,7 +236,7 @@ pub struct PartnerRecovery {
     active: Arc<RecoveryActivation>,
     cell: CellName,
     region: String,
-    clock: Arc<dyn WallClock>,
+    clock: Arc<dyn KeeperClock>,
     view: Arc<dyn CellRecoveryRead>,
     source: Arc<dyn RegionalSource>,
     plane: ReplacementPlane,
@@ -245,10 +267,12 @@ impl PartnerRecovery {
         Ok(())
     }
 
+    /// Opens the source behind the settled fence once its reader is admitted on a fresh keeper round of this node's
+    /// clock ([`WriterFence::admit_reader`]); no host clock decides it.
     async fn open_source(
-        &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, fence: &WriterFence, witnessed_now: Timestamp,
+        &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, fence: &WriterFence,
     ) -> Result<(RegionalOpening, ObjectKey, Timestamp)> {
-        fence.admit_reader(witnessed_now)?;
+        fence.admit_reader(self.clock.round().await?)?;
         let expires_at = database.bucket.expires_at.min(fence.reader_expires_at);
         let prefix = database.object_prefix()?;
         let opening = self.source.open(RegionalSourceCut {
@@ -277,9 +301,7 @@ impl PartnerNode for PartnerRecovery {
             .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
         let selected = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &first)?;
         self.destination(selected.fence())?;
-        let (opening, prefix, expires_at) = self.open_source(
-            selected.cell_cut(), selected.database(), selected.fence(), first.now,
-        ).await?;
+        let (opening, prefix, expires_at) = self.open_source(selected.cell_cut(), selected.database(), selected.fence()).await?;
         let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
         let checked = opening.family.read_fenced_certificate(
             &self.active, &selected, &reader, opening.authority.as_ref(), &CertifiedImageBuilder,
@@ -287,7 +309,7 @@ impl PartnerNode for PartnerRecovery {
         let view = self.view.read_index(&certificate.manifest).await?;
         require_same_loss_view(&first, &view)?;
         verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
-        reader.check_time()?;
+        reader.check_time().await?;
         Ok(checked.report())
     }
 
@@ -303,13 +325,14 @@ impl PartnerNode for PartnerRecovery {
         if replacement.is_nil() || cut.database(*replacement).is_ok() {
             return Err(out_of_scope("Regional import requires a distinct replacement database"));
         }
-        let (opening, prefix, expires_at) = self.open_source(&cut, database, fence, view.now).await?;
+        let (opening, prefix, expires_at) = self.open_source(&cut, database, fence).await?;
         let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
         let restore = RestoreRequest { verified: &cut, source: *source, fence, member: *replacement };
         let image: CertifiedImage = admit_restore(
             &self.active, &opening.family, restore, &reader, opening.authority.as_ref(), &CertifiedImageBuilder,
+            self.clock.as_ref(),
         ).await?;
-        let lineage = opening.authority.inherited_lineage(&database.bucket).await?;
+        let lineage = opening.authority.inherited_lineage(&database.bucket, self.clock.round().await?).await?;
         let binding = image.check_certified(database)?;
         let (_, logical) = RecoveryImage::cut(&image);
         let born = self.plane.bear(ReplacementBirth {

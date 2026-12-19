@@ -5,6 +5,7 @@ use super::{
     verify_issuer_interval,
 };
 use async_trait::async_trait;
+use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
@@ -392,6 +393,8 @@ impl<'a> VerifiedCoverage<'a> {
 }
 
 /// One database selected by the current Cell manifest and its independently witnessed loss fence.
+/// The selection judges no time: a caller reads under it only once [`WriterFence::admit_reader`] admits a fresh keeper
+/// round.
 pub struct FencedDatabaseCut<'a> {
     cut: VerifiedCellCut<'a>,
     database: &'a DatabaseCut,
@@ -414,7 +417,6 @@ pub fn verify_fenced_database_cut<'a>(
     let fence = view.fence()
         .ok_or_else(|| Anomaly::from_code(super::KEY_HOME, "The source writer is not fenced"))?;
     fence.verify(&cut, view).map_err(|_| fault("Witnessed writer fence disagrees with the settled loss"))?;
-    fence.admit_reader(view.now)?;
     let database = cut.database(database).map_err(|_| Anomaly::from_code(
         Kind::NotFound(NotFoundKind::IncompleteHistory).code(), "The selected manifest has no cut for the requested database",
     ))?;
@@ -471,14 +473,62 @@ impl WriterFence {
         Ok(())
     }
 
-    pub fn admit_reader(&self, witnessed_now: Timestamp) -> Result<()> {
-        if witnessed_now == Timestamp::MIN || witnessed_now >= self.reader_expires_at {
-            return Err(Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::KeyExpired).code(),
-                "The scoped recovery reader has expired",
-            ));
+    /// Admits the partner-region reader on `now`, a fresh online keeper round, only while its grant has not ended:
+    /// [`reader_live`] at the grant's expiry. No host clock decides it (Phase 20 G20).
+    pub fn admit_reader(&self, now: OnlineBounds) -> Result<()> {
+        reader_live(self.reader_expires_at, now)
+    }
+}
+
+/// Whether a reader whose grant ends at `expires_at` may read on `now`, a fresh online keeper round: Logkeeper's
+/// three-valued judgement ([`IrreversibleDeadline::judge`], `logkeeper_law::judge_witness` on the round's floor
+/// `earliest_end_us` and ceiling `latest_begin_us`; Lean `Logkeeper.WitnessedTime.Ops.judge`). Only `NotYet` admits:
+/// every span the round admits began strictly before the expiry (`BeforeSound`), so under X-7 the read is admitted in
+/// a round that truly began before the grant ended, whatever any host clock reads. `Past` and `Undetermined` refuse
+/// `KeyExpired`: a round that straddles the expiry admits nothing. The verdict is true only at its own round
+/// (`before_forget_false`), so every admission takes a fresh one ([`KeeperClock::round`]); this is the holder's half of
+/// the grant as a Logkeeper `Lease` (`Lease.usable`, `use_precedes_end`).
+pub fn reader_live(expires_at: Timestamp, now: OnlineBounds) -> Result<()> {
+    match IrreversibleDeadline::at(expires_at.0).judge(now.into_bounded_interval()) {
+        DeadlineVerdict::NotYet => Ok(()),
+        DeadlineVerdict::Past | DeadlineVerdict::Undetermined => Err(Anomaly::from_code(
+            Kind::NotFound(NotFoundKind::KeyExpired).code(),
+            "The scoped recovery reader has expired",
+        )),
+    }
+}
+
+/// The keepers' clock of the node that reads under a recovery grant.
+#[async_trait]
+pub trait KeeperClock: Send + Sync {
+    /// One fresh, verified online keeper round of this Cell's clock, begun after the call began.
+    async fn round(&self) -> Result<OnlineBounds>;
+}
+
+/// Keeper rounds for tests: one keeper with no clock error answers at a settable instant, so the round's floor and
+/// ceiling are that instant.
+#[cfg(any(test, feature = "test-support"))]
+pub mod keeper_rounds {
+    use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
+
+    use logkeeper_contract::{ClockBounds, OnlineBounds};
+    use rtdb_value::error::Result;
+
+    /// The round one exact keeper answers at `at`: floor `earliest_end_us` and ceiling `latest_begin_us` are both `at`.
+    pub fn round_at(at: i64) -> OnlineBounds {
+        let exact = ClockBounds { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
+        logkeeper_contract::quorum_online_bounds(&[at], 0, 0, exact).expect("one exact keeper is a valid round")
+    }
+
+    /// A [`super::KeeperClock`] answering [`round_at`] the instant it holds.
+    #[derive(Clone)]
+    pub struct KeeperAt(pub Arc<AtomicI64>);
+
+    #[async_trait::async_trait]
+    impl super::KeeperClock for KeeperAt {
+        async fn round(&self) -> Result<OnlineBounds> {
+            Ok(round_at(self.0.load(Ordering::SeqCst)))
         }
-        Ok(())
     }
 }
 
@@ -721,6 +771,26 @@ mod tests {
             *state = WriterGeneration::Retired(receipt.clone());
             Err(fault("Fence committed before reply loss"))
         }
+    }
+
+    /// G20, tied to `Logkeeper.WitnessedTime.Ops.judge` through `judge_witness`: a reader is admitted only on `NotYet`,
+    /// a round whose ceiling lies strictly before the expiry (`BeforeSound`). A round that reaches the expiry is
+    /// `Past`, and a round that straddles it (floor before, ceiling at or past) is `Undetermined`: both refuse. The
+    /// straddling round is the host-clock countermodel: a node whose own clock reads below the expiry, as a slow wall
+    /// clock plus its error bound did, is admitted by no keeper round that may have begun after it.
+    #[test]
+    fn a_recovery_reader_is_admitted_only_on_a_keeper_round_that_began_before_its_grant_ended() {
+        use keeper_rounds::round_at;
+        let expiry = Timestamp(500);
+        assert!(reader_live(expiry, round_at(499)).is_ok());
+        let expired = Kind::NotFound(NotFoundKind::KeyExpired);
+        assert!(reader_live(expiry, round_at(500)).unwrap_err().is(&expired));
+        assert!(reader_live(expiry, round_at(501)).unwrap_err().is(&expired));
+        let straddling = logkeeper_contract::quorum_online_bounds(
+            &[500], 0, 0, logkeeper_contract::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
+        ).unwrap();
+        assert!(straddling.earliest_end_us() < expiry.0 && straddling.latest_begin_us() >= expiry.0);
+        assert!(reader_live(expiry, straddling).unwrap_err().is(&expired), "a round that straddles the expiry admits nothing");
     }
 
     #[tokio::test]

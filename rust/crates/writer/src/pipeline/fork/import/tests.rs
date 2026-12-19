@@ -673,7 +673,7 @@ impl RecoveryAuthority for PartnerEvidence {
         self.0.closure_interval(base, target).await
     }
     async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
-    async fn inherited_lineage(&self, _: &Bucket) -> Result<rtdb_keys::keyrings::LineageKey> { unreachable!() }
+    async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_contract::OnlineBounds) -> Result<rtdb_keys::keyrings::LineageKey> { unreachable!() }
 }
 
 #[tokio::test]

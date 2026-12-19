@@ -457,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn fenced_database_evidence_requires_the_exact_settled_loss_and_live_reader() {
+    fn fenced_database_evidence_requires_the_exact_settled_loss() {
         use rtdb_keys::family_head::recovery::cell::verify_fenced_database_cut;
 
         let (certificate, mut view) = observed();
@@ -482,9 +482,6 @@ mod tests {
         assert_eq!(opened.fence(), &fence);
         assert!(verify_fenced_database_cut(&certificate, "source", [0; 32], database, &view).is_err());
         view.writer = WriterGeneration::Retired(WriterFence { generation: NonZeroU64::new(3).unwrap(), ..fence.clone() });
-        assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
-        view.writer = WriterGeneration::Retired(fence);
-        view.now = Timestamp(25);
         assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
     }
 

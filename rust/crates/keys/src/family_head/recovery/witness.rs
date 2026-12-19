@@ -10,6 +10,9 @@
 //! Immutable facts (family revisions, barriers, manifests) are create-only items that never change once written.
 //! Witness time is the local wall clock read after the strongly consistent read returns, raised by the configured
 //! clock-error bound and never below the newest time written into the record it read.
+//! Witness time admits no reader: a recovery reader is admitted only on a fresh keeper round
+//! ([`super::cell::WriterFence::admit_reader`]). Its remaining uses stamp records (`written_at`), order observations and
+//! refuse a loss decision or fence whose reader grant it reads as expired: refuse-only and liveness-only.
 
 use std::{num::NonZeroU64, sync::Arc, time::Duration};
 

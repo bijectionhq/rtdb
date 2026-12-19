@@ -6,14 +6,13 @@ use async_trait::async_trait;
 use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal};
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::PublicKey;
-use rtdb_effects::WallClock;
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryAuthority, RecoveryRead,
     RegionalFamilyRead,
     cell::{
         AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView,
-        DeclaredLossBirth, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal,
-        verify_cell_cut, verify_fenced_database_cut,
+        DeclaredLossBirth, KeeperClock, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal,
+        reader_live, verify_cell_cut, verify_fenced_database_cut,
     },
 };
 use rtdb_value::{
@@ -361,8 +360,8 @@ impl RegionalRecovery for RecoveryLifecycle {
         if let Some(receipt) = self.installer.installed(&intent).await? {
             return self.check_installation(receipt, &cut, &intent);
         }
-
-        intent.fence.admit_reader(view.now)?;
+        // Control has no keepers and judges no reader time: the designated node admits the fence's reader on a fresh
+        // keeper round before it opens, exposes or bears anything (`partner::PartnerRecovery::bear`).
         let receipt = self.installer.install(&intent, &cut).await?;
         self.check_installation(receipt, &cut, &intent).map_err(Anomaly::with_prior_use_unknown)
     }
@@ -381,7 +380,7 @@ fn require_same_loss_view(first: &CellRecoveryView, current: &CellRecoveryView) 
 struct ScopedReader<'a> {
     prefix: ObjectKey,
     expires_at: Timestamp,
-    clock: &'a dyn WallClock,
+    clock: &'a dyn KeeperClock,
     read: &'a dyn RecoveryRead,
 }
 
@@ -392,22 +391,19 @@ impl RecoveryRead for ScopedReader<'_> {
         if key.strip_prefix(&self.prefix).is_none() {
             return Err(out_of_scope("Recovery object leaves the admitted prefix"));
         }
-        self.check_time()?;
+        self.check_time().await?;
         let sealed = self.read.get(key.as_str()).await?;
-        self.check_time()?;
+        self.check_time().await?;
         Ok(sealed)
     }
 }
 
 impl ScopedReader<'_> {
-    fn check_time(&self) -> Result<()> {
-        if self.clock.now().as_micros() >= self.expires_at.0 {
-            return Err(Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::KeyExpired).code(),
-                "The scoped recovery reader has expired",
-            ));
-        }
-        Ok(())
+    /// The reader holds only while a fresh keeper round of this node's clock began strictly before its expiry
+    /// ([`reader_live`], Logkeeper `judge_witness`). Judged before each object read and again after it, on a round begun
+    /// after the reply arrived, so a reply is kept only if the read ended before the grant did.
+    async fn check_time(&self) -> Result<()> {
+        reader_live(self.expires_at, self.clock.round().await?)
     }
 }
 
@@ -422,21 +418,12 @@ fn recovery_unavailable(message: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_effects::WallTime;
-    use rtdb_keys::family_head::recovery::{IssuerMark, cell::WriterGeneration};
-    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-
-    struct Time(AtomicI64);
-
-    impl WallClock for Time {
-        fn now(&self) -> WallTime {
-            WallTime::from_micros(self.0.load(Ordering::SeqCst))
-        }
-    }
+    use rtdb_keys::family_head::recovery::{IssuerMark, cell::{WriterGeneration, keeper_rounds::KeeperAt}};
+    use std::sync::{Arc, atomic::{AtomicI64, AtomicUsize, Ordering}};
 
     struct BucketReader<'a> {
         reads: AtomicUsize,
-        time: &'a Time,
+        time: &'a KeeperAt,
     }
 
     #[test]
@@ -485,7 +472,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_regional_reader_refuses_neighbouring_prefixes_and_discards_a_reply_at_expiry() {
-        let clock = Time(AtomicI64::new(1));
+        let clock = KeeperAt(Arc::new(AtomicI64::new(1)));
         let backend = BucketReader { reads: AtomicUsize::new(0), time: &clock };
         let reader = ScopedReader {
             prefix: ObjectKey::new("recovery/cell/1").unwrap(),

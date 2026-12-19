@@ -442,6 +442,15 @@ impl KeeperTime {
     /// (`self.log.policy_floor().join(minimum_policy)`), preserving exact `policy_floor` distinct
     /// from `effective_bounds` and re-strengthening if a stricter policy arrived mid-round.
     pub async fn witness_scope_for_policy(&self, minimum_policy: ClockBounds) -> Result<Witnessed> {
+        let round = self.scope_round(minimum_policy).await?;
+        self.advance_online(round)
+    }
+
+    /// One fresh cell-clock round, verified and strengthened to at least `minimum_policy`, as the keepers answered it:
+    /// a Logkeeper witness (`Logkeeper.WitnessedTime.Witness`, floor `earliest_end_us`, ceiling `latest_begin_us`) of a
+    /// span that began after the call did, with no retained floor merged in. A judgement that admits on "not yet"
+    /// (`judge_witness` at the ceiling) needs exactly this: a fresh witness each time (`before_forget_false`).
+    pub async fn scope_round(&self, minimum_policy: ClockBounds) -> Result<OnlineBounds> {
         if !minimum_policy.is_valid() {
             return Err(unwitnessed("the requested clock policy floor is invalid"));
         }
@@ -458,7 +467,7 @@ impl KeeperTime {
         self.log.observe_clock_bounds(round.signed_bounds());
         let final_floor = self.log.policy_floor().join(requested_floor);
         let round = round.strengthen_policy(final_floor).map_err(unwitnessed)?;
-        self.advance_online(round.online_bounds())
+        Ok(round.online_bounds())
     }
 
     /// Logkeeper's witnessed-time rule (`Logkeeper.WitnessedTime`): the retained floor, shared across clones, survives

@@ -36,6 +36,8 @@
 -- While the lost writer still serves, an admitted loss's reader grant only moves to a later live expiry, and after the fence settles it never moves.
 -- The Cell recovery view names the serving writer generation, with its admitted loss, or the settled fence, from the same observation as the latest manifest.
 -- Witness time is the local clock after the strongly consistent read plus the declared clock-error bound, never below the newest time the read item committed.
+-- Witness time admits no reader: the partner reader is admitted only on a fresh keeper round of the reading node's pool, judged by Logkeeper's judge_witness at the grant's expiry, and only a round whose ceiling lies strictly before the expiry admits it (Phase 20 G20).
+-- Every remaining use of witness time refuses or delays and admits nothing past a keeper-judged grant: a loss decision or fence whose grant it reads as expired is refused, and a fast or slow local clock changes only when that refusal happens.
 -- Retry recovers the exact candidate revision even after a later advance.
 -- The live family transition and its provider wiring arrive in a separate activation.
 -- Bucketed recovery remains unavailable until the qualified family-witness, restore and destruction gates open.
@@ -439,7 +441,9 @@ entity PublicationReceipt {
 -- The partner holds a read-only witness port and a read-only partner material port for opening the certified family chain.
 -- It reopens the exact live generation of its own region before decrypting each object, and opens only that region's seals.
 -- The checked image verifies the certified base and contiguous suffix, applies later closure effects and compares the family revision again at exposure.
--- Exposure checks the reader and settled loss fence and records the replacement's exact custody before the image can be installed.
+-- The reader is judged before and after each object read on a fresh keeper round, so a reply is kept only if the read ended before the grant did.
+-- Exposure admits the reader on a fresh keeper round, checks the settled loss fence and records the replacement's exact custody before the image can be installed.
+-- Control has no keepers and judges no reader time: the designated recovery node admits the reader before it opens, exposes or bears anything.
 -- The replacement accepts the checked history under its fresh authority and seals it under its own keys.
 -- A replacement is born once per source in the replacement Cell's import registers; an exact retry returns the first committed birth digest and any other cut or birth facts are fenced.
 -- A ledger is never succeeded from regional history.

@@ -3,6 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
+use logkeeper_contract::OnlineBounds;
 use rtdb_effects::system::SystemEffects;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_blob::ObjectKey;
@@ -710,14 +711,16 @@ pub trait RecoveryAuthority: Send + Sync {
     async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState>;
     async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>>;
     /// Register the verified restore at this exact family revision after checking the live bucket, floor and expiry.
-    /// Also compare the settled Cell loss and recovery reader, and register the replacement's exact custody
+    /// Also compare the settled Cell loss and admit the recovery reader on the exposure's fresh keeper round
+    /// ([`cell::WriterFence::admit_reader`]), and register the replacement's exact custody
     /// for later erasures before returning. A changed family revision retries the closure check.
     /// Recover an ambiguous outcome by the exact registration before returning.
     async fn register_exposure(&self, exposure: RecoveryExposure<'_>) -> Result<Exposure>;
     /// Open the source fork family's lineage key for a replacement that inherits the source's lineage, after the same
     /// live-bucket admission as a bucket key. It is never a bucket key generation and never a source credential: the
     /// replacement Cell wraps it under its own key home ([`crate::keyrings::LineageSecrets::adopt`]).
-    async fn inherited_lineage(&self, bucket: &Bucket) -> Result<LineageKey>;
+    /// The settled fence's reader is admitted on `now`, a fresh online keeper round the caller took for this opening.
+    async fn inherited_lineage(&self, bucket: &Bucket, now: OnlineBounds) -> Result<LineageKey>;
 }
 
 pub struct RecoveryExposure<'a> {
@@ -726,6 +729,8 @@ pub struct RecoveryExposure<'a> {
     pub fence: &'a cell::WriterFence,
     pub observed_family: HeadIdentity,
     pub replacement: Uuid,
+    /// A fresh online keeper round, taken for this registration, on which the fence's reader is admitted.
+    pub now: OnlineBounds,
 }
 
 #[async_trait]
@@ -910,9 +915,11 @@ async fn verify_certificate_read<B: RecoveryImageBuilder>(
     Err(Anomaly::from_code(KEY_HOME, "Recovery certification could not settle at an exact family revision"))
 }
 
+/// Every exposure is registered on a keeper round `clock` takes just before it, so the reader is admitted on a fresh
+/// witness each attempt, never on one an earlier attempt took.
 pub async fn admit_restore<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, request: RestoreRequest<'_>,
-    reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
+    reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B, clock: &dyn cell::KeeperClock,
 ) -> Result<B::Image> {
     request.fence.loss.check(request.verified)?;
     let cut = request.verified.database(request.source)?;
@@ -925,8 +932,9 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     if request.member.is_nil() || request.verified.database(request.member).is_ok() { return Err(invalid_bucket()); }
     for _ in 0..16 {
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
+        let now = clock.round().await?;
         match authority.register_exposure(RecoveryExposure {
-            cut, region: regional, fence: request.fence, observed_family: opening.observed, replacement: request.member,
+            cut, region: regional, fence: request.fence, observed_family: opening.observed, replacement: request.member, now,
         }).await? {
             Exposure::Registered => return Ok(image),
             Exposure::HeadChanged => continue,

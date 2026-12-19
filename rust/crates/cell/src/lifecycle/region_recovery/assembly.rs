@@ -10,7 +10,6 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_domain::names::CellName;
-use rtdb_effects::WallClock;
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_keys::{
@@ -32,7 +31,7 @@ use super::{
     RegionalSource,
     barrier::{BarrierPlacement, CellDatabaseLogs, WitnessBarriers},
     history::ReplacementRoot,
-    partner::{PartnerRecovery, PartnerRecoveryPorts, ReplacementPlane},
+    partner::{PartnerRecovery, PartnerRecoveryPorts, PoolKeeperClock, ReplacementPlane},
     buckets::RecoveryBuckets,
     shipping::{HeldImagePorts, HeldImages, ImageHolders, ImageShipper, ShipperPorts},
     source::{WitnessCaptureBinding, WriterImageSource},
@@ -59,18 +58,20 @@ pub struct PartnerOpeningPorts {
     pub active: Arc<RecoveryActivation>,
     /// This Cell's region, the partner region of the source Cell.
     pub region: String,
-    pub clock: Arc<dyn WallClock>,
     /// The source Cell's recovery witness replica in this region.
     pub view: Arc<dyn CellRecoveryRead>,
     pub source: Arc<dyn RegionalSource>,
 }
 
 impl PartnerOpeningPorts {
-    /// Assemble over the node's own Cell, unit store, fork families' key home and replacement storage plane.
+    /// Assemble over the node's own Cell, unit store, fork families' key home and replacement storage plane, with the
+    /// node's own pool log as the keepers' clock every reader admission is judged on ([`PoolKeeperClock`]).
     pub fn assemble(
         self, cell: CellName, units: Arc<UnitStore>, families: KeyHomeLineageSecrets, root: Arc<dyn ReplacementRoot>,
+        logs: PoolLog,
     ) -> PartnerRecovery {
-        let Self { active, region, clock, view, source } = self;
+        let Self { active, region, view, source } = self;
+        let clock = Arc::new(PoolKeeperClock::new(logs));
         PartnerRecovery::new(PartnerRecoveryPorts {
             active,
             cell: cell.clone(),

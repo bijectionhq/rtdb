@@ -10,7 +10,10 @@ use super::{
 use crate::family_head::recovery::{
     ClosureReplay, CommittedRecoveryState, Exposure, Generation, RecoveryAuthority, RecoveryExposure, RegionalKey,
     Tenure, activation_for_test,
-    cell::{JournalWriterAuthority, ShippedDatabaseCut, WriterAuthority, publish_cell_cut, verify_latest_cell_cut},
+    cell::{
+        JournalWriterAuthority, ShippedDatabaseCut, WriterAuthority, keeper_rounds::round_at, publish_cell_cut,
+        verify_latest_cell_cut,
+    },
 };
 use crate::{DataKey, StorageDomain, family_head::FamilyHeader};
 
@@ -269,8 +272,10 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
     );
     let certified = cut(1, 10);
     let region = certified.bucket.regional_keys[1].clone();
+    let at = Arc::new(AtomicI64::new(150));
     let exposure = |replacement: u128, observed_family| RecoveryExposure {
         cut: &certified, region: &region, fence: &fence, observed_family, replacement: Uuid::from_u128(replacement),
+        now: round_at(at.load(Ordering::SeqCst)),
     };
     table.fault_next_put(RECOVERY, WriteFault::AppliedReplyLost);
     assert_eq!(authority.register_exposure(exposure(40, first)).await.unwrap(), Exposure::Registered);
@@ -282,8 +287,12 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
     assert_eq!(authority.register_exposure(exposure(40, first)).await.unwrap(), Exposure::HeadChanged);
     assert_eq!(authority.register_exposure(exposure(40, second)).await.unwrap(), Exposure::Registered);
 
-    clock.set(500);
-    assert!(authority.register_exposure(exposure(40, second)).await.unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+    clock.set(100);
+    at.store(500, Ordering::SeqCst);
+    assert!(
+        authority.register_exposure(exposure(40, second)).await.unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)),
+        "the keeper round decides, whatever the witness's host clock reads",
+    );
 }
 
 #[tokio::test]
@@ -606,11 +615,10 @@ async fn the_source_lineage_opens_only_behind_a_settled_fence_on_a_live_bucket()
     let authority = WitnessRecoveryAuthority::new(
         serving.clone(), CELL.into(), RECOVERY.into(), Arc::new(keys), Arc::new(NoKeys),
     );
-    assert!(authority.source_lineage(&bucket(1)).await.is_err(), "a serving source never hands out its lineage");
+    assert!(authority.source_lineage(&bucket(1), round_at(150)).await.is_err(), "a serving source never hands out its lineage");
 
     let declared = admitted(loss("replacement"));
     JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
-    assert_eq!(authority.source_lineage(&bucket(1)).await.unwrap(), lineages.key(founder).await.unwrap());
-    clock.set(500);
-    assert!(authority.source_lineage(&bucket(1)).await.is_err(), "an expired reader grant opens nothing");
+    assert_eq!(authority.source_lineage(&bucket(1), round_at(150)).await.unwrap(), lineages.key(founder).await.unwrap());
+    assert!(authority.source_lineage(&bucket(1), round_at(500)).await.is_err(), "an expired reader grant opens nothing");
 }

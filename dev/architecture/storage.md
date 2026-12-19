@@ -235,6 +235,12 @@ The operator read answers unavailable while E2 is disabled.
 
 `ImportRegionLoss` takes the fence, certificate and exact source-to-replacement database mapping.
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
+Reader admission is a keeper judgement, never a host-clock one (Phase 20 G20).
+The designated recovery node takes a fresh cell-clock round of its own pool's keepers (`rtdb_cell` `PoolKeeperClock` over `rtdb_log::KeeperTime::scope_round`).
+`WriterFence::admit_reader` (`rtdb-keys` `reader_live`) then judges the grant's expiry with Logkeeper's `judge_witness`, and only `NotYet` admits: the round's ceiling lies strictly before the expiry.
+It judges at opening, at exposure (`RecoveryExposure.now`), at the lineage hand-off (`inherited_lineage`), and before and after every object read (`ScopedReader`).
+Control, which has no keepers, keeps only the structural checks (`verify_fenced_database_cut` judges no time).
+The recovery witness's own time (`WitnessTime`, wall clock plus `clock_error_bound_ms`) still stamps its records and refuses a loss decision or fence whose grant it reads as expired: refuse-only.
 The family witness and committed tenure evidence come from independent key-home ports.
 The family chain opener holds read ports for the independent witness and the partner material.
 Before decrypting an object, the import checks the exact surviving bucket generation again.

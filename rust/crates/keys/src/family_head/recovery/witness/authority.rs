@@ -6,6 +6,7 @@
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
+use logkeeper_contract::OnlineBounds;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -227,13 +228,14 @@ impl WitnessRecoveryAuthority {
         })
     }
 
-    /// The source lineage key, only while the witness holds the settled fence of an admitted loss and the bucket is
-    /// still live: a serving source never hands its lineage to a partner.
-    pub async fn source_lineage(&self, bucket: &Bucket) -> Result<Key32> {
+    /// The source lineage key, only while the witness holds the settled fence of an admitted loss, its reader is
+    /// admitted on `now` (a fresh online keeper round) and the bucket is still live: a serving source never hands its
+    /// lineage to a partner.
+    pub async fn source_lineage(&self, bucket: &Bucket, now: OnlineBounds) -> Result<Key32> {
         let view = self.witness.view(&self.cell).await?;
         let fence = view.fence()
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The source lineage opens only behind a settled writer fence"))?;
-        fence.admit_reader(view.now)?;
+        fence.admit_reader(now)?;
         self.witness.live_bucket(&self.cell, bucket).await?;
         self.keys.source_lineage(bucket).await
     }
@@ -270,14 +272,14 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
         self.evidence.closure_interval(base, target).await
     }
 
-    async fn inherited_lineage(&self, bucket: &Bucket) -> Result<LineageKey> {
-        Ok(LineageKey::new(bucket.founder, self.source_lineage(bucket).await?))
+    async fn inherited_lineage(&self, bucket: &Bucket, now: OnlineBounds) -> Result<LineageKey> {
+        Ok(LineageKey::new(bucket.founder, self.source_lineage(bucket, now).await?))
     }
 
     /// Compare the settled fence and live reader, the live bucket and floor and the observed family head, register
     /// the exposure, then confirm the family head did not move across the registration.
     async fn register_exposure(&self, exposure: RecoveryExposure<'_>) -> Result<Exposure> {
-        let RecoveryExposure { cut, region, fence, observed_family, replacement } = exposure;
+        let RecoveryExposure { cut, region, fence, observed_family, replacement, now } = exposure;
         if fence.loss.source_cell != self.cell || replacement == Uuid::nil() || !cut.bucket.regional_keys.contains(region) {
             return Err(fault("Recovery exposure names another Cell, region or replacement"));
         }
@@ -285,7 +287,7 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
         if view.fence() != Some(fence) {
             return Err(Anomaly::from_code(KEY_HOME, "Recovery exposure needs the settled writer fence"));
         }
-        fence.admit_reader(view.now)?;
+        fence.admit_reader(now)?;
         let live = view.live_buckets.iter().find(|live| live.bucket == cut.bucket).ok_or_else(|| Anomaly::from_code(
             rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired).code(),
             "The certified recovery generation is not live",

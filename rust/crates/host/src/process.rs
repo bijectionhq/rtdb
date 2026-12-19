@@ -1045,7 +1045,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     let cancellation = cancellation.clone();
                     driver.spawn(async move { shipping.run(cancellation).await; Ok(()) });
                     let realm = rtdb_domain::names::CellName::try_from(settings.identity.scope().cell.to_string())?;
-                    partner.map(|partner| Arc::new(partner.assemble(realm, units, families, agent.seats().replacement_root())))
+                    partner.map(|partner| Arc::new(partner.assemble(
+                        realm, units, families, agent.seats().replacement_root(), settings.own_log.clone(),
+                    )))
                 }
             };
             (Some(images), partner)
