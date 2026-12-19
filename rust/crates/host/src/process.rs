@@ -1490,6 +1490,7 @@ async fn stateless_analytical_node(
             schemas: settings.runtime.schemas()?.advertised(),
             draining: false,
         },
+        settings.identity.role(),
         rtdb_cell_membership::membership::agent::MembershipConfig::new(
             settings.agent.member_ttl,
             Duration::from_secs(5),

@@ -141,10 +141,12 @@ impl MembershipAgent {
         node: NodeId,
         zone: String,
         role: MemberRole,
+        certified: rtdb_identity::PoolRole,
         config: MembershipConfig,
         records: ControlRecords,
         drain: Arc<dyn DisplacedDrain>,
     ) -> Result<Self> {
+        role.require_certified(certified)?;
         if matches!(&role, MemberRole::Control { .. }) != (pool.as_str() == rtdb_identity::CONTROL_POOL) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "The membership role does not match the pool"));
         }
@@ -441,6 +443,7 @@ mod tests {
             node.clone(),
             "z1".into(),
             role.clone(),
+            role.certified_as(),
             cfg,
             records.clone(),
             drain.clone(),
@@ -463,6 +466,35 @@ mod tests {
         assert!(drain.0.load(Ordering::SeqCst));
     }
 
+    #[test]
+    fn an_advertisement_must_match_the_certificate_role() {
+        let reader = MemberRole::AnalyticalReader {
+            addr: "[fd00::4]:1".into(), cache: None, schemas: Default::default(), draining: false,
+        };
+        let follower = MemberRole::Follower { addr: "[fd00::5]:1".into(), cache: None, schemas: Default::default(), draining: false };
+        let advertise = |role: &MemberRole, certified| MembershipAgent::new(
+            rtdb_effects::system::wall(),
+            Pool::new("p1"),
+            NodeId::new("n"),
+            "z1".into(),
+            role.clone(),
+            certified,
+            MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
+            ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()),
+            Arc::new(StatelessDrain),
+        );
+        for (role, certified) in [
+            (&reader, rtdb_identity::PoolRole::Member),
+            (&follower, rtdb_identity::PoolRole::AnalyticalReader),
+            (&follower, rtdb_identity::PoolRole::Member),
+        ] {
+            let refused = advertise(role, certified).err().expect("a mismatched certificate cannot advertise");
+            assert_eq!(refused.code, rtdb_cell_records::errors::MEMBER_CERTIFICATE_ROLE);
+        }
+        advertise(&reader, rtdb_identity::PoolRole::AnalyticalReader).unwrap();
+        advertise(&follower, rtdb_identity::PoolRole::Follower).unwrap();
+    }
+
     #[tokio::test]
     async fn the_advertisement_owner_withdraws_and_the_pool_view_answers_three_states() {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -478,6 +510,7 @@ mod tests {
                 addr: "[fd00::2]:1".into(), serves_cache: false, cache: None,
                 schemas: Default::default(), draining: false,
             },
+            rtdb_identity::PoolRole::Member,
             cfg,
             records.clone(),
             Arc::new(StatelessDrain),
@@ -536,7 +569,8 @@ mod tests {
             pool.clone(),
             node.clone(),
             "z1".into(),
-            role,
+            role.clone(),
+            role.certified_as(),
             cfg,
             records.clone(),
             drain.clone(),
@@ -675,7 +709,8 @@ mod tests {
             pool.clone(),
             node.clone(),
             "z1".into(),
-            role,
+            role.clone(),
+            role.certified_as(),
             cfg,
             records.clone(),
             drain.clone(),

@@ -61,6 +61,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         NodeId::new(node_id.clone()),
         "control".into(),
         MemberRole::Control { addr },
+        identity.role(),
         MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5))?,
         records,
         Arc::new(StatelessDrain),

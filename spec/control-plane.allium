@@ -853,6 +853,7 @@ entity ReadFollowerPlacement {
 entity AnalyticalReaderRole {
     -- A pool's stateless analytical readers: processes assembled in `analytical.mode = stateless_reader` that advertise the AnalyticalReader member role, never the Follower role.
     -- A reader runs only under a pool AnalyticalReader certificate, which the issuance function names from the caller's platform identity and which starts nothing but a stateless analytical node; no other certificate starts one.
+    -- A membership advertisement is bound to the advertising process's certificate role: a Member certificate advertises only a node, worker or control role, a Follower certificate only the Follower role, and an AnalyticalReader certificate only the AnalyticalReader role; any other pairing refuses `rtdb.cell/member-certificate-role` before anything is published.
     -- Like a read follower's, its certificate sends no cell act and passes no member-only peer check.
     -- A reader writes no database, holds no writer key, writer tenure or Logkeeper write seat, and runs no compaction, cold-tier or reclaim job.
     -- A reader is not a read follower: no node relays a bounded or certified read to it, no read placement, follower count or follower scaling counts it, and it takes no ring position, home, handoff or cache-zone duty.
@@ -862,12 +863,17 @@ entity AnalyticalReaderRole {
     -- A reader that drains advertises its member record draining, so new plans stop placing slices on it, and keeps serving the tickets it already admitted until it stops.
     relayed_to_reader: Boolean
     reader_counted_as_follower: Boolean
+    advertised_role_matches_certificate: Boolean
     follower_listed_as_analytical_endpoint: Boolean
     slice_planned_on_drained_reader: Boolean
     reader_wrote: Boolean
 
     invariant ReaderIsNeverAFollower {
         not relayed_to_reader and not reader_counted_as_follower
+    }
+
+    invariant AdvertisementMatchesCertificate {
+        advertised_role_matches_certificate
     }
 
     invariant AnalyticalEndpointsAreReaders {

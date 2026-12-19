@@ -144,6 +144,9 @@ pub const ROW_DEADLINE_UNRESOLVED: Code = Code::new("rtdb.cell/row-deadline-unre
 pub const ROW_DEADLINE_SLOT_MISSING: Code = Code::new("rtdb.cell/row-deadline-slot-missing", Kind::Fault(FaultKind::Internal));
 /// A cut view opened at a head-register version other than the one its caller observed and derived its read from.
 pub const VIEW_HEAD_MOVED: Code = Code::new("rtdb.cell/view-head-moved", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A member advertised a role its certificate does not name: a pool member cannot advertise a stateless analytical
+/// reader, and a reader or follower cannot advertise another role.
+pub const MEMBER_CERTIFICATE_ROLE: Code = Code::new("rtdb.cell/member-certificate-role", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROW_DEADLINE_READ_MOVED: Code = Code::new("rtdb.cell/row-deadline-read-moved", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SEAL: Code = Code::new("rtdb.multi/seal", Kind::Fault(FaultKind::Internal));
 pub const SEAL_TERMINAL: Code = Code::new("rtdb.multi/seal-terminal", Kind::Incorrect(IncorrectKind::Invalid));

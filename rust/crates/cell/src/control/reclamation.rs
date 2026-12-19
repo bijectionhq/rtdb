@@ -612,6 +612,7 @@ mod tests {
                 NodeId::new(self.control_id.node().to_string()),
                 "zone-a".into(),
                 MemberRole::Control { addr: "[::1]:9000".into() },
+                rtdb_identity::PoolRole::Member,
                 MembershipConfig::new(Duration::from_secs(60), Duration::from_secs(5)).unwrap(),
                 records,
                 Arc::new(StatelessDrain),

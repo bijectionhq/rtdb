@@ -1753,6 +1753,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let control_member = MembershipAgent::new(
         Arc::clone(wall), Pool::new(control_scope.pool()), NodeId::new(control.node().to_string()),
         "zone-a".into(), MemberRole::Control { addr: control_listener.local_addr().to_string() },
+        rtdb_identity::PoolRole::Member,
         MembershipConfig::new(Duration::from_secs(60), Duration::from_secs(5)).unwrap(),
         records.clone(), Arc::new(StatelessDrain),
     ).unwrap();

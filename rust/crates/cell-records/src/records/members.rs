@@ -49,7 +49,7 @@ pub enum MemberRole {
         schemas: rtdb_history::admission::AdvertisedSchemas,
         draining: bool,
     },
-    /// A stateless analytical reader: it writes no database, holds no writer key and is certified a pool `Member`. It
+    /// A stateless analytical reader: it writes no database, holds no writer key and is certified a pool `AnalyticalReader`. It
     /// serves Flight SQL reads at the exact cut each ticket pins, at `addr`, to the read-write nodes that plan slices
     /// over it (`AnalyticalReaderDirectory`). It is never a read follower: no node relays a read to it, no read placement
     /// or follower scaling counts it, and it takes no ring position.
@@ -64,6 +64,29 @@ pub enum MemberRole {
 }
 
 impl MemberRole {
+    /// The certificate role a process must hold to advertise this role: a node, worker or control process is a pool
+    /// `Member`, a read follower a `Follower`, and a stateless analytical reader an `AnalyticalReader`.
+    pub fn certified_as(&self) -> rtdb_identity::PoolRole {
+        match self {
+            Self::Node { .. } | Self::Worker { .. } | Self::Control { .. } => rtdb_identity::PoolRole::Member,
+            Self::Follower { .. } => rtdb_identity::PoolRole::Follower,
+            Self::AnalyticalReader { .. } => rtdb_identity::PoolRole::AnalyticalReader,
+        }
+    }
+
+    /// Refuses `rtdb.cell/member-certificate-role` unless `certified`, the role the advertising process's certificate
+    /// names, is the one this role requires: a member cannot advertise an analytical reader, and an analytical reader
+    /// cannot advertise a follower.
+    pub fn require_certified(&self, certified: rtdb_identity::PoolRole) -> Result<()> {
+        if self.certified_as() != certified {
+            return Err(Anomaly::from_code(
+                crate::errors::MEMBER_CERTIFICATE_ROLE,
+                format!("A {certified:?} certificate cannot advertise this member role"),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn require_data_advertisement(&self) -> Result<()> {
         let (addr, client) = match self {
             Self::Node { addr, client, .. } => (addr, client.as_ref()),

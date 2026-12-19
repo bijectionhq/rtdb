@@ -98,8 +98,8 @@ pub(super) struct NodePresence {
 impl NodePresence {
     pub(super) fn new(
         wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
-        registers: DueStore, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
-        append_capacity: Option<Arc<AppendCapacity>>,
+        registers: DueStore, domain: Domain, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
+        options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
         schemas: rtdb_history::admission::AdvertisedSchemas,
     ) -> Result<Self> {
@@ -123,6 +123,7 @@ impl NodePresence {
             node.clone(),
             options.zone.clone(),
             role,
+            certified,
             config,
             registers.control_records(),
             Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
@@ -366,7 +367,7 @@ impl Agent {
         let log = logs.pools.of(&pool).await?;
         let domain = Domain::new(databases.opener().domain_name());
         let presence = Arc::new(NodePresence::new(
-            Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options,
+            Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, identity.role(), addr, &options,
             log.append_capacity().cloned(), read_placement, databases.opener().read_schemas()?.advertised(),
         )?);
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
@@ -558,7 +559,7 @@ mod tests {
         let presence = NodePresence::new(
             rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
-            [1; 32], "localhost:1".into(), &options, None, None, Default::default(),
+            [1; 32], rtdb_identity::PoolRole::Member, "localhost:1".into(), &options, None, None, Default::default(),
         ).unwrap();
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));
         let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap().value;

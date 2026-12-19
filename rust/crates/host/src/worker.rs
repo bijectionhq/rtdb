@@ -163,6 +163,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             schemas: crate::database_runtime::install().schemas()?.advertised(),
             draining: false,
         },
+        identity.role(),
         MembershipConfig::new(member_ttl, Duration::from_secs(5))?,
         ControlRecords::new(store),
         Arc::new(StatelessDrain),
