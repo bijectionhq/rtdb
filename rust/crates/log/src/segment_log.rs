@@ -825,13 +825,15 @@ impl SegmentLog {
                 Err(Refusal::Punctured) if newer > 0 && segments[newer - 1].genesis.base > from => {
                     return Err(SegmentLogError::Trimmed { base: segments[newer - 1].genesis.base });
                 }
-                // Trimmed under a covering checkpoint: the keepers retain the segment from `base` (must exceed `from`).
-                Err(Refusal::Trimmed { base }) => {
-                    if base <= from {
-                        return Err(SegmentLogError::Corrupted);
-                    }
-                    return Err(SegmentLogError::Trimmed { base });
+                // Trimmed under a covering checkpoint, read by `logkeeper_law::trimmed_read` at the CutView floor
+                // `base - 1`, the segment's committed end. Below it the keepers retain the segment from `base`. At or
+                // above it the active segment has committed nothing at `from` yet: an empty page at that end. A fenced
+                // tail segment bounds `from` below its successor's base, so a trim past `from` there breaks the trim law.
+                Err(Refusal::Trimmed { base }) if base > from => return Err(SegmentLogError::Trimmed { base }),
+                Err(Refusal::Trimmed { base }) if newer == 0 => {
+                    return Ok(Page { floor, head: Lsn(base.0 - 1), records: Vec::new() });
                 }
+                Err(Refusal::Trimmed { .. }) => return Err(SegmentLogError::Corrupted),
                 Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, from, *sent).await),
                 Err(error) => return Err(log_error(error)),
             };
@@ -2179,6 +2181,11 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::RootAbsent => SegmentLogError::RootAbsent,
         // A read maps them in `page`, which knows the position; no other call meets them.
         Refusal::Punctured => SegmentLogError::Unavailable,
+        // Decided loss, not an outage: the keepers' lease on a segment ended under an unretired key.
+        Refusal::Lapsed => SegmentLogError::JudgeRefused {
+            code: crate::errors::HISTORY_LOST.name.to_owned(),
+            detail: "The keepers' lease on a segment of this log ended with no checkpoint covering it".to_owned(),
+        },
         Refusal::Trimmed { base } => SegmentLogError::Trimmed { base },
         Refusal::TooLarge { max } => SegmentLogError::TooLarge { max },
         Refusal::MemoTooLarge { .. } => SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
@@ -3962,12 +3969,17 @@ mod tests {
             Err(SegmentLogError::Trimmed { base: Lsn(2) })
         );
 
-        // A non-advancing Trimmed { base <= from } is rejected as Corrupted.
+        // A trim at or past `from` on fenced tail s1 breaks the trim law: Corrupted.
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(1) }));
         assert_eq!(
             log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Corrupted)
         );
+
+        // The same trim on active s2 is past its committed end (`law::TrimmedRead::PastEnd`), never Corrupted (bug #3).
+        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(2) }));
+        let past_end = log.page(Lsn(2), 16, commitment::OpeningPurpose::Read).await.unwrap();
+        assert_eq!((past_end.head, past_end.records.len()), (Lsn(1), 0));
 
         // Concurrent trim past the requested open end (`floor > end`) returns HISTORY_WINDOW instead of an empty prefix (C15-10).
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(3) }));

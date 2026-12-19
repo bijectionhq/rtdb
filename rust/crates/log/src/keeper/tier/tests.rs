@@ -1245,16 +1245,11 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
         self.inner.read_sealed(segment, sealed, from, max)
     }
-    fn segment_key_retired<'a>(
-        &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<bool>> {
-        self.inner.segment_key_retired(db, segment)
-    }
     fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
         self.inner.predecessor(segment)
     }
-    fn genesis<'a>(&'a self, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
-        self.inner.genesis(segment, members)
+    fn genesis<'a>(&'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
+        self.inner.genesis(db, segment, members)
     }
     fn latest_seal<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
         self.inner.latest_seal(segment)
@@ -1334,16 +1329,11 @@ impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
     fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
         self.inner.read_sealed(segment, sealed, from, max)
     }
-    fn segment_key_retired<'a>(
-        &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<bool>> {
-        self.inner.segment_key_retired(db, segment)
-    }
     fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
         self.inner.predecessor(segment)
     }
-    fn genesis<'a>(&'a self, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
-        self.inner.genesis(segment, members)
+    fn genesis<'a>(&'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
+        self.inner.genesis(db, segment, members)
     }
     fn latest_seal<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
         self.inner.latest_seal(segment)

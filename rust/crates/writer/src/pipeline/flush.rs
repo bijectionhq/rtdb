@@ -1795,7 +1795,7 @@ impl FlushWriter<'_> {
                         .find(|(segment, _)| *segment == parked_uuid)
                     {
                         if !has_older_outstanding {
-                            let described = log.segments.genesis(parked_id, &parked_header.members).await;
+                            let described = log.segments.genesis(&log.db, parked_id, &parked_header.members).await;
                             let outcome = match described {
                                 Ok(described)
                                     if described.id == parked_id
@@ -2088,7 +2088,7 @@ impl FlushWriter<'_> {
                     let described = if let Some(opened) = opened_below.get(&id) {
                         Ok(Some(opened.clone()))
                     } else if header.id() == id {
-                        log.segments.genesis(id, &header.members).await.map(Some)
+                        log.segments.genesis(&log.db, id, &header.members).await.map(Some)
                     } else {
                         log.segment_at_base(id, Lsn(record.extent.base)).await
                     };

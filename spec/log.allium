@@ -115,7 +115,8 @@
 -- A reader keeps the actual signed commit even when a compatible later seal exists.
 -- Whole-packet history checks every record and opening against one validated tree before returning all paths.
 -- Archived points reconstruct the tree from the packet's keyless openings and expose just the selected proof.
--- History lookups (`segment_holding`, `seal_holding`, `retained_frame_batch`, `observed_frame`) classify keeper and key-home evidence into `Held`, `Uncommitted`, authentic `Released` (`BeforeChain`, valid advancing `Trimmed`, or `Dropped` on a non-empty fenced segment with a positively tombstoned `K_S`), explicit typed `Lost` (`rtdb/history-lost` for `QuorumMissing`, `UncoveredTombstone`, or `BrokenEmptyPredecessor`), or fail-closed `Err` on outages and corrupted/non-advancing trims.
+-- History lookups (`segment_holding`, `seal_holding`, `retained_frame_batch`, `observed_frame`) classify keeper and key-home evidence into `Held`, `Uncommitted`, authentic `Released` (`BeforeChain`, valid advancing `Trimmed`, or `Dropped` on a non-empty fenced segment with a positively tombstoned `K_S`), explicit typed `Lost` (`rtdb/history-lost` for `QuorumMissing` or `Lapsed`), or fail-closed `Err` on outages and on trims past a fenced end.
+-- A trim is read at Logkeeper's CutView floor (`law::trimmed_read`): a position below it is released, and a position past the end of an unfenced segment is `Uncommitted`, never `Corrupted`.
 -- Only an unpinned punctured active nomination may consult a fresh head.
 -- A Hot walk authenticates every intervening segment continuation down to the nominated genesis, including a direct sealed checkpoint wake.
 -- A Cold head must itself verify a local sealed checkpoint for the exact nominated header.
@@ -894,15 +895,16 @@ invariant DeclaredLossCoversSuffix {
 -- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.
 
 -- SegmentContinuation validates the full successor genesis. A rootless terminal or split fence can bound history reads but cannot be a wake or handover checkpoint.
--- History resolution (`resolve_history_holding`, `checkpoint_genesis`, `predecessor_evidence`, `classify_segment_read_refusal`, and `decided_row_deadline_roots`) never guesses positive release when key-home observation is absent (`segment_keys == None` fails closed with `Unreachable`) or when a keeper returns `Ok(None)` for a declared `Predecessor::Segment`.
+-- History resolution (`resolve_history_holding`, `checkpoint_genesis`, `predecessor_evidence`, `classify_segment_read_refusal`, and `decided_row_deadline_roots`) never guesses positive release when a keeper returns `Ok(None)` for a declared `Predecessor::Segment`.
 -- On a punctured empty predecessor the installed successor's same-database handover checkpoint can release positions at or below its cut, which cannot exceed the fenced end.
--- Otherwise positive two-region retirement releases through the end, a live key reports BrokenEmptyPredecessor, and missing, unsettled or inaccessible keys retain their distinct outcomes.
+-- Otherwise a decided drop (`Punctured`) releases through the end and a lapsed lease (`Lapsed`) is lost.
 -- A reader release alone confers no deletion authority.
 -- A reader, recovering writer or retirement walk verifies continuity across a pool move by cell, domain, database and feed identity, checking each writer binding in its own pool and the prior fence against its own members.
 -- Every residual send requires the same head observation including the register tag, birth, restore evidence, cut and writer epoch even if the hot segment did not change.
 -- A destructive walk consumes every authenticated link exactly once through the barrier parent and requires keeper puncture or quorum absence at the tombstoned barrier.
--- Punctured non-empty extents are classified strictly from domain-scoped `observe_key_state`: `Tombstoned` proves `HistoryRelease::Dropped`, `Live` reports `HistoryLossEvidence::UncoveredTombstone`, `Missing` reports `HistoryLossEvidence::AbsentSegmentKey`, `Unsettled` returns retryable `Refusal::Busy`, and `Inaccessible` propagates the exact refusal.
--- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::settle_row_deadline_reservation`) always passes the active log's segment-key service, preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
+-- Logkeeper's reader decides a tombstone quorum once, by the key home's Settlement verdict (`law::tombstone_cause`), and RTDB never asks the key home again.
+-- `Punctured` (a retired `K_S`) proves `HistoryRelease::Dropped`, `Lapsed` (a live or absent `K_S`) reports `HistoryLossEvidence::Lapsed`, and a pending retirement arrives as retryable `Unreachable`.
+-- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::settle_row_deadline_reservation`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
 -- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.
 -- `probe_parked_retirement` returns best-effort `opened: Some(segment)` when a regionally tombstoned parked segment's genesis is still readable on keepers so callers can inspect older unretired predecessors without blocking recovery when genesis is gone.
 

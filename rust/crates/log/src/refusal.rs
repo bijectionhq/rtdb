@@ -101,6 +101,8 @@ pub fn log_error(error: Refusal) -> Anomaly {
         | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict => crate::errors::REFUSED_CONFLICT,
         Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
         Refusal::NotFound | Refusal::RootAbsent | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
+        // A decided loss: nothing covers what the lapsed segment held.
+        Refusal::Lapsed => crate::errors::HISTORY_LOST,
         Refusal::NotInScope => crate::errors::LOG_SCOPE,
         Refusal::StorageDenied { operation, object } => return storage_denied(*operation, object.clone()),
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => {
@@ -139,7 +141,7 @@ pub fn write_error(error: WriteError) -> Anomaly {
 /// its end was recorded ([`crate::served::Revocations::settle`]): only a checked head names a loss's frontier.
 pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
     log.check_head(head).map_err(|_| fence_refused())?;
-    log.revocations().settle(log.database(), head);
+    log.revocations().settle(&log.db, head);
     Ok(())
 }
 
@@ -178,10 +180,14 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         }
         Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::from_code(crate::errors::SEGMENT_NEEDED, "The database still needs the segment"),
         Refusal::Trimmed { .. } => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The read is below what the log retains; its records are in the root a trim was covered by"),
+        // A decided drop, never an outage: its records are in the root that covered the drop.
+        Refusal::Punctured => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The segment was dropped; its records are in the root that covered the drop"),
+        // A decided keeper-only lease end of an empty segment that no checkpoint covers: the chain is broken there.
+        Refusal::Lapsed => Anomaly::from_code(crate::errors::HISTORY_LOST, "The keepers' lease on an empty segment ended with no checkpoint covering it"),
         Refusal::CursorExpired { .. } => Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The log feed cursor is below the retained floor"),
         Refusal::MemoTooLarge { .. } | Refusal::SegmentKeyConflict | Refusal::InvalidSegmentKey => crate::log_error(error),
         Refusal::JudgeRefused { code, detail } => judge_anomaly(&code, detail),
-        Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
+        Refusal::Gap { .. } | Refusal::Full | Refusal::TooLarge { .. } | Refusal::Unreachable
         | Refusal::Uncommitted { .. } => {
             Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The log did not answer")
         }
@@ -244,13 +250,22 @@ mod tests {
         let loss = crate::HistoryLoss {
             from: logkeeper_contract::Lsn(1),
             to: logkeeper_contract::Lsn(3),
-            evidence: crate::HistoryLossEvidence::AbsentSegmentKey {
+            evidence: crate::HistoryLossEvidence::Lapsed {
                 segment: logkeeper_contract::SegmentId(9),
             },
         };
         let refusal = loss.into_refusal();
         assert_eq!(log_error(refusal.clone()).code, crate::errors::HISTORY_LOST);
         assert_eq!(log_anomaly(refusal).code, crate::errors::HISTORY_LOST);
+    }
+
+    #[test]
+    fn a_dropped_segment_is_a_history_window_and_a_lapsed_one_is_lost_never_an_outage() {
+        assert_eq!(log_anomaly(Refusal::Punctured).code, crate::errors::HISTORY_WINDOW);
+        assert_eq!(log_anomaly(Refusal::Lapsed).code, crate::errors::HISTORY_LOST);
+        assert_eq!(log_error(Refusal::Lapsed).code, crate::errors::HISTORY_LOST);
+        assert_eq!(log_error(Refusal::Punctured).code, REFUSED_NOT_FOUND);
+        assert_ne!(log_anomaly(Refusal::Punctured).code, crate::errors::LOG_UNAVAILABLE);
     }
 
     #[test]

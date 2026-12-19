@@ -51,6 +51,9 @@ struct Opener {
 /// A walk still owed: the served segment's end lies at or before `at` on its database's lineage.
 #[derive(Clone)]
 struct Walk {
+    /// The database whose lineage is walked: the key home decides a tombstoned segment of it
+    /// ([`SegmentReads::genesis`]).
+    db: DbRef,
     at: SegmentId,
     members: Vec<Member>,
     steps: usize,
@@ -143,15 +146,16 @@ impl Revocations {
 
     /// Settles every open tail of `db` by `head`, a head of `db` that has passed its check: what decides a tail now is
     /// owed to the log, and a head that moved on past a tail's segment owes a walk back along its lineage. The settler
-    /// ([`Self::settle_owed`]) appends both; the incident is raised when its record is in the log.
-    pub fn settle(&self, db: Uuid, head: &Head) {
-        let db = DbId(db.as_u128());
+    /// ([`Self::settle_owed`]) appends both; the incident is raised when its record is in the log. The walk reads geneses
+/// of `database`, whose key home decides a tombstoned one ([`SegmentReads::genesis`]).
+    pub fn settle(&self, database: &DbRef, head: &Head) {
+        let db = database.db;
         let mut owed = self.owed.lock();
         let ledger = self.ledger.lock();
         for tail in ledger.open(db) {
             match TailEnd::of(tail.segment(), head) {
                 TailEnd::Before { segment, members } => {
-                    owed.walks.entry((db, tail.segment())).or_insert(Walk { at: segment, members, steps: 0 });
+                    owed.walks.entry((db, tail.segment())).or_insert(Walk { db: database.clone(), at: segment, members, steps: 0 });
                 }
                 end => owed.records.extend(ServedLedger::settlement(db, tail, &end)),
             }
@@ -177,7 +181,7 @@ impl Revocations {
         let mut failed = None;
         for ((db, served), mut walk) in walks {
             loop {
-                let read = segments.genesis(walk.at, &walk.members).await;
+                let read = segments.genesis(&walk.db, walk.at, &walk.members).await;
                 let segment = match read {
                     Ok(segment) => segment,
                     Err(refusal) => {
@@ -187,12 +191,12 @@ impl Revocations {
                     }
                 };
                 match TailEnd::of_predecessor(served, &segment.genesis.predecessor) {
-                    TailEnd::Before { segment, members } if walk.steps + 1 < MAX_LINEAGE_WALK => {
-                        walk = Walk { at: segment, members, steps: walk.steps + 1 };
+                    TailEnd::Before { segment: older, members } if walk.steps + 1 < MAX_LINEAGE_WALK => {
+                        walk = Walk { db: segment.db().clone(), at: older, members, steps: walk.steps + 1 };
                     }
-                    TailEnd::Before { segment, members } => {
+                    TailEnd::Before { segment: older, members } => {
                         // One pass reads at most MAX_LINEAGE_WALK segments; the walk resumes here at the next pass.
-                        self.owed.lock().walks.insert((db, served), Walk { at: segment, members, steps: 0 });
+                        self.owed.lock().walks.insert((db, served), Walk { db: segment.db().clone(), at: older, members, steps: 0 });
                         self.wake.notify_one();
                         break;
                     }
@@ -273,6 +277,7 @@ pub fn node_served_log(cell: logkeeper_contract::CellId, pool: logkeeper_contrac
     DbRef { cell, pool, db: DbId(u128::from_le_bytes(id)) }
 }
 
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -285,6 +290,11 @@ mod tests {
 
     const DB: Uuid = Uuid::from_u128(1);
     const OTHER: Uuid = Uuid::from_u128(2);
+
+    /// The served database `id` as its log names it.
+    fn database(id: Uuid) -> DbRef {
+        DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(id.as_u128()) }
+    }
 
     /// One memory world, shared by every process (restart) of the test.
     fn world() -> Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>> {
@@ -329,7 +339,7 @@ mod tests {
             revocations.serve(DB, SegmentId(5), Lsn(1), claim(position)).await.unwrap();
         }
         revocations.serve(OTHER, SegmentId(6), Lsn(1), claim(1)).await.unwrap();
-        revocations.settle(DB, &lost_on_five());
+        revocations.settle(&database(DB), &lost_on_five());
         assert!(revocations.raised().is_empty(), "the incident is raised when its record is in the log, not before");
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         let raised = revocations.raised();
@@ -338,10 +348,10 @@ mod tests {
             vec![(SegmentId(5), 2, 0)],
             "one incident, naming the highest position served",
         );
-        revocations.settle(DB, &lost_on_five());
+        revocations.settle(&database(DB), &lost_on_five());
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap();
-        revocations.settle(DB, &lost_on_five());
+        revocations.settle(&database(DB), &lost_on_five());
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         assert_eq!(revocations.raised().len(), 1, "a second settlement, or a serve after the revocation, raises nothing");
         assert_eq!(revocations.open_count(), 1, "another database's tail stays open");
@@ -354,7 +364,7 @@ mod tests {
             let (died, segments) = process(&world);
             died.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
             died.serve(OTHER, SegmentId(5), Lsn(1), claim(4)).await.unwrap();
-            died.settle(OTHER, &lost_on_five());
+            died.settle(&database(OTHER), &lost_on_five());
             died.settle_owed(segments.as_ref()).await.unwrap();
             assert_eq!(died.raised().len(), 1);
         }
@@ -362,7 +372,7 @@ mod tests {
         let open = restarted.open().await.unwrap();
         assert_eq!(open, vec![DB], "the claim served before the process died is owed a settlement");
         assert_eq!(restarted.raised().len(), 1, "the feed is replayed, not raised again");
-        restarted.settle(DB, &lost_on_five());
+        restarted.settle(&database(DB), &lost_on_five());
         restarted.settle_owed(segments.as_ref()).await.unwrap();
         let raised = restarted.raised();
         assert_eq!(raised.len(), 2, "the claim served before the death raises its one incident after the restart");
@@ -382,10 +392,10 @@ mod tests {
             root: Bytes::new(),
             basis: RootBasis::Empty,
         });
-        revocations.settle(DB, &parked);
+        revocations.settle(&database(DB), &parked);
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         assert_eq!(revocations.open_count(), 1, "a park whose basis names no segment does not say where segment 5 ended");
-        revocations.settle(DB, &lost_on_five());
+        revocations.settle(&database(DB), &lost_on_five());
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         assert_eq!(revocations.raised().len(), 1);
     }

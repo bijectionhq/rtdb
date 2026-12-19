@@ -751,7 +751,7 @@ class LogShellTests(ShellCase):
             ("covered retry verifies coverage and reopens the exact local segment before sending",
              "log.segment_at_base(segment, Lsn(extent.base))", "log.segment_holding(Lsn(extent.base))"),
             ("covered retry verifies coverage and reopens the exact local segment before sending",
-             "log.segments.genesis(segment, &header.members)", "log.segments.genesis(header.id(), &[])"),
+             "log.segments.genesis(&log.db, segment, &header.members)", "log.segments.genesis(&log.db, header.id(), &[])"),
             ("covered retry verifies coverage and reopens the exact local segment before sending",
              "&& described.id == segment", "&& true"),
             ("reconciliation follows only an exact observed tombstone to both regions",

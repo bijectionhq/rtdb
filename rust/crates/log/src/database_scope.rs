@@ -124,15 +124,10 @@ pub enum HistoryLossEvidence {
     /// A quorum of the segment's genesis members answered `NotFound` (wiped or uncreated) without a covering
     /// checkpoint or drop tombstone.
     QuorumMissing { segment: SegmentId },
-    /// An empty predecessor segment (`end < base`) returned quorum tombstones (`Punctured`), which keeper expiry
-    /// can produce without any covering checkpoint, severing the predecessor chain above the requested position.
-    BrokenEmptyPredecessor { segment: SegmentId },
-    /// A quorum of keepers returned tombstones (`Punctured`) for a segment whose wrapping key `K_S` is still
-    /// live (`SegmentKeyRetirement::Present`) in the key home.
-    UncoveredTombstone { segment: SegmentId },
-    /// A quorum of keepers returned tombstones (`Punctured`) for a segment whose wrapping key `K_S` is absent
-    /// (`SegmentKeyRetirement::Absent`) from the key home — neither a live key nor a canonical tombstone exists.
-    AbsentSegmentKey { segment: SegmentId },
+    /// A quorum of the segment's keepers holds tombstones under a wrapping key `K_S` the key home has not retired
+    /// (Logkeeper's `Refusal::Lapsed`, decided by `logkeeper_law::tombstone_cause`): the keepers' lease on the segment
+    /// ended (K6(b)) and no drop covers it, so the chain is severed above the requested position.
+    Lapsed { segment: SegmentId },
 }
 
 /// Explicit, typed history loss derived strictly from quorum-authenticated keeper and key-home evidence
@@ -1281,8 +1276,8 @@ impl DatabaseLog {
         // destructive pass additionally needs evidence the walk really ended.
         if barrier.end.0.checked_add(1) != Some(barrier_parent.genesis.base.0)
             || !self.segment_key_state(&self.db, barrier.segment).await.is_tombstoned()
-            || !matches!(self.segments.genesis(barrier.segment, members).await,
-                Err(Refusal::NotFound | Refusal::Punctured))
+            || !matches!(self.segments.genesis(&self.db, barrier.segment, members).await,
+                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed))
         {
             return Ok(None);
         }
@@ -1622,7 +1617,7 @@ impl DatabaseLog {
                     annex.row_deadline_append = None;
                 } else if annex.row_deadline_append.is_some() {
                     annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
-                        self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, &observed.head.value, Some(*through), &annex, self.verifier.replication(),
+                        self.segments.as_ref(), &self.db, &observed.head.value, Some(*through), &annex, self.verifier.replication(),
                     ).await?;
                     annex.row_deadline_append = None;
                 }
@@ -1814,7 +1809,7 @@ impl DatabaseLog {
         let mut annex = self.read_annex(&observed.head).await?;
         if let Ending::Terminal { expected_end, .. } | Ending::Split { expected_end, .. } = ending {
             let roots = crate::deadline::decided_row_deadline_roots(
-                self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.replication(),
+                self.segments.as_ref(), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.replication(),
             ).await?;
             annex.retained_deadline_slots = roots.slots;
             annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
@@ -2092,7 +2087,7 @@ impl DatabaseLog {
     ///
     /// Returns `Ok(None)` when `above.genesis.predecessor` is not a `Predecessor::Segment`.
     /// Handles concurrent tombstone races by rechecking `segment_key_state` whenever keepers return
-    /// `Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Unreachable | Refusal::Busy)`.
+    /// `Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy)`.
     pub async fn probe_predecessor_retirement(
         &self, above: &SegmentRef,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
@@ -2120,7 +2115,7 @@ impl DatabaseLog {
                     Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: None }))
                 }
             }
-            Err(refusal @ (Refusal::NotFound | Refusal::Punctured | Refusal::Unreachable | Refusal::Busy)) => {
+            Err(refusal @ (Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy)) => {
                 let rechecked = self.segment_key_state(&self.db, *id).await;
                 if rechecked.is_tombstoned() {
                     Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }))
@@ -2150,12 +2145,12 @@ impl DatabaseLog {
             // Positive regional retirement evidence for the parked segment. Best-effort check
             // whether keepers still hold its genesis so callers can walk any older unretired
             // predecessors; keeper failures here never block recovery.
-            let opened = self.segments.genesis(genesis.id(), &genesis.members).await.ok();
+            let opened = self.segments.genesis(&genesis.db, genesis.id(), &genesis.members).await.ok();
             return Ok(Some(SegmentRetirementProbe::Tombstoned { opened }));
         }
-        let segment = match self.segments.genesis(genesis.id(), &genesis.members).await {
+        let segment = match self.segments.genesis(&genesis.db, genesis.id(), &genesis.members).await {
             Ok(segment) => segment,
-            Err(refusal @ (Refusal::NotFound | Refusal::Punctured | Refusal::Unreachable | Refusal::Busy)) => {
+            Err(refusal @ (Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy)) => {
                 let rechecked = self.segment_key_state(&genesis.db, genesis.id()).await;
                 return if rechecked.is_tombstoned() {
                     Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }))
@@ -2173,13 +2168,12 @@ impl DatabaseLog {
             Ok(_) | Err(Refusal::Trimmed { .. }) => {
                 Ok(Some(SegmentRetirementProbe::Undropped { segment, key }))
             }
-            Err(Refusal::Punctured) => {
-                let rechecked = self.segment_key_state(&genesis.db, segment.id).await;
-                if rechecked.is_tombstoned() {
-                    Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(segment) }))
-                } else {
-                    Ok(Some(SegmentRetirementProbe::Undropped { segment, key: rechecked }))
-                }
+            // The reader decided the tombstones by the key home: a retired key (a drop that raced this probe).
+            Err(Refusal::Punctured) => Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(segment) })),
+            // The keepers' lease ended under an unretired key: undropped, with the key as it stands now.
+            Err(Refusal::Lapsed) => {
+                let key = self.segment_key_state(&genesis.db, segment.id).await;
+                Ok(Some(SegmentRetirementProbe::Undropped { segment, key }))
             }
             Err(error) => Err(error),
         }
@@ -2225,10 +2219,9 @@ impl DatabaseLog {
         }
     }
 
-    /// Describes the segment named by a parked/ended `checkpoint`, preserving authentic release (`Dropped` with
-    /// regionally tombstoned `K_S` or valid `Trimmed`) vs explicit typed loss (`QuorumMissing`,
-    /// `UncoveredTombstone`, `AbsentSegmentKey`, `BrokenEmptyPredecessor`) and propagating outages,
-    /// denials, and unsettled one-region partial tombstones fail-closed.
+    /// Describes the segment named by a parked/ended `checkpoint`, preserving authentic release (`Dropped` for a
+    /// decided `Punctured`, or a `Trimmed` floor) vs explicit typed loss (`QuorumMissing`, `Lapsed`) and propagating
+    /// outages, denials, and a pending retirement (`Unreachable`) fail-closed.
     pub async fn checkpoint_genesis(
         &self, checkpoint: &Checkpoint, at: Lsn,
     ) -> ReadResult<HistoryRead<SegmentRef>> {
@@ -2236,18 +2229,12 @@ impl DatabaseLog {
         if !header.db.same_database(&self.db) {
             return Err(Refusal::InvalidBasis);
         }
-        match self.segments.genesis(header.id(), &header.members).await {
+        match self.segments.genesis(&header.db, header.id(), &header.members).await {
             Ok(segment) => Ok(HistoryRead::Held(segment)),
-            Err(Refusal::Trimmed { base }) => {
-                if base <= at {
-                    return Err(Refusal::Corrupted);
-                }
-                Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }))
-            }
-            Err(Refusal::Punctured) => {
-                classify_punctured_extent(
-                    Some(self.segment_keys.as_ref()), &self.db, header.id(), header.base, checkpoint.through, at,
-                ).await.map(PuncturedExtent::into_history_read)
+            Err(Refusal::Trimmed { base }) => trimmed_release(at, base).map(HistoryRead::Released),
+            Err(refusal @ (Refusal::Punctured | Refusal::Lapsed)) => {
+                tombstoned_extent(&refusal, header.id(), header.base, checkpoint.through, at)
+                    .map(TombstonedExtent::into_history_read)
             }
             Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
                 from: at,
@@ -2273,22 +2260,15 @@ impl DatabaseLog {
         match self.segments.predecessor(current).await {
             Ok(Some(older)) => Ok(HistoryHolding::Segment { segment: older, end: Some(*end) }),
             Ok(None) => Err(Refusal::Unreachable),
-            Err(Refusal::Trimmed { base: trim_base }) => {
-                if trim_base <= *base {
-                    return Err(Refusal::Corrupted);
-                }
-                Ok(HistoryHolding::Released(HistoryRelease::Trimmed { through: Lsn(trim_base.0 - 1) }))
-            }
-            Err(Refusal::Punctured) => {
+            Err(Refusal::Trimmed { base: trim_base }) => trimmed_release(*base, trim_base).map(HistoryHolding::Released),
+            Err(refusal @ (Refusal::Punctured | Refusal::Lapsed)) => {
                 if !current.db().same_database(&self.db) {
                     return Err(Refusal::InvalidBasis);
                 }
                 if let Some(through) = logkeeper_contract::puncture_coverage(current, *end)? {
                     return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through }));
                 }
-                classify_punctured_extent(
-                    Some(self.segment_keys.as_ref()), &self.db, *id, *base, *end, (*base).min(*end),
-                ).await.map(PuncturedExtent::into_history_holding)
+                tombstoned_extent(&refusal, *id, *base, *end, (*base).min(*end)).map(TombstonedExtent::into_history_holding)
             }
             Err(Refusal::NotFound) => Ok(HistoryHolding::Lost(HistoryLoss {
                 from: *base,
@@ -2304,9 +2284,7 @@ impl DatabaseLog {
     pub async fn classify_segment_read_refusal<T>(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: Refusal,
     ) -> ReadResult<HistoryRead<T>> {
-        classify_segment_read_refusal_with_keys(
-            self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, segment, at, segment_end, refusal,
-        ).await
+        classify_read_refusal(self.segments.as_ref(), segment, at, segment_end, refusal).await
     }
 
     /// Reads the latest batch seal in the Hot segment selected by `observed`.
@@ -2328,7 +2306,7 @@ impl DatabaseLog {
             parked => {
                 let Some(checkpoint) = parked.checkpoint() else { return Ok(HeldSegment::Undescribed) };
                 let header = checkpoint.genesis();
-                match self.segments.genesis(header.id(), &header.members).await {
+                match self.segments.genesis(&header.db, header.id(), &header.members).await {
                     Ok(segment) => (segment, HeldSegment::Sealed),
                     Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
                     Err(refusal) => return Err(refusal),
@@ -2345,7 +2323,7 @@ impl DatabaseLog {
                 },
                 logkeeper_contract::Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) => {
                     let header = checkpoint.genesis();
-                    match self.segments.genesis(header.id(), &header.members).await {
+                    match self.segments.genesis(&header.db, header.id(), &header.members).await {
                         Ok(older) => older,
                         Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
                         Err(refusal) => return Err(refusal),
@@ -2374,12 +2352,10 @@ impl DatabaseLog {
             current = match self.segments.predecessor(&segment).await {
                 Ok(older) => older,
                 Err(Refusal::Trimmed { base: trim_base }) => {
-                    if trim_base <= base {
-                        return Err(Refusal::Corrupted);
-                    }
+                    trimmed_release(base, trim_base)?;
                     None
                 }
-                Err(Refusal::NotFound | Refusal::Punctured) => None,
+                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => None,
                 Err(error) => return Err(error),
             };
         }
@@ -2388,7 +2364,7 @@ impl DatabaseLog {
 
     /// Classifies what `head`'s predecessor chain holds for `at` using authentic keeper and key-home evidence.
     pub async fn segment_holding_from(&self, head: &Head, at: Lsn) -> ReadResult<HistoryHolding> {
-        resolve_history_holding(self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, head, at).await
+        resolve_history_holding(self.segments.as_ref(), &self.db, head, at).await
     }
 
     /// Checks a head of this database as read ([`Head::check_basis`]), each checkpoint's evidence under the verifier.
@@ -2405,10 +2381,6 @@ impl DatabaseLog {
         }
         head.check_basis(&self.db, verifier)
     }
-}
-
-fn is_non_empty_extent(base: Lsn, end: Lsn) -> bool {
-    logkeeper_contract::is_non_empty_segment(base.0, end.0)
 }
 
 pub(crate) fn segment_key_state_from_observation(
@@ -2445,7 +2417,7 @@ pub(crate) async fn observe_key_state(
 }
 
 pub(crate) async fn resolve_history_holding(
-    segments: &dyn SegmentReads, segment_keys: Option<&dyn SegmentKeys>, db: &DbRef, head: &Head, at: Lsn,
+    segments: &dyn SegmentReads, db: &DbRef, head: &Head, at: Lsn,
 ) -> ReadResult<HistoryHolding> {
     let (mut segment, mut segment_end) = match head {
         Head::Hot { genesis, .. } => (SegmentRef::new(genesis.clone()), None),
@@ -2457,21 +2429,15 @@ pub(crate) async fn resolve_history_holding(
                 return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through: head.recorded() }));
             };
             let header = checkpoint.genesis();
-            match segments.genesis(header.id(), &header.members).await {
+            match segments.genesis(&header.db, header.id(), &header.members).await {
                 Ok(segment) => (segment, Some(checkpoint.through)),
-                Err(Refusal::Trimmed { base }) => {
-                    if base <= at {
-                        return Err(Refusal::Corrupted);
-                    }
-                    return Ok(HistoryHolding::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }));
-                }
-                Err(Refusal::Punctured) => {
+                Err(Refusal::Trimmed { base }) => return trimmed_release(at, base).map(HistoryHolding::Released),
+                Err(refusal @ (Refusal::Punctured | Refusal::Lapsed)) => {
                     if !header.db.same_database(db) {
                         return Err(Refusal::InvalidBasis);
                     }
-                    return classify_punctured_extent(
-                        segment_keys, db, header.id(), header.base, checkpoint.through, at,
-                    ).await.map(PuncturedExtent::into_history_holding);
+                    return tombstoned_extent(&refusal, header.id(), header.base, checkpoint.through, at)
+                        .map(TombstonedExtent::into_history_holding);
                 }
                 Err(Refusal::NotFound) => {
                     return Ok(HistoryHolding::Lost(HistoryLoss {
@@ -2499,22 +2465,16 @@ pub(crate) async fn resolve_history_holding(
                 segment_end = Some(pred_end);
             }
             Ok(None) => return Err(Refusal::Unreachable),
-            Err(Refusal::Trimmed { base }) => {
-                if base <= at {
-                    return Err(Refusal::Corrupted);
-                }
-                return Ok(HistoryHolding::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }));
-            }
-            Err(Refusal::Punctured) => {
+            Err(Refusal::Trimmed { base }) => return trimmed_release(at, base).map(HistoryHolding::Released),
+            Err(refusal @ (Refusal::Punctured | Refusal::Lapsed)) => {
                 if !segment.db().same_database(db) {
                     return Err(Refusal::InvalidBasis);
                 }
                 if let Some(through) = logkeeper_contract::puncture_coverage(&segment, at)? {
                     return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through }));
                 }
-                return classify_punctured_extent(
-                    segment_keys, db, pred_id, pred_base, pred_end, at,
-                ).await.map(PuncturedExtent::into_history_holding);
+                return tombstoned_extent(&refusal, pred_id, pred_base, pred_end, at)
+                    .map(TombstonedExtent::into_history_holding);
             }
             Err(Refusal::NotFound) => {
                 return Ok(HistoryHolding::Lost(HistoryLoss {
@@ -2529,28 +2489,18 @@ pub(crate) async fn resolve_history_holding(
     Ok(HistoryHolding::Segment { segment, end: segment_end })
 }
 
+/// A key-home failure as the log's anomaly, through the one reading of it (`Refusal::from`): a retired or missing key
+/// is never an outage.
 fn segment_key_error_to_anomaly(error: logkeeper_contract::SegmentKeyError) -> Anomaly {
-    use logkeeper_contract::SegmentKeyError;
-
-    let refusal = match error {
-        SegmentKeyError::Busy(_) => Refusal::Busy,
-        SegmentKeyError::Conflict => Refusal::SegmentKeyConflict,
-        SegmentKeyError::Denied { operation, object } => Refusal::StorageDenied { operation, object },
-        SegmentKeyError::Corrupt(_) => Refusal::Corrupted,
-        SegmentKeyError::Invalid(_) => Refusal::InvalidSegmentKey,
-        SegmentKeyError::Punctured | SegmentKeyError::NotFound | SegmentKeyError::Unavailable(_) => {
-            Refusal::Unreachable
-        }
-    };
-    crate::log_error(refusal)
+    crate::log_error(Refusal::from(error))
 }
 
-enum PuncturedExtent {
+enum TombstonedExtent {
     Released(HistoryRelease),
     Lost(HistoryLoss),
 }
 
-impl PuncturedExtent {
+impl TombstonedExtent {
     fn into_history_holding(self) -> HistoryHolding {
         match self {
             Self::Released(release) => HistoryHolding::Released(release),
@@ -2566,75 +2516,56 @@ impl PuncturedExtent {
     }
 }
 
-/// Classifies a quorum `Refusal::Punctured` on a fenced segment extent `[base..=end]`
-/// using Logkeeper's domain-scoped `observe_key_state` directly.
-///
-/// Absent key service (`segment_keys == None`) fails closed with `Refusal::Unreachable` (never
-/// guesses `Dropped`). Only positive two-region `SegmentKeyState::Tombstoned` proves `Dropped`;
-/// `Live` -> `BrokenEmptyPredecessor` for an empty extent or `UncoveredTombstone` otherwise, `Missing` -> `AbsentSegmentKey`, `Unsettled` -> `Refusal::Busy`,
-/// and `Inaccessible(refusal)` propagates `refusal`.
-async fn classify_punctured_extent(
-    segment_keys: Option<&dyn SegmentKeys>,
-    db: &DbRef,
-    segment: SegmentId,
-    base: Lsn,
-    end: Lsn,
-    at: Lsn,
-) -> ReadResult<PuncturedExtent> {
-    if end.0.saturating_add(1) < base.0 || base.0 == 0 {
-        return Err(Refusal::Corrupted);
-    }
-    let Some(keys) = segment_keys else {
-        return Err(Refusal::Unreachable);
-    };
-    match observe_key_state(keys, &db.pool.domain, db.db, segment).await {
-        SegmentKeyState::Tombstoned => {
-            Ok(PuncturedExtent::Released(HistoryRelease::Dropped { segment, through: end }))
-        }
-        SegmentKeyState::Live if !is_non_empty_extent(base, end) => Ok(PuncturedExtent::Lost(HistoryLoss {
-            from: at,
-            to: end.max(at),
-            evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment },
-        })),
-        SegmentKeyState::Live => Ok(PuncturedExtent::Lost(HistoryLoss {
-            from: at,
-            to: end.max(at),
-            evidence: HistoryLossEvidence::UncoveredTombstone { segment },
-        })),
-        SegmentKeyState::Missing => Ok(PuncturedExtent::Lost(HistoryLoss {
-            from: at,
-            to: end.max(at),
-            evidence: HistoryLossEvidence::AbsentSegmentKey { segment },
-        })),
-        SegmentKeyState::Unsettled => Err(Refusal::Busy),
-        SegmentKeyState::Inaccessible(refusal) => Err(refusal),
+/// What a `Trimmed { base }` refusal of a read at `at`, inside a fenced extent, establishes. Logkeeper's
+/// `law::trimmed_read` reads every trim at the CutView floor `base - 1`, which is at most the segment's committed end:
+/// below the floor (`at < base`) the position is released to the root that covered the trim. At or above it the
+/// keepers would have trimmed past the fenced end that bounds `at`, which the trim law forbids: `Corrupted`.
+fn trimmed_release(at: Lsn, base: Lsn) -> ReadResult<HistoryRelease> {
+    if at < base {
+        Ok(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) })
+    } else {
+        Err(Refusal::Corrupted)
     }
 }
 
-pub(crate) async fn classify_segment_read_refusal_with_keys<T>(
+/// What a decided tombstone refusal of the fenced extent `[base..=end]` of `segment` establishes for `at`. Logkeeper's
+/// reader decided it once, by the key home's verdict (`logkeeper_law::tombstone_cause`): `Punctured` is a drop that
+/// `admit_drop` covered through `end`; `Lapsed` is a keepers' lease that ended under an unretired key, which nothing
+/// covers. A pending retirement never reaches here: the reader answers it `Unreachable`.
+fn tombstoned_extent(
+    refusal: &Refusal, segment: SegmentId, base: Lsn, end: Lsn, at: Lsn,
+) -> ReadResult<TombstonedExtent> {
+    if end.0.saturating_add(1) < base.0 || base.0 == 0 {
+        return Err(Refusal::Corrupted);
+    }
+    match refusal {
+        Refusal::Punctured => Ok(TombstonedExtent::Released(HistoryRelease::Dropped { segment, through: end })),
+        Refusal::Lapsed => Ok(TombstonedExtent::Lost(HistoryLoss {
+            from: at,
+            to: end.max(at),
+            evidence: HistoryLossEvidence::Lapsed { segment },
+        })),
+        other => Err(other.clone()),
+    }
+}
+
+pub(crate) async fn classify_read_refusal<T>(
     segments: &dyn SegmentReads,
-    segment_keys: Option<&dyn SegmentKeys>,
-    db: &DbRef,
     segment: &SegmentRef,
     at: Lsn,
     segment_end: Option<Lsn>,
     refusal: Refusal,
 ) -> ReadResult<HistoryRead<T>> {
     match refusal {
-        Refusal::Trimmed { base } => {
-            if base <= at {
-                return Err(Refusal::Corrupted);
-            }
-            Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) }))
-        }
-        Refusal::Punctured => {
+        // Past the end the trim names (`law::TrimmedRead::PastEnd`): an unfenced segment has not committed `at` yet.
+        Refusal::Trimmed { base } if base <= at && segment_end.is_none_or(|end| at > end) => Ok(HistoryRead::Uncommitted),
+        Refusal::Trimmed { base } => trimmed_release(at, base).map(HistoryRead::Released),
+        refusal @ (Refusal::Punctured | Refusal::Lapsed) => {
             let Some(end) = segment_end else {
-                // An active hot segment's deleted/unavailable key or tombstone is never a covered release.
-                return Err(Refusal::Punctured);
+                // An active hot segment's tombstone is never a covered release.
+                return Err(refusal);
             };
-            classify_punctured_extent(
-                segment_keys, db, segment.id, segment.genesis.base, end, at,
-            ).await.map(PuncturedExtent::into_history_read)
+            tombstoned_extent(&refusal, segment.id, segment.genesis.base, end, at).map(TombstonedExtent::into_history_read)
         }
         Refusal::NotFound => {
             if let Some(end) = segment_end {
@@ -2701,12 +2632,7 @@ mod history_holding_tests {
     use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 
     #[tokio::test]
-    async fn resolve_history_holding_fails_closed_without_key_service_and_separates_absent_unsettled_moved_and_inaccessible() {
-        use logkeeper_contract::{
-            DbId, DomainId, Key32, ObjectOperation, PoolId, PoolName, SegmentKeyObservationError,
-        };
-        use logkeeper_testkit::MemorySegmentKeys;
-
+    async fn a_tombstoned_predecessor_is_released_when_punctured_lost_when_lapsed_and_never_re_read_at_the_key_home() {
         let db = Uuid::from_u128(903);
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
@@ -2736,117 +2662,48 @@ mod history_holding_tests {
         let s1 = first.value.segment().unwrap();
         w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])])
             .unwrap().await.unwrap();
-        // Live move to pool-q: S2 is created in pool-q while S1's key stays wrapped under pool-p.
         let Sealed::Hot { head: second, writer: _w2 } = log_q.heads.seal(
             SealEnvelope::new(&log_q.db, first.version, Next::Move { to: log_q.db.pool.clone() }),
         ).await.unwrap() else { unreachable!() };
 
-        // 1. Absent key service (`segment_keys == None`) on Punctured predecessor MUST fail closed
-        // (`Err(Refusal::Unreachable)`), never guessing `HistoryRelease::Dropped` (C12-12).
-        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        assert_eq!(
-            resolve_history_holding(faults_q.as_ref(), None, &log_q.db, &second.value, Lsn(1)).await,
-            Err(Refusal::Unreachable)
-        );
-
-        // 2. Moved pool (C12-11): S1's key is still live under pool-p while queried from pool-q
-        // with punctured genesis -> `UncoveredTombstone` (NOT `Corrupted`!).
-        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        assert_eq!(
-            log_q.segment_holding_from(&second.value, Lsn(1)).await,
-            Ok(HistoryHolding::Lost(HistoryLoss {
-                from: Lsn(1),
-                to: Lsn(1),
-                evidence: HistoryLossEvidence::UncoveredTombstone { segment: s1.id },
-            }))
-        );
-
-        // 3. Absent key (C12-13, F12-05 #2): fresh domain key home with no entry for S1 ->
-        // `AbsentSegmentKey` (distinct from live `UncoveredTombstone`, never `Dropped`).
-        let empty_keys = MemorySegmentKeys::for_domain(logkeeper_testkit::test_domain());
-        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        assert_eq!(
-            resolve_history_holding(faults_q.as_ref(), Some(&empty_keys), &log_q.db, &second.value, Lsn(1)).await,
-            Ok(HistoryHolding::Lost(HistoryLoss {
-                from: Lsn(1),
-                to: Lsn(1),
-                evidence: HistoryLossEvidence::AbsentSegmentKey { segment: s1.id },
-            }))
-        );
-
-        // 4. One-region partial tombstone (`Unsettled`) -> `Err(Refusal::Busy)` (neither Dropped nor Lost).
-        keys.mark_unsettled_retirement(&log_p.db, s1.id);
-        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        assert_eq!(
-            log_q.segment_holding_from(&second.value, Lsn(1)).await,
-            Err(Refusal::Busy)
-        );
-
-        // 5. Key-home outage / denial / divergence / foreign domain propagate exact refusals.
-        for (override_err, expected) in [
-            (SegmentKeyObservationError::Unavailable("outage".into()), Refusal::Unreachable),
-            (
-                SegmentKeyObservationError::Denied {
-                    operation: ObjectOperation::Get,
-                    object: "keys/domain/db/903/seg/1".into(),
-                },
-                Refusal::StorageDenied {
-                    operation: ObjectOperation::Get,
-                    object: "keys/domain/db/903/seg/1".into(),
-                },
-            ),
-            (SegmentKeyObservationError::Diverged("mismatch".into()), Refusal::Corrupted),
-            (SegmentKeyObservationError::Invalid("foreign".into()), Refusal::InvalidSegmentKey),
-        ] {
-            keys.set_observe_override(log_q.db.db, s1.id, Some(Err(override_err)));
-            faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-            assert_eq!(log_q.segment_holding_from(&second.value, Lsn(1)).await, Err(expected));
-        }
-        keys.set_observe_override(log_q.db.db, s1.id, None);
-
-        // 6. Settling both regions via delete proves `Released(Dropped)` even across moved pool-q.
-        keys.delete(&log_p.db, s1.id).await.unwrap();
+        // The key home is live, yet a decided `Punctured` is a drop: RTDB does not ask it again.
         faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
         assert_eq!(
             log_q.segment_holding_from(&second.value, Lsn(1)).await,
             Ok(HistoryHolding::Released(HistoryRelease::Dropped { segment: s1.id, through: Lsn(1) }))
         );
+        // A key retired at the key home does not turn a decided `Lapsed` into a drop either.
+        keys.delete(&log_p.db, s1.id).await.unwrap();
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
+        assert_eq!(
+            resolve_history_holding(faults_q.as_ref(), &log_q.db, &second.value, Lsn(1)).await,
+            Ok(HistoryHolding::Lost(HistoryLoss {
+                from: Lsn(1),
+                to: Lsn(1),
+                evidence: HistoryLossEvidence::Lapsed { segment: s1.id },
+            }))
+        );
+        // A pending retirement reaches RTDB as `Unreachable` and stays a retry, never a release or a loss.
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
+        assert_eq!(log_q.segment_holding_from(&second.value, Lsn(1)).await, Err(Refusal::Unreachable));
 
         let empty = second.value.segment().unwrap();
         let Sealed::Hot { head: third, .. } = log_q.heads.seal(
             SealEnvelope::new(&log_q.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         assert_eq!(empty.genesis.base, Lsn(2));
-        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
         assert_eq!(
             log_q.segment_holding_from(&third.value, Lsn(1)).await,
             Ok(HistoryHolding::Lost(HistoryLoss {
                 from: Lsn(1), to: Lsn(1),
-                evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: empty.id },
+                evidence: HistoryLossEvidence::Lapsed { segment: empty.id },
             }))
         );
-        keys.mark_unsettled_retirement(&log_q.db, empty.id);
-        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        assert_eq!(log_q.segment_holding_from(&third.value, Lsn(1)).await, Err(Refusal::Busy));
-        keys.delete(&log_q.db, empty.id).await.unwrap();
         faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
         assert_eq!(
             log_q.segment_holding_from(&third.value, Lsn(1)).await,
             Ok(HistoryHolding::Released(HistoryRelease::Dropped { segment: empty.id, through: Lsn(1) }))
-        );
-
-        // 7. Foreign domain key home refuses `InvalidSegmentKey` on direct observation.
-        let foreign_keys = MemorySegmentKeys::for_domain(DomainId::new("other-domain").unwrap());
-        let foreign_db = DbRef {
-            cell: CellId::new("test").unwrap(),
-            pool: PoolId::new(DomainId::new("other-domain").unwrap(), PoolName::new("p").unwrap()),
-            db: DbId(db.as_u128()),
-        };
-        foreign_keys.create(&foreign_db, s1.id, HeadVersion(1), &Key32::new([5; 32])).await.unwrap();
-        faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        assert_eq!(
-            resolve_history_holding(faults_q.as_ref(), Some(&foreign_keys), &log_q.db, &second.value, Lsn(1)).await,
-            Err(Refusal::InvalidSegmentKey)
         );
     }
 
@@ -3285,29 +3142,29 @@ mod history_holding_tests {
             Err(Refusal::Unreachable)
         );
 
-        // 4. Empty expired predecessor s2 (base = 2, end = 1) returning Punctured -> BrokenEmptyPredecessor, NEVER Dropped.
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        // 4. Empty predecessor s2 (base = 2, end = 1) whose keepers' lease ended (`Lapsed`) -> Lost, NEVER Dropped.
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
         assert_eq!(
             db_log.segment_holding_from(&third.value, Lsn(1)).await,
             Ok(HistoryHolding::Lost(HistoryLoss {
                 from: Lsn(1),
                 to: Lsn(1),
-                evidence: HistoryLossEvidence::BrokenEmptyPredecessor { segment: s2.id },
+                evidence: HistoryLossEvidence::Lapsed { segment: s2.id },
             }))
         );
 
-        // 5. Non-empty s1 returning Punctured while K_{s1} is STILL LIVE -> UncoveredTombstone (never Dropped).
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        // 5. Non-empty s1 whose tombstones the reader judged `Lapsed` (K_{s1} unretired) -> Lost (never Dropped).
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
         assert_eq!(
             db_log.segment_holding_from(&second.value, Lsn(1)).await,
             Ok(HistoryHolding::Lost(HistoryLoss {
                 from: Lsn(1),
                 to: Lsn(1),
-                evidence: HistoryLossEvidence::UncoveredTombstone { segment: s1.id },
+                evidence: HistoryLossEvidence::Lapsed { segment: s1.id },
             }))
         );
 
-        // 6. After K_{s1} is positively tombstoned in key home, Punctured on non-empty s1 -> Released(Dropped).
+        // 6. A decided `Punctured` (the reader saw K_{s1} retired) on non-empty s1 -> Released(Dropped).
         keys.delete(&db_log.db, s1.id).await.unwrap();
         faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
         assert_eq!(
@@ -3315,8 +3172,8 @@ mod history_holding_tests {
             Ok(HistoryHolding::Released(HistoryRelease::Dropped { segment: s1.id, through: Lsn(1) }))
         );
 
-        // 7. Valid Trimmed { base > at } -> Released(Trimmed), while non-advancing Trimmed { base <= at } -> Corrupted,
-        // and outage propagates Refusal::Unreachable.
+        // 7. Trimmed below the floor (`base > at`) -> Released(Trimmed); a trim past the fenced end bounding `at`
+        // -> Corrupted; past the end of an unfenced segment -> Uncommitted (bug #3's history); outage -> Unreachable.
         assert_eq!(
             db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(1), Some(Lsn(1)), Refusal::Trimmed { base: Lsn(2) }).await,
             Ok(HistoryRead::Released(HistoryRelease::Trimmed { through: Lsn(1) }))
@@ -3324,6 +3181,14 @@ mod history_holding_tests {
         assert_eq!(
             db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(1), Some(Lsn(1)), Refusal::Trimmed { base: Lsn(1) }).await,
             Err(Refusal::Corrupted)
+        );
+        assert_eq!(
+            db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(2), Some(Lsn(1)), Refusal::Trimmed { base: Lsn(2) }).await,
+            Ok(HistoryRead::Uncommitted)
+        );
+        assert_eq!(
+            db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(2), None, Refusal::Trimmed { base: Lsn(2) }).await,
+            Ok(HistoryRead::Uncommitted)
         );
         assert_eq!(
             db_log.classify_segment_read_refusal::<BatchSeal>(&s1, Lsn(1), Some(Lsn(1)), Refusal::Unreachable).await,

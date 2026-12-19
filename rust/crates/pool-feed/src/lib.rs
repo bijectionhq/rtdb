@@ -1193,7 +1193,7 @@ impl PoolFeedVerifier {
         loop {
             let page = match log.segments.seals_after(&segment, end.last, 64).await {
                 Ok(page) if !page.is_empty() => page,
-                Ok(_) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => return Ok(SealStep::Wait),
+                Ok(_) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Lapsed) => return Ok(SealStep::Wait),
                 Err(error) => return Err(error),
             };
             for candidate in page {
@@ -1224,13 +1224,13 @@ impl PoolFeedVerifier {
             let count = (through.0 - from.0 + 1) as usize;
             let mut records = match log.segments.read(&segment, from, count).await {
                 Ok(page) => page.records,
-                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
+                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
                 Err(error) => return Err(rtdb_log::log_anomaly(error)),
             };
             if records.len() != count || records.last().is_none_or(|(position, _)| *position != through) {
                 records = match log.segments.read(&segment, through, 1).await {
                     Ok(page) if page.records.first().is_some_and(|(position, _)| *position == through) => page.records,
-                    Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
+                    Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
                     Err(error) => return Err(rtdb_log::log_anomaly(error)),
                 };
             }

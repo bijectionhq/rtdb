@@ -785,7 +785,7 @@ class ProtocolsShellTests(ShellCase):
              "rtdb_log::HistoryRead::Lost(loss) => return Err(loss.into_anomaly()),",
              "rtdb_log::HistoryRead::Lost(_) => {}"),
             ("unpinned reads refresh only a punctured active nomination",
-             "return self.classify_active_puncture(segment, at).await;", "return Ok(crate::HistoryRead::Uncommitted);"),
+             "return self.classify_active_puncture(segment, at, refusal).await;", "return Ok(crate::HistoryRead::Uncommitted);"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
              "cp.genesis() != &segment.genesis.header() || ", ""),
             ("the fresh head authenticates each link or a sealed local checkpoint",

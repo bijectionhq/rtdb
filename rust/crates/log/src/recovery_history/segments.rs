@@ -139,6 +139,8 @@ impl SegmentShipper {
             let Some(records) = page else {
                 let refusal = match tally.resolve() {
                     ReadOutcome::NotInScope => Refusal::NotInScope,
+                    // Only a non-empty extent is read here, and keepers lapse only empty segments (K6(b)): a
+                    // tombstone quorum on it is a drop, decided without asking the key home again.
                     ReadOutcome::Tombstoned => Refusal::Punctured,
                     ReadOutcome::Trimmed { base } => Refusal::Trimmed { base: Lsn(base) },
                     ReadOutcome::Corrupted => Refusal::Corrupted,

@@ -368,16 +368,17 @@ impl crate::DatabaseLog {
     async fn classify_unpinned_frame_batch_refusal<T>(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: logkeeper_contract::Refusal,
     ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
-        if segment_end.is_none() && matches!(refusal, logkeeper_contract::Refusal::Punctured) {
-            return self.classify_active_puncture(segment, at).await;
+        if segment_end.is_none() && matches!(refusal, logkeeper_contract::Refusal::Punctured | logkeeper_contract::Refusal::Lapsed) {
+            return self.classify_active_puncture(segment, at, refusal).await;
         }
         self.classify_segment_read_refusal(segment, at, segment_end, refusal).await
     }
 
     /// The stale stand still has the nominated genesis even if keepers no longer do.
-    /// Walk from a single fresh authority, checking every intervening fence.
+    /// Walk from a single fresh authority, checking every intervening fence, to the end that the decided
+    /// `tombstoned` refusal (`Punctured` or `Lapsed`, as the reader judged it) is then classified at.
     async fn classify_active_puncture<T>(
-        &self, segment: &SegmentRef, at: Lsn,
+        &self, segment: &SegmentRef, at: Lsn, tombstoned: logkeeper_contract::Refusal,
     ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
         use crate::segment_continuity::SegmentContinuation;
         use logkeeper_contract::{CheckpointEvidence, Head, Predecessor, Refusal, RootBasis};
@@ -389,11 +390,11 @@ impl crate::DatabaseLog {
         self.check_head(&head.value)?;
         let end = match head.value {
             Head::Cold(image) => {
-                let RootBasis::Checkpoint(cp) = image.basis else { return Err(Refusal::Punctured); };
+                let RootBasis::Checkpoint(cp) = image.basis else { return Err(tombstoned.clone()); };
                 if !matches!(&cp.evidence, CheckpointEvidence::Sealed { .. })
                     || cp.genesis() != &segment.genesis.header() || cp.through != image.cut.through
                 {
-                    return Err(Refusal::Punctured);
+                    return Err(tombstoned.clone());
                 }
                 cp.through
             }
@@ -405,7 +406,7 @@ impl crate::DatabaseLog {
                 let mut visited = std::collections::HashSet::new();
                 loop {
                     if current.genesis.base <= at || current.id == segment.id {
-                        return Err(Refusal::Punctured);
+                        return Err(tombstoned.clone());
                     }
                     if !visited.insert(current.id) { return Err(Refusal::Corrupted); }
                     match &current.genesis.predecessor {
@@ -413,7 +414,7 @@ impl crate::DatabaseLog {
                             let prior = match self.predecessor_evidence(&current).await? {
                                 crate::HistoryHolding::Segment { segment, .. } => segment,
                                 crate::HistoryHolding::Lost(loss) => return Ok(crate::HistoryRead::Lost(loss)),
-                                crate::HistoryHolding::Released(_) => return Err(Refusal::Punctured),
+                                crate::HistoryHolding::Released(_) => return Err(tombstoned.clone()),
                             };
                             if !prior.consistent() { return Err(Refusal::Corrupted); }
                             current.genesis.continuation_of(&prior.genesis, None, Some(self.verifier.as_ref()))
@@ -422,17 +423,17 @@ impl crate::DatabaseLog {
                         }
                         Predecessor::Segment { .. } | Predecessor::Checkpoint(_) => {
                             let fenced = current.genesis.continuation_of(&segment.genesis, None, Some(self.verifier.as_ref()))
-                                .map_err(|_| Refusal::Punctured)?;
+                                .map_err(|_| tombstoned.clone())?;
                             break fenced.last;
                         }
-                        Predecessor::Empty | Predecessor::Root { .. } => return Err(Refusal::Punctured),
+                        Predecessor::Empty | Predecessor::Root { .. } => return Err(tombstoned.clone()),
                     }
                 }
             }
-            Head::End { .. } => return Err(Refusal::Punctured),
+            Head::End { .. } => return Err(tombstoned.clone()),
         };
-        if end < at || end > segment.genesis.last_allowed { return Err(Refusal::Punctured); }
-        self.classify_segment_read_refusal(segment, at, Some(end), Refusal::Punctured).await
+        if end < at || end > segment.genesis.last_allowed { return Err(tombstoned.clone()); }
+        self.classify_segment_read_refusal(segment, at, Some(end), tombstoned).await
     }
 
     /// Keep Logkeeper's committed-prefix verification. Decode only the selected RTDB envelope.

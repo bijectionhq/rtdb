@@ -1110,10 +1110,6 @@ class WriterShellTests(ShellCase):
              "settle_reservation(&self.log, Some((seat, self.append))).await?;", ""),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
-        self.check_rejected_replacements(
-            "row-deadline-head", "scoped settlement supplies active key custody before clearing the append",
-            "Some(active.segment_keys().as_ref())", ("None",),
-        )
         for original, replacement in (
             ("crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),", "crate::HistoryRead::Lost(_) => return Err(Refusal::Busy),"),
             ("batch.seal().last == append.at && commitment == append.commitment", "commitment == append.commitment"),

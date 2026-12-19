@@ -1737,7 +1737,7 @@ impl<'a> CollectionRecords<'a> {
             // After wake the head no longer reaches the parked segment through segment links.
             let header = coverage.genesis();
             let described = if header.id() == segment {
-                log.segments.genesis(segment, &header.members).await.map(Some)
+                log.segments.genesis(&log.db, segment, &header.members).await.map(Some)
             } else {
                 log.segment_at_base(segment, Lsn(extent.base)).await
             };
@@ -3480,7 +3480,7 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn genesis<'a>(&'a self, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
+        fn genesis<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
             unimplemented!("clock-only witness test harness")
         }

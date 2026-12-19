@@ -20,7 +20,7 @@ impl EndedLog {
 /// Whether a keeper set leaves a segment undescribed. Silence counts, and it is never evidence that the segment was
 /// dropped: an ended log's keys are deleted by name, and a live log only reports the gap.
 pub(super) fn undescribed(refusal: &Refusal) -> bool {
-    matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. } | Refusal::Unreachable)
+    matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. } | Refusal::Unreachable)
 }
 
 /// One local extent reached from the checked terminal head.
@@ -108,7 +108,7 @@ impl DatabaseLog {
             }
             let previous = match &current.genesis.predecessor {
                 Predecessor::Segment { id, members, base, end, .. } => {
-                    let older = match self.segments.genesis(*id, members).await {
+                    let older = match self.segments.genesis(current.db(), *id, members).await {
                         Ok(older) if older.id == *id && older.genesis.base == *base && older.members() == members.as_slice() => LocalLink::Opened(older),
                         Ok(_) => return Err(Refusal::Corrupted),
                         Err(refusal) if undescribed(&refusal) => LocalLink::Named { id: *id, base: *base },
@@ -128,7 +128,7 @@ impl DatabaseLog {
     }
 
     async fn describe_terminal_segment(&self, header: &SegmentHeader) -> ReadResult<LocalLink> {
-        match self.segments.genesis(header.id(), &header.members).await {
+        match self.segments.genesis(&header.db, header.id(), &header.members).await {
             Ok(segment) if segment.genesis.header() == *header => Ok(LocalLink::Opened(segment)),
             Ok(_) => Err(Refusal::Corrupted),
             Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named { id: header.id(), base: header.base }),

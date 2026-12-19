@@ -185,7 +185,7 @@ async fn walk_through_mode(
             (Predecessor::Segment { .. }, None) => {
                 let older = match reads.predecessor(&segment).await {
                     Ok(Some(older)) => older,
-                    Ok(None) | Err(Refusal::NotFound | Refusal::Punctured) => {
+                    Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
                         return Err(Anomaly::from_code(
                             crate::errors::GENESIS_MISSING,
                             "A segment's predecessor has no readable genesis",

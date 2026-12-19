@@ -177,28 +177,28 @@ impl DatabaseLog {
             Head::Hot { .. } => None,
         };
         decided_row_deadline_roots(
-            self.segments.as_ref(), Some(self.segment_keys.as_ref()), &self.db, head, through, annex, self.verifier.replication(),
+            self.segments.as_ref(), &self.db, head, through, annex, self.verifier.replication(),
         ).await
     }
 }
 
 pub(crate) async fn decided_row_deadline_roots(
-    segments: &dyn SegmentReads, segment_keys: Option<&dyn logkeeper_contract::SegmentKeys>, db: &logkeeper_contract::DbRef,
+    segments: &dyn SegmentReads, db: &logkeeper_contract::DbRef,
     head: &Head, through: Option<Lsn>, annex: &HeadAnnex, replication: logkeeper_contract::Replication,
 ) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
     if through.is_some_and(|end| end < append.at) {
         return Ok(annex.row_deadlines);
     }
-    let (segment, segment_end) = match crate::database_scope::resolve_history_holding(segments, segment_keys, db, head, append.at).await? {
+    let (segment, segment_end) = match crate::database_scope::resolve_history_holding(segments, db, head, append.at).await? {
         crate::HistoryHolding::Segment { segment, end } => (segment, end),
         crate::HistoryHolding::Released(_) => return Err(Refusal::Busy),
         crate::HistoryHolding::Lost(loss) => return Err(loss.into_refusal()),
     };
     let batch = match segments.plain_batch(&segment, append.at).await {
         Ok(batch) => batch,
-        Err(refusal) => match crate::database_scope::classify_segment_read_refusal_with_keys::<logkeeper_contract::PlainBatch>(
-            segments, segment_keys, db, &segment, append.at, segment_end, refusal,
+        Err(refusal) => match crate::database_scope::classify_read_refusal::<logkeeper_contract::PlainBatch>(
+            segments, &segment, append.at, segment_end, refusal,
         ).await? {
             crate::HistoryRead::Held(batch) => batch,
             crate::HistoryRead::Uncommitted => return Err(Refusal::NotFound),
@@ -231,15 +231,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn decided_row_deadline_roots_fails_closed_without_key_service_and_surfaces_history_lost() {
+    async fn decided_row_deadline_roots_keeps_lapsed_lost_dropped_released_and_pending_a_retry() {
         use std::sync::Arc;
         use std::time::Duration;
         use bytes::Bytes;
         use logkeeper_contract::{
             Birth, CellId, Next, NodeId, NoRoots, Replication, Scope, SealEnvelope, Sealed,
-            SegmentKeys as _, WriteError, Writer as _,
+            WriteError, Writer as _,
         };
-        use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemorySegmentKeys};
+        use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
         use crate::{CellLimits, PoolLog};
 
         let db = uuid::Uuid::from_u128(905);
@@ -275,59 +275,40 @@ mod tests {
             RowDeadlineRoots { slots: Some([1; 32]), fired: None },
         );
 
-        // 1. Absent key service (`None`) on Punctured predecessor fails closed with `Unreachable` (never `Busy`).
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        assert_eq!(
-            decided_row_deadline_roots(
-                faults.as_ref(), None, &db_log.db, &second.value, None, &annex, Replication::Standard,
-            ).await,
-            Err(Refusal::Unreachable)
-        );
-
-        // 2. Quorum-missing predecessor returns `JudgeRefused("rtdb/history-lost")`, NEVER `Refusal::NotFound`.
+        // 1. Quorum-missing predecessor returns `JudgeRefused("rtdb/history-lost")`, NEVER `Refusal::NotFound`.
         faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::NotFound));
         let lost = decided_row_deadline_roots(
-            faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+            faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
         ).await.unwrap_err();
         assert_eq!(crate::log_error(lost.clone()).code, crate::errors::HISTORY_LOST);
         assert_eq!(crate::log_anomaly(lost).code, crate::errors::HISTORY_LOST);
 
-        // 3. Punctured predecessor with still-live key -> `HISTORY_LOST` (`UncoveredTombstone`).
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        let uncovered = decided_row_deadline_roots(
-            faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+        // 2. A predecessor whose keepers' lease ended under an unretired key (`Lapsed`) -> `HISTORY_LOST`.
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
+        let lapsed = decided_row_deadline_roots(
+            faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
         ).await.unwrap_err();
-        assert_eq!(crate::log_error(uncovered).code, crate::errors::HISTORY_LOST);
+        assert_eq!(crate::log_error(lapsed).code, crate::errors::HISTORY_LOST);
 
-        // 4. Punctured predecessor with absent key -> `HISTORY_LOST` (`AbsentSegmentKey`).
-        let empty_keys = MemorySegmentKeys::for_domain(logkeeper_testkit::test_domain());
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        let absent = decided_row_deadline_roots(
-            faults.as_ref(), Some(&empty_keys), &db_log.db, &second.value, None, &annex, Replication::Standard,
-        ).await.unwrap_err();
-        assert_eq!(crate::log_error(absent).code, crate::errors::HISTORY_LOST);
+        // 3. A pending retirement (`Unreachable`) stays a retry, neither lost nor dropped.
+        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
+        assert_eq!(
+            decided_row_deadline_roots(
+                faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
+            ).await,
+            Err(Refusal::Unreachable)
+        );
 
-        // 5. One-region partial tombstone (`Unsettled`) -> `Refusal::Busy` (retryable, neither lost nor dropped).
-        keys.mark_unsettled_retirement(&db_log.db, s1.id);
+        // 4. A decided drop (`Punctured`) -> `Refusal::Busy` (`Released::Dropped`).
         faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
         assert_eq!(
             decided_row_deadline_roots(
-                faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+                faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
             ).await,
             Err(Refusal::Busy)
         );
 
-        // 6. Positively retired key (`Tombstoned`) -> `Refusal::Busy` (`Released::Dropped`).
-        keys.delete(&db_log.db, s1.id).await.unwrap();
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
-        assert_eq!(
-            decided_row_deadline_roots(
-                faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
-            ).await,
-            Err(Refusal::Busy)
-        );
-
-        // 7. Uncommitted position on active Hot segment (`at > query.commit`) still returns `Refusal::NotFound`
+        // 5. Uncommitted position on active Hot segment (`at > query.commit`) still returns `Refusal::NotFound`
         // so `settle_acknowledged_row_deadline_append` retries genuinely in-flight commit beacons.
         annex.row_deadline_append = RowDeadlineAppend::new(
             Lsn(2),
@@ -336,7 +317,7 @@ mod tests {
         );
         assert_eq!(
             decided_row_deadline_roots(
-                faults.as_ref(), Some(keys.as_ref()), &db_log.db, &second.value, None, &annex, Replication::Standard,
+                faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
             ).await,
             Err(Refusal::NotFound)
         );
