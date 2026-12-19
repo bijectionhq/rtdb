@@ -133,10 +133,9 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
         assert_eq!(heads.load(Relaxed), before);
         assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
 
-        // The first whole millisecond at which Logkeeper's rule no longer grants the lease.
+        // No head lease outlasts the keepers' quiet window, whatever rates the acknowledging keepers signed.
         let quiet = Duration::from_micros(writer.db_log.quiet_micros());
-        let lapsed = (1..).map(Duration::from_millis).find(|elapsed| !logkeeper_contract::head_lease_holds(*elapsed, quiet)).unwrap();
-        monotonic.sleep(lapsed).await;
+        monotonic.sleep(quiet).await;
         writer.require_scope(epoch.0).await.unwrap();
         assert_eq!(heads.load(Relaxed), before + 1);
         assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);

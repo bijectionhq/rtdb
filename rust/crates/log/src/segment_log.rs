@@ -266,10 +266,12 @@ impl SeatedLog {
         Ok(())
     }
 
-    /// Whether this writer holds its head lease against the cell's quiet window and actual `ClockBounds::max_rate_ppm`
-    /// ([`crate::seat::Seat::has_head_lease_with_rate`]).
+    /// Whether this writer holds its head lease against the cell's quiet window ([`crate::seat::Seat::has_head_lease`]).
+    /// The keepers' clocks are judged on the rate they signed on the acknowledgement the lease runs from; this host's
+    /// lease clock on the pool's active policy floor, the rate this host is deployed under (X-5). The pool's envelope
+    /// of observed keeper bounds never stands in for the acknowledging keepers' own.
     pub fn has_head_lease(&self) -> bool {
-        self.writer.has_head_lease_with_rate(self.log.limits.quiet(), self.log.clock_bounds().max_rate_ppm)
+        self.writer.has_head_lease(self.log.limits.quiet(), self.log.policy_floor().max_rate_ppm)
     }
 
     /// The epoch a scope check of this writer is judged at, and whether this writer still owns the head. Under the head

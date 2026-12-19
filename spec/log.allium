@@ -540,7 +540,9 @@ rule HeadLeaseExcludesASuccessorFence {
     -- A serving writer may confirm a linearizable read at its applied head with no Logkeeper round only while it holds the head lease (log/src/seat.rs has_head_lease).
     -- The lease runs from the local send of the latest quorum-acknowledged append on the current segment, never from the acknowledgement's receipt, on a lease clock that counts host suspension.
     -- Logkeeper owns the rule (logkeeper_contract::head_lease_holds over law::head_lease_holds, CONTRACT §5 "Writer authority and the head lease"); RTDB keeps no copy of the margin.
-    -- Premises: rtdb.allium Provider contract LK-12 (L-quiet with the holder clause), LK-13 (rate bound on a suspend-counting lease clock, law LEASE_RATE_PPM) and LK-14 (send instant); external X-5, X-6. The margin ceil(q / 500) plus 1 ms timer precision covers the q (1 - d) / (1 + d) bound.
+    -- The keepers' rate is per answer: signed_rate_ppm is the largest max_rate_ppm the members that acknowledged the append the lease runs from signed on that acknowledgement (VerifiedAppend::acknowledged_clock_bounds, kept with the send in log/src/seat.rs LeaseSend), never the pool's envelope of observed bounds; holder_rate_ppm is this host's lease-clock rate, the pool's policy floor (log/src/segment_log.rs SeatedLog::has_head_lease).
+    -- A later send keeps its own acknowledgement's bounds, since a successor's fence quorum meets the members that acknowledged it; two acknowledgements of one send instant join.
+    -- Premises: rtdb.allium Provider contract LK-12 (L-quiet with the holder clause), LK-13 (each clock within its own rate over one quiet window, on a suspend-counting lease clock) and LK-14 (send instant); external X-5, X-6. The shared keeper's silence is at most elapsed / (1 - holder - signed); worst_us is that bound rounded up (Logkeeper Lean Logkeeper.ProtocolBasis.headLeaseHoldsUs_excludes_silent_fence).
     -- A fence seen, an unknown append or a pending reseal ends the lease at once.
     -- A late verified append reply arriving after the sending stand was fenced, marked unknown, rolled, or withdrawn never extends any head lease (`log/src/seat.rs` `Seat::send_on`).
     -- A holder fence (HolderFence) exists only once this writer is broken Fenced: Logkeeper WriterCore::relinquish breaks and signs under one hold of the writer's state lock, and only Lifecycle::holder_fence of a writer broken Fenced signs.
@@ -548,11 +550,11 @@ rule HeadLeaseExcludesASuccessorFence {
     -- Response side (13 F13-8): a leased read answers the applied head as of that judgment, which the writer's single actor holds between append groups, and the read was invoked before the judgment; its response may reach the client after a successor commits, which is linearizable at the judgment.
     -- This holds on every path that reaches Logkeeper's fence_recover while this process holds the writer: a seal over the Hot head (a park, a move fence, a self-seal), Writer::reseal (Seat::roll, Seat::recover_append, Seats::roll after withdraw) and Maintenance::fence; none needs a write hold of the seat's capability for it (13 N-K).
     -- The scope checks share one lease-or-observe owner (log/src/segment_log.rs SeatedLog::head_epoch); they bear no SerialHistory safety: keepers refuse a stale epoch's appends whatever the writer believes.
-    when: HeadLeaseJudged(seat, elapsed_us, quiet_us, margin_us, fence_seen, unknown_seen, needs_reseal, leased)
-    requires: margin_us * 500 >= quiet_us
-    requires: margin_us >= 1000
+    when: HeadLeaseJudged(seat, elapsed_us, quiet_us, holder_rate_ppm, signed_rate_ppm, worst_us, fence_seen, unknown_seen, needs_reseal, leased)
+    requires: holder_rate_ppm + signed_rate_ppm < 1000000
+    requires: worst_us * (1000000 - holder_rate_ppm - signed_rate_ppm) >= elapsed_us * 1000000
     ensures:
-        leased == (elapsed_us + margin_us < quiet_us and not fence_seen and not unknown_seen and not needs_reseal)
+        leased == (worst_us + 1000 < quiet_us and not fence_seen and not unknown_seen and not needs_reseal)
 }
 
 rule DeclaredLossRestsOnItsCertificate {
