@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use logkeeper_contract::{
-    DeadlineVerdict, Observed, Verdict as Settled, arm_deadline, judge_witness, meet_ceiling, meet_floor, observe_verdict, witness_before,
-    witness_passed,
+    DeadlineVerdict, Observed, Verdict as Settled, arm_deadline, claim_survives_loss, judge_witness, meet_ceiling, meet_floor,
+    observe_verdict, witness_before, witness_passed,
 };
 
 /// One law a storage oracle checks.
@@ -375,6 +375,42 @@ impl<D: Clone + PartialEq + fmt::Debug> SettlementWatch<D> {
             Some(claim) => violated(Law::Settlement, format!("claim {claim} was revoked after it was decided and raised no incident")),
         }
     }
+}
+
+/// One tail a process served before its segment's end: the database, the highest position served (the kept claim,
+/// which implies every lower one), and the frontier of the database's declared loss, if one was declared.
+pub struct ServedTailObservation {
+    pub db: u128,
+    pub served_through: u64,
+    pub frontier: Option<u64>,
+}
+
+/// One incident per revocation (history 3, Phase 19 F15 item 2): `RTDB.System.Sim.settlementWatch` over the tails a
+/// process served and the incidents it raised through its one sink (`rtdb_log::served::Revocations::raised`, as
+/// `(database, claim position)`). Each served tail is a decided line; a declared loss reads it again, revoked exactly
+/// when the claim is above the frontier (`logkeeper_contract::claim_survives_loss`, Lean
+/// `Settlement.Frontier.survives_iff`); and every raised incident must be owed by one such revocation, once
+/// (`Settlement.Frontier.served_settles`, `Writer.incident_once`). Zero incidents for a revoked tail and two for one
+/// are both violations, and so is an incident for a claim the loss kept.
+pub fn revocations(served: &[ServedTailObservation], raised: &[(u128, u64)]) -> Verdict {
+    let claim = |db: u128, position: u64| format!("{db:032x}@{position}");
+    let mut watch = SettlementWatch::default();
+    for tail in served {
+        let line = claim(tail.db, tail.served_through);
+        watch.observe(&line, Settled::Decided(tail.served_through))?;
+        if let Some(frontier) = tail.frontier {
+            let read = if claim_survives_loss(frontier, tail.served_through) {
+                Settled::Decided(tail.served_through)
+            } else {
+                Settled::Revoked
+            };
+            watch.observe(&line, read)?;
+        }
+    }
+    for (db, position) in raised {
+        watch.incident(&claim(*db, *position))?;
+    }
+    watch.settled()
 }
 
 /// `RTDB.System.Sim.splitReads`: every read of one section at one cut answers the same through every split it was read
@@ -825,6 +861,22 @@ mod controls {
         let mut stale = LeaseProbe::default();
         assert_eq!(law_of(stale.observe("s", 100, 110, 7, 100, 111, holds(110), ended(100))), None);
         assert_eq!(law_of(stale.observe("u", 600_200, 600_210, 7, 600_200, 600_211, holds(110), ended(600_200))), Some(Law::Lease));
+    }
+
+    /// One incident per revocation: none for a revoked tail, two for one, or one for a tail the loss kept are each
+    /// rejected (`silent_revocation_rejected`, `second_incident_rejected`, `incident_without_revocation_rejected`).
+    #[test]
+    fn a_revocation_with_zero_or_two_incidents_rejected() {
+        let served = [
+            ServedTailObservation { db: 1, served_through: 7, frontier: Some(5) },
+            ServedTailObservation { db: 1, served_through: 4, frontier: Some(5) },
+            ServedTailObservation { db: 2, served_through: 9, frontier: None },
+        ];
+        assert_eq!(law_of(revocations(&served, &[(1, 7)])), None);
+        assert_eq!(law_of(revocations(&served, &[])), Some(Law::Settlement));
+        assert_eq!(law_of(revocations(&served, &[(1, 7), (1, 7)])), Some(Law::Settlement));
+        assert_eq!(law_of(revocations(&served, &[(1, 7), (1, 4)])), Some(Law::Settlement));
+        assert_eq!(law_of(revocations(&served, &[(1, 7), (2, 9)])), Some(Law::Settlement));
     }
 
     /// The Rust image of `split_disagreement_rejected`.

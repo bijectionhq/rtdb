@@ -547,6 +547,8 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
 //    time t, since the park's own records are no batches.
 // 4. The successor serves exactly the writes at or below that cut, and once it has served the lost database answers no
 //    read, judged by `storage_law::declared_loss` (`DeclaredLoss`, `RTDB.System.Sim.survivingPrefix`).
+// 5. Once a checked head of D is read, the process has raised exactly one incident for the tail it served through the
+//    lost write, judged by `storage_law::revocations` over `Revocations::raised` (history 3).
 // Must NOT happen: a prefix past the checkpoint, which the successor does not hold; a read the lost database answers
 // after its successor served.
 #[tokio::test(flavor = "multi_thread")]
@@ -593,6 +595,23 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
         lost_answered_after: lost_answered_after.as_ref(),
     };
     if let Err(violation) = storage_law::declared_loss(&observed) {
+        panic!("{violation}");
+    }
+
+    // One incident per revocation (`storage_law::revocations`, `RTDB.System.Sim.settlementWatch`): the writer served the
+    // unended tail through `lost_at` before the loss, so once a checked head of D is read the process raises exactly one
+    // incident for it through its one sink (`Revocations::raised`), since `lost_at` lies above the frontier `position`.
+    let _ = node.log().lost_end(db.0).await;
+    let served = [storage_law::ServedTailObservation { db: db.0.as_u128(), served_through: lost_at, frontier: Some(position) }];
+    let raised: Vec<(u128, u64)> = node
+        .log()
+        .revocations()
+        .raised()
+        .into_iter()
+        .filter(|(raised_db, _)| *raised_db == db.0)
+        .map(|(raised_db, incident)| (raised_db.as_u128(), incident.claim.position.0))
+        .collect();
+    if let Err(violation) = storage_law::revocations(&served, &raised) {
         panic!("{violation}");
     }
     node.kill().await;
