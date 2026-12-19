@@ -278,6 +278,150 @@ theorem different_quorums_can_recover_different_unacknowledged_tails :
     let accepted := fun keeper : Nat => if keeper = 0 then 11 else 10
     fenceEnd accepted .zeroOne = 11 ∧ fenceEnd accepted .oneTwo = 10 := by decide
 
+/-! ## One seat lifecycle, as residency judges it
+
+`SeatPhase` (`writer/src/pipeline/seat.rs`) and its single residency projection `SeatOccupancy`
+(`spec/writer.allium` Seat lifecycle). Which phase a failure leaves the writer in, over every schedule, is lane 01's
+`RTDB.System.Multi.Schedule` (`settled`, `serving_not_owed`, `recovering_armed`, `retry_progress`, `fence_withdraws`,
+with controls `Schedule.Control.roll_strands` for `9f760b4312` and `idle_unarmed`, `fence_stranded` for `7b1fb9d5c8`);
+`WriterSettled` below is what those laws give a phase, taken as a hypothesis rather than modelled again.
+This section proves the residency half: every verdict the node residency takes over a held seat is a function of its
+occupancy, so a settled writer's seat is released, redirected, or held by a writer that serves or retries. -/
+
+inductive Phase where
+  | unseated
+  | vacant (epoch : Nat)
+  | serving (epoch : Nat)
+  | recovering (epoch : Nat)
+  | parked (epoch : Nat)
+  | handedOff
+  deriving DecidableEq, Repr
+
+inductive Occupancy where
+  | occupied (epoch : Nat)
+  | handedOff
+  | vacated
+  deriving DecidableEq, Repr
+
+/-- `SeatPhase::occupancy`: a recovering writer occupies its seat. -/
+def occupancy : Phase → Occupancy
+  | .serving epoch => .occupied epoch
+  | .recovering epoch => .occupied epoch
+  | .handedOff => .handedOff
+  | .unseated => .vacated
+  | .vacant _ => .vacated
+  | .parked _ => .vacated
+
+/-- `SeatOccupancy::holds`: `held_verdict` and `require_in_tenure` accept, `seat_from` reuses and `Seats::roll` rolls. -/
+def Occupancy.holds : Occupancy → Nat → Bool
+  | .occupied epoch, held => epoch == held
+  | .handedOff, _ => false
+  | .vacated, _ => false
+
+/-- `SeatOccupancy::releases`: `Seats::hygiene` and a failed `Seats::roll` release. -/
+def Occupancy.releases : Occupancy → Nat → Bool
+  | .occupied epoch, held => epoch != held
+  | .handedOff, _ => false
+  | .vacated, _ => true
+
+/-- What lane 01's `Schedule.settled` gives the writer phase at every reachable state: a serving writer owes no
+boundary cut (`serving_not_owed`) and a recovering one owes none and has its retry armed (`recovering_armed`). -/
+structure WriterSettled (phase : Phase) (owed armed : Bool) : Prop where
+  serving : ∀ epoch, phase = .serving epoch → owed = false
+  recovering : ∀ epoch, phase = .recovering epoch → owed = false ∧ armed = true
+
+/-- No stranded seat: the seat of a settled writer, held by residency at `held`, is released, redirects to a successor,
+serves with no boundary owed, or recovers with its retry armed. -/
+theorem failure_settles (phase : Phase) (owed armed : Bool) (held : Nat) (settled : WriterSettled phase owed armed) :
+    (occupancy phase).releases held = true ∨ occupancy phase = .handedOff ∨
+      (phase = .serving held ∧ owed = false) ∨
+      (phase = .recovering held ∧ owed = false ∧ armed = true) := by
+  cases phase with
+  | unseated => exact Or.inl rfl
+  | vacant epoch => exact Or.inl rfl
+  | parked epoch => exact Or.inl rfl
+  | handedOff => exact Or.inr (Or.inl rfl)
+  | serving epoch =>
+      by_cases same : epoch = held
+      · subst same
+        exact Or.inr (Or.inr (Or.inl ⟨rfl, settled.serving epoch rfl⟩))
+      · exact Or.inl (by simp [occupancy, Occupancy.releases, same])
+  | recovering epoch =>
+      by_cases same : epoch = held
+      · subst same
+        exact Or.inr (Or.inr (Or.inr ⟨rfl, settled.recovering epoch rfl⟩))
+      · exact Or.inl (by simp [occupancy, Occupancy.releases, same])
+
+/-- Every residency verdict follows occupancy: released exactly when neither held nor handed off. -/
+theorem verdicts_follow_occupancy (occ : Occupancy) (held : Nat) :
+    (occ.releases held = true ↔ (occ.holds held = false ∧ occ ≠ .handedOff)) := by
+  cases occ with
+  | occupied epoch => simp [Occupancy.releases, Occupancy.holds]
+  | handedOff => simp [Occupancy.releases, Occupancy.holds]
+  | vacated => simp [Occupancy.releases, Occupancy.holds]
+
+/-- A held seat is accepted, released or redirected: never two of them, and never none. -/
+theorem one_verdict (occ : Occupancy) (held : Nat) :
+    (occ.holds held = true ∧ occ.releases held = false ∧ occ ≠ .handedOff) ∨
+      (occ.holds held = false ∧ occ.releases held = true ∧ occ ≠ .handedOff) ∨
+      (occ.holds held = false ∧ occ.releases held = false ∧ occ = .handedOff) := by
+  cases occ with
+  | occupied epoch =>
+      by_cases same : epoch = held
+      · subst same
+        exact Or.inl ⟨by simp [Occupancy.holds], by simp [Occupancy.releases], by simp⟩
+      · exact Or.inr (Or.inl ⟨by simp [Occupancy.holds, same], by simp [Occupancy.releases, same], by simp⟩)
+  | handedOff => exact Or.inr (Or.inr ⟨rfl, rfl, rfl⟩)
+  | vacated => exact Or.inr (Or.inl ⟨rfl, rfl, by simp⟩)
+
+theorem recovering_is_held (epoch : Nat) :
+    (occupancy (.recovering epoch)).holds epoch = true ∧
+      (occupancy (.recovering epoch)).releases epoch = false := by
+  simp [occupancy, Occupancy.holds, Occupancy.releases]
+
+/-- The phase a roll decision above leaves the seat in (`SeatLifecycle::roll`, `Seats::roll`). -/
+def RollDecision.phase : RollDecision → Nat → Phase
+  | .inPlace, epoch => .serving epoch
+  | .fenced, epoch => .vacant epoch
+  | .lost, epoch => .vacant epoch
+
+/-- `keepsSeat` is the roll's occupancy: only an in-place roll keeps the seat held. -/
+theorem keeps_seat_is_occupancy (decision : RollDecision) (epoch : Nat) :
+    keepsSeat decision = (occupancy (decision.phase epoch)).holds epoch := by
+  cases decision <;> simp [keepsSeat, RollDecision.phase, occupancy, Occupancy.holds]
+
+/-! ### Negative controls: the residency predicates before this lifecycle -/
+
+/-- `b6d4ca691a`'s residency predicates (`active_writer`, `withdrawn_vacant`) read the serving role and the handed-off
+flag, and the role is `Follower` while a writer recovers: they release a writer that `7b1fb9d5c8` retries in place. -/
+def roleReleases : Phase → Nat → Bool
+  | .handedOff, _ => false
+  | .serving epoch, held => epoch != held
+  | _, _ => true
+
+theorem b6d4ca691a_releases_a_recovering_seat (epoch : Nat) :
+    roleReleases (.recovering epoch) epoch = true ∧
+      (occupancy (.recovering epoch)).releases epoch = false := by
+  simp [roleReleases, occupancy, Occupancy.releases]
+
+/-- Before `b6d4ca691a` hygiene released a held seat only once the head left its tenure: a vacated seat whose head
+still named it stayed held, refusing every request without a writer. -/
+def releasesBefore_b6d4ca691a (_phase : Phase) (_held : Nat) : Bool := false
+
+theorem pre_b6d4ca691a_keeps_a_vacated_seat (epoch : Nat) :
+    releasesBefore_b6d4ca691a (.vacant epoch) epoch = false ∧
+      (occupancy (.vacant epoch)).releases epoch = true := ⟨rfl, rfl⟩
+
+/-- Before this lifecycle `Seats::roll` judged a seat withdrawn only when handed off, so it rolled a vacated seat (a
+fenced recovery or a failed roll open had withdrawn its writer) and failed with no writer, leaving it held. -/
+def rollWithdrawnBefore : Phase → Nat → Bool
+  | .handedOff, _ => true
+  | _, _ => false
+
+theorem pre_lifecycle_rolls_a_vacated_seat (epoch : Nat) :
+    rollWithdrawnBefore (.vacant epoch) epoch = false ∧
+      (occupancy (.vacant epoch)).holds epoch = false := ⟨rfl, rfl⟩
+
 #print axioms roll_keeps_capability_and_stand_coherent
 #print axioms won_roll_reaches_the_predecessor
 #print axioms refusal_restores_the_original_capability
@@ -297,5 +441,14 @@ theorem different_quorums_can_recover_different_unacknowledged_tails :
 #print axioms the_first_certified_cas_wins_and_covers_the_acknowledged_prefix
 #print axioms a_roll_losing_to_a_certified_fencer_tears_down_and_leaves_an_orphan
 #print axioms different_quorums_can_recover_different_unacknowledged_tails
+
+#print axioms failure_settles
+#print axioms verdicts_follow_occupancy
+#print axioms one_verdict
+#print axioms recovering_is_held
+#print axioms keeps_seat_is_occupancy
+#print axioms b6d4ca691a_releases_a_recovering_seat
+#print axioms pre_b6d4ca691a_keeps_a_vacated_seat
+#print axioms pre_lifecycle_rolls_a_vacated_seat
 
 end RTDB.Writer.SeatRoll

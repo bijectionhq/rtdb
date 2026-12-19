@@ -798,7 +798,7 @@ rule ReactionToSegmentFenced {
 -- The node residency that seated the writer reads that lifecycle only through its projection `SeatOccupancy` (`WriterStatus::occupancy`), never by re-deriving it from the serving role.
 -- Every failure on the seat ends in withdrawal or in an explicit retry: a definite fence or authorization refusal, a recovery that observes the fence or a moved head, a roll that installed its fresh segment and then failed before its boundary cut, a park's fence and a shutdown withdraw the writer; an interrupted append leaves it recovering with its background retry armed.
 -- No phase strands a seat: a vacated seat is released by the residency holding it, a handed-off seat redirects to its successor, and a recovering writer keeps its seat while its retry is armed.
--- Publication-facing steps (the boundary cut a roll owes, the roots a replay accepts) are lane 01's writer, publication and replay laws; this section speaks only of who holds the seat.
+-- Which phase a failure leaves the writer in, over every schedule, is the writer, publication and replay model `RTDB.System.Multi.Schedule` (`settled`, `serving_not_owed`, `recovering_armed`, `retry_progress`, `fence_withdraws`); the residency half, that every verdict over a held seat follows its occupancy, is `RTDB.Writer.SeatRoll` (`failure_settles`, `one_verdict`, `verdicts_follow_occupancy`).
 
 enum SeatOccupancy {
     -- A writer at the seat's epoch holds it: serving, or recovering an interrupted write that it retries itself.
@@ -830,8 +830,8 @@ invariant SeatLifecycleSettled {
 rule SeatLifecycleFailureSettles {
     -- A failure on an occupied seat leaves it vacated, handed off, or recovering with its retry armed (writer/src/pipeline/seat.rs SeatLifecycle::roll, writer/src/pipeline/writer/recovery.rs SeatRecoveryMachine, writer/src/pipeline/writer.rs WriterRecoverySchedule).
     -- A roll that installed its fresh segment and failed before its boundary cut withdraws the writer (9f760b4312): the boundary stays owed on a vacated seat, never on a serving one.
-    -- A recovery attempt that observes the fence or a moved head withdraws (7b1fb9d5c8); fence evidence is the premise of the canonical table in spec/rtdb.allium, and a locally inferred fence also only withdraws.
-    -- A recovery attempt that neither finishes nor observes a fence leaves the writer recovering and arms the next attempt with bounded backoff; that the timer eventually fires is a fairness premise, excluded by regression rather than by the law.
+    -- A recovery attempt that observes the fence or a moved head withdraws (7b1fb9d5c8); a locally inferred fence withdraws as well, since withdrawal only gives the seat up.
+    -- A recovery attempt that neither finishes nor observes a fence leaves the writer recovering and arms the next attempt with bounded backoff; that the armed timer fires is X-17 (spec/rtdb.allium Premise ledger), so the law proves the retry armed and regression covers its progress.
     when: SeatFailureObserved(seat)
     requires: seat.occupancy == occupied
     ensures:
