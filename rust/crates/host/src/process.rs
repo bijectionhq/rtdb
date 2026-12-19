@@ -1090,22 +1090,22 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
 }
 
 /// Read-only pool ingress for a disaggregated stateless analytical reader node: serves reads under
-/// `ServingRole::StatelessAnalytical` and refuses every writer call.
+/// `ServingRole::StatelessAnalytical` and refuses every writer call. `reads` only admits a read; each read is served
+/// from a view `opener` opens for that read alone, so the reader keeps no followed database.
 struct StatelessAnalyticalAdapter {
     node: rtdb_store::register::NodeId,
     pool: String,
-    memory: Arc<MemoryBudget>,
     reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
+    opener: std::sync::OnceLock<rtdb_cell::analytical_pool::StatelessAnalyticalOpener>,
 }
 
 impl StatelessAnalyticalAdapter {
     fn new(
         node: rtdb_store::register::NodeId,
         pool: String,
-        memory: Arc<MemoryBudget>,
         reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
     ) -> Self {
-        Self { node, pool, memory, reads }
+        Self { node, pool, reads, opener: std::sync::OnceLock::new() }
     }
 }
 
@@ -1237,15 +1237,15 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
 
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
-        read: rtdb_database::ReplicaRead,
+        _: rtdb_database::ReplicaRead,
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
-        let reads = self.reads.get()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting"))?;
+        let starting = || Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting");
+        let reads = self.reads.get().ok_or_else(starting)?;
+        let opener = self.opener.get().ok_or_else(starting)?;
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         let feed_key = reads.feed_key(db_id).await?;
         let attachment = Arc::new(
-            rtdb_database::serving::HostedDatabase::new(reads.reader(db_id, &read).await?, Arc::clone(&self.memory))
-                .with_serving_role(rtdb_database::serving::ServingRole::StatelessAnalytical)
+            opener.open_hosted_readonly(db_id).await?
                 .with_attachment_access(access)
                 .with_capability_scope(self.pool.clone(), feed_key),
         );
@@ -1313,7 +1313,7 @@ async fn stateless_analytical_node(
     let effects = settings.effects;
     let pool_reads = Arc::new(std::sync::OnceLock::new());
     let adapter = Arc::new(StatelessAnalyticalAdapter::new(
-        node_id.clone(), pool.as_str().to_owned(), Arc::clone(&analytical_memory), Arc::clone(&pool_reads),
+        node_id.clone(), pool.as_str().to_owned(), Arc::clone(&pool_reads),
     ));
     let session_state = staged_session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
@@ -1351,6 +1351,7 @@ async fn stateless_analytical_node(
                     Arc::clone(&analytical_memory),
                     usize::try_from(cache_bytes).unwrap_or(usize::MAX),
                 );
+                let _ = adapter.opener.set(analytical_opener.clone());
                 let stateless_analytical: Arc<dyn rtdb_session::StatelessAnalyticalPort> =
                     Arc::new(PoolStatelessAnalyticalPort {
                         cell: realm.clone(),
@@ -1379,14 +1380,14 @@ async fn stateless_analytical_node(
                 Ok((placed, (heads, opener, roots)))
             },
         )).await?;
-    let max_followed = settings.agent.admission.max_open.max(1);
+    // The reader admits reads through `PoolReads` but follows no database: its reads open a view per read.
     let _ = adapter.reads.set(rtdb_cell::pool_reads::PoolReads::new(rtdb_cell::pool_reads::PoolReadsParts {
         cell,
         pool: pool.clone(),
         registers: settings.registers.clone(),
         log: settings.own_log.clone(),
         opener,
-        max_followed,
+        max_followed: 1,
     }));
     let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())));
     let peer = settings.network.bind(settings.peer.into()).await?;

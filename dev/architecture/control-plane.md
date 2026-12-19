@@ -1074,6 +1074,8 @@ A reader serves each Flight SQL ticket at the exact cut the ticket pins (`spec/c
 `StatelessAnalyticalOpener::open_at_basis` then opens a read-only view from the pool's sealed storage for that one read.
 The view reaches the pinned cut within `catch_up_timeout` or refuses `rtdb/basis-ahead`.
 The opener masks the head with the live erasure admission, admits the exact cut over the reader's isolated `rtdb-read-tiers` files, and drops the view when the read ends.
+A typed data read that reaches the reader's client listener is admitted through `PoolReads::admit` and served from `StatelessAnalyticalOpener::open_hosted_readonly`, a view opened for that read alone.
+The reader's `PoolReads` follows no database, so no `Followers` residency is held for it.
 Cold runs need nothing reader-specific.
 The cut's head carries each table's cold archive index, which `attach_cold_archives` installs on the snapshot's `TrieCatalog`, and the reader resolves the offloaded manifests through the same admission, cache and analytical memory budget as hot and warm runs.
 The cell-wide `domainStorage.coldTier` decides only what nodes and workers graduate and offload.
