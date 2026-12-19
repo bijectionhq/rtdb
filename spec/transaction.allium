@@ -1115,7 +1115,7 @@ rule JudgeTypedGuards {
     -- Absent with a present selection fails when a version visible at the predecessor and live at the commit's time holds at the commit's time and satisfies the rest of the predicate.
     -- Unchanged with a present selection fails on a changed image that holds anywhere from the read's instant through the commit's time, and at the predecessor on a stored version that holds at only one of those two instants: its answer changed without a write.
     -- So no stored start needs a bound before the commit, and a version dated after the commit refuses neither guard.
-    -- Until the judge resolves it, a present selection admits every valid time, so the evidence gathered for it covers both instants.
+    -- A present selection admits every version that holds at or after the read's instant, so the evidence gathered for it covers both instants; a commit ordered before that instant fails the guard.
     -- MemoryDatabase purges an issued erase's payloads at its commit, so its verdicts are the persisted host's after the
     -- purge: before the purge the persisted host may still judge a readable image.
     -- A restore, a new generation or a new definition of the table after since fails every guard on it. An erase never

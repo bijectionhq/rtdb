@@ -8300,7 +8300,8 @@ mod costed_join_plan_stats {
 /// `Laws.Storage.Absence.atCommit`). The read at 5 finds nothing. A version stored before the hold that starts at 7
 /// changes the answer by a commit at 9, so both guards refuse it; one that starts at 12, after the commit, leaves the
 /// answer unchanged, so neither refuses it (`openGuardRefusesFuture`, now a passing case). A version written after the
-/// hold and removed again refuses `unchanged`, never `absent` (`transientRow`).
+/// hold and removed again refuses `unchanged`, never `absent` (`transientRow`). A commit ordered before the read's
+/// present refuses both.
 #[test]
 fn a_present_guard_is_judged_at_the_commits_instant() {
     let visibility = DecisionVisibility::unrestricted();
@@ -8345,5 +8346,11 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
         let guard = if absent { Guard::Absent { predicate: present.clone() } }
             else { Guard::Unchanged { predicate: present.clone(), since } };
         assert_eq!(judged(&mut db, guard), absent, "a transient version, absent {absent}");
+    }
+    for absent in [true, false] {
+        let (mut db, since) = fresh(Vec::new());
+        let later = Predicate { valid: ValidSelect::Present(12), ..present.clone() };
+        let guard = if absent { Guard::Absent { predicate: later } } else { Guard::Unchanged { predicate: later, since } };
+        assert!(!judged(&mut db, guard), "a commit before the read's present cannot be judged, absent {absent}");
     }
 }

@@ -297,6 +297,7 @@ fn guard_conflict<V: Predecessor>(
                 data
             } else { predicate };
             // A present selection is judged at the commit's own instant.
+            if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }
             let judged = Predicate { valid: predicate.valid.at_commit(view.time), ..predicate.clone() };
             let visible = view.visible_as(&predicate.table, predicate, &judged)?;
             Ok((!visible.is_empty()).then_some(head.cut.through))
@@ -318,6 +319,7 @@ fn guard_conflict<V: Predecessor>(
             // A present selection is judged through the commit's own instant: a changed version that holds anywhere
             // from the read's present to it, or a stored one that holds at only one of them.
             let read = predicate;
+            if read.valid.before_present(view.time) { return Ok(Some(predecessor)); }
             let predicate = &Predicate { valid: read.valid.through_commit(view.time), ..read.clone() };
             let changes = view.view.changes(read, since).map_err(retired(index))?;
             if changes.images.iter().any(|(at, _)| *at > predecessor)

@@ -1176,7 +1176,8 @@ pub(crate) fn build_zone_map_query(
 
     if defined.def.valid_time {
         let valid_range = match predicate.valid {
-            ValidSelect::All | ValidSelect::Present(_) => None,
+            ValidSelect::All => None,
+        ValidSelect::Present(from) => ValidTimeRange::half_open(from, i64::MAX),
             ValidSelect::At(instant) => (instant < i64::MAX).then(|| ValidTimeRange::point(instant)),
             ValidSelect::Overlaps(interval) => {
                 if interval.from == i64::MIN && interval.to.is_none() {
@@ -1220,7 +1221,8 @@ pub(crate) fn build_instant_series_zone_map_query(
         ReaderScope::Unrestricted => {}
     }
     let valid_range = match valid {
-        ValidSelect::All | ValidSelect::Present(_) => None,
+        ValidSelect::All => None,
+        ValidSelect::Present(from) => ValidTimeRange::half_open(from, i64::MAX),
         ValidSelect::At(instant) => (instant < i64::MAX).then(|| ValidTimeRange::point(instant)),
         ValidSelect::Overlaps(interval) => {
             if interval.from == i64::MIN && interval.to.is_none() {
