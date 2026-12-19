@@ -5,8 +5,9 @@
 //!
 //! - [`RootRegister`] (`collection/roots/<db>`): additive root evidence `{ epoch, live, pending }`, writer-epoch
 //!   fenced (stale writes refused `rtdb/writer-fenced`).
-//! - [`Retirement`] (`collection/retired/<db>/<at:020>-<root8>`): create-only, unfenced candidate list written by the
-//!   writer before `RootPublish`, naming objects through typed [`RetiredObject`].
+//! - [`Retirement`] (`collection/retired/<db>/<at:020>-<root8>`): unfenced candidate list written by the
+//!   writer before `RootPublish`, naming objects through typed [`RetiredObject`], merged monotonically if the same
+//!   `(at, root)` is republished before collection deletes the prior record.
 //! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): exact drop bookkeeping and regional settlement.
 //! - `collection/segment-drop-senders/<db>/<segment>`: orders a withdrawal against competing sends.
 //! - [`LogKeysRetired`] (`collection/log-keys-retired/<db>`): create-only proof that no key of an ended log is left.
@@ -504,17 +505,54 @@ pub struct Retirement {
     pub added: BTreeSet<RetiredObject>,
 }
 
-/// A validated, encoded retirement ready for the writer's create-only put.
+/// A validated, encoded retirement ready for the writer's monotone register write.
 pub struct RetirementWrite {
     key: ObjectKey,
+    seals_key: ObjectKey,
+    retirement: Retirement,
     bytes: Bytes,
-    retires: bool,
 }
 
 impl RetirementWrite {
+    /// Records this retirement under `collection/retired/<db>/<at>-<root8>`.
+    ///
+    /// A root `(at, root)` can be republished before collection removes its prior retirement
+    /// record (for example, replacing a withheld pending root or re-cutting an idle parked head).
+    /// When the key is already occupied by the exact same `(at, root)`, merge `(retired, added)`
+    /// monotonically under K11 (`added` excluded from `retired`) instead of failing with an
+    /// immutable-object conflict; fail closed if the 32-byte digest disagrees.
     pub async fn record(self, store: &UnitStore) -> Result<bool> {
-        store.put(&self.key, self.bytes).await?;
-        Ok(self.retires)
+        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        loop {
+            backoff.wait().await;
+            if matches!(store.create(&self.key, self.bytes.clone()).await?, CreateOutcome::Created(_)) {
+                return Ok(!self.retirement.retired.is_empty());
+            }
+            let Some((existing_bytes, tag)) = store.get_tagged(&self.key).await? else {
+                continue;
+            };
+            let existing = Retirement::decode(&existing_bytes)?;
+            if existing.at != self.retirement.at || existing.root != self.retirement.root {
+                return Err(StorageError::ConflictingObject(self.key.to_string()).into());
+            }
+            let mut merged_added = existing.added.clone();
+            merged_added.extend(self.retirement.added.iter().cloned());
+            let mut merged_retired = existing.retired.clone();
+            merged_retired.extend(self.retirement.retired.iter().cloned());
+            merged_retired.retain(|object| !merged_added.contains(object));
+            if merged_added == existing.added && merged_retired == existing.retired {
+                return Ok(!existing.retired.is_empty());
+            }
+            let retired_changed = merged_retired != existing.retired;
+            let merged = Retirement::new(existing.at, existing.root, merged_retired, merged_added);
+            let encoded = merged.encode()?;
+            if retired_changed {
+                delete_missing_ok(store, &self.seals_key).await?;
+            }
+            if matches!(store.replace(&self.key, &tag, encoded).await?, ReplaceOutcome::Replaced(_)) {
+                return Ok(!merged.retired.is_empty());
+            }
+        }
     }
 }
 
@@ -523,7 +561,8 @@ impl Retirement {
         if self.is_empty() { return Ok(None); }
         let root_prefix = self.root[..8].try_into().expect("32-byte digest has 8-byte prefix");
         let key = CollectionKey::Retirement { database, at: self.at, root_prefix }.encode()?;
-        Ok(Some(RetirementWrite { key, bytes: self.encode()?, retires: !self.retired.is_empty() }))
+        let seals_key = CollectionKey::RetirementSeals { database, at: self.at, root_prefix }.encode()?;
+        Ok(Some(RetirementWrite { key, seals_key, retirement: self.clone(), bytes: self.encode()? }))
     }
 
     pub fn new(at: u64, root: [u8; 32], retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
@@ -3629,7 +3668,7 @@ mod tests {
     async fn segment_collection_frontier_never_fabricates_begins_log_and_blocks_empty_unsettled_and_lease_boundary() {
         use logkeeper_contract::{CellId, ClockBounds, DomainId, Lsn, PoolId, PoolName, Scope};
         use rtdb_log::WitnessedDeadline;
-        use rtdb_value::coord::Timestamp;
+        use rtdb_value::timestamp::Timestamp;
 
         let db = Uuid::from_u128(911);
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
@@ -3760,5 +3799,42 @@ mod tests {
 
         records.sweep_segment_journals(db).await.unwrap();
         assert_eq!(records.key_sweep_cursor(db).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn retirement_republish_at_same_root_merges_monotonically_and_rejects_digest_collision() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(914);
+        let digest = [0xAA; 32];
+        let old_page = ObjectKey::new("catalog/0000000000000000000000000000000000000000000000000000000000000001/c000000000000001").unwrap();
+        let cur_page = ObjectKey::new("catalog/0000000000000000000000000000000000000000000000000000000000000001/c000000000000002").unwrap();
+        let extra_retired = ObjectKey::new("catalog/0000000000000000000000000000000000000000000000000000000000000001/c000000000000003").unwrap();
+
+        let first = Retirement::from_keys(60, digest, [old_page.clone()], [cur_page.clone()]).unwrap();
+        assert!(first.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+
+        // Republishing the same `(at, root)` (e.g., replacing a withheld pending root on an idle DB)
+        // produces `{ retired: [], added: [cur_page] }` and must succeed while keeping `old_page` retired.
+        let republish = Retirement::from_keys(60, digest, [], [cur_page.clone()]).unwrap();
+        assert!(republish.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+        let stored = records.retirements(db).await.unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].1.retired_keys(), vec![old_page.clone()]);
+        assert_eq!(stored[0].1.added_keys(), vec![cur_page.clone()]);
+
+        // Expanding retired objects from another transition into the exact same `(at, root)` merges monotonically.
+        let expanded = Retirement::from_keys(60, digest, [extra_retired.clone()], [cur_page.clone()]).unwrap();
+        assert!(expanded.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+        let stored = records.retirements(db).await.unwrap();
+        assert_eq!(stored[0].1.retired_keys(), vec![old_page, extra_retired]);
+        assert_eq!(stored[0].1.added_keys(), vec![cur_page.clone()]);
+
+        // A different full 32-byte digest with the same 8-byte key prefix must fail closed.
+        let mut colliding = digest;
+        colliding[31] ^= 0xFF;
+        let bad = Retirement::from_keys(60, colliding, [], [cur_page]).unwrap();
+        let err = bad.prepare(db).unwrap().unwrap().record(&store).await.unwrap_err();
+        assert_eq!(err.code.name, "rtdb.storage/immutable-object-conflict");
     }
 }
