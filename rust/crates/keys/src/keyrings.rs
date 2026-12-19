@@ -455,21 +455,38 @@ impl UnitKeyrings {
             .map_err(|error| Error::Task(format!("Publication keyring {} does not record its objects: {error}", hex(&ring.keyring))))
     }
 
-    /// Records `object` under its seal's ordinal on the keyring that sealed it, unless that keyring already names it:
-    /// the one transfer of a unit's keyring coverage from its upload claim to its keyring's names. Collection calls it
-    /// before it releases the last upload claim of a unit a root reaches, so keyring liveness reads one record (lane 14,
-    /// census K1): a live claim on the ring or a name the ring records, never an adopter's report.
-    /// Refuses [`Error::KeyPunctured`] where the key home no longer holds the keyring: a root reaches a unit whose keys
-    /// are gone, which collection must not settle by releasing the claim.
-    pub async fn cover(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
-        let ring = seal.ring();
-        let Some(named) = self.named_objects(ring).await? else {
-            return Err(Error::KeyPunctured { key: object.to_string() });
-        };
-        if named.get(&u32::from(seal.object)).is_some_and(|name| name.as_str() == object.as_str()) {
-            return Ok(());
+    /// Records each unit under its seal's ordinal on the keyring that sealed it, in one update per keyring that does not
+    /// name it yet: the one transition that moves a unit's keyring coverage onto its keyring's names (lane 14, census
+    /// K1). Collection calls it before it releases the upload claims of a unit a root reaches, and an erase ledger before
+    /// it advances its masking mark, so keyring liveness reads one record (a live claim on the ring or a name the ring
+    /// records) and no other writer reports coverage on a unit's behalf.
+    /// Refuses [`Error::KeyPunctured`] where the key home no longer holds a keyring, since a unit whose keys are gone must
+    /// not be settled as covered, and [`Error::ConflictingObject`] where an ordinal already names another object: each
+    /// ordinal covers one stored unit, and a byte copy under another name is never covered.
+    pub async fn cover(&self, units: &[(ObjectKey, UnitSeal)]) -> Result<()> {
+        let mut rings = BTreeMap::<KeyringId, BTreeMap<u16, String>>::new();
+        for (object, seal) in units {
+            match rings.entry(seal.ring()).or_default().entry(seal.object) {
+                std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(object.to_string()); }
+                std::collections::btree_map::Entry::Occupied(slot) if slot.get() == object.as_str() => {}
+                std::collections::btree_map::Entry::Occupied(_) => return Err(Error::ConflictingObject(object.to_string())),
+            }
         }
-        self.publish_names(ring, &BTreeMap::from([(seal.object, object.to_string())])).await
+        for (ring, mut names) in rings {
+            let Some(held) = self.named_objects(ring).await? else {
+                return Err(Error::KeyPunctured { key: hex(&ring.keyring) });
+            };
+            for (ordinal, name) in &names {
+                if held.get(&u32::from(*ordinal)).is_some_and(|held| held != name) {
+                    return Err(Error::ConflictingObject(name.clone()));
+                }
+            }
+            names.retain(|ordinal, _| !held.contains_key(&u32::from(*ordinal)));
+            if !names.is_empty() {
+                self.publish_names(ring, &names).await?;
+            }
+        }
+        Ok(())
     }
 
     /// `ring` as the key home holds it: `None` before it is published, and once it is retired.

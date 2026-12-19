@@ -418,6 +418,7 @@ rule DestroyDisposedGenerationSeries {
     -- Keyring liveness has one decision point, `puncture_retired`, over one record per keyring: the live upload claims that name it and the units it names.
     -- Every release of an upload claim because a root, a current root object or an erase's view reaches the object goes through `release_rooted`, which first names the unit on the keyring its stored seal names (`UnitKeyrings::cover`), whoever's upload sealed it, and refuses to release while that keyring is retired.
     -- So a keyring whose first writer died before `publish()` is never mistaken for empty while a successor references a unit it adopted (RTDB #6), in the same pass or a later one, and adoption itself writes nothing.
+    -- An erase ledger's closure publication covers its entry and page units through the same transition before the ledger advances its masking mark (`UnitStore::publish_erase_closure`): one rule names a unit on the keyring its seal names, refusing a retired keyring or an ordinal that already names another object.
     -- A publication keyring names only units it sealed: an adopting publication leaves the adopted unit to its original keyring, so the adopter's keyring is retired once its own units are gone, while the original keyring stays live as long as the adopted unit is stored.
     when: GenerationSeriesDestroyed(state, check)
     requires: state.disposed and state.live_pins.is_empty and state.active_fork_edges.is_empty

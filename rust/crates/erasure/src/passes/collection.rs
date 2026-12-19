@@ -1558,7 +1558,7 @@ impl Reclamation<'_> {
             return Ok(());
         }
         if let Some(seal) = seal {
-            self.storage.units().keys().cover(key, seal).await?;
+            self.storage.units().keys().cover(&[(key.clone(), seal)]).await?;
         }
         collection.release_claims(claims).await?;
         Ok(())

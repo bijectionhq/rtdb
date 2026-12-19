@@ -579,10 +579,10 @@ impl UnitStore {
         Ok(self.header_of(key).await?.seal)
     }
 
-    /// Preserves the closure's sealed bytes in recovery history and settles their keyring names
-    /// in both regions before the erase ledger can advance its masking mark.
+    /// Preserves the closure's sealed bytes in recovery history and covers each unit on the keyring that sealed it
+    /// (`UnitKeyrings::cover`), in both regions, before the erase ledger can advance its masking mark.
     pub async fn publish_erase_closure(&self, names: impl IntoIterator<Item = ObjectKey>) -> Result<()> {
-        let mut rings = std::collections::BTreeMap::<KeyringId, std::collections::BTreeMap<u16, String>>::new();
+        let mut units = Vec::new();
         for key in names {
             if KeyFamily::of(&key)? != KeyFamily::EraseLedger {
                 return Err(Error::InvalidKey(key.to_string()));
@@ -594,16 +594,9 @@ impl UnitStore {
             if let Some(history) = &self.recovery_history {
                 history.ship(&key, sealed).await?;
             }
-            match rings.entry(seal.ring()).or_default().entry(seal.object) {
-                std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(key.to_string()); }
-                std::collections::btree_map::Entry::Occupied(slot) if slot.get() == key.as_str() => {}
-                std::collections::btree_map::Entry::Occupied(_) => return Err(Error::ConflictingObject(key.to_string())),
-            }
+            units.push((key, seal));
         }
-        for (ring, names) in rings {
-            self.keys.publish_names(ring, &names).await?;
-        }
-        Ok(())
+        self.keys.cover(&units).await
     }
 
     /// `range` of `view`: each page its overlay names read from the patch page in its place, every other page from
@@ -2383,7 +2376,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn covering_names_a_unit_on_the_keyring_that_sealed_it_once_and_refuses_a_retired_keyring() {
+    async fn covering_names_a_unit_on_its_sealing_keyring_once_and_refuses_a_copy_or_a_retired_keyring() {
         let (_, store, _) = cached_store().await;
         let unit = ObjectKey::new("catalog/01/0000000000000011").unwrap();
         let plaintext = Bytes::from_static(b"deterministic-catalog-page-bytes");
@@ -2395,12 +2388,16 @@ mod tests {
             .expect("unit sealed");
         let r1 = sealed.seal.ring();
 
-        store.keys().cover(&unit, sealed.seal).await.unwrap();
-        store.keys().cover(&unit, sealed.seal).await.unwrap();
+        store.keys().cover(&[(unit.clone(), sealed.seal)]).await.unwrap();
+        store.keys().cover(&[(unit.clone(), sealed.seal)]).await.unwrap();
         assert_eq!(store.keys().recorded_objects(r1).await.unwrap(), Some(vec![unit.to_string()]));
 
+        let copy = ObjectKey::new("catalog/01/0000000000000012").unwrap();
+        assert!(matches!(store.keys().cover(&[(copy, sealed.seal)]).await, Err(Error::ConflictingObject(_))),
+            "an ordinal covers one unit; a byte copy under another name is never covered");
+
         store.keys().retire(r1).await.unwrap();
-        assert!(matches!(store.keys().cover(&unit, sealed.seal).await, Err(Error::KeyPunctured { .. })));
+        assert!(matches!(store.keys().cover(&[(unit.clone(), sealed.seal)]).await, Err(Error::KeyPunctured { .. })));
     }
 
     #[tokio::test]
