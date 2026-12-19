@@ -60,15 +60,11 @@ def outside (within : Option Window) (t : Int) : Option Side :=
   | none => none
   | some window => judge window t
 
-inductive Outcome where
-  | writes
-  | refused (side : Side)
-  deriving DecidableEq
-
-/-- A `PreparedBatch`: its assigned time and outcome. -/
+/-- A `PreparedBatch`: its assigned time and, as `judge` answers it, the side it is refused on: `none` appends its
+writes (`BatchOutcome::Writes`), `some side` is `Refused(OutsideWindow(side))`. -/
 structure Batch where
   time : Int
-  outcome : Outcome
+  refused : Option Side
   deriving DecidableEq
 
 inductive Resolution where
@@ -92,8 +88,8 @@ theorem judgedTime_code (assigned observed : Int) : judgedTime Guards.code assig
 /-- `SubmitJudge::judge_at` for an unseen key, with `assigned` the time `assign_time` returned. -/
 def resolve (g : Guards) (within : Option Window) (assigned observed : Int) (hasWrites : Bool) : Resolution :=
   match outside within (judgedTime g assigned observed) with
-  | some side => if g.receipted then .append ⟨assigned, .refused side⟩ else .unrecorded side
-  | none => if hasWrites then .append ⟨assigned, .writes⟩ else .validated
+  | some side => if g.receipted then .append ⟨assigned, some side⟩ else .unrecorded side
+  | none => if hasWrites then .append ⟨assigned, none⟩ else .validated
 
 theorem inside_bounds {within : Option Window} {t : Int} (inside : outside within t = none) :
     ∀ w, within = some w → (∀ low, w.lower = some low → low ≤ t) ∧ (∀ high, w.upper = some high → t < high) := by
@@ -146,7 +142,7 @@ theorem inside_bounds {within : Option Window} {t : Int} (inside : outside withi
 theorem a_committed_submission_is_inside_its_window {within : Option Window} {assigned observed : Int}
     {hasWrites : Bool} {batch : Batch}
     (resolved : resolve Guards.code within assigned observed hasWrites = .append batch)
-    (committed : batch.outcome = .writes) :
+    (committed : batch.refused = none) :
     batch.time = assigned ∧
       ∀ w, within = some w →
         (∀ low, w.lower = some low → low ≤ assigned) ∧ (∀ high, w.upper = some high → assigned < high) := by
@@ -155,9 +151,9 @@ theorem a_committed_submission_is_inside_its_window {within : Option Window} {as
   cases inside : outside within assigned with
   | some side =>
     rw [inside] at resolved
-    have appended : Resolution.append ⟨assigned, .refused side⟩ = .append batch := resolved
+    have appended : Resolution.append ⟨assigned, some side⟩ = .append batch := resolved
     cases appended
-    have wrong : Outcome.refused side = Outcome.writes := committed
+    have wrong : (some side : Option Side) = none := committed
     cases wrong
   | none =>
     rw [inside] at resolved
@@ -166,14 +162,14 @@ theorem a_committed_submission_is_inside_its_window {within : Option Window} {as
       have wrong : Resolution.validated = .append batch := resolved
       cases wrong
     | true =>
-      have appended : Resolution.append ⟨assigned, .writes⟩ = .append batch := resolved
+      have appended : Resolution.append ⟨assigned, none⟩ = .append batch := resolved
       cases appended
       exact ⟨rfl, inside_bounds inside⟩
 
 /-- A time outside the window is a terminal refusal, appended and receipted at the assigned time. -/
 theorem an_outside_time_is_a_receipted_refusal {within : Option Window} {assigned observed : Int}
     {hasWrites : Bool} {side : Side} (out : outside within assigned = some side) :
-    resolve Guards.code within assigned observed hasWrites = .append ⟨assigned, .refused side⟩ := by
+    resolve Guards.code within assigned observed hasWrites = .append ⟨assigned, some side⟩ := by
   unfold resolve
   rw [judgedTime_code, out]
   rfl
@@ -245,8 +241,8 @@ namespace Controls
 def judgeObserved : Guards := { Guards.code with assigned := false }
 
 theorem judging_the_observed_time_commits_before_not_before :
-    resolve judgeObserved (some (.notBefore 10)) 5 12 true = .append ⟨5, .writes⟩ ∧
-      resolve Guards.code (some (.notBefore 10)) 5 12 true = .append ⟨5, .refused .early⟩ := by
+    resolve judgeObserved (some (.notBefore 10)) 5 12 true = .append ⟨5, none⟩ ∧
+      resolve Guards.code (some (.notBefore 10)) 5 12 true = .append ⟨5, some .early⟩ := by
   decide
 
 /-- An outside time answered without a record (`an_outside_time_is_a_receipted_refusal`). -/
@@ -254,7 +250,7 @@ def unrecorded : Guards := { Guards.code with receipted := false }
 
 theorem an_unrecorded_outside_time_is_not_receipted :
     resolve unrecorded (some (.before 10)) 12 12 true = .unrecorded .late ∧
-      resolve Guards.code (some (.before 10)) 12 12 true = .append ⟨12, .refused .late⟩ := by
+      resolve Guards.code (some (.before 10)) 12 12 true = .append ⟨12, some .late⟩ := by
   decide
 
 end Controls
