@@ -122,8 +122,8 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
     assert_eq!(pipeline.meta().witnessed_lo(), expected.meta.witnessed_lo());
 }
 
-/// `Logkeeper.Fold.machineM_checkpoint`, the law `Committed` implements as `logkeeper_contract::Replay`:
-/// replaying the log to any prefix and continuing to the head ends where one replay to the head ends.
+/// `Logkeeper.Fold.machineM_checkpoint` over `Committed`'s replay, at every split of the log: replaying to any prefix
+/// `p` and continuing to any later end `p ++ q` ends where one replay to `p ++ q` ends.
 #[tokio::test]
 async fn replaying_to_any_prefix_then_the_rest_ends_where_one_whole_replay_ends() {
     let cell = Cell::new();
@@ -135,21 +135,27 @@ async fn replaying_to_any_prefix_then_the_rest_ends_where_one_whole_replay_ends(
     writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
     ends.push(writer.state().head);
     writer.apply_transaction(&put(3, 1, "third")).await.unwrap();
+    ends.push(writer.state().head);
     let retention = writer.options.adapter_receipt_retention;
     let whole = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     assert_eq!(whole.head, writer.state().head);
-    for end in ends {
-        let prefix = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, None)
-            .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
-        assert_eq!(prefix.head, end);
-        let resumed = Committed::read_through(&writer.db_log, writer.catalogs(), retention, whole.head, Some(prefix))
-            .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
-        assert_eq!(resumed.head, whole.head);
-        assert_eq!((resumed.floor, resumed.log_floor), (whole.floor, whole.log_floor));
-        assert_eq!(resumed.records.len(), whole.records.len());
-        assert_eq!(resumed.transactions.cut(), whole.transactions.cut());
-        assert_eq!(resumed.transactions.head().meta.witnessed_lo(), whole.transactions.head().meta.witnessed_lo());
+    for (at, &split) in ends.iter().enumerate() {
+        for &end in &ends[at..] {
+            let once = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, None)
+                .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
+            let prefix = Committed::read_through(&writer.db_log, writer.catalogs(), retention, split, None)
+                .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
+            assert_eq!(prefix.head, split);
+            let resumed = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, Some(prefix))
+                .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
+            assert_eq!(once.head, end);
+            assert_eq!(resumed.head, once.head);
+            assert_eq!((resumed.floor, resumed.log_floor), (once.floor, once.log_floor));
+            assert_eq!(resumed.records.len(), once.records.len());
+            assert_eq!(resumed.transactions.cut(), once.transactions.cut());
+            assert_eq!(resumed.transactions.head().meta.witnessed_lo(), once.transactions.head().meta.witnessed_lo());
+        }
     }
 }
 
