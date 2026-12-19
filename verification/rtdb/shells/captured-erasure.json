@@ -392,6 +392,30 @@
       "forbid": {
         "a held query delivery without a captured basis": "inflight: Option<InflightBasis>"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/release.rs"
+      ],
+      "require": {
+        "a relay hop counts the wall time left before its origin's deadline at the slowest clock rate": "let allowance = rtdb_effects::within_true_span\\(left\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/delivery/src/delivery.rs"
+      ],
+      "require": {
+        "a relayed cutoff counts the wall time left at the slowest clock rate": "let remaining = rtdb_effects::within_true_span\\(wall\\.duration_since\\(wall_clock\\.now\\(\\)\\)\\?\\)\\.min\\(GRANT_WINDOW\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/effects/src/monotonic.rs"
+      ],
+      "require": {
+        "a span counted at the slowest clock rate is two thirds of the true span": "pub fn within_true_span\\(true_span: Duration\\) -> Duration \\{\\s*true_span / 3 \\* 2\\s*\\}"
+      }
     }
   ]
 }

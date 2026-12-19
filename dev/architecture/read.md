@@ -738,6 +738,7 @@ This section records how release is gated, the endgame in which every release sp
      Both configured consumers call `AnswerRelease::for_configured_read` because configured grants carry no window of their own.
   6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection and a wire deadline.
      It takes the earliest of that deadline, both certificate cutoffs and 30 seconds from the local clock sample.
+     The wall time left before the deadline is counted on the local monotonic clock at two thirds (`rtdb_effects::within_true_span`, the slowest rate Premise ledger X-5 admits), so a hop never re-arms its origin's window (spec/erasure.allium, Read-time family admission).
      The adapter enables Trust's `relay` feature to use the private proof owned by `rtdb-identity`.
   7. `Authorized<DirectoryPageTarget>::into_answer_release` consumes the permit that `AdmittedCapability::authorize_directory_page` issues for one selection at the current root observation.
      Root freshness and chain expiry bound the release.

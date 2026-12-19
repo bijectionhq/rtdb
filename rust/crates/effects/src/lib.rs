@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 pub use cpu::CpuMeter;
 pub use entropy::Entropy;
-pub use monotonic::{Monotonic, Pause, Tick};
+pub use monotonic::{Monotonic, Pause, Tick, within_true_span};
 pub use wall::{Skew, Skewed, WallClock, WallTime};
 
 /// Root-assembled bundle of passive host effects.
@@ -114,6 +114,15 @@ mod tests {
     impl WallClock for AtomicWall {
         fn now(&self) -> WallTime {
             WallTime::from_micros(self.0.load(Ordering::Relaxed))
+        }
+    }
+
+    #[test]
+    fn a_span_counted_at_two_thirds_of_true_time_fits_the_true_span() {
+        for true_span in [Duration::ZERO, Duration::from_nanos(2), Duration::from_millis(5), Duration::from_secs(30), Duration::MAX] {
+            let counted = within_true_span(true_span);
+            assert!(counted.as_nanos() * 3 <= true_span.as_nanos() * 2);
+            assert!(true_span.as_nanos() * 2 - counted.as_nanos() * 3 < 6);
         }
     }
 

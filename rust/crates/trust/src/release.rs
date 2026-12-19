@@ -38,13 +38,17 @@ impl AnswerRelease {
 
     /// Consumes the serving connection's proof for this answer. Neither the wire deadline nor
     /// either certificate clock can extend the local thirty-second answer window.
+    /// The wall time left before the wire deadline is counted out on the monotonic clock at the slowest rate X-5 admits
+    /// ([`rtdb_effects::within_true_span`]), so a write in progress, which ends only on that clock, still ends by the
+    /// wire deadline up to this host's wall clock error: no relay hop re-arms its origin's window.
     #[cfg(feature = "relay")]
     pub fn relayed(
         peer: rtdb_identity::network_caps::RelayPeer, until_nanos: u64, sampled: Tick, wall: WallTime,
     ) -> Option<Self> {
         let (deadline, not_after) = peer.into_bounds();
         let until = std::time::UNIX_EPOCH.checked_add(Duration::from_nanos(until_nanos))?;
-        let allowance = WallTime::from_system_time(until.min(not_after)).duration_since(wall)?
+        let left = WallTime::from_system_time(until.min(not_after)).duration_since(wall)?;
+        let allowance = rtdb_effects::within_true_span(left)
             .min(deadline.checked_duration_since(sampled)?)
             .min(Duration::from_secs(30));
         if allowance.is_zero() || wall == WallTime::MIN || wall == WallTime::MAX {

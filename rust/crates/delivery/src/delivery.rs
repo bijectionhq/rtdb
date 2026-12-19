@@ -169,6 +169,9 @@ impl DeliveryDeadline {
         wall.to_system_time()?.duration_since(UNIX_EPOCH).ok()?.as_nanos().try_into().ok()
     }
 
+    /// A relayed cutoff: the wire deadline `until` as its wall arm, and the wall time left before it counted out on the
+    /// monotonic arm at the slowest rate X-5 admits ([`rtdb_effects::within_true_span`]), so a write in progress ends by
+    /// `until` up to this host's wall clock error.
     pub fn from_wire_nanos(
         until: u64,
         monotonic: Arc<dyn Monotonic>,
@@ -176,7 +179,7 @@ impl DeliveryDeadline {
     ) -> Option<Self> {
         let now = monotonic.now();
         let wall = WallTime::from_system_time(UNIX_EPOCH.checked_add(Duration::from_nanos(until))?);
-        let remaining = wall.duration_since(wall_clock.now())?.min(GRANT_WINDOW);
+        let remaining = rtdb_effects::within_true_span(wall.duration_since(wall_clock.now())?).min(GRANT_WINDOW);
         if remaining.is_zero() {
             return None;
         }
@@ -832,6 +835,30 @@ mod tests {
         wall.0.store(1, Ordering::SeqCst);
         assert!(monotonic.now() < window.instant());
         assert!(!window.is_live());
+    }
+
+    #[test]
+    fn a_relayed_cutoff_counts_the_wall_time_left_at_the_slowest_clock_rate() {
+        struct FixedWall;
+        impl WallClock for FixedWall {
+            fn now(&self) -> WallTime {
+                WallTime::from_secs(0).unwrap()
+            }
+        }
+
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(3),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let before = monotonic.now();
+        let window = DeliveryDeadline::from_wire_nanos(
+            Duration::from_secs(3).as_nanos() as u64, Arc::clone(&monotonic), Arc::new(FixedWall),
+        ).unwrap();
+        assert!(window.instant() <= before.saturating_add(Duration::from_secs(2)));
+        assert!(window.instant() > before.saturating_add(Duration::from_secs(1)));
+        let capped = DeliveryDeadline::from_wire_nanos(u64::MAX, Arc::clone(&monotonic), Arc::new(FixedWall)).unwrap();
+        assert!(capped.instant() <= monotonic.now().saturating_add(GRANT_WINDOW));
     }
 
     #[tokio::test]

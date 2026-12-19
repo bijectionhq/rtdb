@@ -83,6 +83,13 @@ impl Sub<Tick> for Tick {
     }
 }
 
+/// The longest span a host monotonic clock may count out so that it ends within `true_span` of true time, at the
+/// slowest rate Premise ledger X-5 admits: two thirds of true time. A window derived from a remaining span of another
+/// clock (a relayed wall deadline) is timed by this, since a write in progress ends only on the monotonic instant.
+pub fn within_true_span(true_span: Duration) -> Duration {
+    true_span / 3 * 2
+}
+
 /// Passive port issuing [`Tick`] and waiting on the same monotonic timeline.
 pub trait Monotonic: Send + Sync {
     fn now(&self) -> Tick;

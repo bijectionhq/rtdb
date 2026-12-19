@@ -2230,7 +2230,7 @@ mod tests {
         let mint = |until| AnswerRelease::relayed(peer.answer(), until, sampled, wall);
         assert!(mint(nanos).is_none());
         assert!(mint(nanos - 1).is_none());
-        assert_eq!(mint(nanos + 5_000_000).unwrap().windows()[0].allowance, Duration::from_millis(5));
+        assert_eq!(mint(nanos + 5_000_000).unwrap().windows()[0].allowance, Duration::from_millis(5) / 3 * 2);
         assert_eq!(mint(u64::MAX).unwrap().windows()[0].allowance, Duration::from_secs(30));
         let (deadline, not_after) = peer.answer().into_bounds();
         assert!(AnswerRelease::relayed(peer.answer(), u64::MAX, deadline, wall).is_none());

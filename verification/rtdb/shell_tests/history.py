@@ -612,6 +612,15 @@ class HistoryShellTests(ShellCase):
             ("a protected answer's delivery window fits inside the acknowledgement's delivery margin",
              "PLAINTEXT_DELIVERY_WINDOW.as_micros() * 3 <= rtdb_fold_core::erasure::EraseInflight::DELIVERY_MARGIN.as_micros() * 2",
              ("PLAINTEXT_DELIVERY_WINDOW.as_micros() < rtdb_fold_core::erasure::EraseInflight::MIN.as_micros()",)),
+            ("a relay hop counts the wall time left before its origin's deadline at the slowest clock rate",
+             "let allowance = rtdb_effects::within_true_span(left)",
+             ("let allowance = left",)),
+            ("a relayed cutoff counts the wall time left at the slowest clock rate",
+             "let remaining = rtdb_effects::within_true_span(wall.duration_since(wall_clock.now())?).min(GRANT_WINDOW);",
+             ("let remaining = wall.duration_since(wall_clock.now())?.min(GRANT_WINDOW);",)),
+            ("a span counted at the slowest clock rate is two thirds of the true span",
+             "    true_span / 3 * 2\n",
+             ("    true_span\n",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
