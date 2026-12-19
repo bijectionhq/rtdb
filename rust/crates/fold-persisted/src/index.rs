@@ -329,7 +329,7 @@ pub fn file_section<'a>(
 /// rows. A manifest whose newest run ends below the generation holds no row of it.
 pub fn cold_unsectioned(snapshot: &Snapshot, key: &SectionKey) -> u64 {
     snapshot.cold_archive(&key.table).map_or(0, |archive| archive.manifests.iter()
-        .filter(|summary| summary.max_through.0 >= key.generation)
+        .filter(|summary| summary.reaches(key.generation))
         .map(|summary| u64::from(summary.run_count))
         .fold(0, u64::saturating_add))
 }

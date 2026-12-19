@@ -549,6 +549,12 @@ impl ColdManifestSummary {
         self.erase_settled_through < target_erase_cut
     }
 
+    /// Whether a run of this manifest may hold rows of a table generation starting at `generation`: its newest run's
+    /// `through` reaches it. A manifest that does not holds no row an index section of that generation covers.
+    pub fn reaches(&self, generation: u64) -> bool {
+        self.max_through.0 >= generation
+    }
+
     /// Whether every run in this manifest belongs to `compartment_unit`.
     pub fn matches_compartment(&self, compartment_unit: UnitDigest) -> bool {
         self.compartment == Some(compartment_unit)
