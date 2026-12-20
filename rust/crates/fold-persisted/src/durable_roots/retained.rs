@@ -148,13 +148,14 @@ impl RegisteredForkBirth {
             return Ok(None);
         }
         let Some(image) = birth_object(store, database).await? else { return Ok(None); };
-        let ColdRoot::Fork(fork) = image.decode()? else { return Ok(None); };
+        let root = image.decode()?;
+        let borrowed = super::borrowed_catalog(database, &root);
+        let ColdRoot::Fork(fork) = root else { return Ok(None); };
         if !lineage_secrets::has_birth(store, database).await? {
             return Err(unregistered());
         }
-        let owner = fork.catalog_owner();
-        if owner != database
-            && lineage::birth_root_reference(store, owner, database).await? != Some((fork.at, fork.catalog_root().digest))
+        if let Some((owner, at, digest)) = borrowed
+            && lineage::birth_root_reference(store, owner, database).await? != Some((at, digest))
         {
             return Err(unregistered());
         }
@@ -177,13 +178,28 @@ impl RegisteredForkBirth {
 
     pub fn image(&self) -> &ColdImage { &self.image }
 
-    /// The lost databases this birth succeeds that left no root of their own, nearest first. The catalog it opens
-    /// belongs to their fork parent and names none of them.
-    pub async fn unflushed_losses(&self, store: &UnitStore) -> Result<Vec<Uuid>> {
-        match self.fork.cut {
-            ForkCut::DeclaredLoss { .. } => lineage::unflushed_losses(store, self.database, self.fork.parent).await,
-            ForkCut::Head | ForkCut::Exact { .. } => Ok(Vec::new()),
+    /// Reconcile the opened cut with the manifests that admitted this birth.
+    pub(crate) async fn losses_at(&self, store: &UnitStore, version: Version) -> Result<Vec<Uuid>> {
+        let fork = &self.fork;
+        let path = lineage::birth_path(store, self.database, fork.parent, version.0).await?;
+        match fork.cut {
+            ForkCut::DeclaredLoss { lost, .. } => {
+                if path.losses.first().copied().unwrap_or(fork.parent) != lost
+                    || (path.losses.is_empty() && path.terminal != lineage::Birth::DeclaredLoss)
+                    || (fork.cut.exact().is_some() && path.terminal != fork.manifest_birth(version))
+                    || (fork.filtered.is_some() && path.terminal.as_of() != fork.filtered.as_ref().map(|image| image.time.0))
+                    || (fork.catalog_owner() != fork.parent && path.losses.last().copied() != Some(fork.catalog_owner()))
+                {
+                    return Err(unregistered());
+                }
+            }
+            ForkCut::Head | ForkCut::Exact { .. } => {
+                if !path.losses.is_empty() || path.terminal != fork.manifest_birth(version) {
+                    return Err(unregistered());
+                }
+            }
         }
+        Ok(path.losses)
     }
 
     /// The exact parent catalog held by this child's registered, unprojected birth.

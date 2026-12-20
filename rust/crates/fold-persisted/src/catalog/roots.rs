@@ -197,6 +197,9 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     {
         return Err(refused(&"the installed catalog does not match its publication"));
     }
+    if head.catalog().database_id() != database_id(Uuid::from_bytes(head.meta.head().basis.database_id())) {
+        return Err(refused(&"the installed fold belongs to another database"));
+    }
     if !root_publish.covers_version(head.meta.head().basis.version()) {
         return Err(refused(&"the installed fold metadata runs past the position its root covers"));
     }
@@ -214,9 +217,8 @@ pub async fn open_fork(
     database: Uuid, registered: RegisteredRetainedRoot, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
     valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs,
 ) -> Result<(HeadState, Cut)> {
-    let (through, root) = registered.identity();
-    let pin = ForkPin { root_lsn: through, root, cap, exact };
-    open_inherited_catalog(database, registered, pin, valid_time, birth_time, catalogs).await
+    let (_, root) = registered.image(&catalogs.store).await?;
+    open_inherited_catalog(database, registered.database(), root.root_publish, cap, exact, valid_time, birth_time, catalogs).await
 }
 
 /// Opens a fork's exact registered image and checks the requested cut using the image's own retention bounds.
@@ -224,8 +226,12 @@ pub async fn open_fork_basis(
     registered: RegisteredRetainedRoot, request: BasisRequest, ceiling: Option<Version>, catalogs: &Catalogs,
 ) -> Result<(HeadState, RootPublish, rtdb_history::basis::OpenedBasis<()>)> {
     let (_, root_ref) = registered.image(catalogs.store.as_ref()).await?;
-    let publish = root_ref.root_publish;
-    let parent = registered.database();
+    open_published_basis(registered.database(), root_ref.root_publish, request, ceiling, catalogs).await
+}
+
+async fn open_published_basis(
+    parent: Uuid, publish: RootPublish, request: BasisRequest, ceiling: Option<Version>, catalogs: &Catalogs,
+) -> Result<(HeadState, RootPublish, rtdb_history::basis::OpenedBasis<()>)> {
     if ceiling.is_some_and(|version| !publish.covers_version(version)) {
         return Err(Anomaly::from_code(
             crate::errors::FORK_PAST_ROOT, "The registered fork image does not cover the observed head",
@@ -240,15 +246,19 @@ pub async fn open_fork_basis(
     Ok((head, publish, selected))
 }
 
-async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRoot, pin: ForkPin, valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs) -> Result<(HeadState, Cut)> {
+#[allow(clippy::too_many_arguments)]
+async fn open_inherited_catalog(
+    database: Uuid, parent: Uuid, publish: RootPublish, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
+    valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs,
+) -> Result<(HeadState, Cut)> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
-    let parent = registered.database();
+    let pin = ForkPin { root_lsn: publish.through, root: publish.root, cap, exact };
     let request = match (pin.exact, pin.cap) {
         (Some((version, _)), _) => BasisRequest::Exact(version),
         (None, Some(time)) => BasisRequest::AsOf(time),
         (None, None) => BasisRequest::Head,
     };
-    let (parent_head, publication, selected) = open_fork_basis(registered, request, None, catalogs).await?;
+    let (parent_head, publication, selected) = open_published_basis(parent, publish, request, None, catalogs).await?;
     let parent_meta = &parent_head.meta;
     let recorded = selected.recorded_time().unwrap_or(Timestamp::MIN);
     if let Some(asserted) = pin.exact && (selected.cut().version(), recorded) != asserted {
@@ -281,7 +291,11 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
         let cap = fork.as_of();
         let exact = fork.cut.exact().map(|cut| (Version(cut.position), cut.time));
         let valid_time = fork.valid_time();
-        open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await?
+        let (_, root) = parent.image(&catalogs.store).await?;
+        if root.owed != fork.owed {
+            return Err(install_refused("The fork changed the obligations of its registered checkpoint"));
+        }
+        open_inherited_catalog(database, parent.database(), root.root_publish, cap, exact, valid_time, fork.birth_time, catalogs).await?
     } else {
         let head = open_projected_birth(database, fork, catalogs).await?;
         let version = head.meta.inherited_birth_version().ok_or_else(|| install_refused("The projection has no parent cut"))?;
@@ -290,16 +304,22 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
             .ok_or_else(|| install_refused("The projection has no recorded time"))?;
         (head, Cut { basis: Basis::new(fork.parent.into_bytes(), version.0), system_time })
     };
-    if let Some(floor) = fork.witnessed_floor {
-        let meta = Arc::new(head.meta.witnessed(floor));
-        head = HeadState::from_parts(
-            head.catalog().as_ref().clone(),
-            meta,
-            head.live().clone(),
-            head.snapshot().lineage_keys().clone(),
-        )?;
-        head = catalogs.following(head);
+    if head.meta.lineage_id().0 != rtdb_lineage::lineage_secrets::lineage_of(&catalogs.store, database).await?.into_bytes()
+        || head.meta.ancestors().first().map(|parent| parent.database_id) != Some(fork.parent.into_bytes())
+    {
+        return Err(install_refused("The fork catalog belongs to another lineage or parent"));
     }
+    let losses = registered.losses_at(&catalogs.store, selected.basis.version()).await?;
+    if let crate::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
+        let losses: Vec<_> = losses.into_iter().map(Uuid::into_bytes).collect();
+        let meta = DbHead::clone(&head.meta).succeeding_loss(lost.into_bytes()).inheriting_losses(&losses);
+        head = head.with_meta(Arc::new(meta));
+    }
+    if let Some(floor) = fork.witnessed_floor {
+        let meta = head.meta.witnessed(floor);
+        head = head.with_meta(Arc::new(meta));
+    }
+    head = catalogs.following(head);
     Ok((head, selected))
 }
 
@@ -310,7 +330,12 @@ pub async fn open_fork_birth_head_basis(
     let parent = registered.inherited_parent_root()?.ok_or_else(|| {
         Anomaly::from_code(crate::errors::ROOT_MISMATCH, "An unprojected fork birth must name its parent catalog")
     })?;
-    let (_, _, basis) = open_fork_basis(parent, BasisRequest::Head, None, catalogs).await?;
+    let (_, root) = parent.image(&catalogs.store).await?;
+    if root.owed != registered.fork().owed {
+        return Err(install_refused("The fork changed the obligations of its registered checkpoint"));
+    }
+    let (_, _, basis) = open_published_basis(parent.database(), root.root_publish, BasisRequest::Head, None, catalogs).await?;
+    registered.losses_at(&catalogs.store, basis.cut().version()).await?;
     Ok(basis)
 }
 
@@ -324,7 +349,8 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused("the fork root records no head"))?;
     let edge = ForkEdge { predecessor: database_id(fork.parent), through: Lsn(fork.at), evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
-    if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
+    if catalog.database_id() != database_id(owner)
+        || meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
         || meta.head().basis != Basis::new(*owner.as_bytes(), fork.at)
         || catalog.at() != Version(fork.at)
     {
@@ -393,7 +419,8 @@ pub async fn open_imported_birth(
     }
     let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused(&"the imported root records no head"))?;
     let lineage = meta.lineage();
-    if lineage.birth_edge().is_some() || lineage.fork_depth() != 0
+    if catalog.database_id() != database_id(imported.owner)
+        || lineage.birth_edge().is_some() || lineage.fork_depth() != 0
         || lineage.succeeds_loss() != Some(*imported.binding.source.as_bytes())
         || lineage.id().0 != *imported.binding.lineage.as_bytes()
         || meta.head().basis != Basis::new(*imported.owner.as_bytes(), version.0)
@@ -404,7 +431,14 @@ pub async fn open_imported_birth(
     }
     if imported.owner != database {
         let lost = imported.lost.ok_or_else(|| refused(&"an imported catalog belongs to another database"))?;
-        let mut losses = rtdb_lineage::lineage::unflushed_losses(catalogs.store.as_ref(), database, imported.owner).await?;
+        let path = rtdb_lineage::lineage::birth_path(&catalogs.store, database, imported.owner, version.0).await?;
+        if path.terminal != rtdb_lineage::lineage::Birth::DeclaredLoss
+            || rtdb_lineage::lineage::birth_root_reference(&catalogs.store, imported.owner, database).await?
+                != Some((0, publish.root))
+        {
+            return Err(refused(&"the imported catalog lacks its recorded loss path or birth reference"));
+        }
+        let mut losses = path.losses;
         losses.push(imported.owner);
         if losses.first() != Some(&lost) {
             return Err(refused(&"the lineage records another loss than the imported root names"));

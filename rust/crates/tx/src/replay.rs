@@ -791,12 +791,7 @@ impl Committed {
                     catalogs.store.as_ref(), database, fork,
                 ).await?;
                 use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
-                let (mut head, cut) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
-                if let rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
-                    let losses = birth.unflushed_losses(catalogs.store.as_ref()).await?;
-                    let losses: Vec<_> = losses.into_iter().map(Uuid::into_bytes).collect();
-                    head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()).inheriting_losses(&losses));
-                }
+                let (head, cut) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
                 let first_lsn = next(birth.image().through)?;
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
                 let first = state.stream.version(first_lsn)?;

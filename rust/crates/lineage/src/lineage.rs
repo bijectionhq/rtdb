@@ -1039,18 +1039,33 @@ pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>>
     Ok(found)
 }
 
-/// The lost databases `successor` continues above `source`, the database whose root it was born on, nearest first.
-/// A loss of a database that never flushed inherits that database's own birth, so the root it reads is `source`'s and
-/// names none of them.
-pub async fn unflushed_losses(store: &UnitStore, successor: Uuid, source: Uuid) -> Result<Vec<Uuid>> {
-    let mut lost = Vec::new();
-    let mut ancestry = Ancestry::of(store, successor);
-    while let Some(Inherited { birth, .. }) = ancestry.parent().await?
-        && birth.birth == Birth::DeclaredLoss && birth.database != source
-    {
-        lost.push(birth.database);
+/// The retained route to the actual catalog source, nearest loss first.
+/// Only the terminal edge may be a fork. A missing parent never completes a route.
+#[derive(Debug, PartialEq, Eq)]
+pub struct BirthPath {
+    pub losses: Vec<Uuid>,
+    pub terminal: Birth,
+}
+
+pub async fn birth_path(store: &UnitStore, successor: Uuid, source: Uuid, through: u64) -> Result<BirthPath> {
+    if !lineage(store, successor).await?.birth_admitted() {
+        return Err(unlinked());
     }
-    Ok(lost)
+    let mut losses = Vec::new();
+    let mut ancestry = Ancestry::of(store, successor);
+    while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
+        if birth.source_through != through || birth.birth.fork_at().is_some_and(|at| at != through) {
+            return Err(parent_conflict());
+        }
+        if birth.database == source {
+            return Ok(BirthPath { losses, terminal: birth.birth });
+        }
+        if birth.birth != Birth::DeclaredLoss {
+            return Err(parent_conflict());
+        }
+        losses.push(birth.database);
+    }
+    Err(Anomaly::from_code(crate::errors::FORK_EDGE_MISSING, "The birth path ends before its catalog source"))
 }
 
 /// The declared losses along a lineage, followed both ways from each of `seeds`: the predecessor whose loss bore it,
@@ -1552,8 +1567,14 @@ mod tests {
         assert_eq!(through_losses(last, vec![parent], &links), [again, lost, parent]);
         assert!(loss_links(&store, [stranger, parent]).await.unwrap().is_empty(), "a sibling fork crosses no loss");
 
-        assert_eq!(unflushed_losses(&store, last, parent).await.unwrap(), [again, lost]);
-        assert_eq!(unflushed_losses(&store, last, lost).await.unwrap(), [again], "a checkpointed loss is the root's own database");
-        assert!(unflushed_losses(&store, lost, parent).await.unwrap().is_empty(), "a fork succeeds no loss");
+        assert_eq!(birth_path(&store, last, parent, 7).await.unwrap(), BirthPath { losses: vec![again, lost], terminal: FORK });
+        assert_eq!(birth_path(&store, last, lost, 7).await.unwrap(), BirthPath { losses: vec![again], terminal: Birth::DeclaredLoss });
+        assert_eq!(birth_path(&store, lost, parent, 7).await.unwrap(), BirthPath { losses: vec![], terminal: FORK });
+        assert!(birth_path(&store, last, stranger, 7).await.is_err());
+        assert!(birth_path(&store, last, parent, 8).await.is_err());
+        assert!(birth_path(&store, parent, stranger, 7).await.is_err());
+        let shifted = Uuid::from_u128(6);
+        record_loss(&store, last, shifted, 8, None).await.unwrap();
+        assert!(birth_path(&store, shifted, parent, 8).await.is_err());
     }
 }

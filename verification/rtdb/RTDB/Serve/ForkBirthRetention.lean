@@ -185,4 +185,46 @@ theorem a_fallback_without_its_refusal_reports_no_birth :
 
 end Controls
 
+/-- The ordered manifests read by lineage::birth_path, ending at the catalog source. -/
+structure Hop where
+  child : Nat
+  parent : Nat
+  through : Nat
+  loss : Bool
+
+def birthPath (source cut : Nat) : Nat → List Hop → Option (List Nat)
+  | _, [] => none
+  | child, hop :: rest =>
+    if hop.child ≠ child ∨ hop.through ≠ cut then none
+    else if hop.parent = source then some []
+    else if hop.loss then (birthPath source cut hop.parent rest).map (hop.parent :: ·)
+    else none
+
+theorem birthPath_reaches_source {source cut child : Nat} {path : List Hop} {losses : List Nat}
+    (opened : birthPath source cut child path = some losses) :
+    ∃ hop ∈ path, hop.parent = source ∧ hop.through = cut := by
+  induction path generalizing child losses with
+  | nil => simp [birthPath] at opened
+  | cons hop rest ih =>
+    simp only [birthPath] at opened
+    split at opened
+    · contradiction
+    next valid =>
+      simp at valid
+      split at opened
+      next terminal => exact ⟨hop, by simp, terminal, valid.2⟩
+      split at opened
+      · cases tail : birthPath source cut hop.parent rest with
+        | none => simp [tail] at opened
+        | some more =>
+          obtain ⟨last, mem, bound⟩ := ih tail
+          exact ⟨last, List.mem_cons_of_mem _ mem, bound⟩
+      · contradiction
+
+theorem a_missing_or_shifted_loss_cannot_reach_the_catalog :
+    birthPath 1 7 3 [⟨3, 2, 7, true⟩] = none ∧
+    birthPath 1 7 3 [⟨3, 2, 7, true⟩, ⟨2, 1, 8, false⟩] = none ∧
+    birthPath 1 7 3 [⟨3, 2, 7, true⟩, ⟨2, 1, 7, false⟩] = some [2] := by
+  decide
+
 end RTDB.Serve.ForkBirthRetention

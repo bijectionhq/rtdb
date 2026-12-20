@@ -955,6 +955,10 @@ rule RecordInPlaceRestore {
     -- A composed child's head keeps the pinned log position and starts at the source root's line time.
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
     -- A database shares an ancestor's line through the least cut of every birth between them.
+    -- Recovery checks the live child's admission, the catalog owner, the family birth record and the selected version of each manifest up to the named source.
+    -- Only a declared loss can be an intermediate hop, and the nearest predecessor must be the one named by the birth.
+    -- Retained manifests suffice for intermediate history after disposal, but a missing manifest cannot complete the path.
+    -- An unprojected child must carry the exact parent checkpoint obligations and a borrowing birth must retain its catalog reference.
     -- The folded ancestry of an unflushed loss successor lists each lost database it continues ahead of the fork parent, at the cut they all inherited.
     -- The folded ancestry of a successor of a regional replacement that never flushed lists each lost database down to that replacement, at the certified cut.
     -- The replacement itself has no folded ancestor, so a restore to its birth floor is judged by the version its own log continues.

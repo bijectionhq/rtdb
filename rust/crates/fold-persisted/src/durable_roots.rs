@@ -159,6 +159,12 @@ pub struct FilteredFork {
 }
 
 impl ForkRoot {
+    fn manifest_birth(&self, version: Version) -> rtdb_lineage::lineage::Birth {
+        let time = self.filtered.as_ref().map(|image| image.time)
+            .or_else(|| self.cut.exact().map(|cut| cut.time)).or_else(|| self.as_of());
+        rtdb_lineage::lineage::Birth::fork(version.0, time.map(|time| time.0), self.valid_time().map(|time| time.0))
+    }
+
     fn loss_cut(&self, lost: Uuid) -> ForkCut {
         let inherited = if self.filtered.is_none() && self.shared.is_none() { self.cut.exact() } else { None };
         ForkCut::DeclaredLoss { lost, inherited }
@@ -1455,16 +1461,7 @@ pub async fn put_birth_root(
             rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await
         }
         (Some(version), None, ColdRoot::Fork(fork)) => {
-            let as_of = match (&fork.filtered, fork.cut) {
-                (Some(image), _) => Some(image.time),
-                (None, ForkCut::Exact { time, .. }) => Some(time),
-                (None, _) => fork.as_of(),
-            };
-            let birth = rtdb_lineage::lineage::Birth::fork(
-                version.0,
-                as_of.map(|time| time.0),
-                fork.valid_time().map(|time| time.0),
-            );
+            let birth = fork.manifest_birth(version);
             rtdb_lineage::lineage::record_child(store, fork.parent, child, birth, t_birth_hi).await
         }
         _ => Ok(()),
