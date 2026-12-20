@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "require": {
+        "series masks derive from exact effects after folding edits": "let mut folded = metadata\\.fold\\([^;]*;[^;]*let closed = crate::record_effect::closed_by\\(effects\\);\\s*if !closed\\.is_empty\\(\\) \\{\\s*let series = folded\\.instant_series\\(\\)\\.close_at\\(cut\\.basis\\.version\\(\\), &closed\\.into_iter\\(\\)\\.collect\\(\\)\\)\\?;\\s*folded = folded\\.with_instant_series\\(series\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/proto/outcome.proto"],
       "require": {
         "shares reserve the former generation map": "message TransactionMetadata \\{[^}]*reserved 5;\\s*reserved \"generation_floors\";"

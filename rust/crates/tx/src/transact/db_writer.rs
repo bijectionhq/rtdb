@@ -684,7 +684,14 @@ fn stage_over(
         // Scoped SQL binds to declared columns, independent of the rows it can see.
         buffer.record_sql_declaration(table, &columns)?;
     }
-    let folded = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?;
+    let mut folded = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?;
+    // A replacement retracts its predecessor before an exact closure can remove the replacement.
+    // Family resolutions carry only digests, so a wrapping floor cannot stand in for these effects.
+    let closed = crate::record_effect::closed_by(effects);
+    if !closed.is_empty() {
+        let series = folded.instant_series().close_at(cut.basis.version(), &closed.into_iter().collect())?;
+        folded = folded.with_instant_series(series);
+    }
     // The domains the record's tables declare as its folded head holds them, a table the record drops included.
     let structural = crate::record_effect::structural_change(metadata.defines(), effects,
         &|table| folded.index().definition(table, cut.basis).and_then(|definition| definition.domain.as_ref()));

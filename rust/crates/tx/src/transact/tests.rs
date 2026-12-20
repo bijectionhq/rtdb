@@ -1827,6 +1827,7 @@ async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase()
     let entry = append.entry()?;
     let facts = &rtdb_format::log_record::AlignedRecordFacts;
     assert!(entry.section(GenerationFloorSection::NAME).is_none());
+    assert!(entry.section(rtdb_fold_persisted::history::InstantSeriesDelta::NAME).is_none());
     let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry, facts)?
         else { panic!("expected an application batch") };
     let share = append.record().carried_payload()?;
@@ -2416,7 +2417,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
         key_payload: vec![], label: key.place.clone(), op,
     });
     let put = |at_micros, byte| edit(Op::Put(Sample {
-        at_micros, value: vec![byte], label: key.place.clone(), units: Default::default(),
+        at_micros, value: vec![byte], label: key.place.clone(), units: [vec![byte; 8]].into(),
         expires_micros: None, expires_after_micros: None, accepted_micros: None,
     }));
     let request = |tag, ops| BoundedSeats::request(tag, ops, DecisionVisibility::unrestricted());
@@ -2455,5 +2456,17 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     assert!(tx.metadata().instant_edits().is_empty());
     assert!(!staged.tables().contains_key(&BoundedSeats::table().table_ref()));
     assert_eq!(append.meta().instant_series(), &manifest);
+
+    let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits {
+        units: [vec![5; 8]].into(), permit: [7; 32], hold: None,
+    });
+    let applied = seats.adopt_and_replay(&request(5, vec![erase]), 4).await?;
+    assert_eq!(applied.outcome, Outcome::Then);
+    let cleaned = seats.author.head().meta.instant_series();
+    assert_eq!(cleaned, seats.follower.head().meta.instant_series());
+    let remaining = cleaned.series_store(&key).unwrap().blocks();
+    assert_eq!(remaining.len(), 1);
+    assert!(remaining[0].retractions.is_retracted_at(0, Position(4)));
+    assert_eq!(remaining[0].samples()?[1].value, [2]);
     Ok(())
 }

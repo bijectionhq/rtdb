@@ -144,6 +144,17 @@ An erase-bearing applied record costs another canonical request decode and arm s
 For B request bytes and U erase units this costs O(B + U log(P + 2)) time and O(B + P) temporary space.
 A checkpoint still stores one such entry per fenced protection and a changed shared map can require a full copy.
 No scan of older requests is needed at reopen.
+
+`db_writer::stage_over` applies the ordered series edits before `InstantSeriesManifest::close_at` rewrites samples and feed events.
+The exact set comes from `record_effect::closed_by` over marker puts and the family resolution bound to its issuer and position.
+A replacement closing unit A preserves the prior retraction, while closing B can leave that replacement visible under the same generation floor.
+An inherited resolution has no adapter frame and needs no series metadata.
+This removes 34 bytes per distinct digest from the series delta and all section framing on a closure-only turn.
+For E effects and U emitted digests the projection costs O(E + U log(U + 2)) plus marker key decoding, with O(U) temporary space.
+Rewriting still scans the retained series blocks and feed, checks each attachment against the set and may copy the whole manifest.
+A failed rewrite leaves the prior head installed.
+The independent family ledger, markers and checkpointed retraction bits survive for their own observers.
+
 `GenerationFloors::purged` projects the arm before joining the predecessor, so a preceding close at 9 cannot turn this arm's close at 4 into a notice for 9.
 Exhaustion projects to the largest generation and an absent entry contributes nothing.
 Checkpoint, capped fork and restore retain the joined minimum even when the visible rows coincide.

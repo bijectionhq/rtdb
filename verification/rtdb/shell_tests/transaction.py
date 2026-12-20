@@ -4607,6 +4607,9 @@ class TransactionShellTests(ShellCase):
         for law, original, mutant in (
             ("a generation publication expires at its exclusive cutoff",
              "rtdb_value::lapse::before(self.before, decided)", "decided <= self.before"),
+            ("series masks derive from exact effects after folding edits",
+             "let closed = crate::record_effect::closed_by(effects);",
+             "let closed = Vec::new();"),
             ("shares reserve the former generation map",
              'reserved "generation_floors";', 'optional OwnerSection generation_floors = 5;'),
             ("both record carriers derive raises from the applied branch",

@@ -245,7 +245,7 @@ pub(in crate::transact) fn check_record(
             }).collect();
             let mut applied_globals = super::super::Metadata::default();
             applied_globals.set_globals(writes);
-            applied_globals.set_instant_series(receipt.basis.version(), writes, &tx.effects);
+            applied_globals.set_instant_series(receipt.basis.version(), writes);
             let requested = ops.iter().filter_map(|op| match op {
                 adapter::Mutation::InstantSeries(edit) => Some(edit.at_commit(receipt.system_time.0)),
                 _ => None,

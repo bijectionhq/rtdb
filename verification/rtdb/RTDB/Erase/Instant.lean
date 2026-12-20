@@ -458,6 +458,42 @@ theorem restored_purge (floor cap cut : Nat) (retained : floor ≤ cap) (later :
   rw [congrFun (restored_map floor cap cut retained later upper (fun _ => true) source) t]
   simp
 
+/-- The mask observes marker identities and family-ticket contents.
+    The ticket's issuer and position remain necessary to settle the debt. -/
+inductive ClosureEffect where
+  | marker (digest : Nat)
+  | family (issuer position : Nat) (digests : List Nat)
+  | other
+
+def ClosureEffect.units : ClosureEffect → List Nat
+  | .marker d => [d]
+  | .family _ _ ds => ds
+  | .other => []
+
+def survives (effects : List ClosureEffect) (attached : α → List Nat) (row : Nat × α) : Bool :=
+  !((attached row.2).any fun d => decide (d ∈ effects.flatMap ClosureEffect.units))
+
+theorem survives_iff (effects : List ClosureEffect) (attached : α → List Nat) (row : Nat × α) :
+    survives effects attached row = true ↔
+      ¬ ∃ d ∈ attached row.2, ∃ e ∈ effects, d ∈ e.units := by
+  have hit : ((attached row.2).any fun d => decide (d ∈ effects.flatMap ClosureEffect.units)) = true ↔
+      ∃ d ∈ attached row.2, ∃ e ∈ effects, d ∈ e.units := by
+    simp only [List.any_eq_true, decide_eq_true_eq, List.mem_flatMap]
+  unfold survives
+  rw [← hit]
+  cases (attached row.2).any (fun d => decide (d ∈ effects.flatMap ClosureEffect.units)) <;> decide
+
+theorem effect_purge (floor cap cut : Nat) (retained : floor ≤ cap) (later : cap ≤ cut)
+    (upper : Int → Nat → Nat) (source : Int → List (Slot α)) (suffix : List (Commit α))
+    (effects : List ClosureEffect) (attached : α → List Nat) :
+    (fun t =>
+      let restored := rewind cap (image floor (upper t) (fun _ => true) (source t))
+      let corrected := suffix.foldl (correction t) restored
+      scan cut (reload (corrected.filter fun s => survives effects attached s.row))) =
+    (fun t => (suffix.foldl (logicalCorrection t cut) (scan cap ((source t).map stamp))).filter
+      (survives effects attached)) :=
+  restored_purge floor cap cut retained later upper source suffix (survives effects attached)
+
 theorem stamp_writes (t : Int) (log : List (Commit α)) (ss : List (Slot α)) :
     (log.foldl (write t) ss).map stamp = log.foldl (correction t) (ss.map stamp) := by
   induction log generalizing ss with
@@ -949,8 +985,11 @@ theorem purged_correction_keeps_mask :
     let old : Slot Nat := ⟨11, 1, false, []⟩
     let restored := rewind 2 (image 2 (fun _ => 2) (fun _ => true) [old])
     let edit : Commit Nat := ⟨5, [.put (-7) 22]⟩
-    let purged := (correction (-7) restored edit).filter (fun s => s.row.2 != 22)
-    scan 5 (reload purged) = [] ∧ scan 5 restored = [(1, 11)] := by
+    let after := correction (-7) restored edit
+    let visible := fun effects => scan 5 (reload (after.filter fun s =>
+      survives effects (fun d => [d]) s.row))
+    visible [.family 3 17 [22]] = [] ∧ visible [.marker 22] = [] ∧
+      visible [.family 3 17 [11]] = [(5, 22)] ∧ scan 5 restored = [(1, 11)] := by
   decide
 
 /-- Resource refusal is part of the observation. Equal answers suffice precisely

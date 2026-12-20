@@ -77,7 +77,9 @@ message InstantSeriesDelta {
     uint64 version = 1;
     repeated RegisterTable registrations = 2;
     repeated InstantSeriesEdit edits = 3;
-    repeated bytes closed_units = 4;
+    // Marker puts and family resolutions carry the exact closure digests.
+    reserved 4;
+    reserved "closed_units";
   }
   oneof kind {
     Transaction transaction = 5;

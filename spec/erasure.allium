@@ -75,6 +75,8 @@ entity WrappingGenerationFloor {
 -- The family notice records the greatest closed generation per protection of this arm alone, before joining the predecessor.
 -- Zero as a closed generation raises the minimum to one, and exhaustion projects back to the largest closed generation.
 -- Neither the maximum nor the floor replaces exact unit identities for masking, holds or unfinished purge work.
+-- Ordered series erasure projects those exact digests from the original marker puts and family resolution effects.
+-- Purging a replacement preserves the previous slot’s retraction.
 -- Checkpoints carry every non-initial floor, and restore and compaction preserve the current floor.
 -- A fork inherits the floor at its birth root even when it selects an older row cut.
 -- A Submit's generation lease admits its units only at a decision time strictly before the lease's exclusive end, judged by Logkeeper's "not yet" rule at that decision time (rtdb_value::lapse::before), which the writer assigns at or after its round's witnessed upper bound.

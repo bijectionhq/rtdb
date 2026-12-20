@@ -12,7 +12,6 @@ use std::{
 use arrow_array::RecordBatch;
 use rtdb_typed::instant::{Edit, Op, Reduction, Sample};
 use rtdb_typed::read::series::range::Index;
-use rtdb_value::unit_digest::UnitDigest;
 use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef};
 use parking_lot::RwLock;
 use prost::Message;
@@ -895,7 +894,6 @@ pub enum InstantSeriesDelta {
         version: Version,
         registrations: Vec<TableRef>,
         edits: Vec<Edit>,
-        closed_units: BTreeSet<UnitDigest>,
     },
     RegisterTable {
         table: TableRef,
@@ -919,14 +917,13 @@ impl Schema for InstantSeriesDelta {
 
     fn encode(&self) -> Result<Vec<u8>> {
         let kind = match self {
-            Self::Transaction { version, registrations, edits, closed_units } =>
+            Self::Transaction { version, registrations, edits } =>
                 delta_wire::Kind::Transaction(delta_wire::Transaction {
                     version: version.0,
                     registrations: registrations.iter().map(|table| delta_wire::RegisterTable {
                         schema: table.schema.clone(), table: table.table.clone(),
                     }).collect(),
                     edits: edits.iter().map(encode_edit).collect(),
-                    closed_units: closed_units.iter().map(|unit| unit.0.to_vec()).collect(),
                 }),
             Self::RegisterTable { table } => {
                 if table.schema.is_empty() || table.table.is_empty() {
@@ -969,8 +966,6 @@ impl Schema for InstantSeriesDelta {
                 version: Version(tx.version),
                 registrations: tx.registrations.into_iter().map(|reg| decode_table_ref(reg.schema, reg.table)).collect::<Result<_>>()?,
                 edits: tx.edits.into_iter().map(decode_edit).collect::<Result<_>>()?,
-                closed_units: tx.closed_units.into_iter().map(|bytes| bytes.try_into().map(UnitDigest)
-                    .map_err(|_| invalid("Invalid closed series unit"))).collect::<Result<_>>()?,
             }),
             delta_wire::Kind::RegisterTable(reg) => {
                 let table = decode_table_ref(reg.schema, reg.table)?;
@@ -1246,13 +1241,18 @@ impl InstantSeriesManifest {
         })
     }
 
+    fn require_transaction_version(&self, version: Version) -> Result<()> {
+        if version.0 <= self.retained_floor {
+            return Err(invalid("Transaction does not follow the retained series floor"));
+        }
+        Ok(())
+    }
+
     /// Deterministically applies one durable [`InstantSeriesDelta`].
     pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
         match delta {
-            InstantSeriesDelta::Transaction { version, registrations, edits, closed_units } => {
-                if version.0 <= self.retained_floor {
-                    return Err(invalid("Transaction does not follow the retained series floor"));
-                }
+            InstantSeriesDelta::Transaction { version, registrations, edits } => {
+                self.require_transaction_version(*version)?;
                 let mut next = self.clone();
                 for table in registrations {
                     next.registered_tables.entry(table.clone()).or_insert(*version);
@@ -1298,7 +1298,6 @@ impl InstantSeriesManifest {
                     }
                 }
                 next.record_edits(*version, edits);
-                if !closed_units.is_empty() { next = next.rewrite_excluding(closed_units)?; }
                 *self = next;
                 Ok(())
             }

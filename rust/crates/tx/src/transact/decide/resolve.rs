@@ -63,7 +63,6 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let Decided { mut metadata, mut effects } = candidate.into_decided();
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
     let dependency = view.head.snapshot().lineage_erasures().custody_edep(resolution.erase.issuer, resolution.erase.position);
-    metadata.set_instant_series(Version(position), &[], &effects);
     metadata.set_custody_edep(dependency, &effects);
     let receipt = Receipt {
         key: key.key.clone(),
@@ -140,7 +139,15 @@ mod tests {
             kept_owner: None, appended: None,
         };
         validate_admission(&tx)?;
+        tx.check_owner_sections()?;
+        let payload = TransactionRecord::Tx(tx.clone()).carried_payload()?;
+        let TransactionRecord::Tx(reopened) = crate::log_entry::share_transaction(
+            payload.as_ref(), &rtdb_format::log_record::AlignedRecordFacts,
+        )?;
+        assert!(reopened.metadata().is_empty());
+        assert_eq!(crate::record_effect::closed_by(reopened.effects()), vec![rtdb_value::unit_digest::UnitDigest([3; 32])]);
         tx.fingerprint[0] ^= 1;
+        assert!(tx.check_owner_sections().is_err());
         assert!(validate_admission(&tx).is_err());
         tx.fingerprint = fingerprint;
         tx.receipt.key = RetryIdentity::perpetual([9; 16])?;

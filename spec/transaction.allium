@@ -1414,6 +1414,8 @@ rule RefuseIncompatibleDefinition {
 -- The recorded frame supplies the applied branch and erase ordinals, and its fingerprint binds the canonical request.
 -- Replay checks the entire derived map before folding, even when the predecessor already dominates every raise.
 -- Replay recognizes a global or fence edit only with its transaction batch.
+-- A local marker requires an adapter frame and an inherited closure requires its own issuer, position and unit-bound resolution ticket.
+-- A family resolution carries no series edit even when it closes units.
 -- SubscribeGlobalChanges projects selected named generations from the applied Home fold in ascending version and key order.
 -- The exclusive cursor follows a whole committed version and carries its database incarnation.
 -- A subscription from the applied head first acknowledges that cut.

@@ -800,6 +800,8 @@ It uses the transaction reducer, a birth version, floor bits and cut-stamped ret
 `Packed.native_reload` joins separate time, value, label, metadata, origin, creation and mask projections by position.
 `Packed.ordered_reload` derives signed order and surviving occurrences from sorting and emitting those columns together.
 `Packed.restored_purge` stamps each correction from its commit, applies closure after the edit and reopens the surviving slots.
+`Packed.survives_iff` and `Packed.effect_purge` specialize that mask to marker digests and authenticated family resolutions from `record_effect::closed_by` in `db_writer::stage_over`.
+The digest and ticket codecs and the completeness of the authenticated effects remain outside this projection.
 `Packed.reopened_history` derives the pre-restore slots from the original commit fold and compares against logical reduction at the cap followed by the new suffix.
 `Packed.projected_bit` uses each emitted block and slot address for bitmap membership, with `crossing_mask` distinguishing equal indices in different blocks.
 `Packed.repacked_history` carries that history through a second packing at an admitted cut and `hidden_refuses` excludes every open restore interval.

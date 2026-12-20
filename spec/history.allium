@@ -246,6 +246,10 @@
 -- Reconstruct the feed in strictly increasing (version, ordinal) order after registration, permitting gaps left by projection.
 -- A later physical creation cannot legitimize an undone logical origin.
 -- A hosted series registration or edit belongs to one transaction batch at its ordered version and time.
+-- The series delta stores registrations and edits only.
+-- After applying them, the same staging step excludes samples and feed payloads attached to marker puts or authenticated family closures.
+-- A closure alone requires a version above the retained series floor and emits no series delta.
+-- A failed rewrite installs neither the edits nor the closure.
 -- Replaying a detached edit, a mismatched stamp or an edit without a registered instant table fails closed.
 -- A fork or rewind retains only registrations, blocks and retractions at or below its cut.
 -- A persisted point lookup stops at the latest live row for the instant visible at the read cut, including a null value.

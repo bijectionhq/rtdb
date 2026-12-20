@@ -113,7 +113,7 @@ impl Metadata {
         self.instant_edits().iter().filter_map(Edit::units).flatten()
     }
 
-    pub(super) fn set_instant_series(&mut self, version: Version, writes: &[rtdb_typed::submit::Write], effects: &[Effect]) {
+    pub(super) fn set_instant_series(&mut self, version: Version, writes: &[rtdb_typed::submit::Write]) {
         use rtdb_typed::submit::Write;
         let mut registrations = Vec::new();
         let mut edits = Vec::new();
@@ -124,9 +124,8 @@ impl Metadata {
                 _ => {}
             }
         }
-        let closed_units = crate::record_effect::closed_by(effects).into_iter().collect::<std::collections::BTreeSet<_>>();
-        self.instant_series = (!registrations.is_empty() || !edits.is_empty() || !closed_units.is_empty())
-            .then_some(InstantSeriesDelta::Transaction { version, registrations, edits, closed_units });
+        self.instant_series = (!registrations.is_empty() || !edits.is_empty())
+            .then_some(InstantSeriesDelta::Transaction { version, registrations, edits });
     }
 
     pub(super) fn same_instant_series(&self, other: &Self) -> bool {
@@ -452,14 +451,23 @@ fn writes_edep(effects: &[Effect]) -> bool {
 impl ResolvedTransact {
     /// Checks every owner section the record carries beside its batch against the decision it records.
     pub(super) fn check_owner_sections(&self) -> Result<()> {
+        // Only a selected adapter erase writes local markers. A family resolution
+        // authenticates the issuer, position and exact digest list in its own ticket.
+        if self.adapter_frame.is_none() && self.effects.iter().any(|effect| matches!(effect,
+            Effect::Put { table, .. } if *table == crate::erased_units::marker_table()
+        )) {
+            return Err(invalid_record());
+        }
+        if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }))
+            && !self.is_family_erase_resolution()
+        {
+            return Err(invalid_record());
+        }
         if let Some(delta) = &self.metadata.instant_series {
             delta.require_cut(rtdb_value::coord::TimedCut { basis: self.receipt.basis, system_time: self.receipt.system_time })?;
-            if matches!(self.receipt.outcome, super::Outcome::Refused { .. }) { return Err(invalid_record()); }
-        }
-        if self.adapter_frame.is_none() {
-            let mut expected = Metadata::default();
-            expected.set_instant_series(self.receipt.basis.version(), &[], &self.effects);
-            if !self.metadata.same_instant_series(&expected) { return Err(invalid_record()); }
+            if self.adapter_frame.is_none() || matches!(self.receipt.outcome, super::Outcome::Refused { .. }) {
+                return Err(invalid_record());
+            }
         }
         self.check_write_admission()?;
         self.check_reaction_retirements()
