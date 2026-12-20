@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
-use rtdb_history::history_pin::{HistoryPinState, MAX_HISTORY_WINDOW};
+use rtdb_history::history_pin::{ClosedPins, HistoryPinState, MAX_HISTORY_WINDOW};
 
 use crate::meta::{DEFAULT_HISTORY_WINDOW, Map};
 
@@ -25,7 +25,7 @@ pub(crate) struct Retention {
     pub(crate) refused: Map<[u8; 32], Timestamp>,
     /// Pins released before their acquire folded (out-of-order `[close, acquire]`), bounded by
     /// [`rtdb_history::history_pin::MAX_CLOSED_PINS`] and pruned once their witnessed expiry lapses.
-    pub(crate) closed: Map<String, Option<Timestamp>>,
+    pub(crate) closed: ClosedPins,
 }
 
 /// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.

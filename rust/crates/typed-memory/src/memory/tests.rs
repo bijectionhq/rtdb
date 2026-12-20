@@ -801,6 +801,28 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
 }
 
 #[test]
+fn early_feed_close_absorbs_replayed_placements_until_the_latest_expiry() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms, feed_pin_name};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let name = feed_pin_name(b"reader", 7);
+    db.release_feed_pin(7, b"reader", Timestamp(1)).unwrap();
+    for until in [50, 80, 50] {
+        let request = FeedPinRequest {
+            database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(),
+            until: Timestamp(until), class: PinClass::Read,
+        };
+        assert!(db.pin_feed(request, b"reader", PinTerms::default(), Timestamp(2)).is_err());
+        assert!(db.retention.live_pin(&name).is_none());
+    }
+    db.release_feed_pin(7, b"reader", Timestamp(3)).unwrap();
+    db.witness_time(Timestamp(79));
+    assert!(db.retention.is_closed(&name));
+    db.witness_time(Timestamp(80));
+    assert!(!db.retention.is_closed(&name));
+}
+
+#[test]
 fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table() {
     use rtdb_typed::place_census::{Next, Request, Start};
     use rtdb_history::history_pin::{FeedPinRequest, feed_pin_name};

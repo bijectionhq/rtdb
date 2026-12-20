@@ -342,7 +342,7 @@ impl Schema for Retention {
             refused_pin_requests: self.refused.iter().map(|(request, until)| proto::RefusedPinRequest {
                 request: Some(request.to_vec()), until: Some(until.0),
             }).collect(),
-            closed_pins: self.closed.iter().map(|(name, until)| proto::ClosedPin {
+            closed_pins: self.closed.entries().map(|(name, until)| proto::ClosedPin {
                 name: Some(name.clone()), until: until.map(|until| until.0),
             }).collect(),
         }.encode_to_vec())
@@ -406,6 +406,8 @@ impl Schema for Retention {
                 return Err(invalid("A retention snapshot names a closed pin twice"));
             }
         }
+        let closed = rtdb_history::history_pin::ClosedPins::restore(closed)
+            .ok_or_else(|| invalid("A retention snapshot exceeds the closed pin budget"))?;
         Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised, refused, closed })
     }
 }
@@ -1213,8 +1215,9 @@ mod tests {
         let mut retention = Retention::default();
         retention.set_window(60_000_000)?;
         retention.refused.insert([4; 32], Timestamp(90));
-        retention.closed.insert("early-closed".into(), Some(Timestamp(120)));
-        retention.closed.insert("unbounded-closed".into(), None);
+        retention.closed.close("early-closed", None);
+        assert!(retention.closed.rejects("early-closed", Timestamp(120), None));
+        retention.closed.close("unbounded-closed", None);
         retention.apply_pin("nightly".into(), HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable, settling: None, account: None }, None, rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
         let window = rtdb_history::history_pin::CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?;
         retention.apply_cursor_pin("cursor".into(), HistoryPinState {
@@ -1249,6 +1252,17 @@ mod tests {
         catalog.puncture(Punctured { issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2) });
         assert_eq!(CatalogHead::try_decode(&catalog.encode()?)?, catalog);
         Ok(())
+    }
+
+    #[test]
+    fn oversized_close_snapshot_cannot_silently_displace_a_name() {
+        let snapshot = proto::RetentionSnapshot {
+            window_micros: Some(60_000_000),
+            closed_pins: (0..=rtdb_history::history_pin::MAX_CLOSED_PINS)
+                .map(|i| proto::ClosedPin { name: Some(i.to_string()), until: None }).collect(),
+            ..Default::default()
+        };
+        assert_eq!(Retention::try_decode(&snapshot.encode_to_vec()).unwrap_err().code.name, "rtdb.fold/invalid-snapshot");
     }
 
     #[test]

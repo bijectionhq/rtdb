@@ -4,8 +4,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
     CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinAccount, PinAccountAsked, PinClass,
-    PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, closed_victim, closed_pin_holds,
-    closed_refusal, feed_pin_name, feed_renewal, fold_pin, merge_closed_until, past_fence, refused_request_refusal,
+    PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, ClosedPins,
+    closed_refusal, feed_pin_name, feed_renewal, fold_pin, past_fence, refused_request_refusal,
     settle_pin, settling_key,
 };
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
@@ -75,7 +75,7 @@ pub(super) struct Retention {
     refused: BTreeMap<[u8; 32], Timestamp>,
     /// Pins released before their acquire arrived (out-of-order `[close, acquire]`), bounded by
     /// [`rtdb_history::history_pin::MAX_CLOSED_PINS`] and pruned once their witnessed expiry lapses.
-    closed: BTreeMap<String, Option<Timestamp>>,
+    closed: ClosedPins,
     forks: Mutex<Vec<(u64, Weak<()>)>>,
     parent_link: Option<Arc<()>>,
 }
@@ -86,7 +86,7 @@ impl Retention {
     }
 
     pub(super) fn is_closed(&self, name: &str) -> bool {
-        self.closed.get(name).copied().is_some_and(|until| closed_pin_holds(until, self.witnessed_lo))
+        self.closed.holds(name, self.witnessed_lo)
     }
 
     pub(super) fn is_request_refused(&self, request: &[u8; 32]) -> bool {
@@ -96,23 +96,6 @@ impl Retention {
     fn extend_refused(&mut self, request: [u8; 32], until: Timestamp) {
         let fence = self.refused.entry(request).or_insert(until);
         *fence = (*fence).max(until);
-    }
-
-    fn prune_closed(&mut self) {
-        let lo = self.witnessed_lo;
-        self.closed.retain(|_, until| closed_pin_holds(*until, lo));
-    }
-
-    fn record_closed(&mut self, name: &str, until: Option<Timestamp>) {
-        self.prune_closed();
-        if let Some(existing) = self.closed.get_mut(name) {
-            *existing = merge_closed_until(*existing, until);
-            return;
-        }
-        if let Some(victim) = closed_victim(self.closed.iter()).map(str::to_owned) {
-            self.closed.remove(&victim);
-        }
-        self.closed.insert(name.to_owned(), until);
     }
 
     pub(super) fn at(floor: u64) -> Self {
@@ -131,7 +114,7 @@ impl Retention {
     /// closed tombstones past their expiry compact, and every armed request past its fence settles as refused (`PinFenceSettlement`).
     fn expire(&mut self) {
         self.holds.retain(|_, pin| pin.holds(self.witnessed_lo));
-        self.prune_closed();
+        self.closed.prune(self.witnessed_lo);
         let past: BTreeSet<[u8; 32]> = self.holds.values().filter_map(|pin| pin.settling)
             .filter(|settling| past_fence(*settling, self.witnessed_lo)).map(|settling| settling.request).collect();
         for request in past {
@@ -369,8 +352,7 @@ impl MemoryDatabase {
                 "The hold names another database"));
         }
         let name = feed_pin_name(principal, request.client_id);
-        if self.retention.is_closed(&name) {
-            self.retention.record_closed(&name, Some(request.until));
+        if self.retention.closed.rejects(&name, request.until, self.retention.witnessed_lo) {
             return Err(closed_refusal(&name));
         }
         if let Some(settling) = terms.settling
@@ -457,7 +439,7 @@ impl MemoryDatabase {
             self.publish_control(at, time);
         } else {
             self.retention.holds.remove(&name);
-            self.retention.record_closed(&name, None);
+            self.retention.closed.close(&name, self.retention.witnessed_lo);
         }
         Ok(())
     }

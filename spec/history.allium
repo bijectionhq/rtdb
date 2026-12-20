@@ -613,6 +613,11 @@ rule PinRegisterBudget {
     -- A full class refuses CapacityExceeded naming that class and the requesting holder only.
     -- Release, witnessed expiry, disposal and an in-place restore's ended claims free the key's slot in its own class.
     -- Out-of-order `[close, acquire]`: releasing a key that is not currently live records a bounded closed tombstone (capped at MAX_CLOSED_PINS) rather than dropping the close as a no-op; a late acquire for a closed key is refused (PinConflict) on admission and ignored on fold, never holds a slot, and bounds the tombstone to the rejected pin's expiry so it compacts at witnessed expiry.
+    -- ClosedPins prunes only bounded entries at or below a witnessed floor before testing capacity.
+    -- Repeat closes preserve known expiry and late placements merge by maximum without displacing another name.
+    -- Only a new close at full surviving capacity evicts the earliest bounded expiry, then by name, with unknown expiry last.
+    -- This capacity eviction limits the close guarantee to retained names.
+    -- Restore rejects duplicate names and registers above the cap.
     -- The default budget is 64 read, 192 durable and 64 system slots per database (DEFAULT_PIN_LIMITS).
     -- A holder composes its own quotas inside a class before it asks (Bijection admits a program's table quotas against the durable class at install); the register is the backstop that names the class.
     -- Each class is an installed total of its database, shared by every holder of every program: the read class counts every live reader together, every census traversal and query hold included.

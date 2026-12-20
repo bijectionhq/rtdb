@@ -22,7 +22,7 @@
 
 use rtdb_history::history_pin::{
     HistoryPinState, PinAccountAsked, PinLimits, PinRegister, SettlesOn, check_window,
-    closed_victim, closed_pin_holds, fold_cursor_pin, fold_pin, merge_closed_until, past_fence, settle_pin,
+    fold_cursor_pin, fold_pin, past_fence, settle_pin,
     settling_key,
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -120,38 +120,18 @@ impl DbHead {
 
 impl Retention {
     pub(crate) fn is_closed(&self, name: &str, witnessed_lo: Option<Timestamp>) -> bool {
-        self.closed.get(name).copied().is_some_and(|until| closed_pin_holds(until, witnessed_lo))
+        self.closed.holds(name, witnessed_lo)
     }
 
     pub(crate) fn is_request_refused(&self, request: &[u8; 32], witnessed_lo: Option<Timestamp>) -> bool {
         self.refused.get(request).is_some_and(|until| !rtdb_value::lapse::lapsed(*until, witnessed_lo))
     }
 
-    fn prune_closed(&mut self, witnessed_lo: Option<Timestamp>) {
-        self.closed = self.closed.iter()
-            .filter(|(_, until)| closed_pin_holds(**until, witnessed_lo))
-            .map(|(name, until)| (name.clone(), *until))
-            .collect();
-    }
-
-    fn record_closed(&mut self, name: &str, until: Option<Timestamp>, witnessed_lo: Option<Timestamp>) {
-        self.prune_closed(witnessed_lo);
-        if let Some(existing) = self.closed.get(name).copied() {
-            self.closed.insert(name.to_owned(), merge_closed_until(existing, until));
-            return;
-        }
-        if let Some(victim) = closed_victim(self.closed.iter()).map(str::to_owned) {
-            self.closed.remove(&victim);
-        }
-        self.closed.insert(name.to_owned(), until);
-    }
-
     pub(crate) fn apply_cursor_pin(
         &mut self, name: String, pin: HistoryPinState, position: u64, witnessed_lo: Option<Timestamp>, limit: PinLimits,
     ) -> Result<()> {
         self.expire_pins(witnessed_lo);
-        if self.is_closed(&name, witnessed_lo) {
-            self.record_closed(&name, Some(pin.expires), witnessed_lo);
+        if self.closed.rejects(&name, pin.expires, witnessed_lo) {
             return Ok(());
         }
         let pin = fold_cursor_pin(&name, pin, self.pins.iter(), limit, position, witnessed_lo)?;
@@ -163,8 +143,7 @@ impl Retention {
         check_window(pin)?;
         self.expire_pins(witnessed_lo);
         // Out-of-order `[close, acquire]`: a pin released before its acquire folded stays closed and never takes a slot.
-        if self.is_closed(&name, witnessed_lo) {
-            self.record_closed(&name, Some(pin.expires), witnessed_lo);
+        if self.closed.rejects(&name, pin.expires, witnessed_lo) {
             return Ok(());
         }
         if let Some(settling) = pin.settling
@@ -236,7 +215,7 @@ impl Retention {
         let was_live = self.pins.get(name).is_some_and(|pin| pin.holds(witnessed_lo));
         self.pins.remove(name);
         if !was_live {
-            self.record_closed(name, None, witnessed_lo);
+            self.closed.close(name, witnessed_lo);
         }
         self.expire_pins(witnessed_lo);
     }
@@ -249,7 +228,7 @@ impl Retention {
         for name in expired {
             self.pins.remove(&name);
         }
-        self.prune_closed(witnessed_lo);
+        self.closed.prune(witnessed_lo);
         self.settle_past_fence(witnessed_lo);
     }
 }
@@ -582,7 +561,7 @@ mod tests {
         // Once witnessed time reaches the rejected pin's expiry, the tombstone compacts cleanly.
         let compacted = after_second.witnessed(Timestamp(100));
         assert!(!compacted.pin_closed("delayed", None));
-        assert!(compacted.retention().closed.is_empty());
+        assert!(compacted.retention().closed.entries().next().is_none());
 
         // Late placement armed on a request whose refusal fence is already active is not held either.
         let armed = |meta: &DbHead, name: &str, expires| meta.fold_control(&control_section(&HistoryPin {

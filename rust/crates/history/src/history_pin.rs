@@ -630,13 +630,68 @@ pub fn refused_request_refusal(name: &str) -> Anomaly {
     Anomaly::from_code(CONFLICT, "The pin's settling request was already refused").with_context("pin", name.into())
 }
 
+/// Early closes shared by both pin registers. Only a genuinely new name can displace a survivor.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClosedPins(imbl::OrdMap<String, Option<Timestamp>>);
+
+impl ClosedPins {
+    /// Snapshot decoding checks duplicate names before handing over the map.
+    pub fn restore(entries: imbl::OrdMap<String, Option<Timestamp>>) -> Option<Self> {
+        (entries.len() <= MAX_CLOSED_PINS).then_some(Self(entries))
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (&String, &Option<Timestamp>)> {
+        self.0.iter()
+    }
+
+    pub fn holds(&self, name: &str, lo: Option<Timestamp>) -> bool {
+        self.0.get(name).is_some_and(|until| closed_pin_holds(*until, lo))
+    }
+
+    pub fn prune(&mut self, lo: Option<Timestamp>) {
+        let Some(lo) = lo else { return };
+        let expired: Vec<_> = self.0.iter()
+            .filter(|(_, until)| !closed_pin_holds(**until, Some(lo)))
+            .map(|(name, _)| name.clone()).collect();
+        for name in expired {
+            self.0.remove(&name);
+        }
+    }
+
+    pub fn close(&mut self, name: &str, lo: Option<Timestamp>) {
+        self.record(name, None, lo);
+    }
+
+    /// A rejected placement supplies expiry evidence without taking a slot.
+    pub fn rejects(&mut self, name: &str, expires: Timestamp, lo: Option<Timestamp>) -> bool {
+        if !self.holds(name, lo) {
+            return false;
+        }
+        self.record(name, Some(expires), lo);
+        true
+    }
+
+    fn record(&mut self, name: &str, observed: Option<Timestamp>, lo: Option<Timestamp>) {
+        self.prune(lo);
+        let until = if let Some(existing) = self.0.get(name) {
+            merge_closed_until(*existing, observed)
+        } else {
+            if let Some(victim) = closed_victim(self.0.iter()).map(str::to_owned) {
+                self.0.remove(&victim);
+            }
+            observed
+        };
+        self.0.insert(name.to_owned(), until);
+    }
+}
+
 /// Whether a closed-pin tombstone with optional witnessed expiry `until` still holds at `witnessed_lo`.
-pub fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<Timestamp>) -> bool {
+fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<Timestamp>) -> bool {
     until.is_none_or(|until| !rtdb_value::lapse::lapsed(until, witnessed_lo))
 }
 
 /// Merges a closed-pin tombstone's existing expiry with a newly observed expiry (from a rejected late acquire or repeat close).
-pub fn merge_closed_until(existing: Option<Timestamp>, observed: Option<Timestamp>) -> Option<Timestamp> {
+fn merge_closed_until(existing: Option<Timestamp>, observed: Option<Timestamp>) -> Option<Timestamp> {
     match (existing, observed) {
         (Some(a), Some(b)) => Some(a.max(b)),
         (Some(a), None) => Some(a),
@@ -647,7 +702,7 @@ pub fn merge_closed_until(existing: Option<Timestamp>, observed: Option<Timestam
 /// The tombstone a new closed-pin tombstone evicts, if any: none while the map admits one more under
 /// [`MAX_CLOSED_PINS`] (`Budget.slots MAX_CLOSED_PINS`, [`count_admits_one`]), else the deterministic victim
 /// (`closed_eviction_victim`). The one admission of the durable fold's and the embedded register's tombstone maps.
-pub fn closed_victim<'a, I>(closed: I) -> Option<&'a str>
+fn closed_victim<'a, I>(closed: I) -> Option<&'a str>
 where
     I: ExactSizeIterator<Item = (&'a String, &'a Option<Timestamp>)>,
 {
@@ -1007,6 +1062,25 @@ mod tests {
             CursorPinWindow::starting_for(started, Timestamp(started.0 + 2_000_000), None, invalid).unwrap_err().code,
             OUT_OF_WINDOW
         );
+    }
+
+    #[test]
+    fn replay_at_capacity_never_evicts_and_pruning_precedes_displacement() {
+        let entries = (0..MAX_CLOSED_PINS).map(|i| (format!("p{i}"), None)).collect();
+        let mut closed = ClosedPins::restore(entries).unwrap();
+        assert!(closed.rejects("p0", Timestamp(40), None));
+        assert!(closed.rejects("p1", Timestamp(50), None));
+        closed.close("p1", None);
+        assert!(closed.rejects("p1", Timestamp(45), None));
+        assert!(closed.holds("p0", None));
+        closed.close("new", Some(Timestamp(40)));
+        assert!(closed.holds("p1", Some(Timestamp(49))));
+        assert!(!closed.holds("p0", None));
+        assert_eq!(closed.entries().count(), MAX_CLOSED_PINS);
+        closed.close("overflow", None);
+        assert!(!closed.holds("p1", None));
+        assert!(closed.holds("new", None));
+        assert_eq!(closed.entries().count(), MAX_CLOSED_PINS);
     }
 
     #[test]

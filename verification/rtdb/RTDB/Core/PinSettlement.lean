@@ -669,3 +669,69 @@ theorem first_arming_keeps_the_recorded_pin :
 #print axioms clock_keeps_settled
 
 end RTDB.Core.PinSettlement
+
+namespace RTDB.Core.PinSettlement.Closed
+
+-- Ordered names are represented by ranks, expiry by signed microseconds.
+abbrev Entry := Nat × Option Int
+
+def holds (lo untilTime : Option Int) : Bool :=
+  match lo, untilTime with
+  | some t, some d => decide (t < d)
+  | _, _ => true
+
+def merge (a b : Option Int) : Option Int :=
+  match a, b with
+  | some x, some y => some (max x y)
+  | none, y => y
+  | x, none => x
+
+def survivors (lo : Option Int) (xs : List Entry) :=
+  xs.filter fun e => holds lo e.2
+
+-- The victim selector is irrelevant to the no-early-eviction law.
+def record (cap : Nat) (evict : List Entry → List Entry) (lo : Option Int)
+    (xs : List Entry) (name : Nat) (expiry : Option Int) : List Entry :=
+  let live := survivors lo xs
+  if live.any (fun e => e.1 == name) then
+    live.map fun e => if e.1 = name then (name, merge e.2 expiry) else e
+  else (name, expiry) :: (if live.length < cap then live else evict live)
+
+theorem replay_keeps_other {cap name : Nat} {evict : List Entry → List Entry}
+    {lo expiry : Option Int} {xs : List Entry} {old other : Entry}
+    (present : old ∈ survivors lo xs) (same : old.1 = name)
+    (live : other ∈ survivors lo xs) (distinct : other.1 ≠ name) :
+    other ∈ record cap evict lo xs name expiry := by
+  have found : (survivors lo xs).any (fun e => e.1 == name) = true :=
+    List.any_eq_true.mpr ⟨old, present, by simp [same]⟩
+  simp only [record, found, if_true]
+  exact List.mem_map.mpr ⟨other, live, by simp [distinct]⟩
+
+theorem room_keeps_survivors {cap name : Nat} {evict : List Entry → List Entry}
+    {lo expiry : Option Int} {xs : List Entry}
+    (fresh : (survivors lo xs).any (fun e => e.1 == name) = false)
+    (room : (survivors lo xs).length < cap) :
+    record cap evict lo xs name expiry = (name, expiry) :: survivors lo xs := by
+  simp [record, fresh, room]
+
+theorem replay_deadline (x y : Int) :
+    merge (merge (some x) (some y)) (some y) = some (max x y) := by
+  simp [merge, max_assoc]
+
+theorem missing_floor (xs : List Entry) : survivors none xs = xs := by
+  induction xs with
+  | nil => rfl
+  | cons e xs ih =>
+    unfold survivors at ih ⊢
+    rw [List.filter_cons, ih]
+    rfl
+
+-- A full register, one expired entry. Evicting the first live victim before
+-- pruning loses name 1 even though there is room after pruning.
+def full : List Entry := [(1, some 50), (2, some 40)]
+example : record 2 List.tail (some 40) full 3 none = [(3, none), (1, some 50)] := by decide
+example : (1, some 50) ∉ survivors (some 40) full.tail := by decide
+example : record 2 List.tail none full 2 (some 60) = [(1, some 50), (2, some 60)] := by decide
+example : (1, some 50) ∉ record 2 List.tail none full.tail 2 (some 60) := by decide
+
+end RTDB.Core.PinSettlement.Closed
