@@ -101,6 +101,14 @@ The seek includes the boundary key only when the cursor can continue within that
 Valid starts within a storage key are ascending in either direction.
 The primary evaluator, covering planner and Store adapter use `read::primary_order` for that decision.
 `PrimaryColumnarPlan` borrows the admitted definition, predicate, cursor and projection together.
+ValidCoverage tracks maximal half-open runs by start for newest-first history, predecessor images, assertion repair and projected row hydration.
+An edit probes its predecessor and visits only overlapping or adjacent runs, including when a hidden version leaves no image.
+With E edits, peak K runs and G emitted gaps, ordered coverage work is O(E log(K + 2) + G) and retains K runs plus the current gap output.
+Every visited interior run is removed by the ensuing cover and each edit inserts at most one run.
+A final unseen edit can still bridge the last gap or leave it vacant.
+Signed derivation still visits each held version, binary searches its ordered slices and may shift an entire suffix on splice.
+Folded expiry tests the predecessor end once per intersected version when required, even across multiple folded targets.
+Charge every derived entry, payload byte and surviving edge separately.
 The direct path resolves coverage before discarding hidden or expired winners, orders surviving slices with `primary_cmp`, and evaluates the residual over `Projection::input_columns`.
 Only the selected prefix is projected, with unrequested fields null in the full Arrow schema.
 A sparse null keeps its row and origin while a vacancy contributes no row.

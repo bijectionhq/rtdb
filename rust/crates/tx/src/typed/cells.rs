@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{SystemColumn, event::{EventRef, StoredEvent, StoredOperation}};
-use rtdb_index::derive::{cover, uncovered};
+use rtdb_index::derive::ValidCoverage;
 use rtdb_value::{
     coord::Cut as Basis,
     decimal_text::DecimalValue,
@@ -263,7 +263,7 @@ pub(crate) fn visible_versions<'e>(
     defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>,
     admits: impl Fn(&StructFields<Stored>) -> bool,
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
-    let mut covered = Vec::new();
+    let mut covered = ValidCoverage::default();
     let mut rows = Vec::new();
     for event in events {
         let stored = match &event.operation {
@@ -273,11 +273,11 @@ pub(crate) fn visible_versions<'e>(
         };
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
         if let Some(stored) = stored.filter(|stored| admits(stored)) {
-            for (from, to) in uncovered(&covered, lo, hi) {
+            for (from, to) in covered.uncovered(lo, hi) {
                 rows.push((event, row(defined, id, Interval::from_micros(from, to)?, stored)?));
             }
         }
-        cover(&mut covered, lo, hi);
+        covered.cover(lo, hi);
     }
     Ok(rows)
 }

@@ -112,6 +112,41 @@ theorem stop_sound (c : Nat) (from_ to_ : Int) (s kept dropped : List (Version V
   funext t
   simp [within, history, overlay]
 
+/-- The remaining gap between two covered runs closes when the next
+older edit spans it. No visibility of the edit's image is required. -/
+theorem stop_after_bridge (c : Nat) (lo a b hi : Int) (s newer dropped : List (Version V))
+    (e : Version V) (split : s.filter (fun v => decide (v.at_ ≤ c)) = (newer ++ [e]) ++ dropped)
+    (left : Covers lo a newer) (right : Covers b hi newer) (start : e.lo ≤ a) (finish : b ≤ e.hi) :
+    within lo hi ((history (V := V)).readCut Version.at_ c s) =
+      within lo hi ((history (V := V)).run (newer ++ [e])) := by
+  apply stop_sound c lo hi s (newer ++ [e]) dropped split
+  intro t lower upper
+  rw [show_append]
+  simp only [overlay, Option.isSome_or]
+  by_cases before : t < a
+  · simp [left t lower before]
+  by_cases after : b ≤ t
+  · simp [right t after upper]
+  have inside : e.defines t = true := by
+    have l : e.lo ≤ t := by omega
+    have h : t < e.hi := by omega
+    simp [Version.defines, l, h]
+  simp [show_, inside]
+
+/-- Count actual insertions and removals, starting from no runs.
+Each changing edit absorbs touching live runs and inserts one. -/
+inductive Repairs : Nat → Nat → Nat → Prop where
+  | empty : Repairs 0 0 0
+  | merge {live edits removed touched : Nat} :
+      Repairs live edits removed → touched ≤ live →
+      Repairs (live - touched + 1) (edits + 1) (removed + touched)
+
+theorem absorbed_runs {live edits removed : Nat} (trace : Repairs live edits removed) :
+    live + removed = edits := by
+  induction trace with
+  | empty => rfl
+  | merge _ _ ih => omega
+
 /-- An erase covers every window: the stop rule ends the history there. -/
 theorem erase_covers (from_ to_ : Int) (newer : List (Version V)) (e : Version V) (erases : e.erases = true) :
     Covers from_ to_ (newer ++ [e]) := by

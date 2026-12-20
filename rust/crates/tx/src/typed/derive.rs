@@ -104,7 +104,7 @@ fn columnar_image(defined: &Defined, event: &EventRef<'_>) -> Result<Image> {
 fn asserted(
     defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent], erasures: &LineageErasures,
 ) -> Result<Vec<Asserted<Image>>> {
-    let mut covered: Vec<(i64, i64)> = Vec::new();
+    let mut covered = rtdb_index::derive::ValidCoverage::default();
     let mut asserted = Vec::new();
     for event in history {
         let slot = erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal());
@@ -117,12 +117,12 @@ fn asserted(
         };
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
         if let Some(stored) = stored {
-            let remaining = rtdb_index::derive::uncovered(&covered, lo, hi);
+            let remaining = covered.uncovered(lo, hi);
             if !remaining.is_empty() {
                 asserted.push(Asserted { image: image(defined, event, stored)?, remaining });
             }
         }
-        rtdb_index::derive::cover(&mut covered, lo, hi);
+        covered.cover(lo, hi);
     }
     Ok(asserted)
 }

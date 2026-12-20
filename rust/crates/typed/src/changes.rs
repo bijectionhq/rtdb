@@ -5,7 +5,7 @@ use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, op
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
-use rtdb_index::derive::{cover, uncovered};
+use rtdb_index::derive::ValidCoverage;
 use crate::{filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
 
 mod transition;
@@ -452,19 +452,19 @@ where
     T: Clone,
 {
     let replaced_end = replaced.to.unwrap_or(i64::MAX);
-    let mut covered = Vec::new();
+    let mut covered = ValidCoverage::default();
     let mut images = Vec::new();
     for (valid, image) in edits {
         let lo = valid.from.max(replaced.from);
         let hi = valid.to.unwrap_or(i64::MAX).min(replaced_end);
         if lo >= hi { continue; }
         if let Some(image) = image {
-            images.extend(uncovered(&covered, lo, hi).into_iter().map(|(from, to)| {
+            images.extend(covered.uncovered(lo, hi).into_iter().map(|(from, to)| {
                 (ValidTime { from, to: (to != i64::MAX).then_some(to) }, image.clone())
             }));
         }
-        cover(&mut covered, lo, hi);
-        if covered.as_slice() == [(replaced.from, replaced_end)] { break; }
+        covered.cover(lo, hi);
+        if covered.covers(replaced.from, replaced_end) { break; }
     }
     images
 }
@@ -482,8 +482,7 @@ where
 pub struct HistoryWindow {
     from: i64,
     to: i64,
-    covered: Vec<(i64, i64)>,
-    settled: bool,
+    covered: ValidCoverage,
 }
 
 impl HistoryWindow {
@@ -495,7 +494,7 @@ impl HistoryWindow {
 
     /// The window `[from, to)`; an empty one is settled at once.
     pub fn between(from: i64, to: i64) -> Self {
-        Self { from, to, covered: Vec::new(), settled: from >= to }
+        Self { from, to, covered: ValidCoverage::default() }
     }
 
     /// Every valid instant.
@@ -504,18 +503,17 @@ impl HistoryWindow {
     /// Takes the next older version of the row, valid over `valid`, or an erase of the whole row, and answers whether
     /// the history is now settled for the window.
     pub fn take(&mut self, valid: ValidTime, erases: bool) -> bool {
-        if self.settled { return true; }
-        if erases { self.settled = true; return true; }
-        let lo = valid.from.max(self.from);
-        let hi = valid.to.unwrap_or(i64::MAX).min(self.to);
-        if lo < hi {
-            cover(&mut self.covered, lo, hi);
-            self.settled = self.covered.as_slice() == [(self.from, self.to)];
+        if erases {
+            self.covered.cover(self.from, self.to);
+        } else {
+            let lo = valid.from.max(self.from);
+            let hi = valid.to.unwrap_or(i64::MAX).min(self.to);
+            self.covered.cover(lo, hi);
         }
-        self.settled
+        self.settled()
     }
 
-    pub fn settled(&self) -> bool { self.settled }
+    pub fn settled(&self) -> bool { self.covered.covers(self.from, self.to) }
 
     /// The window `[from, to)`.
     pub fn bounds(&self) -> (i64, i64) { (self.from, self.to) }
@@ -629,13 +627,13 @@ impl WindowEdge {
 pub fn window_edges(index: &impl ValidTimeIndex, from: i64, to: i64) -> (Vec<usize>, Vec<WindowEdge>) {
     let meeting = index.meeting(from, to);
     let mut edges = Vec::new();
-    let mut covered = Vec::new();
+    let mut covered = ValidCoverage::default();
     for &position in &meeting {
         let valid = index.valid(position);
         let lo = valid.from.max(from);
         let hi = valid.to.unwrap_or(i64::MAX).min(to);
         if lo >= hi { continue; }
-        for (piece_from, piece_to) in uncovered(&covered, lo, hi) {
+        for (piece_from, piece_to) in covered.uncovered(lo, hi) {
             if piece_from == from && valid.from < from {
                 edges.push(WindowEdge { position, side: EdgeSide::Before, from: valid.from, to: from });
             }
@@ -643,7 +641,7 @@ pub fn window_edges(index: &impl ValidTimeIndex, from: i64, to: i64) -> (Vec<usi
                 edges.push(WindowEdge { position, side: EdgeSide::After, from: to, to: valid.to.unwrap_or(i64::MAX) });
             }
         }
-        cover(&mut covered, lo, hi);
+        covered.cover(lo, hi);
     }
     (meeting, edges)
 }

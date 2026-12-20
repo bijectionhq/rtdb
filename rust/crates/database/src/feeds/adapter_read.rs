@@ -1662,7 +1662,7 @@ async fn visit_row_versions(
     }
     let erase = events.iter().filter(|event| event.header.op == EventOp::Erase)
         .map(|event| event.header.precedence()).max();
-    let mut covered = Vec::new();
+    let mut covered = rtdb_index::derive::ValidCoverage::default();
     for ProjectedEvent { header, put } in events {
         if erase.is_some_and(|erase| header.precedence() <= erase) { continue; }
         let lo = header.valid_time.lower().0;
@@ -1670,7 +1670,7 @@ async fn visit_row_versions(
         if let Some((mut row, written)) = put
             && live_at.is_none_or(|at| row.live_at(at.0))
         {
-            let mut shown = rtdb_index::derive::uncovered(&covered, lo, hi).into_iter().peekable();
+            let mut shown = covered.uncovered(lo, hi).into_iter().peekable();
             if shown.peek().is_some() {
                 let origin = match recorded_origin(own, written, header) {
                     Some(origin) => origin,
@@ -1689,7 +1689,7 @@ async fn visit_row_versions(
                 }
             }
         }
-        rtdb_index::derive::cover(&mut covered, lo, hi);
+        covered.cover(lo, hi);
     }
     Ok(())
 }
@@ -2967,7 +2967,7 @@ async fn visit_columnar_versions(
         .filter(|event| event.header.op == EventOp::Erase)
         .map(|event| event.header.precedence())
         .max();
-    let mut covered = Vec::new();
+    let mut covered = rtdb_index::derive::ValidCoverage::default();
     for ProjectedEvent { header, put } in events {
         if erase.is_some_and(|erase| header.precedence() <= erase) {
             continue;
@@ -2977,7 +2977,7 @@ async fn visit_columnar_versions(
         if let Some(put) = put
             && put.live_at(live_at.0)
         {
-            let shown = rtdb_index::derive::uncovered(&covered, lo, hi);
+            let shown = covered.uncovered(lo, hi);
             if !shown.is_empty() {
                 let origin = match recorded_origin(own, put.written, header) {
                     Some(origin) => origin,
@@ -2997,7 +2997,7 @@ async fn visit_columnar_versions(
                 }
             }
         }
-        rtdb_index::derive::cover(&mut covered, lo, hi);
+        covered.cover(lo, hi);
     }
     Ok(())
 }

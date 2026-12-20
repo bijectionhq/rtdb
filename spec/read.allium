@@ -760,6 +760,8 @@ entity TypedRead {
     unrestricted_read: Boolean
     -- Each key sought resolves to the versions visible at the cut: newest first, down to and including the first version
     -- after which it and the newer ones cover every valid instant, or down to the newest erase.
+    -- Coalesce adjacent and overlapping half-open coverage runs, including denied or deleted edits, before deciding whether the window is settled.
+    -- A gap still requires the older definer even when both outside edges are settled.
     -- Every older version is superseded at the cut in each valid instant, or erased, so it changes no answer.
     -- At one system time, a later transaction version takes precedence over every ordinal of an earlier transaction.
     -- A primary scan admits assertions through the captured version and selects its label declaration at that version.
