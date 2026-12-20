@@ -329,11 +329,11 @@ impl ErasedUnits for PredecessorView<'_> {
 
 impl Predecessor for PredecessorView<'_> {
     fn require_series_labels(
-        &self, edit: &rtdb_typed::instant::Edit, visibility: &DecisionVisibility,
+        &self, edit: &rtdb_typed::instant::Edit, admits: &dyn Fn(&rtdb_typed::instant::Sample) -> bool,
     ) -> Result<(), Refusal> {
         let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
         if let Some(rows) = self.db.state.instant_series.get(&key)
-            && rows.values().any(|(_, row)| edit.op.covers(row.at_micros) && !visibility.admits_write_label(&row.label))
+            && rows.values().any(|(_, row)| edit.op.covers(row.at_micros) && !admits(row))
         {
             return Err(Refusal::ProtectedRowUnreadable);
         }

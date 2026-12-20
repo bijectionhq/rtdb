@@ -1232,6 +1232,7 @@ fn materialize<'v, V: Predecessor>(
         return Err(Refusal::ProtectedRowUnreadable);
     }
     let mut overlay = Overlay::new(judged);
+    let mut series = BTreeMap::new();
     let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
@@ -1335,6 +1336,8 @@ fn materialize<'v, V: Predecessor>(
                     }
                     (_, Some(committed)) => {
                         let current = &committed.def;
+                        // Retained series changes are scoped by the visibility fixed at registration.
+                        if current.instant_series && label != overlay.label_column(&def.table) { return Err(incompatible()); }
                         let next = def.evolution(current).map_err(|_| incompatible())?;
                         for (index, projection) in crate::index_projection::unmaintained(&next, current) {
                             let coverage = view.coverage(&def.table, &projection)?;
@@ -1373,8 +1376,18 @@ fn materialize<'v, V: Predecessor>(
                 let column = overlay.label_column(&edit.table);
                 if column == Some(crate::model::PLACE) && edit.label != edit.place { return Err(invalid()); }
                 if !judged.visibility.admits_write_label(&edit.label) { return Err(Refusal::ProtectedRowUnreadable); }
-                if column != Some(crate::model::PLACE) {
-                    view.require_series_labels(&edit, judged.visibility)?;
+                match column {
+                    Some(crate::model::PLACE) => {}
+                    None => view.require_series_labels(&edit, &|row| judged.visibility.admits_write_label(&row.label))?,
+                    Some(_) => {
+                        // Only subscribers to this edit's label see its removal. A change of label
+                        // needs an explicit removal on the old label before the new put.
+                        let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
+                        let prior = series.entry(key).or_insert_with(crate::instant::Reduction::default);
+                        if prior.displaces_other_label(&edit) { return Err(Refusal::ProtectedRowUnreadable); }
+                        view.require_series_labels(&edit, &|row| prior.masks(row.at_micros) || row.label == edit.label)?;
+                        prior.push(&edit.op);
+                    }
                 }
                 if let crate::instant::Op::Put(row) = &edit.op {
                     if !def.expires && row.expires_micros.is_some() { return Err(invalid()); }

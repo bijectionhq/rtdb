@@ -1667,7 +1667,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn label_column(&self, table: &TableName) -> Option<&str>;
     /// Check every live label the edit would displace, including a put's implicit point removal.
     fn require_series_labels(
-        &self, _edit: &crate::instant::Edit, _visibility: &rtdb_value::labels::DecisionVisibility,
+        &self, _edit: &crate::instant::Edit, _admits: &dyn Fn(&crate::instant::Sample) -> bool,
     ) -> Result<(), Refusal> { Err(Refusal::EvidenceUnavailable) }
     fn receipt(&self, principal: &Digest, key: &RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.

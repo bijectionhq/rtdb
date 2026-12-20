@@ -1467,3 +1467,19 @@ invariant OneInstantPerMixedDecision {
         (decision.accepted and decision.covered) implies ((decision.live_count = 1) = decision.last_cover_is_put)
         (not decision.accepted or not decision.covered) implies ((decision.live_count = 1) = decision.previously_live)
 }
+
+-- A series keeps the visibility column chosen at registration. Each removal
+-- includes the implicit point removal of a replacement. Its predecessor is
+-- the live sample after all earlier edits in this decision. Relabelling
+-- requires an old-label removal before the new-label put.
+entity InstantSeriesRemoval {
+    decision: InstantSeriesDecision
+    scoped_by_label: Boolean
+    covers_live_sample: Boolean
+    same_label: Boolean
+}
+
+invariant SeriesRemovalVisibleToPriorSubscribers {
+    for removal in InstantSeriesRemoval:
+        (removal.decision.accepted and removal.scoped_by_label and removal.covers_live_sample) implies removal.same_label
+}

@@ -24,12 +24,17 @@ pub enum Op {
 }
 
 impl Op {
-    pub fn covers(&self, at: i64) -> bool {
+    fn extent(&self) -> Option<(i64, i64)> {
         match self {
-            Self::Put(sample) => sample.at_micros == at,
-            Self::Point(t) => *t == at,
-            Self::Span { from, to } => *from <= at && to.is_none_or(|end| at < end),
+            Self::Put(sample) => Some((sample.at_micros, sample.at_micros)),
+            Self::Point(t) => Some((*t, *t)),
+            Self::Span { from, to } if to.is_none_or(|end| *from < end) => Some((*from, to.map_or(i64::MAX, |end| end - 1))),
+            Self::Span { .. } => None,
         }
+    }
+
+    pub fn covers(&self, at: i64) -> bool {
+        self.extent().is_some_and(|(first, last)| first <= at && at <= last)
     }
 }
 
@@ -82,15 +87,14 @@ pub struct Reduction {
 }
 
 impl Reduction {
+    pub(crate) fn displaces_other_label(&self, edit: &Edit) -> bool {
+        edit.op.extent().is_some_and(|(first, last)| {
+            self.append.range(first..=last).any(|(_, row)| row.label != edit.label)
+        })
+    }
+
     pub fn push(&mut self, op: &Op) {
-        let (mut first, mut last) = match op {
-            Op::Point(at) => (*at, *at),
-            Op::Put(row) => (row.at_micros, row.at_micros),
-            Op::Span { from, to } => {
-                if to.is_some_and(|end| end <= *from) { return; }
-                (*from, to.map_or(i64::MAX, |end| end - 1))
-            }
-        };
+        let Some((mut first, mut last)) = op.extent() else { return; };
         // Remove staged rows only in this operation's extent, before coalescing old masks.
         while let Some((&at, _)) = self.append.range(first..=last).next() {
             self.append.remove(&at);

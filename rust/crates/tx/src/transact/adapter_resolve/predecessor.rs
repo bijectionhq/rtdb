@@ -589,7 +589,7 @@ pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<b
 
 impl Predecessor for ViewPredecessor<'_, '_> {
     fn require_series_labels(
-        &self, edit: &rtdb_typed::instant::Edit, visibility: &rtdb_value::labels::DecisionVisibility,
+        &self, edit: &rtdb_typed::instant::Edit, admits: &dyn Fn(&rtdb_typed::instant::Sample) -> bool,
     ) -> std::result::Result<(), Refusal> {
         use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
@@ -598,7 +598,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         for block in store.blocks().iter().filter(|block| block.created_at <= cut) {
             for (i, sample) in block.samples().map_err(|_| Refusal::EvidenceUnavailable)?.iter().enumerate() {
                 if edit.op.covers(sample.at_micros) && !block.retractions.is_retracted_at(i as u32, cut)
-                    && !visibility.admits_write_label(&sample.label)
+                    && !admits(sample)
                 {
                     return Err(Refusal::ProtectedRowUnreadable);
                 }

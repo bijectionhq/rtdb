@@ -8821,3 +8821,62 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
             .all(|rows| rows.values().all(|(_, row)| !row.units.contains(b"unit/closed".as_slice())))));
     }
 }
+
+#[test]
+fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.instant_series = true;
+    def.valid_time = true;
+    def.indexes.clear();
+    def.columns = ["value", "label"].map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).into();
+    let governed = |column: &str| Mutation::DefineGoverned {
+        def: def.clone(), visibility: Visibility { column: column.into() },
+    };
+    let edit = |label, op| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: vec![7], key_payload: vec![7], label: vec![label], op,
+    });
+    let put = |label, at| edit(label, Op::Put(Sample {
+        at_micros: at, value: vec![label], label: vec![label], units: Default::default(),
+        expires_micros: None, accepted_micros: None, expires_after_micros: None,
+    }));
+    assert!(matches!(apply(&mut db, 1, vec![governed("label"), put(1, 2)]), Evidence::Applied { .. }));
+    let refuse = |db: &mut MemoryDatabase, time, ops| {
+        let request = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: vec![], ops, alternative: None, within: None,
+        };
+        match db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))) {
+            Err(cause) | Ok(Evidence::Refused(cause)) => cause,
+            _ => panic!("a scoped feed would miss the removal"),
+        }
+    };
+    for (time, ops) in [
+        (2, vec![put(2, 2)]),
+        (3, vec![edit(2, Op::Span { from: 1, to: Some(3) })]),
+        (4, vec![put(1, 5), edit(2, Op::Point(5))]),
+    ] {
+        assert!(matches!(refuse(&mut db, time, ops).site_and_cause().1, Refusal::ProtectedRowUnreadable));
+    }
+    assert!(matches!(refuse(&mut db, 5, vec![governed("_place")]).site_and_cause().1, Refusal::IncompatibleDefinition { .. }));
+
+    let before = db.cut().basis.version();
+    assert!(matches!(apply(&mut db, 6, vec![edit(1, Op::Point(2)), put(2, 2)]), Evidence::Applied { .. }));
+    let selection = Selection { table: table(), places: text().predicate.places, families: Default::default(),
+        filter: None, projection: ChangeProjection::Full };
+    for label in [1, 2] {
+        let scope = ReaderScope::scoped(LabelScope { read: [vec![label]].into(), ..Default::default() });
+        let Changes::Page { groups, .. } = db.changes(ChangeCursor::Commit(before), None,
+            ChangeLimits::default(), &selection, &scope).unwrap() else { panic!() };
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].events.len(), 1);
+        let ChangeAction::InstantSeries(seen) = &groups[0].events[0].change.action else { panic!() };
+        assert_eq!(seen.label, [label]);
+        assert!(matches!((label, &seen.op), (1, Op::Point(2)) | (2, Op::Put(Sample { at_micros: 2, .. }))));
+    }
+}
