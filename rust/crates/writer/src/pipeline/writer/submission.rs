@@ -429,11 +429,17 @@ pub(super) async fn burst(
 }
 
 /// The actor has already published. A missing or misdirected answer cannot certify non-application.
-fn applied_receipt(database: &WriterCore, key: &TxKey, position: Lsn, receipt: Option<Receipt>) -> Result<Receipt> {
-    receipt.filter(|receipt| {
-        !receipt.replayed && receipt.key == key.key && receipt.basis.database_id() == database.database_id()
+pub(super) fn applied_receipt(
+    database: &WriterCore, key: &rtdb_value::retry_identity::RetryIdentity, position: Lsn,
+    receipts: impl IntoIterator<Item = Receipt>,
+) -> Result<Receipt> {
+    let mut matching = receipts.into_iter().filter(|receipt| {
+        !receipt.replayed && &receipt.key == key && receipt.basis.database_id() == database.database_id()
             && database.state().stream.lsn(receipt.basis.version()) == Some(position)
-    }).ok_or_else(missing_receipt)
+    });
+    let original = matching.next().ok_or_else(missing_receipt)?;
+    if matching.next().is_some() { return Err(missing_receipt()); }
+    Ok(original)
 }
 
 async fn drive(
@@ -739,7 +745,7 @@ async fn drive(
         intake.published += waiters.len();
         for (work, position) in waiters.into_iter().zip(positions.map(Lsn)) {
             let key = work.key();
-            let result = applied_receipt(database, &key, position, receipts.next());
+            let result = applied_receipt(database, &key.key, position, receipts.next());
             let Work { origin, timing, .. } = work;
             joined.answer_parts(database, key, origin, timing, result).await;
         }
@@ -2299,17 +2305,62 @@ mod tests {
             rtdb_tx::adapter::FreshPremises { generation: Some(generation) }).await.unwrap().receipt;
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
-        assert_eq!(applied_receipt(&writer, &key, at, Some(receipt.clone())).unwrap(), receipt);
+        assert_eq!(applied_receipt(&writer, &key.key, at, Some(receipt.clone())).unwrap(), receipt);
+        let foreign = Receipt { basis: Basis::new([0xff; 16], receipt.basis.position()), ..receipt.clone() };
+        assert_eq!(applied_receipt(&writer, &key.key, at, [foreign.clone(), receipt.clone()]).unwrap(), receipt);
         for refusal in [
-            applied_receipt(&writer, &key, at, None),
-            applied_receipt(&writer, &key, Lsn(at.0 + 1), Some(receipt.clone())),
-            applied_receipt(&writer, &other.key(), at, Some(receipt.clone())),
-            applied_receipt(&writer, &key, at, Some(Receipt { replayed: true, ..receipt })),
+            applied_receipt(&writer, &key.key, at, vec![foreign]),
+            applied_receipt(&writer, &key.key, at, vec![receipt.clone(), receipt.clone()]),
+            applied_receipt(&writer, &key.key, at, None),
+            applied_receipt(&writer, &key.key, Lsn(at.0 + 1), Some(receipt.clone())),
+            applied_receipt(&writer, &other.key().key, at, Some(receipt.clone())),
+            applied_receipt(&writer, &key.key, at, Some(Receipt { replayed: true, ..receipt })),
         ] {
             let error = refusal.unwrap_err();
             assert_eq!(error.code, crate::errors::MISSING_RECEIPT);
             assert!(error.prior_use_unknown());
         }
+    }
+
+    #[tokio::test]
+    async fn lost_interior_reply_replays_from_the_successors_checkpoint() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let database = cell.writer(DATABASE, 1).await;
+        let stream = database.state().stream;
+        let seat = database.db_log.seat().unwrap().clone();
+        let writer = WriterHandle::new(database);
+        let (left, first) = oneshot::channel();
+        let (middle, lost) = oneshot::channel();
+        let (right, last) = oneshot::channel();
+        let request = put(2, 2, "same");
+        writer.enqueue_ready_writes([
+            (put(1, 1, "same"), Origin::Local(left)),
+            (request.clone(), Origin::Local(middle)),
+            (put(3, 3, "same"), Origin::Local(right)),
+        ]).await;
+        drop(lost);
+        let first = first.await.unwrap().unwrap();
+        let last = last.await.unwrap().unwrap();
+        let original = writer.tx_status(&request.key).await.unwrap();
+        let at = stream.lsn(original.basis.version()).unwrap();
+        let seal = seat.writer.committed_seal_holding(at).await.unwrap();
+        assert_eq!(stream.lsn(first.basis.version()), Some(Lsn(at.0 - 1)));
+        assert_eq!(stream.lsn(last.basis.version()), Some(Lsn(at.0 + 1)));
+        assert!(seal.previous_last.0 < at.0 - 1 && seal.last.0 >= at.0 + 1);
+        let checkpoint = writer.retained_root(None).await.unwrap();
+        assert!(checkpoint.0 >= seal.last.0);
+        writer.shutdown().await.unwrap();
+        let mut successor = cell.writer(DATABASE, 2).await;
+        assert!(successor.seat_status().opened_checkpoint().unwrap().0 >= checkpoint.0);
+        let before = successor.head().cut();
+        let conflict = successor.writes().transact(&put(2, 2, "changed")).await.unwrap_err();
+        assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+        let replay = successor.writes().transact(&request).await.unwrap();
+        assert!(replay.replayed);
+        assert_eq!((replay.key, replay.basis, replay.system_time, replay.outcome),
+            (original.key, original.basis, original.system_time, original.outcome));
+        assert_eq!(successor.head().cut(), before);
     }
 
     #[tokio::test]

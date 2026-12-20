@@ -2936,8 +2936,8 @@ async fn successors_read_the_absorbed_original_before_retry() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    let changed = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"two")]);
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one"), put_value(b"second", b"two")]);
+    let changed = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one"), put_value(b"second", b"changed")]);
     let missing = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
     let absent = GuardedWrite::adapter(PRINCIPAL, missing.clone()).key;
     let wanted = |submit| ReceiptMatch::AdapterFingerprint(

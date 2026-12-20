@@ -582,6 +582,8 @@ rule GroupCommitQueuedWrites {
     -- Each completed writer burst reports monotonic staging, longest intake, capacity and outstanding-append waits.
     -- Apply hands back the inclusive interval from the first accepted position to the confirmed tail.
     -- Each fresh waiter requires an original receipt for its database and retry key whose stream version maps to its own interval position.
+    -- Serial transaction, family resolution and router publication select exactly one fresh receipt for the staged physical position, typed key and database.
+    -- A second matching candidate makes the serial answer uncertain even when the candidate bodies agree.
     -- Failure to match after publication reports prior use unknown to that waiter and its joiners.
     -- A replacement covering that same interval cannot release the old sender's callback.
     -- Ordered append diagnostics derive applied <= quorum-confirmed <= submitted <= decided in log positions for one database and writer epoch.

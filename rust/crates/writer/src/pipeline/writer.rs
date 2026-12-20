@@ -2590,28 +2590,26 @@ impl WriteView<'_> {
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let state = self.database.durable_transactions();
-        let receipt = if let Some(prepared) = prepared
+        let lookup_error = |error: Anomaly| {
+            if request.adapter_submit().is_some() { error.with_prior_use_unknown() } else { error }
+        };
+        if let Some(prepared) = prepared
             && let Some(writer) = self.database.seat.phase.writer()
             && writer.pipeline.generation() == prepared.mark.generation
             && std::ptr::eq(state, writer.pipeline.durable())
             && prepared.durable.cut() == state.cut()
-            && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace)?
+            && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace).map_err(lookup_error)?
         {
-            Ok(verdict)
-        } else {
-            let state = state.clone();
-            let request = request.clone();
-            let buffers = Arc::clone(&self.database.buffers);
-            let mut admission = Admission::read(&self.database.options.memory)?;
-            Box::pin(decisions::read_task(async move {
-                read_until(state.head(), &buffers, &mut admission, BTreeSet::new(),
-                    |reads| state.retry_receipt(reads, &request, namespace)).await.map(|(receipt, _)| receipt)
-            })).await
-        };
-        if request.adapter_submit().is_some() {
-            return receipt.map_err(Anomaly::with_prior_use_unknown);
+            return Ok(verdict);
         }
-        receipt
+        let state = state.clone();
+        let request = request.clone();
+        let buffers = Arc::clone(&self.database.buffers);
+        let mut admission = Admission::read(&self.database.options.memory).map_err(lookup_error)?;
+        Box::pin(decisions::read_task(async move {
+            read_until(state.head(), &buffers, &mut admission, BTreeSet::new(),
+                |reads| state.retry_receipt(reads, &request, namespace)).await.map(|(receipt, _)| receipt)
+        })).await.map_err(lookup_error)
     }
 
     async fn write_witness(&self, request: &GuardedWrite) -> Result<Option<rtdb_log::Witnessed>> {
@@ -2742,7 +2740,7 @@ impl Writes<'_> {
             Planned::Answer(receipt) => return Ok(receipt),
             Planned::Append(write) => write,
         };
-        let position = stream.version(write.at)?.0;
+        let position = write.at;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
@@ -2750,7 +2748,7 @@ impl Writes<'_> {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let receipts = self.commit_one(authority, write).await?;
-        receipt_for(receipts, position, key.key.as_bytes())
+        submission::applied_receipt(self.database, &key.key, position, receipts)
     }
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
@@ -3380,13 +3378,6 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
         || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::history::lineage_mask::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
         || rtdb_tx::transact::is_trust_only_entry(sections).unwrap_or(false)
-}
-
-pub fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> Result<Receipt> {
-    receipts
-        .into_iter()
-        .find(|receipt| receipt.basis.position() == position && receipt.key.as_bytes() == key)
-        .ok_or_else(missing_receipt)
 }
 
 /// A write whose append may or may not have landed: its refusal is kept as the diagnostic `cause`.

@@ -511,7 +511,10 @@ class WriterShellTests(ShellCase):
             ("a retry receipt is read from the durable ledger",
              "&& writer.pipeline.generation() == prepared.mark.generation", "&& true"),
             ("a retry receipt is read from the durable ledger",
-             "&& prepared.durable.contains(&key)", "&& true"),
+             "&& std::ptr::eq(state, writer.pipeline.durable())", "&& true"),
+            ("a retry receipt is read from the durable ledger",
+             "state.retry_receipt(&prepared.durable, request, namespace).map_err(lookup_error)?",
+             "state.retry_receipt(&prepared.durable, request, namespace)?"),
             (one, one_retry, ""),
             (one, "self.database.require_fresh_premises(premises)?;\n        if let Some(turn)",
              "if let Some(turn)"),
@@ -1239,10 +1242,25 @@ class WriterShellTests(ShellCase):
 
     def test_group_reply_requires_the_original_occurrence(self):
         law = "fresh replies require the original database key and mapped waiter position"
-        for original in ("!receipt.replayed", "receipt.key == key.key",
+        self.check_rejected_replacements("group-commit", law, "!receipt.replayed && &receipt.key == key",
+                                         ("&receipt.key == key",))
+        for original in ("&receipt.key == key", "matching.next().is_some()",
                          "receipt.basis.database_id() == database.database_id()",
                          "database.state().stream.lsn(receipt.basis.version()) == Some(position)"):
             self.check_rejected_replacements("group-commit", law, original, ("true",))
+
+        self.check_rejected_replacements(
+            "group-commit", "serial transaction answers only its original applied occurrence",
+            "submission::applied_receipt(self, &request.key, original, receipts)?",
+            ("receipts.into_iter().next().ok_or_else(missing_receipt)?",))
+        self.check_rejected_replacements(
+            "group-commit", "serial resolution uses the staged physical position",
+            "self.commit_one(authority, write).await?;\n                submission::applied_receipt(self.database, &key.key, position, receipts)",
+            ("self.commit_one(authority, write).await?;\n                receipts.into_iter().next().ok_or_else(missing_receipt)",))
+        self.check_rejected_replacements(
+            "group-commit", "serial router uses the staged physical position",
+            "self.commit_one(authority, write).await?;\n        submission::applied_receipt(self.database, &key.key, position, receipts)",
+            ("self.commit_one(authority, write).await?;\n        receipts.into_iter().next().ok_or_else(missing_receipt)",))
 
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
         shell = "group-commit"

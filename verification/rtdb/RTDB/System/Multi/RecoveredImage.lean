@@ -2299,7 +2299,7 @@ theorem Run.extension (first : Run line src i n xs) (second : Run line src j k y
       rw [d] at decoded
       exact ⟨frames, extra, h, d, (Option.some.inj decoded).symm⟩
 
-private theorem material_flat (source : Source B V A) (chunks : List (Chunk V A)) :
+theorem material_flat (source : Source B V A) (chunks : List (Chunk V A)) :
     materialize source chunks = advance source (some source.birth) chunks.flatten := by
   unfold materialize advance applyChunk
   rw [List.foldl_flatten]

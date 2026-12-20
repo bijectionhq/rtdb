@@ -2165,4 +2165,258 @@ theorem same_body_other_offset (basis : StreamBasis) (v p q : Nat)
   intro second
   exact different (Option.some.inj (first.symm.trans ((basis.position_iff q v).mpr second)))
 
+private theorem opened_member {α β : Type} (f : α → Option β)
+    {us : List α} {vs : List β} {u : α} (read : us.mapM f = some vs) (mem : u ∈ us) :
+    ∃ v, f u = some v ∧ v ∈ vs := by
+  induction us generalizing vs with
+  | nil => simp at mem
+  | cons a rest ih =>
+    cases h : f a with
+    | none => simp [List.mapM_cons, h] at read
+    | some b =>
+      cases more : rest.mapM f with
+      | none => simp [List.mapM_cons, h, more] at read
+      | some bs =>
+        simp [List.mapM_cons, h, more] at read
+        subst vs
+        rcases List.mem_cons.mp mem with rfl | later
+        · exact ⟨b, h, List.mem_cons_self ..⟩
+        obtain ⟨v, atSlot, found⟩ := ih more later
+        exact ⟨v, atSlot, List.mem_cons_of_mem _ found⟩
+
+/-- Select the opener of the installed Hot segment, including after a roll.
+The historical claim set alone cannot identify the current tenure. -/
+theorem hot_claim (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
+    {stop current : Nat} (hot : (states stop).head = .hot current)
+    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop) :
+    ∃ claim, ((line.prefixAt stop).terminal inj segOf guardAt).claimed claim ∧
+      claim.epoch = (line.prefixAt stop).tenure.epochOf current := by
+  have inv := reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable
+  have head := inv.head_ok
+  unfold HeadOk at head
+  rw [hot] at head
+  obtain ⟨t, installed⟩ := head.1
+  obtain ⟨first, birth, opens, won, _, _⟩ :=
+    (line.prefixAt stop).tenure.segment_in_tenure current t installed
+  obtain ⟨g, genesis⟩ := inv.inst_gen first birth won
+  exact ⟨⟨(line.prefixAt stop).tenure.ownerOf first, (line.prefixAt stop).tenure.epochOf current,
+    g.base - 1⟩, ⟨first, g, opens, rfl, genesis, rfl⟩, rfl⟩
+
+/-- Historical evidence only. Every covered offset opens to an actual item,
+including controls. The application arm retains all operations in order.
+The applied endpoint is the run's physical end, never the queried slot. -/
+theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
+    {sent stop current : Nat} (later : sent ≤ stop) (seen : i ≤ stop)
+    (hot : (states stop).head = .hot current)
+    {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
+    {sealPayload : Nat → M → B} {authentic : W → Nat → BatchSeal D → Prop}
+    {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
+    {batch : BatchSeal D} {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states sent)
+      (line.prefixAt sent).tenure (line.prefixAt sent).sync clock expected inputs batch links acks fact)
+    (offset : Fin inputs.length) (covered : expected.atPos + offset.val ≤ n)
+    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop) :
+    let p := expected.atPos + offset.val
+    let sender := (line.prefixAt sent).tenure.epochOf expected.segment
+    let installed := (line.prefixAt stop).tenure.epochOf current
+    ∃ (group : RTDB.Writer.Outcome.Group) (frame : Core.Framed V) (item : Multi.Record.Item V A Command),
+      group.sender = sender ∧ group.basis + 1 = expected.atPos ∧ group.last = expected.lastPos ∧
+      ((RTDB.Writer.Outcome.step group (RTDB.Writer.Outcome.begin group) (.committed installed n)).2 =
+        some .ack ↔ installed = sender ∧ expected.lastPos ≤ n) ∧
+      (∃ opener, (line.prefixAt stop).tenure.opener installed = some opener ∧
+        ((states sent).installed opener = none → sender < installed ∧
+          (RTDB.Writer.Outcome.step group (RTDB.Writer.Outcome.begin group)
+            (.committed installed n)).2 ≠ some .ack)) ∧
+      openSlot src.basis src.openFrame (sealPayload p (inputs[offset.val]'offset.isLt).message, p) = some frame ∧
+      frame.pos = p ∧ src.codec.read src.basis frame = some item ∧ item ∈ xs.flatten ∧
+      ∀ tx ops, item = .tx tx ops →
+        src.basis.position tx.pos = some p ∧ Multi.Record.writesAt tx.request.slot xs.flatten = ops ∧
+        ∃ input, src.producer.input tx.pos = some input ∧ input.turn.request = tx.request ∧
+          input.turn.sample = tx.admittedAt ∧ input.turn.assigned = tx.time ∧ input.selected = ops := by
+  let p := expected.atPos + offset.val
+  have lo : expected.atPos ≤ p := Nat.le_add_right _ _
+  have hi : p ≤ expected.lastPos := by
+    have last := ev.lastEq
+    have bound := offset.isLt
+    unfold p
+    omega
+  have positive : 0 < p := (ev.toOperationAckBinding p lo hi).pos_pos
+  have kept : (states stop).lost expected.segment = none := by
+    cases h : (states stop).lost expected.segment with
+    | none => rfl
+    | some loss =>
+      have done := ((reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable).lost_ok _ _ h).1
+      rw [hot] at done
+      contradiction
+  obtain ⟨_, _, h, bytes⟩ := line.observedPosition inj later collisionFree ev kept lo hi
+  have payload : history (states stop) p = sealPayload p (inputs[offset.val]'offset.isLt).message := by
+    simpa [p] using bytes
+  obtain ⟨frames, opened, parsed⟩ := run.physical inj hot seen
+  have member : (history (states stop) p, p) ∈ historySlots (states stop) 0 n := by
+    refine List.mem_map.mpr ⟨p, ?_, rfl⟩
+    rw [List.mem_range'_1]
+    have bound : p ≤ n := covered
+    omega
+  obtain ⟨frame, atSlot, found⟩ := opened_member _ opened member
+  obtain ⟨item, decoded, inside⟩ := opened_member _ parsed found
+  obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot segOf guardAt
+  obtain ⟨group, _, sender, first, last, gate, _⟩ :=
+    packet_reply line inj later collisionFree ev kept lo hi src.basis
+      (transactionDecoder src.basis src.openFrame src.codec.events) segOf guardAt won n
+  obtain ⟨opener, opens, changed⟩ := line.replacement_claim inj later ev segOf guardAt won
+  rw [epoch] at gate opens changed
+  rw [payload] at atSlot
+  refine ⟨group, frame, item, sender, first, last, gate, ⟨opener, opens, ?_⟩, atSlot,
+    (openSlot_exact atSlot).1, decoded, inside, ?_⟩
+  · intro fresh
+    rcases changed with ⟨t, old⟩ | ⟨newer, _⟩
+    · rw [fresh] at old
+      contradiction
+    · exact ⟨newer, fun ack => Nat.ne_of_lt newer (gate.mp ack).1.symm⟩
+  intro tx ops eq
+  subst item
+  have mapped := (Multi.Record.transaction decoded).1
+  rw [show frame.pos = p from (openSlot_exact atSlot).1] at mapped
+  refine ⟨(src.basis.position_iff _ _).mpr mapped, run.valid.writes inside, ?_⟩
+  obtain ⟨front, back, split⟩ := List.append_of_mem inside
+  have legal := run.valid
+  rw [split] at legal
+  obtain ⟨input, producer, _, _, made, sample, _, selected, _⟩ := Multi.Record.original legal
+  obtain ⟨_, _, req, _, stamp, _⟩ := Retained.judge_append _ _ _ made
+  exact ⟨input, producer, req, sample, stamp, selected⟩
+
+/-- The restarted observer has only the selected opening and actual page
+bytes. The target is independent of page length. Failed opening, decoding
+or materialization yields no directory observation. -/
+def inquirePages (src : Source B V A) (ref : RootRef Nat D)
+    (base : Option (Material × Directory A)) (bytes : List B)
+    (request : Retained.Request) (duration target : Nat) (keys : List Retained.Slot) :
+    Option (Retained.Observation A) := do
+  let selected ← base
+  let frames ← pageFrames src.basis src.openFrame ref.through bytes
+  let items ← frames.mapM (src.codec.read src.basis)
+  let result ← replay src selected [items]
+  return result.2.observe (.retry request) duration (keys.contains request.slot)
+    (decide (target ≤ ref.through + bytes.length))
+
+/-- The two historical runs need not share page boundaries. The restart
+does not receive either run, an assumed suffix, or a request match. -/
+theorem ReadPages.inquiry {first last limit stop current : Nat} {bytes : List B}
+    (pages : ReadPages H d0 states first last n bytes limit)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (whole : Run line src j (n + bytes.length) ys)
+    (inj : ChainInjective H) (hot : (states stop).head = .hot current)
+    (left : i ≤ stop) (right : j ≤ stop) (seen : last ≤ stop)
+    (request : Retained.Request) (duration target : Nat) (keys : List Retained.Slot) :
+    let answer := inquirePages src ref (some read.view) bytes request duration target keys
+    let held := keys.contains request.slot
+    let currentRead := decide (target ≤ n + bytes.length)
+    ∃ delta, ys.flatten = xs.flatten ++ delta ∧
+      materialize src ys = advance src (some m) delta ∧
+      answer = (advance src (some m) delta).map (fun _ =>
+        Retained.observe (Retained.project (events ys)) (.retry request) duration held currentRead) ∧
+      (∀ pos d, answer = some (.original pos d) →
+        ∃ tx, Retained.Event.tx tx ∈ events ys ∧ tx.request = request ∧ tx.pos = pos ∧ tx.decision = d) ∧
+      ∀ tx ops, Multi.Record.Item.tx tx ops ∈ xs.flatten → request.slot = tx.request.slot →
+        Multi.Record.writesAt request.slot ys.flatten = ops ∧ answer ≠ some .miss ∧
+        ∃ front back, events ys = front ++ .tx tx :: back ∧
+          answer = (advance src (some m) delta).map (fun _ =>
+            if !currentRead then Retained.Observation.behind else
+            if Retained.reached (Retained.project (events ys)).floor tx.request.slot.horizon then .expired else
+            if !held then .unavailable else
+            if Retained.lapsed (Retained.project (events ys)).floor tx.request.slot tx.time duration then .expired else
+            if back.any (masks tx) then .unverifiable tx.pos else Retained.compareBody (.retry request) tx) := by
+  intro answer held currentRead
+  have cut : ref.through = n := by rw [pub.emitted]; exact pub.through
+  obtain ⟨frames, delta, opened, parsed, split⟩ :=
+    prior.extension whole inj hot left right (Nat.le_add_right _ _)
+  have positions := pages.occurrences line inj seen (target := n + bytes.length) rfl (by
+    intro S loss lost
+    have done := ((reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable).lost_ok _ _ lost).1
+    rw [hot] at done
+    contradiction)
+  have decoded : pageFrames src.basis src.openFrame n bytes = some frames := by
+    unfold pageFrames
+    rw [positions]
+    exact opened
+  have joined : events ys = events xs ++ events [delta] := by
+    unfold events
+    rw [split]
+    simp [List.flatten_append]
+  have directoryEq : (events [delta]).foldl Directory.step read.view.2 =
+      directory (Retained.project (events ys)) := by
+    rw [pub.opened binding read]
+    change (events [delta]).foldl Directory.step (directory (Retained.project (events xs))) = _
+    rw [directory_suffix _ (coherent _), ← Retained.checkpoint, ← joined]
+  have material : read.view.1 = m := by rw [pub.opened binding read]
+  have result : answer = (advance src (some m) delta).map (fun _ =>
+      Retained.observe (Retained.project (events ys)) (.retry request) duration held currentRead) := by
+    unfold answer inquirePages
+    rw [cut, decoded]
+    simp only [Option.bind_eq_bind, Option.bind_some, parsed]
+    unfold replay
+    rw [List.foldl_cons, List.foldl_nil, material, directoryEq]
+    cases advance src (some m) delta with
+    | none => rfl
+    | some _ => exact congrArg some (observe_directory _ (coherent _) _ _ _ _)
+  have complete : materialize src ys = advance src (some m) delta := by
+    rw [material_flat] at folded ⊢
+    rw [split]
+    unfold advance applyChunk at folded ⊢
+    rw [List.foldl_append, folded]
+  refine ⟨delta, split, complete, result, ?_, ?_⟩
+  · intro pos d hit
+    rw [result] at hit
+    cases installed : advance src (some m) delta with
+    | none => simp [installed] at hit
+    | some _ =>
+      rw [installed] at hit
+      exact retry_origin _ _ _ _ _ (Option.some.inj hit)
+  intro tx ops member same
+  have full : Multi.Record.Item.tx tx ops ∈ ys.flatten := by
+    rw [split]
+    exact List.mem_append_left _ member
+  have occurs : Retained.Event.tx tx ∈ events ys :=
+    List.mem_flatten.mpr ⟨_, List.mem_map.mpr ⟨_, full, rfl⟩, List.mem_cons_self ..⟩
+  have legal := whole.journal.ordered
+  obtain ⟨front, back, parts, lookup⟩ := absorbed_lookup _ legal request duration held currentRead tx occurs same
+  refine ⟨by rw [same]; exact whole.valid.writes full, ?_, front, back, parts, ?_⟩
+  · rw [result]
+    cases advance src (some m) delta with
+    | none => simp
+    | some _ => exact fun miss =>
+        (absorbed_retry _ legal request duration held currentRead tx occurs same).1 (Option.some.inj miss)
+  · rw [result, lookup]
+
+theorem interrupted_pages (src : Source B V A) (ref : RootRef Nat D)
+    (base : Option (Material × Directory A)) (bytes : List B)
+    (request : Retained.Request) (duration target : Nat) (keys : List Retained.Slot)
+    (failure : base = none ∨ pageFrames src.basis src.openFrame ref.through bytes = none) :
+    inquirePages src ref base bytes request duration target keys = none := by
+  rcases failure with absent | bad
+  · rw [absent]; rfl
+  · cases base <;> simp [inquirePages, bad]
+
+/-- A refusal stamp survives a lost callback. A stale page, absent point
+read, changed second operation, restore, and expired key all withhold it. -/
+theorem inquiry_boundaries (src : Source B V Nat) :
+    let root : RootRef Nat Nat := ⟨1, 3, 5, 6, 0⟩
+    let r : Retained.Request := ⟨⟨none, none, none, false, [5], some 130⟩,
+      [7, 8], none, none, none, [], none, none⟩
+    let tx : Retained.Tx Nat := ⟨r, 43, 120, .refused 9, [], 115⟩
+    let ask := fun controls request target keys =>
+      inquirePages src root (some (src.birth, directory (Retained.project (.tx tx :: controls))))
+        [] request 10 target keys
+    ask [] r 4 [r.slot] = some .behind ∧
+    ask [] r 3 [] = some .unavailable ∧
+    ask [] { r with canonical := [7, 9] } 3 [r.slot] = some .conflict ∧
+    ask [.restore 42 43] r 3 [r.slot] = some (.unverifiable 43) ∧
+    ask [.floor 130] r 3 [] = some .expired ∧
+    ask [] r 3 [r.slot] = some (.original 43 (.refused 9)) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 end RTDB.System.Multi.RecoveredImage

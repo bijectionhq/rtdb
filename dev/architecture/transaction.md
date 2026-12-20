@@ -72,7 +72,11 @@ The original decision records its admission sample separately from its assigned 
 `publish_staged_with_evidence` checks the sending writer allocation and settlement again across apply.
 `applied_receipt` matches the original database, key and mapped position before scope projection.
 The ordered predecessor and staged transaction carry namespace and intent, which a receipt key alone cannot reconstruct.
-A joined retry instead reads its own anchored slot.
+Serial transactions, family resolutions and router decisions use the same test across the receipts of their single append.
+Only one original may match.
+A joined retry reads its own anchored slot.
+An adapter lookup that fails in the prefetched comparison, memory admission or durable read retains prior-use uncertainty.
+A successful comparison may still return an unrecorded refusal, which supplies no original stamp.
 A missing receipt, failed disclosure or failure to construct the session result preserves the reason with prior use unknown.
 Group acknowledgement, successful projection, delivery to the waiter and client observation are separate events.
 `WriterHandle::order` can distinguish a closed queue from loss of the reply sender after ownership passes to the actor.

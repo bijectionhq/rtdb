@@ -790,6 +790,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Prior-use uncertainty on a reply takes precedence over retryable reasons and KeyConflict.
 -- Only a definite comparison can send the caller to the original anchor for a taken-key abort.
 -- A stopped adapter submit or publication after polling reports prior use unknown without a recorded cut.
+-- Every adapter retry lookup error preserves prior-use uncertainty, including a failed prefetched comparison and failure to admit the durable read.
+-- A returned unrecorded refusal remains distinct from an error opening the evidence and from a replayed recorded refusal.
 -- Interrupted lookup provides no new decision, including when a later attempt can reach a successor.
 -- Missing or mismatched applied receipts, failed projection of a recorded decision and failed session result construction preserve the diagnostic with prior use unknown.
 -- A recorded refusal returned successfully still carries its original transaction position and assigned time.

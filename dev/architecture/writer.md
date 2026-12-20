@@ -13,6 +13,12 @@ A request may be answered by an existing receipt, refused without ordering or as
 Only the decision consumes a position.
 Preparation supplies evidence about a specific snapshot, and the ordering task checks that evidence against intervening decisions before using it.
 The writer and log use different coordinates, so comparisons between transaction versions and log positions go through the active stream.
+`RecoveredImage.Run.packet_member` follows a verified packet offset through the historical frame decoder and original producer, including all operations at that slot.
+The Hot segment identifies the current tenure even after a roll.
+The actor separately checks the live allocation before publication.
+`ReadPages.inquiry` starts with the protected opening and delivered bytes, whose end may fall short of the target.
+An independent historical run identifies the ordered decision and later masks for the proof.
+The restarted reader needs neither the old packet nor the old callback.
 
 | Question | Authoritative evidence |
 | --- | --- |

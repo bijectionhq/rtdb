@@ -385,9 +385,9 @@ impl Writes<'_> {
         match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
             Planned::Answer(receipt) => Ok(receipt),
             Planned::Append(write) => {
-                let position = stream.version(write.at)?.0;
+                let position = write.at;
                 let receipts = self.commit_one(authority, write).await?;
-                receipt_for(receipts, position, key.key.as_bytes())
+                submission::applied_receipt(self.database, &key.key, position, receipts)
             }
         }
     }
@@ -1492,7 +1492,7 @@ impl WriterCore {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let receipts = self.writes().commit_one(writer_epoch, write).await?;
-        let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, request.key.as_bytes())?;
+        let receipt = submission::applied_receipt(self, &request.key, original, receipts)?;
         if erases {
             // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
             // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
@@ -1654,6 +1654,27 @@ mod tests {
             assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(namespace), request.anchor)));
             assert!(!reads.contains(&TransactState::anchored_receipt_read_key(&request.key, None, request.anchor)));
         }
+    }
+
+    #[tokio::test]
+    async fn a_non_adapter_row_cannot_settle_a_prepared_or_cold_adapter_inquiry() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        let submit = typed_submit(database.database_id(), 7,
+            vec![rtdb_typed::submit::Mutation::Define(typed_items_def())], None);
+        let request = GuardedWrite::adapter([4; 32], submit);
+        let mut native = put(1, 1, "other");
+        native.key = request.key.clone();
+        database.apply_transaction(&native).await.unwrap();
+        let prepared = database.writes().prefetch_at_snapshot(&native, &VerifiedClaims::default()).await.unwrap();
+        let before = database.head().cut();
+        for reads in [Some(&prepared), None] {
+            let error = database.write_view().retry_receipt(&request, None, reads).await.err().unwrap();
+            assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+            assert!(error.prior_use_unknown());
+        }
+        assert_eq!(database.head().cut(), before);
     }
 
     #[tokio::test]
