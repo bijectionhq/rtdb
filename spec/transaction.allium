@@ -578,7 +578,10 @@ entity TypedRecord {
     -- ReactionSourcesRetired is a recorded refusal without an application frame.
     sources_retired: Boolean
     frame_fingerprint: Bytes?
-    -- Only a whole applied frame supplies the full put and delete domain, including the empty list.
+    -- A whole applied frame supplies ordered storage declarations and ordered row effects, including empty lists.
+    -- Each exact erase repeats the routed iid, version marks and visible-end flag at its ordinal.
+    -- A placed posting erase repeats the iid derived from its locality.
+    -- A declaration widens existing storage while a drop resets the TTL before any fresh declaration.
     -- Each element encodes a placement change, a put with cells including key and written basis, or a deletion with key and units.
     -- Row operations include table and valid interval.
     -- A deletion placed by another column must carry exactly the physical row identity derived from lineage keys and the lowered locality.
@@ -587,6 +590,8 @@ entity TypedRecord {
     -- Lower the frame at the applied version and clock against the predecessor placement.
     applied_frame: Boolean
     routed_share: Boolean
+    lowered_definitions: List<Bytes>
+    recorded_definitions: List<Bytes>
     lowered_rows: List<Bytes>
     recorded_rows: List<Bytes>
     adopted: Boolean
@@ -595,7 +600,7 @@ entity TypedRecord {
 invariant WholeReplayPreservesPutAndDeleteOrderAndMultiplicity {
     for record in TypedRecord:
         record.adopted and record.applied_frame and not record.routed_share implies
-            record.recorded_rows == record.lowered_rows
+            record.recorded_rows == record.lowered_rows and record.recorded_definitions == record.lowered_definitions
 }
 
 invariant EveryTypedRecordBindsItsCanonicalFingerprint {
@@ -1230,6 +1235,16 @@ rule JudgeTypedGuards {
     -- after-image satisfies the predicate.
     -- A before-image of a version already expired at since's time was absent to the predicate there, so removing it,
     -- as a sweep does, fails no guard.
+    -- The persisted producer writes the change posting beside each indexed edit at its assigned position.
+    -- Fast rebinding must consume that same population in both the staged batches and log effects.
+    -- A malformed posting or unavailable history cannot certify absence.
+    -- The embedded reader visits every retained position through the predecessor, including controls, and refuses a gap.
+    -- Partial overwrites include the original visible slice and the surviving pieces whose endpoints changed.
+    -- A sweep delete carries every nominated expiry end for its key, once, in page group order.
+    -- The two internal escrow tables have no change postings and reject predicate guards.
+    -- For required guards at one predecessor, the combined pass verdict is the conjunction of the group verdicts.
+    -- The first immediate error overrides earlier conflicts, otherwise minimize (competitor position, guard ordinal).
+    -- Conditional assertions select a branch separately and only the selected arm contributes its observations.
     -- Unchanged judges only the rows the change index names at its places after since, or anywhere in the table where
     -- it selects every place.
     -- Unchanged also fails at the predecessor when a row visible and live at since's time, at its places, with an expiry

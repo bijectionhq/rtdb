@@ -91,10 +91,12 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
     let mut rows = Vec::new();
     match GuardSeek::of(predicate, view.meta().visibility(&table)) {
         GuardSeek::Units(unit) => {
-            let keys = seeks(view, &Index::Units.of(&def.table), [index::unit_entries(&unit)])?.into_iter().flatten()
-                .filter_map(|(entry, _)| index::unit_row(entry))
-                .filter(|key| rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)))
-                .collect();
+            let mut keys = BTreeSet::new();
+            for (entry, _) in seeks(view, &Index::Units.of(&def.table), [index::unit_entries(&unit)])?.into_iter().flatten() {
+                let key = index::unit_row(entry).ok_or_else(invalid_record)?;
+                let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
+                if predicate.admits_place(place) { keys.insert(key); }
+            }
             for (id, events) in points(view, &table, keys)? {
                 rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
             }
@@ -103,7 +105,7 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
             let ranges = predicate.places.iter().map(|place| index::expiring_at(place, from, Some(to)))
                 .chain(predicate.families.iter().map(|family| index::family_entries(family)));
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
-                .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
+                .map(|(key, _)| expiry_address(key)).collect::<Result<_>>()?;
             for (id, events) in points(view, &table, keys)? {
                 rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
             }
@@ -117,20 +119,55 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
     Ok(rows.into_iter().filter(|row| predicate.admits_place(&row.place)).collect())
 }
 
+pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
+    let (place, _, id) = index::split_expires_key(key).ok_or_else(invalid_record)?;
+    if id.is_empty() || u16::try_from(place.len()).is_err() { return Err(invalid_record()); }
+    Ok(rtdb_value::place::row_key(&place, id))
+}
+
 /// The storage keys of the rows the change index names at a predicate's places after `since`, or at every place.
 pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since: Version) -> Result<BTreeSet<Vec<u8>>> {
     let changes = Index::Changes.of(table);
     // Every range is requested before any refuses, so one round fetches what each lacks.
     let entries = seeks(view, &changes, PlaceSeeks::of(predicate).change_ranges(since.0))?;
-    Ok(entries.into_iter().flatten()
-        .filter_map(|(key, _)| index::split_changes_key(key))
-        .filter(|(_, position, _)| *position > since.0)
-        .map(|(place, _, id)| rtdb_value::place::row_key(&place, id))
-        .collect())
+    let mut keys = BTreeSet::new();
+    for (key, events) in entries.into_iter().flatten() {
+        let (position, row) = change_address(key, view.cut.basis.position())?;
+        if position <= since.0 { continue; }
+        if !events.iter().any(|event| matches!(&event.operation, StoredOperation::Put(stored)
+            if cells::written_position(stored) == Some(position)
+                && matches!(stored.get(index::ROW_CELL), Some(Value::Binary(address)) if address == &row)))
+        {
+            return Err(invalid_record());
+        }
+        keys.insert(row);
+    }
+    Ok(keys)
+}
+
+fn change_address(key: &[u8], through: u64) -> Result<(u64, Vec<u8>)> {
+    let (place, position, id) = index::split_changes_key(key).ok_or_else(invalid_record)?;
+    if position == 0 || position > through || u16::try_from(place.len()).is_err()
+        || id.is_empty() || index::changes_key(&place, position, id) != key
+    {
+        return Err(invalid_record());
+    }
+    Ok((position, rtdb_value::place::row_key(&place, id)))
+}
+
+#[test]
+fn change_lookup_requires_a_committed_coordinate_and_complete_place() {
+    let key = index::changes_key(b"p\0x", 7, b"id");
+    assert_eq!(change_address(&key, 7).unwrap(), (7, rtdb_value::place::row_key(b"p\0x", b"id")));
+    assert!(change_address(&key, 6).is_err());
+    assert!(change_address(&key[..key.len() - 3], 7).is_err());
+    assert!(change_address(&index::changes_key(b"p", 0, b"id"), 7).is_err());
 }
 
 pub(super) fn prefix_eligible(view: &View<'_>, definition: &Defined) -> bool {
-    !definition.def.expires
+    !rtdb_typed::bound::is_bound_table(&definition.def.table)
+        && !definition.def.instant_series()
+        && !definition.def.expires
         && view.meta().visibility(&definition.def.table.table_ref()).is_none()
 }
 
@@ -196,7 +233,7 @@ pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::
 
 /// The changes at a predicate's places after `since`, over the rows the change index names there: for every row
 /// written, deleted or erased after it, the image of each version written since, at its written position, and each
-/// version visible at `since`, at the position of the row's first later change. If an erase has removed a row's
+/// affected before-image at its edit, including the remaining slices of a temporal overwrite. If an erase has removed a row's
 /// payload, its address and valid slice still identify the affected selection.
 /// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
 /// the table as a whole.
@@ -296,7 +333,18 @@ fn place_changes_after(
             });
             position.map_or(latest, Version)
         };
-        let first = later.iter().map(|event| at(event)).chain(erased_since).min().expect("a later write or erase");
+        if def.valid_time() {
+            // Newest first. The suffix after each event is its actual predecessor, including
+            // earlier ordinals in this commit. A disjoint edit must not acquire its competitor.
+            for (i, event) in events.iter().enumerate().filter(|(_, event)| event_after(event, basis)) {
+                let upper = event.valid_time.upper().0;
+                let edit = if matches!(event.operation, StoredOperation::Erase) { typed::ValidTime::ALWAYS }
+                    else { typed::ValidTime { from: event.valid_time.lower().0, to: (upper < i64::MAX).then_some(upper) } };
+                for row in cells::visible_rows(defined, id, events[i + 1..].iter().copied())? {
+                    if row.live_at(after.0) { changes.overwrite(at(event), row, edit); }
+                }
+            }
+        }
         for event in &later {
             if let StoredOperation::Put(stored) = &event.operation {
                 changes.images.push((at(event), cells::row(defined, id, event.valid_time, stored)?));
@@ -304,8 +352,11 @@ fn place_changes_after(
         }
         // A version already expired at the basis was absent to the guard there, so a later removal of it (a sweep's
         // above all) changes nothing the guard saw.
-        let before = cells::visible_rows(defined, id, events.iter().copied().filter(|event| !event_after(event, basis)))?;
-        changes.images.extend(before.into_iter().filter(|row| row.live_at(after.0)).map(|row| (first, row)));
+        let first = later.iter().filter(|_| !def.valid_time()).map(|event| at(event)).chain(erased_since).min();
+        if let Some(first) = first {
+            let before = cells::visible_rows(defined, id, events.iter().copied().filter(|event| !event_after(event, basis)))?;
+            changes.images.extend(before.into_iter().filter(|row| row.live_at(after.0)).map(|row| (first, row)));
+        }
     }
     if def.expires {
         changes.expiring = expiring_rows(view, defined, predicate, basis, after)?.into_iter().map(|(_, row)| row).collect();

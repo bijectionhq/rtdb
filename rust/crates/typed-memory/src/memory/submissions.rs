@@ -405,12 +405,6 @@ impl MemoryDatabase {
         for key in named_globals {
             self.named_global_history.entry(key).or_default().insert(Version(position));
         }
-        for table in changes.keys().chain(erased.by_table.keys()) {
-            let cuts = self.table_change_cuts.entry(table.clone()).or_default();
-            if cuts.last() != Some(&position) {
-                cuts.push(position);
-            }
-        }
         sort_feed(&mut feed);
         self.keyed_history.record(position, &feed, &self.row_iids);
         self.head = position;

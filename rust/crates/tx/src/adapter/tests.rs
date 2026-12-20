@@ -314,6 +314,20 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
 }
 
 #[test]
+fn unindexed_escrow_storage_cannot_certify_a_predicate() {
+    let mut view = defined();
+    for def in [rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()] {
+        let predicate = Predicate { table: def.table.clone(), filter: None, ..owner_is("ada") };
+        view.definitions.insert(def.table.clone(), Defined::fresh(def));
+        for guard in [Guard::Absent { predicate: predicate.clone() }, Guard::Unchanged { predicate, since: 3 }] {
+            let mut batch = submit(vec![put(b"b", "bob")]);
+            batch.guards = vec![guard];
+            assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+        }
+    }
+}
+
+#[test]
 fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
     let mut view = defined();
     view.changes.insert(table(), TableChanges { images: vec![(Version(4), row(b"a", "ada", &[]))], redacted: None, wholesale: None, expiring: Vec::new() });

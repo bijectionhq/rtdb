@@ -425,7 +425,7 @@ impl PreparedAppend {
         use rtdb_typed::{
             judge::BatchOutcome,
             model::{IndexKind, TableName, ValidTime as TypedValidTime},
-            seek::{Index as TypedIndex, split_changes_key},
+            seek::Index as TypedIndex,
             submit::{Condition, DeleteValidTime, Guard as TypedGuard, HistoryWindow, Mutation, Term, Write as TypedWrite},
         };
 
@@ -685,7 +685,29 @@ impl PreparedAppend {
             return Ok(None);
         }
         let lineage_keys = head.snapshot().lineage_keys().clone();
-        let old_pos_bytes = old_pos.to_be_bytes();
+        // The frame, staged events and log effects must cover the same change postings.
+        // Leave repeated addresses to normal resolution instead of merging their ordinals.
+        let mut staged_changes = BTreeMap::new();
+        for write in frame_writes {
+            let (table, key) = match write {
+                TypedWrite::Put { table, row } => (table, row.key()),
+                TypedWrite::Delete { table, key, .. } => (table, key.clone()),
+                _ => return Ok(None),
+            };
+            let Some((place, id)) = rtdb_value::place::split_key(&key) else { return Ok(None); };
+            let posting = rtdb_typed::seek::changes_key(place, old_pos, id);
+            let offset = posting.len() - id.len() - 8;
+            if staged_changes.insert((TypedIndex::Changes.of(table), posting), (key, offset)).is_some() {
+                return Ok(None);
+            }
+        }
+        let mut effect_changes = staged_changes.clone();
+        let take_change = |pending: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+                           table: &TableRef, cells: &StructFields<Value>| {
+            let Value::Binary(id) = cells.get("_id")? else { return None; };
+            let (key, offset) = pending.remove(&(table.clone(), id.clone()))?;
+            (cells.get(rtdb_typed::seek::ROW_CELL) == Some(&Value::Binary(key))).then_some(offset)
+        };
         let mut table_metas = Vec::with_capacity(write.tables().len().saturating_sub(1));
         let mut total_non_receipt_rows = 0usize;
         let mut budget_source = None;
@@ -728,11 +750,7 @@ impl PreparedAppend {
                 let mut pos_offsets = Vec::with_capacity(events.len());
                 for event in &events {
                     let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
-                    let Some(Value::Binary(id_bytes)) = cells.get("_id") else { return Ok(None) };
-                    let Some((_, pos, row_id)) = split_changes_key(id_bytes) else { return Ok(None) };
-                    if pos != old_pos { return Ok(None); }
-                    let Some(offset) = id_bytes.len().checked_sub(row_id.len() + 8) else { return Ok(None) };
-                    if &id_bytes[offset..offset + 8] != old_pos_bytes.as_slice() { return Ok(None); }
+                    let Some(offset) = take_change(&mut staged_changes, table, cells) else { return Ok(None); };
                     pos_offsets.push(offset);
                 }
                 AdapterTableRebind::Changes { pos_offsets }
@@ -793,16 +811,14 @@ impl PreparedAppend {
                 }
                 Effect::Put { table, cells, .. } if changes_table_refs.contains(table) => {
                     if !cells.contains_key(SystemColumn::WrittenBasis.name()) { return Ok(None); }
-                    let Some(Value::Binary(id_bytes)) = cells.get("_id") else { return Ok(None) };
-                    let Some((_, pos, row_id)) = split_changes_key(id_bytes) else { return Ok(None) };
-                    if pos != old_pos { return Ok(None); }
-                    let Some(offset) = id_bytes.len().checked_sub(row_id.len() + 8) else { return Ok(None) };
-                    if &id_bytes[offset..offset + 8] != old_pos_bytes.as_slice() { return Ok(None); }
+                    let Some(offset) = take_change(&mut effect_changes, table, cells) else { return Ok(None); };
                     changes_effect_offsets.push((idx, offset));
                 }
                 _ => return Ok(None),
             }
         }
+
+        if !staged_changes.is_empty() || !effect_changes.is_empty() { return Ok(None); }
 
         // Capture RowAddresses keyed rows if RowAddresses schema was admitted.
         let keyed_row_addresses = match &self.sections.row_addresses {

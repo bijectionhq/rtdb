@@ -98,7 +98,8 @@ def opTouches (projection : TouchProjection) (guard : Guard) : Op V → Bool
     scope.table == guard.table &&
       ((projection.eraseRanges scope).any guard.range.overlaps ||
         scope.iids.any (fun iid => guard.range.contains (projection.key scope.table iid)))
-  | _ => false
+  | .dropTable table => table == guard.table
+  | .floor _ | .assert _ | .attach .. | .detach _ | .receipt _ => false
 
 theorem erased_range_touches (projection : TouchProjection) (guard : Guard) (scope : EraseScope)
     (erased : GuardRange) (table : scope.table = guard.table) (present : erased ∈ projection.eraseRanges scope)

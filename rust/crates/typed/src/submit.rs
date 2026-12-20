@@ -1635,6 +1635,25 @@ pub struct TableChanges {
     pub expiring: Vec<Row>,
 }
 
+impl TableChanges {
+    /// An overwrite removes the original slice and can create two new slices.
+    /// Filters may inspect either endpoint, even when the payload stays the same.
+    pub fn overwrite(&mut self, at: Version, before: Row, edit: crate::model::ValidTime) {
+        let Some(overlap) = before.valid.intersection(edit) else { return; };
+        if before.valid.from < overlap.from {
+            let mut left = before.clone();
+            left.valid.to = Some(overlap.from);
+            self.images.push((at, left));
+        }
+        if let Some(end) = overlap.to && Some(end) != before.valid.to {
+            let mut right = before.clone();
+            right.valid.from = end;
+            self.images.push((at, right));
+        }
+        self.images.push((at, before));
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChangeError {
     Retired { floor: Version },

@@ -36,6 +36,63 @@ theorem guard_checks_actual_committed_slots {Value : Type} (view : Log.View (Opt
       | none => rfl
       | some frame => exact framesHold guard known frame position located after within
 
+/-- The selected frame supplies the operations. Holes count toward positions
+and control entries have no row operations. -/
+theorem committed_op_refuses {Value : Type} (view : Log.View (Option (Framed Value)))
+    (projection : Resolve.Guard.TouchProjection) (historyFloor : Pos) (guards : List Resolve.Guard)
+    (guard : Resolve.Guard) (member : guard ∈ guards) (frame : Framed Value) (position : Pos)
+    (located : view.history[position - 1]? = some (some frame))
+    (after : guard.since < position) (within : position ≤ view.head)
+    (batch : Batch Value) (recorded : frame.stored.entry = .batch batch)
+    (op : Op Value) (written : op ∈ batch.ops)
+    (hit : Resolve.Guard.opTouches projection guard op = true) :
+    Resolve.Guard.admitWithEraseRanges projection (view.history.map frameEntry) historyFloor guards ≠ .ok () := by
+  intro allowed
+  have quiet := ((guard_checks_actual_committed_slots view projection historyFloor guards).mp allowed).2
+    guard member frame position located after within
+  rw [recorded] at quiet
+  have touched : batch.ops.any (Resolve.Guard.opTouches projection guard) = true :=
+    List.any_eq_true.mpr ⟨op, written, hit⟩
+  simp [Resolve.Guard.entryTouchesWithEraseRanges, touched] at quiet
+
+/-- All groups see one predecessor. This equivalence preserves acceptance only.
+The earliest competing slot and the ordinal within a tie remain observable. -/
+theorem grouped_guard_verdict {Value : Type} (view : Log.View (Option (Framed Value)))
+    (projection : Resolve.Guard.TouchProjection) (historyFloor : Pos) (groups : List (List Resolve.Guard)) :
+    Resolve.Guard.admitWithEraseRanges projection (view.history.map frameEntry) historyFloor groups.flatten = .ok () ↔
+      ∀ group ∈ groups,
+        Resolve.Guard.admitWithEraseRanges projection (view.history.map frameEntry) historyFloor group = .ok () := by
+  simp only [guard_checks_actual_committed_slots, List.mem_flatten]
+  constructor
+  · rintro ⟨basis, quiet⟩ group included
+    exact ⟨fun guard member => basis guard ⟨group, included, member⟩,
+      fun guard member => quiet guard ⟨group, included, member⟩⟩
+  · intro each
+    constructor
+    · rintro guard ⟨group, included, member⟩
+      exact (each group included).1 guard member
+    · rintro guard ⟨group, included, member⟩
+      exact (each group included).2 guard member
+
+/-- Two occurrences can expose different competing positions. A deletion
+cannot cancel an earlier insertion. Removing the earlier observation admits
+the later one, even though both name the same address. -/
+theorem transient_insert_and_guard_order :
+    let table : TableRef := ⟨"public", "t"⟩
+    let range : Resolve.GuardRange := ⟨[4], some [8], by decide_cbv⟩
+    let early : Resolve.Guard := ⟨table, range, 1⟩
+    let late : Resolve.Guard := ⟨table, range, 3⟩
+    let key : Resolve.Guard.TouchProjection := ⟨fun _ _ => [5], fun _ => []⟩
+    let iid : Iid := Vector.replicate 16 1
+    let h : List (Option (Entry Unit)) := [none,
+      some (.batch ⟨1, [.put table iid ⟨0, 1⟩ ()], none, none⟩),
+      some (.batch ⟨2, [.delete table iid ⟨0, 1⟩], none, none⟩)]
+    Resolve.Guard.admitWithEraseRanges key h 1 [late, early] = .error (.touched 1 2) ∧
+    Resolve.Guard.admitWithEraseRanges key h 1 [early, late] = .error (.touched 0 2) ∧
+    Resolve.Guard.admitWithEraseRanges key h 1 [late] = .ok () ∧
+    Resolve.Guard.admitWithEraseRanges key h 1 [late, {early with since := 0}] = .error (.basisRetired 1 0 1) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 theorem authenticated_erase_range_refuses_an_overlapping_guard :
     let table : TableRef := ⟨"public", "t"⟩
     let range : Resolve.GuardRange := ⟨[4], some [8], by decide_cbv⟩

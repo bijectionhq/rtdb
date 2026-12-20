@@ -444,16 +444,20 @@ fn witness_part_at(
     let row_scope = witness.footprint().row_scope();
     let selected = if let Some((places, _)) = row_scope {
         Some(Predicate { places: places.clone(), families: BTreeSet::new(), ..predicate.clone() })
+    } else if indexed {
+        let mut places = BTreeSet::new();
+        let mut unreadable = false;
+        witness.footprint().visit_ranges(|section, (lo, _)| {
+            if section.table != table { return; }
+            match split_ordered_place(lo) {
+                Some((place, _)) => { places.insert(place); }
+                None => unreadable = true,
+            }
+        });
+        if unreadable { return Ok(None); }
+        Some(Predicate { places, families: BTreeSet::new(), ..predicate.clone() })
     } else {
-        indexed.then(|| {
-            let mut places = BTreeSet::new();
-            witness.footprint().visit_ranges(|section, (lo, _)| {
-                if section.table == table && let Some((place, _)) = split_ordered_place(lo) {
-                    places.insert(place);
-                }
-            });
-            Predicate { places, families: BTreeSet::new(), ..predicate.clone() }
-        })
+        None
     };
     let admitted_places = selected.as_ref().unwrap_or(&predicate);
     let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());

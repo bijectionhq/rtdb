@@ -291,7 +291,10 @@ fn guard_conflict<V: Predecessor>(
     if let Some(work) = view.work { work.guard_checked(); }
     if let Some(predicate) = guard.predicate() {
         let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
-        if def.instant_series() { return Err(Refusal::InvalidMutation { mutation: index }); }
+        // Escrow maintenance has no changes or places index, including on refused arms.
+        if def.instant_series() || crate::bound::is_bound_table(&predicate.table) {
+            return Err(Refusal::InvalidMutation { mutation: index });
+        }
         if predicate.has_membership() { predicate.check_read(def) } else { predicate.check(def) }
             .map_err(|_| Refusal::InvalidMutation { mutation: index })?;
         view.clear(predicate, written)?;

@@ -338,6 +338,16 @@ fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
 }
 
 #[test]
+fn no_delete_without_its_mandatory_posting() {
+    let delete = adapter::Write::Delete {
+        table: table(), key: Vec::new(), valid: adapter::DeleteValidTime::All, units: BTreeSet::new(),
+    };
+    for placed in [false, true] {
+        assert!(lower(std::slice::from_ref(&delete), &BTreeSet::new(), 7, Timestamp(20), &|_| placed).is_err());
+    }
+}
+
+#[test]
 fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only() {
     let key = row(b"a", &[], None).key();
     let place = b"tenant\0a".to_vec();

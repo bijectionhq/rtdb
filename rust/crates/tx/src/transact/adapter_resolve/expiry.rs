@@ -59,7 +59,7 @@ pub(super) fn expiring_rows(
     let def = &defined.def;
     let table = def.table.table_ref();
     let keys = seeks(view, &Index::Expires.of(&def.table), PlaceSeeks::of(predicate).expiry_ranges())?.into_iter().flatten()
-        .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
+        .map(|(key, _)| super::rows::expiry_address(key)).collect::<Result<_>>()?;
     let mut rows = Vec::new();
     for (id, events) in points(view, &table, keys)? {
         let history = unmasked(view, &table, events);

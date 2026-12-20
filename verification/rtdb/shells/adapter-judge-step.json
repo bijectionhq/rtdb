@@ -4,7 +4,7 @@
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
       "require": {
         "a whole deletion must target the derived physical row or use the ordinary key at Home": "(?s)let delete_iid = .*?class.column[(][)].is_none_or.*?live::row_iid[(]snapshot.lineage_keys[(][)], table, class, id, cells[)].*?rows.next[(][)] != Some[(]&Effect::Place .*?fn check_delete[(].*?Effect::DeletePlaced .*?address != expected",
-        "whole typed replay consumes ordered puts and inherited TTL deletions at the applied cut": "(?s)let lowered = lower[(]writes, &closed, applied.cut.through.0, receipt.system_time, &placed[)].*?actual != Some[(]&Effect::Put .*?for op in lowered.*?meta.definition[(]&table, cut.basis[)].*?candidate::expiry[(]cut.system_time, ttl[)].*?candidate::put_intervals[(]interval, expires[)].*?next_put[(]rows.next[(][)], &table, &id, span, cells[)].*?check_delete[(]rows.next[(][)], &table, &id, iid, span, &BTreeSet::new[(][)][)].*?if !partial && rows.next[(][)].is_some[(][)] [{] return Err[(]invalid_record[(][)][)]"
+        "whole typed replay consumes ordered puts and inherited TTL deletions at the applied cut": "(?s)let lowered = lower[(]writes, &closed, applied.cut.through.0, receipt.system_time, &placed[)].*?actual != Some[(]&Effect::Put .*?for op in lowered.*?storage.get[(]table[)].*?meta.definition[(]table, cut.basis[)].*?candidate::typed_storage.*?candidate::dropped_storage.*?definitions.next[(][)].*?current[(]&table[)].*?candidate::expiry[(]cut.system_time, ttl[)].*?candidate::put_intervals[(]interval, expires[)].*?next_put[(]rows.next[(][)], &table, &id, span, cells[)].*?check_delete[(]rows.next[(][)], &table, &id, iid, span, &BTreeSet::new[(][)][)].*?if !partial && [(]rows.next[(][)].is_some[(][)] [|][|] definitions.next[(][)].is_some[(][)][)] [{] return Err[(]invalid_record[(][)][)]"
       }
     },
     {
@@ -12,7 +12,7 @@
         "rust/crates/typed-memory/src/memory/predecessor.rs"
       ],
       "require": {
-        "each indexed position needs its retained entry before a quiet window can be returned": "(?s)fn unchanged_changes\\(.*?for &at in &cuts\\[start\\.\\.\\] \\{\\s*let entry = db\\.history\\.get\\(&at\\)\\.ok_or\\(ChangeError::Unavailable\\)\\?;"
+        "every retained position through the embedded head is consumed before a quiet verdict": "(?s)fn unchanged_changes[(].*?let mut through = since;.*?for [(]&at, entry[)] in db.history.range.*?through.checked_add[(]1[)] != Some[(]at[)].*?return Err[(]ChangeError::Unavailable[)].*?through = at;.*?entry.changes.get.*?row.live_at[(]since_time[)].*?if through != db.head [{] return Err[(]ChangeError::Unavailable[)]"
       }
     },
     {

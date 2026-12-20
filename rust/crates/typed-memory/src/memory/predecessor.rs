@@ -246,53 +246,35 @@ impl<'a> PredecessorView<'a> {
     ) -> Result<TableChanges, ChangeError> {
         let mut changes = TableChanges::default();
         let since_table = since_state.tables.get(&predicate.table);
-        let head_table = db.state.tables.get(&predicate.table);
-        let table_cuts = db.table_change_cuts.get(&predicate.table);
-        let table_unchanged = table_cuts.is_none_or(|cuts| cuts.last().copied().unwrap_or(0) <= since)
-            && since_state.incarnation == db.state.incarnation
-            && match (since_table, head_table) {
-                (Some(old), Some(cur)) => Arc::ptr_eq(old, cur),
-                (None, None) => true,
-                _ => false,
-            };
-        if !table_unchanged
-            && let Some(cuts) = table_cuts
-        {
-            let erased_addresses = predicate.erased_addresses();
-            let start = cuts.partition_point(|&at| at <= since);
-            for &at in &cuts[start..] {
-                let entry = db.history.get(&at).ok_or(ChangeError::Unavailable)?;
-                if let Some(change) = entry.changes.get(&predicate.table) {
-                    changes.images.extend(change.images.iter().filter(|(_, row)| predicate.admits_place(&row.place)).cloned());
-                    changes.wholesale = changes.wholesale.or(change.wholesale);
+        let since_time = since_state.time.unwrap_or(Timestamp::MIN).0;
+        let erased_addresses = predicate.erased_addresses();
+        // Embedded publication assigns one position to every entry, including controls.
+        // An omitted entry cannot certify even a table with no surviving images.
+        let mut through = since;
+        for (&at, entry) in db.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded)) {
+            if through.checked_add(1) != Some(at) || at > db.head { return Err(ChangeError::Unavailable); }
+            through = at;
+            if let Some(change) = entry.changes.get(&predicate.table) {
+                // A new put must be live at its own commit, hence also at this earlier time.
+                // Only a before-image (for example a sweep victim) can already have expired.
+                changes.images.extend(change.images.iter().filter(|(_, row)|
+                    row.live_at(since_time) && predicate.admits_place(&row.place)).cloned());
+                changes.wholesale = changes.wholesale.or(change.wholesale);
+            }
+            let mut removed = entry.erased.of(&predicate.table);
+            if entry.erased.inherited {
+                if removed.any(|(key, _)| inherited_erase_touches(predicate, key)) {
+                    return Err(ChangeError::Unavailable);
                 }
-                let mut removed = entry.erased.of(&predicate.table);
-                if entry.erased.inherited {
-                    if removed.any(|(key, _)| inherited_erase_touches(predicate, key)) {
-                        return Err(ChangeError::Unavailable);
-                    }
-                } else if removed.any(|(key, valid)| erased_addresses.admits(key, valid)) {
-                    changes.redacted = changes.redacted.or(Some(Version(at)));
-                }
+            } else if removed.any(|(key, valid)| erased_addresses.admits(key, valid)) {
+                changes.redacted = changes.redacted.or(Some(Version(at)));
             }
         }
-        debug_assert!({
-            let expected: Vec<u64> = db.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
-                .filter(|(_, entry)| entry.changes.contains_key(&predicate.table) || entry.erased.of(&predicate.table).next().is_some())
-                .map(|(&at, _)| at)
-                .collect();
-            let actual: Vec<u64> = if table_unchanged {
-                Vec::new()
-            } else {
-                table_cuts.map(|cuts| cuts[cuts.partition_point(|&at| at <= since)..].to_vec()).unwrap_or_default()
-            };
-            actual == expected
-        });
+        if through != db.head { return Err(ChangeError::Unavailable); }
         if let Some(table) = since_table
             && table.def.def.expires
             && let Some(expiries) = since_state.expiries_by_table.get(&predicate.table)
         {
-            let since_time = since_state.time.unwrap_or(Timestamp::MIN).0;
             if since_time < commit_time.0 {
                 let lower = (since_time + 1, Vec::new());
                 let pinned = predicate.pinned_keys();

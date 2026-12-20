@@ -735,6 +735,91 @@ fn erased_family_member_retains_the_id_even_when_the_payload_is_gone() {
 }
 
 #[test]
+fn recreation_keeps_the_first_competitor_at_each_place_and_basis() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let empty = db.head;
+    apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
+    let inserted = db.head;
+    apply(&mut db, 3, vec![Mutation::Delete {
+        table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+    }]);
+    let deleted = db.head;
+    apply(&mut db, 4, vec![put(1, "fox", b"unit/one")]);
+    let recreated = db.head;
+    let predicate = filtered_at(b"one", "fox");
+    for (time, since, first) in [(5, empty, inserted), (6, inserted, deleted), (7, deleted, recreated)] {
+        assert_eq!(unchanged_guard(&mut db, time, &predicate, since),
+            Err(Refusal::AssertFailed { guard: 0, competitor: Some(first) }));
+    }
+    assert!(matches!(unchanged_guard(&mut db, 8, &filtered_at(b"two", "fox"), empty),
+        Ok(Evidence::Validated { .. })));
+}
+
+#[test]
+fn an_overwrite_creates_a_matching_endpoint_on_a_surviving_slice() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.valid_mode = true.into();
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let slice = |from, to| {
+        let Mutation::Put { table, mut row } = put(1, "fox", b"unit/one") else { unreachable!() };
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![slice(10, 40)]);
+    let since = db.head;
+    apply(&mut db, 3, vec![slice(20, 30)]);
+    let edit = db.head;
+    let predicate = Predicate {
+        valid: ValidSelect::At(15),
+        filter: Some(Filter::Compare { column: Column::ValidTo, op: Compare::Eq, value: Value::Timestamp(20) }),
+        ..filtered_at(b"one", "fox")
+    };
+    assert_eq!(unchanged_guard(&mut db, 4, &predicate, since),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(edit) }));
+}
+
+#[test]
+fn an_omitted_control_cannot_certify_a_quiet_table() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let since = db.head;
+    db.publish_control(since + 1, Timestamp(2));
+    db.publish_control(since + 2, Timestamp(3));
+    let predicate = filtered_at(b"one", "occupied");
+    assert!(matches!(unchanged_guard(&mut db, 4, &predicate, since), Ok(Evidence::Validated { .. })));
+    db.history.remove(&(since + 1));
+    assert_eq!(unchanged_guard(&mut db, 5, &predicate, since), Err(Refusal::EvidenceUnavailable));
+}
+
+#[test]
+fn sweep_removal_depends_on_liveness_at_each_original_basis() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let Mutation::Put { table, mut row } = put(1, "fox", b"unit/one") else { unreachable!() };
+    row.expires = Some(rtdb_typed::submit::Instant::At(3));
+    apply(&mut db, 2, vec![Mutation::Put { table, row }]);
+    let live = db.head;
+    db.publish_control(live + 1, Timestamp(3));
+    let expired = db.head;
+    let page = db.expired_keys(expired, Timestamp(4), None).unwrap();
+    assert_eq!(page.len(), 1);
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), expired, page);
+    db.submit(&sweep, rtdb_typed::submit::SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(4)).unwrap();
+    let removed = db.head;
+    let predicate = filtered_at(b"one", "fox");
+    assert!(matches!(unchanged_guard(&mut db, 5, &predicate, expired), Ok(Evidence::Validated { .. })));
+    assert_eq!(unchanged_guard(&mut db, 6, &predicate, live),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(removed) }));
+}
+
+#[test]
 fn a_missing_indexed_change_is_not_a_quiet_window() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -8511,7 +8596,6 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     let retry_after_erase = db.submit(&watched_retry_key.0, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(212));
     assert_eq!(retry_after_erase, Err(Refusal::RetryUnverifiable { position: watched_retry_key.1 }));
 
-    // Inherited erase settled via child.purge() keeps table Arcs shared across purge unless tracked via table_change_cuts.
     child.purge(Timestamp(215)).unwrap();
     let child_guard_req = Submit {
         fence_lineage: None,

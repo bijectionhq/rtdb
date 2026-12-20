@@ -152,7 +152,6 @@ pub struct MemoryDatabase {
     binding_proposal_window: Option<(std::time::Duration, std::time::Duration)>,
     state: Arc<State>,
     history: BTreeMap<u64, Entry>,
-    table_change_cuts: BTreeMap<TableName, Vec<u64>>,
     keyed_history: KeyedHistory,
     named_global_history: BTreeMap<Vec<u8>, BTreeSet<Version>>,
     receipts: BTreeMap<(Digest, rtdb_value::retry_identity::RetryIdentity), MemoryReceipt>,
@@ -679,7 +678,6 @@ impl MemoryDatabase {
         member.remember(birth, &history[&birth]);
         Self {
             id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
-            table_change_cuts: BTreeMap::new(),
             binding_proposal_window: None,
             keyed_history: KeyedHistory::default(),
             named_global_history: BTreeMap::new(),
@@ -923,7 +921,6 @@ impl MemoryDatabase {
         let _family = family.lock().expect("memory erase ledger");
         self.state = Arc::default();
         self.history.clear();
-        self.table_change_cuts.clear();
         self.keyed_history = KeyedHistory::default();
         self.answers.get_mut().expect("memory answer holds").clear();
         self.receipts.clear();
@@ -1725,7 +1722,9 @@ impl Table {
                 let image = event.image(&self.def);
                 derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
             }
-            changed.images.extend(visible_previous.into_iter().map(|(row, _)| (Version(event.at), row)));
+            for (row, _) in visible_previous {
+                changed.overwrite(Version(event.at), row, event.valid);
+            }
             changed.images.extend(event.row().cloned().map(|row| (Version(event.at), row)));
             existing.is_none()
         };

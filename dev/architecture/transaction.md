@@ -38,14 +38,17 @@ The frame's R127 `system_time` binds the mint stamp, and reopening preserves the
 
 `rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-typed`.
 On whole typed replay, `adapter_resolve::check_record` lowers the frame's writes at the applied cut in the same order as `Candidate::execute_adapter`.
-Typed storage preserves an existing table TTL.
+Writer and whole replay use the same `typed_storage` and `dropped_storage` transitions and compare ordered declarations.
+Widening preserves an existing table TTL and dropping resets it before a fresh declaration.
 Writer and replay share `candidate::put_intervals`, which clips the live interval at expiry and deletes the remaining interval.
 A put entirely beyond expiry emits only a delete.
 Replay consumes application and index puts, closure markers and deletions in order with their exact intervals, keys, cells and written basis or carried units.
 Replay follows placement changes in lowering order from the predecessor snapshot.
 A Home or id-based deletion must address the logical key.
 For another placement column, replay derives the physical row id from lineage keys and the lowered locality or expiring put cells before accepting `DeletePlaced`.
-A remaining placement, put or delete invalidates the record even when its key already appeared.
+An exact erase consumes its version marks, routed iid and visible-end flag in order.
+A remaining declaration, placement, put, delete or erase invalidates the record even when its key already appeared.
+A sweep may skip stale nominations, but a row deletion requires exactly the corresponding group of expiry ends.
 An owner share or handoff can omit effects and cannot establish the complete stream.
 This comparison checks the judge's output against the record without rerunning the judge on prior rows.
 `rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
@@ -357,6 +360,18 @@ The judge deletes a row when every visible version has expired at the commit tim
 This uses the normal row delete, change entry and row-deadline release, with a tombstone spanning all valid time.
 The sweep ends each nominated entry of a removed row or whose expiry no visible version carries.
 An entry still carried by a version of a kept row remains available to guards.
+The hosted guard follows mandatory `row_entries` through the committed change seek to the full history of each distinct storage key.
+Fast rebinding derives the postings from the frame and consumes them once each in staged rows and effects before patching their positions.
+Duplicate addresses leave the fast path.
+A malformed change key, mismatched stored address or unreadable membership range supplies no negative evidence.
+Internal bound rows have no postings and reject predicate guards.
+The embedded predecessor walks every retained slot after the basis, including controls, and refuses a gap.
+This replaces a second position list per table with a linear walk of the suffix for each distinct predicate and basis.
+Temporal overwrites retain the old slice and up to two surviving images because filters can read either endpoint.
+For a key with n retained events and m later edits the hosted path can visit O(mn) events before interval processing and payload copies.
+At a fixed predecessor, combining required guard lists preserves acceptance.
+The first immediate failure in request order wins, otherwise `fold_guards` minimizes the competing position and then the original ordinal.
+Conditional guards and selected observations have their own evaluation order.
 An `Unchanged` guard ignores a before-image already expired at its basis.
 A guest's delete of an expired row remains a no-op.
 Replay applies the recorded effects and verifies the frame's delete scope.

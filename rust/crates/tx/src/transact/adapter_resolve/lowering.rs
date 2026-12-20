@@ -173,9 +173,8 @@ pub(in crate::transact) fn lower(
                     valid, units: units.clone(),
                 });
                 // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
-                if !rtdb_typed::bound::is_bound_table(table)
-                    && let Some(entries) = index::removal_entries(table, key, position, false, units)
-                {
+                if !rtdb_typed::bound::is_bound_table(table) {
+                    let entries = index::removal_entries(table, key, position, false, units).ok_or_else(invalid_record)?;
                     entries.try_lower(&mut ops, |entry| lower_entry(entry, None, is_placed, None))?;
                 }
             }
@@ -187,9 +186,8 @@ pub(in crate::transact) fn lower(
                     permit_digest: Some(*permit),
                     ends_visible: *ends_visible,
                 });
-                if let Some(entries) = index::removal_entries(table, key, position, true, units) {
-                    entries.try_lower(&mut ops, |entry| lower_entry(entry, Some(*permit), is_placed, None))?;
-                }
+                let entries = index::removal_entries(table, key, position, true, units).ok_or_else(invalid_record)?;
+                entries.try_lower(&mut ops, |entry| lower_entry(entry, Some(*permit), is_placed, None))?;
             }
             adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
             adapter::Write::EndExpiries { table, key, expiries } => {

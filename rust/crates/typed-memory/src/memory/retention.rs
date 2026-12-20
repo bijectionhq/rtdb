@@ -526,12 +526,6 @@ impl MemoryDatabase {
         for (version, entry) in std::mem::replace(&mut self.history, retained) {
             self.keyed_history.forget(version, &entry.feed, &self.row_iids);
         }
-        let retained_floor = self.retention.floor;
-        self.table_change_cuts.retain(|_, cuts| {
-            let first = cuts.partition_point(|&version| version < retained_floor);
-            cuts.drain(..first);
-            !cuts.is_empty()
-        });
         if let Some(member) = &self.member {
             member.forget_before(self.retention.floor);
         }

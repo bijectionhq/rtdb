@@ -3,7 +3,7 @@
 use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use super::*;
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
-/// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered put and delete in order.
+/// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered storage definition and row effect in order.
 /// A record without a frame carries no adapter receipt.
 pub(in crate::transact) fn check_record(
     tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut, runtime: &dyn super::super::ReceiptReplay,
@@ -99,6 +99,7 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             let page = submit.sweep_entries();
+            if let Some(entries) = page { check_sweep(entries, writes)?; }
             let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
             frame.check_reaction_order(ops)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
@@ -146,13 +147,7 @@ pub(in crate::transact) fn check_record(
                             event.deadline <= receipt.system_time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
                         })
                     }
-                    (Some(entries), adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }) => {
-                        units.is_empty() && entries.iter().any(|entry| entry.table == *table && entry.key == *key)
-                    }
-                    (Some(entries), adapter::Write::EndExpiries { table, key, expiries }) => {
-                        expiries.iter().all(|&expires| entries.iter().any(|entry|
-                            entry.table == *table && entry.key == *key && entry.expires == expires))
-                    }
+                    (Some(_), adapter::Write::Delete { .. } | adapter::Write::EndExpiries { .. }) => true,
                     (None, adapter::Write::EndExpiries { .. }) | (Some(_), _) => false,
                     (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }) => {
                         // The deciding view chooses the all-time span for a non-temporal table.
@@ -330,7 +325,8 @@ pub(in crate::transact) fn check_record(
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
             // Candidate::write may split a lowered put at the inherited table TTL.
             let ordered_row = |effect: &Effect| matches!(effect,
-                Effect::Place { .. } | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. });
+                Effect::Place { .. } | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. }
+                | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. });
             let mut rows = tx.effects.iter().filter(|effect| ordered_row(effect));
             let next_put = |actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid, mut cells: StructFields<Value>| -> Result<()> {
                 cells.insert("_id".into(), id.as_value());
@@ -344,7 +340,33 @@ pub(in crate::transact) fn check_record(
             // The units each deleted row and span carries, which its effect must repeat.
             let mut removals = BTreeSet::new();
             let mut declared = BTreeMap::<TableRef, PlacementClass>::new();
+            let mut definitions = tx.metadata.defines().iter();
+            let mut storage = BTreeMap::<TableRef, BranchTable>::new();
             for op in lowered {
+                let current = |table: &TableRef| storage.get(table).or_else(|| meta.definition(table, cut.basis));
+                if !partial {
+                    let edit = match &op {
+                        LoweredOp::TypedStorage { table, columns, domain } => Some((table,
+                            super::super::candidate::typed_storage(current(table).cloned().unwrap_or_default(), columns, domain.clone())
+                                .map_err(|_| invalid_record())?)),
+                        LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Drop }) => Some((table,
+                            super::super::candidate::dropped_storage(current(table).cloned().unwrap_or_default(), cut.basis.position()))),
+                        LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Visibility(label) })
+                            if Visibility::builtin(table).is_none() => {
+                            let mut definition = current(table).cloned().ok_or_else(invalid_record)?;
+                            definition.visibility = Some(label.clone());
+                            Some((table, definition))
+                        }
+                        _ => None,
+                    };
+                    if let Some((table, definition)) = edit {
+                        if !definitions.next().is_some_and(|(name, actual)| name == table && actual == &definition) {
+                            return Err(invalid_record());
+                        }
+                        storage.insert(table.clone(), definition);
+                        continue;
+                    }
+                }
                 let snapshot = view.snapshot();
                 let delete_iid = |table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>| -> Result<Option<Iid>> {
                     let class = declared.get(table).unwrap_or_else(|| snapshot.placement(table));
@@ -366,8 +388,8 @@ pub(in crate::transact) fn check_record(
                     }
                     LoweredOp::Put { table, id, cells, valid, .. } => {
                         if !partial {
-                            // Typed defines preserve the predecessor TTL and never declare a new one.
-                            let expires = meta.definition(&table, cut.basis).and_then(|def| def.ttl_micros)
+                            // A drop followed by a fresh declaration resets even an inherited TTL.
+                            let expires = current(&table).and_then(|def| def.ttl_micros)
                                 .map(|ttl| super::super::candidate::expiry(cut.system_time, ttl)).transpose()
                                 .map_err(|_| invalid_record())?;
                             let interval = replay_interval(valid, from_commit)?;
@@ -430,7 +452,11 @@ pub(in crate::transact) fn check_record(
                     }
                     LoweredOp::Row(RowEffect::Erase { table, ids, .. }) => {
                         for id in ids {
-                            if owns(&table, &id, None)? {
+                            if !partial {
+                                if rows.next() != Some(&Effect::Erase { table: table.clone(), id }) {
+                                    return Err(invalid_record());
+                                }
+                            } else if owns(&table, &id, None)? {
                                 written.insert((table.clone(), id, 2, None));
                             }
                         }
@@ -438,9 +464,25 @@ pub(in crate::transact) fn check_record(
                     LoweredOp::Row(RowEffect::ErasePlaced { table, rows, .. }) => {
                         for row in rows {
                             let cells = StructFields::from([(typed::PLACE.to_owned(), row.locality.as_value())]);
-                            if owns(&table, &row.id, Some(&cells))? {
+                            if !partial {
+                                let iid = delete_iid(&table, &row.id, Some(&cells))?.ok_or_else(invalid_record)?;
+                                if rows.next() != Some(&Effect::EraseIid { table: table.clone(), id: row.id, iid }) {
+                                    return Err(invalid_record());
+                                }
+                            } else if owns(&table, &row.id, Some(&cells))? {
                                 written.insert((table.clone(), row.id, 2, None));
                             }
+                        }
+                    }
+                    LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } if !partial => {
+                        let EntityId::Binary(key) = &id else { return Err(invalid_record()); };
+                        let class = declared.get(&table).unwrap_or_else(|| snapshot.placement(&table));
+                        let iid = crate::typed::placer::row_iid(snapshot.lineage_keys(), class, &table, key)
+                            .map_err(|_| invalid_record())?;
+                        if !matches!(rows.next(), Some(Effect::EraseVersions {
+                            table: actual, id: address, iid: routed, versions: marks, ends_visible: ends, ..
+                        }) if actual == &table && address == &id && *routed == iid && marks == &versions && *ends == ends_visible) {
+                            return Err(invalid_record());
                         }
                     }
                     LoweredOp::EraseVersions { table, id, .. } if owns(&table, &id, None)? => {
@@ -449,7 +491,7 @@ pub(in crate::transact) fn check_record(
                     _ => {}
                 }
             }
-            if !partial && rows.next().is_some() { return Err(invalid_record()); }
+            if !partial && (rows.next().is_some() || definitions.next().is_some()) { return Err(invalid_record()); }
             let effected = tx.effects.iter().filter(|effect| (partial || !ordered_row(effect))
                 && !effect.is_tally() && !matches!(effect,
                 Effect::Place { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
@@ -516,6 +558,31 @@ pub(in crate::transact) fn check_record(
     Ok(())
 }
 
+/// A stale page may skip a row or end a subset of its expiry postings.
+/// Deleting the row consumes the complete nominated group, in page order.
+fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> Result<()> {
+    let mut pending = writes.iter().peekable();
+    for group in entries.chunk_by(|a, b| a.table == b.table && a.key == b.key) {
+        let first = &group[0];
+        let delete = pending.next_if(|write| matches!(write,
+            adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
+                if table == &first.table && key == &first.key && units.is_empty())).is_some();
+        let Some(adapter::Write::EndExpiries { expiries, .. }) = pending.next_if(|write| matches!(write,
+            adapter::Write::EndExpiries { table, key, .. } if table == &first.table && key == &first.key))
+        else {
+            if delete { return Err(invalid_record()); }
+            continue;
+        };
+        if expiries.is_empty() || (delete && expiries.len() != group.len())
+            || expiries.iter().any(|expiry| group.binary_search_by_key(expiry, |entry| entry.expires).is_err())
+        {
+            return Err(invalid_record());
+        }
+    }
+    if pending.any(|write| !matches!(write, adapter::Write::FoldExpired { .. })) { return Err(invalid_record()); }
+    Ok(())
+}
+
 fn check_bound_crossing(
     submit: &adapter::Submit, branch: adapter::Branch, disclosure: &adapter::CapacityDisclosure,
 ) -> Result<()> {
@@ -558,6 +625,35 @@ mod tests {
     use super::*;
     use adapter::{Alternative, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition,
         BoundedAdd, BoundedAddGroup, Branch, CapacityDisclosure, Condition, Mutation, SubmitSite};
+
+    #[test]
+    fn sweep_cannot_omit_or_duplicate_the_ends_of_a_deleted_row() {
+        let table = TableName::new("app", "stock").unwrap();
+        let key = rtdb_value::place::row_key(b"place", b"id");
+        let page = [1, 2].map(|expires| adapter::ExpiryEntry { table: table.clone(), key: key.clone(), expires });
+        let delete = adapter::Write::Delete {
+            table: table.clone(), key: key.clone(), valid: adapter::DeleteValidTime::All, units: BTreeSet::new(),
+        };
+        let end = |expiries| adapter::Write::EndExpiries { table: table.clone(), key: key.clone(), expiries };
+        assert!(check_sweep(&page, &[]).is_ok());
+        assert!(check_sweep(&page, &[end([1].into())]).is_ok());
+        assert!(check_sweep(&page, &[delete.clone(), end([1, 2].into())]).is_ok());
+        assert!(check_sweep(&page, &[delete.clone()]).is_err());
+        assert!(check_sweep(&page, &[delete, end([2].into())]).is_err());
+        assert!(check_sweep(&page, &[end([1].into()), end([1].into())]).is_err());
+    }
+
+    #[test]
+    fn redeclaration_after_drop_does_not_inherit_the_old_ttl() {
+        use super::super::super::candidate::{dropped_storage, typed_storage};
+        let prior = BranchTable { ttl_micros: Some(5), ..BranchTable::default() };
+        let evolved = typed_storage(prior, &StructFields::new(), None).unwrap();
+        assert_eq!(evolved.ttl_micros, Some(5));
+        let fresh = typed_storage(dropped_storage(evolved, 9), &StructFields::new(), None).unwrap();
+        assert_eq!(fresh.generation, 9);
+        assert_eq!(fresh.ttl_micros, None);
+        assert!(!fresh.dropped);
+    }
 
     #[test]
     fn a_placed_delete_must_address_the_derived_row() {
