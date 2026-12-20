@@ -25,7 +25,7 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, ErasedAddresses, Event, EventOperation, Folded, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{CarryBook, Effects, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -364,7 +364,7 @@ impl Table {
             self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
                 .filter_map(|key| rtdb_typed::seek::unit_row(key))
         }).collect();
-        keys.into_iter().filter_map(move |key| self.rows.get(&key)).flatten()
+        keys.into_iter().filter_map(move |key| self.rows.get(&key)).flat_map(EventList::iter)
     }
 
     pub(super) fn holds_erased(&self, units: &BTreeSet<UnitDigest>) -> bool { self.erased_unit_events(units).next().is_some() }
@@ -559,15 +559,15 @@ impl MemoryDatabase {
             let removed_rows = !affected_tables.is_empty();
             let ended_armings = entry.state.deadlines.values().any(|slots| slots.arming_events().any(|event| masked.contains(&event)));
             let erased_sample = |sample: &rtdb_typed::instant::Sample| sample.is_erased(|unit| units.contains(unit));
-            let removed_samples = entry.state.instant_series.values()
-                .any(|series| series.values().any(|(_, sample)| erased_sample(sample)));
-            if removed_rows || ended_armings || removed_samples {
+            let affected_series: Vec<_> = entry.state.instant_series.iter()
+                .filter(|(_, series)| series.values().any(|(_, sample)| erased_sample(sample)))
+                .map(|(key, _)| key.clone()).collect();
+            if removed_rows || ended_armings || !affected_series.is_empty() {
                 let state = Arc::make_mut(&mut entry.state);
-                if removed_samples {
-                    state.instant_series.retain(|_, series| {
-                        series.retain(|sample| !erased_sample(sample));
-                        !series.is_empty()
-                    });
+                for key in affected_series {
+                    let series = Arc::make_mut(state.instant_series.get_mut(&key).expect("a masked series exists"));
+                    series.retain(|sample| !erased_sample(sample));
+                    if series.is_empty() { state.instant_series.remove(&key); }
                 }
                 if ended_armings {
                     state.deadlines.retain(|_, slots| {
@@ -578,14 +578,11 @@ impl MemoryDatabase {
                 for name in affected_tables {
                     if let Some(table) = state.tables.get_mut(&name) {
                         let table = Arc::make_mut(table);
-                        let touched_keys: BTreeSet<Vec<u8>> = versions.iter()
-                            .filter_map(|version| table.version_keys.get(version).cloned())
-                            .collect();
-                        for key in touched_keys {
-                            if let Some(events) = table.rows.get_mut(&key) {
-                                for event in events.make_mut() {
-                                    if versions.contains(&event.version) { event.operation.purge(); }
-                                }
+                        for version in &versions {
+                            if let Some((key, index)) = table.version_keys.get(version)
+                                && let Some(events) = table.rows.get_mut(key)
+                            {
+                                events.purge(*index);
                             }
                         }
                         table.stats.mark_erased();

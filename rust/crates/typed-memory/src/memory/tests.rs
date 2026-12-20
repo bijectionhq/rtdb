@@ -18,6 +18,45 @@ fn complete<F: Future>(future: F) -> F::Output {
     }
 }
 
+#[test]
+fn indexed_history_matches_scanned_windows_across_overwrites_and_gaps() {
+    use rtdb_typed::changes::{ScannedVersions, window_closure};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition(), put(1, "body", b"unit/one")]);
+    let data = &db.state.tables[&table()];
+    let seed = &data.rows.values().next().unwrap()[0];
+    let mut events = EventList::default();
+    let mut times = Vec::new();
+    for at in 0..137 {
+        let from = (at * 37) % 191 - 50;
+        let valid = match at {
+            0 => ValidTime::ALWAYS,
+            17 => ValidTime { from, to: None },
+            _ => ValidTime { from, to: Some(from + 1 + at % 11) },
+        };
+        let mut event = seed.clone();
+        event.valid = valid;
+        event.version.ordinal = at as u64;
+        if at % 7 == 1 { event.operation = EventOperation::Delete(BTreeSet::new()); }
+        if at % 13 == 4 { event.operation = EventOperation::Erased; }
+        events.push(event);
+        times.push(valid);
+    }
+    times.reverse();
+    let all = data.visible(&events, |_| false);
+    for from in (-55..155).step_by(3) {
+        for to in [from + 1, from + 19, i64::MAX] {
+            assert_eq!(window_closure(&events, from, to), window_closure(&ScannedVersions(&times), from, to));
+            let valid = ValidTime { from, to: (to != i64::MAX).then_some(to) };
+            let actual = data.overlapping(&events, valid, &BTreeSet::new());
+            let expected = all.iter().filter(|(row, _)| row.valid.overlaps(&valid));
+            assert!(actual.iter().map(|(row, event)| (row, event.version))
+                .eq(expected.map(|(row, event)| (row, event.version))));
+        }
+    }
+}
+
 fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
 fn perpetual_key(tag: u8) -> rtdb_value::retry_identity::RetryIdentity {
@@ -5712,7 +5751,9 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     let storage = &db.state.tables[&table()];
     let history = &storage.rows[&rtdb_value::place::row_key(b"one", &[1])];
     assert!(matches!(history[1].operation, EventOperation::Erased));
-    assert!(storage.feed_before(&history[..2], ValidTime::ALWAYS, &BTreeSet::new()).1);
+    let mut prefix = history.clone();
+    Arc::make_mut(&mut prefix.slots).truncate(2);
+    assert!(storage.feed_before(&prefix, ValidTime::ALWAYS, &BTreeSet::new()).1);
 }
 
 #[test]
@@ -7933,6 +7974,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
     let modified_key = rtdb_value::place::row_key(b"tenant\0a", &10u32.to_be_bytes());
     assert!(seeded_table.rows[&untouched_key].ptr_eq(&head_table.rows[&untouched_key]));
     assert!(!seeded_table.rows[&modified_key].ptr_eq(&head_table.rows[&modified_key]));
+    assert!(std::ptr::eq(&seeded_table.rows[&modified_key][0], &head_table.rows[&modified_key][0]));
     assert!(Arc::ptr_eq(
         &seeded_state.tables[&legal_hold_definition().table],
         &head_state.tables[&legal_hold_definition().table],
@@ -9230,14 +9272,19 @@ fn an_embedded_pin_whose_submission_never_answers_settles_at_its_fence_not_its_e
     }), account: None };
     let id = db.id;
     let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable };
-    db.pin_feed(hold(1), b"holder", armed(2, 40), Timestamp(1)).unwrap();
-    db.pin_feed(hold(2), b"holder", armed(3, 60), Timestamp(1)).unwrap();
+    db.pin_feed(hold(1), b"holder", armed(2, 40), Timestamp(2)).unwrap();
+    db.pin_feed(hold(2), b"holder", armed(3, 60), Timestamp(3)).unwrap();
+    db.pin_feed(hold(4), b"holder", armed(2, 70), Timestamp(4)).unwrap();
+    db.pin_feed(hold(5), b"holder", armed(3, 35), Timestamp(5)).unwrap();
+    db.release_feed_pin(5, b"holder", Timestamp(6)).unwrap();
+    assert!(db.within_arm_fence(&[4; 32], &perpetual_key(3), Some(Timestamp(60))));
 
     db.witness_time(Timestamp(39));
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_some()), "it waits below its fence");
     db.witness_time(Timestamp(40));
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_none(),
         "the unanswered submission is refused at its fence: its placement is freed, not left to expire at 100");
+    assert!(db.live_feed_pin(b"holder", 4).is_none());
     assert!(db.pin_request_refused(&[4; 32], &perpetual_key(2)), "and its key is fenced, so no late attempt records the freed pin");
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 2)).is_some_and(|pin| pin.settling.is_some()),
         "another submission waits for its own fence");

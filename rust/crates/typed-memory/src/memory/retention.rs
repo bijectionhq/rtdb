@@ -71,6 +71,8 @@ impl CursorPin {
 pub(super) struct Retention {
     pub(super) floor: u64,
     holds: BTreeMap<String, HistoryPinState>,
+    /// Names of the holds armed on each submission, in register order.
+    armed: BTreeMap<[u8; 32], BTreeSet<String>>,
     witnessed_lo: Option<Timestamp>,
     /// Requests a definite refusal fenced, by settling digest, until the latest expiry among the placements it freed.
     refused: BTreeMap<[u8; 32], Timestamp>,
@@ -82,6 +84,8 @@ pub(super) struct Retention {
 }
 
 impl Retention {
+    pub(super) fn has_settlements(&self) -> bool { !self.armed.is_empty() || !self.refused.is_empty() }
+
     pub(super) fn live_pin(&self, name: &str) -> Option<HistoryPinState> {
         self.holds.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
     }
@@ -111,41 +115,62 @@ impl Retention {
         child.witnessed_lo = self.witnessed_lo;
     }
 
-    /// Folds the witnessed lower bound into the register as the durable fold does: unarmed pins past their expiry end,
-    /// closed tombstones past their expiry compact, and every armed request past its fence settles as refused (`PinFenceSettlement`).
+    fn remove(&mut self, name: &str) {
+        if let Some(arming) = self.holds.remove(name).and_then(|pin| pin.settling) {
+            let names = self.armed.get_mut(&arming.request).expect("an arming is indexed");
+            names.remove(name);
+            if names.is_empty() { self.armed.remove(&arming.request); }
+        }
+    }
+
+    fn install(&mut self, name: String, pin: HistoryPinState) {
+        self.remove(&name);
+        if let Some(arming) = pin.settling {
+            self.armed.entry(arming.request).or_default().insert(name.clone());
+        }
+        self.holds.insert(name, pin);
+    }
+
+    /// Expire holds before settling the still-live requests past their fence.
     fn expire(&mut self) {
-        self.holds.retain(|_, pin| pin.holds(self.witnessed_lo));
+        let mut expired = Vec::new();
+        let mut past = BTreeSet::new();
+        for (name, pin) in &self.holds {
+            if !pin.holds(self.witnessed_lo) {
+                expired.push(name.clone());
+            } else if let Some(arming) = pin.settling && past_fence(arming, self.witnessed_lo) {
+                past.insert(arming.request);
+            }
+        }
+        for name in expired { self.remove(&name); }
         self.closed.prune(self.witnessed_lo);
-        let past: BTreeSet<[u8; 32]> = self.holds.values().filter_map(|pin| pin.settling)
-            .filter(|settling| past_fence(*settling, self.witnessed_lo)).map(|settling| settling.request).collect();
-        for request in past {
-            self.settle_refused(&request);
+        for request in past { self.settle_refused(&request); }
+    }
+
+    /// Settle only this request's pins, returning the latest live placement it freed.
+    fn settle_request(&mut self, request: &[u8; 32], committed: bool) -> Option<Timestamp> {
+        let names = self.armed.remove(request)?;
+        let mut freed = None;
+        for name in names {
+            let pin = self.holds.get_mut(&name).expect("an indexed arming has a hold");
+            if let Some(next) = settle_pin(*pin, request, committed) {
+                *pin = next;
+            } else {
+                if pin.holds(self.witnessed_lo) && pin.settling.is_some_and(|arming| arming.places_for(request)) {
+                    freed = freed.max(Some(pin.expires));
+                }
+                self.holds.remove(&name);
+            }
         }
+        freed
     }
 
-    /// Settles every pin armed on `request` from its receipt (`rtdb_history::history_pin::settle_pin`).
-    fn settle_request(&mut self, request: &[u8; 32], committed: bool) {
-        let holds = std::mem::take(&mut self.holds);
-        self.holds = holds.into_iter().filter_map(|(name, pin)| settle_pin(pin, request, committed).map(|pin| (name, pin))).collect();
-    }
-
-    /// Settles `request` as definitely refused: frees its live placements, keeps the pins it would have released, and
-    /// fences its key until the latest expiry among the placements it freed (`HistoryPinRequestRefused`).
     fn settle_refused(&mut self, request: &[u8; 32]) {
-        let lo = self.witnessed_lo;
-        let freed = self.holds.values()
-            .filter(|pin| pin.holds(lo) && pin.settling.is_some_and(|settling| settling.places_for(request)))
-            .map(|pin| pin.expires).max();
-        self.settle_request(request, false);
-        if let Some(until) = freed {
-            let fence = self.refused.entry(*request).or_insert(until);
-            *fence = (*fence).max(until);
-        }
+        if let Some(until) = self.settle_request(request, false) { self.extend_refused(*request, until); }
     }
 
-    /// The earliest fence among the pins armed on `request`.
     fn arm_fence(&self, request: &[u8; 32]) -> Option<PinSettling> {
-        self.holds.values().filter_map(|pin| pin.settling).filter(|settling| settling.names(request)).min_by_key(|settling| settling.fence)
+        self.armed.get(request)?.iter().filter_map(|name| self.holds[name].settling).min_by_key(|arming| arming.fence)
     }
 
     pub(super) fn witnessed_time(&self) -> Timestamp {
@@ -272,7 +297,7 @@ impl MemoryDatabase {
         let held = rtdb_history::history_pin::fold_cursor_pin(
             &name, held, &self.retention.holds, DEFAULT_PIN_LIMITS, opened_at, self.retention.witnessed_lo,
         )?;
-        self.retention.holds.insert(name.clone(), held);
+        self.retention.install(name.clone(), held);
         self.publish_control(opened_at, time);
         Ok(CursorPin { database: DatabaseId(self.id), name, opened_at, cursor, window })
     }
@@ -358,7 +383,7 @@ impl MemoryDatabase {
     pub fn release_cursor_pin(&mut self, pin: CursorPin, time: Timestamp) -> Result<()> {
         self.require_cursor_pin(&pin)?;
         let at = self.next_cut(time)?;
-        self.retention.holds.remove(&pin.name);
+        self.retention.remove(&pin.name);
         self.publish_control(at, time);
         Ok(())
     }
@@ -416,7 +441,7 @@ impl MemoryDatabase {
         };
         check_window(pin)?;
         let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
-        self.retention.holds.insert(name, pin);
+        self.retention.install(name, pin);
         self.publish_control(at, time);
         let original = pin.at.expect("a logged hold has a position");
         Ok(self.timed_cut(original, &self.history[&original].state))
@@ -460,7 +485,7 @@ impl MemoryDatabase {
         let was_live = self.retention.live_pin(&name).is_some();
         if !was_live && self.retention.is_closed(&name) { return Ok(()); }
         let at = self.next_cut(time)?;
-        self.retention.holds.remove(&name);
+        self.retention.remove(&name);
         if !was_live {
             self.retention.closed.close(&name, self.retention.witnessed_lo);
         }

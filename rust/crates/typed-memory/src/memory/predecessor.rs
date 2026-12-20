@@ -177,7 +177,7 @@ impl<'a> PredecessorView<'a> {
                 continue;
             }
             let mut units = self.read_units.borrow_mut();
-            let mut record_events = |events: &[Event]| {
+            let mut record_events = |events: &EventList| {
                 data.visit_visible_rows(events, |event| event.erased(erased), |row| {
                     if is_bound {
                         match rtdb_typed::bound::read_parent_key(row) {
@@ -197,13 +197,13 @@ impl<'a> PredecessorView<'a> {
                     if noted_keys.insert((&predicate.table, key.clone()))
                         && let Some(events) = data.rows.get(&key)
                     {
-                        record_events(events.as_slice());
+                        record_events(events);
                     }
                 }
             } else if predicate.every_place() {
                 noted_all_tables.insert(&predicate.table);
                 for events in data.rows.values() {
-                    record_events(events.as_slice());
+                    record_events(events);
                 }
             } else {
                 let places: Vec<&[u8]> = if predicate.has_membership() || !predicate.families.is_empty() {
@@ -216,7 +216,7 @@ impl<'a> PredecessorView<'a> {
                     if !seen_places.insert(place.to_vec()) { continue; }
                     let (lo, hi) = rtdb_typed::seek::place_rows(place);
                     for (_, events) in data.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()) {
-                        record_events(events.as_slice());
+                        record_events(events);
                     }
                 }
             }
@@ -328,6 +328,25 @@ impl ErasedUnits for PredecessorView<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> { Ok(self.erased.contains(&UnitDigest::of(unit))) }
 }
 
+impl Table {
+    /// A complete newest put already has its read shape unless the definition
+    /// supplies backfills or the synthetic written column.
+    fn predecessor_rows<'a>(&self, events: &'a EventList, valid: ValidSelect, erased: &BTreeSet<UnitDigest>) -> Cow<'a, [Row]> {
+        if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS
+            && self.def.added.is_empty() && !self.def.def.reads_written()
+        {
+            return match last.row() {
+                Some(row) if !last.erased(erased) && valid.admits(&row.valid) => Cow::Borrowed(std::slice::from_ref(row)),
+                _ => Cow::Borrowed(&[]),
+            };
+        }
+        let window = valid.section_window();
+        let overlapping = ValidTime { from: window.from, to: (window.to != i64::MAX).then_some(window.to) };
+        Cow::Owned(self.overlapping(events, overlapping, erased).into_iter()
+            .filter(|(row, _)| valid.admits(&row.valid)).map(|(row, _)| row).collect())
+    }
+}
+
 impl Predecessor for PredecessorView<'_> {
     fn require_series_labels(
         &self, edit: &rtdb_typed::instant::Edit, admits: &dyn Fn(&rtdb_typed::instant::Sample) -> bool,
@@ -390,23 +409,24 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
-        let row = self.versions(table, key)?.iter().find(|row| row.valid.contains(time)).cloned();
-        self.note(table, &row);
-        Ok(row)
+        let rows = self.versions(table, key)?;
+        Ok(match rows {
+            Cow::Borrowed(rows) => rows.iter().find(|row| row.valid.contains(time)).cloned(),
+            Cow::Owned(rows) => rows.into_iter().find(|row| row.valid.contains(time)),
+        })
     }
     fn versions(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Cow::Borrowed(&[])); };
         let Some(events) = data.rows.get(key) else { return Ok(Cow::Borrowed(&[])); };
-        let rows: Vec<_> = data.visible(events, |event| event.erased(self.erased)).into_iter().map(|(row, _)| row).collect();
-        self.note(table, &rows);
-        Ok(Cow::Owned(rows))
+        let rows = data.predecessor_rows(events, ValidSelect::All, self.erased);
+        self.note(table, rows.iter());
+        Ok(rows)
     }
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<VersionId, Refusal> {
         let data = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
         let events = data.rows.get(key).ok_or(Refusal::EvidenceUnavailable)?;
-        data.visible(events, |event| event.erased(self.erased)).into_iter()
-            .find_map(|(row, event)| row.valid.contains(time).then_some(event.version))
-            .ok_or(Refusal::EvidenceUnavailable)
+        events.at(time.min(i64::MAX - 1)).filter(|event| event.row().is_some() && !event.erased(self.erased))
+            .map(|event| event.version).ok_or(Refusal::EvidenceUnavailable)
     }
     fn unique_holders(&self, request: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> {
         use rtdb_index::section::{EraseMask, IndexRead, ScanDirection, ValidSlice};
@@ -428,15 +448,20 @@ impl Predecessor for PredecessorView<'_> {
         let count = rtdb_index::derive::ordered_keys(&read, &range, ScanDirection::Forward, temporal).count() as u64;
         // The count discloses its holders as a read of them would: a duplicate, a fit or a scoped-evidence verdict over it
         // depends on every holder, so the receipt depends on their units, as the persisted count's does.
-        let holders: BTreeSet<[u8; 16]> = match temporal {
-            None => read.entries(&range, ScanDirection::Forward).map(|entry| entry.version.iid).collect(),
-            Some((window, now)) => read.entries_valid(&range, ScanDirection::Forward, window, now).map(|entry| entry.version.iid).collect(),
+        let mut holders = BTreeSet::new();
+        let mut keys = BTreeSet::new();
+        let mut note_holder = |version: &VersionId| {
+            holders.insert(version.iid);
+            if let Some((key, _)) = data.version_keys.get(version) { keys.insert(key); }
         };
-        if !holders.is_empty() {
-            let rows: Vec<_> = data.rows.values()
-                .flat_map(|events| data.visible(events, |event| event.erased(self.erased)))
-                .filter(|(_, event)| holders.contains(&event.version.iid)).map(|(row, _)| row).collect();
-            self.note(&request.table, &rows);
+        match temporal {
+            None => read.entries(&range, ScanDirection::Forward).for_each(|entry| note_holder(&entry.version)),
+            Some((window, now)) => read.entries_valid(&range, ScanDirection::Forward, window, now)
+                .for_each(|entry| note_holder(&entry.version)),
+        }
+        for key in keys {
+            let rows = data.visible(&data.rows[key], |event| event.erased(self.erased));
+            self.note(&request.table, rows.iter().filter(|(_, event)| holders.contains(&event.version.iid)).map(|(row, _)| row));
         }
         Ok(count)
     }
@@ -445,7 +470,8 @@ impl Predecessor for PredecessorView<'_> {
     {
         let Some(data) = self.db.state.tables.get(&read.table) else { return Ok(None); };
         let Some(events) = data.rows.get(&read.key) else { return Ok(None); };
-        let held = data.visible(events, |event| event.erased(self.erased)).into_iter()
+        let instant = ValidTime { from: read.time.0, to: read.time.0.checked_add(1) };
+        let held = data.overlapping(events, instant, self.erased).into_iter()
             .find_map(|(row, event)| {
                 (row.valid.contains(read.time.0) && row.live_at(read.time.0))
                     .then(|| (rtdb_typed::submit::ScopedHolder::of(&row, event.owner, event.at), row))
@@ -456,11 +482,15 @@ impl Predecessor for PredecessorView<'_> {
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Vec::new()); };
-        let rows: Vec<_> = data.selected_events(predicate).into_iter().flat_map(|events| data.visible(events, |event| event.erased(self.erased)))
-            .filter(|(row, _)| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid))
-            .map(|(row, _)| row).collect();
-        self.note(table, &rows);
-        Ok(rows.into_iter().map(Cow::Owned).collect())
+        let mut rows = Vec::new();
+        data.visit_selected_events(predicate, |events| {
+            match data.predecessor_rows(events, predicate.valid, self.erased) {
+                Cow::Borrowed(slice) => rows.extend(slice.iter().filter(|row| predicate.admits_place(&row.place)).map(Cow::Borrowed)),
+                Cow::Owned(owned) => rows.extend(owned.into_iter().filter(|row| predicate.admits_place(&row.place)).map(Cow::Owned)),
+            }
+        });
+        self.note(table, rows.iter().map(Cow::as_ref));
+        Ok(rows)
     }
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError> {
         self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
@@ -534,7 +564,7 @@ impl Predecessor for PredecessorView<'_> {
         let membership_erased = !self.erased.is_empty() && witness.footprint().memberships().any(|membership| {
             let table = &membership.section.table;
             TableName::new(&table.schema, &table.table).and_then(|name| before.tables.get(&name))
-                .is_some_and(|registry| registry.rows.values().flatten().any(|event| {
+                .is_some_and(|registry| registry.rows.values().flat_map(EventList::iter).any(|event| {
                     event.erased(self.erased) && event.row().is_some_and(|row| row.place == membership.place)
                 }))
         });
@@ -542,7 +572,7 @@ impl Predecessor for PredecessorView<'_> {
             || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time), answer.is_aggregate_page()).map_err(invalid)?.is_some()
             || membership_erased
             || (!self.erased.is_empty() || !is_total && table.def.def.expires) && before.tables.get(name).is_some_and(|table| {
-                table.rows.values().flatten().any(|event| event.row().is_some_and(|row| {
+                table.rows.values().flat_map(EventList::iter).any(|event| event.row().is_some_and(|row| {
                     if is_total {
                         event.erased(self.erased) && query.predicate.admits_place(&row.place)
                     } else {

@@ -543,7 +543,7 @@ impl State {
             return false;
         };
         let now = self.time.unwrap_or(Timestamp::MIN).0;
-        table.rows.get(&row.row_key).and_then(|events| events.iter().rev().find(|event| event.valid.contains(now)))
+        table.rows.get(&row.row_key).and_then(|events| events.at(now))
             .is_some_and(|event| event.row().is_some() && event.erased(erased))
     }
 

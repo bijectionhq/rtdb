@@ -217,7 +217,7 @@ struct HeldAnswer {
 
 #[derive(Clone, Default)]
 struct State {
-    instant_series: BTreeMap<(TableName, Vec<u8>, Vec<u8>), rtdb_typed::read::series::IndexedTimeline>,
+    instant_series: imbl::OrdMap<(TableName, Vec<u8>, Vec<u8>), Arc<rtdb_typed::read::series::IndexedTimeline>>,
     custody_edep: Option<u64>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     named_globals: imbl::OrdMap<Vec<u8>, Version>,
@@ -261,33 +261,104 @@ struct CarryBook {
     reflected_erases: usize,
 }
 
-/// Copy-on-write row version history shared across retained snapshots.
+/// Retained cuts share both the vector's branches and individual payloads.
 #[derive(Clone, Default)]
-#[repr(transparent)]
-struct EventList(Arc<Vec<Event>>);
-
-impl EventList {
-    fn as_slice(&self) -> &[Event] { &self.0 }
-
-    fn push(&mut self, event: Event) { Arc::make_mut(&mut self.0).push(event); }
-
-    fn make_mut(&mut self) -> &mut Vec<Event> { Arc::make_mut(&mut self.0) }
-
-    #[cfg(test)]
-    fn ptr_eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+struct EventList {
+    slots: Arc<imbl::Vector<HistorySlot>>,
+    purged: bool,
 }
 
-impl std::ops::Deref for EventList {
-    type Target = [Event];
+#[derive(Clone)]
+struct HistorySlot {
+    event: Arc<Event>,
+    /// Valid-time envelope of the Fenwick block ending at this slot (one-based).
+    envelope: ValidTime,
+}
 
-    fn deref(&self) -> &Self::Target { &self.0 }
+impl EventList {
+    fn len(&self) -> usize { self.slots.len() }
+
+    fn iter(&self) -> impl DoubleEndedIterator<Item = &Event> + ExactSizeIterator {
+        self.slots.iter().map(|slot| slot.event.as_ref())
+    }
+
+    fn last(&self) -> Option<&Event> { self.slots.last().map(|slot| slot.event.as_ref()) }
+
+    fn block_start(end: usize) -> usize { end & (end - 1) }
+
+    fn push(&mut self, event: Event) {
+        let mut envelope = event.valid;
+        let mut end = self.len();
+        let start = Self::block_start(end + 1);
+        while end > start {
+            let older = self.slots[end - 1].envelope;
+            envelope.from = envelope.from.min(older.from);
+            envelope.to = envelope.to.zip(older.to).map(|(a, b)| a.max(b));
+            end = Self::block_start(end);
+        }
+        Arc::make_mut(&mut self.slots).push_back(HistorySlot { event: Arc::new(event), envelope });
+    }
+
+    /// Skip a disjoint block in one step. Otherwise examine its last event and
+    /// descend through the preceding, smaller blocks in newest-first order.
+    fn newest_first(&self, than: usize, from: i64, to: i64) -> impl Iterator<Item = (usize, ValidTime)> + '_ {
+        let mut end = self.len();
+        let floor = end.saturating_sub(than);
+        std::iter::from_fn(move || {
+            use rtdb_typed::changes::ScannedVersions;
+            while end > floor {
+                let slot = &self.slots[end - 1];
+                if !ScannedVersions::meets(slot.envelope, from, to) {
+                    end = Self::block_start(end);
+                    continue;
+                }
+                end -= 1;
+                if ScannedVersions::meets(slot.event.valid, from, to) {
+                    return Some((self.len() - end - 1, slot.event.valid));
+                }
+            }
+            None
+        })
+    }
+
+    fn window(&self, from: i64, to: i64) -> impl Iterator<Item = &Event> {
+        rtdb_typed::changes::window_closure(self, from, to).into_iter()
+            .map(|position| &self[self.len() - 1 - position])
+    }
+
+    fn at(&self, time: i64) -> Option<&Event> {
+        if time == i64::MAX { return self.iter().rev().find(|event| event.valid.contains(time)); }
+        let (position, _) = self.newest_first(usize::MAX, time, time + 1).next()?;
+        Some(&self[self.len() - 1 - position])
+    }
+
+    /// Mask a put and clear a delete's units without copying the discarded payload.
+    fn purge(&mut self, index: usize) {
+        let event = &mut Arc::make_mut(&mut self.slots)[index].event;
+        let operation = match event.operation {
+            EventOperation::Put(_) => EventOperation::Erased,
+            EventOperation::Delete(_) => EventOperation::Delete(BTreeSet::new()),
+            EventOperation::Erased => return,
+        };
+        self.purged |= matches!(operation, EventOperation::Erased);
+        *event = Arc::new(Event { operation, ..**event });
+    }
+
+    #[cfg(test)]
+    fn ptr_eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.slots, &other.slots) }
 }
 
 impl<'a> IntoIterator for &'a EventList {
     type Item = &'a Event;
-    type IntoIter = std::slice::Iter<'a, Event>;
+    type IntoIter = std::iter::Map<<&'a imbl::Vector<HistorySlot> as IntoIterator>::IntoIter, fn(&'a HistorySlot) -> &'a Event>;
 
-    fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    fn into_iter(self) -> Self::IntoIter { self.slots.iter().map(|slot| slot.event.as_ref()) }
+}
+
+impl std::ops::Index<usize> for EventList {
+    type Output = Event;
+
+    fn index(&self, index: usize) -> &Event { &self.slots[index].event }
 }
 
 /// Persistent ordered row map with `BTreeMap`-compatible `range<T, R>` type parameter order.
@@ -333,7 +404,7 @@ struct Table {
     // Ordered place keys (`places_key(place)`) mapped to `(raw_place, row_count)` so place scans stay O(places).
     place_counts: imbl::OrdMap<Vec<u8>, (Vec<u8>, usize)>,
     // Row key of every recorded event version so witness admission and purge stay O(log rows).
-    version_keys: imbl::OrdMap<VersionId, Vec<u8>>,
+    version_keys: imbl::OrdMap<VersionId, (Vec<u8>, usize)>,
     // Incremental cut-consistent statistics for public atemporal tables (empty on protected/temporal tables).
     stats: stats::TableStats,
 }
@@ -358,8 +429,8 @@ impl Table {
     }
 
     fn event_by_version(&self, version: &VersionId) -> Option<&Event> {
-        let key = self.version_keys.get(version)?;
-        self.rows.get(key)?.iter().find(|event| event.version == *version)
+        let (key, index) = self.version_keys.get(version)?;
+        Some(&self.rows.get(key)?[*index])
     }
 }
 
@@ -539,19 +610,8 @@ struct Effects {
     kept_totals: BTreeSet<KeptTotalIdentity>,
 }
 
-/// One row's events, oldest first, as the newest-first [`rtdb_typed::changes::ValidTimeIndex`] a read asks. The embedded
-/// store examines their valid times in memory; a read charges and decodes only the versions it keeps.
-struct EventsByValid<'e>(&'e [Event]);
-
-impl EventsByValid<'_> {
-    fn newest_first(&self, than: usize, from: i64, to: i64) -> impl Iterator<Item = (usize, ValidTime)> + '_ {
-        self.0.iter().rev().take(than).map(|event| event.valid).enumerate()
-            .filter(move |(_, valid)| from < to && valid.from < to && valid.to.is_none_or(|end| end > from))
-    }
-}
-
-impl rtdb_typed::changes::ValidTimeIndex for EventsByValid<'_> {
-    fn valid(&self, position: usize) -> ValidTime { self.0[self.0.len() - 1 - position].valid }
+impl rtdb_typed::changes::ValidTimeIndex for EventList {
+    fn valid(&self, position: usize) -> ValidTime { self[self.len() - 1 - position].valid }
     fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
         self.newest_first(usize::MAX, from, to).map(|(position, _)| position).collect()
     }
@@ -579,18 +639,6 @@ enum EventOperation {
     Delete(BTreeSet<Vec<u8>>),
     /// A put whose image was purged.
     Erased,
-}
-
-impl EventOperation {
-    /// Drops the payload of a masked version and keeps its place in the row's order.
-    /// A purged delete stays a delete: only a put's image is masked to a later change of the row.
-    fn purge(&mut self) {
-        match self {
-            Self::Put(_) => *self = Self::Erased,
-            Self::Delete(units) => units.clear(),
-            Self::Erased => {}
-        }
-    }
 }
 
 fn erasure_fingerprint(erased: &BTreeSet<UnitDigest>) -> Digest {
@@ -1290,9 +1338,9 @@ impl MemoryDatabase {
                 table.rows.range::<Vec<u8>, _>(from..to).map(|(key, _)| key)
             }).collect()
         } else {
-            basis.expiries.iter().filter_map(|(expiry, table, key)| {
-                (*expiry > start.0 && table == &selection.table).then_some(key)
-            }).collect()
+            basis.expiries_by_table.get(&selection.table).into_iter()
+                .flat_map(|expiries| expiries.range((start.0.saturating_add(1), Vec::new())..))
+                .filter_map(|(expiry, key)| (*expiry > start.0).then_some(key)).collect()
         };
         for key in keys {
             let Some(events) = table.rows.get(key) else { continue; };
@@ -1496,18 +1544,18 @@ impl Table {
         SectionCoverage { held: u64::from(has_rows && maintained), missing: u64::from(has_rows && !maintained), owners: 1 }
     }
 
-    fn visit_selected_events<'e>(&'e self, predicate: &Predicate, mut visit: impl FnMut(&'e [Event])) {
+    fn visit_selected_events<'e>(&'e self, predicate: &Predicate, mut visit: impl FnMut(&'e EventList)) {
         if let Some(keys) = predicate.pinned_keys() {
             for key in &keys {
                 if let Some(events) = self.rows.get(key) {
-                    visit(events.as_slice());
+                    visit(events);
                 }
             }
             return;
         }
         if predicate.every_place() {
             for events in self.rows.values() {
-                visit(events.as_slice());
+                visit(events);
             }
             return;
         }
@@ -1519,18 +1567,18 @@ impl Table {
         for place in places {
             let (lo, hi) = rtdb_typed::seek::place_rows(place);
             for (_, events) in self.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()) {
-                visit(events.as_slice());
+                visit(events);
             }
         }
     }
 
-    fn selected_events(&self, predicate: &Predicate) -> Vec<&[Event]> {
+    fn selected_events(&self, predicate: &Predicate) -> Vec<&EventList> {
         let mut selected = Vec::new();
         self.visit_selected_events(predicate, |events| selected.push(events));
         selected
     }
 
-    fn visit_visible_rows<'e>(&'e self, events: &'e [Event], hidden: impl Fn(&Event) -> bool, mut visit: impl FnMut(&'e Row)) {
+    fn visit_visible_rows<'e>(&'e self, events: &'e EventList, hidden: impl Fn(&Event) -> bool, mut visit: impl FnMut(&'e Row)) {
         if let Some(last) = events.last()
             && last.valid == ValidTime::ALWAYS
         {
@@ -1549,63 +1597,55 @@ impl Table {
         }
     }
 
-    fn images<'e>(&self, events: &'e [Event], replaced: ValidTime, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
-        if replaced == ValidTime::ALWAYS
-            && let Some(last) = events.last()
-            && last.valid == ValidTime::ALWAYS
-        {
-            if hidden(last) { return Vec::new(); }
-            return last.stored_row(&self.def).map(|mut row| {
-                row.valid = ValidTime::ALWAYS;
-                vec![(row, last)]
-            }).unwrap_or_default();
-        }
-        let edits = events.iter().rev().map(|event| {
-            (event.valid, (!hidden(event)).then(|| event.stored_row(&self.def)).flatten().map(|row| (row, event)))
-        });
-        prior_images(edits, replaced).into_iter().map(|(valid, (mut row, event))| {
+    /// Fold references first. Only surviving slices need a materialized row.
+    fn images<'e>(&self, events: impl Iterator<Item = &'e Event>, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
+        let edits = events.map(|event| (event.valid, Some(event)));
+        prior_images(edits, ValidTime::ALWAYS).into_iter().filter_map(|(valid, event)| {
+            if hidden(event) { return None; }
+            let mut row = event.stored_row(&self.def)?;
             row.valid = valid;
-            (row, event)
+            Some((row, event))
         }).collect()
     }
 
-    fn visible_history<'e>(&self, events: &'e [Event], window: rtdb_typed::changes::HistoryWindow, max_edits: usize) -> &'e [Event] {
-        let len = rtdb_typed::changes::visible_history_len(
-            events.iter().rev().map(|event| event.valid),
-            window,
-            max_edits.saturating_add(1),
-        );
-        &events[events.len() - len..]
-    }
-
-    /// The versions of one row a read over `valid` examines, newest first: the window's closure
-    /// ([`rtdb_typed::changes::window_closure`]) for a table with valid time, the newest version otherwise.
-    pub(crate) fn window_versions<'e>(&self, events: &'e [Event], valid: rtdb_typed::filter::ValidSelect) -> Vec<&'e Event> {
+    /// The versions of one row a read over `valid` examines, newest first.
+    fn window_versions<'e>(&self, events: &'e EventList, valid: ValidSelect) -> Vec<&'e Event> {
         if !self.def.def.valid_time() {
-            return self.visible_history(events, rtdb_typed::changes::HistoryWindow::of(valid), usize::MAX).iter().rev().collect();
+            let len = rtdb_typed::changes::visible_history_len(
+                events.iter().rev().map(|event| event.valid),
+                rtdb_typed::changes::HistoryWindow::of(valid), usize::MAX,
+            );
+            return events.iter().rev().take(len).collect();
         }
         let window = valid.section_window();
-        let kept = rtdb_typed::changes::window_closure(&EventsByValid(events), window.from, window.to);
-        kept.into_iter().map(|position| &events[events.len() - 1 - position]).collect()
+        events.window(window.from, window.to).collect()
     }
 
-    /// The slices `kept` shows, newest first: those meeting the window it was kept for are exact.
-    pub(crate) fn kept_images<'e>(&self, kept: &[&'e Event], hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
-        let edits = kept.iter().map(|event| {
-            (event.valid, (!hidden(event)).then(|| event.stored_row(&self.def)).flatten().map(|row| (row, *event)))
-        });
-        prior_images(edits, ValidTime::ALWAYS).into_iter().map(|(valid, (mut row, event))| {
-            row.valid = valid;
-            (row, event)
-        }).collect()
+    fn visible<'e>(&self, events: &'e EventList, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
+        if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS {
+            if hidden(last) { return Vec::new(); }
+            return last.stored_row(&self.def).map(|row| vec![(row, last)]).unwrap_or_default();
+        }
+        self.images(events.iter().rev(), hidden)
     }
 
-    fn visible<'e>(&self, events: &'e [Event], hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
-        self.images(events, ValidTime::ALWAYS, hidden)
+    /// Keep the full extent of intersecting slices for guard evidence and index retractions.
+    fn overlapping<'e>(&self, events: &'e EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> Vec<(Row, &'e Event)> {
+        if valid == ValidTime::ALWAYS || valid.from == i64::MAX || events.last().is_some_and(|last| last.valid == ValidTime::ALWAYS) {
+            let mut rows = self.visible(events, |event| event.erased(erased));
+            rows.retain(|(row, _)| row.valid.overlaps(&valid));
+            return rows;
+        }
+        let (from, to) = span(valid);
+        let mut rows = self.images(events.window(from, to), |event| event.erased(erased));
+        rows.retain(|(row, _)| row.valid.overlaps(&valid));
+        rows
     }
 
-    fn feed_before(&self, events: &[Event], valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> (Vec<Row>, bool) {
-        let edits = events.iter().rev().map(|event| {
+    fn feed_before(&self, events: &EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> (Vec<Row>, bool) {
+        let (from, to) = span(valid);
+        let edits = events.newest_first(usize::MAX, from, to).map(|(position, _)| {
+            let event = &events[events.len() - 1 - position];
             let image = match &event.operation {
                 EventOperation::Put(row) if row_erased(row, erased) => Some(PriorImage::Masked),
                 EventOperation::Put(_) => Some(PriorImage::Readable(event)),
@@ -1624,16 +1664,15 @@ impl Table {
 
     fn append(
         &mut self, key: Vec<u8>, event: Event, erased: &BTreeSet<UnitDigest>, stamp: (u64, i64), delta: &mut IndexDelta,
+        changed: &mut TableChanges,
     ) {
         let is_new_key = {
             let existing = self.rows.get(&key);
-            let previous = existing.map_or(&[][..], EventList::as_slice);
-            let visible_previous = self.visible(previous, |event| event.erased(erased));
+            let visible_previous = existing.map(|history| self.overlapping(history, event.valid, erased)).unwrap_or_default();
             if stats::TableStats::is_eligible(&self.def.def, &self.visibility) && !self.stats.sketches_dropped {
                 let any_erased = event.erased(erased)
-                    || previous.iter().any(|prior| {
-                        matches!(prior.operation, EventOperation::Erased) || prior.erased(erased)
-                    });
+                    || existing.is_some_and(|history| history.purged
+                        || !erased.is_empty() && !self.unit_keys.is_empty() && history.iter().any(|prior| prior.erased(erased)));
                 if any_erased {
                     self.stats.mark_erased();
                 } else {
@@ -1645,12 +1684,16 @@ impl Table {
                     }
                 }
             }
-            let mut held = visible_previous.into_iter().map(|(row, event)| Asserted {
-                remaining: vec![span(row.valid)], image: event.image(&self.def).expect("an asserted image is a put"),
-            }).collect();
-            let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
-            let image = event.image(&self.def);
-            derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
+            if !self.def.def.indexes.is_empty() || self.def.live_staged(stamp.1).next().is_some() {
+                let mut held = visible_previous.iter().map(|(row, prior)| Asserted {
+                    remaining: vec![span(row.valid)], image: prior.image(&self.def).expect("an asserted image is a put"),
+                }).collect();
+                let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
+                let image = event.image(&self.def);
+                derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
+            }
+            changed.images.extend(visible_previous.into_iter().map(|(row, _)| (Version(event.at), row)));
+            changed.images.extend(event.row().cloned().map(|row| (Version(event.at), row)));
             existing.is_none()
         };
         if let Some(row) = event.row() {
@@ -1667,8 +1710,9 @@ impl Table {
                 .or_insert_with(|| (place.to_vec(), 0));
             entry.1 += 1;
         }
-        self.version_keys.insert(event.version, key.clone());
-        self.rows.entry(key).or_default().push(event);
+        let events = self.rows.entry(key.clone()).or_default();
+        self.version_keys.insert(event.version, (key, events.len()));
+        events.push(event);
     }
 }
 

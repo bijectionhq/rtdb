@@ -115,7 +115,7 @@ pub(super) fn select_samples(
     series::select(query, |(place, id)| {
         let start = (query.predicate.table.clone(), place.clone(), id.clone());
         let ((table, place, id), live) = state.instant_series.range(start..).next()?;
-        (table == &query.predicate.table).then(|| ((place.clone(), id.clone()), live))
+        (table == &query.predicate.table).then(|| ((place.clone(), id.clone()), live.as_ref()))
     }, time, access, label, |unit| erased.contains(unit), budget, purpose)
 }
 
@@ -168,9 +168,9 @@ impl SectionSource for MemorySections<'_> {
     }
 
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {
-        self.carries.kept_counts.keys().filter_map(move |(section, place, at)| {
-            (section == key && *at <= self.cut.system_time).then_some(place.as_slice())
-        })
+        self.carries.kept_counts.range((key.clone(), Vec::new(), Timestamp::MIN)..)
+            .take_while(move |((section, _, _), _)| section == key)
+            .filter_map(move |((_, place, at), _)| (*at <= self.cut.system_time).then_some(place.as_slice()))
     }
 
     fn grouped_carries(
@@ -187,7 +187,7 @@ impl SectionSource for MemorySections<'_> {
         match index {
             KeyIndex::Places => {
                 for range in &ranges {
-                    for (entry, _) in table.place_counts.range(range.0.clone()..)
+                    for (entry, _) in table.place_counts.range::<_, Vec<u8>>(&range.0..)
                         .take_while(|(key, _)| inside(range, key))
                     {
                         entries.insert(entry.clone());
@@ -212,10 +212,10 @@ impl SectionSource for MemorySections<'_> {
         let table = &self.state.tables[&def.def.table];
         let visibility = table.visibility.as_ref();
         let access = self.scope.for_table(visibility.is_some());
-        let mut entries = Vec::new();
+        let mut entries = Vec::with_capacity(ranges.len());
         for range in ranges {
             let mut rows = Vec::new();
-            for (_, history) in table.rows.range::<Vec<u8>, _>(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
+            for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| inside(&range, key)) {
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.held_bytes() as u64)?;
@@ -246,7 +246,7 @@ impl SectionSource for MemorySections<'_> {
                 let kept = table.window_versions(history, valid);
                 window.admit_history(kept.len(), def.def.valid_time())?;
                 let mut live = false;
-                for (row, event) in table.kept_images(&kept, |event| event.erased(self.erased)) {
+                for (row, event) in table.images(kept.into_iter(), |event| event.erased(self.erased)) {
                     if live_at.is_none_or(|at| row.live_at(at.0)) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.held_bytes() as u64)?;
                         window.push(event.version, (row, event.origin(self.database.id)))?;

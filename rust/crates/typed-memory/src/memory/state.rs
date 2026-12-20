@@ -18,8 +18,8 @@ impl State {
                             .or_insert_with(|| (place.to_vec(), 0));
                         entry.1 += 1;
                     }
-                    for event in events.iter() {
-                        version_keys.insert(event.version, key.clone());
+                    for (index, event) in events.iter().enumerate() {
+                        version_keys.insert(event.version, (key.clone(), index));
                     }
                     rows.insert(key.clone(), events.clone());
                 }
@@ -35,7 +35,9 @@ impl State {
             tables.insert(name.clone(), Arc::new(next));
         }
         self.tables = tables;
-        self.instant_series.retain(|(table, place, id), _| filter.admits(&table.table_ref(), place, id));
+        self.instant_series = self.instant_series.iter()
+            .filter(|((table, place, id), _)| filter.admits(&table.table_ref(), place, id))
+            .map(|(key, timeline)| (key.clone(), Arc::clone(timeline))).collect();
         let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
         self.sections = self.sections.iter().filter_map(|(key, section)| {
             let kept = section.retaining(|entry| versions.contains(&entry.version));
@@ -54,7 +56,7 @@ impl State {
     }
 
     pub(super) fn events(&self) -> impl Iterator<Item = &Event> {
-        self.tables.values().flat_map(|table| table.rows.values().flatten())
+        self.tables.values().flat_map(|table| table.rows.values().flat_map(EventList::iter))
     }
 
     pub(super) fn erased_events<'a>(&'a self, units: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
@@ -104,7 +106,7 @@ impl State {
         }
         for (key, reduction) in series {
             let live = self.instant_series.entry(key).or_default();
-            live.apply(batch.position(), &reduction);
+            Arc::make_mut(live).apply(batch.position(), &reduction);
         }
         for (ordinal, write) in writes.iter().enumerate() {
             match write {
@@ -278,15 +280,9 @@ impl State {
         iid.update(&key);
         let version = VersionId { iid: iid.finalize()[..16].try_into().expect("iid width"), system_from: time, version: at, ordinal: ordinal as u64 };
         let changed = changes.entry(table.clone()).or_default();
-        if let Some(events) = storage.rows.get(&key) {
-            changed.images.extend(storage.visible(events, |event| event.erased(erased)).into_iter()
-                .filter(|(row, _)| row.valid.overlaps(&valid)).map(|(row, _)| (Version(at), row)));
-        }
-        let row = match &operation { EventOperation::Put(row) => Some(row), EventOperation::Delete(_) | EventOperation::Erased => None };
-        changed.images.extend(row.cloned().map(|row| (Version(at), row)));
         let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
-        let history = storage.rows.get(&key).map_or(&[][..], EventList::as_slice);
-        let (before, masks_image) = storage.feed_before(history, valid, erased);
+        let (before, masks_image) = storage.rows.get(&key)
+            .map(|history| storage.feed_before(history, valid, erased)).unwrap_or_default();
         let (action, units) = match &operation {
             EventOperation::Put(row) => (ChangeAction::Put(row.clone()), BTreeSet::new()),
             EventOperation::Delete(units) => (ChangeAction::Delete, units.iter().map(|unit| UnitDigest::of(unit)).collect()),
@@ -296,6 +292,6 @@ impl State {
         feed.push(StoredChange { series_ordinal: 0, removal, visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
             table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
         } });
-        storage.append(key, Event { version, at, owner: database, valid, operation }, erased, (at, time), delta);
+        storage.append(key, Event { version, at, owner: database, valid, operation }, erased, (at, time), delta, changed);
     }
 }

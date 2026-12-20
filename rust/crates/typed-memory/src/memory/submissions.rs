@@ -184,6 +184,9 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
+        if !self.retention.has_settlements() {
+            return self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
+        }
         if self.pin_request_refused(&principal, &request.retry_key) {
             return Err(Refusal::KeyConflict);
         }
