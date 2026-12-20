@@ -1553,13 +1553,36 @@ pub async fn erased_pages_of(
     let (mut file, pages) = if parquet {
         (reader, None)
     } else if routed {
-        let RoutedPages { file, pages, indexed, .. } =
-            route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
-        (file, indexed.then(|| pages.into_keys().collect::<Vec<usize>>()))
+        match route_pages(
+            storage,
+            memory,
+            || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) },
+            slug,
+            trie,
+            |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some(),
+        )
+        .await
+        {
+            Ok(RoutedPages { file, pages, indexed, .. }) => {
+                (file, indexed.then(|| pages.into_keys().collect::<Vec<usize>>()))
+            }
+            // spec/erasure.allium: if punctured routing metadata prevents an audit from routing
+            // the file, read its exact data pages using the footer instead of aborting the pass.
+            Err(error) if unreadable(&error) => (PageReader::for_trie(storage, trie)?, None),
+            Err(error) => return Err(error),
+        }
     } else {
         (PageReader::for_trie(storage, trie)?, None)
     };
-    let mut cold = if parquet { Some(file.open_event_file(memory).await?) } else { None };
+    let mut cold = if parquet {
+        match file.open_event_file(memory).await {
+            Ok(opened) => Some(opened),
+            Err(error) if unreadable(&error) => return Ok(ErasedPages::default()),
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
     let count = if let Some((events, _)) = &cold {
         events.page_count()
     } else { match file.open(memory).await {
@@ -1642,7 +1665,15 @@ pub async fn held_versions_of(
         Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => return Ok(found),
         Err(error) => return Err(error),
     };
-    let mut cold = if parquet { Some(file.open_event_file(memory).await?) } else { None };
+    let mut cold = if parquet {
+        match file.open_event_file(memory).await {
+            Ok(opened) => Some(opened),
+            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => return Ok(found),
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
     let count = if let Some((events, _)) = &cold {
         events.page_count()
     } else { match file.open(memory).await {

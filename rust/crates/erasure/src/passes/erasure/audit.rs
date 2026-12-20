@@ -198,14 +198,17 @@ impl<'a> ContentAudit<'a> {
             let found = match self.known(&name) {
                 Some(known) => known,
                 None if !self.admit() => Read::Unread,
-                None => {
-                    let bytes = store.read_object(&key, ObjectRead::Whole).await?;
-                    let section = rtdb_index::section::Section::decode(&bytes)?;
-                    let holds = section.entries().iter().any(|entry| {
-                        erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_some()
-                    });
-                    self.settle(name, holds, 1)
-                }
+                None => match store.read_object(&key, ObjectRead::Whole).await {
+                    Ok(bytes) => {
+                        let section = rtdb_index::section::Section::decode(&bytes)?;
+                        let holds = section.entries().iter().any(|entry| {
+                            erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_some()
+                        });
+                        self.settle(name, holds, 1)
+                    }
+                    Err(rtdb_blob::error::Error::KeyPunctured { .. }) => self.settle(name, false, 1),
+                    Err(error) => return Err(error.into()),
+                },
             };
             read = match (read, found) {
                 (Read::Holds, _) | (_, Read::Holds) => Read::Holds,
