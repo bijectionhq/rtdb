@@ -675,6 +675,16 @@ variable {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
   {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
   {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
 
+open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Keeper.GroupCommit in
+/-- A durable but undelivered change, a failed queue and an unadvanced
+frontier all lack a learned vote. None proves exclusion of the write. -/
+theorem learnedVote_iff (q : Queue) (i : Nat) (delivered : Bool) :
+    learned q (i + 1) delivered = some (i + 1) ↔
+      delivered = true ∧ q.failed = false ∧ i < q.durable := by
+  unfold learned waitForTicket
+  cases delivered <;> cases q.failed <;> by_cases ready : i + 1 ≤ q.durable <;>
+    simp_all <;> omega
+
 open _root_.Logkeeper.Keeper.DoubleBuffer in
 /-- Export the advance at the sending prefix, before any observer polls
 the result. Neither a replacement epoch nor an independently chosen voter
@@ -691,8 +701,8 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (encode : Nat → SignedAcceptance D → List UInt8)
     (pushed : ∀ x ∈ acks, Receipt.Ordered expected.segment (encode expected.segment x)
       (index x.keeper) (queues x.keeper))
-    (learnedVote : ∀ x ∈ acks, learned (queues x.keeper) (index x.keeper + 1)
-      (delivered x.keeper) = some (index x.keeper + 1))
+    (received : ∀ x ∈ acks, delivered x.keeper = true ∧
+      (queues x.keeper).failed = false ∧ index x.keeper < (queues x.keeper).durable)
     (physical : ∀ x ∈ acks, ∀ start cut group,
       (start, cut, group) ∈ (queues x.keeper).receipts →
       group.origin = (queues x.keeper).origin → Barriers group →
@@ -704,6 +714,15 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
       Nonempty (VerifiedAppendEvidence H d0 plainHash sealPayload authentic
         (recordBatch a expected acks) next.tenure next.sync clock expected inputs batch links acks
         (writerFact a expected acks)) ∧
+      (∀ x ∈ acks, (x.accepted = batch.last ∧ x.chain = batch.chain) ∨
+        (batch.last < x.accepted ∧ ∃ link ∈ links, x.accepted = link.last ∧ x.chain = link.chain)) ∧
+      (∀ {b : Sys Nat W R X} (later : Prefix H d0 key b), next.Extends later →
+        ∀ T, b.head = .hot T → expected.segment ≠ T →
+          later.tenure.epochOf expected.segment = prior.tenure.epochOf expected.segment ∧
+          ∃ cut : SealRec Nat, cut.E ≤ b.frontier ∧
+            InstalledPacket H d0 plainHash sealPayload authentic b
+              { expected with sealedChain := some (batch.previous, batch.chain) }
+              inputs batch cut v.gen) ∧
       ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
         ∃ h : p - expected.atPos < inputs.length, ∀ b : Sys Nat W R X,
           Steps H d0 (recordBatch a expected acks) b →
@@ -712,14 +731,21 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
           ∃ loss, b.lost expected.segment = some loss ∧ loss.through < p ∧
             b.head = .done ∧ b.frontier = loss.through := by
   obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit_from_wal (s := a) v inj prior.tenure
-    prior.rooted.syncTrace mono ordered queues index delivered encode pushed learnedVote physical
+    prior.rooted.syncTrace mono ordered queues index delivered encode pushed
+    (fun x hx => (learnedVote_iff _ _ _).mpr (received x hx)) physical
   have nonempty := ev.nonempty
   have last := ev.lastEq
   obtain ⟨ti, origin⟩ := (ev.toOperationAckBinding expected.lastPos (by omega) (Nat.le_refl _)).installed inj
   have installed : a.installed expected.segment = some ti := origin
   have run := (HistoryRunSteps.refl prior.tenure prior.sync).tail step
-  refine ⟨⟨wf, prior.sync, prior.rooted.extend run⟩, run,
-    step.tenureExtends.keepsEpoch _ _ installed, ⟨ev⟩, ?_⟩
+  have epoch := step.tenureExtends.keepsEpoch _ _ installed
+  refine ⟨⟨wf, prior.sync, prior.rooted.extend run⟩, run, epoch, ⟨ev⟩,
+    fun x hx => v.linksValid.vote (v.acceptancesValid x hx).2.2.2.1, ?_, ?_⟩
+  · intro b later path T hot changed
+    obtain ⟨same, cut, frontier, packet⟩ := ev.installed_packet inj path hot changed
+    have genesis : ev.gen = v.gen := Option.some.inj (ev.hasGen.symm.trans v.hasGen)
+    rw [genesis] at packet
+    exact ⟨same.trans epoch, cut, frontier, packet⟩
   intro p lo hi
   obtain ⟨committed, _, ⟨h, bytes⟩, _⟩ :=
     ev.interior_record_and_commitment inj collisionFree lo hi
