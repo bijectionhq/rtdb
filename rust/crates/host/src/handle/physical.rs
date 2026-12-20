@@ -22,9 +22,29 @@ impl HostHandle {
         Ok(root)
     }
 
+    /// Lose one actual cursor write acknowledgement after first polls.
+    pub fn simulated_lost_cursor(
+        &self, db: &Attachment, targets: &[logkeeper_contract::SegmentId],
+    ) -> Result<tokio::sync::oneshot::Receiver<logkeeper_contract::SegmentId>> {
+        let database = logkeeper_contract::DbId(db.serving_scope().r#ref.database_id.0.as_u128());
+        self.simulated_seats(db)?.pool_log().scoped_heads.as_ref()
+            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
+            .simulate_lost_cursor(database, targets).map_err(rtdb_log::log_error)
+    }
+
+    /// Suspend a real selected page on this node only, before polling its first follow.
+    pub fn simulated_retirement_cut(
+        &self, db: &Attachment, target: logkeeper_contract::SegmentId,
+    ) -> Result<tokio::sync::oneshot::Receiver<(Vec<logkeeper_contract::SegmentId>, tokio::sync::oneshot::Sender<()>)>> {
+        let database = logkeeper_contract::DbId(db.serving_scope().r#ref.database_id.0.as_u128());
+        self.simulated_seats(db)?.pool_log().scoped_heads.as_ref()
+            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
+            .simulate_retirement_cut(database, target).map_err(rtdb_log::log_error)
+    }
+
     /// Fill one follow budget plus a final candidate in both insertion and name order.
     /// No method accepts a caller-selected key for deletion.
-    pub async fn simulated_interrupt_follows(
+    pub async fn simulated_interrupt_registrations(
         &self, db: &Attachment, media: &crate::memory::MemoryMedia,
     ) -> Result<(Vec<logkeeper_contract::SegmentId>, crate::memory::SimulatedKeyReader)> {
         let scope = db.serving_scope();
@@ -32,17 +52,12 @@ impl HostHandle {
         let (active, _) = seats.simulated_writer(scope).await?;
         let log = seats.pool_log().database(scope.r#ref.database_id.0);
         let version = log.head().await.map_err(rtdb_log::log_error)?.version;
-        let mut ids = Vec::new();
-        for _ in 0..=rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
-            ids.push(media.create_orphan(active.db(), version).await?);
-        }
-        ids.sort_unstable();
+        let ids = media.create_orphans(active.db(), version).await?;
         let reader = media.lease_orphan(active.db(), ids[0]).await?;
         for &id in &ids {
-            seats.simulated_register_orphan(scope, id).await?;
-            media.interrupt_retirement(active.db().db, id).await?;
+            media.block_secondary(active.db().db, id);
+            seats.simulated_interrupt_registration(scope, id).await?;
         }
-        seats.simulated_arm_collection(scope).await?;
         self.simulated_seats(db)?;
         Ok((ids, reader))
     }

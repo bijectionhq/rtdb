@@ -94,6 +94,12 @@ impl logkeeper_proto::Bucket for RecoveryKeyBucket {
         self.inner.list(path)
     }
 
+    fn list_sizes_page<'a>(
+        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::BucketListPage, logkeeper_proto::RegisterError>> {
+        self.inner.list_sizes_page(prefix, after, limit)
+    }
+
     fn delete<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_proto::RegisterError>> {
         self.inner.delete(path)
     }

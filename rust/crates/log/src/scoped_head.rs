@@ -425,6 +425,8 @@ pub trait FeedKeyLookup: Send + Sync {
 }
 
 pub struct ScopedHeadRegisters {
+    #[cfg(feature = "sim")]
+    lost_cursor: Mutex<Option<(logkeeper_contract::DbId, Vec<SegmentId>, tokio::sync::oneshot::Sender<SegmentId>)>>,
     entropy: Arc<dyn Entropy>,
     store: Arc<dyn Objects>,
     source: OnceLock<BoundLog>,
@@ -522,6 +524,8 @@ struct BoundLog {
 impl ScopedHeadRegisters {
     pub fn new(entropy: Arc<dyn Entropy>, store: Arc<dyn Objects>) -> Self {
         Self { entropy, store, source: OnceLock::new(), feed_keys: None, fork_births: Arc::default(), facts: &AlignedFacts,
+            #[cfg(feature = "sim")]
+            lost_cursor: Mutex::default(),
             replication: Replication::Standard }
     }
 
@@ -536,6 +540,28 @@ impl ScopedHeadRegisters {
 
     pub(crate) fn restore_log(&self, db: &DbRef, input: Bytes) -> ReadResult<Log> {
         self.bound_log()?.with_register_input(db.clone(), input)
+    }
+
+    /// Match a page ending in a known primary tombstone. An empty
+    /// filtered page or a wrap alone is insufficient evidence of polling.
+    #[cfg(feature = "sim")]
+    pub fn simulate_lost_cursor(
+        &self, db: logkeeper_contract::DbId, targets: &[SegmentId],
+    ) -> ReadResult<tokio::sync::oneshot::Receiver<SegmentId>> {
+        let mut cut = self.lost_cursor.lock().expect("cursor simulation");
+        if cut.is_some() {
+            return Err(Refusal::Busy);
+        }
+        let (hit, observe) = tokio::sync::oneshot::channel();
+        *cut = Some((db, targets.to_vec(), hit));
+        Ok(observe)
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn simulate_retirement_cut(
+        &self, db: logkeeper_contract::DbId, target: logkeeper_contract::SegmentId,
+    ) -> ReadResult<tokio::sync::oneshot::Receiver<(Vec<logkeeper_contract::SegmentId>, tokio::sync::oneshot::Sender<()>)>> {
+        self.bound_log()?.simulate_retirement_cut(db, target)
     }
 
     #[cfg(feature = "sim")]
@@ -1508,7 +1534,18 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
             let key = self.cursor_key(db, kind)?;
             if condition == Condition::Absent || bytes.len() != 16 { return Err(malformed()); }
             // Equal cursor values can recur. Read-back cannot identify the winning reservation.
-            self.store.put_if(&key, bytes, condition).await
+            #[cfg(feature = "sim")]
+            let lower = u128::from_be_bytes(bytes.as_ref().try_into().map_err(|_| malformed())?);
+            let tag = self.store.put_if(&key, bytes, condition).await?;
+            #[cfg(feature = "sim")]
+            if kind == MaintenanceCursor::Retirement && let Some(last) = lower.checked_sub(1).map(SegmentId)
+                && let Some((_, _, hit)) = self.lost_cursor.lock().expect("cursor simulation")
+                    .take_if(|(database, ids, _)| *database == db.db && ids.contains(&last))
+            {
+                let _ = hit.send(last);
+                return Err(RegisterError::Ambiguous);
+            }
+            Ok(tag)
         })
     }
 

@@ -73,6 +73,8 @@ pub struct MemoryMedia {
     key_home: KeyHomeMedia,
     #[cfg(feature = "sim")]
     recovery: Arc<crate::logkeeper_logs::RecoveryKeyBucket>,
+    #[cfg(feature = "sim")]
+    primary: Arc<crate::logkeeper_logs::RecoveryKeyBucket>,
 }
 
 impl MemoryMedia {
@@ -125,8 +127,15 @@ impl MemoryMedia {
         let recovery = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
             inner: keyhome::MemoryKeyBucket::new("secondary"), faults: Default::default(),
         });
+        #[cfg(feature = "sim")]
+        let primary = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
+            inner: keyhome::MemoryKeyBucket::new("primary"), faults: Default::default(),
+        });
         let key_home = KeyHomeMedia::new(
             StorageDomain::new(MEMORY_DOMAIN)?,
+            #[cfg(feature = "sim")]
+            primary.clone(),
+            #[cfg(not(feature = "sim"))]
             Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             #[cfg(feature = "sim")]
             recovery.clone(),
@@ -149,6 +158,8 @@ impl MemoryMedia {
             key_home,
             #[cfg(feature = "sim")]
             recovery,
+            #[cfg(feature = "sim")]
+            primary,
         })
     }
 
@@ -424,30 +435,43 @@ impl MemoryMedia {
         Ok(reader)
     }
 
-    /// Create a key-only orphan. No keeper or head ever receives this name.
-    /// Only a fresh creation may proceed to the interrupted retirement below.
-    pub(crate) async fn create_orphan(
+    /// Keep a consecutive run across raw listing pages. Only newly
+    /// created keys enter the fixture, never an installed extent.
+    pub(crate) async fn create_orphans(
         &self, db: &logkeeper_contract::DbRef, version: logkeeper_contract::HeadVersion,
-    ) -> Result<logkeeper_contract::SegmentId> {
+    ) -> Result<Vec<logkeeper_contract::SegmentId>> {
         use logkeeper_contract::SegmentKeys as _;
         let mut name = [0; 16];
-        let mut key = [0; 32];
         self.effects.entropy().fill_bytes(&mut name).map_err(rtdb_effects::entropy_failed)?;
-        self.effects.entropy().fill_bytes(&mut key).map_err(rtdb_effects::entropy_failed)?;
-        let segment = logkeeper_contract::SegmentId(u128::from_be_bytes(name));
-        self.key_home.segment_keys().await?.create(db, segment, version, &keyhome::Key32::new(key)).await
-            .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
-        Ok(segment)
+        let keys = self.key_home.segment_keys().await?;
+        let mut ids = Vec::new();
+        for index in 0..=rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
+            name[15] = u8::try_from(index).expect("one follow budget fits in a byte");
+            let segment = logkeeper_contract::SegmentId(u128::from_be_bytes(name));
+            let mut key = [0; 32];
+            self.effects.entropy().fill_bytes(&mut key).map_err(rtdb_effects::entropy_failed)?;
+            keys.create(db, segment, version, &keyhome::Key32::new(key)).await
+                .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
+            ids.push(segment);
+        }
+        Ok(ids)
     }
 
-    pub(crate) async fn interrupt_retirement(
-        &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
-    ) -> Result<()> {
-        self.recovery.faults.lock().insert(format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0)), Default::default());
-        match self.key_home.segment_keys().await?.delete_segment_key(db.0, segment.0).await {
-            Err(keyhome::Error::Unsettled(_)) => Ok(()),
-            other => Err(Anomaly::from_code(crate::errors::KEY_HOME, format!("Expected primary retirement only: {other:?}"))),
-        }
+    /// Keep the walked predecessor available across paged live sweeps.
+    /// Only conditional writes fail. Reads and all protection checks still run.
+    pub fn hold_primary(&self, segment: &logkeeper_contract::SegmentRef) {
+        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(segment.db().db.0, segment.id.0));
+        self.primary.faults.lock().insert(path, Default::default());
+    }
+
+    pub fn release_primary(&self, segment: &logkeeper_contract::SegmentRef) -> bool {
+        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(segment.db().db.0, segment.id.0));
+        self.primary.faults.lock().remove(&path).is_some()
+    }
+
+    pub(crate) fn block_secondary(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) {
+        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0));
+        self.recovery.faults.lock().insert(path, Default::default());
     }
 
     /// Restore availability only. A later follow still has to write the tombstone.

@@ -60,23 +60,36 @@ impl Seats {
         Ok(root)
     }
 
-    /// The caller created a key only, with no installed extent. Check the real
-    /// journal before recording the name, just as on a residual sweep.
-    pub async fn simulated_register_orphan(&self, scope: &ServingScope, id: logkeeper_contract::SegmentId) -> Result<()> {
+    /// A fresh key-only fixture reaches the writer's durable registration.
+    /// Drop the operation on entry to the arm future, before polling the reporter.
+    pub async fn simulated_interrupt_registration(
+        &self, scope: &ServingScope, id: logkeeper_contract::SegmentId,
+    ) -> Result<()> {
         let seat = self.physical_seat(scope).await?;
         let segment = self.observed_seat(scope, &seat).await?;
-        self.databases.collection().simulated_records().register_segment_lease(
-            scope.r#ref.database_id.0, id, segment.genesis.base, seat.writer().watch_applied().position(),
-        ).await?;
-        self.observed_seat(scope, &seat).await?;
-        Ok(())
-    }
-
-    pub async fn simulated_arm_collection(&self, scope: &ServingScope) -> Result<()> {
-        use rtdb_cell_due::due_queue::{DueKind, DueMarker};
-        let seat = self.physical_seat(scope).await?;
-        let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Collect, scope.r#ref.database_id);
-        self.registers.timers().arm(&marker, self.node.as_str()).await?;
+        let db = scope.r#ref.database_id.0;
+        let reporter = self.databases.opener().due_reporter().ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Missing writer collection reporter")
+        })?;
+        let records = self.databases.collection().simulated_records();
+        let (hit, reached) = tokio::sync::oneshot::channel();
+        let (_hold, release) = tokio::sync::oneshot::channel::<()>();
+        let registration = rtdb_writer::flush::register_segment_for_collection(
+            &records, db, id, segment.genesis.base, seat.writer().watch_applied().position(), async move {
+                let _ = hit.send(());
+                let _ = release.await;
+                reporter.arm_erase_collection(db).await
+            },
+        );
+        tokio::select! {
+            result = registration => {
+                result?;
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Registration escaped the arm cut"));
+            }
+            result = reached => result.map_err(|_| {
+                Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Registration missed the arm cut")
+            })?,
+        }
         self.observed_seat(scope, &seat).await?;
         Ok(())
     }
