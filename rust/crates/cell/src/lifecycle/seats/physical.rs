@@ -94,6 +94,11 @@ impl Seats {
         Ok(())
     }
 
+    /// Only the ordinary Collect pass records this observation on this node.
+    pub fn simulated_live_registration(&self, scope: &ServingScope) -> Option<logkeeper_contract::SegmentId> {
+        self.databases.collection().simulated_live_registration(scope.r#ref.database_id.0)
+    }
+
     /// Keep a reader of this exact journal revision across later confirmations.
     /// No recovery or pruning runs on this path.
     pub async fn simulated_lease_reader(

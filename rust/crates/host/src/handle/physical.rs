@@ -22,6 +22,10 @@ impl HostHandle {
         Ok(root)
     }
 
+    pub fn simulated_live_registration(&self, db: &Attachment) -> Result<Option<logkeeper_contract::SegmentId>> {
+        Ok(self.simulated_seats(db)?.simulated_live_registration(db.serving_scope()))
+    }
+
     /// Lose one actual cursor write acknowledgement after first polls.
     pub fn simulated_lost_cursor(
         &self, db: &Attachment, targets: &[logkeeper_contract::SegmentId],

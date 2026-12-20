@@ -47,6 +47,8 @@ pub struct CollectionParts {
 /// Passive: the storage domain's collection and erase passes, as the cell's timers and agents ask for them and as the
 /// domain's writers ask through [`DomainReclaim`].
 pub struct DomainCollection {
+    #[cfg(feature = "test-support")]
+    last_live: std::sync::Mutex<Option<(Uuid, logkeeper_contract::SegmentId)>>,
     reach: ByReachability,
     domain: StorageDomain,
     units: UnitStore,
@@ -84,7 +86,11 @@ impl DomainCollection {
         let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
-        Self { reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, retirement_windows: None }
+        Self {
+            #[cfg(feature = "test-support")]
+            last_live: Default::default(),
+            reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, retirement_windows: None,
+        }
     }
 
     pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {
@@ -300,6 +306,15 @@ impl ParkedFloorReader for OpenedParkedFloor {
 
 #[cfg(feature = "test-support")]
 impl DomainCollection {
+    pub(crate) fn observed_live_registration(&self, db: Uuid, id: logkeeper_contract::SegmentId) {
+        *self.last_live.lock().expect("live registration observation") = Some((db, id));
+    }
+
+    pub(crate) fn simulated_live_registration(&self, db: Uuid) -> Option<logkeeper_contract::SegmentId> {
+        self.last_live.lock().expect("live registration observation")
+            .as_ref().filter(|(database, _)| *database == db).map(|(_, id)| *id)
+    }
+
     pub(crate) fn simulated_records(&self) -> rtdb_reclaim_ledger::collection::CollectionRecords<'_> {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.units)
     }
