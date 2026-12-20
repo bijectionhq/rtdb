@@ -76,6 +76,14 @@ impl publication::File {
         self.objects().filter_map(object_name)
     }
 
+    /// Reach and retirement cannot use a malformed name as negative evidence.
+    pub fn physical_keys(&self) -> impl Iterator<Item = Result<rtdb_blob::key::ObjectKey>> + '_ {
+        self.objects().map(|object| {
+            let name = object.name.clone().ok_or_else(|| missing("physical dependency name"))?;
+            Ok(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name.try_into()?)?)?)
+        })
+    }
+
     /// Every object the descriptor names, with what its stored bytes are sealed under, if they are sealed.
     pub fn sealed_objects(&self) -> impl Iterator<Item = (ObjectName, Option<UnitSeal>)> + '_ {
         self.objects().filter_map(|object| {

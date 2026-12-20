@@ -94,7 +94,7 @@ impl ColdSource {
     }
 
     fn objects(&self) -> Result<Vec<ObjectKey>> {
-        self.file()?.object_names().map(|name| Ok(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?)).collect()
+        self.file()?.physical_keys().collect()
     }
 }
 

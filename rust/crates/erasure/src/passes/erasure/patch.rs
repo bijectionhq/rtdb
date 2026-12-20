@@ -146,6 +146,7 @@ pub(super) struct WrittenPatch {
     /// The metadata object the metadata patch `record` replaces, and the successors its first page held when read.
     pub(super) metadata: (ObjectKey, UnitSeal, BTreeSet<Successor>),
     pub(super) record: ObjectKey,
+    pub(super) dependencies: BTreeSet<ObjectKey>,
     /// The file's derived files, built over the rows its patches erase, and each index section it rewrote.
     pub(super) derived: Vec<(ObjectKey, UnitSeal)>,
     /// How many of the file's index sections it rewrote without the erased versions' entries.
@@ -329,6 +330,7 @@ impl<'a> Patcher<'a> {
             sections,
             ..publication::File::default()
         };
+        let dependencies = replacement.physical_keys().collect::<Result<_>>()?;
         let record = Replacement { file: replacement }.encode()?;
         let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
         erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
@@ -338,7 +340,7 @@ impl<'a> Patcher<'a> {
         let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
             .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
         let over = successors_over(self.storage.units(), site.metadata, metadata_seal, 0, site.follows).await?;
-        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, derived, sections: rewritten })
+        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, dependencies, derived, sections: rewritten })
     }
 }
 

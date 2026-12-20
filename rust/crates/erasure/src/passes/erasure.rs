@@ -353,8 +353,8 @@ async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<Objec
                             || error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing))) => continue,
                         result => result?,
                     };
-                    for name in replacement.file.object_names() {
-                        let object = ObjectKey::new(published_object_key(name)?)?;
+                    for object in replacement.file.physical_keys() {
+                        let object = object?;
                         if seen.insert(object.clone()) {
                             all.push(object.clone());
                             pending.push(object);

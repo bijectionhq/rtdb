@@ -534,8 +534,8 @@ where F: Future<Output = Result<bool>> + Send,
         futures::pin_mut!(files);
         while let Some(descriptor) = files.next().await {
             let descriptor = descriptor?;
-            for name in descriptor.object_names() {
-                if !visit(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?).await? { return Ok(false); }
+            for key in descriptor.physical_keys() {
+                if !visit(key?).await? { return Ok(false); }
             }
             for key in super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor, historical).await? {
                 if !visit(key).await? { return Ok(false); }

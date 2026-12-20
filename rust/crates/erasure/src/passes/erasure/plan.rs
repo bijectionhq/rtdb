@@ -669,8 +669,8 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
         let oid = catalog.table_catalog().entry(table).map(|entry| entry.oid);
         reached.extend(oid.map(|oid| catalog.sketch_page_key(oid)).transpose()?.flatten());
         for descriptor in catalog.erasure_tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
-            for name in descriptor.object_names() {
-                reached.insert(ObjectKey::new(published_object_key(name)?)?);
+            for key in descriptor.physical_keys() {
+                reached.insert(key?);
             }
             let overlay = descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.as_ref());
             for page in overlay.iter().flat_map(|overlay| &overlay.pages) {

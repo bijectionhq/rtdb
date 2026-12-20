@@ -71,4 +71,21 @@ theorem same_catalog_distinct_debt :
       images.filter (fun i => i.2 == 1) = [(7, 1)] := by
   decide
 
+/-- Each final edit contributes its patch and the objects in the encoded
+    replacement. Repetition and sharing need no separate ownership list. -/
+theorem ring_dependency {Edit Key : Type} (edits : List Edit)
+    (patch : Edit → Key) (replacement : Edit → List Key) (key : Key) :
+    key ∈ edits.flatMap (fun edit => patch edit :: replacement edit) ↔
+      ∃ edit ∈ edits, key = patch edit ∨ key ∈ replacement edit := by
+  simp [List.mem_flatMap]
+
+theorem ambiguous_dependency_retained (landed uncertain : List Nat) (key : Nat)
+    (pending : key ∈ uncertain) :
+    key ∉ landed.filter (fun k => decide (k ∉ uncertain)) := by
+  simp [List.mem_filter, pending]
+
+theorem shared_patch_control :
+    [1, 2, 3].filter (fun k => decide (k ∉ ([2, 4] : List Nat))) = [1, 3] := by
+  decide
+
 end RTDB.Reclaim.PhysicalRetirement

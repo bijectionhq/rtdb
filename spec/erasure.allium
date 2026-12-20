@@ -1239,8 +1239,11 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Regional settlement, durable lease accounting and the later witnessed expiry remain separate from the logical successor.
 -- Even an empty held-answer purge requires the retirement handle of the same lease mount before rotating the fence.
 -- Separate matching successor reads and a live ring cannot promote an uncertain swap to a confirmed landing.
+-- Each metadata write derives its physical dependencies from the descriptor it encodes.
+-- The final merged edits select each ring's page and metadata dependencies before intent publication.
+-- Confirmed swaps release only claims named by their selected dependencies.
 -- Partial swap cleanup resolves every landed or ambiguous metadata patch to all replacement objects before releasing claims or destroying unrelated uploads.
--- An unreadable replacement holds the entire cleanup attempt.
+-- An unreadable replacement or a difference from the written dependency set holds the entire cleanup attempt.
 -- Every leased swap requires a fresh keeper witness leaving a strict send margin.
 -- The strict margin decides admission only.
 -- Every changed payload uses ReplaceThrough on the selected base, including retries after a lost compare or unreadable answer.

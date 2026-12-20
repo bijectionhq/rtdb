@@ -573,6 +573,7 @@ entity DisposalSettled {
 -- Replacing an old recovery basis requires the parked body itself or its exact predecessor checkpoint.
 -- Before deleting an old root the collector checks claims again alongside registration and lineage.
 -- Every retained root and birth edge protects manifest objects, original file descriptors and their lineage-scoped successors.
+-- Every present physical descriptor object must supply a decodable name for active, historical and replacement reach.
 -- The live collector refuses missing or mismatched manifests before a negative reachability decision.
 -- An upload claim or a pending root still blocks collection through the ordinary publication protocol.
 -- Lineage reachability and garbage-collection decisions (`load_cold_manifest_inventory`, `ColdManifestInventory`, `reach_with_cold`, `decide_cold_object_removal`) account for every live `ColdManifest` object and every cold data, metadata, and `PageView` patch object it references across retained roots and fork birth edges, failing closed (`MissingColdEvidence::ColdManifestObjects`) whenever a referenced manifest's object list is absent.
