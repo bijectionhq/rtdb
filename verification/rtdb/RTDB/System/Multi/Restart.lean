@@ -627,6 +627,60 @@ def issue (row : Nat → R) (v : View R A) : Survives R A :=
 
 def emptyLedger : Ledger := ⟨fun _ => none, []⟩
 
+/-- For the retry and work-queue readers of a prefix at a fixed head.
+This does not compare the material table, packet checks or lastTx.
+An empty ledger means no resolution was observed, never that a job
+was paid. That observer can recover even order and multiplicity. -/
+theorem retry_and_debt (v w : View R A) (head : v.head = w.head)
+    (decode : R → Option (Retained.Tx A)) :
+    (∀ (delta : Tape R) (ledger : Ledger),
+      Logkeeper.Fold.guarded Directory.permits Directory.step v.rows (receipts decode delta) →
+      Logkeeper.Fold.guarded Directory.permits Directory.step w.rows (receipts decode delta) ∧
+      (settle ledger (extend decode v delta)).rows.joint =
+        (settle ledger (extend decode w delta)).rows.joint ∧
+      (settle ledger (extend decode v delta)).owed =
+        (settle ledger (extend decode w delta)).owed) ↔
+    v.rows.joint = w.rows.joint ∧ v.owed = w.owed := by
+  constructor
+  · intro all
+    have same := (all [] emptyLedger (by exact True.intro)).2
+    simpa [settle, extend, receipts, transactions, keyedFrames, maskedDebts,
+      outstanding, emptyLedger] using same
+  · rintro ⟨answers, debts⟩ delta ledger legal
+    obtain ⟨rel, start, closed⟩ := (Logkeeper.Catalog.Factors.replace_iff
+      Directory.permits Directory.step Directory.probe v.rows w.rows).mp answers
+    have transport (path : List (Retained.Event A)) (x y : Directory A) (related : rel x y)
+        (ok : Logkeeper.Fold.guarded Directory.permits Directory.step x path) :
+        Logkeeper.Fold.guarded Directory.permits Directory.step y path ∧
+          rel (path.foldl Directory.step x) (path.foldl Directory.step y) := by
+      induction path generalizing x y with
+      | nil => exact ⟨True.intro, related⟩
+      | cons e tail ih =>
+        obtain ⟨enabled, rest⟩ := (Logkeeper.Fold.guarded_cons _ _ _ _ _).mp ok
+        obtain ⟨_, guards, next⟩ := closed x y related
+        obtain ⟨runs, reached⟩ := ih _ _ (next e enabled) rest
+        exact ⟨⟨(guards e).mp enabled, runs⟩, reached⟩
+    obtain ⟨runs, reached⟩ := transport _ _ _ start legal
+    refine ⟨runs, ?_, ?_⟩
+    · exact (Logkeeper.Catalog.Factors.replace_iff Directory.permits Directory.step
+        Directory.probe _ _).mpr ⟨rel, reached, closed⟩
+    · simp only [settle, extend, head, debts]
+
+/-- A later ledger mark can distinguish equal masks and identical
+receipt futures. Neither the version alone nor an entry for another
+issuer can pay a job. -/
+theorem delayed_payment (v : View R A) :
+    let debt : Closure := ⟨3, 17, 100, 150, 5, [Vector.replicate 32 7]⟩
+    let other := { debt with issuer := 4 }
+    let left := { v with head := 49, owed := [debt] }
+    let right := { v with head := 49, owed := [other] }
+    let seen := fun mark => (⟨fun _ => some mark, [⟨1, 49, [(3, 17)]⟩]⟩ : Ledger)
+    left.rows.joint = right.rows.joint ∧
+    left.owed.flatMap Closure.units = right.owed.flatMap Closure.units ∧
+    (settle (seen 48) left).owed.length = (settle (seen 48) right).owed.length ∧
+    (settle (seen 49) left).owed = [] ∧ (settle (seen 49) right).owed = [other] := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 def recover (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
   resume decode emptyLedger (issue row (frozen row decode))
 
