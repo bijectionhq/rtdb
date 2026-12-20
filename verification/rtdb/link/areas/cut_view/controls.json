@@ -38,7 +38,8 @@
     "name": "lean_selects_above_the_floor_itself",
     "find": "select_cut_spec floor head position = select floor head position",
     "replace": "select_cut_spec floor head position = select (floor + 1) head position",
-    "theorem": "link_select_cut_spec"
+    "theorem": "link_select_cut_spec",
+    "also_fails": ["link_select_epoch_spec"]
   },
   {
     "name": "lean_epoch_selection_lowers_the_floor",

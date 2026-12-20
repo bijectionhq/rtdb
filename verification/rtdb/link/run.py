@@ -161,20 +161,27 @@ def check_control(lake, package, specs, proof, baseline, control, dependencies):
         result = run(lake, package, "env", "lean", "--json", str(proof.relative_to(package)))
         errors = [message for line in result.stdout.splitlines()
                   if (message := json.loads(line))["severity"] == "error"]
-        start, stop = theorem_range(control["theorem"], proof.read_text())
-        if (result.returncode == 0 or result.stderr or not errors or
+        # Mutating a Lean statement can break a proof that applies it too.
+        # Require every named failure, including the primary link, and no others.
+        contents = proof.read_text()
+        expected = [control["theorem"], *control.get("also_fails", [])]
+        ranges = {name: theorem_range(name, contents) for name in expected}
+        observed = set()
+        for error in errors:
+            line = error["pos"]["line"]
+            observed.add(next((name for name, (start, stop) in ranges.items() if start <= line < stop), None))
+        if (result.returncode == 0 or result.stderr or observed != set(expected) or
                 not all(Path(error["fileName"]).name == proof.name and
-                        start <= error["pos"]["line"] < stop and
                         error["data"].startswith(("unsolved goals", "Tactic ", "Type mismatch",
                                                    "Application type mismatch", "'change' tactic failed",
                                                    "omega could not prove"))
                         for error in errors)):
-            raise ValueError(f"{control['name']}: expected proof failure in {control['theorem']}\n"
+            raise ValueError(f"{control['name']}: expected proof failures in {expected}\n"
                              f"{result.stdout}{result.stderr}")
     finally:
         proof.write_text(original_proof)
         generated.write_text(baseline)
-    print(f"{control['name']}: rejected at {control['theorem']}", flush=True)
+    print(f"{control['name']}: rejected at {', '.join(expected)}", flush=True)
 
 
 def prepare_package(package, selftest):

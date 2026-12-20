@@ -24,6 +24,7 @@
     "name": "ignore_release",
     "find": "charged live placement ends = true",
     "replace": "charged live placement false = true",
-    "theorem": "link_charged_spec"
+    "theorem": "link_charged_spec",
+    "also_fails": ["linked_fold"]
   }
 ]
