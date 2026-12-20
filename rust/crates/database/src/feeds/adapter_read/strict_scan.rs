@@ -103,7 +103,6 @@ pub(crate) async fn read_strict_scan_at(
         uncovered_fields: BTreeSet::new(), answer, section_footprint: None, row_erasure: None, count_contributors: None,
     }];
     Ok(AdapterRows {
-        head_epoch: None,
         witnessed_lo: head.witnessed_lo(),
         cut, incarnation: head.incarnation_at(version.0), local_sections: true, custody_edep: report.evidence().cover,
         register, answers, columnar_answers: BTreeMap::new(), recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None,

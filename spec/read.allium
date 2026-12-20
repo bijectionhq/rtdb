@@ -1870,16 +1870,9 @@ entity CertifiedOwnerPage {
 -- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.
 -- Submitted Arrow IPC table batches may be validated, charged against the append envelope, and converted into storage event batches directly over Arrow column arrays without materializing per-row maps while preserving identical validation and byte-charging semantics.
 -- Grouped answers, fused ranked hits, staged query overlays, and count contributor pages stream as self-describing columnar Arrow IPC payloads alongside backward-compatible legacy protobuf decoding.
--- A Head Read with x-rtdb-expect-epochs: cut can observe the committed position of the delivered page.
--- A replica requires the authenticated writer index for that database and an equal captured head and page position.
--- Catch-up past the certificate serves only the exact prefix without an epoch.
--- A cut=N comparison remains writer-only.
--- Only an independent root has a complete local epoch. Ancestor masks and loss successors preclude this evidence.
--- A cut=N predicate requires that observation and compares before releasing any page.
--- Mismatch returns FAILED_PRECONDITION and x-rtdb-observed-epochs: cut=M from the same authorized snapshot.
--- Submit, AdmitPublicationPart, Publish, PublishPages and Abandon reject epoch headers before routing.
 -- An attachment preflight cannot guard a transaction or its staged fallback.
--- Apart from the cut header, a `Read` may carry `expect_epochs` in its body, naming the intrinsic catalog and erasure epochs and any declared dependency domain, with a bucket for a partitioned one (spec/writer.allium `StructuralEpochs`).
+-- Freshness has one primitive, the structural epochs (spec/writer.allium `StructuralEpochs`); no request header carries an epoch and no committed position stands in for one.
+-- A `Read` may carry `expect_epochs` in its body, naming the intrinsic catalog and erasure epochs and any declared dependency domain, with a bucket for a partitioned one (spec/writer.allium `StructuralEpochs`).
 -- A domain entry without an epoch observes the domain without checking it, and a domain not declared at the cut observes no epoch.
 -- The read checks the expectation against the persisted structural epochs in force at the cut immediately after head capture and cut admission, before executing any query plan or data page I/O, while preserving authorization, delivery-fence and writer-scope fencing precedence.
 -- A read at a historical cut checks against that cut's epochs, which the bounded epoch history of the head that answered it keeps, not against the epochs at the head.

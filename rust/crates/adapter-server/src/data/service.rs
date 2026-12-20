@@ -45,9 +45,6 @@ use rtdb_budget::{
     traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TRAFFIC_LANE_HEADER, TrafficLane},
 };
 use rtdb_database::ReadConsistency;
-use rtdb_database::epochs::{
-    EXPECT_EPOCHS_HEADER, ExpectedEpochs, OBSERVED_EPOCHS_HEADER, ObservedEpochs,
-};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, RelayWitness, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}, parse_relay_witness_header, relay_witness_header};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
@@ -588,51 +585,10 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>)
     Ok(())
 }
 
-fn parse_expect_epochs(metadata: &MetadataMap) -> Result<Option<ExpectedEpochs>, Status> {
-    let mut values = metadata.get_all(EXPECT_EPOCHS_HEADER).iter();
-    let Some(first) = values.next() else {
-        return Ok(None);
-    };
-    if values.next().is_some() {
-        return Err(invalid_request_status("duplicate x-rtdb-expect-epochs metadata"));
-    }
-    let raw = first
-        .to_str()
-        .map_err(|_| invalid_request_status("invalid x-rtdb-expect-epochs metadata"))?;
-    ExpectedEpochs::parse(raw)
-        .map(Some)
-        .ok_or_else(|| invalid_request_status("invalid x-rtdb-expect-epochs metadata"))
-}
-
-fn reject_write_epochs(metadata: &MetadataMap) -> Result<(), Status> {
-    if parse_expect_epochs(metadata)?.is_some() {
-        return Err(unsupported_status("typed.submit-epoch", "A write requires an ordered transaction guard"));
-    }
-    Ok(())
-}
-
-fn insert_observed_epochs(metadata: &mut MetadataMap, observed: &ObservedEpochs) {
-    if let Ok(value) = observed.to_header_value().parse() {
-        metadata.insert(OBSERVED_EPOCHS_HEADER, value);
-    }
-}
-
-fn epoch_mismatch_status(head: proto::Cut) -> Status {
-    let observed = ObservedEpochs(head.position);
-    let mut metadata = MetadataMap::new();
-    insert_observed_epochs(&mut metadata, &observed);
-    crate::protocol::status::status_with_metadata(
-        tonic::Code::FailedPrecondition,
-        "Epoch expectation mismatch",
-        proto::Refusal::new(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(head), ..Default::default() }), RefusalEffect::NotApplied),
-        metadata,
-    )
-}
-
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
 fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
     let mut request = Request::new(message);
-    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER, EXPECT_EPOCHS_HEADER, TRAFFIC_LANE_HEADER] {
+    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER, TRAFFIC_LANE_HEADER] {
         if let Some(value) = metadata.get(header) {
             request.metadata_mut().insert(header, value.clone());
         }
@@ -1267,15 +1223,11 @@ impl DataService {
         }
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let (request_metadata, _, mut body) = request.into_parts();
-        let expect_epochs = parse_expect_epochs(&request_metadata)?;
         body.check_bytes(body.encoded_len())?;
         let resume_bytes = body.resume_bytes();
         let query_bytes = read_request_bytes(&mut body) - resume_bytes;
         let charged = charge(admitted.memory(), 32 * query_bytes + 4 * resume_bytes, 1)?;
         if body.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_)))) {
-            if expect_epochs.is_some() {
-                return Err(unsupported_status("typed.head-epoch", "Family reads have no single writer head"));
-            }
             return run_until(
                 &admitted, self.0.monotonic.as_ref(), deadline,
                 self.family_subject_read(admitted.clone(), request_metadata, body, egress, charged, report, None),
@@ -1290,14 +1242,8 @@ impl DataService {
         request.work = report.clone();
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let speculative = request.at == ReadAt::Speculative;
-        // Only observation may follow the authenticated writer certificate.
-        // Predicates require a definitive comparison even if a replica is ahead.
-        let compare = matches!(expect_epochs, Some(ExpectedEpochs::At(_)));
-        if expect_epochs.is_some() && (request.at != ReadAt::Head || read_index.is_some() && compare) {
-            return Err(unsupported_status("typed.head-epoch", "Epochs require the committed writer head"));
-        }
         let scoped_exact = request.writer_epoch.is_some() && request.at.exact().is_some();
-        let writer_only = speculative || request.describes || compare;
+        let writer_only = speculative || request.describes;
         let eligible = !writer_only && (request.at == ReadAt::Head || scoped_exact);
         let (reading, held) = if writer_only {
             let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
@@ -1382,12 +1328,11 @@ impl DataService {
                         return Err(Reason::Unavailable(proto::Empty {}));
                     }
                 };
-                let epoch = read.head_epoch;
                 let view = read.delivery;
                 // Only a page that passed its final scope check publishes the view that fences its delivery.
                 let chunks = read.chunks.inspect(move |page| {
                     if page.is_ok() {
-                        *published_delivery.lock().unwrap() = Some((Arc::clone(&view), epoch));
+                        *published_delivery.lock().unwrap() = Some(Arc::clone(&view));
                     }
                 });
                 Ok(Box::pin(chunks) as ReadStream)
@@ -1399,10 +1344,7 @@ impl DataService {
         if let Some(status) = epoch_status.lock().unwrap().take() {
             return Err(status);
         }
-        let (first_view, epoch) = match delivery.lock().unwrap().take() {
-            Some((view, epoch)) => (Some(view), epoch),
-            None => (None, None),
-        };
+        let first_view = delivery.lock().unwrap().take();
         let (cutoff, first_grant) = match &first_view {
             Some(view) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
@@ -1424,20 +1366,6 @@ impl DataService {
             None => (None, None),
         };
         let mut metadata = MetadataMap::new();
-        if let (Some(expected), Some(proto::read_reply::Outcome::Page(page))) = (expect_epochs, &first.outcome) {
-            let observed = epoch.filter(|epoch| page.cut.as_ref().is_some_and(|cut| {
-                cut.database_id.as_ref() == bound.0.as_slice() && cut.position == epoch.0
-            }));
-            if let ExpectedEpochs::At(position) = expected {
-                let current = observed.ok_or_else(|| unsupported_status("typed.head-epoch", "No independent root head"))?;
-                if current.0 != position {
-                    return Err(epoch_mismatch_status(page.cut.clone().expect("epoch matched the served cut")));
-                }
-            }
-            if let Some(current) = observed {
-                insert_observed_epochs(&mut metadata, &current);
-            }
-        }
         let routed = if let Some(cutoff) = &cutoff && admitted.routed_delivery() {
             let witness = origin_witness(database.serving(), cutoff).await?;
             set_relay_witness(&mut metadata, &witness)?;
@@ -1923,11 +1851,6 @@ impl DataService {
         } else {
             None
         };
-        let mut observations = replies.metadata().get_all(OBSERVED_EPOCHS_HEADER).iter();
-        let peer_observed_epochs = observations.next().cloned();
-        if observations.next().is_some() {
-            return Err(invalid_request_status("Duplicate peer epoch observation"));
-        }
         let mut replies = replies.into_inner();
         let fenced = wire_witness.is_some();
         let routed = admitted.routed_delivery();
@@ -1954,9 +1877,6 @@ impl DataService {
             }
         });
         let mut response = Response::new(replies);
-        if let Some(observed) = peer_observed_epochs {
-            response.metadata_mut().insert(OBSERVED_EPOCHS_HEADER, observed);
-        }
         if routed && let Some(witness) = wire_witness {
             set_relay_witness(response.metadata_mut(), &witness)?;
         }
@@ -2105,7 +2025,6 @@ impl DataService {
         let controls = self.admit_controls(request.metadata(), false)?;
         let deadline = controls.deadline;
         let (metadata, _, mut requests) = request.into_parts();
-        reject_write_epochs(&metadata)?;
         let Some(first) = run_until(&admitted, self.0.monotonic.as_ref(), deadline, requests.message(), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
         else {
@@ -2961,273 +2880,6 @@ mod tests {
         }), units: Vec::new() })) };
         assert!(!erases_only(&alternative(vec![delete])), "an alternative that writes never wakes it");
         assert!(!erases_only(&alternative(Vec::new())), "a submit with no mutation erases nothing");
-    }
-
-    #[test]
-    fn expect_epochs_header_parses_relays_and_formats_mismatch_status() {
-        let mut metadata = MetadataMap::new();
-        assert_eq!(parse_expect_epochs(&metadata).unwrap(), None);
-
-        metadata.insert(EXPECT_EPOCHS_HEADER, "cut=2".parse().unwrap());
-        let expected = parse_expect_epochs(&metadata).unwrap().unwrap();
-        assert_eq!(expected, ExpectedEpochs::At(2));
-
-        // Relayed requests carry x-rtdb-expect-epochs forward to peers.
-        let forwarded = relayed(&metadata, ());
-        assert_eq!(
-            forwarded.metadata().get(EXPECT_EPOCHS_HEADER).unwrap().to_str().unwrap(),
-            "cut=2",
-        );
-
-        // Duplicate or malformed headers refuse InvalidArgument.
-        metadata.append(EXPECT_EPOCHS_HEADER, "c=2".parse().unwrap());
-        assert_eq!(parse_expect_epochs(&metadata).unwrap_err().code(), tonic::Code::InvalidArgument);
-
-        let mut bad = MetadataMap::new();
-        bad.insert(EXPECT_EPOCHS_HEADER, "g64=1".parse().unwrap());
-        assert_eq!(parse_expect_epochs(&bad).unwrap_err().code(), tonic::Code::InvalidArgument);
-
-        // Mismatch status carries FAILED_PRECONDITION, NotApplied typed refusal, and x-rtdb-observed-epochs
-        // which survives `read_status` wrapping intact.
-        let head = proto::Cut { position: 3, ..Default::default() };
-        let status = epoch_mismatch_status(head.clone());
-        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
-        assert_eq!(
-            status.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
-            "cut=3",
-        );
-        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        assert!(matches!(refusal.reason, Some(Reason::HeadMoved(moved)) if moved.head == Some(head)));
-        let wrapped = read_status(status, &ReadReport::default());
-        assert_eq!(wrapped.code(), tonic::Code::FailedPrecondition);
-        assert_eq!(
-            wrapped.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
-            "cut=3",
-        );
-    }
-
-    #[tokio::test]
-    async fn writer_head_epoch_tracks_the_served_page_and_refuses_submit_predicates() {
-        use std::{
-            collections::BTreeMap,
-            convert::Infallible,
-            future::Future,
-            net::SocketAddr,
-            pin::Pin,
-            task::{Context, Poll},
-        };
-        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
-        use rtdb_cell::seat::Seat;
-        use rtdb_cell_due::due_store::DueStore;
-        use rtdb_database::{
-            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
-            serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
-        };
-        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-        use rtdb_typed::{
-            model::{TableDef, TableName},
-            submit::{Mutation, PutRow, Submit},
-        };
-        use rtdb_value::{coord::LogId, timestamp::Timestamp};
-        use tokio_util::sync::CancellationToken;
-        use tonic::body::Body;
-        use tower::Service;
-        use uuid::Uuid;
-        use crate::cell::test_support::hosted_cell::HostedCell;
-
-        struct OneAttachment {
-            name: String,
-            generation: Arc<AttachmentGeneration>,
-            placed: HostedDatabase,
-            cancellation: CancellationToken,
-        }
-        impl LocalAttachment for OneAttachment {
-            fn name(&self) -> &str { &self.name }
-            fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
-            fn cancel(&self) { self.cancellation.cancel(); }
-        }
-        impl ServingAttachment for OneAttachment {
-            fn placed(&self) -> &HostedDatabase { &self.placed }
-        }
-
-        #[derive(Clone)]
-        struct LocalGrpcChannel {
-            router: GrpcPathRouter,
-        }
-        impl Service<http::Request<Body>> for LocalGrpcChannel {
-            type Response = http::Response<Body>;
-            type Error = Infallible;
-            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
-
-            fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
-            }
-
-            fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
-                let mut origin = RequestOrigin::default();
-                origin.remote = Some(SocketAddr::from(([127, 0, 0, 1], 9)));
-                req.extensions_mut().insert(origin);
-                req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
-                self.router.call(req)
-            }
-        }
-
-        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
-        let registers = DueStore::in_memory();
-        let db_id = DatabaseId([42u8; 16]);
-        let db_uuid = Uuid::from_bytes(db_id.0);
-        cell.create(db_uuid).await;
-        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
-            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
-        }));
-        let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
-        let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
-            .with_attachment_access(AttachmentAccess::Open);
-
-        let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
-        catalog
-            .insert_open(Arc::new(OneAttachment {
-                name: "orders".into(),
-                generation,
-                placed,
-                cancellation: CancellationToken::new(),
-            }))
-            .unwrap();
-
-        let service = DataService::new(
-            catalog,
-            rtdb_effects::system::monotonic(),
-            rtdb_effects::system::wall(),
-            DataRoutes::Catalog,
-            None,
-        );
-        let authenticator = Authenticator::open(
-            AuthConfig::UserList {
-                users: BTreeMap::new(),
-                rules: vec![MethodRule::any(Method::Trust)],
-                grants: [(
-                    "rtdb".to_owned(),
-                    [("orders".to_owned(), PolicyGrant::rights(RightSet::DATABASE_ALL))].into(),
-                )]
-                .into(),
-            },
-            Arc::clone(&cell.memory),
-            rtdb_effects::system::monotonic(),
-            None,
-        )
-        .await
-        .unwrap();
-        let admission = AdmissionLayer::new(
-            authenticator,
-            None,
-            &cell.memory,
-            rtdb_effects::system::wall(),
-            CancellationToken::new(),
-            16,
-        );
-        let mut router = GrpcPathRouter::default();
-        router.register_admitted(admission.admit(service));
-        let mut client = DataClient::new(LocalGrpcChannel { router });
-
-        let key_a = b"row";
-        let make_read_req = |expect: &str| {
-            let mut req = Request::new(proto::ReadRequest {
-                database: "orders".into(),
-                database_id: Some(to_wire(db_id)),
-                ..Default::default()
-            });
-            req.metadata_mut().insert(EXPECT_EPOCHS_HEADER, expect.parse().unwrap());
-            req
-        };
-
-        let resp = client.read(make_read_req("cut")).await.unwrap();
-        let initial = resp.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap().to_owned();
-        let mut stream = resp.into_inner();
-        while stream.message().await.unwrap().is_some() {}
-
-        let grants_table = TableName::new("app", "items").unwrap();
-        let typed_submit = Submit {
-            fence_lineage: None,
-            database_id: LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
-            guards: vec![],
-            ops: vec![
-                Mutation::Define(TableDef {
-                    table: grants_table.clone(),
-                    columns: vec![],
-                    indexes: vec![],
-                    valid_time: false,
-                    expires: false,
-                    place_by: None,
-                    domain: None,
-                }),
-                Mutation::Put {
-                    table: grants_table,
-                    row: PutRow {
-                        id: b"g1".to_vec(),
-                        place: key_a.to_vec(),
-                        units: Default::default(),
-                        valid_from: None,
-                        valid_to: None,
-                        expires: None,
-                        columns: BTreeMap::new(),
-                        bound_debits: Default::default(),
-                    },
-                },
-            ],
-            alternative: None,
-            within: None,
-        };
-        let submit_body = rtdb_adapter_api::typed::submit_to_wire(
-            &typed_submit,
-            db_id,
-            "orders",
-            None,
-            proto::SealKind::Covering,
-            None,
-        )
-        .unwrap();
-        let mut submit_req = Request::new(futures::stream::once(std::future::ready(submit_body.clone())));
-        submit_req.metadata_mut().insert(EXPECT_EPOCHS_HEADER, initial.parse().unwrap());
-        let publish = || {
-            let mut request = Request::new(proto::PublishRequest::default());
-            request.metadata_mut().insert(EXPECT_EPOCHS_HEADER, initial.parse().unwrap());
-            request
-        };
-        let mut stage = Request::new(proto::AdmitPublicationPartRequest::default());
-        stage.metadata_mut().insert(EXPECT_EPOCHS_HEADER, initial.parse().unwrap());
-        for status in [
-            client.submit(submit_req).await.err().unwrap(),
-            client.admit_publication_part(stage).await.err().unwrap(),
-            client.publish(publish()).await.err().unwrap(),
-            client.publish_pages(publish()).await.err().unwrap(),
-        ] {
-            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.submit-epoch"));
-            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        }
-        let submit_resp = client.submit(Request::new(futures::stream::once(std::future::ready(submit_body)))).await.unwrap();
-        let mut replies = submit_resp.into_inner();
-        let mut saw_applied = false;
-        while let Some(reply) = replies.message().await.unwrap() {
-            if matches!(reply.outcome, Some(proto::submit_reply::Outcome::Applied(_))) {
-                saw_applied = true;
-            }
-        }
-        assert!(saw_applied, "submit should apply");
-
-        let err = client.read(make_read_req(&initial)).await.err().unwrap();
-        assert_eq!(err.code(), tonic::Code::FailedPrecondition);
-        let fresh = err.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap();
-        assert_ne!(fresh, initial);
-        let response = client.read(make_read_req(fresh)).await.unwrap();
-        let reply = response.into_inner().message().await.unwrap().unwrap();
-        let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected page") };
-        assert_eq!(fresh, ObservedEpochs(page.cut.unwrap().position).to_header_value());
-        drop(seat);
     }
 
     #[tokio::test]

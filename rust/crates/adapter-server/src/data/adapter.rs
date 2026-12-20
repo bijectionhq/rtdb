@@ -418,7 +418,6 @@ impl<D: Serves> Call<D> {
 
 /// A read's pages at one admitted cut, and the plaintext view that fences their delivery.
 pub(crate) struct AdapterRead {
-    pub(crate) head_epoch: Option<rtdb_database::epochs::ObservedEpochs>,
     pub(crate) chunks: ReadStream,
     pub(crate) delivery: Arc<dyn AdapterReadDelivery>,
 }
@@ -752,9 +751,6 @@ impl ReadCall {
                 }
             }
         };
-        // Scoped exact reads can also carry a writer certificate. They
-        // never establish that the caller selected the certified tip.
-        let head_epoch = read.head_epoch.filter(|_| at == typed_wire::ReadAt::Head);
         let mut read = read;
         let page = async {
             let cut = read_cut(database, &read);
@@ -912,7 +908,7 @@ impl ReadCall {
             return Err(refusal_of(&error).into());
         }
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page?)]));
-        Ok(AdapterRead { head_epoch, chunks, delivery: view })
+        Ok(AdapterRead { chunks, delivery: view })
     }
 
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
@@ -953,7 +949,7 @@ impl ReadCall {
                 chunk
             }
         });
-        Ok(AdapterRead { head_epoch: read.head_epoch, chunks: Box::pin(chunks), delivery: read.delivery })
+        Ok(AdapterRead { chunks: Box::pin(chunks), delivery: read.delivery })
     }
 
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
@@ -3063,11 +3059,8 @@ mod tests {
             };
             let current = writer.handle().certify_read_index(None).await.unwrap();
             assert_eq!(current, applied);
-            let fresh = read_on(current).await.unwrap();
-            assert_eq!(fresh.head_epoch, Some(rtdb_database::epochs::ObservedEpochs(current.position())));
-            drop(fresh);
+            drop(read_on(current).await.unwrap());
             let historical = read_on(basis).await.unwrap();
-            assert_eq!(historical.head_epoch, None);
             let mut chunks = historical.chunks;
             let page = chunks.next().await.unwrap().unwrap();
             assert_eq!(page.cut.unwrap().position, basis.position());

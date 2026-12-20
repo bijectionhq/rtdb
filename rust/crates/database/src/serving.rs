@@ -1576,18 +1576,6 @@ impl HostedDatabase {
                         return Err(error);
                     }
                     let mut rows = rows?;
-                    let meta = &head.fold().meta;
-                    // An ahead replica can answer the older prefix, but its current
-                    // erasure view need not describe that prefix's structural state.
-                    let current = match at {
-                        TypedCut::Head => true,
-                        TypedCut::CertifiedApplied(certified) => certified.position == head.cut().basis.position()
-                            && rows.cut.basis.position() == certified.position,
-                        TypedCut::Exact(_) | TypedCut::ExactApplied(_) | TypedCut::AtLeast(_) => false,
-                    };
-                    if current && meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
-                        rows.head_epoch = Some(crate::epochs::ObservedEpochs(rows.cut.basis.position()));
-                    }
                     let position = rows.cut.basis.position();
                     if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
                         let exact = self.handle.adapter_acknowledged_cut_evidence(position).await?

@@ -50,7 +50,6 @@ use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 /// `work` is read off the same view as the answers, in request order when asked for.
 #[derive(Debug)]
 pub struct AdapterRows {
-    pub head_epoch: Option<crate::epochs::ObservedEpochs>,
     pub cut: Cut,
     /// The serving head's keeper-witnessed lower bound on now, whatever `cut` is.
     pub witnessed_lo: Option<Timestamp>,
@@ -847,7 +846,6 @@ async fn read_typed_at_mode_inner(
         *out = guard.clone();
     }
     Ok(AdapterRows {
-        head_epoch: None,
         witnessed_lo: head.witnessed_lo(),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
         register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, frame: None, audit: None, work: merged_work,

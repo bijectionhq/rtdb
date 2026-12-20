@@ -3,7 +3,6 @@
 #![recursion_limit = "256"]
 
 pub mod attached;
-pub mod epochs;
 pub mod errors;
 pub mod feeds;
 pub mod serving;
