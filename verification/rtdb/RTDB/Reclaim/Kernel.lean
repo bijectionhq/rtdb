@@ -1017,6 +1017,31 @@ theorem revision_floor {state : Nat → Gate}
       | unchanged _ => exact bound
     exact advance (steps _) ih
 
+/-- At the same open revision there was no intervening send or answer.
+The sampled debt is determined by the CAS preimage. -/
+theorem same_revision_debt {state : Nat → Gate}
+    (steps : ∀ t, Change (state t) (state (t + 1)))
+    {a b revision sends : Nat} (order : a ≤ b)
+    (sample : state a = .available revision sends) :
+    state b = .available revision sends ∨ AtLeast (revision + 1) (state b) := by
+  induction order with
+  | refl => exact Or.inl sample
+  | @step t h ih =>
+    rcases ih with same | higher
+    · have advance : ∀ {g g'}, Change g g' → g = .available revision sends →
+          g' = .available revision sends ∨ AtLeast (revision + 1) g' := by
+        intro g g' change equal
+        cases change with
+        | unchanged => exact Or.inl equal
+        | close => exact Or.inr True.intro
+        | admit | send | answer =>
+          right
+          simp only [Gate.available.injEq] at equal
+          simp only [AtLeast]
+          omega
+      exact advance (steps t) same
+    · exact Or.inr (revision_floor steps (Nat.le_succ t) higher)
+
 /- A successful admission is indexed by the revision it installs.
 The correspondence premise for earlier admissions is explicit: a still-live
 root or claim is visible to the scan, or its provider send is outstanding.
@@ -1028,12 +1053,17 @@ theorem physical_retirement {I : Type} (state : Nat → Gate)
     (sampled : state sample = .available revision sends)
     (beforeClose : state (fence - 1) = .available revision 0)
     (sealedAt : state fence = .closed)
-    (drained : sends = 0)
+    (ordered : sample ≤ fence - 1)
     (negative : ∀ i, ¬ reached i)
     (accepted : ∀ i, acquired i → ∃ r n m,
       state (admit i - 1) = .available r n ∧ state (admit i) = .available (r + 1) m)
     (seen : ∀ i, acquired i → admit i ≤ sample → ¬ settled i → reached i ∨ 0 < sends)
     (i : I) (live : acquired i) : admit i < fence ∧ settled i := by
+  have drained : sends = 0 := by
+    have debt := same_revision_debt steps ordered sampled
+    rw [beforeClose] at debt
+    simp [AtLeast] at debt
+    omega
   have persistent : ∀ t, state t = .closed → state (t + 1) = .closed := by
     intro t h
     have step := steps t

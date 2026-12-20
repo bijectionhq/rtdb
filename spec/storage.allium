@@ -409,6 +409,9 @@ entity PublicationReceipt {
 -- Every stored record is in one custody, decided by its key family and never by its caller: durable or ephemeral.
 -- A durable record is a Settlement fact (a committed root, a collection register such as the held-answer floor, an erase ledger, a unit), and losing one would move a decided verdict back to pending.
 -- A durable write is acknowledged only after its barrier: on the filesystem the staged file and every parent directory up to the root are synced (`F_FULLFSYNC` under the default Apple policy), and elsewhere the provider's PUT.
+-- UnitStore refuses raw mutation or retirement of object admission and held-answer fence registers.
+-- Only the mounted admission and witness transitions may change those registers.
+-- An all-version settled erase and a fresh provider absence are both necessary to finish sealed retirement.
 -- A record in ephemeral custody is a Lease's holding (a read witness under `held-answers/`), and losing one only ends its lease, which its redeemer refuses.
 -- Ephemeral records live under `leases/` and are written through `EphemeralCustody::hold` without a durability barrier.
 -- The durable 16-byte fence pairs the big-endian retained floor and purge generation in one compare-and-swap register.

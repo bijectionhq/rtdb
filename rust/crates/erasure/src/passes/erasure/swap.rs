@@ -242,25 +242,6 @@ impl<'a> EraseSwap<'a> {
         uploads.release_all().await
     }
 
-    /// Probes a target keyring after an ambiguous swap failure to see whether every successor this attempt wrote
-    /// actually landed atomically.
-    async fn ring_landed(&self, edits: &[ObjectErasure]) -> Result<bool> {
-        let mut saw_successor = false;
-        for edit in edits {
-            let Some(successors) = edit.change.successors() else { continue };
-            for page_succ in successors.iter() {
-                saw_successor = true;
-                let stored = self.storage.units().keys()
-                    .fresh_successors(&edit.object, edit.seal, page_succ.page)
-                    .await?;
-                if !stored.contains(&page_succ.successor) {
-                    return Ok(false);
-                }
-            }
-        }
-        Ok(saw_successor)
-    }
-
     /// Settles upload claims per target ring when a multi-ring swap stops partway:
     /// - rings confirmed landed release their claims immediately (preserving live patches);
     /// - rings still ambiguous retain their bounded-lease claims for later reconciliation;
@@ -582,13 +563,9 @@ impl<'a> EraseSwap<'a> {
                 }
                 Err(error) => {
                     if !matches!(error, rtdb_blob::error::Error::SuccessorMoved { .. }) {
-                        if matches!(self.ring_landed(edits).await, Ok(true))
-                            && matches!(self.storage.units().keys().settle(*ring).await, Ok(KeyringRegions::Live))
-                        {
-                            landed.insert(*ring);
-                        } else {
-                            ambiguous.insert(*ring);
-                        }
+                        // Separate successor reads and a live ring cannot witness this CAS.
+                        // Keep its entire dependency set until generation closure and follow.
+                        ambiguous.insert(*ring);
                     }
                     self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
                     return Err(error.into());

@@ -1008,6 +1008,7 @@ impl UnitStore {
     /// Creates the plaintext-family object `key` holding `bytes` iff it is absent.
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         raw_family(key)?;
+        crate::retirement::protect_fence(key)?;
         self.inner.create(key, bytes).await
     }
 
@@ -1015,6 +1016,7 @@ impl UnitStore {
     /// key holding other bytes is `Error::ConflictingObject`.
     pub async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         raw_family(key)?;
+        crate::retirement::protect_fence(key)?;
         if let Some(fork) = &self.fork_staging && KeyFamily::of(key)? == KeyFamily::RootOfPositions {
             if !crate::unit_name::exclusive_database(key).is_some_and(|db| fork.is_for(db)) {
                 return Err(Error::InvalidKey(key.to_string()));
@@ -1029,6 +1031,7 @@ impl UnitStore {
     /// Replaces the register `key` iff its tag is still `tag`.
     pub async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
         raw_family(key)?;
+        crate::retirement::protect_fence(key)?;
         self.inner.replace(key, tag, bytes).await
     }
 
@@ -1036,6 +1039,7 @@ impl UnitStore {
     /// already absent, or conflicted with another tag.
     pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
         raw_family(key)?;
+        crate::retirement::protect_fence(key)?;
         self.inner.delete_tagged(key, tag).await
     }
 
@@ -1054,6 +1058,7 @@ impl UnitStore {
 
     pub async fn delete(&self, key: &ObjectKey) -> Result<()> {
         KeyFamily::of(key)?;
+        crate::retirement::protect_fence(key)?;
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
         self.inner.delete(key).await
     }

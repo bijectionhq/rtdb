@@ -744,6 +744,15 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
     assert!(cell.raw.holds(&key).await);
     store.admit_object(&key).await.unwrap();
     records.release_claim_key(other.claim_key()).await.unwrap();
+    let claims = records.claims(CHILD).await.unwrap();
+    let claim = &claims[&key][0];
+    assert!(!super::swap_claim_closed(claim, &Default::default()));
+    assert!(!super::swap_claim_closed(claim, &[((CHILD, 9), 99)].into()));
+    assert!(!super::swap_claim_closed(claim, &[((DATABASE, 9), 100)].into()));
+    assert!(super::swap_claim_closed(claim, &[((CHILD, 9), 100)].into()));
+    let stale = RetirementProbe::begin(&store, &key).await.unwrap();
+    store.admit_object(&key).await.unwrap();
+    assert!(!stale.close(&store).await.unwrap());
     pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.unwrap();
     assert!(store.admit_object(&key).await.is_err());
 }

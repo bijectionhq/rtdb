@@ -1539,7 +1539,10 @@ impl Reclamation<'_> {
             }
             let probe = RetirementProbe::begin(store, &key).await?;
             // Claims can arrive after this pass took its inventory.
-            if settlement.is_some() && CollectionRecords::new(store).claims(db).await?.contains_key(&key) {
+            if CollectionRecords::new(store).claims(db).await?.get(&key).is_some_and(|current| {
+                settlement.is_some() || current.iter().any(leased_swap_claim)
+                    || current.iter().any(|claim| !claims.get(&key).is_some_and(|prior| prior.contains(claim)))
+            }) {
                 left = true;
                 continue;
             }
@@ -1886,8 +1889,6 @@ impl Reclamation<'_> {
         let candidates: Vec<(&ObjectKey, &[Claim])> = ended_claims.into_iter()
             .filter(|(key, _)| expired.contains(*key) || family.disposed || !rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key))
             .collect();
-        let keys: Vec<ObjectKey> = candidates.iter().map(|(key, _)| (*key).clone()).collect();
-        let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&keys).await?.into_iter().collect();
         let mut deleted = Vec::new();
         let mut batch = RetirementBatch::new(db);
         let mut first_error = None;
@@ -1903,6 +1904,8 @@ impl Reclamation<'_> {
             } else {
                 None
             };
+            // A header read before the probe could predate a completed upload.
+            let seal = self.seal_of(key).await?;
             family.refresh(db).await?;
             let evidence = if expired.contains(key) { &expired_claims } else { &claims };
             let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {
@@ -1917,7 +1920,7 @@ impl Reclamation<'_> {
             match decision {
                 RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
                     if family.takes_custody(reader, key).await? {
-                        self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
+                        self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
                     }
                     continue;
                 }
@@ -1926,7 +1929,7 @@ impl Reclamation<'_> {
             }
             match self.root_custody(family, db, key).await? {
                 RootCustody::Covered => {
-                    self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
+                    self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
                     continue;
                 }
                 RootCustody::Held => continue,
@@ -1949,7 +1952,7 @@ impl Reclamation<'_> {
             }
             if let Some(reader) = read {
                 if family.takes_custody(reader, key).await? {
-                    self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
+                    self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
                 }
                 continue;
             }
@@ -1960,21 +1963,21 @@ impl Reclamation<'_> {
                 continue;
             }
             if let Some(probe) = probe
-                && (!probe.close(store).await? || self.seal_of(key).await? != seals.get(key).copied())
+                && (!probe.close(store).await? || self.seal_of(key).await? != seal)
             {
                 continue;
             }
             // X08-3: a missing sealed object whose upload keyring may still be live keeps its claim until
             // either its keyring is retired (blocking late arrival) or the object lands and is punctured.
             let missing_sealed = rtdb_unit_store::unit_name::is_unit(key)
-                && !seals.contains_key(key)
+                && seal.is_none()
                 && claims_of_key.iter().any(|claim| claim.ring.is_some());
             let scopes = claim_lease_scopes(claims_of_key);
             if missing_sealed {
                 batch.orphan(Release::Missing(claims_of_key), &scopes);
                 continue;
             }
-            self.puncture_then_delete(family, &mut batch, key, seals.get(key).copied(), &scopes).await?;
+            self.puncture_then_delete(family, &mut batch, key, seal, &scopes).await?;
             batch.orphan(Release::Deleted(claims_of_key), &scopes);
             deleted.push(key.clone());
         }

@@ -364,6 +364,9 @@ rule CollectUnreachableObjects {
     -- A conflicting revision requires a new probe, including when a prior pass already reserved the record locally.
     -- The closed name cannot be allocated again, even after a lost erase reply, process restart or removal of the retirement record.
     -- Physical retirement of any sealed unit requires the closed register in the same provider namespace and mounted root.
+    -- Final disposal also refreshes claims after the probe and defers newly observed claims and leased swaps.
+    -- Orphan collection reads the seal after sampling the physical register and checks it again after closure.
+    -- A lost deletion reply retains work even when a later read observes absence.
     -- A changed seal refuses erase, and provider uncertainty preserves the record and puncture evidence for exact replay.
     -- A fresh closed observation allows idempotent erase of the same name after checking reach and leases again.
     -- Final disposal, orphan reclamation and late catalog sweeps also close sealed names before destructive settlement.

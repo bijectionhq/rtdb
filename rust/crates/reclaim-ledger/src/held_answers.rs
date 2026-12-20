@@ -85,6 +85,7 @@ impl HeldAnswers {
 
     /// The body `handle` names while its lease is usable, or `None` once the floor or its loss ended it.
     async fn find(&self, handle: AnswerHandle) -> Result<Option<bytes::Bytes>> {
+        let generation = self.custody.fence(self.database).await?.generation;
         let key = self.key(handle)?;
         let size = match self.custody.head_fresh(&key).await {
             Ok(head) => usize::try_from(head.size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES)
@@ -97,7 +98,8 @@ impl HeldAnswers {
             Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => None,
             Err(error) => return Err(error.into()),
         };
-        let usable = witness_usable(handle.position, self.floor().await?, body.is_some());
+        let fence = self.custody.fence(self.database).await?;
+        let usable = generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());
         Ok(body.filter(|_| usable))
     }
 
@@ -116,7 +118,7 @@ impl HeldAnswers {
     pub async fn purge_matching(
         &self, store: &UnitStore, retirement: &ObjectRetirement, matches: impl Fn(&[u8]) -> Result<bool>,
     ) -> Result<()> {
-        if !self.custody.same_provider(&store.ephemeral_custody()) {
+        if !self.custody.same_provider(&store.ephemeral_custody()) || !retirement.covers_custody(&self.custody) {
             return Err(AnswerReadToken::invalid());
         }
         CollectionRecords::new(store).fence_purge(self.database).await?;
@@ -208,6 +210,8 @@ mod tests {
         let (_, wrong) = leaf.open_with_retirement(&StorageRoot::prefixed(ObjectKey::new("other").unwrap())).unwrap();
         let wrong = ObjectRetirement::new(Arc::new(wrong));
         let holds = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
+        assert!(holds.purge_matching(&store, &wrong, |_| Ok(true)).await.is_err());
+        assert_eq!(holds.custody.fence(Uuid::nil()).await.unwrap().generation, 0);
         let handle = AnswerHandle::from_body(1, b"intact");
         let key = holds.key(handle).unwrap();
         leaf.create(&stored_key(&key).unwrap(), bytes::Bytes::from_static(b"torn")).await.unwrap();

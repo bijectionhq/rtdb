@@ -36,6 +36,7 @@ impl ObjectRetirement {
         if family.custody() == Custody::Ephemeral {
             return self.retire_lease(&store.ephemeral_custody(), key).await;
         }
+        protect_fence(key)?;
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
@@ -47,7 +48,20 @@ impl ObjectRetirement {
         store.forget(key).await?;
         store.retire_recovery_copy(key, family).await?;
         self.erase(key, family).await?;
-        Ok(store.forget(key).await?)
+        store.forget(key).await?;
+        if family.sealed() {
+            match store.head_fresh(key).await {
+                Err(Error::MissingObject(_)) => {}
+                Ok(_) => return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} remains after retirement"))),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
+    /// Check the mount even when a purge will enumerate no entries.
+    pub fn covers_custody(&self, custody: &EphemeralCustody) -> bool {
+        custody.covered_by(&self.0)
     }
 
     /// Physically retires the lease `key` (a record in ephemeral custody) through the provider's [`RetirementHandle`]. A
@@ -81,6 +95,14 @@ impl ObjectRetirement {
             )),
         }
     }
+}
+
+/// These registers outlive every collection record and database sweep.
+pub(crate) fn protect_fence(key: &ObjectKey) -> StorageResult<()> {
+    if key.as_str().starts_with("collection/object-admission/") || key.as_str().starts_with("collection/held-answer-floor/") {
+        return Err(Error::InvalidKey(key.to_string()));
+    }
+    Ok(())
 }
 
 /// One register per physical name in the provider root, shared across databases,
@@ -126,7 +148,7 @@ impl RetirementProbe {
         }
         let register = admission_key(object)?;
         let initial = Admission::Open { revision: 0, sends: 0 };
-        let observed = match store.create(&register, initial.encode(&register)?).await? {
+        let observed = match store.admission_mount().create(&register, initial.encode(&register)?).await? {
             CreateOutcome::Created(tag) => (initial, tag),
             CreateOutcome::Occupied => Admission::read(store, &register).await?
                 .ok_or_else(|| Error::MissingObject(register.to_string()))?,
@@ -149,7 +171,7 @@ impl RetirementProbe {
             (Admission::Closed, _) => Ok(true),
             (Admission::Open { sends: 0, .. }, tag) => {
                 let bytes = Admission::Closed.encode(&self.register)?;
-                Ok(matches!(store.replace(&self.register, &tag, bytes).await?, ReplaceOutcome::Replaced(_)))
+                Ok(matches!(mount.replace(&self.register, &tag, bytes).await?, ReplaceOutcome::Replaced(_)))
             }
             (Admission::Open { .. }, _) => Ok(false),
         }
@@ -197,7 +219,7 @@ impl UnitStore {
                     Change::Answer => return Err(conflict()),
                 };
                 let initial = Admission::Open { revision: 1, sends };
-                if matches!(self.create(&key, initial.encode(&key)?).await?, CreateOutcome::Created(_)) {
+                if matches!(self.admission_mount().create(&key, initial.encode(&key)?).await?, CreateOutcome::Created(_)) {
                     return Ok(());
                 }
                 continue;
@@ -209,7 +231,7 @@ impl UnitStore {
                 Change::Answer => sends.checked_sub(1).ok_or_else(conflict)?,
             };
             let next = Admission::Open { revision: revision.checked_add(1).ok_or_else(conflict)?, sends };
-            if matches!(self.replace(&key, &tag, next.encode(&key)?).await?, ReplaceOutcome::Replaced(_)) {
+            if matches!(self.admission_mount().replace(&key, &tag, next.encode(&key)?).await?, ReplaceOutcome::Replaced(_)) {
                 return Ok(());
             }
         }
@@ -221,5 +243,41 @@ impl UnitStore {
             return Err(Error::ConflictingObject(object.to_string()));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ephemeral::{WitnessChange, WitnessFence};
+    use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore};
+
+    #[tokio::test]
+    async fn lost_erase_reply_keeps_both_fences_across_reopen() {
+        let leaf = MemoryBlobStore::content_tagged("retired");
+        let open = || crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let store = open();
+        let db = uuid::Uuid::nil();
+        let object = ObjectKey::new("catalog/retired").unwrap();
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
+        leaf.create(&crate::unit_name::stored_key(&object).unwrap(), Bytes::from_static(b"sealed")).await.unwrap();
+        store.admit_object(&object).await.unwrap();
+        assert!(RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
+        // The provider applies the erase. No caller records the response.
+        retirement.0.erase_unit(&object).await.unwrap();
+        let reopened = open();
+        for key in [admission_key(&object).unwrap(), WitnessFence::key(db).unwrap()] {
+            let (bytes, tag) = reopened.get_tagged(&key).await.unwrap().unwrap();
+            assert!(reopened.replace(&key, &tag, Bytes::new()).await.is_err());
+            assert!(reopened.delete_tagged(&key, &tag).await.is_err());
+            assert!(reopened.delete(&key).await.is_err());
+            assert!(retirement.retire(&reopened, &key).await.is_err());
+            assert_eq!(reopened.get_tagged(&key).await.unwrap().unwrap().0, bytes);
+        }
+        assert!(reopened.admit_object(&object).await.is_err());
+        retirement.retire(&reopened, &object).await.unwrap();
+        assert!(reopened.begin_create(&object).await.is_err());
     }
 }

@@ -1132,12 +1132,7 @@ fn segment_retirement_prefix(database: Uuid) -> String {
     format!("collection/segment-drops/{}", database.simple())
 }
 
-use rtdb_unit_store::ephemeral::WitnessFence;
-
-enum WitnessChange {
-    Raise(u64),
-    Purge,
-}
+use rtdb_unit_store::ephemeral::{WitnessChange, WitnessFence};
 
 impl<'a> CollectionRecords<'a> {
     pub fn new(store: &'a UnitStore) -> Self {
@@ -1171,32 +1166,11 @@ impl<'a> CollectionRecords<'a> {
     }
 
     pub async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
-        self.change_witness_fence(database, WitnessChange::Raise(floor)).await
+        Ok(self.store.change_witness_fence(database, WitnessChange::Raise(floor)).await?)
     }
 
     pub(crate) async fn fence_purge(&self, database: Uuid) -> Result<()> {
-        self.change_witness_fence(database, WitnessChange::Purge).await
-    }
-
-    async fn change_witness_fence(&self, database: Uuid, change: WitnessChange) -> Result<()> {
-        let key = CollectionKey::HeldAnswerFloor { database }.encode()?;
-        let mut backoff = self.store.cas_backoff();
-        loop {
-            backoff.wait().await;
-            let observed = self.store.get_tagged(&key).await?;
-            let mut next = WitnessFence::decode(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
-            match change {
-                WitnessChange::Raise(floor) if floor <= next.floor => return Ok(()),
-                WitnessChange::Raise(floor) => next.floor = floor,
-                WitnessChange::Purge => next.generation = next.generation.checked_add(1)
-                    .ok_or_else(|| bad_key(&key, "witness generation exhausted"))?,
-            }
-            let applied = match &observed {
-                None => matches!(self.store.create(&key, next.encode()).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.store.replace(&key, tag, next.encode()).await?, ReplaceOutcome::Replaced(_)),
-            };
-            if applied { return Ok(()); }
-        }
+        Ok(self.store.change_witness_fence(database, WitnessChange::Purge).await?)
     }
 
     // --- RootRegister (writer-epoch fenced) ---

@@ -34,13 +34,23 @@ structure Removal (a : Attempt) (done : Nat) (current : Nat → Option Nat)
   erased : ∀ t, t < removed → ¬ survives t
   revoked : ∀ t, removed ≤ t → current t ≠ some a.tag
 
+/-- A successful purge CAS increments the generation once. Floor raises
+and refused writes preserve it. This also covers a delayed fill response. -/
+theorem generation_separates {g : Nat → Nat} {sample advance reply : Nat}
+    (monotone : ∀ i j, i ≤ j → g i ≤ g j)
+    (rotate : g advance = g (advance - 1) + 1)
+    (old : sample < advance) (late : advance ≤ reply) : g sample ≠ g reply := by
+  have before := monotone sample (advance - 1) (by omega)
+  have after := monotone advance reply late
+  omega
+
 theorem no_surviving_fill
     (actual : Attempt → Prop) (generation floor : Nat → Nat) (advance scan done : Nat)
     (current : Attempt → Nat → Option Nat) (survives : Attempt → Nat → Prop)
     (ordered : advance ≤ scan)
     (monotoneFloor : ∀ t, advance ≤ t → floor advance ≤ floor t)
-    (rotated : ∀ a : Attempt, actual a → a.touches → a.sample < advance → advance ≤ a.validate →
-      generation a.sample ≠ generation a.validate)
+    (generationOrder : ∀ i j, i ≤ j → generation i ≤ generation j)
+    (rotation : ∀ a : Attempt, actual a → a.touches → generation advance = generation (advance - 1) + 1)
     (freshMask : ∀ a : Attempt, actual a → advance ≤ a.sample → ¬ a.touches)
     (announced : ∀ a, actual a → Authorized generation floor a → a.marker ≤ a.validate)
     (inventory : ∀ a, actual a → a.marker < scan → Reached floor advance a →
@@ -54,7 +64,7 @@ theorem no_surviving_fill
     intro i late live
     rcases live with ⟨seen, ⟨same, retained⟩, reaches | expired⟩
     · have old : i.sample < advance := Nat.lt_of_not_ge (fun h => freshMask i seen h reaches)
-      exact rotated i seen reaches old late same
+      exact generation_separates generationOrder (rotation i seen reaches) old late same
     · exact Nat.not_lt_of_ge (Nat.le_trans (monotoneFloor _ late) retained) expired
   have drain : ∀ i : Attempt, i.validate < advance → conflict i → settled i := by
     intro i early live t sent

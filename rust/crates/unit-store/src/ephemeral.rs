@@ -32,7 +32,7 @@ use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use uuid::Uuid;
 
 use bytes::Bytes;
-use rtdb_blob::{ListContinuation, ListPage, ReadContextSource, error::Error, error::Result, key::ObjectKey};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, ListContinuation, ListPage, ReadContextSource, error::Error, error::Result, key::ObjectKey};
 use rtdb_store::{ObjectRead, StoredObject};
 
 use crate::unit_name::{Custody, FamilySpace, KeyFamily};
@@ -75,6 +75,35 @@ impl WitnessFence {
 
     pub fn encode(self) -> Bytes {
         [self.floor.to_be_bytes(), self.generation.to_be_bytes()].concat().into()
+    }
+}
+
+/// Only the durable store can advance the fence. No transition can reset either coordinate.
+pub enum WitnessChange {
+    Raise(u64),
+    Purge,
+}
+
+impl crate::unit_store::UnitStore {
+    pub async fn change_witness_fence(&self, database: Uuid, change: WitnessChange) -> Result<()> {
+        let key = WitnessFence::key(database)?;
+        let mut backoff = self.cas_backoff();
+        loop {
+            backoff.wait().await;
+            let observed = self.get_tagged(&key).await?;
+            let mut next = WitnessFence::decode(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+            match change {
+                WitnessChange::Raise(floor) if floor <= next.floor => return Ok(()),
+                WitnessChange::Raise(floor) => next.floor = floor,
+                WitnessChange::Purge => next.generation = next.generation.checked_add(1)
+                    .ok_or_else(|| Error::ConflictingObject(key.to_string()))?,
+            }
+            let applied = match &observed {
+                None => matches!(self.admission_mount().create(&key, next.encode()).await?, CreateOutcome::Created(_)),
+                Some((_, tag)) => matches!(self.admission_mount().replace(&key, tag, next.encode()).await?, ReplaceOutcome::Replaced(_)),
+            };
+            if applied { return Ok(()); }
+        }
     }
 }
 
@@ -141,11 +170,18 @@ impl EphemeralCustody {
             rtdb_blob::CreateOutcome::Created(tag) => Some(tag),
             rtdb_blob::CreateOutcome::Occupied => self.inner.leases.pending(&key, &self.read_ctx.current()).await?,
         };
+        self.validate(admission, database, handle).await?;
+        Ok((key, reserved))
+    }
+
+    async fn validate(
+        &self, admission: &WitnessAdmission, database: Uuid, handle: AnswerHandle,
+    ) -> rtdb_value::error::Result<()> {
         let fence = self.fence(database).await?;
         if fence.generation != admission.generation || handle.position < fence.floor {
             return Err(AnswerReadToken::invalid());
         }
-        Ok((key, reserved))
+        Ok(())
     }
 
     pub async fn hold(
@@ -154,13 +190,13 @@ impl EphemeralCustody {
         let (key, reserved) = self.authorize(admission, database, handle, &bytes).await?;
         if let Some(tag) = reserved {
             match self.inner.leases.fill(&key, &tag, bytes.clone()).await? {
-                rtdb_blob::ReplaceOutcome::Replaced(_) => return Ok(()),
+                rtdb_blob::ReplaceOutcome::Replaced(_) => return self.validate(admission, database, handle).await,
                 rtdb_blob::ReplaceOutcome::Conflict => {}
             }
         }
         // A concurrent winner is a completed retry only on exact equality. Never resend after conflict.
         match self.read_exact(&key, bytes.len()).await {
-            Ok(found) if found == bytes => Ok(()),
+            Ok(found) if found == bytes => self.validate(admission, database, handle).await,
             Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => Err(AnswerReadToken::invalid()),
             Err(error) => Err(error.into()),
         }
@@ -234,8 +270,9 @@ mod tests {
         let old = custody.admit(db).await.unwrap();
         let (key, old_tag) = custody.authorize(&old, db, handle, &bytes).await.unwrap();
         let old_tag = old_tag.unwrap();
-        let fence = WitnessFence { generation: 1, floor: 7 };
-        store.create(&WitnessFence::key(db).unwrap(), fence.encode()).await.unwrap();
+        store.change_witness_fence(db, WitnessChange::Raise(7)).await.unwrap();
+        store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
+        assert!(custody.validate(&old, db, handle).await.is_err());
         retirement.retire_lease(&custody, &key).await.unwrap();
 
         let reopened = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).ephemeral_custody();
@@ -263,8 +300,7 @@ mod tests {
         let handle = AnswerHandle::from_body(7, &bytes);
         let admission = custody.admit(db).await.unwrap();
         let (key, tag) = custody.authorize(&admission, db, handle, &bytes).await.unwrap();
-        let fence = WitnessFence { generation: 0, floor: 8 };
-        store.create(&WitnessFence::key(db).unwrap(), fence.encode()).await.unwrap();
+        store.change_witness_fence(db, WitnessChange::Raise(8)).await.unwrap();
         retirement.retire_lease(&custody, &key).await.unwrap();
         assert_eq!(custody.inner.leases.fill(&key, &tag.unwrap(), bytes).await.unwrap(), ReplaceOutcome::Conflict);
         assert!(matches!(custody.head_fresh(&key).await, Err(Error::MissingObject(_))));
