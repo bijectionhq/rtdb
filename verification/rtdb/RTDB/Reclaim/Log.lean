@@ -493,7 +493,9 @@ theorem every_reader_expired {run : Run} {answer previous upper duration lower :
   exact cached_key_expired (bounded start member) release
 
 /-- Count intervening writes to this unsealed lease row, starting at zero.
-Each submitted tagged replace records the count at GET and at comparison.
+Only an executed atomic store comparison records counts at GET and at
+comparison. A sealed refusal, failed store or pre-send crash has no such
+entry. A committed write with a lost reply still has one.
 The counts are proof coordinates, never a comparison of opaque tags.
 After the first match there is no obligation to issue more operations. -/
 def LeaseWindow (attempt : Nat → Option (Nat × Nat)) : Prop :=
@@ -530,6 +532,42 @@ theorem lease_window_match {attempt : Nat → Option (Nat × Nat)} (window : Lea
   obtain ⟨_, _, _, _, spent, bounded⟩ := conflict 7 (by decide)
   omega
 
+/-- A finite interval of winning idle reservations for the original
+database. Each LIST belongs to the FIFO dispatch that actually ran.
+A lost reservation response may leave its first poll absent. -/
+def IdleWindow (run : Run) (target start : Nat) (polled : Nat → Nat → Prop) : Prop :=
+  ∃ (runs : Address → Run) (a : Address) (db n : Nat)
+    (cursor : Nat → Nat) (names : Nat → List Nat) (poll : Nat → Option Nat),
+    runs a = run ∧ a.path = target ∧
+    (∀ i < n, ∃ (ahead behind : List Nat) (arrivals : Nat → List Nat)
+      (raw : Nat → List (Address × Option Nat)) (scan : Nat),
+      start ≤ scan ∧
+      (((runs a).h scan).primary = .retired →
+        (a, none) ∈ raw db ∨ (a, some 4) ∈ raw db) ∧
+      (∀ b ∈ retirementCandidates (raw ((Idle.dispatch (ahead.length + 1)
+        (ahead ++ db :: behind) arrivals).reverse.headD 0)), b.path ∈ names i)) ∧
+    (∀ i < n, (names i).Pairwise (· < ·)) ∧
+    (∀ i < n, ∀ x ∈ names i, x < 2^128) ∧
+    (∀ i < n, cursor (i+1) = Sweep.advance (cursor i) (names i)) ∧
+    (∀ i < n, ∀ time, poll i = some time → start ≤ time ∧ polled target time) ∧
+    Sweep.distance target (cursor 0) +
+      Sweep.losses target cursor names poll n * (2^128 + target + 1) < n
+
+theorem IdleWindow.attempt {run : Run} {target start : Nat} {polled : Nat → Nat → Prop}
+    (window : IdleWindow run target start polled) (installed : (run.h start).primary = .retired) :
+    ∃ retry, start ≤ retry ∧ polled target retry := by
+  obtain ⟨runs, a, db, n, cursor, names, poll, owner, path, lists, ordered, bounded,
+    advanced, actual, paid⟩ := window
+  have visible : ∀ i < n, target ∈ names i := by
+    intro i hi
+    obtain ⟨ahead, behind, arrivals, raw, scan, later, listed, normalized⟩ := lists i hi
+    have primary : ((runs a).h start).primary = .retired := by rw [owner, installed]
+    have found := Idle.discovered_turn ahead behind db arrivals runs a primary later raw listed
+    exact path ▸ normalized a found
+  obtain ⟨i, hi, _, retry, called⟩ :=
+    Sweep.first_poll target n cursor names poll ordered bounded visible advanced paid
+  exact ⟨retry, actual i hi retry called⟩
+
 /-- A responsive provider need only apply a delivered conditional copy
 when its observed secondary still matches. A race can consume revision
 space instead. No reply from the sender is used. -/
@@ -541,13 +579,32 @@ theorem joint_retirement_progress {run : Run} {p s healed : Nat}
     (scans : ∀ start, healed ≤ start → (run.h start).secondary ≠ .retired →
       ∃ finish, start ≤ finish ∧
         ((∀ u, start ≤ u → u ≤ finish → (run.h u).secondary = (run.h start).secondary) →
-          ServicedScan target start polled))
+          ServicedScan target start polled ∨ IdleWindow run target start polled))
     (responsive : ∀ retry, healed ≤ retry → polled target retry →
-      ∃ inspect send, retry ≤ inspect ∧ inspect ≤ send ∧
-        (Copy (run.h inspect).secondary (run.h retry).primary →
+      ∃ read inspect send, retry ≤ read ∧ read ≤ inspect ∧ inspect ≤ send ∧
+        (Copy (run.h inspect).secondary (run.h read).primary →
           (run.h send).secondary = (run.h inspect).secondary →
-          (run.h (send+1)).secondary = (run.h retry).primary)) :
+          (run.h (send+1)).secondary = (run.h read).primary)) :
     ∃ done, ∀ a b, done ≤ a → done ≤ b → retirementAfter run done (some (a, b)) := by
+  have changes (t retry : Nat) (ht : healed ≤ t)
+      (enabled : Copy (run.h t).secondary (run.h t).primary)
+      (later : t ≤ retry) (called : polled target retry) :
+      ∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary := by
+    obtain ⟨read, inspect, send, began, first, second, applyCopy⟩ :=
+      responsive retry (Nat.le_trans ht later) called
+    apply Classical.byContradiction
+    intro stalled
+    have same (u : Nat) (after : t ≤ u) : (run.h u).secondary = (run.h t).secondary :=
+      Classical.byContradiction fun ne => stalled ⟨u, after, ne⟩
+    have primary (u : Nat) (after : t ≤ u) :=
+      (run.interrupted_close seen (Nat.le_trans hp (Nat.le_trans ht after))).1
+    have copy : Copy (run.h inspect).secondary (run.h read).primary := by
+      rw [same inspect (by omega), primary read (by omega), ← primary t (Nat.le_refl _)]
+      exact enabled
+    have landed := applyCopy copy ((same send (by omega)).trans (same inspect (by omega)).symm)
+    rw [same (send+1) (by omega), primary read (by omega)] at landed
+    rw [landed] at enabled
+    cases enabled
   refine scheduled_retry_samples seen hp hs clean target polled ?_ ?_
   · intro t ht enabled start later
     by_cases moved : ∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary
@@ -559,23 +616,12 @@ theorem joint_retirement_progress {run : Run} {p s healed : Nat}
       rw [← same start later, terminalAt] at enabled
       cases enabled
     obtain ⟨_, _, scan⟩ := scans start (by omega) lag
-    exact Or.inr (scan fun u hu _ => (same u (by omega)).trans (same start later).symm)
-  intro t ht enabled
-  refine ⟨t, Nat.le_refl _, ?_⟩
-  intro retry later called
-  obtain ⟨inspect, send, first, second, applyCopy⟩ :=
-    responsive retry (Nat.le_trans ht later) called
-  by_cases moved : ∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary
-  · exact Or.inl moved
-  have same (u : Nat) (after : t ≤ u) : (run.h u).secondary = (run.h t).secondary :=
-    Classical.byContradiction fun ne => moved ⟨u, after, ne⟩
-  have primary (u : Nat) (after : t ≤ u) :=
-    (run.interrupted_close seen (Nat.le_trans hp (Nat.le_trans ht after))).1
-  have copy : Copy (run.h inspect).secondary (run.h retry).primary := by
-    rw [same inspect (by omega), primary retry later, ← primary t (Nat.le_refl _)]
-    exact enabled
-  have landed := applyCopy copy ((same send (by omega)).trans (same inspect (by omega)).symm)
-  exact Or.inr ⟨send+1, by omega, .put send (by omega) (Nat.le_refl _) (clean _ (by omega)) landed⟩
+    rcases scan (fun u hu _ => (same u (by omega)).trans (same start later).symm) with queue | idle
+    · exact Or.inr queue
+    obtain ⟨retry, afterStart, called⟩ := idle.attempt (run.interrupted_close seen (by omega)).1
+    exact Or.inl (changes t retry ht enabled (by omega) called)
+  · intro t ht enabled
+    exact ⟨t, Nat.le_refl _, fun retry later called => Or.inl (changes t retry ht enabled later called)⟩
 
 /-- recover_segment_leases probes by identity even beyond the follow budget.
 Use the final confirmation GETs and the upper sample taken afterwards.
@@ -588,7 +634,9 @@ theorem delivered_recovery {run : Run} {done a b upper duration target : Nat}
     (previous overflow : Nat → Nat) (before pending : Nat → List Nat) (deadline : Nat → Nat)
     (confirmed : Nat → Bool)
     (probe : confirmed target = retirementAfter run done (some (a, b)))
+    (registered : ∀ i read current, attempt i = some (read, current) → target ∈ before i)
     (replace : ∀ i tag, attempt i = some (tag, tag) →
+      (before i).filter (fun id => !(confirmed id)) ≠ before i →
       pending i = (before i).filter (fun id => !(confirmed id)) ∧
       deadline i = max (overflow i) (max (previous i) (upper + duration))) :
     ∃ i < 8, (∃ tag, attempt i = some (tag, tag)) ∧ target ∉ pending i ∧
@@ -597,7 +645,12 @@ theorem delivered_recovery {run : Run} {done a b upper duration target : Nat}
         discharged lower (reopen run done (some (a, b)) (previous i) upper duration) := by
   obtain ⟨i, inside, tag, matched⟩ := lease_window_match window
   have observed := stable a b first second
-  obtain ⟨removed, merged⟩ := replace i tag matched
+  have changed : (before i).filter (fun id => !(confirmed id)) ≠ before i := by
+    intro same
+    have present := registered i tag tag matched
+    rw [← same] at present
+    simp [probe, observed] at present
+  obtain ⟨removed, merged⟩ := replace i tag matched changed
   have joined : max (previous i) (upper + duration) ≤ deadline i := by
     rw [merged]
     exact Nat.le_max_right ..
@@ -605,6 +658,11 @@ theorem delivered_recovery {run : Run} {done a b upper duration target : Nat}
   · simp [removed, probe, observed]
   intro lower elapsed
   simpa [reopen, observed, discharged] using Nat.le_trans joined elapsed
+
+example : ¬ LeaseWindow (fun _ => none) := by
+  intro window
+  obtain ⟨_, _, _, equal⟩ := lease_window_match window
+  cases equal
 
 example : ¬ LeaseWindow (fun i => some (i, i+1)) := by
   intro window

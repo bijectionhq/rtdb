@@ -535,6 +535,7 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
 - Interrupted drop source only. `Reclaim.Residual.interrupted_reopen` connects a primary-only observation through the original generation's follow to a post-crash lease wait.
   `fourth_round_attempt` bounds dispatch from durable prefix rotation and `scheduled_retry_samples` feeds `fair_retry_samples` under conditional copy service and readable buckets.
   `three_bypasses_suffice` and `ServicedScan.attempt` separate selection from the first poll.
+  `IdleWindow.attempt` takes the serviced FIFO turn through raw primary discovery and a finite reservation window, charging every lost target poll.
   `joint_retirement_progress` uses conditional application on unchanged secondary observations, allowing another actor to win.
   `lease_window_match` and `delivered_recovery` project the bounded tagged update and separate a durable deadline from the later keeper lower bound.
   `retired_key_leases_merge_prune_and_bound_entries` distinguishes a shorter retry, deadline equality and a new pending hold.

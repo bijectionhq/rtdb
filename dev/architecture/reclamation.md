@@ -384,6 +384,8 @@ Selection, fresh regional confirmation, journal acknowledgement and the caller o
 
 For residual keys, `recover_segment_leases` probes every pending name even after spending the follow budget.
 An idle Logkeeper repair or an earlier timed-out copy can therefore let a different collector confirm a tombstone without another send.
+An idle turn requires an activated database, a faithful primary listing and a winning reservation whose batch reaches the first poll.
+A restart after every target reservation can consume every opportunity.
 A permit alone does not ensure that the collector gets past an earlier stalled read.
 The successful suffix needs fresh readable samples, a returned keeper upper bound and continued service of the unsealed lease row.
 Each stale comparison consumes a distinct intervening change because the next tagged read follows that conflict.

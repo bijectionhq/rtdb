@@ -264,6 +264,7 @@ rule EraseFrameDestruction {
     -- The deadline after positive retirement is merged by maximum with the existing unbounded deadline before the intent disappears.
     -- After regional convergence a fresh pending-name probe needs no follow slot, even behind sixteen returned failures.
     -- Given continued service of the unsealed row, fewer than eight interfering replacements during the tagged update force a match within eight comparisons.
+    -- A refused or unexecuted comparison earns no credit, and a matched removal requires a still-registered name on the open row.
     -- A lost reply can hide that match and a subsequent registration can restore a hold.
     -- A fresh row observation precedes the observer's own regional probes and neither observation advances keeper time.
     -- Behind a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is untiled in the drop journal, a seated writer may retire strictly pre-barrier keys only through a sealed `PreBarrierAuthorization` binding a verified covering published root, active `drop_limit`, purged barrier probe, fresh `Hot` head ownership (excluding `Cold`, `End`, and declared `LostEnd`), complete cross-pool `walked_live` listing verification (`expected < head_version`), and automatic birth, restore, checkpoint, and held protections.
