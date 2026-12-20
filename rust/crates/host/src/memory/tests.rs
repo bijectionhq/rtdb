@@ -1239,6 +1239,13 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [12; 32] })));
     tokio::time::timeout(Duration::from_secs(10), node_handle.lifecycle().serving()).await.unwrap().unwrap();
     let attachment = node_handle.attach(name).await.unwrap();
+    #[cfg(feature = "sim")]
+    {
+        let (segment, through) = node_handle.simulated_writer(&attachment).await.unwrap();
+        assert_eq!(segment.genesis.db.db.0.to_be_bytes(), *id.0.as_bytes());
+        assert!(through >= segment.genesis.predecessor_end());
+        assert!(control_handle.simulated_writer(&attachment).await.is_err());
+    }
     let server = attachment.session();
     let principal = server.authenticator().verify_password(name, "secret").await.unwrap();
     server.node().wire_query_context(attachment.catalog(), &principal, false, &tokio_util::sync::CancellationToken::new())

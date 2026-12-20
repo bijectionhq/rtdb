@@ -309,6 +309,40 @@ impl Seats {
         self.residency.get(db).and_then(|tenancy| tenancy.held()).map(|seated| seated.seat)
     }
 
+    #[cfg(feature = "test-support")]
+    async fn observed_seat(&self, scope: &ServingScope, seat: &Arc<Seat>) -> Result<SegmentRef> {
+        let db = scope.r#ref.database_id;
+        let epoch = scope.r#ref.writer_epoch;
+        let observed = self.observe(db).await?.ok_or_else(|| not_held(db))?;
+        if scope.cell != self.cell || scope.pool != self.pool
+            || !self.held(db).is_some_and(|held| Arc::ptr_eq(&held, seat))
+            || !seat.writer().status().occupancy.holds(epoch)
+            || !self.matches_active_tenure(&observed, seat, epoch)
+        {
+            return Err(not_held(db));
+        }
+        observed.head.value.segment().ok_or_else(|| not_held(db))
+    }
+
+    /// Samples the held writer's physical progress without reserving its next append.
+    #[cfg(feature = "test-support")]
+    pub async fn simulated_writer(&self, scope: &ServingScope) -> Result<(SegmentRef, Lsn)> {
+        let seat = self.writer_for(scope.r#ref.database_id)?;
+        let segment = self.observed_seat(scope, &seat).await?;
+        let through = seat.writer().watch_applied().position();
+        Ok((segment, through))
+    }
+
+    /// Opens a logical cut through the attached writer, refusing a seat change during the read.
+    #[cfg(feature = "test-support")]
+    pub async fn simulated_frame(&self, scope: &ServingScope, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        let seat = self.writer_for(scope.r#ref.database_id)?;
+        self.observed_seat(scope, &seat).await?;
+        let frame = seat.writer().adapter_cut_evidence(position).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(frame)
+    }
+
     /// Ends this node's writing of `db`: the tenancy is `Released`, the serving region ends (the node stops
     /// answering for it), then the writer shuts down. Called after any seal that moved the head away, and after a
     /// failed one (the head stays `Hot{me}` and the next wake seals it onward).
