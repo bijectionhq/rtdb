@@ -1008,10 +1008,19 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A router due wakes a cold writer, and a repeated due accepts the existing witness.
 -- A missing witness leaves the due eligible, and settlement requires the issuer's confirmed retirement after the erase cut for every named model.
 
--- The create-only entry freezes the writer's issuer and descendant scan and whether recovery history was mounted at sealing.
--- At each parent scan live children before disposing children and deduplicate their union before descending.
--- A recorded member survives subsequent edge release through the entry and claims.
--- An already released child absent from both before observation has no retrospective lease proof from this scan.
+-- Before the first family birth in a storage domain, commission local-only history or the immutable recovery bucket by create-only put.
+-- A retry of an existing birth, descendant admission, writer move, image import and erase publication require the same recorded medium.
+-- A regional replacement commissions its local domain independently of the source domain.
+-- A fork or declared-loss helper records a permanent parent and child identity before publishing either live index or the birth object.
+-- The disposal hold also registers that identity before unlink.
+-- Split reservations are forks of the verified source, moves keep the database identity and router detachment never removes a custody edge.
+-- The create-only entry freezes the issuer and recursive custody closure, including a child released before the first observation.
+-- Enumerate each reached parent once, even after manifest disposal, assuming complete listing of immutable keys present when traversal starts.
+-- Refuse on unreadable evidence, repeated continuation, more than MAX_CLOSURE_MEMBERS distinct identities or more than twice that many LIST calls.
+-- Concurrent births can join this scan or a subsequent claim and still inherit the committed family mask.
+-- The worker carries the historical identities separately from readable catalogs.
+-- An absent image alone cannot classify a new claim as retired.
+-- A retired claim requires settled disposal past the exact member's lease, including after an interruption between writing coverage and disposal.
 -- Every scoped or claimed member needs its own discharge and every discharge a log review.
 -- Audited coverage alone cannot discharge a scoped descendant of an originating unit erase.
 -- Additional loss predecessors and later job logs need reviews without inventing member discharges.
@@ -1140,8 +1149,9 @@ rule FamilyEraseCompletesInTwoPhases {
 ---- Archive, eligibility and retirement journal
 
 -- Preparation, publication after interruption and every reopen require each base line exactly once, no duplicate optional line, no outstanding log hold and a settlement time for every line no later than observation.
--- An attached recovery history requires Replica on every archive access.
--- Missing the mount recorded at sealing keeps live settlement, publication and ordered retirement outstanding.
+-- Replica occurs exactly for a commissioned recovery bucket.
+-- Retain the exact medium in the sealed entry and archive and compare it on every reopen, including after retirement.
+-- A missing, additional or substituted mount keeps settlement, publication and ordered retirement outstanding.
 -- Preparation and publication compare the entry with the candidate and installed winner respectively, including scopes, ordinals, carries and optional surfaces.
 -- Ordered retirement reopens each later discharge source under its current reader deadline and requires its own member coverage, dated reviews and judged landings.
 -- The immutable winner preserves the historical lines after retirement.

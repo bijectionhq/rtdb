@@ -739,6 +739,9 @@ impl Collector {
         let store = self.storage.store().as_ref();
         let entry = erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?;
         *state = PassState::Loaded(entry.erase_by);
+        if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
+            return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND, "The erase recovery medium is unavailable"));
+        }
         if let Some(archive) = self.storage.purge_archive()
             && let Some(receipt) = archive.read(issuer, position).await?
         {
@@ -762,7 +765,8 @@ impl Collector {
         let mut outcomes = BTreeMap::new();
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
         let writer_epoch = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.storage.store().as_ref()).registered_epoch(issuer).await?;
-        let members = plan.members(issuer).await?;
+        let scope = plan.scope(issuer).await?;
+        let members = plan.members(issuer, &scope).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
             Some(own) => self.storage.open_head(&own.catalog)?.map(|meta| (own, meta)),
             None => None,
@@ -783,11 +787,13 @@ impl Collector {
         let mut behind = Vec::new();
         let mut retired_pending = Vec::new();
         let mut staged_pending = Vec::new();
-        let alone = members.iter().all(|member| member.database == issuer);
         let mut incidents = Vec::new();
         for (&position, state) in inventory.iter_mut() {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *state = PassState::Loaded(entry.erase_by);
+            if entry.recovery_bucket.as_deref() != self.storage.store().recovery_bucket() {
+                return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND, "The erase recovery medium is unavailable"));
+            }
             if let Some(archive) = self.storage.purge_archive()
                 && let Some(receipt) = archive.read(issuer, position).await?
             {
@@ -815,7 +821,9 @@ impl Collector {
             // A prior family claim keeps its members in scope through exact disposal, even if their roots have disappeared.
             let mut earlier = prior.claimed_members();
             earlier.extend(entry.scope.iter().copied().filter(|db| db != issuer.as_bytes()));
-            let has_claim = !alone || !earlier.is_empty();
+            // Loss predecessors without images owe their separate log review, not a fictional rewrite.
+            earlier.extend(scope.iter().filter(|db| !family.contains(*db)).map(|db| db.into_bytes()));
+            let has_claim = !earlier.is_empty() || members.iter().any(|member| member.database != issuer);
             if has_claim {
                 let window = self.claim_window(issuer, &members, &earlier, closed_units).await?;
                 window_retired.extend(window.retired.iter().map(|database| Uuid::from_bytes(*database)));
@@ -1003,6 +1011,15 @@ impl Collector {
         window.retired = earlier.iter().copied()
             .filter(|database| !window.holding.contains(database) && !window.clear.contains(database))
             .collect();
+        // An interrupted birth may acquire an image on retry. Do not permanently classify it as retired.
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        for database in &window.retired {
+            let member = Uuid::from_bytes(*database);
+            if !records.disposal_admitted(member).await? && records.disposal_settled(member).await?.is_none() {
+                return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS,
+                    format!("Custody member {member} has neither an image nor disposal admission")));
+            }
+        }
         Ok(window)
     }
 
@@ -1108,7 +1125,7 @@ impl Collector {
             Ok(None) => return Ok(ArchiveVisit::Pending),
             Ok(Some(entry)) => entry,
         };
-        if entry.recovery_history && !store.has_recovery_history() { return Ok(ArchiveVisit::Pending); }
+        if entry.recovery_bucket.as_deref() != store.recovery_bucket() { return Ok(ArchiveVisit::Pending); }
         let receipt = marks.purge_archive(store).publish(issuer, position, &entry).await?;
         Ok(if self.settle_archived(&receipt, turn).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })
     }

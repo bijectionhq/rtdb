@@ -36,12 +36,31 @@ A later disposal pays from its own issuer job even when its member log ended bef
 The seal binds both coordinates, so archive and adapter can reconstruct exactly the same regional obligations from the discharges.
 The ordered issuer positions still name which progress records to include once across repeated uses.
 
-The writer seals the issuer and descendants with the recovery attachment it used.
-At each parent the writer reads live edges before retention edges, matching the order in which disposal publishes its hold and then unlinks.
-An already released child absent from every prior claim and the entry cannot be reconstructed from a parent's disposal.
-A detached reader cannot turn a required replica into a local-only erase.
-The attached medium must be the same history throughout its lifetime, and the installation must account for copies created outside the sealing and observation cuts.
-The signed receipt attests the resulting lines, without independently exposing that mount history to a detached verifier.
+The first family birth commissions local-only storage or the recovery bucket under the founder in this storage domain.
+A child, moved writer or imported image reopens that binding before admission.
+The sealing writer compares it again and freezes the exact name in the ledger.
+The archive keeps it beyond ledger retirement, so a different bucket with an identical Replica line cannot replace it.
+A name identifying one immutable physical medium remains a provider premise.
+The pool signature attests the resulting surfaces and discharges, without exposing bucket names or certifying copies outside the domain.
+
+The durable birth path in `put_birth_root` calls `record_child` or `record_loss` before publishing a dependent birth object.
+Each link helper records `lineage/<parent>/custody/<child>` before its live indexes.
+A stopped link can leave an obligation, and no retry can publish a child while skipping registration.
+Split verifies reserved forks against the source cut, movement keeps the UUID, and router detachment changes no custody identity.
+A replacement founded in another Cell starts a local tree and cannot certify remote destruction.
+The empty edge survives disposal of both manifests and removal of the floor hold.
+The writer and erase plan walk those edges, so an already released parent still leads to its restored descendants.
+Each completed scan assumes complete paged enumeration of keys present at its start.
+A racing registration may also be seen, while later births owe the inherited mask and their own reviews.
+The historical claim retains identities without images independently of catalog selection.
+Until disposal admission, an interrupted birth without an image refuses this pass without permanently marking the child retired.
+A settled member disposal still needs keeper time past its lease, and its log end remains distinct from the paying issuer position.
+
+For a closure bound M the walk queues at most M distinct UUIDs and spends at most 2M LIST calls of at most 128 entries, including empty continuations.
+A stable tree with N nodes has N parent scans and N−1 edges, so even one entry per nonempty page plus one final page per parent fits that budget.
+A failed or over-budget walk supplies no partial authority.
+The durable cost is one edge per historical parent-child pair, one binding per founder, one UUID per scoped member per ledger entry and the existing signed discharges plus the medium per archive.
+No finite progress bound follows for a permanently oversized family, unavailable storage or a fork that never publishes or settles disposal.
 A backup count comes from the captured head's pre-erase pins and never substitutes for the dated image review.
 A positive sweep or puncture base needs the exact logged sibling even when a listing loses the base.
 Loss links add reviewed logs independently of the member discharges.

@@ -28,6 +28,8 @@ pub mod hold_fence;
 pub type LossLinks = BTreeSet<(Uuid, Uuid)>;
 
 const FORMAT: u8 = 7;
+// Never removed with the mutable routing indexes or the child's manifest.
+const CUSTODY: &str = "custody";
 const CHILDREN: &str = "children";
 const DISPOSING_CHILDREN: &str = "disposing-children";
 const LOSSES: &str = "losses";
@@ -626,6 +628,7 @@ pub async fn disposing_children(store: &UnitStore, parent: Uuid) -> Result<BTree
 
 /// Keeps the child visible to floor readers before its live child edge is unlinked.
 pub async fn hold_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
+    child_entry(parent, CUSTODY, child)?.write(store, framed(FORMAT, &[])).await?;
     child_entry(parent, DISPOSING_CHILDREN, child)?.write(store, framed(FORMAT, &[])).await?;
     Ok(())
 }
@@ -954,6 +957,8 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
                     if lineage(store, parent).await?.child_edit != Some(pending) { return Ok(()); }
                     return Err(unlinked());
                 }
+                // Every helper records the immutable edge before either visible index or the birth object.
+                child_entry(parent, CUSTODY, child)?.write(store, framed(FORMAT, &[])).await?;
                 if born.birth == Birth::DeclaredLoss { loss.write(store, framed(FORMAT, b"")).await?; }
                 entry.write(store, framed(FORMAT, b"")).await?;
                 // A concurrent helper may have completed the link and let disposal finish during the writes above.
@@ -1032,15 +1037,33 @@ pub async fn exists(store: &UnitStore, database: Uuid) -> Result<bool> {
     Ok(observed.bytes.is_some() && !decode(observed.bytes.as_ref())?.is_placed_tombstone())
 }
 
-/// The writer's erase scope. Read live edges before retention edges because
-/// disposal publishes the hold before unlinking. An overlap is one obligation.
+/// The writer and the worker follow the same append-only custody edges, even through
+/// a disposed intermediate parent. Charge each LIST, including empty continuations,
+/// and refuse before queuing a member beyond the closure bound.
 pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> {
     let mut seen = BTreeSet::from([database]);
-    let mut next = vec![database];
-    while let Some(parent) = next.pop() {
-        let live = children(store, parent).await?;
-        let disposing = disposing_children(store, parent).await?;
-        next.extend(live.into_iter().chain(disposing).filter(|child| seen.insert(*child)));
+    let mut pending = vec![database];
+    let mut pages = 2 * MAX_CLOSURE_MEMBERS;
+    while let Some(parent) = pending.pop() {
+        let directory = ObjectKey::new(format!("{}/{}/{CUSTODY}", Register::Lineage.root(), parent.simple()))?;
+        let mut after = None;
+        loop {
+            pages = pages.checked_sub(1).ok_or_else(reach_limit)?;
+            let page = store.list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE).await?;
+            if page.entries.len() > CHILD_PAGE_SIZE { return Err(reach_limit()); }
+            for object in &page.entries {
+                let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
+                let child = Uuid::try_parse(name).map_err(|_| malformed())?;
+                if child_entry(parent, CUSTODY, child)?.key() != &object.key { return Err(malformed()); }
+                if seen.contains(&child) { continue; }
+                if seen.len() == MAX_CLOSURE_MEMBERS { return Err(reach_limit()); }
+                seen.insert(child);
+                pending.push(child);
+            }
+            let Some(next) = page.next else { break };
+            if Some(&next) == after.as_ref() { return Err(malformed()); }
+            after = Some(next);
+        }
     }
     seen.remove(&database);
     Ok(seen.into_iter().collect())
@@ -1394,9 +1417,27 @@ mod tests {
         assert_eq!(record_child(&store, parent, retired, FORK, None).await.unwrap_err().code.name, "rtdb/lineage-unlinked");
         assert_eq!(lineage(&store, parent).await.unwrap().live_children, 300);
         assert_eq!(children(&store, parent).await.unwrap().len(), 300);
+        assert_eq!(descendants(&store, parent).await.unwrap().len(), 301);
         assert!(has_child(&store, parent, Uuid::from_u128(302)).await.unwrap());
         assert!(!has_child(&store, parent, retired).await.unwrap());
         assert!(!contains(&store, &child_entry(parent, CHILDREN, retired).unwrap()).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn first_erase_after_release_reaches_a_restored_grandchild_through_a_removed_parent() {
+        let store = rtdb_unit_store::memory::units();
+        let [issuer, child, restored] = [1, 2, 3].map(Uuid::from_u128);
+        record_child(&store, issuer, child, FORK, None).await.unwrap();
+        record_loss(&store, child, restored, 7, None).await.unwrap();
+        for (parent, member) in [(child, restored), (issuer, child)] {
+            hold_disposing_child(&store, parent, member).await.unwrap();
+            forget_child(&store, parent, member).await.unwrap();
+            remove(&store, member).await.unwrap();
+            release_disposing_child(&store, parent, member).await.unwrap();
+        }
+        assert!(children(&store, issuer).await.unwrap().is_empty());
+        assert!(disposing_children(&store, issuer).await.unwrap().is_empty());
+        assert_eq!(descendants(&store, issuer).await.unwrap(), [child, restored]);
     }
 
     #[tokio::test]

@@ -299,6 +299,11 @@ impl UnitStore {
         crate::ephemeral::EphemeralCustody::new(Arc::clone(&self.inner), self.read_ctx.clone(), Arc::clone(self.keys().entropy()))
     }
 
+    /// The immutable bucket used by transfer registration and retirement.
+    pub fn recovery_bucket(&self) -> Option<&str> {
+        self.recovery_history.as_ref().map(|history| history.bucket_name())
+    }
+
     pub fn has_recovery_history(&self) -> bool {
         self.recovery_history.is_some()
     }

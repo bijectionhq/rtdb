@@ -470,6 +470,7 @@ impl ErasureView<'_> {
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_lineage::lineage::descendants(store, database).await?).collect();
         let publication = self.database.flush_read().publications_under(epoch).publication();
+        rtdb_lineage::lineage_secrets::require_recovery_bucket(publication.store.as_ref(), database).await?;
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             erase_ordinals: owed.erase_ordinals().clone(),
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),

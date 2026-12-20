@@ -1,13 +1,20 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/lineage/src/lineage.rs"],
+      "require": {
+        "custody precedes both live indexes": "(?s)fn finish_child_edit[(].*?ChildChange::Link[(]born[)] => .*?child_entry[(]parent, CUSTODY, child[)][?][.]write.*?[.]await[?];.*?loss[.]write.*?entry[.]write",
+        "the historical closure charges LIST and bounds admission before enqueue": "(?s)fn descendants[(].*?2 [*] MAX_CLOSURE_MEMBERS.*?while let Some[(]parent[)] = pending[.]pop[(][)].*?CUSTODY.*?pages[.]checked_sub[(]1[)][.]ok_or_else[(]reach_limit[)][?].*?store[.]list_page.*?seen[.]contains[(]&child[)].*?seen[.]len[(][)] == MAX_CLOSURE_MEMBERS.*?return Err[(]reach_limit[(][)][)].*?seen[.]insert[(]child[)];.*?pending[.]push[(]child[)];"
+      }
+    },
+    {
       "paths": [
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
         "outside reach protects files named by another reader's retained roots": "for catalog in self\\.retained_catalogs\\(&member\\)\\.await\\? \\{\\s*reach_tables\\(&catalog, tables, &mut reached\\)\\.await\\?;\\s*\\}",
         "the purge plans objects through each retained root of the member": "let mut catalogs = vec!\\[Arc::clone\\(&member\\.catalog\\)\\];\\s*let retained = collection::current_roots_unbounded\\(\\s*self\\.storage\\.store\\(\\), member\\.database, self\\.storage\\.disposed\\(member\\.database\\)\\.await\\?,\\s*\\)\\.await\\?;\\s*for \\(owner, through, digest\\) in retained\\.cut\\.live \\{\\s*let root = root_ref\\(owner, Lsn\\(through\\), digest\\);\\s*if root == member\\.root \\{ continue; \\}\\s*let installed = BoundedCatalog::install\\(root, self\\.storage\\.store\\(\\)\\.clone\\(\\), self\\.storage\\.object_names\\(owner\\)\\.await\\?, Arc::clone\\(&cache\\), self\\.storage\\.head_codec\\(\\)\\)\\.await\\?;[\\s\\S]*?catalogs\\.push\\(Arc::new\\(installed\\.with_successors\\(successors\\)\\)\\);\\s*\\}\\s*Ok\\(catalogs\\)",
-        "the erase walk follows committed child edges once and opens each member catalog": "(?s)while let Some\\(database\\) = pending\\.pop\\(\\) \\{\\s*if !seen\\.insert\\(database\\) \\{ continue; \\}\\s*if seen\\.len\\(\\) > lineage::MAX_CLOSURE_MEMBERS \\{\\s*return Err\\(lineage::reach_limit\\(\\)\\);\\s*\\}.*?let page = lineage::children_page\\(store, database, after\\.as_ref\\(\\)\\)\\.await\\?;\\s*pending\\.extend\\(page\\.children\\);\\s*after = page\\.next;\\s*if after\\.is_none\\(\\) \\{\\s*break;\\s*\\}\\s*\\}\\s*scope\\.push\\(database\\);.*?for database in self\\.scope\\(issuer\\)\\.await\\? \\{\\s*let member = match self\\.member\\(database\\)\\.await \\{\\s*Err\\(error\\) if database == issuer && error\\.code == rtdb_blob::error::MISSING_OBJECT\\s*&& self\\.storage\\.disposed\\(database\\)\\.await\\? => None,\\s*opened => opened\\?,\\s*\\};\\s*members\\.extend\\(member\\);",
+        "the erase walk follows historical edges and opens each unsettled member catalog": "(?s)let mut scope = lineage::descendants[(]store, root[)][.]await[?];.*?if !scope[.]contains[(]&issuer[)].*?for &database in scope .*?disposal_settled[(]database[)][.]await[?][.]is_some[(][)].*?continue;.*?let member = match self[.]member[(]database[)][.]await .*?Err[(]error[)] if database == issuer && error[.]code == rtdb_blob::error::MISSING_OBJECT.*?&& self[.]storage[.]disposed[(]database[)][.]await[?] => None,.*?opened => opened[?],.*?members[.]extend[(]member[)];",
         "a disposed member uses a checked protected image": "if self\\.storage\\.disposed\\(database\\)\\.await\\? \\{\\s*self\\.newest_protected_image\\(database\\)\\.await\\?\\s*\\} else \\{\\s*collection::covered_image\\(store, database, &collection::read_cut\\(store, database\\)\\.await\\?\\)\\.await\\?\\s*\\}[\\s\\S]*?let published = RegisteredRetainedRoot::newest_published\\(store, database\\)\\.await\\?\\.map[\\s\\S]*?let manifest = lineage\\(store, database\\)\\.await\\?;\\s*let pinned = manifest\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\| edge\\.pinned\\(\\)\\.copied\\(\\)\\)\\.max\\(\\);[\\s\\S]*?RegisteredRetainedRoot::require\\(store, database, logkeeper_contract::Lsn\\(at\\), digest\\)\\.await\\?;\\s*let \\(_, root\\) = registered\\.image\\(store\\)\\.await\\?;"
       }
     },

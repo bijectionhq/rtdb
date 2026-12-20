@@ -468,42 +468,31 @@ impl<'a> ErasePlan<'a> {
         Self { storage }
     }
 
-    /// The databases `issuer`'s erase can patch files of, following each child edge from the issuer and its loss
-    /// predecessors. A database stays listed under its parent while a child of its own lives. Streams child pages
-    /// up to [`lineage::MAX_CLOSURE_MEMBERS`] and fails closed if exceeded.
+    /// The oldest loss predecessor reaches the successor and all intervening forks.
     pub(crate) async fn scope(&self, issuer: Uuid) -> Result<Vec<Uuid>> {
         let store = self.storage.store().as_ref();
-        let mut pending = vec![issuer];
+        let mut root = issuer;
         let mut ancestry = lineage::Ancestry::of(store, issuer);
         while let Some(inherited) = ancestry.parent().await?
             && inherited.birth.birth == lineage::Birth::DeclaredLoss
         {
-            pending.push(inherited.birth.database);
+            root = inherited.birth.database;
         }
-        let (mut seen, mut scope) = (BTreeSet::new(), Vec::new());
-        while let Some(database) = pending.pop() {
-            if !seen.insert(database) { continue; }
-            if seen.len() > lineage::MAX_CLOSURE_MEMBERS {
-                return Err(lineage::reach_limit());
-            }
-            let mut after = None;
-            loop {
-                let page = lineage::children_page(store, database, after.as_ref()).await?;
-                pending.extend(page.children);
-                after = page.next;
-                if after.is_none() {
-                    break;
-                }
-            }
-            scope.push(database);
+        let mut scope = lineage::descendants(store, root).await?;
+        scope.push(root);
+        if !scope.contains(&issuer) {
+            return Err(super::corrupt("The loss predecessor has no custody path to the erase issuer"));
         }
         Ok(scope)
     }
 
-    /// The members of `issuer`'s [`Self::scope`] that have an image to read.
-    pub(super) async fn members(&self, issuer: Uuid) -> Result<Vec<Member>> {
+    /// Keep the scope independent of image availability for the rewrite claim.
+    pub(super) async fn members(&self, issuer: Uuid, scope: &[Uuid]) -> Result<Vec<Member>> {
         let mut members = Vec::new();
-        for database in self.scope(issuer).await? {
+        for &database in scope {
+            if CollectionRecords::new(self.storage.store().as_ref()).disposal_settled(database).await?.is_some() {
+                continue;
+            }
             let member = match self.member(database).await {
                 Err(error) if database == issuer && error.code == rtdb_blob::error::MISSING_OBJECT
                     && self.storage.disposed(database).await? => None,

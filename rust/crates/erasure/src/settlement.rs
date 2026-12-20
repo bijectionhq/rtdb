@@ -158,7 +158,10 @@ impl<'a> ErasureRecords<'a> {
         if committed.basis != erased.basis || position != committed.basis.position() {
             return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS, "The archive proposal names a different erase"));
         }
-        let receipt = ArchivedPurge { erase_ordinals: committed.entry().erase_ordinals.clone(), erased: *erased, observed: *observed, target: *target, erase_by: *erase_by, evidence: evidence.clone() };
+        let receipt = ArchivedPurge {
+            recovery_bucket: committed.entry().recovery_bucket.clone(), erase_ordinals: committed.entry().erase_ordinals.clone(),
+            erased: *erased, observed: *observed, target: *target, erase_by: *erase_by, evidence: evidence.clone(),
+        };
         if !receipt.is_settled() {
             return Ok(false);
         }
@@ -181,7 +184,7 @@ impl<'a> ErasureRecords<'a> {
         let records = EraseProgressRecords::new(self.store, self.domain);
         for (at, members) in sources {
             let Some(committed) = self.committed(at).await? else { return Ok(false) };
-            if committed.entry.recovery_history && !self.store.has_recovery_history() { return Ok(false); }
+            if committed.entry.recovery_bucket.as_deref() != self.store.recovery_bucket() { return Ok(false); }
             let progress = records.evidence(self.issuer, at).await?;
             if !progress.reader_leases_expired(lower) || progress.settled.is_none()
                 || members.iter().any(|(db, discharge)| {
@@ -214,7 +217,7 @@ impl<'a> ErasureRecords<'a> {
         } else {
             None
         };
-        if (entry.recovery_history && !self.store.has_recovery_history())
+        if entry.recovery_bucket.as_deref() != self.store.recovery_bucket()
             || !evidence.covered.contains_key(&self.issuer) || !evidence.recovery_settled()
         {
             return Ok(Settlement::Pending);
@@ -232,6 +235,9 @@ impl<'a> ErasureRecords<'a> {
         let settlement = durable_settlement(position, &evidence, receipt.as_ref().map(|(receipt, _)| receipt));
         if !settlement.settles(DatabaseId::from_uuid(self.issuer), position)
             || !entry.discharged_by(self.issuer.into_bytes(), &settlement)
+            || evidence.rewrite_retired.iter().any(|db| !matches!(
+                settlement.members.get(&DatabaseId(*db)), Some(MemberDischarge::Disposed { .. })
+            ))
             || evidence.claimed_members().iter().any(|db| !settlement.members.contains_key(&DatabaseId(*db)))
         {
             return Ok(Settlement::Pending);
@@ -263,7 +269,7 @@ impl<'a> ErasureRecords<'a> {
             let closes: BTreeSet<[u8; 32]> = committed.entry.units.iter().copied().collect();
             if !units.is_subset(&closes) { continue; }
             let progress = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, later).await?;
-            read.insert(later, (closes, progress, committed.entry.recovery_history));
+            read.insert(later, (closes, progress, committed.entry.recovery_bucket.as_deref() == self.store.recovery_bucket()));
         }
         let positions: BTreeMap<u64, Position<'_>> = std::iter::once((position, Position { units: &units, evidence }))
             .chain(read.iter().map(|(at, (closes, progress, _))| (*at, Position { units: closes, evidence: progress })))
@@ -283,8 +289,8 @@ impl<'a> ErasureRecords<'a> {
         }
         let mut later = Vec::new();
         for &at in receipt.positions.iter().filter(|&&at| at != position) {
-            let Some((_, progress, recovery)) = read.remove(&at) else { return Ok(Err(Owed::Unread)) };
-            if recovery && !self.store.has_recovery_history() { return Ok(Err(Owed::Unread)); }
+            let Some((_, progress, same_medium)) = read.remove(&at) else { return Ok(Err(Owed::Unread)) };
+            if !same_medium { return Ok(Err(Owed::Unread)); }
             later.push((at, progress));
         }
         Ok(Ok((receipt, later)))

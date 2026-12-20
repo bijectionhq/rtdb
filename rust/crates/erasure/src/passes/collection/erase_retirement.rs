@@ -30,7 +30,7 @@ impl Reclamation<'_> {
                 break;
             }
             let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
-            if entry.recovery_history && !store.has_recovery_history() {
+            if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
                 result.pending += 1;
                 break;
             }

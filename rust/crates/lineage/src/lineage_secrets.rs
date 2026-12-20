@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use rtdb_unit_store::passthrough::{framed, unframed};
 use rtdb_keys::{keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::passthrough::Passthrough;
+use rtdb_unit_store::passthrough::{Passthrough, Register};
 use rtdb_blob::key::ObjectKey;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
@@ -90,7 +90,44 @@ pub async fn family_root(store: &UnitStore, database: Uuid) -> Result<Option<Uui
     })
 }
 
+fn recovery_record(founder: Uuid) -> Result<Passthrough> {
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/recovery", founder.simple()))?)
+}
+
+fn recovery_binding(store: &UnitStore) -> Result<bytes::Bytes> {
+    match store.recovery_bucket() {
+        None => Ok(framed(0, &[])),
+        Some("") => Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, "Recovery requires a named bucket")),
+        Some(bucket) => Ok(framed(1, bucket.as_bytes())),
+    }
+}
+
+/// Read the first family commission independently of the current attachment.
+/// A missing record cannot be reconstructed by the opener.
+pub async fn require_recovery_bucket(store: &UnitStore, database: Uuid) -> Result<()> {
+    require_family_medium(store, lineage_of(store, database).await?).await
+}
+
+async fn require_family_medium(store: &UnitStore, founder: Uuid) -> Result<()> {
+    let commissioned = match store.read_object(recovery_record(founder)?.key(), ObjectRead::Fresh).await {
+        Ok(bytes) => bytes,
+        Err(StorageError::MissingObject(_)) => return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
+            "The fork family has no recovery commission")),
+        Err(error) => return Err(error.into()),
+    };
+    if commissioned != recovery_binding(store)? {
+        return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, "The mounted recovery bucket differs from the family's commission"));
+    }
+    Ok(())
+}
+
 async fn write_family(store: &UnitStore, database: Uuid, birth: FamilyBirth) -> Result<()> {
+    // The first immutable put wins even if its acknowledgement is lost.
+    if matches!(birth, FamilyBirth::Root(_)) && !has_birth(store, database).await? {
+        recovery_record(birth.founder())?.write(store, recovery_binding(store)?).await?;
+    } else {
+        require_family_medium(store, birth.founder()).await?;
+    }
     match record(database)?.write(store, framed(FAMILY_FORMAT, &birth.encode())).await {
         Ok(_) => Ok(()),
         Err(StorageError::ConflictingObject(_)) => Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
@@ -269,6 +306,23 @@ mod tests {
 
     async fn iid(secrets: &KeyHomeLineageSecrets, database: Uuid) -> rtdb_value::id::Iid {
         LineageKeys::of(&*secrets.of(database.into_bytes())).await.unwrap().table(&TableRef::new("public", "docs")).of(&EntityId::Integer(1))
+    }
+
+    #[tokio::test]
+    async fn a_missing_or_substituted_commission_cannot_be_inferred_from_the_mount() {
+        let store = rtdb_unit_store::memory::units();
+        write_birth(&store, ROOT, ROOT).await.unwrap();
+        write_birth(&store, CHILD, ROOT).await.unwrap();
+        require_recovery_bucket(&store, CHILD).await.unwrap();
+        let record = recovery_record(ROOT).unwrap();
+        rtdb_unit_store::passthrough::delete_missing_ok(&store, record.key()).await.unwrap();
+        assert!(require_recovery_bucket(&store, CHILD).await.is_err());
+        assert!(write_birth(&store, GRANDCHILD, CHILD).await.is_err());
+        assert!(write_birth(&store, ROOT, ROOT).await.is_err());
+        record.write(&store, framed(1, b"east")).await.unwrap();
+        assert!(require_recovery_bucket(&store, CHILD).await.is_err());
+        assert!(write_birth(&store, GRANDCHILD, CHILD).await.is_err());
+        assert!(!has_birth(&store, GRANDCHILD).await.unwrap());
     }
 
     #[tokio::test]

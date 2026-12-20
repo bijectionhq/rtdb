@@ -77,6 +77,9 @@ impl Collector {
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(None),
             Err(error) => return Err(error),
         };
+        if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
+            return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND, "The erase recovery medium is unavailable"));
+        }
         Ok(Some((entry, EraseProgressRecords::new(store, domain).evidence(issuer, position).await?)))
     }
 

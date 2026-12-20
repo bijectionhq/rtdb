@@ -395,6 +395,7 @@ impl DatabaseOpener {
     }
 
     pub(crate) async fn writer_state(&self, db_id: Uuid) -> Result<WriterCore> {
+        lineage_secrets::require_recovery_bucket(&self.units, db_id).await?;
         let database = self.open(db_id).await?;
         database.create_keys().await?;
         Ok(database)
@@ -407,6 +408,7 @@ impl DatabaseOpener {
         &self, replacement: Uuid, image: &rtdb_keys::family_head::recovery::image::CertifiedImage,
         binding: &rtdb_keys::family_head::recovery::image::ImageBinding,
     ) -> Result<rtdb_fold_persisted::durable_roots::ColdImage> {
+        lineage_secrets::require_recovery_bucket(&self.units, replacement).await?;
         self.open(replacement).await?.import_image(image, binding).await
     }
 

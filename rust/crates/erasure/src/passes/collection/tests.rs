@@ -1852,6 +1852,9 @@ async fn parent_retries_prepared_children_past_a_held_prefix_and_survives_lost_r
     assert!(records.finish_disposal(CHILD).await.unwrap().is_some());
     reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
     assert!(lineage::disposing_children(store, DATABASE).await.unwrap().is_empty());
+    assert_eq!(lineage::descendants(store, DATABASE).await.unwrap(), [CHILD, later]);
+    let scope = crate::passes::erasure::erase_scope(&cell.erasure, DATABASE).await.unwrap();
+    assert_eq!(scope.into_iter().collect::<std::collections::BTreeSet<_>>(), [DATABASE, CHILD, later].into());
 }
 
 mod erase_retirement {
@@ -1912,10 +1915,10 @@ mod erase_retirement {
         let erased = TimedCut { basis: Cut::new(issuer.0, position), system_time: entry.t_e };
         let databases: Vec<_> = members.keys().copied().collect();
         ArchivedPurge {
-            erase_ordinals: entry.erase_ordinals.clone(), erased,
+            recovery_bucket: entry.recovery_bucket.clone(), erase_ordinals: entry.erase_ordinals.clone(), erased,
             observed: Timestamp(30), target: Timestamp(90), erase_by: entry.erase_by,
             evidence: PurgeEvidence {
-                surfaces: StoreSurface::BASE.into_iter().chain([StoreSurface::Replica]).map(|surface| if surface == StoreSurface::Log {
+                surfaces: StoreSurface::BASE.into_iter().chain(entry.recovery_bucket.as_ref().map(|_| StoreSurface::Replica)).map(|surface| if surface == StoreSurface::Log {
                     rtdb_typed::purge::destroyed_log_line(erased, [5; 32], [4; 32], &databases, Timestamp(25))
                 } else { SurfaceLine {
                     surface, state: match surface {
@@ -1996,10 +1999,22 @@ mod erase_retirement {
 
         let (cell, ledger, writer) = retirement_fixture();
         lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
-        publish_erase(&ledger, &writer, 8, &[], Default::default()).await;
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        lineage::hold_disposing_child(&cell.store, DATABASE, CHILD).await.unwrap();
+        lineage::forget_child(&cell.store, DATABASE, CHILD).await.unwrap();
+        lineage::remove(&cell.store, CHILD).await.unwrap();
+        lineage::release_disposing_child(&cell.store, DATABASE, CHILD).await.unwrap();
+        let scope = std::iter::once(DATABASE).chain(lineage::descendants(&cell.store, DATABASE).await.unwrap()).collect();
+        ledger.write(&writer, OwedEntry {
+            erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
+            erased: &[], versions: &[], units: &[], resolves: &[], scope,
+            inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+        }).await.unwrap();
+        ledger.publish_and_mark(8).await.unwrap();
         let _ = observed_receipt(&cell, 8).await;
         let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
         let committed = records.committed(8).await.unwrap().unwrap();
+        assert_eq!(committed.entry().scope(), SCOPE);
         let erased = Cut::new(DATABASE.into_bytes(), 8);
         assert!(records.state(Cut::new(CHILD.into_bytes(), 8), &committed, None, |_| 0).await.is_err());
         assert!(records.state(Cut::new(DATABASE.into_bytes(), 9), &committed, None, |_| 0).await.is_err());
@@ -2007,6 +2022,10 @@ mod erase_retirement {
         let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 8);
         let (keys, marking) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
         let progress = EraseProgressRecords::new(&marking, DOMAIN);
+        progress.write(DATABASE, 8, &EraseProgress::RewriteClaimed {
+            pass: [7; 16], owners: BTreeSet::new(), clear: [DATABASE.into_bytes()].into(),
+            retired: [CHILD.into_bytes()].into(), staged: BTreeSet::new(),
+        }).await.unwrap();
         progress.write(DATABASE, 8, &EraseProgress::Covered { db: CHILD.into_bytes(), through: 4 }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(!records.purge_landed(8).await.unwrap());
@@ -2014,6 +2033,9 @@ mod erase_retirement {
         keys.publish().await.unwrap();
         let state = records.state(erased, &committed, None, |time| { assert_eq!(time, ERASED); 3 }).await.unwrap();
         let ErasureState::Purged { evidence, .. } = state else { panic!("settled child") };
+        let settlement = evidence.durable_settlement.as_ref().unwrap();
+        assert_eq!(settlement.members[&DatabaseId::from_uuid(CHILD)], MemberDischarge::Disposed { at: 8, end: 4 });
+        assert_eq!(settlement.key_shredded_positions, [8].into());
         let backup = evidence.surfaces.iter().find(|line| line.surface == StoreSurface::Backups).unwrap();
         assert_eq!((backup.deleted, backup.state, backup.settled), (3, SurfaceState::Punctured, Some(Timestamp(26))));
         assert!(records.purge_landed(8).await.unwrap());

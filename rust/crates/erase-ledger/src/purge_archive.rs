@@ -17,6 +17,8 @@ const PURGE_ARCHIVE: Code = Code::new("rtdb.erasure/purge-archive", Kind::Fault(
 /// The immutable facts authenticated by a pool signer when the archived receipt is served.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArchivedPurge {
+    /// Retained after the selector is removed, including the local-only case.
+    pub recovery_bucket: Option<String>,
     pub erase_ordinals: std::collections::BTreeSet<u32>,
     pub erased: TimedCut,
     pub observed: Timestamp,
@@ -29,6 +31,7 @@ impl ArchivedPurge {
     fn check(&self, issuer: Uuid, position: u64) -> Result<()> {
         let database = DatabaseId::from_uuid(issuer);
         if self.erased.basis.database_id() != database.0 || self.erased.basis.position() != position
+            || self.recovery_bucket.is_some() != self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Replica)
             || self.evidence.databases.first() != Some(&database)
             || !self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Log
                 && line.settled.is_some_and(|at| *line == destroyed_log_line(
@@ -52,7 +55,7 @@ impl ArchivedPurge {
         let has = |surface| self.evidence.surfaces.iter().any(|line| line.surface == surface);
         self.erase_ordinals == entry.erase_ordinals && self.erased.system_time == entry.t_e
             && self.erase_by == entry.erase_by && self.evidence.kept_totals == entry.kept_totals
-            && (!entry.recovery_history || has(StoreSurface::Replica))
+            && self.recovery_bucket == entry.recovery_bucket
             && has(StoreSurface::IndexRouters) == entry.tables.iter().any(|(table, _)| *table == rtdb_index::generation::router_models_table())
             && self.evidence.durable_settlement.as_ref().is_some_and(|settlement| {
                 entry.discharged_by(self.erased.basis.database_id(), settlement)
@@ -77,25 +80,25 @@ enum Receipt {
 pub struct PurgeArchive<'a> {
     registers: &'a RegisterStore,
     domain: &'a str,
-    recovery_history: bool,
+    recovery_bucket: Option<String>,
 }
 
 impl<'a> PurgeArchive<'a> {
-    pub(crate) fn new(registers: &'a RegisterStore, domain: &'a str, recovery_history: bool) -> Self {
-        Self { registers, domain, recovery_history }
+    pub(crate) fn new(registers: &'a RegisterStore, domain: &'a str, recovery_bucket: Option<String>) -> Self {
+        Self { registers, domain, recovery_bucket }
     }
 
     fn check(&self, receipt: &ArchivedPurge, issuer: Uuid, position: u64) -> Result<()> {
         receipt.check(issuer, position)?;
-        if self.recovery_history && !receipt.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Replica) {
-            return Err(Anomaly::from_code(PURGE_ARCHIVE, "The receipt omits configured recovery history"));
+        if self.recovery_bucket != receipt.recovery_bucket {
+            return Err(Anomaly::from_code(PURGE_ARCHIVE, "The archive and opener name different recovery media"));
         }
         Ok(())
     }
 
     fn check_live(&self, receipt: &ArchivedPurge, issuer: Uuid, position: u64, entry: &Entry) -> Result<()> {
         self.check(receipt, issuer, position)?;
-        if !receipt.covers(entry) || (entry.recovery_history && !self.recovery_history) {
+        if !receipt.covers(entry) {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "The purge does not cover the committed erase inventory"));
         }
         Ok(())
@@ -155,7 +158,7 @@ mod tests {
     fn entry(issuer: Uuid) -> Entry {
         Entry {
             erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(200),
-            scope: vec![issuer.into_bytes()], recovery_history: false, inflight_micros: 3_600_000_000,
+            scope: vec![issuer.into_bytes()], recovery_bucket: None, inflight_micros: 3_600_000_000,
             units: vec![], resolves: vec![], purged_generations: Default::default(), kept_totals: Default::default(),
             custody_edep: None,
         }
@@ -165,7 +168,7 @@ mod tests {
         let database = DatabaseId::from_uuid(issuer);
         let erased = TimedCut { basis: Cut::new(database.0, position), system_time: Timestamp(10) };
         ArchivedPurge {
-            erase_ordinals: [2, 7].into(), erased,
+            recovery_bucket: None, erase_ordinals: [2, 7].into(), erased,
             observed: Timestamp(90), target: Timestamp(100), erase_by: Timestamp(200),
             evidence: PurgeEvidence {
                 surfaces: StoreSurface::BASE.into_iter().map(|surface| if surface == StoreSurface::Log {
@@ -218,14 +221,14 @@ mod tests {
         let mut repeated = original.clone();
         repeated.evidence.databases[1] = repeated.evidence.databases[0];
         assert!(!repeated.is_settled());
-        let archive = PurgeArchive::new(registers.objects(), "domain", false);
+        let archive = PurgeArchive::new(registers.objects(), "domain", None);
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         assert!(archive.prepare(issuer, 9, &entry(issuer), original.clone()).await.is_err());
         archive.prepare(issuer, 8, &entry(issuer), original.clone()).await.unwrap();
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
 
         let later = ArchivedPurge { observed: Timestamp(91), ..original.clone() };
-        let reopened = PurgeArchive::new(registers.objects(), "domain", false);
+        let reopened = PurgeArchive::new(registers.objects(), "domain", None);
         reopened.prepare(issuer, 8, &entry(issuer), later).await.unwrap();
         assert_eq!(reopened.publish(issuer, 8, &entry(issuer)).await.unwrap(), original);
         assert_eq!(archive.publish(issuer, 8, &entry(issuer)).await.unwrap(), original);
@@ -236,13 +239,13 @@ mod tests {
     async fn recovery_history_cannot_publish_or_reopen_a_proposal_missing_replica() {
         let registers = Registers::in_memory();
         let issuer = Uuid::from_u128(1);
-        let local = PurgeArchive::new(registers.objects(), "domain", false);
-        let recovery = PurgeArchive::new(registers.objects(), "domain", true);
+        let local = PurgeArchive::new(registers.objects(), "domain", None);
+        let recovery = PurgeArchive::new(registers.objects(), "domain", Some("east".into()));
         let proposed = receipt(issuer, 8);
         assert!(recovery.prepare(issuer, 8, &entry(issuer), proposed.clone()).await.is_err());
         local.prepare(issuer, 8, &entry(issuer), proposed).await.unwrap();
         assert!(recovery.publish(issuer, 8, &entry(issuer)).await.is_err());
-        let required = Entry { recovery_history: true, ..entry(issuer) };
+        let required = Entry { recovery_bucket: Some("east".into()), ..entry(issuer) };
         assert!(local.publish(issuer, 8, &required).await.is_err());
         assert_eq!(local.read(issuer, 8).await.unwrap(), None);
         local.publish(issuer, 8, &entry(issuer)).await.unwrap();
@@ -251,9 +254,15 @@ mod tests {
         let mut complete = receipt(issuer, 9);
         let replica = SurfaceLine { surface: StoreSurface::Replica, ..complete.evidence.surfaces[2].clone() };
         complete.evidence.surfaces.push(replica);
+        assert!(recovery.prepare(issuer, 9, &required, complete.clone()).await.is_err());
+        complete.recovery_bucket = required.recovery_bucket.clone();
         recovery.prepare(issuer, 9, &required, complete.clone()).await.unwrap();
+        let other = PurgeArchive::new(registers.objects(), "domain", Some("west".into()));
+        assert!(other.publish(issuer, 9, &required).await.is_err());
         assert!(local.publish(issuer, 9, &required).await.is_err());
         assert_eq!(recovery.publish(issuer, 9, &required).await.unwrap(), complete);
+        assert!(other.read(issuer, 9).await.is_err());
+        assert!(local.read(issuer, 9).await.is_err());
     }
 
     #[test]
@@ -288,7 +297,7 @@ mod tests {
         let issuer = Uuid::from_u128(1);
         let mut pending = receipt(issuer, 8);
         pending.evidence.surfaces[0].state = SurfaceState::Pending;
-        let archive = PurgeArchive::new(registers.objects(), "domain", false);
+        let archive = PurgeArchive::new(registers.objects(), "domain", None);
         assert!(archive.prepare(issuer, 8, &entry(issuer), pending).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
     }

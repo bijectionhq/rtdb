@@ -276,7 +276,9 @@ impl<'a> ErasureAudit<'a> {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
         let domain = self.storage.domain_name();
-        let members = ErasePlan::over(&self.storage).members(issuer).await?;
+        let plan = ErasePlan::over(&self.storage);
+        let scope = plan.scope(issuer).await?;
+        let members = plan.members(issuer, &scope).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };
         let lost = rtdb_lineage::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
@@ -300,7 +302,8 @@ impl<'a> ErasureAudit<'a> {
         let (mut files, mut held, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let (mut replaced, mut leftover, mut sectioned) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let plan = ErasePlan::over(&self.storage);
-        let members = plan.members(erased.issuer).await?;
+        let scope = plan.scope(erased.issuer).await?;
+        let members = plan.members(erased.issuer, &scope).await?;
         let sources = SourceCuts::read(self.storage.store().as_ref(), erased.issuer, &members).await?
             .ordering(&self.storage, erased.issuer, erased.position, &members, family)?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();

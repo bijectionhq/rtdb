@@ -532,54 +532,107 @@ theorem interrupted_archive_retry (ids : List Nat) (ordinal : Nat) :
 /-- The sealed entry and current mount precede inspection of the winning proposal.
     Loss predecessors can need a log review without being in the writer's descendant scan. -/
 def retireCovered (ledger scope members reviewed : List Nat)
-    (sealedRecovery mounted replica : Bool) (winner : Archive) : Option Archive :=
+    (sealedRecovery mounted : Option Nat) (replica : Bool) (winner : Archive) : Option Archive :=
   if (scope.all fun db => decide (db ∈ members)) &&
       (members.all fun db => decide (db ∈ reviewed)) &&
-      (!sealedRecovery || mounted) && (!mounted || replica)
+      decide (sealedRecovery = mounted) && decide (mounted.isSome = replica)
   then retire ledger winner else none
 
 theorem retirement_covers_entry {ledger scope members reviewed : List Nat}
-    {sealedRecovery mounted replica : Bool} {winner kept : Archive}
+    {sealedRecovery mounted : Option Nat} {replica : Bool} {winner kept : Archive}
     (removed : retireCovered ledger scope members reviewed sealedRecovery mounted replica winner = some kept) :
     (∀ db ∈ scope, db ∈ members ∧ db ∈ reviewed) ∧
-    (sealedRecovery = true → mounted = true ∧ replica = true) ∧
+    (sealedRecovery = mounted ∧ mounted.isSome = replica) ∧
     (∀ ordinal, retiredStatus ordinal kept = decide (ordinal ∈ ledger)) := by
   unfold retireCovered at removed
   split at removed
   · rename_i admitted
     simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at admitted
     obtain ⟨⟨⟨claimed, logged⟩, attached⟩, copied⟩ := admitted
-    refine ⟨fun db named => ⟨claimed db named, logged db (claimed db named)⟩, ?_,
-      retirement_preserves_queries removed⟩
-    intro required
-    have present : mounted = true := by simpa [required] using attached
-    exact ⟨present, by simpa [present] using copied⟩
+    exact ⟨fun db named => ⟨claimed db named, logged db (claimed db named)⟩,
+      ⟨attached, copied⟩, retirement_preserves_queries removed⟩
   · contradiction
 
-/-- A handoff between the two edge reads keeps the child in at least one observation.
-    Release before both reads is excluded, as it requires an older entry or claim. -/
-theorem child_survives_unlink {live disposing members reviewed ledger : List Nat}
-    {child hold unlink release first second : Nat}
-    {sealedRecovery mounted replica : Bool} {winner kept : Archive}
-    (handoff : hold ≤ unlink) (reads : first ≤ second) (retained : second < release)
-    (liveRead : first < unlink → child ∈ live)
-    (holdRead : hold ≤ second → second < release → child ∈ disposing)
-    (removed : retireCovered ledger (live ++ disposing) members reviewed
-      sealedRecovery mounted replica winner = some kept) :
+/-- Registration lands before visibility. A stopped helper can leave a registration
+without a birth. Unlink and release affect only the routing and floor indexes. -/
+inductive CustodyEvent where
+  | registered (parent child : Nat)
+  | detached (child : Nat)
+  | released (child : Nat)
+  deriving DecidableEq
+
+inductive Descends (history : List CustodyEvent) (issuer : Nat) : Nat → Prop where
+  | root : Descends history issuer issuer
+  | step {parent child : Nat} : Descends history issuer parent →
+      CustodyEvent.registered parent child ∈ history → Descends history issuer child
+
+/-- A completed walk. Each page sequence must include the immutable keys already
+present at the start of the walk. Concurrent births may add names. Failed or
+over-budget reads cannot take the visit transition. The queue retains only new ids. -/
+inductive Walk (history : List CustodyEvent) : List Nat → List Nat → List Nat → Prop where
+  | done (seen : List Nat) : Walk history [] seen seen
+  | visit {parent : Nat} {pending seen listed fresh scope : List Nat}
+      (read : ∀ child, CustodyEvent.registered parent child ∈ history → child ∈ listed)
+      (enqueue : ∀ child ∈ listed, child ∈ seen ∨ child ∈ pending ∨ child ∈ fresh)
+      (rest : Walk history (fresh ++ pending) (parent :: seen) scope) :
+      Walk history (parent :: pending) seen scope
+
+def Scanned (history : List CustodyEvent) (issuer : Nat) (scope : List Nat) : Prop :=
+  Walk history [issuer] [] scope
+
+private theorem walk_closed {history : List CustodyEvent} {pending seen scope : List Nat}
+    (walk : Walk history pending seen scope) :
+    (∀ db ∈ pending, db ∈ scope) ∧ (∀ db ∈ seen, db ∈ scope) ∧
+    (∀ parent ∈ scope, parent ∈ seen ∨
+      ∀ child, CustodyEvent.registered parent child ∈ history → child ∈ scope) := by
+  induction walk with
+  | done seen => exact ⟨by simp, fun _ h => h, fun _ h => Or.inl h⟩
+  | @visit parent pending seen listed fresh scope read enqueue rest ih =>
+    obtain ⟨queued, visited, closed⟩ := ih
+    refine ⟨?_, fun db h => visited db (List.mem_cons_of_mem _ h), ?_⟩
+    · intro db h
+      rcases List.mem_cons.mp h with rfl | tail
+      · exact visited _ (by simp)
+      · exact queued db (List.mem_append.mpr (.inr tail))
+    · intro db h
+      rcases closed db h with prior | complete
+      · rcases List.mem_cons.mp prior with rfl | prior
+        · right
+          intro child edge
+          rcases enqueue child (read child edge) with old | waiting | newChild
+          · exact visited child (List.mem_cons_of_mem _ old)
+          · exact queued child (List.mem_append.mpr (.inr waiting))
+          · exact queued child (List.mem_append.mpr (.inl newChild))
+        · exact Or.inl prior
+      · exact Or.inr complete
+
+theorem historical_member_reviewed {history : List CustodyEvent} {issuer child : Nat}
+    {ledger scope members reviewed : List Nat} {sealedRecovery mounted : Option Nat}
+    {replica : Bool} {winner kept : Archive}
+    (path : Descends history issuer child) (scan : Scanned history issuer scope)
+    (removed : retireCovered ledger scope members reviewed sealedRecovery mounted replica winner = some kept) :
     child ∈ members ∧ child ∈ reviewed := by
+  obtain ⟨queued, _, closed⟩ := walk_closed scan
   apply (retirement_covers_entry removed).1 child
-  apply List.mem_append.mpr
-  rcases Nat.lt_or_ge first unlink with linked | unlinked
-  · exact Or.inl (liveRead linked)
-  · exact Or.inr (holdRead (Nat.le_trans handoff (Nat.le_trans unlinked reads)) retained)
+  induction path with
+  | root => exact queued issuer (by simp)
+  | @step parent child _ edge ih =>
+    exact ((closed parent ih).resolve_left (by simp)) child edge
+
+theorem child_survives_unlink (issuer child restored : Nat) (later : List CustodyEvent) :
+    Descends ([.registered issuer child, .registered child restored,
+      .detached restored, .released restored, .detached child, .released child] ++ later)
+      issuer restored := by
+  exact Descends.step (parent := child) (Descends.step .root (by simp)) (by simp)
 
 theorem interrupted_scope_controls :
     let winner := publish (.prepared [7])
-    retireCovered [7] [1] [1] [1, 2] false false false winner = some (.published [7]) ∧
-    retireCovered [7] [1, 2] [1] [1, 2] false false false winner = none ∧
-    retireCovered [7] [1] [1] [1, 2] true false false winner = none ∧
-    retireCovered [7] [1] [1] [1, 2] true true false winner = none ∧
-    retireCovered [7] [1] [1] [1, 2] true true true winner = some (.published [7]) := by
+    retireCovered [7] [1] [1] [1, 2] none none false winner = some (.published [7]) ∧
+    retireCovered [7] [1, 2] [1] [1, 2] none none false winner = none ∧
+    retireCovered [7] [1] [1] [1, 2] (some 3) none false winner = none ∧
+    retireCovered [7] [1] [1] [1, 2] (some 3) (some 4) true winner = none ∧
+    retireCovered [7] [1] [1] [1, 2] (some 3) (some 3) false winner = none ∧
+    retireCovered [7] [1] [1] [1, 2] (some 3) (some 3) true winner = some (.published [7]) := by
   simp [retireCovered, publish, retire]
 
 end Inventory

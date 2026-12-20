@@ -66,7 +66,7 @@ fn within(subjects: usize, limit: u64) -> Result<()> {
 }
 
 /// One erase: the tables it removed subjects from, each with how many pages of them the entry holds, and its scope:
-/// the issuer and every descendant its lineage manifests named when the entry was written.
+/// the issuer and every historical descendant reached through permanent custody edges.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
@@ -77,7 +77,7 @@ pub struct Entry {
     pub erase_by: Timestamp,
     pub scope: Vec<[u8; 16]>,
     /// A later opener without the original recovery mount cannot certify this erase.
-    pub recovery_history: bool,
+    pub recovery_bucket: Option<String>,
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
     pub inflight_micros: u64,
@@ -212,7 +212,7 @@ impl MaskingMarks {
     }
 
     pub fn purge_archive(&self, store: &UnitStore) -> super::purge_archive::PurgeArchive<'_> {
-        super::purge_archive::PurgeArchive::new(self.registers.objects(), &self.domain, store.has_recovery_history())
+        super::purge_archive::PurgeArchive::new(self.registers.objects(), &self.domain, store.recovery_bucket().map(str::to_owned))
     }
 
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
@@ -693,7 +693,7 @@ async fn write_entry(
     let units = units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let resolves = resolves.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     ciborium::into_writer(&Entry {
-        tables, t_e, erase_by, scope, recovery_history: sealing.has_recovery_history(), inflight_micros, units, resolves, erase_ordinals,
+        tables, t_e, erase_by, scope, recovery_bucket: sealing.recovery_bucket().map(str::to_owned), inflight_micros, units, resolves, erase_ordinals,
         kept_totals, purged_generations, custody_edep,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
@@ -716,7 +716,7 @@ pub struct OwedEntry<'a> {
     pub units: &'a [[u8; 32]],
     /// The family erases a member's resolution resolves, each by issuer and position.
     pub resolves: &'a [([u8; 16], u64)],
-    /// The issuer and every descendant its lineage manifests name now.
+    /// The issuer and every descendant registered before the custody scan.
     pub scope: Vec<Uuid>,
     pub inflight: EraseInflight,
 }
@@ -1271,7 +1271,7 @@ mod tests {
         ciborium::into_writer(&Unordered { iids: vec![[1; 16]] }, &mut page).unwrap();
         put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
-            erase_ordinals: BTreeSet::new(), tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()], recovery_history: false,
+            erase_ordinals: BTreeSet::new(), tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
             kept_totals: BTreeSet::new(), purged_generations: Default::default(),
             custody_edep: None,
@@ -1394,7 +1394,7 @@ mod tests {
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, None);
         let base = Entry {
-            erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_history: false,
+            erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: vec![[9; 32]], purged_generations: Default::default(),
             custody_edep: None, resolves: Vec::new(), kept_totals: BTreeSet::new(),
         };
