@@ -251,4 +251,20 @@ theorem coalesceCovered (cells : List (Span × Int))
           · exact Or.inr remaining
       · simp only [merge, Bool.false_eq_true, ite_false, covered_cons]
 
+theorem adjacentCells_sound (bounds : List Int) (ordered : bounds.Pairwise (· ≤ ·)) (p : Int) :
+    (∃ cell ∈ adjacentCells bounds, cell.mem p) ↔
+      (∃ a ∈ bounds, a ≤ p) ∧ (∃ b ∈ bounds, p < b) := by
+  constructor
+  · rintro ⟨cell, inCells, lo, hi⟩
+    obtain ⟨left, right, _⟩ := adjacentCellShape inCells
+    exact ⟨⟨_, left, lo⟩, ⟨_, right, hi⟩⟩
+  · exact fun ⟨lo, hi⟩ => adjacentCellCovers p bounds ordered lo hi
+
+theorem coalesce_sound (cells : List (Span × Int))
+    (ordered : cells.Pairwise (fun left right => left.1.hi ≤ right.1.lo))
+    (proper : ∀ cell ∈ cells, cell.1.lo < cell.1.hi) :
+    (∀ p t, covered p t (coalesce cells) ↔ covered p t cells) ∧
+    (coalesce cells).Pairwise (fun a b => a.1.hi ≤ b.1.lo ∧ (a.1.hi = b.1.lo → a.2 ≠ b.2)) :=
+  ⟨coalesceCovered cells ordered proper, (coalesceNormal cells ordered proper).1⟩
+
 end RTDB.Core.Temporal.Segments

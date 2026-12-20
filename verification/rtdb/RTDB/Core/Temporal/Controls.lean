@@ -34,9 +34,12 @@ theorem a_later_put_overrides_only_its_span_after_a_same_batch_delete :
     [(1, 6), (2, 2), (2, 3), (2, 5), (2, 7), (2, 8), (2, 10)].map
         (fun (system, valid) => visibleValue history basis 0 system valid) =
       [some 20, some 20, none, some 35, some 35, some 20, none] := by
-  simp [visibleValue, winner, liveEvents, inCut, liveIn, gated, erases, Event.earlier,
+  have three (a b c : Event Nat Nat) : [a, b, c].mergeSort newestFirst =
+      List.merge ([a, b].mergeSort newestFirst) [c] newestFirst := by
+    simpa using List.mergeSort_append (le := newestFirst) [a, b] [c] (by simp) (by simp)
+  simp [visibleValue, winner, liveEvents, inCut, liveIn, gated, erases, Event.earlier, three,
     Event.covers, Event.time, Event.ordinal, newestFirst, Operation.valid, Operation.isErase,
-    Operation.erasesAt, RTDB.Core.Span.mem, List.mergeSort]
+    Operation.erasesAt, RTDB.Core.Span.mem]
 
 private def accounts : TableRef := ⟨"public", "accounts"⟩
 
@@ -162,5 +165,56 @@ theorem a_single_installation_allows_inverted_reads (incarnation : RTDB.Core.Inc
     let unsampled : RTDB.Core.Cut := ⟨incarnation, 0⟩
     Covers first first ∧ Covers unsampled unsampled ∧ ¬ Covers unsampled first := by
   simp [Covers]
+
+private theorem readsThroughCut_sound :
+    readsThroughCut.cut < readsThroughCut.cap ∧ readsThroughCut.cap ≤ readsThroughCut.seen := by decide
+
+private theorem ignoresLaterErase_sound (b : Basis) (t : Int)
+    (late : b.cut < t) (known : t ≤ b.seen) :
+    ignoresLaterErase b t true = .skip ∧ admitEvent b t true false = .apply := by
+  refine ⟨by simp [ignoresLaterErase, late], ?_⟩
+  exact (EventAdmission.admit_applies ..).mpr ⟨known, rfl, Or.inl rfl⟩
+
+private theorem debitIid_sound : debitIid ≠ creditIid := by decide
+
+private theorem creditIid_sound (v : Nat) (old : Nat × Nat) :
+    RTDB.Core.fold (accountsMachine old) [.batch ⟨2, [accountWrite creditIid v], none, none⟩] =
+      (old.1, v) := by
+  simp [RTDB.Core.fold, applyEntry, accountsMachine, accountWrite, Ne.symm debitIid_sound]
+
+private theorem accountWrite_sound (v : Nat) (old : Nat × Nat) :
+    RTDB.Core.fold (accountsMachine old) [.batch ⟨2, [accountWrite debitIid v], none, none⟩] =
+      (v, old.2) := by
+  simp [RTDB.Core.fold, applyEntry, accountsMachine, accountWrite]
+
+private theorem accountsMachine_sound (original : Nat × Nat) (x y : Nat) :
+    RTDB.Core.fold (accountsMachine original) [.batch ⟨2,
+      [accountWrite debitIid x, accountWrite creditIid y], none, none⟩] = (x, y) := by
+  simp [RTDB.Core.fold, applyEntry, accountsMachine, accountWrite, Ne.symm debitIid_sound]
+
+private theorem transfer_sound (original : Nat × Nat) (amount : Nat) :
+    RTDB.Core.fold (accountsMachine original) [.batch (transfer original amount)] =
+      (original.1 - amount, original.2 + amount) :=
+  accountsMachine_sound ..
+
+private theorem accountResolver_sound (v : Nat) (s : Option Nat) :
+    accountResolver.decide s (.require v) = .ok [] ↔ s = some v := by
+  by_cases same : s = some v <;> simp [accountResolver, same]
+
+private theorem accounts_sound (v : Nat) :
+    eventsFor [.batch ⟨2, [accountWrite debitIid v], none, none⟩] accounts =
+      .ok [⟨debitIid, ⟨2, 0⟩, .put v ⟨0, 10⟩⟩] := by rfl
+
+private theorem accountPoint_sound (v : Nat) :
+    accountPoint [accountWrite debitIid v] = .ok (some v) := by
+  change Except.ok (visibleValue [⟨debitIid, ⟨2, 0⟩, .put v ⟨0, 10⟩⟩]
+    ⟨2, 2, 3⟩ debitIid 2 3) = (.ok (some v) : Except ProjectionRefusal (Option Nat))
+  simp [visibleValue, winner, liveEvents, inCut, liveIn, gated, erases, Event.earlier,
+    Event.covers, Event.time, Event.ordinal, Operation.valid, Operation.isErase,
+    Operation.erasesAt, RTDB.Core.Span.mem]
+
+private theorem writeAt_sound (older newer : Int) (a b : Nat) (lt : older < newer) :
+    orderedAfter (writeAt older a) (writeAt newer b) = true := by
+  simp [orderedAfter, writeAt, Event.earlier, Event.time, lt]
 
 end RTDB.Core.Temporal.Controls

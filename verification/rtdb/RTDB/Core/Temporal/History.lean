@@ -159,4 +159,70 @@ theorem a_control_entry_preserves_the_latest_batch_time :
       cutTime history 3 = some 4 ∧ cutTime history 4 = some 9 := by
   decide
 
+theorem cutTime_sound {history : List (Entry Value)} {cut : Pos} {time : Time}
+    (read : cutTime history cut = some time) :
+    ∃ b ∈ batches (history.take cut), b.t_c = time := by
+  unfold cutTime at read
+  cases h : (batches (history.take cut)).getLast? with
+  | none => simp [h] at read
+  | some batch =>
+    exact ⟨batch, List.mem_of_mem_getLast? h, by simpa [h] using read⟩
+
+private theorem lowerOperation_sound {history : List (Entry Value)} {table : TableRef}
+    {pos : Pos} {coord : Coord} {op : Op Value} {i bound : Pos}
+    (failed : lowerOperation history table pos coord op = .error (.eraseBoundAfterBatch i bound)) :
+    i = pos ∧ i < bound ∧ ∃ scope, op = .erase scope bound := by
+  cases op with
+  | erase scope requested =>
+    by_cases future : requested > pos
+    · simp [lowerOperation, future] at failed
+      obtain ⟨rfl, rfl⟩ := failed
+      exact ⟨rfl, future, scope, rfl⟩
+    · simp [lowerOperation, future] at failed
+      split at failed <;> contradiction
+  | _ => simp [lowerOperation] at failed
+
+private theorem mapM_error_source {α β ε : Type} {xs : List α} {f : α → Except ε β} {e : ε}
+    (failure : xs.mapM f = .error e) : ∃ x ∈ xs, f x = .error e := by
+  induction xs with
+  | nil => contradiction
+  | cons x xs ih =>
+    rw [List.mapM_cons] at failure
+    cases first : f x with
+    | error err =>
+      rw [first] at failure
+      cases failure
+      exact ⟨x, by simp, first⟩
+    | ok b =>
+      cases tail : xs.mapM f with
+      | error err =>
+        rw [first, tail] at failure
+        cases failure
+        obtain ⟨y, mem, err⟩ := ih tail
+        exact ⟨y, List.mem_cons_of_mem _ mem, err⟩
+      | ok bs => rw [first, tail] at failure; contradiction
+
+private theorem flatten_error {α ε : Type} {xs : Except ε (List (List α))} {e : ε}
+    (failure : (do let values ← xs; pure values.flatten) = (Except.error e : Except ε (List α))) :
+    xs = .error e := by
+  cases xs with
+  | ok => contradiction
+  | error => cases failure; rfl
+
+/-- Refusal must originate at a concrete, future-bounded erase in the
+    reported batch, even when projecting a different table. -/
+theorem eventsFor_sound {history : List (Entry Value)} {table : TableRef} {pos bound : Pos}
+    (failed : eventsFor history table = .error (.eraseBoundAfterBatch pos bound)) :
+    pos < bound ∧ ∃ b i scope, (Entry.batch b, i) ∈ history.zipIdx ∧
+      pos = i + 1 ∧ Op.erase scope bound ∈ b.ops := by
+  unfold eventsFor at failed
+  obtain ⟨⟨entry, index⟩, included, bad⟩ := mapM_error_source (flatten_error failed)
+  cases entry with
+  | batch b =>
+    dsimp only at bad
+    obtain ⟨⟨op, ordinal⟩, mem, rejected⟩ := mapM_error_source (flatten_error bad)
+    obtain ⟨position, future, scope, rfl⟩ := lowerOperation_sound rejected
+    exact ⟨future, b, index, scope, included, position, List.fst_mem_of_mem_zipIdx mem⟩
+  | _ => contradiction
+
 end RTDB.Core.Temporal

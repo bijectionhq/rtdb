@@ -643,4 +643,24 @@ theorem two_coordinates_needed :
       Operation.isErase, Operation.erasesAt, Operation.valid, Event.time, Event.ordinal, Span.mem]
   exact witness impossible
 
+omit [Ord Key] in
+theorem keepAfterErase_sound [DecidableEq Value] {a e : Event Key Value} (foreign : a.iid ≠ e.iid) :
+    keepAfterErase a e = true := by
+  have distinct : e ≠ a := fun h => foreign (congrArg Event.iid h.symm)
+  simp [keepAfterErase, distinct, erases, foreign]
+
+theorem visibleValue_sound {es : List (Event Key Value)} {basis : Basis} {iid : Key}
+    {system valid : Int} {v : Value} (h : visibleValue es basis iid system valid = some v) :
+    ∃ e ∈ liveEvents es basis, e.iid = iid ∧ e.time ≤ system ∧
+      ∃ s, e.op = .put v s ∧ s.mem valid := by
+  cases hw : winner es basis iid system valid with
+  | none => simp [visibleValue, hw] at h
+  | some e =>
+    obtain ⟨live, same, time, covers⟩ := winner_sound hw
+    cases op : e.op with
+    | put value s =>
+      have eq : value = v := by simpa [visibleValue, hw, op] using h
+      exact ⟨e, live, same, time, s, eq ▸ op, by simpa [Event.covers, op, Operation.valid, Option.any] using covers⟩
+    | _ => simp [visibleValue, hw, op] at h
+
 end RTDB.Core.Temporal

@@ -153,4 +153,52 @@ theorem foldFrom_ne_unsorted [Ord Key] [DecidableEq Key]
         | erasedSinceBasis => simp [foldFrom, stepResult, outcome]
         | unsorted => exact False.elim (smaller outcome)
 
+theorem orderedAfter_sound [Ord Key] {e prior : Event Key Value}
+    (same : compare prior.iid e.iid = .eq) (h : orderedAfter e prior = true) :
+    e.time < prior.time ∨ e.time = prior.time ∧ e.ordinal < prior.ordinal := by
+  apply Event.earlier_sound.mp
+  simpa [orderedAfter, same] using h
+
+theorem admitEvent_sound {b : Basis} {t : Int} {erase masked : Bool}
+    (accepted : admitEvent b t erase masked = .apply) : masked = false ∧ t ≤ b.seen := by
+  obtain ⟨observed, clear, _⟩ := (EventAdmission.admit_applies ..).mp accepted
+  exact ⟨clear, observed⟩
+
+theorem dispatch_sound {e : Event Key Value} {prior later : List (Event Key Value)}
+    {state : Admission} {c : Cursor Key Value} {rs : List (Row Key Value)}
+    (ok : dispatch meets e prior later state = .ok (c, rs)) (emitted : rs ≠ []) :
+    state = .apply ∧ e.op.isErase = false ∧ rs = rowsFor e later ∧ c.later = later ++ [e] := by
+  cases state <;> cases erased : e.op.isErase <;> simp [dispatch, erased] at ok <;>
+    obtain ⟨rfl, rfl⟩ := ok <;> simp_all
+
+theorem step_sound [Ord Key] [DecidableEq Key] {e : Event Key Value} {prior : Cursor Key Value}
+    {c : Cursor Key Value} {rs : List (Row Key Value)}
+    (ok : step basis meets (some prior) e = .ok (c, rs)) :
+    orderedAfter e prior.last = true ∧ c.last = e := by
+  cases h : orderedAfter e prior.last with
+  | false => rw [unsorted_refused h] at ok; contradiction
+  | true => exact ⟨rfl, step_preserves_last ok⟩
+
+theorem foldFrom_sound [Ord Key] [DecidableEq Key] {es : List (Event Key Value)}
+    {prior : Option (Cursor Key Value)} (b : Basis) (meets : Key → Bool)
+    (ordered : OrderedFrom (prior.map (·.last)) es) :
+    ∃ rs, foldFrom b meets prior es = .ok rs := by
+  cases h : foldFrom b meets prior es with
+  | ok rs => exact ⟨rs, rfl⟩
+  | error refusal =>
+    cases refusal with
+    | unsorted => exact False.elim (foldFrom_ne_unsorted ordered h)
+    | erasedSinceBasis => exact False.elim (foldFrom_ne_erasedSinceBasis h)
+
+theorem fold_sound [Ord Key] [DecidableEq Key] {es : List (Event Key Value)}
+    (b : Basis) (meets : Key → Bool) (w : Window)
+    (ordered : OrderedFrom none es) :
+    ∃ rs, fold es b meets w = .ok rs ∧
+      ∀ r ∈ rs, ∃ source : Row Key Value, project w source = some r := by
+  obtain ⟨raw, ok⟩ := foldFrom_sound (prior := none) b meets ordered
+  refine ⟨raw.filterMap (project w), by simp [fold, ok], ?_⟩
+  intro r included
+  obtain ⟨source, _, projected⟩ := List.mem_filterMap.mp included
+  exact ⟨source, projected⟩
+
 end RTDB.Core.Temporal

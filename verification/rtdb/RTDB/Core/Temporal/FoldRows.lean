@@ -404,4 +404,41 @@ theorem shell_only_refuses [Std.OrientedOrd Key] {events : List (Event Key Value
     simp only [completeRead, fold_eq_rows basis meets queryWindow ordered, Except.mapError]
   | error failure => exact Or.inr ⟨failure, rfl, rfl⟩
 
+omit [Ord Key] [Std.LawfulEqOrd Key] in
+private theorem newerFor_sound {e next : Event Key Value} (h : newerFor e next = true) :
+    next.iid = e.iid ∧ e.time ≤ next.time := by
+  simp only [newerFor, Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨h.1, Event.time_sound h.2⟩
+
+omit [Ord Key] [Std.LawfulEqOrd Key] in
+private theorem selectedAfter_sound {b : Basis} {es : List (Event Key Value)} {e : Event Key Value}
+    (h : selectedAfter b es e = true) : e.time ≤ b.seen ∧ e.time ≤ b.cut ∧ e.time < b.cap := by
+  obtain ⟨admit, live⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨ordinary, cap, _⟩ := liveIn_sound live
+  have limits : e.time ≤ b.seen ∧ e.time ≤ b.cut := by
+    simpa [atAdmission, ordinary, inCut] using admit
+  exact ⟨limits.1, limits.2, cap⟩
+
+omit [Ord Key] [Std.LawfulEqOrd Key] in
+private theorem activeCursor_sound {p : Option (Cursor Key Value)} {e : Event Key Value}
+    {c : Cursor Key Value} : activeCursor p e = some c ↔ p = some c ∧ c.last.iid = e.iid := by
+  cases p <;> simp [activeCursor, Option.filter]
+  constructor
+  · rintro ⟨eq, rfl⟩
+    exact ⟨rfl, eq⟩
+  · rintro ⟨rfl, eq⟩
+    exact ⟨eq, rfl⟩
+
+omit [Ord Key] [Std.LawfulEqOrd Key] in
+private theorem eraseActive_sound {b : Basis} {es : List (Event Key Value)} {e : Event Key Value}
+    (h : eraseActive b es e = true) : e.time ≤ b.seen ∧ e.op.valid = none := by
+  simp only [eraseActive, atAdmission, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨h.1.1.1, (Operation.valid_sound _).mpr h.1.2⟩
+
+omit [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] in
+theorem completeRead_sound {ready : Except ReadFailure Unit}
+    {resolved : Except Refusal (List (Row Key Value))} {rs : List (Row Key Value)} :
+    completeRead ready resolved = .ok rs ↔ ready = .ok () ∧ resolved = .ok rs := by
+  cases ready <;> cases resolved <;> simp [completeRead, Except.mapError]
+
 end RTDB.Core.Temporal

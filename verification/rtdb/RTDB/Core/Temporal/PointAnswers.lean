@@ -276,4 +276,17 @@ theorem point_has_row_iff_winning_put [DecidableEq Key] [Ord Key] [Std.LawfulEqO
     rw [operation, Operation.put.injEq] at rowOperation
     exact ⟨row, inRows, rowIid.trans sameIid, rowOperation.1.symm, validPoint, systemPoint⟩
 
+private theorem eligible_sound [DecidableEq Key] {e : Event Key Value}
+    (h : eligible iid system valid e = true) :
+    e.iid = iid ∧ e.time ≤ system ∧ ∃ s, e.op.valid = some s ∧ s.mem valid := by
+  simpa [eligible, and_assoc, Event.covers_sound] using h
+
+private theorem laterFor_sound [DecidableEq Key] [Ord Key]
+    {events : List (Event Key Value)} {e next : Event Key Value} {b : Basis}
+    (mem : next ∈ laterFor events b e) :
+    next ∈ events ∧ next.iid = e.iid ∧ e.time ≤ next.time ∧ next.time ≤ b.cut := by
+  obtain ⟨live, same, after⟩ := mem_laterFor.mp mem
+  obtain ⟨present, cut, _⟩ := liveEvents_sound live
+  exact ⟨present, same, Event.time_sound after, cut⟩
+
 end RTDB.Core.Temporal
