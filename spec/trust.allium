@@ -1,4 +1,6 @@
 -- allium: 3
+-- Symmetric primitives consume caller-provided keys and nonces.
+-- Their callers own entropy selection and draw failures.
 -- The trust subsystem owns credential validation, principal rights, capability proofs, and signing custody scoping.
 -- Contains no consumer-specific issuer topology and no Store-writer fence grant.
 -- Control may create one immutable terminal revocation for an authenticated Submit principal in its cell.

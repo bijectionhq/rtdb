@@ -4,7 +4,6 @@ use aws_lc_rs::{
     error::Unspecified,
     hkdf::{HKDF_SHA256, KeyType, Salt},
     hmac::{self, HMAC_SHA256},
-    rand::{SecureRandom, SystemRandom},
 };
 use zeroize::Zeroizing;
 
@@ -107,10 +106,6 @@ impl HmacSha256Context {
     }
 }
 
-pub fn fill_random(dest: &mut [u8]) -> Result<(), Unspecified> {
-    SystemRandom::new().fill(dest)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn hmac_sha256_streaming_matches_one_shot_and_fill_random_writes_entropy() {
+    fn hmac_sha256_streaming_matches_one_shot() {
         let key = HmacSha256::new(&[0x42; 32]);
         let one_shot = key.sign(b"hello world");
         let mut ctx = key.context();
@@ -135,9 +130,5 @@ mod tests {
         ctx.update(b"world");
         assert_eq!(ctx.sign(), one_shot);
         assert_ne!(HmacSha256::new(&[0x43; 32]).sign(b"hello world"), one_shot);
-
-        let mut random = [0u8; 32];
-        fill_random(&mut random).unwrap();
-        assert_ne!(random, [0u8; 32]);
     }
 }
