@@ -392,8 +392,38 @@ pub mod family_ingress;
 #[cfg(test)]
 mod tests;
 
+/// An independent reader survives writer replacement. Keep the key and
+/// its cache private to KeyHome, exposing only service or exact puncture.
+#[cfg(feature = "sim")]
+pub struct SimulatedKeyReader {
+    keys: Arc<keyhome::SegmentKeys>,
+    db: logkeeper_contract::DbRef,
+    segment: logkeeper_contract::SegmentId,
+}
+
+#[cfg(feature = "sim")]
+impl SimulatedKeyReader {
+    pub async fn remaining(&self) -> Result<Option<Duration>> {
+        match self.keys.leased_segment_key(self.db.pool.name.as_str(), self.db.db.0, self.segment.0).await {
+            Ok((_, remaining)) => Ok(Some(remaining)),
+            Err(keyhome::Error::Punctured) => Ok(None),
+            Err(error) => Err(Anomaly::from_code(crate::errors::KEY_HOME, format!("Lease read: {error:?}"))),
+        }
+    }
+}
+
 #[cfg(feature = "sim")]
 impl MemoryMedia {
+    pub(crate) async fn lease_orphan(
+        &self, db: &logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+    ) -> Result<SimulatedKeyReader> {
+        let reader = SimulatedKeyReader { keys: self.key_home.segment_keys().await?, db: db.clone(), segment };
+        if !reader.remaining().await?.is_some_and(|left| !left.is_zero() && left <= logkeeper_contract::L_KEY) {
+            return Err(Anomaly::from_code(crate::errors::KEY_HOME, "No live lease before primary retirement"));
+        }
+        Ok(reader)
+    }
+
     /// Create a key-only orphan. No keeper or head ever receives this name.
     /// Only a fresh creation may proceed to the interrupted retirement below.
     pub(crate) async fn create_orphan(

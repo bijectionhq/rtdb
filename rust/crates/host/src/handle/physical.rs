@@ -26,7 +26,7 @@ impl HostHandle {
     /// No method accepts a caller-selected key for deletion.
     pub async fn simulated_interrupt_follows(
         &self, db: &Attachment, media: &crate::memory::MemoryMedia,
-    ) -> Result<Vec<logkeeper_contract::SegmentId>> {
+    ) -> Result<(Vec<logkeeper_contract::SegmentId>, crate::memory::SimulatedKeyReader)> {
         let scope = db.serving_scope();
         let seats = self.simulated_seats(db)?;
         let (active, _) = seats.simulated_writer(scope).await?;
@@ -37,13 +37,14 @@ impl HostHandle {
             ids.push(media.create_orphan(active.db(), version).await?);
         }
         ids.sort_unstable();
+        let reader = media.lease_orphan(active.db(), ids[0]).await?;
         for &id in &ids {
             seats.simulated_register_orphan(scope, id).await?;
             media.interrupt_retirement(active.db().db, id).await?;
         }
         seats.simulated_arm_collection(scope).await?;
         self.simulated_seats(db)?;
-        Ok(ids)
+        Ok((ids, reader))
     }
 
     pub async fn simulated_lease_reader(
