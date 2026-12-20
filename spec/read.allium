@@ -31,6 +31,15 @@
 -- Present also selects the least strictly later start, even when no predecessor exists.
 -- Overlaps selects sample starts inside its half-open interval.
 -- Order by place, series id and signed instant, resuming exclusively under the same cut, scope, overlay and selection.
+-- A derived range index belongs to one resolved series and knowledge cut.
+-- Split an inclusive signed range before any interior right start, retaining both vacant and occupied positions.
+-- Only adjacent, ordered portions of that same selection compose, with the union of their erasure subjects.
+-- Replace the leaf at an equal start and drop covered leaves on removal, preserving the old root for its own cut.
+-- Canonical ordered branches split at the highest differing signed-key bit and suppress unary branches.
+-- A whole branch can supply its ordered commitment only when all starts pass current label, expiry and closure policy.
+-- Resolve heterogeneous attachments down to exact runs and admit every distinct unit before returning evidence.
+-- Keep the authenticated selection bounds and staged recipe even when there are no leaves.
+-- Scan on insufficient coverage or unresolved edits and propagate admission refusal.
 -- An inline series indexes each signed instant by increasing creation version and immutable block slot.
 -- Reject a replacement whose prior incarnation remains unmasked at its creation, and reject mixed object and inline series.
 -- Seek the newest slot created by the cut, then check its retraction at that cut without falling back to an older slot.

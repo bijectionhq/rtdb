@@ -95,9 +95,15 @@ impl AnswerErasure {
 
     pub(crate) fn add_unit_refs(&mut self, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
         for unit in units {
-            if self.units.insert(UnitDigest::of(unit)) {
-                budget.charge(std::mem::size_of::<UnitDigest>() as u64)?;
-            }
+            self.add_unit_digest(UnitDigest::of(unit), budget)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn add_unit_digest(&mut self, unit: UnitDigest, budget: &mut impl Admission) -> Result<()> {
+        if !self.units.contains(&unit) {
+            budget.charge(std::mem::size_of::<UnitDigest>() as u64)?;
+            self.units.insert(unit);
         }
         Ok(())
     }

@@ -1,0 +1,340 @@
+//! Passive derived state of one resolved address at one cut.
+//! Routing uses the highest differing bit in signed order. A subtree wholly inside
+//! a query remains a subtree after restriction, independent of edit or block order.
+use std::sync::Arc;
+
+use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Timestamp, unit_digest::UnitDigest};
+use sha2::{Digest, Sha256};
+
+use super::{Address, Admission, AnswerErasure, PLACE, Sample};
+use crate::instant::Op;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    lo: i64,
+    hi: i64,
+}
+
+impl Span {
+    pub fn new(lo: i64, hi: i64) -> Option<Self> {
+        (lo <= hi).then_some(Self { lo, hi })
+    }
+
+    pub fn split(self, right_start: i64) -> Option<(Self, Self)> {
+        if right_start <= self.lo || right_start > self.hi { return None; }
+        Some((Self { hi: right_start - 1, ..self }, Self { lo: right_start, ..self }))
+    }
+
+    pub fn join(self, right: Self) -> Option<Self> {
+        (self.hi.checked_add(1) == Some(right.lo)).then_some(Self { lo: self.lo, hi: right.hi })
+    }
+
+    fn excludes(self, other: Self) -> bool { other.hi < self.lo || self.hi < other.lo }
+    fn contains(self, other: Self) -> bool { self.lo <= other.lo && other.hi <= self.hi }
+
+    fn depth(self) -> u32 { (self.lo ^ self.hi).leading_zeros() }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Piece {
+    span: Span,
+    hash: [u8; 32],
+}
+
+fn field(hash: &mut Sha256, bytes: &[u8]) {
+    hash.update((bytes.len() as u64).to_be_bytes());
+    hash.update(bytes);
+}
+
+impl Piece {
+    fn leaf(version: Version, sample: &Sample) -> Self {
+        let mut hash = Sha256::new_with_prefix(b"rtdb.instant.leaf/v1\0");
+        hash.update(version.0.to_be_bytes());
+        let at = sample.at_micros;
+        hash.update(at.to_be_bytes());
+        for value in [sample.accepted_micros, sample.expires_micros, sample.expires_after_micros] {
+            hash.update([u8::from(value.is_some())]);
+            if let Some(value) = value { hash.update(value.to_be_bytes()); }
+        }
+        field(&mut hash, &sample.value);
+        field(&mut hash, &sample.label);
+        for unit in &sample.units { field(&mut hash, unit); }
+        Self { span: Span { lo: at, hi: at }, hash: hash.finalize().into() }
+    }
+
+    fn branch(self, right: Self) -> Self {
+        let span = Span { lo: self.span.lo, hi: right.span.hi };
+        let hash = Sha256::new_with_prefix(b"rtdb.instant.branch/v1\0")
+            .chain_update(self.hash).chain_update(right.hash).finalize().into();
+        Self { span, hash }
+    }
+}
+
+/// Sorted scan and indexed restriction use the same canonical radix shape.
+/// Pending separators have strictly increasing prefix lengths (at most 64).
+pub struct Stream {
+    pieces: [Option<Piece>; 65],
+    len: usize,
+}
+
+impl Default for Stream {
+    fn default() -> Self { Self { pieces: [None; 65], len: 0 } }
+}
+
+impl Stream {
+    pub fn push(&mut self, version: Version, sample: &Sample) {
+        self.append(Piece::leaf(version, sample));
+    }
+
+    fn top(&self) -> Piece { self.pieces[self.len - 1].expect("nonempty radix frontier") }
+
+    fn reduce(&mut self) {
+        let right = self.top();
+        self.len -= 1;
+        self.pieces[self.len - 1] = Some(self.top().branch(right));
+    }
+
+    fn append(&mut self, piece: Piece) {
+        if self.len > 0 {
+            let last = self.top().span.hi;
+            assert!(last < piece.span.lo, "series starts must be strictly ordered");
+            let depth = (last ^ piece.span.lo).leading_zeros();
+            while self.len > 1 {
+                let previous = self.pieces[self.len - 2].expect("previous radix piece");
+                if (previous.span.hi ^ self.top().span.lo).leading_zeros() < depth { break; }
+                self.reduce();
+            }
+        }
+        self.pieces[self.len] = Some(piece);
+        self.len += 1;
+    }
+
+    /// The authenticated query supplies the outer bounds and all vacant addresses.
+    /// A physical key with no visible starts equals an absent physical key.
+    pub fn commit(mut self, hash: &mut Sha256, key: &Address) {
+        if self.len == 0 { return; }
+        while self.len > 1 { self.reduce(); }
+        field(hash, &key.0);
+        field(hash, &key.1);
+        hash.update(self.top().hash);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Node {
+    piece: Piece,
+    // None means heterogeneous. A leaf always supplies both exact sets.
+    label: Option<Arc<[u8]>>,
+    units: Option<Arc<[UnitDigest]>>,
+    expires: Option<i64>,
+    live: bool,
+    children: Option<(Arc<Node>, Arc<Node>)>,
+}
+
+impl Node {
+    fn branch(left: Arc<Self>, right: Arc<Self>) -> Arc<Self> {
+        Arc::new(Self {
+            piece: left.piece.branch(right.piece),
+            label: if left.label == right.label { left.label.clone() } else { None },
+            units: if left.units == right.units { left.units.clone() } else { None },
+            expires: left.expires.into_iter().chain(right.expires).min(),
+            live: left.live && right.live,
+            children: Some((left, right)),
+        })
+    }
+
+    fn put(self: &Arc<Self>, leaf: Arc<Self>) -> Arc<Self> {
+        let at = leaf.piece.span.lo;
+        let span = self.piece.span;
+        if (span.lo ^ at).leading_zeros() < span.depth() {
+            return if at < span.lo { Self::branch(leaf, self.clone()) } else { Self::branch(self.clone(), leaf) };
+        }
+        let Some((left, right)) = &self.children else { return leaf };
+        if (span.lo ^ at).leading_zeros() > span.depth() {
+            Self::branch(left.put(leaf), right.clone())
+        } else {
+            Self::branch(left.clone(), right.put(leaf))
+        }
+    }
+
+    fn remove(self: &Arc<Self>, window: Span) -> Option<Arc<Self>> {
+        if window.excludes(self.piece.span) { return Some(self.clone()); }
+        if window.contains(self.piece.span) { return None; }
+        let (left, right) = self.children.as_ref().expect("partial intersection requires a branch");
+        match (left.remove(window), right.remove(window)) {
+            (Some(l), Some(r)) => Some(Self::branch(l, r)),
+            (l, r) => l.or(r),
+        }
+    }
+
+    // Visit maximal covered nodes with a common dependency set. Mixed
+    // attachments descend to smaller runs, never to stored sample payloads.
+    fn visit(&self, window: Span, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<bool>) -> Result<bool> {
+        if window.excludes(self.piece.span) { return Ok(true); }
+        if window.contains(self.piece.span) && let Some(units) = &self.units {
+            return visit(self, units);
+        }
+        let (left, right) = self.children.as_ref().expect("leaves have exact dependencies");
+        Ok(left.visit(window, visit)? && right.visit(window, visit)?)
+    }
+}
+
+/// Clones share immutable subtrees. Install alongside the corresponding
+/// resolved slots, and discard or rebuild on rewind, replacement and purge.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Index(Option<Arc<Node>>);
+
+impl Index {
+    pub fn put(&mut self, version: Version, sample: &Sample) {
+        let leaf = Arc::new(Node {
+            piece: Piece::leaf(version, sample),
+            label: Some(Arc::from(sample.label.as_slice())),
+            units: Some(sample.units.iter().map(|u| UnitDigest::of(u)).collect()),
+            expires: sample.expires_micros,
+            live: sample.expires_after_micros.is_none_or(|offset| offset > 0),
+            children: None,
+        });
+        self.0 = Some(match &self.0 { Some(root) => root.put(leaf), None => leaf });
+    }
+
+    pub fn remove(&mut self, lo: i64, hi: i64) {
+        if let Some(window) = Span::new(lo, hi) {
+            self.0 = self.0.as_ref().and_then(|root| root.remove(window));
+        }
+    }
+
+    pub fn apply(&mut self, version: Version, op: &Op) {
+        if let Op::Put(sample) = op {
+            self.put(version, sample);
+        } else if let Some((lo, hi)) = op.extent() {
+            self.remove(lo, hi);
+        }
+    }
+
+    /// Only for the represented cut with no pending edits on this address.
+    /// A failed policy proof leaves custody untouched for the full scan.
+    #[allow(clippy::too_many_arguments)]
+    pub fn cover(
+        &self, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+        place: &[u8], closed: impl Fn(&UnitDigest) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
+    ) -> Result<Option<Stream>> {
+        let mut stream = Stream::default();
+        let (Some(root), Some(window)) = (&self.0, Span::new(lo, hi)) else { return Ok(Some(stream)) };
+        let admitted = root.visit(window, &mut |node, units| {
+            let label = match visibility {
+                None => None,
+                Some(PLACE) => Some(place),
+                Some(_) => node.label.as_deref(),
+            };
+            Ok(node.live && node.expires.is_none_or(|end| time.0 < end)
+                && access.admits(label) && !units.iter().any(&closed))
+        })?;
+        if !admitted { return Ok(None); }
+        root.visit(window, &mut |node, units| {
+            for &unit in units { erasure.add_unit_digest(unit, budget)?; }
+            stream.append(node.piece);
+            Ok(true)
+        })?;
+        Ok(Some(stream))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::Workspace;
+
+    fn sample(at_micros: i64) -> Sample {
+        Sample {
+            at_micros, accepted_micros: Some(3), expires_after_micros: None, expires_micros: None,
+            value: vec![8], label: vec![9], units: [vec![1; 8]].into(),
+        }
+    }
+
+    fn digest(stream: Stream) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        stream.commit(&mut hash, &(vec![1], vec![2]));
+        hash.finalize().into()
+    }
+
+    fn cover(index: &Index, lo: i64, hi: i64) -> Stream {
+        index.cover(lo, hi, Timestamp(4), RowAccess::All, None, &[], |_| false,
+            &mut AnswerErasure::default(), &mut Workspace::unlimited()).unwrap().unwrap()
+    }
+
+    #[test]
+    fn signed_restrictions_and_adjacent_covers_match_sorted_scan() {
+        let keys = [i64::MIN, -9, -8, -1, 0, 1, 3, 5, 6, 8, i64::MAX];
+        let mut index = Index::default();
+        for at in keys.into_iter().rev() { index.put(Version(7), &sample(at)); }
+        for lo in keys {
+            for hi in keys {
+                let Some(span) = Span::new(lo, hi) else { continue };
+                let mut scan = Stream::default();
+                for at in keys {
+                    if lo <= at && at <= hi { scan.push(Version(7), &sample(at)); }
+                }
+                let expected = digest(scan);
+                assert_eq!(digest(cover(&index, lo, hi)), expected);
+                for mid in keys {
+                    let Some((a, b)) = span.split(mid) else { continue };
+                    assert_eq!(a.join(b), Some(span));
+                    let mut joined = Stream::default();
+                    for part in [a, b] {
+                        index.0.as_ref().unwrap().visit(part, &mut |node, _| {
+                            joined.append(node.piece);
+                            Ok(true)
+                        }).unwrap();
+                    }
+                    assert_eq!(digest(joined), expected);
+                }
+            }
+        }
+        assert!(Span::new(-1, -1).unwrap().join(Span::new(1, 1).unwrap()).is_none());
+        assert!(Span::new(0, i64::MAX).unwrap().join(Span::new(i64::MIN, -1).unwrap()).is_none());
+        assert_eq!(digest(cover(&index, 9, 10)), digest(Stream::default()));
+    }
+
+    #[test]
+    fn replacement_and_span_update_preserve_old_root_and_distinguish_origin() {
+        let mut index = Index::default();
+        for at in [-1, 0, 1] { index.put(Version(2), &sample(at)); }
+        let held = index.clone();
+        let before = digest(cover(&index, -1, 1));
+        index.apply(Version(3), &Op::Put(sample(0)));
+        assert_ne!(before, digest(cover(&index, -1, 1)));
+        assert_eq!(before, digest(cover(&held, -1, 1)));
+        index.apply(Version(4), &Op::Span { from: -1, to: Some(1) });
+        assert_eq!(digest(cover(&index, -1, 1)), digest(cover(&held, 1, 1)));
+        index.apply(Version(5), &Op::Point(1));
+        assert_eq!(index, Index::default());
+    }
+
+    #[test]
+    fn unseen_closure_expiry_and_labels_require_fallback_before_custody() {
+        let mut index = Index::default();
+        index.put(Version(1), &sample(0));
+        let mut last = sample(10);
+        last.expires_micros = Some(6);
+        last.units = [vec![2; 8]].into();
+        last.label = vec![3];
+        index.put(Version(1), &last);
+        let unit = UnitDigest::of(&[2; 8]);
+        let labels = [vec![9]].into();
+        let mut held = AnswerErasure::default();
+        let mut budget = Workspace::unlimited();
+        for (now, access, close) in [(6, RowAccess::All, false), (5, RowAccess::Labels(&labels), false), (5, RowAccess::All, true)] {
+            assert!(index.cover(0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,
+                &mut held, &mut budget).unwrap().is_none());
+            assert_eq!(held, AnswerErasure::default());
+            assert_eq!(budget.peak(), 0);
+        }
+        assert!(index.cover(0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
+            &mut held, &mut Workspace::new(0)).is_err());
+        assert_eq!(held, AnswerErasure::default());
+        assert!(index.cover(0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
+            &mut held, &mut budget).unwrap().is_some());
+        assert!(held.intersects(|u| *u == unit, |_, _| false));
+        assert_eq!(budget.charged(), 2 * std::mem::size_of::<UnitDigest>() as u64);
+    }
+}

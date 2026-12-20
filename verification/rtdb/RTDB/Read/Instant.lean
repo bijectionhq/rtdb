@@ -6,6 +6,74 @@ namespace RTDB.Read.Instant
 
 open RTDB.Transaction.Instant
 
+namespace Range
+
+variable {α : Type}
+
+/-- Entries include origin and attachments. A vacancy is an observed none.
+Both sides have already resolved edits and policy at their respective cuts. -/
+def agrees (a b : Int → Option α) (lo hi : Int) : Prop :=
+  ∀ i, lo ≤ i → i ≤ hi → a i = b i
+
+theorem split_join (a b : Int → Option α) (lo mid hi : Int)
+    (left : lo ≤ mid) (right : mid ≤ hi) :
+    agrees a b lo hi ↔ agrees a b lo (mid - 1) ∧ agrees a b mid hi := by
+  constructor
+  · intro h
+    exact ⟨fun i l r => h i l (by omega), fun i l r => h i (by omega) r⟩
+  · rintro ⟨l, r⟩ i low high
+    by_cases h : i < mid
+    · exact l i low (by omega)
+    · exact r i (by omega) high
+
+def depends (a : Int → Option α) (attached : α → Prop) (lo hi : Int) : Prop :=
+  ∃ i x, lo ≤ i ∧ i ≤ hi ∧ a i = some x ∧ attached x
+
+theorem custody_join (a : Int → Option α) (attached : α → Prop) (lo mid hi : Int)
+    (left : lo ≤ mid) (right : mid ≤ hi) :
+    depends a attached lo hi ↔
+      depends a attached lo (mid - 1) ∨ depends a attached mid hi := by
+  constructor
+  · rintro ⟨i, x, l, r, hx, hu⟩
+    by_cases h : i < mid
+    · exact Or.inl ⟨i, x, l, by omega, hx, hu⟩
+    · exact Or.inr ⟨i, x, by omega, r, hx, hu⟩
+  · rintro (⟨i, x, l, r, hx, hu⟩ | ⟨i, x, l, r, hx, hu⟩)
+    · exact ⟨i, x, l, by omega, hx, hu⟩
+    · exact ⟨i, x, by omega, r, hx, hu⟩
+
+/-- A point replacement and a span removal are the same overwrite law.
+Only the surviving exterior can still distinguish the old maps. -/
+def overwrite (a : Int → Option α) (first last : Int) (value : Option α) (i : Int) :=
+  if first ≤ i ∧ i ≤ last then value else a i
+
+theorem update (a b : Int → Option α) (first last lo hi : Int) (value : Option α) :
+    agrees (overwrite a first last value) (overwrite b first last value) lo hi ↔
+      ∀ i, lo ≤ i → i ≤ hi → ¬ (first ≤ i ∧ i ≤ last) → a i = b i := by
+  constructor
+  · intro h i l r outside
+    simpa [overwrite, outside] using h i l r
+  · intro h i l r
+    by_cases inside : first ≤ i ∧ i ≤ last
+    · simp [overwrite, inside]
+    · simpa [overwrite, inside] using h i l r inside
+
+theorem missed_seam :
+    let a := fun _ : Int => (none : Option Nat)
+    let b := fun i : Int => if i = 0 then some 1 else (none : Option Nat)
+    agrees a b (-1) (-1) ∧ agrees a b 1 1 ∧ ¬ agrees a b (-1) 1 := by
+  dsimp only
+  refine ⟨?_, ?_, ?_⟩
+  · intro i l r
+    simp [show i ≠ 0 by omega]
+  · intro i l r
+    simp [show i ≠ 0 by omega]
+  · intro h
+    have impossible := h 0 (by decide) (by decide)
+    simp at impossible
+
+end Range
+
 /-- The order on the selected map is the order of its signed microsecond keys. -/
 def predecessor (present : Int → Prop) (t x : Int) : Prop :=
   present x ∧ x ≤ t ∧ ∀ y, present y → y ≤ t → y ≤ x

@@ -12,6 +12,8 @@ use crate::{
 };
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
+pub mod range;
+
 pub type Timeline = BTreeMap<i64, (Version, Sample)>;
 pub type Address = (Vec<u8>, Vec<u8>);
 
