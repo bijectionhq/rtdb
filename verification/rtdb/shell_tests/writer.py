@@ -2062,12 +2062,26 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("multi-replay", law, original, (replacement,))
 
-    def test_retained_replay_rejects_decoding_past_the_selected_end(self):
-        bounded = "let mut records = self.records_for_replay(from..=end);"
-        self.check_rejected_replacements(
-            "multi-replay", "open bounds each retained frame by the selected end before decoding it",
-            bounded, (bounded.replace("..=end", "..=Lsn(u64::MAX)"),),
-        )
+    def test_retained_replay_requires_every_evidenced_position(self):
+        for original, mutant in (
+            ("_ => self.records_for_replay(range.clone()),", "_ => self.probe_for_replay(*range.start()),"),
+            ("*range.start() >= base", "*range.start() <= base"),
+            ("required = required.max(head);", "required = target;"),
+            ("(next..=head, Pass::Head)", "(next..=next, Pass::Head)"),
+            ("Err(ScanError::Gap) => return Err(segment_log_error(SegmentLogError::Unavailable)),",
+             "Err(ScanError::Gap) => return Ok((floor, decoded, RetainedEnd::Complete)),"),
+        ):
+            self.check_rejected_replacements(
+                "multi-replay", "retained replay requires the entire evidenced range and sealed predecessors",
+                original, (mutant,),
+            )
+        for original, mutant in (
+            ("seen.max(head)", "head"),
+            ("probe && next.records.is_empty() && next.head < expected", "next.records.is_empty()"),
+        ):
+            self.check_rejected_replacements(
+                "multi-replay", "only a probe can finish below the requested position", original, (mutant,),
+            )
         ordered = "if !replay_order::admits_page_position(current.floor.0, current.head.0, end.0, expected.0, at.0) {"
         self.check_rejected_replacements(
             "multi-replay", "the shared scan validates each position against its page and selected end",
@@ -3041,7 +3055,7 @@ class WriterShellTests(ShellCase):
     def test_a_trimmed_replay_requires_a_root_or_the_adjacent_fork_basis(self):
         law = "a trimmed prefix needs a published root or a fork basis at its floor"
         for original, mutants in (
-            ("let root = publications.last().cloned();", ("let root = publications.first().cloned();",)),
+            ("let root = publications.last().cloned().map", ("let root = publications.first().cloned().map",)),
             ("decoded.first().filter(|first| first.at == floor)", ("decoded.first()",)),
             ("fork.catalog().through.0.checked_add(1) == Some(floor.0)", ("true",)),
             ("if root.is_none() && forked.is_none() && floor != Lsn(1) {",

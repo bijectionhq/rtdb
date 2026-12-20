@@ -37,7 +37,7 @@ impl Records<'_> {
     /// The retained floor observed by the read that supplied the most recent record.
     pub fn floor(&self) -> Option<Lsn> { self.floor }
 
-    /// The committed head evidenced by the read that supplied the most recent record.
+    /// The greatest committed head evidenced by any record in this scan.
     pub fn head(&self) -> Option<Lsn> { self.head }
 }
 
@@ -49,7 +49,7 @@ impl Stream for Records<'_> {
         match std::task::ready!(this.scan.as_mut().poll_next(cx)) {
             Some(Ok((record, (floor, head)))) => {
                 this.floor = Some(floor);
-                this.head = Some(head);
+                this.head = Some(this.head.map_or(head, |seen| seen.max(head)));
                 Poll::Ready(Some(Ok(record)))
             }
             Some(Err(error)) => Poll::Ready(Some(Err(error))),
@@ -61,13 +61,18 @@ impl Stream for Records<'_> {
 impl SegmentLog {
     /// Reads the entire inclusive range in order, or stops at the first unreadable position.
     pub fn records(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
-        records_from(range, |from, limit| self.page(from, limit, OpeningPurpose::Read))
+        records_from(Demand::Through(range), |from, limit| self.page(from, limit, OpeningPurpose::Read))
     }
 
     /// Reads the ordered replay input after keeper verification and record custody.
     /// The caller checks predecessor admission before using the trust carrier's body.
     pub fn records_for_replay(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
-        records_from(range, |from, limit| self.page(from, limit, OpeningPurpose::OrderedReplay))
+        records_from(Demand::Through(range), |from, limit| self.page(from, limit, OpeningPurpose::OrderedReplay))
+    }
+
+    /// Only an empty page below an unpromised position can end a tail probe.
+    pub(super) fn probe_for_replay(&self, at: Lsn) -> Records<'_> {
+        records_from(Demand::Probe(at), |from, limit| self.page(from, limit, OpeningPurpose::OrderedReplay))
     }
 
     /// Finds the first record the transaction predicate accepts.
@@ -96,11 +101,21 @@ struct ScanPage {
     records: std::vec::IntoIter<(Lsn, Bytes)>,
 }
 
-fn records_from<'a, Read, Reading>(range: RangeInclusive<Lsn>, read: Read) -> Records<'a>
+enum Demand {
+    Through(RangeInclusive<Lsn>),
+    Probe(Lsn),
+}
+
+fn records_from<'a, Read, Reading>(demand: Demand, read: Read) -> Records<'a>
 where
     Read: FnMut(Lsn, usize) -> Reading + Send + 'a,
     Reading: Future<Output = SegmentLogResult<Page>> + Send + 'a,
 {
+    let probe = matches!(demand, Demand::Probe(_));
+    let range = match demand {
+        Demand::Through(range) => range,
+        Demand::Probe(at) => at..=at,
+    };
     let (start, end) = range.into_inner();
     let cursor = (start <= end).then_some(start);
     let scan = stream::try_unfold((read, cursor, None::<ScanPage>), move |(mut read, cursor, mut page)| async move {
@@ -117,6 +132,9 @@ where
             }
             if expected < next.floor {
                 return Err(ScanError::Trimmed { floor: next.floor });
+            }
+            if probe && next.records.is_empty() && next.head < expected {
+                return Ok(None);
             }
             // A page's head is the commit evidence of the quorum that answered its read, which another quorum, or a
             // keeper restarted since, can report lower (Logkeeper K7). Every record already supplied stays committed;
@@ -159,7 +177,7 @@ mod tests {
 
     fn scan(start: u64, end: u64, pages: impl IntoIterator<Item = (u64, SegmentLogResult<Page>)>) -> Records<'static> {
         let mut pages: VecDeque<_> = pages.into_iter().collect();
-        records_from(Lsn(start)..=Lsn(end), move |at, limit| {
+        records_from(Demand::Through(Lsn(start)..=Lsn(end)), move |at, limit| {
             let (expected, answer) = pages.pop_front().expect("only the requested pages are read");
             assert_eq!(at, Lsn(expected));
             assert_eq!(limit, (end - expected).min(PAGE_SIZE as u64 - 1) as usize + 1);
@@ -224,8 +242,21 @@ mod tests {
         let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, page(1, 2, &[2])), (3, page(1, 3, &[3]))]);
         for at in 1..=3 {
             assert!(matches!(records.next().await, Some(Ok((Lsn(position), _))) if position == at));
+            assert_eq!(records.head(), Some(Lsn(3)));
         }
         assert!(records.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn only_an_empty_probe_below_the_requested_position_can_finish_early() {
+        let probe = |head, positions: &'static [u64]| records_from(Demand::Probe(Lsn(4)), move |at, limit| {
+            assert_eq!((at, limit), (Lsn(4), 1));
+            ready(page(1, head, positions))
+        });
+        assert!(probe(3, &[]).next().await.is_none());
+        assert_eq!(probe(4, &[]).next().await, Some(Err(ScanError::Gap)));
+        assert_eq!(probe(5, &[5]).next().await, Some(Err(ScanError::Gap)));
+        assert_eq!(scan(4, 4, [(4, page(1, 3, &[]))]).next().await, Some(Err(ScanError::Gap)));
     }
 
     #[tokio::test]

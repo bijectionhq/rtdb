@@ -28,25 +28,32 @@ impl SegmentLog {
         &self, target: Lsn, decode: impl Fn(Lsn, &[u8]) -> Result<T>,
     ) -> Result<(Lsn, Vec<Retained<T>>, RetainedEnd)> {
         let mut floor = Lsn(1);
+        let mut required = target;
         'restart: loop {
             let newest_base = self.seat().map(|seat| seat.stand().segment.genesis.base);
             let mut decoded = Vec::new();
-            let mut range = floor..=target;
+            let mut range = floor..=required;
             let mut pass = Pass::Target;
             loop {
-                let mut records = self.records_for_replay(range.clone());
+                // Every position before the newest base is covered by a seal.
+                let mut records = match pass {
+                    Pass::Probe if newest_base.is_some_and(|base| *range.start() >= base) =>
+                        self.probe_for_replay(*range.start()),
+                    _ => self.records_for_replay(range.clone()),
+                };
                 while let Some(record) = records.next().await {
                     let (lsn, bytes) = match record {
                         Ok(record) => record,
                         Err(ScanError::Trimmed { floor: trimmed }) => match replay_order::after_trim(floor.0, None, target.0, trimmed.0) {
                             replay_order::TrimProgress::Restart => {
+                                if let Some(head) = records.head() {
+                                    required = required.max(head);
+                                }
                                 floor = trimmed;
                                 continue 'restart;
                             }
                             _ => return Err(segment_log_error(SegmentLogError::Trimmed { base: trimmed })),
                         },
-                        // The head a later quorum reports can be lower (Logkeeper K7): past the target, the scan ends there.
-                        Err(ScanError::Gap) if pass != Pass::Target => return Ok((floor, decoded, RetainedEnd::Complete)),
                         Err(ScanError::Gap) => return Err(segment_log_error(SegmentLogError::Unavailable)),
                         Err(ScanError::Regressed) => return Err(log_regressed("the retained history moved backwards during recovery")),
                         Err(ScanError::Read(SegmentLogError::Extension { at, kind })) => return Ok((floor, decoded, RetainedEnd::Extension { at, kind })),
@@ -64,10 +71,17 @@ impl SegmentLog {
                 // Past the target, read on to the head a page evidenced, and when a sealed segment ends before a
                 // newer segment in the stand, probe the next segment so its head is read too. A target pass that read
                 // nothing (a target at `floor - 1`) first probes the next position for head evidence.
-                let end = *range.end().max(&target);
+                if pass == Pass::Probe && records.head().is_none() {
+                    return Ok((floor, decoded, RetainedEnd::Complete));
+                }
+                let end = *range.end().max(&required);
+                required = end;
                 let Some(next) = end.0.checked_add(1).map(Lsn) else { return Ok((floor, decoded, RetainedEnd::Complete)) };
                 (range, pass) = match (pass, records.head()) {
-                    (Pass::Target | Pass::Probe, Some(head)) if head > end => (next..=head, Pass::Head),
+                    (Pass::Target | Pass::Probe, Some(head)) if head > end => {
+                        required = head;
+                        (next..=head, Pass::Head)
+                    }
                     (Pass::Target, None) => (next..=next, Pass::Probe),
                     _ if newest_base.is_some_and(|base| next <= base) => (next..=next, Pass::Probe),
                     _ => return Ok((floor, decoded, RetainedEnd::Complete)),
