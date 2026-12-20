@@ -175,7 +175,9 @@ impl IndexedChangeWindow {
     /// Attach affirmative coverage only within the witnessed prefix. A shorter row page defers the terminal frame.
     pub fn frontier(&self, cut: TimedCut) -> Option<(RegistryPin, Option<RegistryPin>)> {
         let after = self.opening.pin.cut.basis;
-        if cut.basis.database_id() != after.database_id() || cut.basis < after || cut.basis > self.through.basis {
+        if after.order(cut.basis).is_none_or(std::cmp::Ordering::is_gt)
+            || cut.basis.order(self.through.basis).is_none_or(std::cmp::Ordering::is_gt)
+        {
             return None;
         }
         let pin = RegistryPin { cut, digest: self.opening.pin.digest };
@@ -285,4 +287,24 @@ impl WitnessInterest {
     pub fn drained(&self, position: u64, partial: bool, observed: u64) -> bool {
         self.rows.is_none() || position > observed || (position == observed && !partial)
     }
+}
+
+#[test]
+fn registry_frontier_requires_both_bounds_on_the_same_database_line() {
+    use rtdb_value::coord::Cut;
+
+    let cut = |id, position| TimedCut { basis: Cut::new([id; 16], position), system_time: Timestamp(10) };
+    let mut window = IndexedChangeWindow {
+        opening: RegistrySnapshot::new(cut(1, 3), BTreeMap::new()),
+        through: cut(1, 5),
+        changed: None,
+    };
+    assert!(window.frontier(cut(1, 2)).is_none());
+    assert!(window.frontier(cut(1, 3)).is_some());
+    assert!(window.frontier(cut(1, 5)).is_some());
+    assert!(window.frontier(cut(1, 6)).is_none());
+    assert!(window.frontier(cut(2, 4)).is_none());
+    window.through = cut(2, 5);
+    assert!(window.frontier(cut(1, 4)).is_none());
+    assert!(window.frontier(cut(2, 4)).is_none());
 }
