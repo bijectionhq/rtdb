@@ -16,7 +16,12 @@ use crate::{
     seek::AggregateFields,
 };
 
-pub(crate) type GroupInputs = BTreeMap<BTreeMap<String, Value>, i64>;
+type Fields = BTreeMap<String, Value>;
+pub(crate) type GroupInputs = BTreeMap<(GroupKey, Fields), i64>;
+
+pub(crate) fn input_group(keys: &[String], fields: &Fields) -> GroupKey {
+    GroupKey::from_values(keys.iter().map(|name| fields.get(name).cloned().unwrap_or(Value::Null)).collect())
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoveredInputs {
@@ -103,27 +108,27 @@ impl SummaryWitness {
 type GroupDelta = BTreeMap<BTreeMap<String, Value>, i128>;
 
 fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], deltas: Option<GroupDelta>) -> bool {
-    let group = |fields: &BTreeMap<String, Value>| GroupKey::from_values(
-        keys.iter().map(|name| fields.get(name).cloned().unwrap_or(Value::Null)).collect(),
-    );
-    let affected: BTreeSet<_> = deltas.iter().flat_map(|changes| changes.iter())
-        .filter(|(_, rows)| **rows != 0).map(|(fields, _)| group(fields)).collect();
-    if affected.is_empty() { return patch_counts(inputs, deltas, |_| true); }
+    let Some(deltas) = deltas else { return false; };
+    let changes: BTreeMap<_, _> = deltas.into_iter().filter(|(_, rows)| *rows != 0)
+        .map(|(fields, rows)| ((input_group(keys, &fields), fields), rows)).collect();
+    if changes.is_empty() { return true; }
+    let affected: BTreeSet<_> = changes.keys().map(|(group, _)| group.clone()).collect();
 
-    // Include every surviving input of an affected group, including the
-    // runner-up exposed by a minimum retraction. Other groups are unchanged.
+    // The empty field map is the inclusive lower bound even for a global
+    // count. Preserve tuple order within a group, including losing extrema.
     let answer = |inputs: &GroupInputs| {
         let mut state = Workspace::unlimited();
         let mut aggregate = AggregateFold::new(keys, measures);
-        for (fields, rows) in inputs {
-            if affected.contains(&group(fields)) {
+        for group in &affected {
+            for ((candidate, fields), rows) in inputs.range((group.clone(), Fields::new())..) {
+                if candidate != group { break; }
                 aggregate.push_repeated(fields, LiveRows::new(*rows)?, &mut state).ok()?;
             }
         }
         Some(aggregate.finish())
     };
     let Some(before) = answer(inputs) else { return false; };
-    patch_counts(inputs, deltas, |next| answer(next).is_some_and(|after| after == before))
+    patch_counts(inputs, Some(changes), |next| answer(next).is_some_and(|after| after == before))
 }
 
 impl SummaryMatch for SummaryWitness {
@@ -173,16 +178,20 @@ mod tests {
     use bincode::Options;
     use rtdb_index_witness::witness::witness_encoding;
 
+    fn seed(keys: &[String], rows: impl IntoIterator<Item = (Fields, i64)>) -> GroupInputs {
+        rows.into_iter().map(|(fields, n)| ((input_group(keys, &fields), fields), n)).collect()
+    }
+
     #[test]
     fn quiet_replacement_changes_which_minimum_a_later_retraction_exposes() {
         let fields = |n| BTreeMap::from([("n".into(), Value::Int64(n))]);
-        let mut inputs = GroupInputs::from([(fields(1), 1), (fields(2), 1)]);
+        let mut inputs = seed(&[], [(fields(1), 1), (fields(2), 1)]);
         let measures = [Measure::Min("n".into())];
         assert!(!maintain_groups(&mut inputs, &[], &measures, None));
         assert!(maintain_groups(&mut inputs, &[], &measures, Some(GroupDelta::new())));
         let replacement = [(fields(2), -1), (fields(3), 1)].into();
         assert!(maintain_groups(&mut inputs, &[], &measures, Some(replacement)));
-        let replaced = GroupInputs::from([(fields(1), 1), (fields(3), 1)]);
+        let replaced = seed(&[], [(fields(1), 1), (fields(3), 1)]);
         assert_eq!(inputs, replaced);
         assert!(!maintain_groups(&mut inputs, &[], &measures, Some([(fields(1), -1)].into())));
         assert_eq!(inputs, replaced);
@@ -191,11 +200,44 @@ mod tests {
     #[test]
     fn moving_a_last_member_rechecks_even_when_the_global_count_is_constant() {
         let fields = |n| BTreeMap::from([("group".into(), Value::Int64(n))]);
-        let mut inputs = GroupInputs::from([(fields(1), 1), (fields(2), 1)]);
+        let mut inputs = seed(&["group".into()], [(fields(1), 1), (fields(2), 1)]);
         let before = inputs.clone();
         let delta = [(fields(1), -1), (fields(2), 1)].into();
         assert!(!maintain_groups(&mut inputs, &["group".into()], &[Measure::Count], Some(delta)));
         assert_eq!(inputs, before);
+    }
+
+    #[test]
+    fn indexed_replacements_match_a_full_fold_and_roll_back_across_groups() {
+        let keys = ["g".into()];
+        let measures = [Measure::Min("v".into()), Measure::Max("v".into()), Measure::Count];
+        let row = |g, v| Fields::from([("g".into(), Value::Int64(g)), ("v".into(), Value::Int64(v))]);
+        let full = |rows: &BTreeMap<Fields, i64>| {
+            let mut fold = AggregateFold::new(&keys, &measures);
+            for (fields, count) in rows {
+                fold.push_repeated(fields, LiveRows::new(*count).unwrap(), &mut Workspace::unlimited()).unwrap();
+            }
+            fold.finish()
+        };
+        let mut rows: BTreeMap<_, _> = (0..128).flat_map(|g| [(row(g, 1), 2), (row(g, 3), 1)]).collect();
+        let mut inputs = seed(&keys, rows.clone());
+        let before = full(&rows);
+        for g in [3, 117] {
+            rows.insert(row(g, 1), 1);
+            rows.insert(row(g, 2), 1);
+        }
+        let delta = [(row(117, 2), 1), (row(3, 1), -1), (row(117, 1), -1), (row(3, 2), 1)];
+        assert_eq!(before, full(&rows));
+        assert!(maintain_groups(&mut inputs, &keys, &measures, Some(delta.into())));
+        assert_eq!(inputs, seed(&keys, rows.clone()));
+        for invalid in [-2, i128::MAX] {
+            let delta = [(row(3, 1), -1), (row(117, 1), invalid)];
+            assert!(!maintain_groups(&mut inputs, &keys, &measures, Some(delta.into())));
+            assert_eq!(inputs, seed(&keys, rows.clone()));
+        }
+        rows.remove(&row(117, 1));
+        assert_ne!(before, full(&rows));
+        assert!(!maintain_groups(&mut inputs, &keys, &measures, Some([(row(117, 1), -1)].into())));
     }
 
     #[test]

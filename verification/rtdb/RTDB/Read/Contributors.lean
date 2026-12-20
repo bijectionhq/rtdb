@@ -1,0 +1,56 @@
+import RTDB.Read.Maintenance
+
+set_option autoImplicit false
+
+namespace RTDB.Read.Contributors
+
+open RTDB.Read.Maintenance
+
+variable {Row Key Group Answer : Type} [DecidableEq Group]
+
+/-- A tuple occurs only in the run of its projected group.
+The full tuple remains the secondary key, so projecting is lossless. -/
+def run (group : Key → Group) (seed : Bag Key) (g : Group) : Bag Key :=
+  fun k => if group k = g then seed k else 0
+
+theorem recover (group : Key → Group) (seed : Bag Key) (k : Key) :
+    run group seed (group k) k = seed k := by
+  simp [run]
+
+/-- Replacing just the runs with nonzero net changes yields the complete
+new index, even if an old run disappears or a new one was absent. -/
+theorem replace_exact (w : Row → Key → Int) (group : Key → Group)
+    (before after : List Row) (d : Delta Row) (h : Covers before after d)
+    (hit : Group → Bool) (complete : ∀ g, affected w group d g → hit g = true) :
+    (fun g => if hit g then run group (patch w (derive w before) d) g
+              else run group (derive w before) g) = run group (derive w after) := by
+  rw [← patch_exact w before after d h]
+  funext g k
+  by_cases yes : hit g = true
+  · simp [yes]
+  by_cases member : group k = g
+  · have same : derive w d.added k = derive w d.removed k := by
+      by_contra changed
+      exact yes (complete g ⟨k, member, changed⟩)
+    simp [yes, run, member, patch, same]
+  · simp [yes, run, member]
+
+/-- Locality follows from the actual restriction operation for any observation
+of one run, including nonlinear distinct counts and extrema. -/
+theorem compare_runs (w : Row → Key → Int) (group : Key → Group)
+    (fold : Group → Bag Key → Answer) (before after : List Row) (d : Delta Row)
+    (h : Covers before after d)
+    (quiet : ∀ g, affected w group d g →
+      fold g (run group (patch w (derive w before) d) g) =
+      fold g (run group (derive w before) g)) :
+    (fun g => fold g (run group (derive w after) g)) =
+    (fun g => fold g (run group (derive w before) g)) := by
+  refine quiet_exact w group (fun g bag => fold g (run group bag g)) ?_ before after d h quiet
+  intro g x y agree
+  apply congrArg (fold g)
+  funext k
+  by_cases member : group k = g
+  · simp [run, member, agree k member]
+  · simp [run, member]
+
+end RTDB.Read.Contributors

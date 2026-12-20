@@ -496,6 +496,8 @@ entity TypedRead {
     -- For each complete admitted signed commit, the live matcher combines every selected sign before comparing the summary dependency.
     -- A grouped witness maintains the multiplicity of each admitted field tuple, removing zero counts.
     -- A complete empty delta preserves the witness, while an unavailable interval or undecodable input requires a fresh read.
+    -- The ordered section seed charges one group prefix per retained tuple and indexes by the fold's group order followed by the full tuple.
+    -- Each nonzero consolidated change seeks its group run without scanning unrelated runs.
     -- Recompute every affected group from all its surviving inputs, including previously losing extrema.
     -- A quiet comparison installs the changed dependencies even if the answer stayed equal.
     -- An invalid count, failed comparison or changed answer leaves the prior grouped inputs intact and requires rechecking.

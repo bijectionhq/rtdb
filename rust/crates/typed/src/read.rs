@@ -2134,10 +2134,10 @@ fn aggregate_page(
         };
         return Ok((answer, footprint));
     }
-    let mut groups = match &query.shape {
+    let (mut groups, group_keys) = match &query.shape {
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
-            Some(AggregateFold::new(group_by, measures)),
-        Shape::Count | Shape::CompleteCount => None,
+            (Some(AggregateFold::new(group_by, measures)), group_by.as_slice()),
+        Shape::Count | Shape::CompleteCount => (None, &[][..]),
         _ => unreachable!(),
     };
     let mut count = 0u64;
@@ -2236,17 +2236,22 @@ fn aggregate_page(
                         if rows > 0 && groups.is_some() {
                             let rows = i64::try_from(rows).map_err(|_| invalid_count())?;
                             let live = LiveRows::new(rows).ok_or_else(invalid_count)?;
-                            if let Some(input) = group_inputs.get_mut(&prefix.fields) {
+                            type InputKey = (crate::query::tuple_expr::GroupKey, BTreeMap<String, TypedValue>);
+                            let entry = workspace::entry_bytes::<InputKey, i64>() as u64;
+                            let bytes = workspace::checked_add_bytes(entry, workspace::checked_fields_bytes(&prefix.fields)?)?;
+                            let bytes = group_keys.iter().try_fold(bytes, |total, name| {
+                                let value = prefix.fields.get(name).unwrap_or(&TypedValue::Null);
+                                workspace::checked_add_bytes(total, value.held_bytes() as u64)
+                            })?;
+                            budget.charge(bytes)?;
+                            let group = crate::summary_witness::input_group(group_keys, &prefix.fields);
+                            let key = (group, prefix.fields.clone());
+                            if let Some(input) = group_inputs.get_mut(&key) {
                                 *input = input.checked_add(rows).ok_or_else(invalid_count)?;
+                                drop(key);
+                                budget.release(bytes);
                             } else {
-                                let entry = u64::try_from(workspace::entry_bytes::<BTreeMap<String, TypedValue>, i64>())
-                                    .map_err(|_| workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
-                                let bytes = workspace::checked_add_bytes(
-                                    entry,
-                                    workspace::checked_fields_bytes(&prefix.fields)?,
-                                )?;
-                                budget.charge(bytes)?;
-                                group_inputs.insert(prefix.fields.clone(), rows);
+                                group_inputs.insert(key, rows);
                             }
                             selected_rows.push((&prefix.fields, live));
                         }

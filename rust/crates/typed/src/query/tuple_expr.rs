@@ -533,7 +533,7 @@ pub fn compare_key(left: &[Value], right: &[Value]) -> Ordering {
 /// Shared across snapshot folding (`MeasureFold::CountDistinct`), incremental
 /// maintenance (`MaintainedRelation`), and group-key indexing so snapshot and
 /// maintained operators always agree on value equality.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RelationValue(pub Value);
 
 impl RelationValue {
@@ -574,7 +574,7 @@ impl Ord for RelationValue {
 /// [`compare_values`], ensuring numerically equal cross-scale decimals
 /// (`12.5` vs `12.50`) collapse into one group in both snapshot and maintained
 /// operators.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct GroupKey(pub Vec<RelationValue>);
 
 impl GroupKey {
