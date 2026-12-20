@@ -350,20 +350,20 @@ impl<'a> Reads<'a> {
 
     /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
     /// erase left of it once it covered a unit the receipt depends on.
-    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<super::receipts::Retained<ReceiptRow>>> {
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<super::receipts::Retained<(ReceiptRow, u64, Timestamp)>>> {
         use rtdb_fold_persisted::persisted::ReceiptVersion;
         use super::receipts::Retained;
         self.held(ReadKey::Receipt { anchor, namespace, key: key.as_bytes().to_vec() })?;
-        let cells = match self.set.receipt(anchor, namespace.as_ref(), key.as_bytes())? {
+        let (cells, position, system_time) = match self.set.receipt(anchor, namespace.as_ref(), key.as_bytes())? {
             None => return Ok(None),
             Some(ReceiptVersion::Redacted { position, system_time }) => return Ok(Some(Retained::Redacted { position, system_time })),
-            Some(ReceiptVersion::Body(cells)) => cells,
+            Some(ReceiptVersion::Body { cells, position, system_time }) => (cells, position, system_time),
         };
         let row = ReceiptRow::from_cells(cells)?;
         if (row.anchor, row.namespace, &row.key) != (anchor, namespace, key) {
             return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
         }
-        Ok(Some(Retained::Body(row)))
+        Ok(Some(Retained::Body((row, position, system_time))))
     }
 
     /// The system time of the last batch at or below `position`, from `rtdb$batches` or the live tail.

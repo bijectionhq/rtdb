@@ -181,12 +181,20 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
             "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown());
     }
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
-    let retained = row.try_map(|row| {
+    let retained = row.try_map(|(row, position, system_time)| {
         let stored = StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())?;
         if stored.receipt.key != row.key || stored.receipt_namespace != row.namespace
             || !meta.contains_origin(stored.receipt.basis)
         {
             return Err(invalid_record());
+        }
+        // Direct adapter answers, including frameless firing refusals, are
+        // staged at the decision itself. A valid older basis in this lineage
+        // does not authenticate a body transplanted into another event.
+        if (stored.receipt.adapter.is_some() || retired_sources_evidence(&stored.receipt).is_some())
+            && (stored.receipt.basis.position() != position || stored.receipt.system_time != system_time)
+        {
+            return Err(invalid_record().with_prior_use_unknown());
         }
         Ok(stored)
     })?;

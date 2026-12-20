@@ -446,7 +446,7 @@ fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![redacted], at: Timestamp(4) });
     assert_eq!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Redacted { position: 7, system_time: Timestamp(1) }));
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![row.clone()], at: Timestamp(4) });
-    assert!(matches!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Body(_))));
+    assert!(matches!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Body { position: 7, system_time: Timestamp(1), .. })));
     let deleted = StoredEvent { operation: StoredOperation::DELETE, ..row };
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: deleted.iid, events: vec![deleted], at: Timestamp(4) });
     assert_eq!(reads.receipt(anchor, None, key).unwrap(), None, "a deleted row is absent, a redacted one never is");

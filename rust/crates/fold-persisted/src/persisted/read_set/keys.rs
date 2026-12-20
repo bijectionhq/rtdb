@@ -116,7 +116,7 @@ pub(super) struct ReceiptRead {
 /// What a receipt row shows at a cut: its body, or only its occupancy once erasure redacted it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ReceiptVersion<'a> {
-    Body(&'a StructFields<Value>),
+    Body { cells: &'a StructFields<Value>, position: u64, system_time: Timestamp },
     /// A family erase closed a unit the receipt depends on (`spec/erasure.allium` `ReceiptsRedactWhatErasureCovers`): the
     /// body is gone, yet the row still occupies its key, recorded at `position` and `system_time` (which its retention
     /// runs from), so a retry never reads it as absent.
@@ -131,7 +131,9 @@ impl ReceiptRead {
             .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
             .find(|event| event.valid_time.contains(self.at))?;
         match &event.operation {
-            StoredOperation::Put(cells) => Some(ReceiptVersion::Body(cells)),
+            StoredOperation::Put(cells) => Some(ReceiptVersion::Body {
+                cells, position: event.header().version().transaction_version().0, system_time: event.system_from,
+            }),
             StoredOperation::Redacted => Some(ReceiptVersion::Redacted {
                 position: event.header().version().transaction_version().0, system_time: event.system_from,
             }),

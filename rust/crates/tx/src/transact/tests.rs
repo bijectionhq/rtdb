@@ -2136,6 +2136,33 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     assert_eq!(stale_error.code, rtdb_fold_persisted::errors::READ_SET_CUT);
     assert!(stale_error.prior_use_unknown());
     let mut admission = read_admission(4 << 20)?;
+    // Both claimed origins are inside this head. Neither answers for
+    // the event that actually carries the row.
+    for (claimed, time) in [(1, Timestamp(30)), (3, Timestamp(29))] {
+        let cut = Cut { basis: Basis::new(database, 3), system_time: Timestamp(30) };
+        let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+            head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
+        )?;
+        let forged = StoredReceipt {
+            receipt: Receipt {
+                key: absent_key.clone(), basis: Basis::new(database, claimed), system_time: time,
+                outcome: Outcome::Refused { error: firing_sources_retired() }, erasure: None,
+                ..receipt(absent_key.as_bytes())
+            },
+            fingerprint, receipt_namespace: None, publication_intent: None, anchor: Place::Home,
+        };
+        forged.row(&BTreeSet::new())?.append(cut, &mut buffer)?;
+        let live = head.live().apply(&buffer.stage()?)?;
+        let wrong = HeadState::from_parts((**head.catalog()).clone(), Arc::new(head.meta.advance(cut)?),
+            live, head.snapshot().lineage_keys().clone())?;
+        let state = TransactState::new(wrong, Arc::clone(&budget));
+        let keys = BTreeSet::from([TransactState::receipt_read_key(&absent_key, None)]);
+        let reads = prefetch(state.head(), &buffers, &keys, state.cut(), &mut admission).await?;
+        let error = state.anchored_tx_status(&reads, &absent_key, None, Place::Home,
+            ReceiptMatch::AdapterFingerprint(fingerprint)).err().unwrap();
+        assert_eq!(error.code, crate::errors::INVALID_RESOLVED_TRANSACTION);
+        assert!(error.prior_use_unknown());
+    }
     let first = BTreeSet::from([TransactState::receipt_read_key(&live_key, None)]);
     let reads = prefetch(&head, &buffers, &first, original.cut(), &mut admission).await?;
     let status = |digest| original.anchored_tx_status(&reads, &live_key, None, Place::Home, ReceiptMatch::AdapterFingerprint(digest));

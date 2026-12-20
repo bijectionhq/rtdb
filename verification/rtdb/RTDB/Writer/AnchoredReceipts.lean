@@ -215,4 +215,26 @@ theorem at_home_it_is_today_s_receipt (ids : Ids B K Iid) (tag payload : List B)
   refine ⟨rfl, rfl, ?_, rfl⟩
   simp [stagedIid, receiptAnchor, iidAt, anchoredId]
 
+/-- The selected event supplies its own transaction version and system_from.
+The body is optional because redaction retains only occupancy.
+The caller uses the scoped key, including the authenticated namespace. -/
+def adapterOrigin [DecidableEq K] (key : K) (fingerprint : List B)
+    (event : Nat × Int) (body : Option (K × List B × (Nat × Int))) : Option (Nat × Int) := do
+  let (stored, digest, origin) ← body
+  if stored = key ∧ digest = fingerprint ∧ origin = event then some origin else none
+
+theorem anchored_origin [DecidableEq K] (ids : Ids B K Iid) (anchor : Place B) (key : K)
+    (formed : anchor.WellFormed) (sixteen : (ids.home key).length = 16) (separated : Separated ids anchor key)
+    (fingerprint : List B) (event answer : Nat × Int) (body : Option (K × List B × (Nat × Int))) :
+    stagedIid ids (anchoredId ids anchor key) key = some (readIid ids anchor key) ∧
+    (adapterOrigin key fingerprint event body = some answer ↔
+      body = some (key, fingerprint, event) ∧ answer = event) := by
+  refine ⟨a_receipt_is_read_where_it_is_written ids anchor key formed sixteen separated, ?_⟩
+  rcases body with _ | ⟨stored, digest, origin⟩
+  · simp [adapterOrigin]
+  · by_cases same : stored = key ∧ digest = fingerprint ∧ origin = event
+    · obtain ⟨rfl, rfl, rfl⟩ := same
+      simp [adapterOrigin, eq_comm]
+    · simp [adapterOrigin, same]
+
 end RTDB.Writer.AnchoredReceipts

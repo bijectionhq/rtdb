@@ -743,6 +743,9 @@ rule DeferBeforeWindowOpens {
 }
 
 rule ReplayRecordedReceipt {
+    -- For adapter decisions the visible receipt event supplies its transaction position and system time independently of the body.
+    -- A different body origin, even another valid predecessor under the same key and fingerprint, leaves prior use unknown.
+    -- This comparison includes recorded firing refusals and survives repacking without retaining the old physical page.
     -- A matching retry key returns its durable recorded receipt without re-applying.
     -- The writer compares retained Submit and terminal Publish receipts before fresh generation, serving scope, incarnation, enrollment or reservation admission applies.
     -- A stale order after a miss leaves prior use of the key indeterminate and keeps the original typed reason.
