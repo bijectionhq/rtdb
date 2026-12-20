@@ -4915,6 +4915,72 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
             &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
         assert_eq!(opened.cut(), restored.recorded_answers[0].as_ref().unwrap().witness().cut());
+
+        // History.RestoreLink keeps the first hole even when a later cap
+        // lies above it. Delay the collector until the replacement serves.
+        let first_marker = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
+        clock.store(400, Ordering::SeqCst);
+        let cap = submit_typed!(&writer, epoch, 3, vec![note_write(b"k", Some("changed"))]);
+        assert!(matches!(cap.adapter, Some(Evidence::Applied { .. })));
+        clock.store(500, Ordering::SeqCst);
+        let second = submit_typed!(&writer, epoch, 4, vec![note_write(b"k", None)]);
+        assert!(matches!(second.adapter, Some(Evidence::Applied { .. })));
+        writer.flush().await.unwrap();
+        clock.store(600, Ordering::SeqCst);
+        writer.restore_to(cap.system_time).await.unwrap();
+        let second_marker = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
+        assert!(first_marker < cap.basis.position() && cap.basis.position() < second.basis.position());
+        writer.flush().await.unwrap();
+        drop((driver, writer));
+        cell.past_lease();
+        clock.store(700, Ordering::SeqCst);
+        let successor = Arc::new(cell.writer(id, 2).await);
+        assert_ne!(successor.adapter_writer().await.unwrap().epoch, epoch);
+        let head = successor.applied_head().await.unwrap();
+        let last = head.meta.restores().last().unwrap();
+        assert_eq!((last.at, last.previous_marker), (second_marker, Some(first_marker)));
+        let reader = HostedDatabase::new(DatabaseHandle::open(successor), cell.memory.clone());
+        let read = |at| reader.adapter_read(
+            vec![notes_query(Shape::Count)], at, AdapterReadEvidence::None, &scope, &cancel, false,
+        );
+        for (position, marker) in [(removed.basis.position(), first_marker), (second.basis.position(), second_marker)] {
+            let error = read(Some(position)).await.err().expect("replacement exposed an undone count");
+            assert_eq!(error.code.name, rtdb_value::error::CUT_UNDONE);
+            assert_eq!(error.context["restored-marker"], marker);
+        }
+        for position in [receipt.basis.position(), cap.basis.position()] {
+            let (surviving, _) = read(Some(position)).await.unwrap();
+            assert_eq!(surviving.cut.basis.position(), position);
+            assert_eq!(surviving.answers[0].answer, first.answers[0].answer);
+        }
+
+        let (delayed, _) = read(None).await.unwrap();
+        let replacement_tokens = reader.read_tokens();
+        // Keep the original question and incarnation fixed across disposal.
+        let (before, _) = replacement_tokens.open_held_answer_witness(
+            &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        ).await.unwrap();
+        assert_eq!(before.cut(), opened.cut());
+        cell.purge_held_answers(id, |_| {
+            judged.fetch_add(1, Ordering::SeqCst);
+            Ok(true)
+        }).await.unwrap();
+        assert_eq!(judged.load(Ordering::SeqCst), 3);
+        let stale = delayed.hold_answer(&replacement_tokens, delayed.recorded_answers[0].as_ref().unwrap()).await.unwrap_err();
+        assert_eq!(stale.code, AnswerReadToken::invalid().code);
+        let missing = replacement_tokens.open_held_answer_witness(
+            &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        ).await.err().expect("pre-replacement witness survived purge");
+        assert_eq!(missing.code, AnswerReadToken::invalid().code);
+        let (fresh, _) = read(None).await.unwrap();
+        assert_eq!(fresh.cut, delayed.cut);
+        assert_eq!(fresh.answers[0].answer, restored.answers[0].answer);
+        let held = fresh.hold_answer(&replacement_tokens, fresh.recorded_answers[0].as_ref().unwrap()).await.unwrap();
+        let head = reader.adapter_witness_head().await.unwrap();
+        let reopened = replacement_tokens.open_held_answer_witness(
+            &held.sealed, Some(&held.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        ).await.unwrap();
+        assert_eq!(reopened.cut(), fresh.recorded_answers[0].as_ref().unwrap().witness().cut());
     });
 }
 
