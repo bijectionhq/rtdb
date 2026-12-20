@@ -264,7 +264,7 @@ theorem stable {before after : Log.View (Database.Slot V)} (growth : before.Grow
     {i : Nat} {slot : Database.Slot V} (seen : before.history[i]? = some slot) :
     after.history[i]? = some slot ∧ classify after.history i slot = classify before.history i slot := by
   obtain ⟨suffix, same⟩ := growth.1
-  have inside := (List.getElem?_eq_some_iff.mp seen).1
+  obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp seen
   rw [← same, List.getElem?_append_left inside]
   refine ⟨seen, ?_⟩
   have water : admits (before.history ++ suffix) i = admits before.history i := by

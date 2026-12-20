@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/log/src/segment_log/commitment.rs"],
       "require": {
-        "the signed count and predecessor bound every page before opening": "(?s)fn packet_page.*?page.committed < last.*?page.records.is_empty.*?from[.]0[.][.]=last[.]0.*?fn open_frame_batch.*?let count = batch.commits[(][)].len[(][)].*?while openings.len[(][)] < count.*?seal.previous_last.0 [+] openings.len[(][)] as u64 [+] 1.*?packet_page[(]&page, from, seal.last[)][?].*?openings.push.*?SealedFrames::from_validated"
+        "the signed count and predecessor bound every page before opening": "(?s)fn require_packet_head.*?committed < last.*?Refusal::Busy.*?fn packet_page.*?require_packet_head[(]page.committed, last[)][?].*?page.records.is_empty.*?from[.]0[.][.]=last[.]0.*?fn open_frame_point.*?require_packet_head[(]page.committed, seal.last[)][?].*?fn open_frame_batch.*?let count = batch.commits[(][)].len[(][)].*?while openings.len[(][)] < count.*?seal.previous_last.0 [+] openings.len[(][)] as u64 [+] 1.*?packet_page[(]&page, from, seal.last[)][?].*?openings.push.*?SealedFrames::from_validated"
       }
     },
     {

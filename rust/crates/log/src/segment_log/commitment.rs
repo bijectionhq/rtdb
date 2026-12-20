@@ -194,17 +194,20 @@ impl FrameBatchError {
     }
 }
 
+/// After plain_batch authenticated the signed end, a weaker quorum (K7)
+/// cannot establish NotFound: that would let a retained read infer loss.
+fn require_packet_head(committed: Lsn, last: Lsn) -> std::result::Result<(), FrameBatchError> {
+    if committed < last {
+        return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::Busy));
+    }
+    Ok(())
+}
+
 /// A short page may advance only a contiguous prefix of the outstanding packet.
-/// A weaker quorum can withhold the packet, but cannot certify a partial opening.
 fn packet_page(
     page: &logkeeper_contract::Page, from: Lsn, last: Lsn,
 ) -> std::result::Result<(), FrameBatchError> {
-    if page.committed < from {
-        return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound));
-    }
-    if page.committed < last {
-        return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::Busy));
-    }
+    require_packet_head(page.committed, last)?;
     if page.records.is_empty()
         || !page.records.iter().map(|(at, _)| at.0).eq((from.0..=last.0).take(page.records.len()))
     {
@@ -470,10 +473,7 @@ impl crate::DatabaseLog {
             return Err(invalid().into());
         }
         let page = self.segments.read(segment, at, 1).await.map_err(FrameBatchError::Keeper)?;
-        if page.committed < at {
-            return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound));
-        }
-        if page.committed < seal.last { return Err(invalid().into()); }
+        require_packet_head(page.committed, seal.last)?;
         let (_, record) = page.records.first().filter(|(position, _)| *position == at).ok_or_else(invalid)?;
         let replication = self.verifier.replication();
         let (_, verified, path) = verify_stored_frame(segment, at, record, &batch, replication)?;
@@ -539,9 +539,10 @@ mod tests {
         for positions in [&[][..], &[5], &[4, 6], &[4, 4], &[4, 6, 5], &[4, 5, 6, 7]] {
             assert!(!accepts(9, positions));
         }
-        assert!(!accepts(5, &[4, 5]));
-        assert!(matches!(packet_page(&page(3, &[]), Lsn(4), Lsn(6)),
-            Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound))));
+        for weaker in [page(3, &[]), page(5, &[4, 5])] {
+            assert!(matches!(packet_page(&weaker, Lsn(4), Lsn(6)),
+                Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::Busy))));
+        }
         let end = u64::MAX;
         assert!(packet_page(&page(end, &[end]), Lsn(end), Lsn(end)).is_ok());
     }
