@@ -148,6 +148,112 @@ theorem page_custody (prior page rest : List α) (attached : α → Prop) :
     · exact ⟨x, List.mem_append.mpr (Or.inr (List.mem_append.mpr (Or.inl hx))), hu⟩
     · exact ⟨x, List.mem_append.mpr (Or.inr (List.mem_append.mpr (Or.inr hx))), hu⟩
 
+/-- The gap walk consults a committed entry only outside the union of masks.
+The staged stream starts from vacancy, even when its last image is withheld. -/
+def splice (t : Int) (old : Option α) (ops : List (Op α)) : Option α :=
+  if ops.any (covers t) then ops.foldl (applyOp t) none else old
+
+theorem untouched (t : Int) (old : Option α) (ops : List (Op α))
+    (miss : ops.any (covers t) = false) :
+    ops.foldl (applyOp t) old = old := by
+  induction ops with
+  | nil => rfl
+  | cons op ops ih =>
+    cases h : covers t op with
+    | true => simp [h] at miss
+    | false =>
+      have skip : applyOp t old op = old := by simp [applyOp, h]
+      rw [List.foldl_cons, skip]
+      exact ih (by simpa [h] using miss)
+
+theorem splice_exact (t : Int) (old : Option α) (ops : List (Op α)) :
+    splice t old ops = ops.foldl (applyOp t) old := by
+  unfold splice
+  cases h : ops.any (covers t) with
+  | true => exact masked_base t ops none old h
+  | false => exact (untouched t old ops h).symm
+
+/-- Only the surviving gaps require equality of committed images.
+The converse uses the empty continuation, before any policy hides a row. -/
+theorem future_gaps (a b : Int → Option α) (lo hi : Int) (ops : List (Op α)) :
+    (∀ later : List (Op α), agrees
+      (fun t => later.foldl (applyOp t) (splice t (a t) ops))
+      (fun t => later.foldl (applyOp t) (splice t (b t) ops)) lo hi) ↔
+    ∀ t, lo ≤ t → t ≤ hi → ops.any (covers t) = false → a t = b t := by
+  constructor
+  · intro equal t l r miss
+    simpa [splice, miss] using equal [] t l r
+  · intro gaps later t l r
+    cases h : ops.any (covers t) with
+    | true => simp [splice, h]
+    | false => simp [splice, h, gaps t l r h]
+
+/-- Recover a retained prefix, replay its suffix and any further committed
+history, then project staged starts and apply policy only to the winner. -/
+theorem splice_reload (t : Int) (old : Option α)
+    (prefix suffix future : List (Commit α)) (ops : List (Op α))
+    (policy : Option α → Option α) :
+    policy (splice t ((history t).run future
+      ((history t).run suffix ((history t).run prefix old))) ops) =
+    policy (ops.foldl (applyOp t) ((history t).run ((prefix ++ suffix) ++ future) old)) := by
+  rw [splice_exact, checkpoint t old (prefix ++ suffix) future, checkpoint t old prefix suffix]
+
+theorem splice_at_cut (t : Int) (v : Logkeeper.Catalog.CutView.View)
+    (s : List (Commit α)) (hf : v.floor ≤ v.cut) (hh : v.cut ≤ v.head)
+    (ops : List (Op α)) :
+    (live t v s).map (fun old => splice t old ops) =
+      some (ops.foldl (applyOp t) (((history t).readCut Commit.version v.cut s) none)) := by
+  rw [live_at_cut t v s hf hh, Option.map_some, splice_exact]
+
+theorem put_source (t : Int) (ops : List (Op α)) (old : Option α) (x : α)
+    (winner : ops.foldl (applyOp t) old = some x) :
+    old = some x ∨ ∃ at_, Op.put at_ x ∈ ops := by
+  induction ops generalizing old with
+  | nil => exact Or.inl winner
+  | cons op ops ih =>
+    rw [List.foldl_cons] at winner
+    rcases ih _ winner with h | ⟨k, hk⟩
+    · by_cases hit : covers t op = true
+      · cases op with
+        | put k row =>
+          have eq : row = x := by simpa [applyOp, hit] using h
+          subst row
+          exact Or.inr ⟨k, List.mem_cons.mpr (Or.inl rfl)⟩
+        | point k => simp [applyOp, hit] at h
+        | span l r => simp [applyOp, hit] at h
+      · exact Or.inl (by simpa [applyOp, hit] using h)
+    · exact Or.inr ⟨k, List.mem_cons.mpr (Or.inr hk)⟩
+
+/-- Recipe custody already includes the units of every surviving staged
+image, so only visible committed gaps can add another dependency. -/
+theorem splice_custody (a : Int → Option α) (ops : List (Op α))
+    (lo hi : Int) (visible attached : α → Prop) :
+    let recipe := ∃ k x, Op.put k x ∈ ops ∧ attached x
+    (recipe ∨ depends (fun t => splice t (a t) ops) (fun x => visible x ∧ attached x) lo hi) ↔
+    (recipe ∨ ∃ t x, lo ≤ t ∧ t ≤ hi ∧ ops.any (covers t) = false ∧
+      a t = some x ∧ visible x ∧ attached x) := by
+  intro recipe
+  constructor
+  · rintro (held | ⟨t, x, l, r, hx, hv, hu⟩)
+    · exact Or.inl held
+    cases mask : ops.any (covers t) with
+    | false => exact Or.inr ⟨t, x, l, r, mask, by simpa [splice, mask] using hx, hv, hu⟩
+    | true =>
+      have won : ops.foldl (applyOp t) none = some x := by simpa [splice, mask] using hx
+      rcases put_source t ops none x won with impossible | ⟨k, hk⟩
+      · cases impossible
+      · exact Or.inl ⟨k, x, hk, hu⟩
+  · rintro (held | ⟨t, x, l, r, mask, hx, hv, hu⟩)
+    · exact Or.inl held
+    · exact Or.inr ⟨t, x, l, r, by simpa [splice, mask] using hx, hv, hu⟩
+
+/-- A withheld equal-start replacement is observably different from
+discarding the replacement before masking the committed start. -/
+theorem withheld_winner :
+    let showRow := fun x : Option Nat => if x = some 2 then none else x
+    showRow (splice 3 (some 1) [.put 3 2]) ≠ showRow (splice 3 (some 1) []) := by
+  decide
+
 end Range
 
 /-- The order on the selected map is the order of its signed microsecond keys. -/
