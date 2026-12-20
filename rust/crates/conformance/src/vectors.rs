@@ -1797,7 +1797,7 @@ impl Fixture {
     }
 
     fn total_frames(&self) -> Vec<Vector> {
-        let make = |name, table, on_expire, moving| {
+        let make = |name, table, on_expire, moving: bool| {
             let mut def = self.def(table);
             def.indexes.push(total_index(on_expire));
             def.valid_mode = (moving).into();
