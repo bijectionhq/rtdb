@@ -5788,7 +5788,8 @@ fn a_cursor_enrollment_is_charged_to_its_account_and_refused_by_its_quota_before
     let after = ChangeCursor::Commit(Version(1));
     let census = rtdb_history::history_pin::PinAccount::of(b"census", 1);
     db.enroll_cursor(after, 1, b"reader", Timestamp(3), Some(census)).unwrap();
-    let refused = db.enroll_cursor(after, 2, b"reader", Timestamp(3), Some(census)).unwrap_err();
+    let refused = db.enroll_cursor(after, 2, b"reader", Timestamp(3), Some(census))
+        .err().expect("The second cursor exceeds the census quota");
     assert_eq!(rtdb_history::history_pin::refused_account(&refused), Some(census.id), "the account's quota refuses, naming the account");
     assert_eq!(rtdb_history::history_pin::refused_class(&refused), None, "the read class is not what refused");
     db.enroll_cursor(after, 3, b"reader", Timestamp(3), Some(rtdb_history::history_pin::PinAccount::of(b"query", 1))).unwrap();
