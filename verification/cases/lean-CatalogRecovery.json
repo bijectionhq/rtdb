@@ -13,7 +13,7 @@
       "order": 306,
       "name": "lean-catalog-recovery-baseline",
       "expect": {
-        "axiom_reports": 29
+        "axiom_reports": 35
       }
     },
     {
@@ -21,7 +21,9 @@
       "name": "lean-catalog-recovery-forget-pending",
       "expect": {
         "failed_theorems": [
-          "checkpoint_roundtrip"
+          "checkpoint_roundtrip",
+          "cold_reopen_selects_rewrite",
+          "cold_faults_refused"
         ]
       },
       "mutations": [

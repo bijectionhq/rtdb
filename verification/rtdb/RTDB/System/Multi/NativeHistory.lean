@@ -1690,7 +1690,7 @@ theorem restore_exact (row : Nat → R) (digest : Nat) (decode : R → Option Se
     simp [compact, observe, id]
   change (if project (observe id (compact (observe id {} (.publish id 11)) true) (.cover id 11 12)) then
     some (record row digest (.afterSwap [.current])) else none) = _
-  rw [pending, if_pos accepted]
+  rw [pending, ite_eq_left accepted]
 
 theorem refused_or_withheld (row : Nat → R) :
     let p := some (Section.publish ⟨3, 37⟩ 43)

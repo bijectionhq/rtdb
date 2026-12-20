@@ -782,11 +782,11 @@ private def selected (s : Storage) (scope : Nat) : Option Access := do
   let summary ← (reopen («seal» next)).archive.head?
   return readRun s scope 2 2 summary run
 
-example : stepCold { basis with ledger := [(1, 1)] } uploads initial 3 winner = none ∧
+theorem cold_reopen_selects_rewrite : stepCold { basis with ledger := [(1, 1)] } uploads initial 3 winner = none ∧
     selected rewritten 1 = some (.opened { run with name := 9, descriptor := 209 }) ∧
     selected rewritten 2 = some (.opened run) := by decide
 
-example : selected { rewritten with manifests := fun _ => none } 1 = some .manifestMissing ∧
+theorem cold_faults_refused : selected { rewritten with manifests := fun _ => none } 1 = some .manifestMissing ∧
     selected { rewritten with manifests := fun _ => some [] } 1 = some .manifestMismatch ∧
     selected { rewritten with metadata := fun _ => none } 1 = some .metadataMissing ∧
     selected { rewritten with metadata := fun _ => some 202 } 1 = some .metadataMismatch ∧

@@ -534,7 +534,8 @@ def LeaseWindow (attempt : Nat → Option (Nat × Nat)) : Prop :=
 
 theorem lease_window_match {attempt : Nat → Option (Nat × Nat)} (window : LeaseWindow attempt) :
     ∃ i < 8, ∃ tag, attempt i = some (tag, tag) := by
-  by_contra missed
+  apply Classical.byContradiction
+  intro missed
   have conflict : ∀ i, i < 8 → ∃ read current, attempt i = some (read, current) ∧
       read < current ∧ i < current ∧ current < 8 := by
     intro i
@@ -774,7 +775,8 @@ def ProviderBudget (run : Run) (poll : Nat → Prop)
 private theorem uncharged_interval {loss cut : Nat → Nat} {n : Nat}
     (budget : loss (cut n) < loss (cut 0) + n) :
     ∃ i < n, loss (cut (i+1)) ≤ loss (cut i) := by
-  by_contra all
+  apply Classical.byContradiction
+  intro all
   have spent : ∀ i ≤ n, loss (cut 0) + i ≤ loss (cut i) := by
     intro i
     induction i with
@@ -794,7 +796,7 @@ example (run : Run) (loss : Nat → Nat) :
   rintro ⟨budget, _, charge, _⟩
   have spent := charge 0 (by decide) (by decide) (.inl ⟨rfl, rfl⟩)
   simp only [id] at budget
-  omega
+  exact Nat.not_lt_of_ge spent budget
 
 /-- At the comparison cut a lost request can either stutter or close
 the primary. The queue, seat and previous observer can be identical. -/
@@ -845,12 +847,13 @@ theorem joint_retirement_progress {run : Run} {p healed : Nat}
   have ordered (j k : Nat) (le : j ≤ k) (last : k ≤ n) : cut j ≤ cut k := by
     induction le with
     | refl => exact Nat.le_refl _
-    | @step k _ ih => exact Nat.le_trans (ih (by omega)) (turns k (by omega)).1.le
+    | @step k _ ih => exact Nat.le_trans (ih (by omega)) (Nat.le_of_lt (turns k (by omega)).1)
   have lo := ordered 0 i (by omega) (by omega)
   have hiCut := ordered (i+1) n (by omega) (by omega)
   obtain ⟨width, provider⟩ := turns i hi
   refine ⟨cut (i+1), hiCut, stable _ (by omega) ?_⟩
-  by_contra lag
+  apply Classical.byContradiction
+  intro lag
   have openAt (t : Nat) (ht : t ≤ cut (i+1)) : (run.h t).secondary ≠ .retired := by
     intro retired
     have adv := (run.monotone ht).2
@@ -886,8 +889,10 @@ theorem joint_retirement_progress {run : Run} {p healed : Nat}
       | @step u hu ih =>
         intro bound
         have same : (run.h (u+1)).secondary = (run.h u).secondary := by
-          by_contra different
-          exact flat u (by omega) (by omega) (charge u (by omega) (by omega)
+          apply Classical.byContradiction
+          intro different
+          have started : cut i ≤ u := Nat.le_trans began (Nat.le_trans first (Nat.le_trans second hu))
+          exact flat u started (by omega) (charge u (Nat.le_trans lo started) (by omega)
             (.inr ⟨different, openAt _ bound⟩))
         exact same.trans (ih (by omega))
     have copy := terminal_copy (openAt inspect (by omega))
