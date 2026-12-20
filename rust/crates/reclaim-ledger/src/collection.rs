@@ -3986,6 +3986,18 @@ mod tests {
             lease_deadline: until(300 + MAX_RETIRED_KEY_LEASES as i64 + 5),
         }]);
         assert!(collapsed.holds_unbounded(w250));
+
+        let later = 300 + MAX_RETIRED_KEY_LEASES as i64 + 5;
+        records.record_retired_key_leases(db, &[
+            RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(later - 1) },
+        ], None).await.unwrap();
+        let reopened = records.retired_key_leases(db).await.unwrap();
+        assert_eq!(reopened.max_deadline(), Some(until(later)));
+        assert!(reopened.holds_unbounded(witness_at(later - 1).await));
+        let elapsed = witness_at(later).await;
+        assert!(!reopened.holds_unbounded(elapsed));
+        records.register_segment_lease(db, SegmentId(17), Lsn(3), Lsn(5)).await.unwrap();
+        assert!(records.retired_key_leases(db).await.unwrap().holds_unbounded(elapsed));
     }
 
     #[tokio::test]

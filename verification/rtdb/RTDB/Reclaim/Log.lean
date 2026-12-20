@@ -492,6 +492,126 @@ theorem every_reader_expired {run : Run} {answer previous upper duration lower :
   intro start member
   exact cached_key_expired (bounded start member) release
 
+/-- Count intervening writes to this unsealed lease row, starting at zero.
+Each submitted tagged replace records the count at GET and at comparison.
+The counts are proof coordinates, never a comparison of opaque tags.
+After the first match there is no obligation to issue more operations. -/
+def LeaseWindow (attempt : Nat → Option (Nat × Nat)) : Prop :=
+  ∀ i, i < 8 →
+    (∀ j, j < i → ∃ read current, attempt j = some (read, current) ∧ read < current) →
+    ∃ read current, attempt i = some (read, current) ∧ read ≤ current ∧ current < 8 ∧
+      ∀ j earlier last, j < i → attempt j = some (earlier, last) → last ≤ read
+
+theorem lease_window_match {attempt : Nat → Option (Nat × Nat)} (window : LeaseWindow attempt) :
+    ∃ i < 8, ∃ tag, attempt i = some (tag, tag) := by
+  by_contra missed
+  have conflict : ∀ i, i < 8 → ∃ read current, attempt i = some (read, current) ∧
+      read < current ∧ i < current ∧ current < 8 := by
+    intro i
+    induction i using Nat.strongRecOn with
+    | ind i ih =>
+      intro inside
+      obtain ⟨read, current, sent, ordered, bounded, serial⟩ := window i inside (by
+        intro j before
+        obtain ⟨a, b, call, stale, _⟩ := ih j before (by omega)
+        exact ⟨a, b, call, stale⟩)
+      have stale : read < current := by
+        have ne : read ≠ current := by
+          intro same
+          subst current
+          exact missed ⟨i, inside, read, sent⟩
+        omega
+      refine ⟨read, current, sent, stale, ?_, bounded⟩
+      by_cases zero : i = 0
+      · omega
+      obtain ⟨a, b, call, _, spent, _⟩ := ih (i-1) (by omega) (by omega)
+      have := serial (i-1) a b (by omega) call
+      omega
+  obtain ⟨_, _, _, _, spent, bounded⟩ := conflict 7 (by decide)
+  omega
+
+/-- A responsive provider need only apply a delivered conditional copy
+when its observed secondary still matches. A race can consume revision
+space instead. No reply from the sender is used. -/
+theorem joint_retirement_progress {run : Run} {p s healed : Nat}
+    (seen : observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
+    (hp : p ≤ healed) (hs : s ≤ healed)
+    (clean : ∀ t, healed ≤ t → (run.h t).damaged = false)
+    (target : Nat) (polled : Nat → Nat → Prop)
+    (scans : ∀ start, healed ≤ start → (run.h start).secondary ≠ .retired →
+      ∃ finish, start ≤ finish ∧
+        ((∀ u, start ≤ u → u ≤ finish → (run.h u).secondary = (run.h start).secondary) →
+          ServicedScan target start polled))
+    (responsive : ∀ retry, healed ≤ retry → polled target retry →
+      ∃ inspect send, retry ≤ inspect ∧ inspect ≤ send ∧
+        (Copy (run.h inspect).secondary (run.h retry).primary →
+          (run.h send).secondary = (run.h inspect).secondary →
+          (run.h (send+1)).secondary = (run.h retry).primary)) :
+    ∃ done, ∀ a b, done ≤ a → done ≤ b → retirementAfter run done (some (a, b)) := by
+  refine scheduled_retry_samples seen hp hs clean target polled ?_ ?_
+  · intro t ht enabled start later
+    by_cases moved : ∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary
+    · exact Or.inl moved
+    have same (u : Nat) (after : t ≤ u) : (run.h u).secondary = (run.h t).secondary :=
+      Classical.byContradiction fun ne => moved ⟨u, after, ne⟩
+    have lag : (run.h start).secondary ≠ .retired := by
+      intro terminalAt
+      rw [← same start later, terminalAt] at enabled
+      cases enabled
+    obtain ⟨_, _, scan⟩ := scans start (by omega) lag
+    exact Or.inr (scan fun u hu _ => (same u (by omega)).trans (same start later).symm)
+  intro t ht enabled
+  refine ⟨t, Nat.le_refl _, ?_⟩
+  intro retry later called
+  obtain ⟨inspect, send, first, second, applyCopy⟩ :=
+    responsive retry (Nat.le_trans ht later) called
+  by_cases moved : ∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary
+  · exact Or.inl moved
+  have same (u : Nat) (after : t ≤ u) : (run.h u).secondary = (run.h t).secondary :=
+    Classical.byContradiction fun ne => moved ⟨u, after, ne⟩
+  have primary (u : Nat) (after : t ≤ u) :=
+    (run.interrupted_close seen (Nat.le_trans hp (Nat.le_trans ht after))).1
+  have copy : Copy (run.h inspect).secondary (run.h retry).primary := by
+    rw [same inspect (by omega), primary retry later, ← primary t (Nat.le_refl _)]
+    exact enabled
+  have landed := applyCopy copy ((same send (by omega)).trans (same inspect (by omega)).symm)
+  exact Or.inr ⟨send+1, by omega, .put send (by omega) (Nat.le_refl _) (clean _ (by omega)) landed⟩
+
+/-- recover_segment_leases probes by identity even beyond the follow budget.
+Use the final confirmation GETs and the upper sample taken afterwards.
+A matched replacement removes confirmed names and joins the maximum in
+the same mutation. Other scopes can raise that maximum on overflow. -/
+theorem delivered_recovery {run : Run} {done a b upper duration target : Nat}
+    (stable : ∀ p s, done ≤ p → done ≤ s → retirementAfter run done (some (p, s)))
+    (first : done ≤ a) (second : done ≤ b)
+    (attempt : Nat → Option (Nat × Nat)) (window : LeaseWindow attempt)
+    (previous overflow : Nat → Nat) (before pending : Nat → List Nat) (deadline : Nat → Nat)
+    (confirmed : Nat → Bool)
+    (probe : confirmed target = retirementAfter run done (some (a, b)))
+    (replace : ∀ i tag, attempt i = some (tag, tag) →
+      pending i = (before i).filter (fun id => !(confirmed id)) ∧
+      deadline i = max (overflow i) (max (previous i) (upper + duration))) :
+    ∃ i < 8, (∃ tag, attempt i = some (tag, tag)) ∧ target ∉ pending i ∧
+      max (previous i) (upper + duration) ≤ deadline i ∧
+      ∀ lower, deadline i ≤ lower →
+        discharged lower (reopen run done (some (a, b)) (previous i) upper duration) := by
+  obtain ⟨i, inside, tag, matched⟩ := lease_window_match window
+  have observed := stable a b first second
+  obtain ⟨removed, merged⟩ := replace i tag matched
+  have joined : max (previous i) (upper + duration) ≤ deadline i := by
+    rw [merged]
+    exact Nat.le_max_right ..
+  refine ⟨i, inside, ⟨tag, matched⟩, ?_, joined, ?_⟩
+  · simp [removed, probe, observed]
+  intro lower elapsed
+  simpa [reopen, observed, discharged] using Nat.le_trans joined elapsed
+
+example : ¬ LeaseWindow (fun i => some (i, i+1)) := by
+  intro window
+  obtain ⟨i, _, tag, equal⟩ := lease_window_match window
+  simp only [Option.some.injEq, Prod.mk.injEq] at equal
+  omega
+
 /-- The journal check consumes the ordered authenticated links through the
 barrier. Settling just the parked head cannot hide an older empty segment. -/
 theorem parked_skip_covers_older {pred : Nat → Option Nat} {parent head : Nat}

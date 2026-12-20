@@ -365,6 +365,18 @@ Neither an unfinished scan nor a lost CAS counts as a turn.
 A persistent listing outage, repeated interruption before CAS or an unpolled worker supplies no bound.
 Selection, fresh regional confirmation, journal acknowledgement and the caller observing settlement are separate events.
 
+For residual keys, `recover_segment_leases` probes every pending name even after spending the follow budget.
+An idle Logkeeper repair or an earlier timed-out copy can therefore let a different collector confirm a tombstone without another send.
+A permit alone does not ensure that the collector gets past an earlier stalled read.
+The successful suffix needs fresh readable samples, a returned keeper upper bound and continued service of the unsealed lease row.
+Each stale comparison consumes a distinct intervening change because the next tagged read follows that conflict.
+Seven such changes allow a match within eight attempts, while a change during every attempt can exhaust the pass.
+This counts store operations, with no bound on elapsed time or the number of interrupted passes.
+The matching mutation removes confirmed names and joins the unbounded deadline, including any larger maximum on scope overflow.
+A missing response leaves the caller uncertain.
+A fresh observer can read that row and then the key pair, subject to seat validity and intervening registration or pruning.
+Only a witnessed lower bound reaching the retained deadline pays the wait, and any pending name still blocks `holds_unbounded` clearance.
+
 Live and terminal key sweeps carry incomplete work across the exclusive segment boundary.
 A key error leaves a dirty hint and propagates the refusal.
 A listing error has no usable boundary.
