@@ -442,6 +442,32 @@ pub(super) fn applied_receipt(
     Ok(original)
 }
 
+/// A recovered prefix or reload may leave holes in the fresh answers.
+/// Validate the entire ordered projection before giving any caller credit.
+/// A later receipt stays pending until its own physical position is visited.
+fn burst_receipts(
+    database: &WriterCore, positions: std::ops::RangeInclusive<u64>, receipts: Vec<Receipt>,
+) -> impl Iterator<Item = (Lsn, Option<Receipt>)> + use<> {
+    let stream = database.state().stream;
+    let mut previous = None;
+    let ordered = receipts.iter().all(|receipt| {
+        let Some(at) = stream.lsn(receipt.basis.version()) else { return false };
+        if receipt.replayed || receipt.basis.database_id() != database.database_id()
+            || !positions.contains(&at.0) || previous.is_some_and(|prior| prior >= at.0)
+        {
+            return false;
+        }
+        previous = Some(at.0);
+        true
+    });
+    let mut pending = receipts.into_iter();
+    positions.map(move |p| {
+        let at = Lsn(p);
+        let matches = ordered && pending.as_slice().first().is_some_and(|row| stream.lsn(row.basis.version()) == Some(at));
+        (at, if matches { pending.next() } else { None })
+    })
+}
+
 async fn drive(
     database: &mut WriterCore,
     status: &Observations,
@@ -726,7 +752,7 @@ async fn drive(
             }
         };
         let (receipts, positions, full_evidence) = applied.into_parts();
-        let mut receipts = receipts.into_iter();
+        let answers = burst_receipts(database, positions, receipts);
         if let Some(work) = full_evidence {
             evidence.enqueue(work);
         }
@@ -743,9 +769,9 @@ async fn drive(
         }
         let replying = clock.now();
         intake.published += waiters.len();
-        for (work, position) in waiters.into_iter().zip(positions.map(Lsn)) {
+        for (work, (_, receipt)) in waiters.into_iter().zip(answers) {
             let key = work.key();
-            let result = applied_receipt(database, &key.key, position, receipts.next());
+            let result = receipt.filter(|row| row.key == key.key).ok_or_else(missing_receipt);
             let Work { origin, timing, .. } = work;
             joined.answer_parts(database, key, origin, timing, result).await;
         }
@@ -2255,7 +2281,9 @@ mod tests {
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
         let (first, first_reply) = work(put(1, 1, "first"), epoch, basis);
-        let (second, second_reply) = work(put(2, 2, "second"), epoch, basis);
+        let (mut second, _) = work(put(2, 2, "second"), epoch, basis);
+        let (local, second_reply) = oneshot::channel();
+        second.origin = Origin::Local(local);
         let (third, mut third_reply) = work(put(3, 3, "third"), epoch, basis);
         let (input, mut receive) = mpsc::channel(3);
         let (_control, mut controls) = mpsc::channel(1);
@@ -2281,9 +2309,23 @@ mod tests {
         assert!(matches!(third_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
         assert!(matches!(receive.try_recv(), Ok(Submission::Write(_))));
         use crate::pipeline::cut_evidence::HomeFrameLookup;
-        let first = first_reply.await.unwrap().unwrap().0.basis;
-        let second = second_reply.await.unwrap().unwrap().0.basis;
+        let a = first_reply.await.unwrap().unwrap().0;
+        let b = second_reply.await.unwrap().unwrap();
+        let (first, second) = (a.basis, b.basis);
         assert_eq!(second.position(), first.position() + 1);
+        let stream = writer.state().stream;
+        let left = stream.lsn(first.version()).unwrap();
+        let right = stream.lsn(second.version()).unwrap();
+        let answers = |rows| burst_receipts(&writer, left.0..=right.0, rows).collect::<Vec<_>>();
+        assert_eq!(answers(vec![a.clone(), b.clone()]), vec![(left, Some(a.clone())), (right, Some(b.clone()))]);
+        assert_eq!(answers(vec![b.clone()]), vec![(left, None), (right, Some(b.clone()))]);
+        assert_eq!(answers(vec![a.clone()]), vec![(left, Some(a.clone())), (right, None)]);
+        for rows in [
+            vec![], vec![b.clone(), a.clone()], vec![a.clone(), b.clone(), b.clone()],
+            vec![a, Receipt { replayed: true, ..b }],
+        ] {
+            assert_eq!(answers(rows), vec![(left, None), (right, None)]);
+        }
         let view = writer.write_view();
         let first_frame = view.original_home_frame(first, view.cut_lsn(first.version()).unwrap(), HomeFrameLookup::Acknowledged)
             .await.unwrap().unwrap();
@@ -2333,16 +2375,21 @@ mod tests {
         let (left, first) = oneshot::channel();
         let (middle, lost) = oneshot::channel();
         let (right, last) = oneshot::channel();
+        let (duplicate, joined) = oneshot::channel();
         let request = put(2, 2, "same");
         writer.enqueue_ready_writes([
             (put(1, 1, "same"), Origin::Local(left)),
             (request.clone(), Origin::Local(middle)),
             (put(3, 3, "same"), Origin::Local(right)),
+            (request.clone(), Origin::Local(duplicate)),
         ]).await;
         drop(lost);
         let first = first.await.unwrap().unwrap();
         let last = last.await.unwrap().unwrap();
         let original = writer.tx_status(&request.key).await.unwrap();
+        let duplicate = joined.await.unwrap().unwrap();
+        assert!(duplicate.replayed);
+        assert_eq!((&duplicate.key, duplicate.basis, duplicate.system_time), (&original.key, original.basis, original.system_time));
         let at = stream.lsn(original.basis.version()).unwrap();
         let seal = seat.writer.committed_seal_holding(at).await.unwrap();
         assert_eq!(stream.lsn(first.basis.version()), Some(Lsn(at.0 - 1)));
@@ -2354,6 +2401,11 @@ mod tests {
         let mut successor = cell.writer(DATABASE, 2).await;
         assert!(successor.seat_status().opened_checkpoint().unwrap().0 >= checkpoint.0);
         let before = successor.head().cut();
+        for member in [&first, &original, &last] {
+            let found = successor.writes().tx_status(&member.key).await.unwrap();
+            assert_eq!((&found.key, found.basis, found.system_time, &found.outcome),
+                (&member.key, member.basis, member.system_time, &member.outcome));
+        }
         let conflict = successor.writes().transact(&put(2, 2, "changed")).await.unwrap_err();
         assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
         let replay = successor.writes().transact(&request).await.unwrap();

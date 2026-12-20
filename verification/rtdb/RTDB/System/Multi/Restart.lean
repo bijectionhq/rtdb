@@ -2201,11 +2201,12 @@ theorem same_body_other_offset (basis : StreamBasis) (v p q : Nat)
   intro second
   exact different (Option.some.inj (first.symm.trans ((basis.position_iff q v).mpr second)))
 
-private theorem opened_member {α β : Type} (f : α → Option β)
-    {us : List α} {vs : List β} {u : α} (read : us.mapM f = some vs) (mem : u ∈ us) :
-    ∃ v, f u = some v ∧ v ∈ vs := by
-  induction us generalizing vs with
-  | nil => simp at mem
+private theorem opened_at {α β : Type} (f : α → Option β)
+    {us : List α} {vs : List β} {u : α} {index : Nat}
+    (read : us.mapM f = some vs) (slot : us[index]? = some u) :
+    ∃ v, f u = some v ∧ vs[index]? = some v := by
+  induction us generalizing vs index with
+  | nil => simp at slot
   | cons a rest ih =>
     cases h : f a with
     | none => simp [List.mapM_cons, h] at read
@@ -2215,10 +2216,14 @@ private theorem opened_member {α β : Type} (f : α → Option β)
       | some bs =>
         simp [List.mapM_cons, h, more] at read
         subst vs
-        rcases List.mem_cons.mp mem with rfl | later
-        · exact ⟨b, h, List.mem_cons_self ..⟩
-        obtain ⟨v, atSlot, found⟩ := ih more later
-        exact ⟨v, atSlot, List.mem_cons_of_mem _ found⟩
+        cases index with
+        | zero =>
+          have same : a = u := by simpa using slot
+          subst u
+          exact ⟨b, h, rfl⟩
+        | succ k =>
+          have tail : rest[k]? = some u := by simpa using slot
+          simpa using ih (vs := bs) (index := k) more tail
 
 /-- Select the opener of the installed Hot segment, including after a roll.
 The historical claim set alone cannot identify the current tenure. -/
@@ -2266,7 +2271,7 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
           (RTDB.Writer.Outcome.step group (RTDB.Writer.Outcome.begin group)
             (.committed installed n)).2 ≠ some .ack)) ∧
       openSlot src.basis src.openFrame (sealPayload p (inputs[offset.val]'offset.isLt).message, p) = some frame ∧
-      frame.pos = p ∧ src.codec.read src.basis frame = some item ∧ item ∈ xs.flatten ∧
+      frame.pos = p ∧ src.codec.read src.basis frame = some item ∧ xs.flatten[p - 1]? = some item ∧
       ∀ tx ops, item = .tx tx ops →
         src.basis.position tx.pos = some p ∧ Multi.Record.writesAt tx.request.slot xs.flatten = ops ∧
         ∃ input, src.producer.input tx.pos = some input ∧ input.turn.request = tx.request ∧
@@ -2290,13 +2295,16 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
   have payload : history (states stop) p = sealPayload p (inputs[offset.val]'offset.isLt).message := by
     simpa [p] using bytes
   obtain ⟨frames, opened, parsed⟩ := run.physical inj hot seen
-  have member : (history (states stop) p, p) ∈ historySlots (states stop) 0 n := by
-    refine List.mem_map.mpr ⟨p, ?_, rfl⟩
-    rw [List.mem_range'_1]
+  have slot : (historySlots (states stop) 0 n)[p - 1]? = some (history (states stop) p, p) := by
     have bound : p ≤ n := covered
-    omega
-  obtain ⟨frame, atSlot, found⟩ := opened_member _ opened member
-  obtain ⟨item, decoded, inside⟩ := opened_member _ parsed found
+    have idx : p - 1 < (historySlots (states stop) 0 n).length := by
+      simp only [historySlots, List.length_map, List.length_range', Nat.sub_zero]
+      omega
+    rw [List.getElem?_eq_getElem idx]
+    simp [historySlots, List.getElem_range', show 1 + (p - 1) = p by omega]
+  obtain ⟨frame, atSlot, found⟩ := opened_at _ opened slot
+  obtain ⟨item, decoded, indexed⟩ := opened_at _ parsed found
+  have inside := List.mem_of_getElem? indexed
   obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot segOf guardAt
   obtain ⟨group, _, sender, first, last, gate, _⟩ :=
     packet_reply line inj later collisionFree ev kept lo hi src.basis
@@ -2305,7 +2313,7 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
   rw [epoch] at gate opens changed
   rw [payload] at atSlot
   refine ⟨group, frame, item, sender, first, last, gate, ⟨opener, opens, ?_⟩, atSlot,
-    (openSlot_exact atSlot).1, decoded, inside, ?_⟩
+    (openSlot_exact atSlot).1, decoded, indexed, ?_⟩
   · intro fresh
     rcases changed with ⟨t, old⟩ | ⟨newer, _⟩
     · rw [fresh] at old
@@ -2427,6 +2435,88 @@ theorem ReadPages.inquiry {first last limit stop current : Nat} {bytes : List B}
     | some _ => exact fun miss =>
         (absorbed_retry _ legal request duration held currentRead tx occurs same).1 (Option.some.inj miss)
   · rw [result, lookup]
+
+/-- The denominator is the encoder input, including records without a receipt.
+An unopened occurrence remains a hole at its physical position. -/
+def packetMembers {α β : Type} (first : Nat) (inputs : List α) (items : List β) :=
+  List.ofFn fun offset : Fin inputs.length =>
+    let p := first + offset.val
+    (p, inputs[offset.val]'offset.isLt, items[p - 1]?)
+
+/-- A single verified packet fixes the entire ordered replay slice.
+A later inquiry is conditional on actual opening and page evidence, independently
+of whether any sender received a callback. -/
+theorem Run.packet_members (run : Run line src i n xs) (inj : ChainInjective H)
+    {sent stop current : Nat} (later : sent ≤ stop) (seen : i ≤ stop)
+    (hot : (states stop).head = .hot current)
+    {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
+    {sealPayload : Nat → M → B} {authentic : W → Nat → BatchSeal D → Prop}
+    {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
+    {batch : BatchSeal D} {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states sent)
+      (line.prefixAt sent).tenure (line.prefixAt sent).sync clock expected inputs batch links acks fact)
+    (covered : expected.lastPos ≤ n)
+    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop) :
+    let domain := packetMembers expected.atPos inputs xs.flatten
+    domain.length = inputs.length ∧ 0 < domain.length ∧
+    ∀ offset : Fin inputs.length,
+      let p := expected.atPos + offset.val
+      ∃ (frame : Core.Framed V) (item : Multi.Record.Item V A Command),
+        domain[offset.val]? = some (p, inputs[offset.val]'offset.isLt, some item) ∧
+        openSlot src.basis src.openFrame (sealPayload p (inputs[offset.val]'offset.isLt).message, p) = some frame ∧
+        frame.pos = p ∧ src.codec.read src.basis frame = some item ∧
+        ∀ tx ops, item = .tx tx ops →
+          src.basis.position tx.pos = some p ∧ Multi.Record.writesAt tx.request.slot xs.flatten = ops ∧
+          (∃ input, src.producer.input tx.pos = some input ∧ input.turn.request = tx.request ∧
+            input.turn.sample = tx.admittedAt ∧ input.turn.assigned = tx.time ∧ input.selected = ops) ∧
+          ∀ {store : Store A D} {ref : RootRef Nat D} {m : Material}
+            {j : Nat} {ys : List (Chunk V A)} {first last limit : Nat} {bytes : List B},
+            ReadPages H d0 states first last n bytes limit →
+            Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref →
+            Binding store → ∀ read : Opened store ref, materialize src xs = some m →
+            Run line src j (n + bytes.length) ys → j ≤ stop → last ≤ stop →
+            ∀ (request : Retained.Request) (duration target : Nat) (keys : List Retained.Slot),
+              request.slot = tx.request.slot →
+              Multi.Record.writesAt request.slot ys.flatten = ops ∧
+              let answer := inquirePages src ref (some read.view) bytes request duration target keys
+              answer ≠ some .miss ∧
+              ∃ front back, events ys = front ++ .tx tx :: back ∧
+                answer = (materialize src ys).map (fun _ =>
+                  if !decide (target ≤ n + bytes.length) then Retained.Observation.behind else
+                  if Retained.reached (Retained.project (events ys)).floor tx.request.slot.horizon then .expired else
+                  if !(keys.contains request.slot) then .unavailable else
+                  if Retained.lapsed (Retained.project (events ys)).floor tx.request.slot tx.time duration then .expired else
+                  if back.any (masks tx) then .unverifiable tx.pos else Retained.compareBody (.retry request) tx) := by
+  intro domain
+  have size : domain.length = inputs.length := by simp [domain, packetMembers]
+  refine ⟨size, by rw [size]; have h := ev.nonempty; omega, ?_⟩
+  intro offset p
+  have bound : expected.atPos + offset.val ≤ n := by
+    have last := ev.lastEq
+    have lt := offset.isLt
+    omega
+  obtain ⟨_, frame, item, _, _, _, _, _, opened, pos, decoded, indexed, applied⟩ :=
+    run.packet_member inj later seen hot collisionFree ev offset bound segOf guardAt
+  have inDomain : offset.val < domain.length := by rw [size]; exact offset.isLt
+  refine ⟨frame, item, ?_, opened, pos, decoded, ?_⟩
+  · rw [List.getElem?_eq_getElem inDomain]
+    simp [domain, packetMembers, p, indexed]
+  intro tx ops eq
+  obtain ⟨mapped, writes, producer⟩ := applied tx ops eq
+  refine ⟨mapped, writes, producer, ?_⟩
+  intro store ref m j ys first last limit bytes pages pub binding read folded whole right seenPages request duration target keys same
+  obtain ⟨delta, _, material, _, _, absorbed⟩ :=
+    pages.inquiry pub binding read run folded whole inj hot seen right seenPages request duration target keys
+  have member := List.mem_of_getElem? indexed
+  rw [eq] at member
+  rw [material]
+  exact absorbed tx ops member same
+
+example : packetMembers 4 [10, 11] [0, 0, 0, 7, 7] = [(4, 10, some 7), (5, 11, some 7)] ∧
+    packetMembers 4 [10, 11] [0, 0, 0, 7] ≠ [(4, 10, some 7)] ∧
+    packetMembers 4 [10, 11] [0, 0, 0, 7, 8] ≠ [(5, 11, some 8), (4, 10, some 7)] := by decide
 
 theorem interrupted_pages (src : Source B V A) (ref : RootRef Nat D)
     (base : Option (Material × Directory A)) (bytes : List B)

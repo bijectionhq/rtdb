@@ -95,6 +95,15 @@ The writer records each entry it appends as a native frame: segment, position, v
 Before binding an acknowledgement, the prepared record vector determines every packet range and plaintext root.
 The sending seat checks adjacent signed chain transitions and live custody again before installation and acknowledgement.
 A terminal stamp cannot replace a missing interior reply.
+`ResolvedGroup::drain_bounded` keeps each staged caller paired with one append, while joined retries take no additional position.
+`publish_staged_burst` binds each scoped caller key to the staged transaction before consuming it.
+The independent positions survive overlap, a reload returning no fresh answers, and receiver loss.
+`burst_receipts` requires strictly increasing original positions inside this interval before fanout, then advances the receipt cursor only on a match.
+For positions A and B with only B returned, A stays uncertain and B can answer its own waiter.
+A repeated B invalidates the projection before either answer is delivered.
+Control-only appends use the separate non-burst path and need no transaction callback.
+`RecoveredImage.Run.packet_members` indexes replay by physical position for every authenticated sender input and applies `ReadPages.inquiry` to transaction members after checkpoint absorption.
+A missing opening or failed material replay grants no fresh authority.
 File publications, the dropped-sketch control and the idle park beacon are entries of the schedule.
 The record is a view of the writer (`Schedule.recorderView`, a `Logkeeper.Fold.Morphism.machineView`), so the chosen histories' frames are recorded `Schedule` runs and there is one writer step.
 Catalog contents, sketch pages and time floors stay with the chosen histories.

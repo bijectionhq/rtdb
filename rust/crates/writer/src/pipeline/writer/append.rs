@@ -722,7 +722,14 @@ impl Writes<'_> {
         logged: LoggedGroup,
     ) -> std::result::Result<(Vec<Work>, AppliedGroup), (Vec<Work>, Anomaly)> {
         let (writer_epoch, accepted, frame_digests, waiters, through, _) = logged.into_parts();
-        // LoggedGroup::confirm proved nonempty contiguous writes in waiter order.
+        // LoggedGroup proves cardinality and contiguity. Only the transaction still
+        // has the receipt namespace, so bind it before Apply consumes the writes.
+        if accepted.writes().iter().zip(&waiters).any(|(write, waiter)| {
+            write.staged_tx.as_ref().is_none_or(|tx| tx.tx_key() != waiter.key()
+                || tx.receipt().basis.version() != write.version)
+        }) {
+            return Err((waiters, missing_receipt()));
+        }
         let positions = accepted.writes()[0].at.0..=through.0;
         match self.publish_staged_with_evidence(writer_epoch, accepted, frame_digests, true).await {
             Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, positions, full_evidence))),
