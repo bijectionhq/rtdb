@@ -465,6 +465,204 @@ theorem output_candidates {ε : Type} (advance : List α → ε → List α)
   dsimp only
   rw [repair_partition, output_net, piece_weight] <;> simp [weight]
 
+/-- One IID at one valid instant, after clipping to the system prefix.
+A delete has no image. An erase clears even an instant outside its span.
+The stamp identifies the source version, never the retracting event. -/
+abbrev NativeEdit (D : Type) := RTDB.Read.VisibleWindow.Version (Option D)
+
+def assertedAt (edit : NativeEdit α) : List (Nat × α) :=
+  if edit.erases then [] else edit.value.toList.map (fun d => (edit.at_, d))
+
+def editAt (t : Int) (held : List (Nat × α)) (edit : NativeEdit α) :=
+  if edit.defines t then assertedAt edit else held
+
+theorem replay_at (t : Int) (newest : List (NativeEdit α)) :
+    newest.reverse.foldl (editAt t) [] =
+      (RTDB.Read.VisibleWindow.show_ newest t).toList.flatMap assertedAt := by
+  induction newest with
+  | nil => rfl
+  | cons e es ih =>
+    cases h : e.defines t <;>
+      simp [List.reverse_cons, List.foldl_append, editAt, RTDB.Read.VisibleWindow.show_, h, ih]
+
+/-- Net one posting key in both output partitions. The same source mask
+applies to a later minus as to the initial plus. -/
+def nativeHit (t : Int) (owns : NativeEdit α → Bool) (mask : List Nat)
+    (source : Nat) (posts : α → Bool) (newest : List (NativeEdit α)) : Bool :=
+  let keep := fun x : Nat × α => x.1 == source && !mask.contains x.1 && posts x.2
+  let signs := outputSigns (editAt t) owns (fun x => if keep x then 1 else 0) [] newest.reverse
+  decide (0 < weight Prod.snd (signs.filter Prod.fst) +
+    weight Prod.snd (signs.filter (fun x => !x.1)))
+
+theorem native_hit_exact (t : Int) (owns : NativeEdit α → Bool) (mask : List Nat)
+    (source : Nat) (posts : α → Bool) (newest : List (NativeEdit α)) :
+    nativeHit t owns mask source posts newest =
+      ((RTDB.Read.VisibleWindow.show_ newest t).toList.flatMap assertedAt).any
+        (fun x => x.1 == source && !mask.contains x.1 && posts x.2) := by
+  let keep := fun x : Nat × α => x.1 == source && !mask.contains x.1 && posts x.2
+  have count := output_candidates (editAt t) owns keep newest.reverse
+  dsimp only [keep] at count
+  dsimp only [nativeHit]
+  simp only [count, replay_at]
+  generalize (RTDB.Read.VisibleWindow.show_ newest t).toList.flatMap assertedAt = rows
+  change decide (0 < Int.ofNat (rows.filter keep).length) = rows.any keep
+  induction rows with
+  | nil => rfl
+  | cons x xs ih =>
+    cases h : keep x with
+    | false => simpa [h] using ih
+    | true => simp [h]
+
+/-- None requests document fallback. An empty analyzed conjunction has
+no matches. Each term seek uses the same source before projecting to IID. -/
+def textHit (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask : List Nat)
+    (source : Nat) (required : Option (List Nat)) (newest : List (NativeEdit (List Nat))) : Bool :=
+  match required with
+  | none => nativeHit t owns mask source (fun _ => true) newest
+  | some terms => !terms.isEmpty && terms.all fun term =>
+      nativeHit t owns mask source (fun tokens => tokens.contains term) newest
+
+theorem text_hit_exact (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask : List Nat)
+    (source : Nat) (required : Option (List Nat)) (newest : List (NativeEdit (List Nat)))
+    (e : NativeEdit (List Nat)) (tokens : List Nat)
+    (winner : RTDB.Read.VisibleWindow.show_ newest t = some e)
+    (put : e.value = some tokens) (ordinary : e.erases = false) :
+    textHit t owns mask source required newest = true ↔
+      e.at_ = source ∧ e.at_ ∉ mask ∧
+        (match required with
+         | none => True
+         | some terms => terms ≠ [] ∧ ∀ term ∈ terms, term ∈ tokens) := by
+  cases required with
+  | none => simp [textHit, native_hit_exact, winner, assertedAt, ordinary, put, List.contains_iff_mem]
+  | some terms =>
+    cases terms with
+    | nil => simp [textHit]
+    | cons term terms =>
+      simp [textHit, native_hit_exact, winner, assertedAt, ordinary, put, List.all_eq_true, List.contains_iff_mem]
+      <;> grind
+
+/-- The order-sensitive phrase residual implies every sought term.
+The converse fails even when both terms came from one version. -/
+theorem phrase_nominated (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask : List Nat)
+    (newest : List (NativeEdit (List Nat))) (e : NativeEdit (List Nat))
+    (before phrase after : List Nat) (nonempty : phrase ≠ [])
+    (winner : RTDB.Read.VisibleWindow.show_ newest t = some e)
+    (put : e.value = some (before ++ phrase ++ after)) (ordinary : e.erases = false)
+    (visible : e.at_ ∉ mask) :
+    textHit t owns mask e.at_ (some phrase) newest = true := by
+  apply (text_hit_exact _ _ _ _ _ _ _ _ winner put ordinary).mpr
+  exact ⟨rfl, visible, nonempty, fun term member => by simp [member]⟩
+
+/-- Candidates are computed from the histories, without a list of matching
+versions supplied by the point reader. Duplicate nominations do not duplicate
+an IID. The reference tests the consecutive phrase on the winning image. -/
+def phraseCandidates (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask : Nat → List Nat)
+    (history : Nat → List (NativeEdit (List Nat))) (phrase domain : List Nat) :=
+  (domain.filter fun iid => (history iid).any fun e =>
+    textHit t owns (mask iid) e.at_ (some phrase) (history iid)).eraseDups
+
+def phraseMatch (t : Int) (mask : List Nat) (newest : List (NativeEdit (List Nat)))
+    (phrase : List Nat) : Prop :=
+  ∃ (e : NativeEdit (List Nat)) (before after : List Nat), RTDB.Read.VisibleWindow.show_ newest t = some e ∧
+    e.value = some (before ++ phrase ++ after) ∧ e.erases = false ∧ e.at_ ∉ mask ∧ phrase ≠ []
+
+theorem phrase_domain (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask : Nat → List Nat)
+    (history : Nat → List (NativeEdit (List Nat))) (phrase domain : List Nat) (iid : Nat) :
+    (iid ∈ phraseCandidates t owns mask history phrase domain ∧
+      phraseMatch t (mask iid) (history iid) phrase) ↔
+    (iid ∈ domain ∧ phraseMatch t (mask iid) (history iid) phrase) := by
+  simp only [phraseCandidates, List.mem_eraseDups, List.mem_filter, List.any_eq_true]
+  constructor
+  · exact fun h => ⟨h.1.1, h.2⟩
+  rintro ⟨present, matched⟩
+  refine ⟨⟨present, ?_⟩, matched⟩
+  obtain ⟨e, before, after, winner, put, ordinary, visible, nonempty⟩ := matched
+  have member : e ∈ history iid := by
+    generalize history iid = edits at winner ⊢
+    induction edits with
+    | nil => simp [RTDB.Read.VisibleWindow.show_] at winner
+    | cons x xs ih =>
+      cases h : x.defines t with
+      | false =>
+        exact List.mem_cons_of_mem _ (ih (by simpa [RTDB.Read.VisibleWindow.show_, h] using winner))
+      | true =>
+        have same : x = e := by simpa [RTDB.Read.VisibleWindow.show_, h] using winner
+        simp [same]
+  exact ⟨e, member, phrase_nominated t owns _ _ e before phrase after nonempty winner put ordinary visible⟩
+
+/-- A flat vector row posts either its numeric cell or an exception.
+A spatial image posts a residual or covered keys. Only the latter needs
+a geometric implication. The same source mask precedes each decision. -/
+theorem native_residual (t : Int) (owns : NativeEdit α → Bool) (mask : List Nat)
+    (newest : List (NativeEdit α)) (posts residual : α → Bool)
+    (conservative : ∀ d, residual d = true → posts d = true) :
+    let rows := (RTDB.Read.VisibleWindow.show_ newest t).toList.flatMap assertedAt
+    let exact := fun x : Nat × α => !mask.contains x.1 && residual x.2
+    (rows.filter (fun x => nativeHit t owns mask x.1 posts newest)).filter exact =
+      rows.filter exact := by
+  dsimp only
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro x member
+  cases h : (!mask.contains x.1 && residual x.2) with
+  | false => simp [h]
+  | true =>
+    have hit : nativeHit t owns mask x.1 posts newest = true := by
+      rw [native_hit_exact]
+      obtain ⟨visible, matchesRow⟩ := Bool.and_eq_true.mp h
+      refine List.any_eq_true.mpr ⟨x, member, ?_⟩
+      change (x.1 == x.1 && !mask.contains x.1 && posts x.2) = true
+      rw [visible, conservative _ matchesRow]
+      simp
+    simp [hit]
+
+/-- For a non-null spatial image, none means the residual prefix.
+Only a successfully derived cover needs the geometry implication. -/
+theorem spatial_refinement (t : Int) (owns : NativeEdit α → Bool) (mask : List Nat)
+    (newest : List (NativeEdit α)) (cover : α → Option (List Nat)) (sought : Nat → Bool)
+    (matchesArea : α → Bool)
+    (geometry : ∀ d keys, cover d = some keys → matchesArea d = true →
+      ∃ key ∈ keys, sought key = true) :
+    let rows := (RTDB.Read.VisibleWindow.show_ newest t).toList.flatMap assertedAt
+    let posts := fun d => ((cover d).map (fun keys => keys.any sought)).getD true
+    let exact := fun x : Nat × α => !mask.contains x.1 && matchesArea x.2
+    (rows.filter (fun x => nativeHit t owns mask x.1 posts newest)).filter exact =
+      rows.filter exact := by
+  refine native_residual t owns mask newest
+    (fun d => ((cover d).map (fun keys => keys.any sought)).getD true) matchesArea ?_
+  intro d matched
+  change ((cover d).map (fun keys => keys.any sought)).getD true = true
+  cases h : cover d with
+  | none => rfl
+  | some keys => exact List.any_eq_true.mpr (geometry d keys h matched)
+
+/-- The flat probe visits numeric cells and both exception ranges.
+A calibrated partial probe cannot use this exhaustive split. -/
+theorem flat_vector_refinement (t : Int) (owns : NativeEdit α → Bool) (mask : List Nat)
+    (newest : List (NativeEdit α)) (numeric isNull residual : α → Bool) :
+    let rows := (RTDB.Read.VisibleWindow.show_ newest t).toList.flatMap assertedAt
+    let posts := fun d => numeric d || (!numeric d && isNull d) || (!numeric d && !isNull d)
+    let exact := fun x : Nat × α => !mask.contains x.1 && residual x.2
+    (rows.filter (fun x => nativeHit t owns mask x.1 posts newest)).filter exact =
+      rows.filter exact := by
+  refine native_residual t owns mask newest
+    (fun d => numeric d || (!numeric d && isNull d) || (!numeric d && !isNull d)) residual ?_
+  intro d _
+  change (numeric d || (!numeric d && isNull d) || (!numeric d && !isNull d)) = true
+  cases numeric d <;> cases isNull d <;> rfl
+
+theorem native_controls :
+    let a : NativeEdit (List Nat) := ⟨0, 30, false, 1, some [1, 2]⟩
+    let b : NativeEdit (List Nat) := ⟨10, 20, false, 2, some [2, 1]⟩
+    let del : NativeEdit (List Nat) := ⟨10, 20, false, 3, none⟩
+    let erase : NativeEdit (List Nat) := ⟨0, 0, true, 4, none⟩
+    let hit := fun t mask source => textHit t (fun e => e.at_ == 1) mask source (some [1, 2])
+    hit 15 [] 1 [a] = true ∧ hit 15 [] 1 [b, a] = false ∧
+    hit 15 [] 2 [b, a] = true ∧ b.value ≠ some [1, 2] ∧
+    hit 15 [2] 1 [b, a] = false ∧ hit 15 [2] 2 [b, a] = false ∧
+    hit 15 [] 2 [del, b, a] = false ∧ hit 20 [] 1 [del, b, a] = true ∧
+    hit 20 [] 1 [erase, del, b, a] = false ∧ hit 15 [] 1 [] = false := by decide
+
 /-- The selected posting nominates all admitted pieces of its version.
 Use the same staged mask on both signs before applying the residual.
 This step assumes the point reader returns the selected history at the pin. -/
@@ -1031,6 +1229,21 @@ theorem broken_run (generation : Nat) (last : Option Nat) (first : Nat) (rest : 
   change ((first :: rest).mapM read).orElse (fun _ => derive) = derive
   rw [broken]
   rfl
+
+/-- A broken advertised run discards its prefix. Repair contributes
+only the signs of this file, computed over the whole retained history.
+History failure leaves the read unavailable even for an empty seek. -/
+theorem native_repair (generation : Nat) (last : Option Nat) (first : Nat) (rest : List Nat)
+    (read : Nat → Option (List (Bool × Int))) (broken : (first :: rest).mapM read = none)
+    (history : Option (List (Posting.NativeEdit α))) (t : Int)
+    (owns : Posting.NativeEdit α → Bool) (w : Nat × α → Int) :
+    let rebuild := fun newest : List (Posting.NativeEdit α) =>
+      (Posting.outputSigns (Posting.editAt t) owns w [] newest.reverse).filter Prod.fst
+    (fileRuns generation last (first :: rest) read (history.map (fun xs => [rebuild xs]))).map
+      List.flatten = history.map rebuild := by
+  dsimp only
+  rw [broken_run _ _ _ _ _ _ broken]
+  cases history <;> simp
 
 /-- A slot comes from the requested owner list, not the set of replies.
 The cut check applies before masking, even for an owner with no hits. -/

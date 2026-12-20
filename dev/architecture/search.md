@@ -10,6 +10,18 @@ Spec: [search.allium](../../spec/search.allium) · Lean namespace: `RTDB.Search`
 A SQL claim takes the active declaration and signed document and term sections from the admitted capture.
 An exact conjunction or phrase nominates versions through term intersection, and the SQL residual checks the full grammar on resolved rows.
 Other bound search expressions nominate candidates from the signed document section for exact SQL evaluation.
+A phrase such as `"fox dog"` nominates both token orders, so a correction to `dog fox` must still shadow the old match.
+The reader intersects on the full source version before deduplicating IIDs.
+The primary scan resolves the complete history of those IIDs and evaluates the scalar at the same pin.
+A missing reader leaves normal access selection available.
+A claim with a stale declaration refuses, and a damaged run discards the file's entire partial result before repair.
+Cancellation observed on return from capture also refuses an empty read.
+For P visited term postings and V distinct versions of the first term, the intersection costs O(P log(V + 1)) comparisons and O(V) counters, plus the distinct IID set and pinned sections.
+The document fallback can visit the whole admitted corpus.
+`RTDB.Read.Sections.Posting.phrase_domain` relates the signed point projection to `VisibleWindow.show_` on analyzed token sequences.
+It depends on the admitted history, ordering, source mask and analyzer agreement.
+It does not establish physical inventory completeness, full window traversal or BM25 arithmetic.
+
 Statement admission binds `SEARCH_SCORE(column, probe[, analyzer])` to an active search declaration for its stored column and analyzer.
 The probe is a literal or bound text parameter.
 SQL expression evaluation and ordered claims both use that statement's BM25 scorer.

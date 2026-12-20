@@ -91,15 +91,20 @@ rule DefineSearchIndex {
 }
 
 rule SearchCandidatesNarrowExactResolution {
-    -- Each visible match has a nominated IID at the admitted cut.
-    -- The shared section read authenticates or repairs its files and applies the version erase mask.
+    -- Every put posts a document and one key per distinct analyzed token.
+    -- Apply and repair retract touched slices and assert their surviving edges before posting the replacement.
+    -- A delete posts no replacement and an erase clears every slice.
+    -- Mask both signs by source version before netting at the cut.
+    -- Intersect required terms on one version before projecting to distinct IIDs.
+    -- Other grammar uses document keys, and no analyzed operands match nothing.
+    -- Resolve all versions of nominated IIDs and test the complete scalar, including phrase order.
+    -- A stale declaration or failed repair refuses the scan, including when no posting was returned.
     when: SearchScanExecuted(idx, snapshot, candidates, visible_matches, results)
-    requires: (for iid in visible_matches: candidates.contains(iid))
-        and (for iid in visible_matches: not snapshot.erased_iids.contains(iid))
 
     ensures:
-        for i in 0 .. results.length - 1:
-            results[i].score >= results[i + 1].score
+        (for iid in visible_matches: candidates.contains(iid) and not snapshot.erased_iids.contains(iid))
+        and (for i in 0 .. results.length - 1:
+            results[i].score >= results[i + 1].score)
 }
 
 ---- Invariants

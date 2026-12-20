@@ -250,8 +250,10 @@ impl IndexReader for SearchReader {
                     for entry in term_entries(&read, places, term, partition.bounds, now) {
                         check_cancellation(partition)?;
                         if offset == 0 {
-                            admission.charge(96)?;
-                            hits.insert(entry.version, 1);
+                            if let std::collections::btree_map::Entry::Vacant(slot) = hits.entry(entry.version) {
+                                admission.charge(96)?;
+                                slot.insert(1);
+                            }
                         } else if let Some(seen) = hits.get_mut(&entry.version).filter(|seen| **seen == offset) {
                             *seen += 1;
                         }
@@ -259,6 +261,7 @@ impl IndexReader for SearchReader {
                 }
                 let mut candidates = Candidates::new(partition.memory)?;
                 for (version, count) in hits {
+                    check_cancellation(partition)?;
                     if count == query.terms().len() {
                         candidates.insert(Iid(version.iid))?;
                     }
@@ -392,6 +395,79 @@ mod tests {
         assert_eq!(document_entries(&read, &[Vec::new()], at(20), 20).map(|entry| (entry.version.system_from, entry.summary.length)).collect::<Vec<_>>(), [(20, 0)]);
         assert_eq!(document_bound(0.0, 0, true), OrderKey::Null);
         assert_eq!(document_bound(0.0, 0, false), OrderKey::Float(TotalF64::new(0.0)));
+    }
+
+    #[test]
+    fn search_replay_nominates_by_version_before_phrase_refinement_and_masking() {
+        use rtdb_fold_persisted::index::{derive::version_of, sql::{derive_target, targets, write_entries}};
+        use rtdb_format::event::{DeleteUnits, StoredEvent, StoredOperation};
+        use rtdb_index::section::{EraseMask, Section};
+        use rtdb_value::{id::PlacementClass, position::TxId, time::{EventPosition, Interval}, timestamp::Timestamp};
+
+        let targets = targets(&IndexDeclaration {
+            table: TableRef::new("public", "docs"), name: "by_body".into(), kind: SEARCH_KIND,
+            columns: vec!["body".into()], partition_columns: vec![], generation: 1,
+            spec: SearchSpec::named("simple", true).unwrap().encode(),
+        }, 0).unwrap();
+        let target = &targets[0];
+        let put = |body: &str| StoredOperation::Put(StructFields::from([
+            ("_id".into(), Value::I64(1)), ("body".into(), Value::Utf8(body.into())),
+        ]));
+        let event = |at, operation, valid_time| StoredEvent {
+            admission: None, position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            origin: None, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10 * at),
+            commit_position: 0, valid_time, operation, recency: None,
+        };
+        let middle = Interval::from_micros(10, 20).unwrap();
+        let events = [
+            event(1, put("fox dog"), Interval::ALL),
+            event(2, put("dog fox"), middle),
+            event(3, StoredOperation::Delete(DeleteUnits::NONE), middle),
+            event(4, StoredOperation::Erase, Interval::ALL),
+        ];
+        let class = PlacementClass::Home;
+        let history = BTreeMap::from([(events[0].iid, events.iter().rev().cloned().collect())]);
+        let mut sections = Vec::new();
+        for (i, edit) in events.iter().enumerate() {
+            let file = std::slice::from_ref(edit);
+            let section = derive_target(target, &class, file, &history).unwrap();
+            let delta = write_entries(&targets, file, &[events[..i].to_vec()], &class).unwrap();
+            assert_eq!(section, Section::new(delta[&target.key].clone()));
+            sections.push(section);
+        }
+        let repeated = vec![events[0].clone(), events[0].clone()];
+        assert!(write_entries(&targets, &repeated, &[], &class).is_err());
+        assert!(write_entries(&targets, &events[1..], &[events.to_vec()], &class).is_err());
+        let conflicting = event(1, put("cat"), Interval::ALL);
+        let duplicate_prior = BTreeMap::from([(events[0].iid, [vec![conflicting], events.to_vec()].concat())]);
+        assert!(derive_target(target, &class, &events[1..], &duplicate_prior).is_err());
+
+        let phrase = Query::analyzed(Analyzer::Simple, "\"fox dog\"").unwrap();
+        assert!(phrase.supports_postings_intersection());
+        assert!(phrase.matches_text("fox dog"));
+        assert!(!phrase.matches_text("dog fox"));
+        let mask = EraseMask::default();
+        let erased = EraseMask::new(events[..2].iter().map(version_of));
+        let places = [Vec::new()];
+        let nominations = |cut, time, valid, mask: &EraseMask| {
+            let read = IndexRead::new(&sections, cut, mask);
+            let bounds = TemporalBounds {
+                system_time: Interval::from_micros(time, time + 1).unwrap(),
+                valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
+            };
+            let docs = document_entries(&read, &places, bounds, 40).map(|e| e.version).collect::<Vec<_>>();
+            for term in phrase.terms() {
+                assert_eq!(term_entries(&read, &places, term, bounds, 40).map(|e| e.version).collect::<Vec<_>>(), docs);
+            }
+            docs
+        };
+        assert_eq!(nominations(1, 10, 15, &mask), [version_of(&events[0])]);
+        assert_eq!(nominations(2, 20, 15, &mask), [version_of(&events[1])]);
+        assert!(nominations(3, 30, 15, &mask).is_empty());
+        assert_eq!(nominations(3, 30, 20, &mask), [version_of(&events[0])]);
+        assert!(nominations(4, 40, 20, &mask).is_empty());
+        assert!(nominations(4, 10, 15, &erased).is_empty());
+        assert!(nominations(4, 20, 15, &erased).is_empty());
     }
 
     fn body_field() -> Field {

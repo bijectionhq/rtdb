@@ -125,9 +125,12 @@ pub(crate) async fn capture(
     partition: &PartitionReadContext<'_>, declaration: &IndexDeclaration, ordinal: usize, home_range: &KeyRange,
 ) -> Result<CapturedSections> {
     check_cancellation(partition)?;
-    captured_sections(
+    let held = captured_sections(
         partition.partition, partition.storage, partition.memory, declaration, ordinal, home_range,
-    ).await
+    ).await?;
+    // Empty runs have no entry at which the reader could observe cancellation.
+    check_cancellation(partition)?;
+    Ok(held)
 }
 
 pub(crate) fn entries<'read, 'section>(

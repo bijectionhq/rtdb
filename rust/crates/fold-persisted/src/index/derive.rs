@@ -1,6 +1,6 @@
 //! Derivation of signed sections over stored event histories.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::event::{EncodedEvent, StoredEvent};
 use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage}, projection::VersionId, section::{IndexDelta, Section}};
@@ -74,6 +74,16 @@ pub fn derive_events<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
     if indexes.is_empty() { return Ok(delta); }
     let mut events: Vec<_> = events.into_iter().collect();
     events.sort_by_key(|event| replay_order(*event));
+    // A repeated before-image can change later retractions even when this file
+    // owns neither copy. Equal pieces necessarily share both replay coordinates.
+    for tied in events.chunk_by(|a, b| replay_order(*a) == replay_order(*b)) {
+        if tied.len() == 1 { continue; }
+        let mut iids = BTreeSet::new();
+        if tied.iter().any(|event| !iids.insert(event.header().iid)) {
+            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE,
+                "An index timeline contains a repeated version at the same valid start"));
+        }
+    }
     let mut rows: BTreeMap<Iid, Vec<Asserted<I>>> = BTreeMap::new();
     for event in events {
         let header = event.header();

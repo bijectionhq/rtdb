@@ -144,7 +144,11 @@ For a history-preserving merge, `SegmentCompactor::write_indexed_pages` derives 
 `output_section_rows` reads their complete IID histories at the captured input root once per task and recency output, shared by all projections.
 A predecessor can lie outside the merge, so replay advances across every event and emits only for the output's own matched pieces.
 A failed read or piece mismatch stops the merge before publication.
-This costs a history seek per nonempty output bucket and can revisit an entire timeline across buckets.
+The shared retained-event fold groups equal replay precedence and valid start after sorting.
+A second occurrence of the same IID in a group refuses derivation, even for an unowned before-image.
+For N events and a widest tie of T, this costs O(N log(T + 1)) comparisons and O(T) transient identities beyond the replay sort.
+A disjoint surviving piece at another valid start remains distinct.
+Output reconstruction costs a history seek per nonempty output bucket and can revisit an entire timeline across buckets.
 Occupancy alone needs only the output puts.
 Only keys lacking a maintained derivation still use the input section carrier.
 A catalog digest binds bytes to the declared run, while completeness of the root, original histories and initial flush remains a producer obligation.
@@ -157,6 +161,13 @@ A captured SQL section validates its active declaration and table incarnation ag
 Ordered, search, spatial and vector claims restrict their signed ranges to the canonical places its share serves.
 The reader checks the owner pin again after section repair.
 It nets that read's transaction-local events with the retained sections and applies the same version erasure mask.
+
+The shared point law in `RTDB.Read.Sections.Posting.native_residual` preserves the resolved sequence under a conservative posting predicate.
+For SQL flat cosine, numeric, null and residual ranges together exhaust the projection.
+Calibrated partial probes offer recall only, and exact distance evaluation inside a probe cannot establish completeness outside it.
+For SQL spatial search, residual keys survive even an empty cover and an unavailable cover scans the whole place.
+With a usable cover, geometric containment of exact matches remains a kernel premise.
+Bounds must preserve equal-score contenders until the complete tie key decides them.
 
 - `SectionKey { table, identity, generation }` names one index's sections: the table, the projection identity and the table generation the entries were derived under, so a table dropped and defined anew starts with no entry.
 - A staged write carries the signed entries it derives (`StagedWrite::with_index`), a key for every index of every typed table it writes.

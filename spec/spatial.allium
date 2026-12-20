@@ -46,10 +46,10 @@ rule SpatialCandidatesNarrowExactResolution {
     -- An operation without a usable cover tests every indexed non-null location.
     -- Exact refinement runs on the resolved rows at the same cut.
     when: SpatialScanExecuted(postings, snapshot, candidates, visible_matches)
+    -- A missing or damaged file section is rebuilt from the captured history or the scan refuses.
+    -- The geometry premise concerns intersecting keys, independent of signed visibility or IID nomination.
     requires: postings.present
         and postings.digest_valid
-        and (for iid in visible_matches: candidates.contains(iid))
-        and (for iid in visible_matches: not snapshot.erased_iids.contains(iid))
 
     ensures:
         for iid in visible_matches:
@@ -93,7 +93,6 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- The answer's derived footprint is the union of the ranges sought.
     -- Ranked leaves are the leaves of every visible matching point that ranks within the page or as its lookahead.
     when: TypedSpatialScanExecuted(sought_leaves, ranked_leaves)
-    requires: for leaf in ranked_leaves: sought_leaves.contains(leaf)
 
     ensures:
         for leaf in ranked_leaves:

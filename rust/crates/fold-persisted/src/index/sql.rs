@@ -461,17 +461,24 @@ mod tests {
             generation: 1,
             spec: vec![1],
         };
+        let search = IndexDeclaration {
+            table: table.clone(), name: "by_body".into(), kind: SEARCH_KIND, columns: vec!["body".into()],
+            partition_columns: vec![], generation: 1, spec: SearchSpec::named("simple", true).unwrap().encode(),
+        };
         assert_identity(&targets(&declaration, 1).unwrap()[0], "c0f372543a3f36ef2d19bd414d62daf3ef43ffa0c152f47d62c2f6d9f7a05636");
         let cut = TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) };
         let tx = |position| TransactionKey { tx_id: TxId(position), system_time: Timestamp(position * 10) };
         let mut first = TransactionBuffer::new(head.snapshot().clone(), tx(1), Arc::clone(&memory)).unwrap();
         first.put(table.clone(), StructFields::from([
             ("_id".into(), Value::I64(7)), ("score".into(), Value::I64(21)),
+            ("body".into(), Value::Utf8("fox".into())),
             (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec())),
         ]), Interval::ALL).unwrap();
         let snapshot = head.snapshot().with_applied(&first.stage().unwrap()).unwrap();
         let definition = BranchTable {
-            generation: 1, side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]),
+            generation: 1, side_indexes: BTreeMap::from([
+                (declaration.name.clone(), declaration.clone()), (search.name.clone(), search.clone()),
+            ]),
             ..BranchTable::default()
         };
         let meta = head.meta.advance(cut).unwrap().define(table.clone(), definition, Timestamp::MIN).unwrap();
@@ -481,6 +488,7 @@ mod tests {
         let mut private = TransactionBuffer::new(committed.snapshot().clone(), tx(2), Arc::clone(&memory)).unwrap();
         private.put(table, StructFields::from([
             ("_id".into(), Value::I64(7)), ("score".into(), Value::I64(22)),
+            ("body".into(), Value::Utf8("dog".into())),
         ]), Interval::from_micros(10, 20).unwrap()).unwrap();
         let capture = read::with_own_writes(&committed, &private).unwrap();
         let database_capture = |read| read::DatabaseCapture::from_read(read, Arc::clone(&storage)).unwrap();
@@ -507,6 +515,26 @@ mod tests {
         assert_eq!(scores(10, 15), [Atom::Integer(21)]);
         assert_eq!(scores(20, 15), [Atom::Integer(22)]);
         assert_eq!(scores(20, 25), [Atom::Integer(21)]);
+        let text = captured_sections(&capture, &storage, &memory, &search, 0, &range).await.unwrap();
+        let term = |word: &[u8], valid| {
+            let mut prefix = ordered_place(b"");
+            prefix.push(rtdb_index::projection::TEXT_TERM);
+            rtdb_value::index_key::ordered_bytes(word, &mut prefix);
+            let bounds = TemporalBounds {
+                system_time: Interval::from_micros(20, 21).unwrap(),
+                valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
+            };
+            text.read().entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, 20)
+                .map(|entry| entry.version.system_from).collect::<Vec<_>>()
+        };
+        assert!(term(b"fox", 15).is_empty());
+        assert_eq!(term(b"dog", 15), [20]);
+        assert_eq!(term(b"fox", 20), [10]);
+        let stale = IndexDeclaration { generation: 2, ..search.clone() };
+        let absent = IndexDeclaration { name: "missing".into(), ..search };
+        for unavailable in [stale, absent] {
+            assert!(captured_sections(&capture, &storage, &memory, &unavailable, 0, &range).await.is_err());
+        }
         let newer = IndexDeclaration { generation: 2, ..declaration };
         assert!(captured_sections(&capture, &storage, &memory, &newer, 0, &range).await.is_err());
     }
