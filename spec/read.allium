@@ -1948,6 +1948,10 @@ entity CertifiedOwnerPage {
 -- Binary prefixes on ids compare bytes, while equality and membership retain the logical id type.
 -- An opt-in audited read (`require_audit_proof`) implies Exact cut evidence, forbids speculative reads and staged overlays, and attaches keyless offline audit proofs for every returned row.
 -- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.
+-- Sparse contributor, fused and staged metadata distinguish an absent slot from a present encoded null.
+-- A typed IPC payload ends at its first stream terminator and refuses any suffix.
+-- Live list items and required custody unit lists cannot be null.
+-- Arrow layout inference admits only valid typed declarations, including vector dimension bounds.
 -- A typed Arrow stream names each column once and each submitted batch agrees with the stream schema.
 -- A supplied typed field must agree with its declared type including nested identity markers even when there are no rows.
 -- Sparse typed structs omit null members and refuse an explicit null map entry in place of omission.

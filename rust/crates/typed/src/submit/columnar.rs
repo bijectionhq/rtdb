@@ -194,13 +194,7 @@ impl ColumnarSubmitBatch {
             .saturating_add(2);
 
         let units_arr = batch.column(self.sys.units).as_any().downcast_ref::<ListArray>()?;
-        let units_bytes = if units_arr.is_null(row) {
-            0
-        } else {
-            let row_units = units_arr.value(row);
-            let bin = row_units.as_any().downcast_ref::<BinaryArray>()?;
-            unique_binary_len_sum(bin)
-        };
+        let units_bytes = unique_binary_len_sum(&unit_items(units_arr, row).ok()?);
 
         let expires_present = timestamp_opt(batch, self.sys.expires, row).is_some();
         let times = 16usize.saturating_add(if expires_present { 8 } else { 0 });
@@ -242,16 +236,7 @@ impl ColumnarSubmitBatch {
             .as_any()
             .downcast_ref::<ListArray>()
             .ok_or("typed rows lack their units")?;
-        let units = if units_arr.is_null(row) {
-            BTreeSet::new()
-        } else {
-            let row_units = units_arr.value(row);
-            let bin = row_units
-                .as_any()
-                .downcast_ref::<BinaryArray>()
-                .ok_or("typed units are not binary")?;
-            bin.iter().flatten().map(<[u8]>::to_vec).collect()
-        };
+        let units = row_units(units_arr, row)?;
         let valid_from = timestamp_opt(batch, self.sys.valid_from, row);
         let valid_to = timestamp_opt(batch, self.sys.valid_to, row);
         let expires = timestamp_opt(batch, self.sys.expires, row);
@@ -299,16 +284,7 @@ impl ColumnarSubmitBatch {
             .as_any()
             .downcast_ref::<ListArray>()
             .ok_or("typed rows lack their units")?;
-        let units = if units_arr.is_null(row) {
-            BTreeSet::new()
-        } else {
-            let row_units = units_arr.value(row);
-            let bin = row_units
-                .as_any()
-                .downcast_ref::<BinaryArray>()
-                .ok_or("typed units are not binary")?;
-            bin.iter().flatten().map(<[u8]>::to_vec).collect()
-        };
+        let units = row_units(units_arr, row)?;
         let valid_from = timestamp_opt(batch, self.sys.valid_from, row);
         let valid_to = timestamp_opt(batch, self.sys.valid_to, row);
         let valid = match (valid_from, valid_to) {
@@ -437,8 +413,8 @@ fn validate_batch(
     if ids.null_count() != 0 || places.null_count() != 0 {
         return Err("a typed row lacks its id or place");
     }
-    if !units.values().as_any().is::<BinaryArray>() {
-        return Err("typed units are not binary");
+    for row in 0..num_rows {
+        unit_items(units, row)?;
     }
 
     let valid_from = match sys.valid_from {
@@ -484,6 +460,29 @@ fn validate_batch(
         validate_column_array(&col_def.ty, batch.column(col_idx).as_ref())?;
     }
     Ok(())
+}
+
+// A live list has no spelling for a missing element. Inspect only its
+// visible slice, since a null parent can mask arbitrary child slots.
+fn list_items(list: &ListArray, index: usize) -> Result<arrow_array::ArrayRef, &'static str> {
+    if index >= list.len() || list.is_null(index) {
+        return Err("missing typed list");
+    }
+    let items = list.value(index);
+    if items.null_count() != 0 {
+        return Err("a typed list contains a null item");
+    }
+    Ok(items)
+}
+
+fn unit_items(units: &ListArray, index: usize) -> Result<BinaryArray, &'static str> {
+    list_items(units, index)?.as_any().downcast_ref::<BinaryArray>()
+        .cloned().ok_or("typed units are not binary")
+}
+
+/// Decode the required set without silently discarding absent custody units.
+pub fn row_units(units: &ListArray, index: usize) -> Result<BTreeSet<Vec<u8>>, &'static str> {
+    Ok(unit_items(units, index)?.iter().flatten().map(<[u8]>::to_vec).collect())
 }
 
 fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'static str> {
@@ -541,7 +540,7 @@ fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'sta
             let list = array.as_any().downcast_ref::<ListArray>().ok_or(mismatch)?;
             for i in 0..list.len() {
                 if !list.is_null(i) {
-                    let slice = list.value(i);
+                    let slice = list_items(list, i)?;
                     validate_column_array(element, slice.as_ref())?;
                 }
             }
@@ -614,7 +613,7 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
         ColumnType::Point => { point_at(array, index)?; }
         ColumnType::List(element) => {
             let list = array.as_any().downcast_ref::<ListArray>().ok_or(mismatch)?;
-            let slice = list.value(index);
+            let slice = list_items(list, index)?;
             validate_column_array(element, slice.as_ref())?;
         }
         ColumnType::Struct(fields) => {
@@ -795,7 +794,7 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
         ),
         ColumnType::Point => point_at(array, index)?,
         ColumnType::List(element) => {
-            let items = downcast!(ListArray).value(index);
+            let items = list_items(downcast!(ListArray), index)?;
             Value::List(
                 (0..items.len())
                     .map(|item| arrow_value_at(element, items.as_ref(), item))
@@ -820,6 +819,11 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
 
 /// Maps an Arrow [`Field`] to its RTDB [`ColumnType`].
 pub fn column_type_from_field(field: &Field) -> Result<ColumnType, &'static str> {
+    let ty = infer_type(field)?;
+    ty.valid().then_some(ty).ok_or("invalid typed Arrow declaration")
+}
+
+fn infer_type(field: &Field) -> Result<ColumnType, &'static str> {
     let marked = field.metadata().get(TYPED_KEY).map(String::as_str);
     Ok(match (field.data_type(), marked) {
         (DataType::Boolean, None) => ColumnType::Bool,
@@ -845,7 +849,7 @@ pub fn column_type_from_field(field: &Field) -> Result<ColumnType, &'static str>
             && fields[0].name() == "lon" && fields[1].name() == "lat"
             && fields.iter().all(|child| child.data_type() == &DataType::Float64
                 && !child.metadata().contains_key(TYPED_KEY)) => ColumnType::Point,
-        (DataType::List(item), None) => ColumnType::List(Box::new(column_type_from_field(item)?)),
+        (DataType::List(item), None) => ColumnType::List(Box::new(infer_type(item)?)),
         (DataType::Struct(fields), None) => {
             let mut names = BTreeSet::new();
             if fields.iter().any(|child| !names.insert(child.name())) {
@@ -853,7 +857,7 @@ pub fn column_type_from_field(field: &Field) -> Result<ColumnType, &'static str>
             }
             ColumnType::Struct(fields.iter().map(|field| Ok(FieldType {
                 name: field.name().clone(),
-                ty: column_type_from_field(field)?,
+                ty: infer_type(field)?,
                 nullable: field.is_nullable(),
             })).collect::<Result<_, &'static str>>()?)
         }
@@ -870,6 +874,23 @@ mod tests {
 
     use super::{arrow_value_at, column_type_from_field, validate_column_array, TYPED_KEY};
     use crate::model::{ColumnType, F32, FieldType, Value};
+
+    #[test]
+    fn list_validity_and_declaration_bounds_precede_projection() {
+        let ty = ColumnType::List(Box::new(ColumnType::Int64));
+        let lists = arrow_array::ListArray::from_iter_primitive::<arrow_array::types::Int64Type, _, _>(
+            [None, Some(vec![]), Some(vec![Some(1), None])],
+        );
+        assert_eq!(arrow_value_at(&ty, &lists, 0), Ok(Value::Null));
+        assert_eq!(arrow_value_at(&ty, &lists, 1), Ok(Value::List(vec![])));
+        assert!(!ty.admits(&Value::List(vec![Value::Int64(1), Value::Null])));
+        assert!(validate_column_array(&ty, &lists).is_err());
+        assert!(arrow_value_at(&ty, &lists, 2).is_err());
+        for width in [0, i32::from(crate::model::MAX_VECTOR_DIMS) + 1] {
+            let item = Arc::new(Field::new("item", DataType::Float32, false));
+            assert!(column_type_from_field(&Field::new("v", DataType::FixedSizeList(item, width), true)).is_err());
+        }
+    }
 
     #[test]
     fn only_live_vector_children_contribute_to_the_image() {

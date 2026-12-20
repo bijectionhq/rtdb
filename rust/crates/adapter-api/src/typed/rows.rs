@@ -166,7 +166,7 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
             let mut valid = Vec::with_capacity(values.len());
             for value in values {
                 match value {
-                    Value::List(list) => {
+                    Value::List(list) if ty.admits(value) => {
                         items.extend(list.iter());
                         valid.push(true);
                     }
@@ -341,10 +341,16 @@ fn read_column<'a, A: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Re
         .ok_or_else(|| invalid("a read row lacks a column of the declared type"))
 }
 
+pub(super) fn require_end(remaining: &[u8]) -> Result<(), Status> {
+    if !remaining.is_empty() { return Err(invalid("trailing typed Arrow IPC bytes")); }
+    Ok(())
+}
+
 fn decode_with<T>(
     def: &TableDef, bytes: &[u8], extra: &[(&str, DataType)], read_extra: impl Fn(&RecordBatch, usize) -> Result<T, Status>,
 ) -> Result<Vec<(Row, T)>, Status> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+    let mut remaining = bytes;
+    let reader = StreamReader::try_new(&mut remaining, None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
     let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
     let schema = reader.schema();
     for (name, ty) in extra {
@@ -374,8 +380,6 @@ fn decode_with<T>(
             if ids.is_null(index) || places.is_null(index) {
                 return Err(invalid("a typed row lacks its id or place"));
             }
-            let row_units = units.value(index);
-            let row_units = row_units.as_any().downcast_ref::<BinaryArray>().ok_or_else(|| invalid("typed units are not binary"))?;
             let valid = match (micros(&batch, VALID_FROM, index)?, micros(&batch, VALID_TO, index)?) {
                 (None, None) => ValidTime::ALWAYS,
                 (from, to) => ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or_else(|| invalid("a typed row's valid time is empty"))?,
@@ -390,13 +394,14 @@ fn decode_with<T>(
             rows.push((Row {
                 id: ids.value(index).to_vec(),
                 place: places.value(index).to_vec(),
-                units: row_units.iter().flatten().map(<[u8]>::to_vec).collect(),
+                units: rtdb_typed::submit::columnar::row_units(units, index).map_err(invalid)?,
                 valid,
                 expires: micros(&batch, EXPIRES, index)?,
                 columns,
             }, read_extra(&batch, index)?));
         }
     }
+    require_end(remaining)?;
     Ok(rows)
 }
 
@@ -438,7 +443,8 @@ pub(super) fn decode_submit(bytes: &[u8]) -> Result<Vec<SubmitRow>, Status> {
 /// Zero-`BTreeMap` columnar submit decoder: opens the Arrow IPC stream once, validates all
 /// system and declared columns directly over Arrow arrays, and retains the native `RecordBatch`es.
 pub fn decode_submit_columnar(bytes: &[u8]) -> Result<ColumnarSubmitBatch, Status> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None)
+    let mut remaining = bytes;
+    let reader = StreamReader::try_new(&mut remaining, None)
         .map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
     let schema = reader.schema();
     let mut batches = Vec::new();
@@ -446,6 +452,7 @@ pub fn decode_submit_columnar(bytes: &[u8]) -> Result<ColumnarSubmitBatch, Statu
         let batch = batch.map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
         batches.push(batch);
     }
+    require_end(remaining)?;
     ColumnarSubmitBatch::from_batches(schema.as_ref(), batches).map_err(invalid)
 }
 

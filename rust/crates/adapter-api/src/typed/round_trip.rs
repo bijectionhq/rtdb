@@ -847,6 +847,9 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
         columns: BTreeMap::from([("s".into(), Value::Utf8("sparse".into()))]),
     };
 
+    assert!(rows::encode(&def, std::slice::from_ref(&r1), None).is_err());
+    let mut r1 = r1;
+    r1.columns.insert("lst".into(), Value::List(vec![Value::Int64(1), Value::Int64(3)]));
     let ipc = rows::encode(&def, &[r1, r2], None).unwrap();
     let row_decoded = rows::decode_submit(&ipc).unwrap();
     let col_decoded = rows::decode_submit_columnar(&ipc).unwrap();
@@ -1031,7 +1034,11 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
                     label: Some(b"lbl".to_vec()),
                     units: BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]),
                     valid: ValidTime::new(10, Some(20)).unwrap(),
-                    columns: BTreeMap::from([("name".into(), Value::Utf8("alice".into()))]),
+                    columns: BTreeMap::from([
+                        ("name".into(), Value::Utf8("alice".into())),
+                        ("region".into(), Value::Null),
+                        ("balance".into(), Value::Float64(F64(-0.0))),
+                    ]),
                     occurrence: Some(Occurrence {
                         version: VersionId { iid: [5; 16], system_from: 10, version: 12, ordinal: 1 },
                         database: Some([6; 16]),
@@ -1066,4 +1073,14 @@ fn same_binary_storage_does_not_authorize_relabelling_an_id() {
     let ipc = rows::encode(&def, &[], None).unwrap();
     def.columns[0].ty = ColumnType::Binary;
     assert!(rows::decode(&def, &ipc).is_err());
+}
+
+#[test]
+fn a_second_stream_is_not_part_of_one_table() {
+    let def = schema();
+    let ipc = rows::encode(&def, &[row()], None).unwrap();
+    let joined = [ipc.as_ref(), ipc.as_ref()].concat();
+    assert!(rows::decode(&def, &joined).is_err());
+    assert!(rows::decode_submit(&joined).is_err());
+    assert!(rows::decode_submit_columnar(&joined).is_err());
 }

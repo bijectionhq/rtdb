@@ -1303,3 +1303,9 @@ The adapter compares supplied field types with the declared types even for an em
 A sparse struct omits nullable members, since Arrow cannot distinguish explicit null from omission there.
 An application that needs both states must retain presence separately.
 Only live parents expose child slots, and a live vector or point requires every component.
+
+Typed Arrow submission, row opening and charging use the same live list and custody unit admission.
+A missing unit cannot disappear through iteration.
+A null list masks its child storage, while an empty live list contributes no items.
+A staged, fused or count-contributor field uses Arrow validity for presence and a present encoded null for explicit null.
+An extra stream following the first IPC terminator refuses the payload before its rows can be used.

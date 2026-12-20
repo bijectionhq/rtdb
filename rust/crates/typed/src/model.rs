@@ -406,7 +406,8 @@ impl ColumnType {
         matches!(self, Self::Bool | Self::Int64 | Self::Float64 | Self::Utf8 | Self::Binary | Self::Timestamp | Self::Id)
     }
 
-    fn valid(&self) -> bool {
+    /// Whether this type can be declared, including all nested fields.
+    pub fn valid(&self) -> bool {
         match self {
             Self::Vector { dims } => (1..=MAX_VECTOR_DIMS).contains(dims),
             Self::Decimal { precision, scale } => (1..=MAX_DECIMAL_PRECISION).contains(precision) && scale <= precision,

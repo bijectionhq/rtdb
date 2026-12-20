@@ -3,7 +3,6 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Cursor,
     sync::Arc,
 };
 
@@ -98,18 +97,6 @@ fn build_units_array<'a>(rows_units: impl Iterator<Item = &'a BTreeSet<Vec<u8>>>
     Arc::new(builder.finish())
 }
 
-fn read_units_at(units: &ListArray, index: usize) -> Result<BTreeSet<Vec<u8>>, Status> {
-    if units.is_null(index) {
-        return Ok(BTreeSet::new());
-    }
-    let slice = units.value(index);
-    let bin = slice
-        .as_any()
-        .downcast_ref::<BinaryArray>()
-        .ok_or_else(|| invalid("typed units are not binary"))?;
-    Ok(bin.iter().flatten().map(<[u8]>::to_vec).collect())
-}
-
 fn infer_common_type(values: &[&Value]) -> Option<ColumnType> {
     let first = values.iter().copied().find(|value| !value.is_null())?;
     let ty = match first {
@@ -187,6 +174,7 @@ fn encode_dynamic_column(name: &str, values: &[&Value]) -> Result<(Field, ArrayR
         ));
     }
     if let Some(ty) = infer_common_type(values)
+        && ty.valid()
         && let Ok(array) = rows::build(&ty, values)
     {
         return Ok((rows::field(name, &ty, true), array));
@@ -264,6 +252,33 @@ impl DynamicColumnDecoder {
     }
 }
 
+type SparseColumn = (usize, String, DynamicColumnDecoder);
+
+fn sparse_columns(schema: &Schema, system: &[&str]) -> Result<Vec<SparseColumn>, Status> {
+    let mut names = BTreeSet::new();
+    let mut columns = Vec::new();
+    for (idx, field) in schema.fields().iter().enumerate() {
+        if !names.insert(field.name()) {
+            return Err(invalid("duplicate typed row column"));
+        }
+        if !system.contains(&field.name().as_str()) {
+            columns.push((idx, field.name().clone(), DynamicColumnDecoder::from_field(field)?));
+        }
+    }
+    Ok(columns)
+}
+
+fn sparse_row(batch: &RecordBatch, row: usize, columns: &[SparseColumn]) -> Result<BTreeMap<String, Value>, Status> {
+    let mut values = BTreeMap::new();
+    for (idx, name, decoder) in columns {
+        let array = batch.column(*idx);
+        if array.is_valid(row) {
+            values.insert(name.clone(), decoder.decode_at(array.as_ref(), row)?);
+        }
+    }
+    Ok(values)
+}
+
 fn col_as<'a, A: Array + 'static>(
     batch: &'a RecordBatch,
     name: &str,
@@ -320,7 +335,8 @@ pub(super) fn encode_groups(groups: &[Group]) -> Result<Option<Bytes>, Status> {
 
 /// Decodes an Arrow IPC stream of grouped aggregate rows.
 pub(super) fn decode_groups(bytes: &[u8]) -> Result<Vec<Group>, Status> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None)
+    let mut remaining = bytes;
+    let reader = StreamReader::try_new(&mut remaining, None)
         .map_err(|_| invalid("groups arrow_ipc is not an Arrow IPC stream"))?;
     let schema = reader.schema();
     let key_len: usize = schema
@@ -358,6 +374,7 @@ pub(super) fn decode_groups(bytes: &[u8]) -> Result<Vec<Group>, Status> {
             groups.push(Group { key, measures });
         }
     }
+    rows::require_end(remaining)?;
     Ok(groups)
 }
 
@@ -488,20 +505,12 @@ pub(super) fn decode_fused_hits<D>(
     bytes: &[u8],
     footprints: &[ReadFootprint<D>],
 ) -> Result<Vec<(FusedHit<(Row, AdapterOrigin)>, F64)>, Status> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None)
+    let mut remaining = bytes;
+    let reader = StreamReader::try_new(&mut remaining, None)
         .map_err(|_| invalid("fused arrow_ipc is not an Arrow IPC stream"))?;
     let schema = reader.schema();
 
-    let mut data_cols = Vec::new();
-    for (idx, field) in schema.fields().iter().enumerate() {
-        if !FUSED_SYSTEM_COLS.contains(&field.name().as_str()) {
-            data_cols.push((
-                idx,
-                field.name().clone(),
-                DynamicColumnDecoder::from_field(field)?,
-            ));
-        }
-    }
+    let data_cols = sparse_columns(&schema, &FUSED_SYSTEM_COLS)?;
 
     let mut out = Vec::new();
     for batch in reader {
@@ -609,20 +618,12 @@ pub(super) fn decode_fused_hits<D>(
                 .ok_or_else(|| invalid("an empty typed valid-time range"))?;
             let exp = expires.and_then(|c| (!c.is_null(row)).then(|| c.value(row)));
 
-            let mut columns = BTreeMap::new();
-            for (idx, col_name, decoder) in &data_cols {
-                let array = batch.column(*idx);
-                if array.is_null(row) { continue; }
-                let value = decoder.decode_at(array.as_ref(), row)?;
-                if columns.insert(col_name.clone(), value).is_some() {
-                    return Err(invalid("duplicate typed row column"));
-                }
-            }
+            let columns = sparse_row(&batch, row, &data_cols)?;
 
             let decoded_row = Row {
                 id: ids.value(row).to_vec(),
                 place: places.value(row).to_vec(),
-                units: read_units_at(units, row)?,
+                units: rtdb_typed::submit::columnar::row_units(units, row).map_err(invalid)?,
                 valid,
                 expires: exp,
                 columns,
@@ -637,6 +638,7 @@ pub(super) fn decode_fused_hits<D>(
             ));
         }
     }
+    rows::require_end(remaining)?;
     Ok(out)
 }
 
@@ -722,20 +724,12 @@ pub(super) fn encode_staged(staged: &Staged) -> Result<Bytes, Status> {
 
 /// Decodes a columnar Arrow IPC stream into `(Staged, edit_count)`.
 pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None)
+    let mut remaining = bytes;
+    let reader = StreamReader::try_new(&mut remaining, None)
         .map_err(|_| invalid("staged arrow_ipc is not an Arrow IPC stream"))?;
     let schema = reader.schema();
 
-    let mut data_cols = Vec::new();
-    for (idx, field) in schema.fields().iter().enumerate() {
-        if !STAGED_SYSTEM_COLS.contains(&field.name().as_str()) {
-            data_cols.push((
-                idx,
-                field.name().clone(),
-                DynamicColumnDecoder::from_field(field)?,
-            ));
-        }
-    }
+    let data_cols = sparse_columns(&schema, &STAGED_SYSTEM_COLS)?;
 
     let mut additions = Vec::new();
     let mut retractions = Vec::new();
@@ -789,19 +783,11 @@ pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
                 .ok_or_else(|| invalid("an empty typed valid-time range"))?;
             let exp = expires.and_then(|c| (!c.is_null(row)).then(|| c.value(row)));
 
-            let mut columns = BTreeMap::new();
-            for (idx, col_name, decoder) in &data_cols {
-                let array = batch.column(*idx);
-                if array.is_null(row) { continue; }
-                let value = decoder.decode_at(array.as_ref(), row)?;
-                if columns.insert(col_name.clone(), value).is_some() {
-                    return Err(invalid("duplicate typed row column"));
-                }
-            }
+            let columns = sparse_row(&batch, row, &data_cols)?;
             additions.push(Row {
                 id: ids.value(row).to_vec(),
                 place: places.value(row).to_vec(),
-                units: read_units_at(units, row)?,
+                units: rtdb_typed::submit::columnar::row_units(units, row).map_err(invalid)?,
                 valid,
                 expires: exp,
                 columns,
@@ -809,6 +795,7 @@ pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
         }
     }
 
+    rows::require_end(remaining)?;
     let staged = Staged::new(additions, retractions).map_err(crate::status::invalid_request_status)?;
     Ok((staged, edit_count))
 }
@@ -913,13 +900,9 @@ pub(super) fn encode_contributors(page: &ContributorPage) -> Result<Bytes, Statu
     }
     columns.push(Arc::new(ver_builder.finish()));
 
-    let null = Value::Null;
     for name in data_names {
-        let values: Vec<&Value> = contributors
-            .iter()
-            .map(|c| c.columns.get(name).unwrap_or(&null))
-            .collect();
-        let (field, col) = encode_dynamic_column(name, &values)?;
+        let values: Vec<_> = contributors.iter().map(|c| c.columns.get(name)).collect();
+        let (field, col) = encode_sparse_column(name, &values)?;
         fields.push(field);
         columns.push(col);
     }
@@ -932,20 +915,12 @@ pub(super) fn encode_contributors(page: &ContributorPage) -> Result<Bytes, Statu
 
 /// Decodes a columnar Arrow IPC stream of count contributors.
 pub(super) fn decode_contributors(bytes: &[u8]) -> Result<Vec<Contributor>, Status> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None)
+    let mut remaining = bytes;
+    let reader = StreamReader::try_new(&mut remaining, None)
         .map_err(|_| invalid("count contributors arrow_ipc is not an Arrow IPC stream"))?;
     let schema = reader.schema();
 
-    let mut data_cols = Vec::new();
-    for (idx, field) in schema.fields().iter().enumerate() {
-        if !CONTRIBUTOR_SYSTEM_COLS.contains(&field.name().as_str()) {
-            data_cols.push((
-                idx,
-                field.name().clone(),
-                DynamicColumnDecoder::from_field(field)?,
-            ));
-        }
-    }
+    let data_cols = sparse_columns(&schema, &CONTRIBUTOR_SYSTEM_COLS)?;
 
     let mut contributors = Vec::new();
     for batch in reader {
@@ -1025,21 +1000,13 @@ pub(super) fn decode_contributors(bytes: &[u8]) -> Result<Vec<Contributor>, Stat
                 None
             };
 
-            let mut columns = BTreeMap::new();
-            for (idx, col_name, decoder) in &data_cols {
-                let value = decoder.decode_at(batch.column(*idx).as_ref(), row)?;
-                if !value.is_null() {
-                    if columns.insert(col_name.clone(), value).is_some() {
-                        return Err(invalid("duplicate contributor metadata field"));
-                    }
-                }
-            }
+            let columns = sparse_row(&batch, row, &data_cols)?;
 
             contributors.push(Contributor {
                 id: ids.value(row).to_vec(),
                 place: places.value(row).to_vec(),
                 label: (!labels.is_null(row)).then(|| labels.value(row).to_vec()),
-                units: read_units_at(units, row)?,
+                units: rtdb_typed::submit::columnar::row_units(units, row).map_err(invalid)?,
                 valid,
                 columns,
                 occurrence,
@@ -1047,5 +1014,6 @@ pub(super) fn decode_contributors(bytes: &[u8]) -> Result<Vec<Contributor>, Stat
         }
     }
 
+    rows::require_end(remaining)?;
     Ok(contributors)
 }
