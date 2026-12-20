@@ -4459,6 +4459,40 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
 }
 
 #[test]
+fn an_off_page_document_displaces_the_shared_fusion_winner() {
+    use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank}};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "fox oak oak oak", b"one"), put(2, "fox", b"two")]);
+    let mut query = text();
+    let component = FuseComponent {
+        project: Projection::All, predicate: query.predicate.clone(),
+        rank: FuseRank::Text { index: "body".into(), query: "fox".into() },
+        weight: F64(1.0), staged: Default::default(),
+    };
+    query.shape = Shape::Fuse { components: vec![component.clone(), component], limit: 1, after: None };
+    let winner = |db: &MemoryDatabase| {
+        let read = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted,
+            1 << 20, db.cut().system_time, None)).unwrap();
+        let Answer::Fused { page, .. } = &read.result.answers[0].answer else { unreachable!() };
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].0.ranks, [Some(1), Some(1)]);
+        (page.rows[0].0.row.0.id.clone(), read.recorded_answers[0].clone().unwrap())
+    };
+    let (first, held) = winner(&db);
+    assert_eq!(first, vec![2]);
+    apply(&mut db, 3, vec![put(1, "fox", b"one")]);
+    assert_eq!(winner(&db).0, vec![1]);
+    let request = Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
+        guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
+    };
+    assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
+}
+
+#[test]
 fn an_excluded_document_moves_a_ranked_guard_without_entering_the_page() {
     use rtdb_typed::filter::{Column, Compare, Filter};
 
