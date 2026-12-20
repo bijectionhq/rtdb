@@ -345,22 +345,62 @@ theorem three_bypasses_suffice {ahead behind finalAhead : List Nat}
   have := lease_bypass_cost steps
   omega
 
-/-- Only probes through the target are needed. The installed port must
-actually be polled for each budgeted item in this observed prefix. A
-returned None with no port installed cannot discharge this condition. -/
-def ServicedScan (target start : Nat) (polled : Nat → Nat → Prop) : Prop :=
-  ∃ ahead behind finalAhead rotations debt, ∃ eligible : Nat → Bool,
-    LeaseRounds ahead behind finalAhead rotations debt ∧
-    ahead.length + debt < 16 * (rotations + 1) ∧
-    eligible target = true ∧
-    ∀ id ∈ ((finalAhead ++ [target]).filter eligible).take 16,
-      ∃ retry, start ≤ retry ∧ polled id retry
+/-- The scan indexes one returned observation per distinct registration.
+Missing or inaccessible probes never spend a follow slot. -/
+def needsFollow (run : Run) : Option (Nat × Nat) → Bool
+  | none => false
+  | some (p, s) => decide (observeVerdict
+      ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
 
-theorem ServicedScan.attempt {target start : Nat} {polled : Nat → Nat → Prop}
-    (scan : ServicedScan target start polled) :
-    ∃ retry, start ≤ retry ∧ polled target retry := by
-  obtain ⟨_, _, _, _, _, eligible, steps, budget, fresh, polls⟩ := scan
-  exact polls target (fourth_round_attempt steps budget eligible target [] fresh)
+/-- The row, probe samples and chronological port calls are projections of
+the same invocation, indexed by its row read. A prefix may stop even in
+the middle of a pass. No calls from a previous tenure fill its budget. -/
+def LeaseScan (runs : Nat → Address → Run) (db : Nat) (key : Address)
+    (row : Nat → Nat → Option (List Nat)) (samples : Nat → Nat → Nat → Option (Nat × Nat))
+    (calls : Nat → Nat → List (Nat × Nat)) (polled : Nat → Address → Nat → Prop)
+    (start finish : Nat) : Prop :=
+  ∃ read ahead behind finalAhead tail rotations debt a b,
+    start ≤ read ∧ row db read = some (finalAhead ++ key.path :: tail) ∧
+    LeaseRounds ahead behind finalAhead rotations debt ∧
+    samples db read key.path = some (a, b) ∧ read ≤ a ∧ read ≤ b ∧ a ≤ finish ∧ b ≤ finish ∧
+    (calls db read).length ≤ 16 ∧
+    (calls db read).map Prod.fst =
+      ((finalAhead ++ key.path :: tail).filter fun id =>
+        needsFollow (runs db ⟨key.home, id⟩) (samples db read id)).take (calls db read).length ∧
+    ahead.length + debt < 16 * rotations + (calls db read).length +
+      (finalAhead.length - (finalAhead.filter fun id =>
+        needsFollow (runs db ⟨key.home, id⟩) (samples db read id)).length) ∧
+    ∀ id t, (id, t) ∈ calls db read → read ≤ t ∧ t ≤ finish ∧
+      (id = key.path → a ≤ t ∧ b ≤ t) ∧ polled db ⟨key.home, id⟩ t
+
+theorem LeaseScan.attempt {runs : Nat → Address → Run} {db start finish : Nat} {key : Address}
+    {row : Nat → Nat → Option (List Nat)} {samples : Nat → Nat → Nat → Option (Nat × Nat)}
+    {calls : Nat → Nat → List (Nat × Nat)} {polled : Nat → Address → Nat → Prop}
+    (scan : LeaseScan runs db key row samples calls polled start finish)
+    (fresh : ∀ a b, start ≤ a → start ≤ b → a ≤ finish → b ≤ finish →
+      needsFollow (runs db key) (some (a, b)) = true) :
+    ∃ t, start ≤ t ∧ t ≤ finish ∧ polled db key t := by
+  obtain ⟨read, ahead, behind, finalAhead, tail, rotations, debt, a, b,
+    began, _, steps, pair, ha, hb, ea, eb, _, dispatch, paid, observed⟩ := scan
+  let eligible := fun id => needsFollow (runs db ⟨key.home, id⟩) (samples db read id)
+  have yes : eligible key.path = true := by
+    unfold eligible
+    rw [pair]
+    exact fresh a b (by omega) (by omega) ea eb
+  have cost := lease_bypass_cost steps
+  have bound := List.length_filter_le eligible finalAhead
+  change ahead.length + debt < 16 * rotations + (calls db read).length +
+    (finalAhead.length - (finalAhead.filter eligible).length) at paid
+  have selected : key.path ∈ (calls db read).map Prod.fst := by
+    rw [dispatch]
+    change key.path ∈ ((finalAhead ++ key.path :: tail).filter eligible).take _
+    rw [List.filter_append, List.filter_cons_of_pos yes]
+    exact in_budget _ _ _ _ (by omega)
+  obtain ⟨⟨id, t⟩, member, same⟩ := List.mem_map.mp selected
+  change id = key.path at same
+  subst id
+  obtain ⟨after, last, _, called⟩ := observed key.path t member
+  exact ⟨t, by omega, last, called⟩
 
 /-- Prefix replay after cancellation, or sorting the row on each read,
 leaves the seventeenth address out on every invocation. -/
@@ -376,39 +416,15 @@ example (invocations : Nat) :
       decide
     · exact ih tail
 
-/-- The scan projections and port observations are fixed independently
-of bucket service. Correspondence with the running host remains external.
-A failed or interrupted scan cannot spend a bypass. Even a polled call
-may fail before service resumes. No successful call is assumed to exist. -/
-theorem scheduled_retry_samples {run : Run} {p s healed : Nat}
-    (seen : observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
-    (hp : p ≤ healed) (hs : s ≤ healed)
-    (clean : ∀ t, healed ≤ t → (run.h t).damaged = false)
-    (target : Nat) (polled : Nat → Nat → Prop)
-    (scans : ∀ t, healed ≤ t → Copy (run.h t).secondary (run.h t).primary →
-      ∀ start, t ≤ start →
-        (∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) ∨
-        ServicedScan target start polled)
-    (service : ∀ t, healed ≤ t → Copy (run.h t).secondary (run.h t).primary →
-      ∃ start, t ≤ start ∧ ∀ retry, start ≤ retry → polled target retry →
-        (∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) ∨
-        ∃ u, retry ≤ u ∧ Followed run retry u) :
-    ∃ done, ∀ a b, done ≤ a → done ≤ b → retirementAfter run done (some (a, b)) := by
-  apply fair_retry_samples seen hp hs clean
-  intro t ht lag
-  obtain ⟨start, afterLag, responsive⟩ := service t ht lag
-  rcases scans t ht lag start afterLag with moved | window
-  · exact moved
-  obtain ⟨retry, afterStart, actual⟩ := window.attempt
-  rcases responsive retry afterStart actual with moved | ⟨u, landed, followed⟩
-  · exact moved
-  have later := Nat.le_trans afterLag afterStart
-  have terminalAt := (run.interrupted_close seen (Nat.le_trans hp (Nat.le_trans ht later))).1
-  have copied := (followed.erased terminalAt (Nat.le_refl u)).2
-  refine ⟨u, Nat.le_trans later landed, ?_⟩
-  intro same
-  rw [← same, copied] at lag
-  cases lag
+/-- No number of restarts with a strict prefix buys the missing call. -/
+example (runs : Nat → Address → Run) (db start finish : Nat) (key : Address)
+    (row : Nat → Nat → Option (List Nat)) (samples : Nat → Nat → Nat → Option (Nat × Nat))
+    (polled : Nat → Address → Nat → Prop) :
+    ¬ LeaseScan runs db key row samples (fun _ _ => []) polled start finish := by
+  rintro ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _, _, _, _, _, _, _, paid, _⟩
+  have := lease_bypass_cost steps
+  simp only [List.length_nil] at paid
+  omega
 
 def discharged (lower : Nat) : Wait → Prop
   | .pending => False
@@ -532,60 +548,109 @@ theorem lease_window_match {attempt : Nat → Option (Nat × Nat)} (window : Lea
   obtain ⟨_, _, _, _, spent, bounded⟩ := conflict 7 (by decide)
   omega
 
-/-- Cuts index the fixed database's actual raw LISTs, winning cursor
-comparisons and target first polls. A winner records the source LIST cut,
-input cursor and normalized names. Concurrent LISTs can overlap. Only
-the winning reservations are ordered, including a no-write small batch. -/
+/-- The selected database is recorded independently of the page result.
+A hot wake or a retained queue entry bypasses directory discovery. After
+loss, count only the successful directory answers of one incarnation.
+The FIFO prefix includes admitted timed-out turns and excludes permit waits. -/
+def IdleWake (run : Run) (db start scan selected : Nat) (queued : List Nat)
+    (directory : Nat → Option (Nat × Option Nat)) : Prop :=
+  ∃ (ahead behind : List Nat) (arrivals : Nat → List Nat),
+    let served := fun (answer : Option Nat) =>
+      Idle.dispatch (ahead.length + 1) (ahead ++ answer.toList ++ behind) arrivals =
+        ahead ++ [selected]
+    (queued = ahead ++ db :: behind ∧ served (some db)) ∨
+    ∃ (n : Nat) (lower atRead : Nat → Nat) (answer : Nat → Option Nat) (keys : Nat → Nat → Prop),
+      queued = ahead ∧ (∀ i j, i < j → j < n → atRead i < atRead j) ∧
+      (∀ i < n, start ≤ atRead i ∧ atRead i ≤ scan ∧ lower i ≤ 2^128 ∧
+        directory (atRead i) = some (lower i, answer i) ∧
+        ((run.h (atRead i)).primary = .retired → keys i db) ∧
+        Idle.firstName (keys i) (lower i) (answer i) ∧ lower (i+1) = Idle.seek (answer i)) ∧
+      Idle.distance db (lower 0) < Idle.distance db (lower n) + n ∧
+      (∀ i < n, answer i = some db → served (answer i))
+
+theorem IdleWake.selected_db {run : Run} {db start scan selected : Nat} {queued : List Nat}
+    {directory : Nat → Option (Nat × Option Nat)} (wake : IdleWake run db start scan selected queued directory)
+    (installed : (run.h start).primary = .retired) : selected = db := by
+  obtain ⟨ahead, behind, arrivals, wake⟩ := wake
+  have turn : Idle.dispatch (ahead.length + 1) (ahead ++ (some db).toList ++ behind) arrivals =
+      ahead ++ [selected] := by
+    rcases wake with ⟨_, hot⟩ | ⟨n, lower, atRead, answer, keys, _, _, reads, enough, admit⟩
+    · exact hot
+    by_cases hit : ∃ i < n, answer i = some db
+    · obtain ⟨i, hi, found⟩ := hit
+      simpa only [found] using admit i hi found
+    have decreases : ∀ i ≤ n, Idle.distance db (lower i) + i ≤ Idle.distance db (lower 0) := by
+      intro i
+      induction i with
+      | zero => intro _; simp
+      | succ i ih =>
+        intro hi
+        have prev := ih (by omega)
+        obtain ⟨later, _, bounded, _, physical, read, step⟩ := reads i (by omega)
+        have kept := run.primary_advances later
+        rw [installed] at kept
+        have dec := Idle.directory_miss bounded (physical kept.retained) read
+          (fun found => hit ⟨i, by omega, found⟩)
+        rw [step]
+        omega
+    have := decreases n (Nat.le_refl _)
+    omega
+  rw [Idle.enqueue_turn ahead behind db arrivals (some db) rfl] at turn
+  simpa using List.append_cancel_left turn.symm
+
+/-- Repeated restart before the first successful directory answer leaves
+an empty FIFO, even if a primary landed just after the previous LIST. -/
+example (run : Run) (db start scan selected : Nat) :
+    ¬ IdleWake run db start scan selected [] (fun _ => none) := by
+  rintro ⟨ahead, behind, arrivals, wake⟩
+  rcases wake with ⟨empty, _⟩ | ⟨n, lower, atRead, answer, keys, _, _, reads, enough, _⟩
+  · simp at empty
+  cases n with
+  | zero => simp at enough
+  | succ n => cases (reads 0 (Nat.zero_lt_succ n)).2.2.2.1
+
+/-- None indexes shared transitions in storage order, including siblings
+and lost replies. Some worker indexes only that incarnation's local
+frontier pages through first polls. The volatile hint moves at selection,
+so an interrupted local selection alone earns no credit. Never splice
+local frontiers across workers or into the shared cursor chain. -/
 def IdleWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
-    (raw : Nat → Nat → List (Address × Option Nat))
-    (winner : Nat → Nat → Option (Nat × Nat × List Nat))
-    (poll : Nat → Address → Nat → Option Nat)
-    (polled : Nat → Address → Nat → Prop) (start : Nat) : Prop :=
-  ∃ (n : Nat) (scan reserve cursor : Nat → Nat) (names : Nat → List Nat),
-    (∀ i < n, start ≤ scan i ∧ scan i ≤ reserve i ∧
-      winner db (reserve i) = some (scan i, cursor i, names i)) ∧
-    (∀ i j, i < j → j < n → scan i ≠ scan j ∧ reserve i < reserve j) ∧
-    (∀ i < n, ∃ (ahead behind : List Nat) (arrivals : Nat → List Nat),
-      (((runs db key).h (scan i)).primary = .retired →
-        (key, none) ∈ raw (scan i) db ∨ (key, some 4) ∈ raw (scan i) db) ∧
-      (∀ b ∈ retirementCandidates (raw (scan i) ((Idle.dispatch (ahead.length + 1)
-        (ahead ++ db :: behind) arrivals).reverse.headD 0)), b.path ∈ names i)) ∧
-    (∀ i < n, (names i).Pairwise (· < ·)) ∧
-    (∀ i < n, ∀ x ∈ names i, x < 2^128) ∧
-    (∀ i < n, cursor (i+1) = Sweep.advance (cursor i) (names i)) ∧
-    (∀ i < n, ∀ time, poll db key (reserve i) = some time →
-      reserve i ≤ time ∧ polled db key time) ∧
-    Sweep.distance key.path (cursor 0) +
-      Sweep.losses key.path cursor names (fun i => poll db key (reserve i)) n *
-        (2^128 + key.path + 1) < n
+    (directory : Nat → Option (Nat × Option Nat)) (queued : Nat → List Nat) (selected : Nat → Nat)
+    (pages : Nat → Nat → (c : Nat) → Option (Discovery c))
+    (effective : Option Nat → Nat → Nat → Option (Nat × Nat × Nat))
+    (polled : Nat → Address → Nat → Prop) (start finish : Nat) : Prop :=
+  ∃ (worker : Option Nat) (n : Nat) (scan commit cursor fuel : Nat → Nat) (page : ∀ i, Discovery (cursor i)),
+    (∀ i < n, start ≤ scan i ∧ scan i ≤ commit i ∧ commit i ≤ finish ∧
+      IdleWake (runs db key) db start (scan i) (selected (scan i)) (queued (scan i)) directory ∧
+      pages (selected (scan i)) (scan i) (cursor i) = some (page i) ∧
+      effective worker db (commit i) = some (scan i, cursor i, cursor (i+1))) ∧
+    (∀ i j, i < j → j < n → scan i ≠ scan j ∧ commit i < commit j) ∧
+    (∀ i < n, ((runs db key).h (scan i)).primary = .retired → cursor i ≤ key.path →
+      (key, none) ∈ (page i).raw ++ (page i).rest ∨
+      (key, some 4) ∈ (page i).raw ++ (page i).rest) ∧
+    (∀ i < n, (Sweep.dispatch (page i).next (page i).selected (fuel i)).2 =
+      some (cursor (i+1))) ∧
+    (∀ i < n, ∀ id ∈ (Sweep.dispatch (page i).next (page i).selected (fuel i)).1,
+      ∃ t, scan i ≤ t ∧ t ≤ commit i ∧ polled (selected (scan i)) ⟨key.home, id⟩ t) ∧
+    Sweep.distance key.path (cursor 0) < Sweep.distance key.path (cursor n) + n
 
-theorem IdleWindow.attempt {runs : Nat → Address → Run} {db start : Nat} {key : Address}
-    {raw : Nat → Nat → List (Address × Option Nat)}
-    {winner : Nat → Nat → Option (Nat × Nat × List Nat)}
-    {poll : Nat → Address → Nat → Option Nat} {polled : Nat → Address → Nat → Prop}
-    (window : IdleWindow runs db key raw winner poll polled start)
+theorem IdleWindow.attempt {runs : Nat → Address → Run} {db start finish : Nat} {key : Address}
+    {directory : Nat → Option (Nat × Option Nat)} {queued : Nat → List Nat} {selected : Nat → Nat}
+    {pages : Nat → Nat → (c : Nat) → Option (Discovery c)}
+    {effective : Option Nat → Nat → Nat → Option (Nat × Nat × Nat)} {polled : Nat → Address → Nat → Prop}
+    (window : IdleWindow runs db key directory queued selected pages effective polled start finish)
     (installed : ((runs db key).h start).primary = .retired) :
-    ∃ listed reserved retry c ids, start ≤ listed ∧ listed ≤ reserved ∧ reserved ≤ retry ∧
-      winner db reserved = some (listed, c, ids) ∧ key.path ∈ Sweep.batch c ids ∧
-      poll db key reserved = some retry ∧ polled db key retry := by
-  obtain ⟨n, scan, reserve, cursor, names, source, _, lists, ordered, bounded,
-    advanced, actual, paid⟩ := window
-  have visible : ∀ i < n, key.path ∈ names i := by
-    intro i hi
-    obtain ⟨ahead, behind, arrivals, listed, normalized⟩ := lists i hi
-    exact normalized key (Idle.discovered_turn ahead behind db arrivals (runs db) key
-      installed (source i hi).1 (raw (scan i)) listed)
-  obtain ⟨i, hi, selected, retry, called⟩ :=
-    Sweep.first_poll key.path n cursor names (fun i => poll db key (reserve i))
-      ordered bounded visible advanced paid
-  obtain ⟨afterStart, afterList, won⟩ := source i hi
-  obtain ⟨afterWin, reached⟩ := actual i hi retry called
-  exact ⟨scan i, reserve i, retry, cursor i, names i, afterStart, afterList, afterWin,
-    won, selected, called, reached⟩
+    ∃ t, start ≤ t ∧ t ≤ finish ∧ polled db key t := by
+  obtain ⟨worker, n, scan, commit, cursor, fuel, page, source, _, lists, advanced, actual, paid⟩ := window
+  obtain ⟨i, hi, hit⟩ := Sweep.primary_coverage (runs db) key installed n cursor page fuel scan
+    (fun j hj => (source j hj).1) lists advanced paid
+  obtain ⟨t, began, ended, called⟩ := actual i hi key.path hit
+  rw [IdleWake.selected_db (source i hi).2.2.2.1 installed] at called
+  exact ⟨t, Nat.le_trans (source i hi).1 began, Nat.le_trans ended (source i hi).2.2.1, called⟩
 
-example {poll : Nat → Address → Nat → Option Nat} {db other cut time : Nat} {key : Address}
-    (_elsewhere : poll other key cut = some time) (silent : poll db key cut = none) :
-    ¬ ∃ retry, poll db key cut = some retry := by simp [silent]
+example {polled : Nat → Address → Nat → Prop} {db other t : Nat} {key : Address}
+    (_elsewhere : polled other key t) (silent : ∀ u, ¬ polled db key u) :
+    ¬ ∃ u, polled db key u := fun ⟨u, h⟩ => silent u h
 
 /-- A responsive provider need only apply a delivered conditional copy
 when its observed secondary still matches. A race can consume revision
@@ -595,60 +660,56 @@ theorem joint_retirement_progress {run : Run} {p s healed : Nat}
     (hp : p ≤ healed) (hs : s ≤ healed)
     (clean : ∀ t, healed ≤ t → (run.h t).damaged = false)
     (runs : Nat → Address → Run) (db : Nat) (key : Address) (scope : runs db key = run)
-    (raw : Nat → Nat → List (Address × Option Nat))
-    (winner : Nat → Nat → Option (Nat × Nat × List Nat))
-    (poll : Nat → Address → Nat → Option Nat) (polled : Nat → Address → Nat → Prop)
-    (scans : ∀ start, healed ≤ start → (run.h start).secondary ≠ .retired →
-      ∃ finish, start ≤ finish ∧
-        ((∀ u, start ≤ u → u ≤ finish → (run.h u).secondary = (run.h start).secondary) →
-          ServicedScan key.path start (fun id => polled db ⟨key.home, id⟩) ∨
-          IdleWindow runs db key raw winner poll polled start))
-    (responsive : ∀ retry, healed ≤ retry → polled db key retry →
-      ∃ read inspect send, retry ≤ read ∧ read ≤ inspect ∧ inspect ≤ send ∧
-        (Copy (run.h inspect).secondary (run.h read).primary →
-          (run.h send).secondary = (run.h inspect).secondary →
-          (run.h (send+1)).secondary = (run.h read).primary)) :
+    (row : Nat → Nat → Option (List Nat)) (samples : Nat → Nat → Nat → Option (Nat × Nat))
+    (calls : Nat → Nat → List (Nat × Nat))
+    (directory : Nat → Option (Nat × Option Nat)) (queued : Nat → List Nat) (selected : Nat → Nat)
+    (pages : Nat → Nat → (c : Nat) → Option (Discovery c))
+    (effective : Option Nat → Nat → Nat → Option (Nat × Nat × Nat)) (polled : Nat → Address → Nat → Prop)
+    (scans : ∀ t, healed ≤ t → (run.h t).secondary ≠ .retired →
+      ∃ start finish, t ≤ start ∧ start ≤ finish ∧
+        ((∀ u, t ≤ u → u ≤ finish → (run.h u).secondary = (run.h t).secondary) →
+          LeaseScan runs db key row samples calls polled start finish ∨
+          IdleWindow runs db key directory queued selected pages effective polled start finish) ∧
+        ∀ retry, start ≤ retry → retry ≤ finish → polled db key retry →
+          ∃ read inspect send, retry ≤ read ∧ read ≤ inspect ∧ inspect ≤ send ∧
+            (Copy (run.h inspect).secondary (run.h read).primary →
+              (run.h send).secondary = (run.h inspect).secondary →
+              (run.h (send+1)).secondary = (run.h read).primary)) :
     ∃ done, ∀ a b, done ≤ a → done ≤ b → retirementAfter run done (some (a, b)) := by
-  have changes (t retry : Nat) (ht : healed ≤ t)
-      (enabled : Copy (run.h t).secondary (run.h t).primary)
-      (later : t ≤ retry) (called : polled db key retry) :
-      ∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary := by
-    obtain ⟨read, inspect, send, began, first, second, applyCopy⟩ :=
-      responsive retry (Nat.le_trans ht later) called
-    apply Classical.byContradiction
-    intro stalled
-    have same (u : Nat) (after : t ≤ u) : (run.h u).secondary = (run.h t).secondary :=
-      Classical.byContradiction fun ne => stalled ⟨u, after, ne⟩
-    have primary (u : Nat) (after : t ≤ u) :=
-      (run.interrupted_close seen (Nat.le_trans hp (Nat.le_trans ht after))).1
-    have copy : Copy (run.h inspect).secondary (run.h read).primary := by
-      rw [same inspect (by omega), primary read (by omega), ← primary t (Nat.le_refl _)]
-      exact enabled
-    have landed := applyCopy copy ((same send (by omega)).trans (same inspect (by omega)).symm)
-    rw [same (send+1) (by omega), primary read (by omega)] at landed
-    rw [landed] at enabled
+  apply fair_retry_samples seen hp hs clean
+  intro t ht enabled
+  apply Classical.byContradiction
+  intro stalled
+  have same (u : Nat) (after : t ≤ u) : (run.h u).secondary = (run.h t).secondary :=
+    Classical.byContradiction fun ne => stalled ⟨u, after, ne⟩
+  have primary (u : Nat) (after : t ≤ u) :=
+    (run.interrupted_close seen (Nat.le_trans hp (Nat.le_trans ht after))).1
+  have lag : (run.h t).secondary ≠ .retired := by
+    rw [primary t (Nat.le_refl _)] at enabled
+    intro retired
+    rw [retired] at enabled
     cases enabled
-  refine scheduled_retry_samples seen hp hs clean key.path (fun id => polled db ⟨key.home, id⟩) ?_ ?_
-  · intro t ht enabled start later
-    by_cases moved : ∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary
-    · exact Or.inl moved
-    have same (u : Nat) (after : t ≤ u) : (run.h u).secondary = (run.h t).secondary :=
-      Classical.byContradiction fun ne => moved ⟨u, after, ne⟩
-    have lag : (run.h start).secondary ≠ .retired := by
-      intro terminalAt
-      rw [← same start later, terminalAt] at enabled
-      cases enabled
-    obtain ⟨_, _, scan⟩ := scans start (by omega) lag
-    rcases scan (fun u hu _ => (same u (by omega)).trans (same start later).symm) with queue | idle
-    · exact Or.inr queue
-    have installed : ((runs db key).h start).primary = .retired := by
+  obtain ⟨start, finish, later, _, access, responsive⟩ := scans t ht lag
+  have attempt : ∃ retry, start ≤ retry ∧ retry ≤ finish ∧ polled db key retry := by
+    rcases access (fun u hu _ => same u hu) with queue | idle
+    · apply queue.attempt
+      intro a b ha hb _ _
       rw [scope]
-      exact (run.interrupted_close seen (by omega)).1
-    obtain ⟨_, _, retry, _, _, fromStart, afterList, afterWin, _, _, _, called⟩ :=
-      idle.attempt installed
-    exact Or.inl (changes t retry ht enabled (by omega) called)
-  · intro t ht enabled
-    exact ⟨t, Nat.le_refl _, fun retry later called => Or.inl (changes t retry ht enabled later called)⟩
+      simp only [needsFollow, decide_eq_true_eq]
+      exact (observe_unsettled_iff_primary_only _).mpr
+        ⟨clean b (by omega), primary a (by omega), by rw [same b (by omega)]; exact lag⟩
+    · apply idle.attempt
+      rw [scope]
+      exact primary start later
+  obtain ⟨retry, began, ended, called⟩ := attempt
+  obtain ⟨read, inspect, send, first, second, third, applyCopy⟩ :=
+    responsive retry began ended called
+  have copy : Copy (run.h inspect).secondary (run.h read).primary := by
+    rw [same inspect (by omega), primary read (by omega)]
+    exact terminal_copy lag
+  have landed := applyCopy copy ((same send (by omega)).trans (same inspect (by omega)).symm)
+  rw [same (send+1) (by omega), primary read (by omega)] at landed
+  exact lag landed
 
 /-- recover_segment_leases probes by identity even beyond the follow budget.
 Use the final confirmation GETs and the upper sample taken afterwards.

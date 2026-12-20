@@ -539,12 +539,15 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
   `Due.Report.Repair.{registered_restored,restored_in_window,empty_queue_misses_registration,restored_claim_survives}` separates directory coverage, fresh selection and generation settlement.
   Provider coverage, route service, polling and the exact Rust scheduling correspondence remain assumptions.
 - Interrupted drop source only. `Reclaim.Residual.interrupted_reopen` connects a primary-only observation through the original generation's follow to a post-crash lease wait.
-  `fourth_round_attempt` bounds dispatch from durable prefix rotation and `scheduled_retry_samples` feeds `fair_retry_samples` under conditional copy service and readable buckets.
-  `three_bypasses_suffice` and `ServicedScan.attempt` separate selection from the first poll.
-  `IdleWindow.attempt` takes the serviced FIFO turn through raw primary discovery and a finite reservation window, charging every lost target poll.
+  `fourth_round_attempt` and `three_bypasses_suffice` bound selection after durable prefix rotation.
+  `CollectionWindow.scan` combines restoration or a standing arm with the current ready suffix and inherited standby.
+  `LeaseScan.attempt` uses independent regional samples and one actual call prefix, discounting skipped predecessors.
+  `IdleWake.selected_db` uses finite post-landing directory reads and FIFO admission.
+  `IdleWindow.attempt` consumes `Sweep.primary_coverage` across effective shared pages, including ambiguous landings after child polls, or one worker’s local frontier.
+  Neither lane carries unused service credit across replacement.
   `joint_retirement_progress` uses conditional application on unchanged secondary observations, allowing another actor to win.
   `lease_window_match` and `delivered_recovery` project the bounded tagged update and separate a durable deadline from the later keeper lower bound.
-  `retired_key_leases_merge_prune_and_bound_entries` distinguishes a shorter retry, deadline equality and a new pending hold.
+  `retired_key_leases_merge_prune_and_bound_entries` distinguishes a shorter retry, stale publication after extension and a new pending hold at equality.
   `sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_restart` covers the blocked prefix and subsequent witnessed settlement.
   `residual_lease_reopens_by_identity_after_the_key_leaves_both_listings` covers an outage and a lost follow reply.
   Exact correspondence of storage tags, scheduling, recovery history and clock evidence remains owed.

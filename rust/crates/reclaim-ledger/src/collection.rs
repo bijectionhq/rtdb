@@ -4051,8 +4051,21 @@ mod tests {
         assert!(reopened.holds_unbounded(witness_at(later - 1).await));
         let elapsed = witness_at(later).await;
         assert!(!reopened.holds_unbounded(elapsed));
+        let lease_key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
+        let (stale, tag) = records.tagged_lease_row(&lease_key).await.unwrap();
+        records.record_retired_key_leases(db, &[
+            RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(later + 1) },
+        ], None).await.unwrap();
+        let extended = records.retired_key_leases(db).await.unwrap();
+        assert!(extended.holds_unbounded(elapsed));
         records.register_segment_lease(db, SegmentId(17), Lsn(3), Lsn(5)).await.unwrap();
-        assert!(records.retired_key_leases(db).await.unwrap().holds_unbounded(elapsed));
+        assert!(!records.publish_lease_row(&lease_key, tag.as_ref(), stale).await.unwrap());
+        let current = CollectionRecords::new(&store).retired_key_leases(db).await.unwrap();
+        assert_eq!(current.pending_segments, vec![Uuid::from_u128(17)]);
+        assert_eq!(current.max_deadline(), Some(until(later + 1)));
+        let after_extension = witness_at(later + 1).await;
+        assert!(!extended.holds_unbounded(after_extension));
+        assert!(current.holds_unbounded(after_extension));
 
         let child = Uuid::from_u128(10);
         let ready = DisposalSettled { end: 7, lease_deadline: until(200) };

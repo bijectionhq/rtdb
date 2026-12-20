@@ -661,41 +661,60 @@ theorem restored_claim_survives (current : Claim) (held : Nat) (now : Int)
   · simp [quiet] at armed
   · exact changed same
 
-/-- The scan may stop immediately after any port poll. Charge the actual
-length of this chronological prefix, never the unused part of the budget.
-The record of polls is independent of the order read from the lease row.
-Port absence, mere selection and interrupted probes add no entries. -/
-theorem idle_serviced_scan {ahead behind finalAhead : List Nat} {rotations debt : Nat}
-    (steps : RTDB.Reclaim.Residual.LeaseRounds ahead behind finalAhead rotations debt)
-    (eligible : Nat → Bool) (target : Nat) (tail : List Nat) (fresh : eligible target = true)
-    (polls : List (Nat × Nat)) (limit : polls.length ≤ 16)
-    (dispatch : polls.map Prod.fst = ((finalAhead ++ target :: tail).filter eligible).take polls.length)
-    (paid : ahead.length + debt < 16 * rotations + polls.length)
-    (start : Nat) (polled : Nat → Nat → Prop)
-    (observed : ∀ id t, (id, t) ∈ polls → start ≤ t ∧ polled id t) :
-    RTDB.Reclaim.Residual.ServicedScan target start polled := by
-  have cost := RTDB.Reclaim.Residual.lease_bypass_cost steps
-  let owed := (finalAhead ++ [target]).filter eligible
-  have enough : owed.length ≤ polls.length := by
-    have bound := List.length_filter_le eligible (finalAhead ++ [target])
-    change owed.length ≤ _ at bound
-    simp only [List.length_append, List.length_cons, List.length_nil] at bound
-    omega
-  have prefixPolls := List.take_sublist owed.length (polls.map Prod.fst)
-  have cut : (polls.map Prod.fst).take owed.length = owed := by
-    rw [dispatch, List.take_take, Nat.min_eq_left enough,
-      show finalAhead ++ target :: tail = (finalAhead ++ [target]) ++ tail by simp,
-      List.filter_append]
-    change (owed ++ tail.filter eligible).take owed.length = owed
-    rw [List.take_append_of_le_length (Nat.le_refl _), List.take_length]
-  rw [cut] at prefixPolls
-  refine ⟨ahead, behind, finalAhead, rotations, debt, eligible, steps, by omega, fresh, ?_⟩
-  intro id member
-  have present := prefixPolls.subset ((List.take_sublist 16 owed).subset member)
-  obtain ⟨⟨name, t⟩, seen, same⟩ := List.mem_map.mp present
-  change name = id at same
-  subst name
-  exact ⟨t, observed id t seen⟩
+open RTDB.Reclaim.Residual Logkeeper.KeyHome
+
+/-- A repair page can reconstruct an interrupted arm. An already standing
+arm needs no new LIST. The ready order belongs to this tenure alone.
+The host supplies actual admission, claim, head and scan service conditional
+on a reachable offer. A rejected generation cannot pay this interval. -/
+def CollectionWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
+    (row : Nat → Nat → Option (List Nat)) (samples : Nat → Nat → Nat → Option (Nat × Nat))
+    (calls : Nat → Nat → List (Nat × Nat)) (polled : Nat → Address → Nat → Prop)
+    (listed : Nat → List (List Nat)) (ready : Nat → List Nat) (armed : Nat → Nat → Prop) (head : Nat → Head)
+    (events : Nat → List BucketEvent) (returns : Nat → Nat → Option Nat) (start finish : Nat) : Prop :=
+  ∃ (turn : Nat) (earlier rest wrapped : List Nat),
+    start ≤ turn ∧ turn ≤ finish ∧
+    ((∀ u, start ≤ u → u ≤ turn → armed db u) ∨ ∃ sweep read ids,
+      start ≤ sweep ∧ sweep ≤ read ∧ read ≤ turn ∧ db ∈ (listed sweep).flatten ∧
+      (∀ page ∈ listed sweep, page.length ≤ 16) ∧ row db read = some ids ∧ key.path ∈ ids ∧
+      (∀ (earlier : List (List Nat)) (page : List Nat) (later : List (List Nat)),
+        listed sweep = earlier ++ page :: later →
+        earlier.length < (listed sweep).length →
+        earlier.flatten.length + page.length ≤ 16 * (earlier.length + 1) →
+        db ∈ restoreCollect page (fun d => row d read) → armed db turn)) ∧
+    (armed db turn → ready turn = (earlier ++ db :: rest) ++ wrapped) ∧
+    earlier.length < 64 ∧
+    db ∉ (events turn).foldl bucketStep [] ∧
+    ((earlier.map (returns turn)).filter Option.isNone).length +
+      ((((events turn).foldl bucketStep []).map (returns turn)).filter Option.isNone).length ≤ 1 ∧
+    (db ∈ (ready turn).take 64 →
+      reachesNext (decide (0 < ((((events turn).foldl bucketStep []).map (returns turn)).filter Option.isNone).length))
+        (earlier.map (returns turn)) = true →
+      db ∉ (events turn).foldl bucketStep [] →
+      (fire (.collect none) (head turn)).wakes = false →
+      LeaseScan runs db key row samples calls polled turn finish)
+
+theorem CollectionWindow.scan {runs : Nat → Address → Run} {db start finish : Nat} {key : Address}
+    {row : Nat → Nat → Option (List Nat)} {samples : Nat → Nat → Nat → Option (Nat × Nat)}
+    {calls : Nat → Nat → List (Nat × Nat)} {polled : Nat → Address → Nat → Prop}
+    {listed : Nat → List (List Nat)} {ready : Nat → List Nat} {armed : Nat → Nat → Prop} {head : Nat → Head}
+    {events : Nat → List BucketEvent} {returns : Nat → Nat → Option Nat}
+    (window : CollectionWindow runs db key row samples calls polled listed ready armed head events returns start finish) :
+    LeaseScan runs db key row samples calls polled start finish := by
+  obtain ⟨turn, earlier, rest, wrapped, later, _, wake, rank, room, free,
+    capacity, service⟩ := window
+  have standing : armed db turn := by
+    rcases wake with held | ⟨sweep, read, ids, _, _, _, names, width, returned, member, arm⟩
+    · exact held turn later (Nat.le_refl _)
+    obtain ⟨prior, page, tail, chain, inside, budget, nominated⟩ :=
+      restored_in_window (listed sweep) db key.path (fun d => row d read) ids names width returned member
+    exact arm prior page tail chain inside budget nominated
+  obtain ⟨_, _, offer, reachable, quiet⟩ :=
+    collection_after_churn (events turn) earlier rest wrapped db (head turn) room (returns turn) capacity
+  rw [rank standing] at service
+  obtain ⟨read, a, b, last, tail, n, debt, p, s, began, evidence⟩ :=
+    service offer reachable free quiet
+  exact ⟨read, a, b, last, tail, n, debt, p, s, Nat.le_trans later began, evidence⟩
 
 end Repair
 
