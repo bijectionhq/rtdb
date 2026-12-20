@@ -160,6 +160,8 @@ impl Forks<'_> {
             {
                 return Err(rtdb_history::history_pin::refused_request_refusal(name));
             }
+            rtdb_history::history_pin::check_arm(terms.settling, meta.index().witnessed_lo())?;
+            rtdb_history::history_pin::require_feed_owner(name, meta.pin(name), terms)?;
             let original_at = meta.pin(name).filter(|held| held.time == time && held.after == after && held.class == class).and_then(|held| held.at);
             let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,

@@ -356,6 +356,7 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The hold names another database"));
         }
+        check_arm(terms.settling, self.retention.witnessed_lo)?;
         let name = feed_pin_name(principal, request.client_id);
         if self.retention.closed.rejects(&name, request.until, self.retention.witnessed_lo) {
             return Err(closed_refusal(&name));
@@ -389,7 +390,6 @@ impl MemoryDatabase {
                 self.timed_cut(after, state).system_time
             }
         };
-        check_arm(terms.settling, self.retention.witnessed_lo)?;
         let at = self.next_cut(time)?;
         let pin = HistoryPinState {
             time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,

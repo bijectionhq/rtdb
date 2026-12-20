@@ -8455,6 +8455,10 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     };
     assert_eq!(db.submit(&retry, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)), Err(Refusal::KeyConflict),
         "no later attempt under the fenced key applies");
+    db.witness_time(Timestamp(50));
+    assert!(db.pin_feed(hold(1), b"holder", armed(2), Timestamp(51)).is_err(),
+        "a no-op placement retry must still respect its original fence");
+    assert!(db.live_feed_pin(b"holder", 1).is_some_and(|pin| pin.settling.is_none()));
 }
 
 #[test]

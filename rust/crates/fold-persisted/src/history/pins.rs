@@ -154,6 +154,14 @@ impl Retention {
             *fence = (*fence).max(pin.expires);
             return Ok(());
         }
+        // A feed release can race a witnessed expiry in the record header.
+        // Never reconstruct a vanished predecessor or replace another arm.
+        if pin.after.is_some() && rtdb_history::history_pin::require_feed_owner(
+            &name, self.pins.get(&name).copied(),
+            rtdb_history::history_pin::PinTerms { settling: pin.settling, account: pin.account },
+        ).is_err() {
+            return Ok(());
+        }
         let pin = fold_pin(&name, pin, self.pins.iter(), limit, witnessed_lo)?;
         self.pins.insert(name, pin);
         // The writer refuses an arming whose fence has passed (`check_arm`); a replay folds one that passed by its own
