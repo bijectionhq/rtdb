@@ -3243,6 +3243,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sealed_winner_excludes_the_hot_rival_before_and_after_replay() {
+        let (a, b) = ((7, [1; 32]), (7, [2; 32]));
+        let store = rtdb_unit_store::memory::units();
+        let db = Uuid::from_u128(1);
+        let records = CollectionRecords::new(&store);
+        records.stage_boundary(db, 2, a).await.unwrap();
+        assert_eq!(records.observe_boundary(db, 2, test_seal(a), true).await.unwrap(), Some(a));
+        let installed = records.read_root_register(db).await.unwrap().unwrap();
+        let mut hot = RootHistory::default();
+        hot.publish(10, b).unwrap();
+        hot.cover(12, 10, b).unwrap();
+        let mut before = RootHistory::default();
+        installed.resume_seals(&mut before);
+        before.publish(10, b).unwrap();
+        before.cover(12, 10, b).unwrap();
+        let mut takeover = hot.clone();
+        installed.resume_seals(&mut takeover);
+        assert_eq!(before, takeover);
+        assert!(takeover.covers(a));
+        assert!(!takeover.covers(b));
+        let restored = takeover.checkpoint(12, &BTreeSet::new()).resume(12).unwrap();
+        assert_eq!(restored, takeover);
+
+        let other = Uuid::from_u128(2);
+        let required = BTreeSet::from([7]);
+        records.stage_boundary(other, 2, a).await.unwrap();
+        assert_eq!(records.register_writer_roots(other, 2, &hot, Some(b), None, &required).await.unwrap(), Some(b));
+        assert_eq!(records.observe_boundary(other, 2, test_seal(a), true).await.unwrap(), Some(b));
+        let late = records.read_root_register(other).await.unwrap().unwrap();
+        late.resume_seals(&mut hot);
+        assert!(hot.covers(b));
+        assert!(!hot.covers(a));
+        assert_eq!(late.root_published().collect::<Vec<_>>(), [b]);
+    }
+
+    #[tokio::test]
     async fn delayed_writerless_promotion_cannot_revive_an_unprotected_catalog() {
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);

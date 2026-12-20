@@ -48,6 +48,7 @@ coverage may reference. Re-publication preserves an already closed line. -/
 structure Positioned where
   publishedAt : Option Nat := none
   coveredAt : Option Nat := none
+  sealedBy : Option RootId := none
   deriving DecidableEq, Repr
 
 def project (s : Positioned) : Bool := s.coveredAt.isSome
@@ -55,6 +56,7 @@ def project (s : Positioned) : Bool := s.coveredAt.isSome
 inductive Observation where
   | publish (target : RootId) (position : Nat)
   | cover (target : RootId) (reference position : Nat)
+  /-- An installed winner read from the predecessor, including on takeover. -/
   | seal (target : RootId)
   | other
   deriving DecidableEq, Repr
@@ -65,14 +67,17 @@ def observe (id : RootId) (s : Positioned) : Observation → Positioned
   | .publish target pos =>
       { s with publishedAt := if id = target ∧ id.through < pos then some pos else none }
   | .cover target ref pos =>
-      match s.publishedAt with
-      | none => s
-      | some p =>
+      match s.sealedBy, s.publishedAt with
+      | some _, _ => s
+      | none, none => s
+      | none, some p =>
           if acceptsCoverage id p pos target ref then
             { s with coveredAt := s.coveredAt.orElse (fun _ => some pos) }
           else s
   | .seal target =>
-      if id = target then { s with coveredAt := s.coveredAt.orElse (fun _ => some id.through) } else s
+      if id.through = target.through then
+        { s with sealedBy := some target, coveredAt := if id = target then some id.through else none }
+      else s
   | .other => s
 
 def replay (id : RootId) (start : Positioned) (log : List Observation) : Positioned :=
@@ -94,7 +99,7 @@ theorem projection_checkpoint (id : RootId) (start : Positioned) (p q : List Obs
   rw [positioned_checkpoint]
 
 theorem coverage_exact (id target : RootId) (p ref pos : Nat) :
-    project (observe id ⟨some p, none⟩ (.cover target ref pos)) = true ↔
+    project (observe id ⟨some p, none, none⟩ (.cover target ref pos)) = true ↔
       id.through < p ∧ id = target ∧ p = ref ∧ ref < pos := by
   have exactRef : acceptsCoverage id p pos target ref = true ↔
       id.through < p ∧ id = target ∧ p = ref ∧ ref < pos := by
@@ -105,14 +110,80 @@ theorem coverage_exact (id target : RootId) (p ref pos : Nat) :
 theorem coverage_absorbed (id target : RootId) (s : Positioned) (ref pos : Nat) :
     observe id (observe id s (.cover target ref pos)) (.cover target ref pos) =
       observe id s (.cover target ref pos) := by
-  rcases s with ⟨p, c⟩
-  cases p with
-  | none => rfl
-  | some p =>
-    cases h : acceptsCoverage id p pos target ref <;> cases c <;> simp [observe, h]
+  rcases s with ⟨p, c, seal⟩
+  cases seal with
+  | some => rfl
+  | none =>
+    cases p with
+    | none => rfl
+    | some p =>
+      cases h : acceptsCoverage id p pos target ref <;> cases c <;> simp [observe, h]
 
 theorem republish_projection (id target : RootId) (s : Positioned) (pos : Nat) :
     project (observe id s (.publish target pos)) = project s := rfl
+
+/-- A proposed writerless seal enters the history only if its tagged position
+has no winner. An already projected hot root defeats a late competing attempt. -/
+def sealAttempt (current : Option RootId) (candidate : RootId) : Observation :=
+  match current with
+  | none => .seal candidate
+  | some _ => .other
+
+/-- RootRegister.resume_seals applies only the installed seal. An unprojected
+log answer at that cut cannot displace it, in either replay order. -/
+theorem seal_projection (id winner : RootId) (s : Positioned)
+    (same : id.through = winner.through) :
+    project (observe id s (.seal winner)) = decide (id = winner) := by
+  by_cases h : id = winner <;> simp [observe, project, same, h]
+
+theorem seal_exclusion (a b : RootId) (s t : Positioned)
+    (same : b.through = a.through) (diff : b ≠ a) :
+    project (observe a s (.seal a)) = true ∧ project (observe b t (.seal a)) = false := by
+  rw [seal_projection a a s rfl, seal_projection b a t same]
+  simp [diff]
+
+/-- Every interleaving of ordinary log events preserves an installed winner.
+A competing upload that loses its compare-and-swap is an ordinary event. -/
+theorem seal_survives_log (id winner : RootId) (s : Positioned) (tail : List Observation)
+    (same : id.through = winner.through) (hot : ∀ a, Observation.seal a ∉ tail) :
+    project (replay id (observe id s (.seal winner)) tail) = decide (id = winner) := by
+  have stable : ∀ start : Positioned, start.sealedBy = some winner →
+      project (replay id start tail) = project start := by
+    induction tail with
+    | nil => intro start _; rfl
+    | cons e es ih =>
+      have rest : ∀ a, Observation.seal a ∉ es :=
+        fun a h => hot a (List.mem_cons_of_mem _ h)
+      intro start hs
+      change project (replay id (observe id start e) es) = project start
+      cases e with
+      | seal a => exact False.elim (hot a (by simp))
+      | other => exact ih rest start hs
+      | publish target pos => exact ih rest (observe id start (.publish target pos)) hs
+      | cover target ref pos =>
+        have step : observe id start (.cover target ref pos) = start := by simp [observe, hs]
+        rw [step]
+        exact ih rest start hs
+  rw [stable (observe id s (.seal winner)) (by simp [observe, same]), seal_projection id winner s same]
+
+theorem resume_seals (id winner : RootId) (s : Positioned) (tail : List Observation)
+    (same : id.through = winner.through) (hot : ∀ a, Observation.seal a ∉ tail) :
+    project (observe id (replay id s tail) (.seal winner)) =
+      project (replay id (observe id s (.seal winner)) tail) := by
+  rw [seal_projection id winner _ same, seal_survives_log id winner s tail same hot]
+
+theorem competing_seal_orders :
+    let a : RootId := ⟨7, 1⟩
+    let b : RootId := ⟨7, 2⟩
+    let hot : List Observation := [.publish b 10, .cover b 10 12]
+    let before := [sealAttempt none a] ++ hot
+    let takeover := hot ++ [.seal a]
+    let late := hot ++ [sealAttempt (some b) a]
+    (project (replay a {} before), project (replay b {} before)) = (true, false) ∧
+    (project (replay a {} takeover), project (replay b {} takeover)) = (true, false) ∧
+    (project (replay a {} late), project (replay b {} late)) = (false, true) ∧
+    project (replay b {} hot) ≠ project (replay b {} takeover) := by
+  decide
 
 /-- Once required evidence is fixed, changing a physical hold cannot authorize a fork. -/
 theorem hold_independent (s : Positioned) (required a b : Bool) :
@@ -122,7 +193,8 @@ theorem hold_independent (s : Positioned) (required a b : Bool) :
 for required bases. The required set can shrink after a segment drop.
 The suffix still sees an outstanding publication across the cut. -/
 def compact (s : Positioned) (keep : Bool) : Positioned :=
-  { s with coveredAt := if keep then s.coveredAt else none }
+  { s with coveredAt := if keep then s.coveredAt else none,
+           sealedBy := if keep then s.sealedBy else none }
 
 theorem compact_projection (id : RootId) (s : Positioned) (p q : List Observation)
     (keep required held : Bool) (basis : required = true → keep = true) :
@@ -147,7 +219,7 @@ theorem resumed_after_writes (id : RootId) (p pos : Nat) (writes : List Observat
       intro s
       exact ih (fun x hx => ordinary x (by simp [hx])) s
   rw [positioned_checkpoint, positioned_checkpoint, unchanged]
-  have opened : replay id {} [.publish id p] = ⟨some p, none⟩ := by
+  have opened : replay id {} [.publish id p] = ⟨some p, none, none⟩ := by
     simp [replay, observe, hp]
   rw [opened]
   exact (coverage_exact id id p p pos).mpr ⟨hp, rfl, rfl, hc⟩

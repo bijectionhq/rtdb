@@ -1028,6 +1028,8 @@ class HistoryShellTests(ShellCase):
              "if self.database.flush_cut.unrooted.is_none() {", "if true {"),
             ("the writer withholds before append and clears only for its covered winner",
              "state.root_history.covers(root) && winner != Some(root)", "false"),
+            ("takeover replaces a racing log answer only with an installed seal",
+             "history.covered.retain(|old| old.root.0 != record.root.0);", ""),
             ("same-seat recovery projects coverage before serving",
              "self.database.resume_root_observations().await?;", ""),
             ("coverage needs the exact preceding publication",

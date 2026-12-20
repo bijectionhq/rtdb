@@ -52,6 +52,8 @@
 -- A replacement takes log observations only from replay and reconciles sealed observations on its actual tagged predecessor.
 -- A simultaneous writerless recovery may publish under the same epoch.
 -- A sealed winner survives a racing hot attempt at its cut and the other image stays withheld.
+-- Applying that installed seal before replay or resuming it after the hot suffix selects the same identity.
+-- Where the hot identity already occupies the projected position a later competing seal attempt supplies no observation.
 -- Pending uploads and the first-split scan protect bytes without adding evidence.
 -- Keep same-epoch pending boundary attempts and discard the scan on takeover.
 -- A parked head replaces the hot inventory with its own single sealed observation after its root object is stored.
