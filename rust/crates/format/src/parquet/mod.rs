@@ -34,6 +34,45 @@ pub const RTDB_LOGICAL_SCHEMA_META_KEY: &str = "rtdb.logical_schema";
 /// Default ZSTD compression level used for cold Parquet runs.
 pub const DEFAULT_ZSTD_LEVEL: i32 = 3;
 
+/// Scoped compression policy for a paused, current-thread simulation runtime.
+#[cfg(feature = "sim")]
+pub mod simulation {
+    use std::cell::Cell;
+
+    use super::DEFAULT_ZSTD_LEVEL;
+
+    thread_local! {
+        static LEVEL: Cell<i32> = const { Cell::new(DEFAULT_ZSTD_LEVEL) };
+    }
+
+    pub(super) fn level(configured: i32) -> i32 {
+        if configured == DEFAULT_ZSTD_LEVEL { LEVEL.get() } else { configured }
+    }
+
+    /// Use fast Zstd for default cold writes until this run returns or unwinds.
+    pub fn with_fast_zstd<T>(run: impl FnOnce() -> T) -> T {
+        struct Restore(i32);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                LEVEL.set(self.0);
+            }
+        }
+        let _restore = Restore(LEVEL.replace(1));
+        run()
+    }
+
+    #[test]
+    fn fast_zstd_only_overrides_defaults_inside_the_run() {
+        with_fast_zstd(|| {
+            assert_eq!(level(DEFAULT_ZSTD_LEVEL), 1);
+            assert_eq!(level(7), 7);
+            with_fast_zstd(|| assert_eq!(level(DEFAULT_ZSTD_LEVEL), 1));
+            assert_eq!(level(DEFAULT_ZSTD_LEVEL), 1);
+        });
+        assert_eq!(level(DEFAULT_ZSTD_LEVEL), DEFAULT_ZSTD_LEVEL);
+    }
+}
+
 pub(crate) const PARQUET_MAGIC: &[u8; 4] = b"PAR1";
 pub(crate) const PHYSICAL_OP_FIELD: &str = "_op";
 pub(crate) const PHYSICAL_PUT_FIELD: &str = "_put";

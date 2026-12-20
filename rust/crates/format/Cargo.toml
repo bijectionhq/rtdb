@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+sim = []
+
 [dependencies]
 rtdb-history.workspace = true
 rtdb-layout.workspace = true

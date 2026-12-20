@@ -65,7 +65,10 @@ fn build_writer_properties(
     if options.max_row_group_rows == 0 {
         return Err(invalid("Parquet max_row_group_rows must be positive"));
     }
-    let level = ZstdLevel::try_new(options.zstd_level).map_err(invalid)?;
+    let level = options.zstd_level;
+    #[cfg(feature = "sim")]
+    let level = super::simulation::level(level);
+    let level = ZstdLevel::try_new(level).map_err(invalid)?;
     let mut builder = WriterProperties::builder()
         .set_compression(Compression::ZSTD(level))
         // Row Group flushing is controlled explicitly by `write_event_page` (1-to-1 per page)

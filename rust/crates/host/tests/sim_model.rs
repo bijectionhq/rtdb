@@ -31,7 +31,10 @@
 //! across every restart.
 //!
 //! `RTDB_SIM_MODEL_SEED=<n>` replays one seed; `RTDB_SIM_MODEL_SEEDS=<count>` sweeps seeds `1..=count`
-//! (default 4) and `RTDB_SIM_MODEL_FIRST=<n>` moves the sweep's first seed. Every failure names its seed.
+//! (default 4) and `RTDB_SIM_MODEL_FIRST=<n>` moves the sweep's first seed.
+//! `RTDB_SIM_ADAPTIVE_STEPS=1` shortens four runs in each block of five and deepens the fifth.
+//! Single-seed and regression pins always retain their original budgets.
+//! Replay an adaptive run with `RTDB_SIM_ADAPTIVE_STEPS=1 RTDB_SIM_MODEL_FIRST=<n> RTDB_SIM_MODEL_SEEDS=1` without sharding.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -263,6 +266,8 @@ struct World {
     started: Instant,
     keeper_clock_us: AtomicI64,
     seed: u64,
+    /// Prepared reads belong to this node. Every execution opens a fresh snapshot, including after failover.
+    reads: Mutex<BTreeMap<String, rtdb_session::PreparedSql>>,
     /// The keyrings the storage oracles have met, and their judgement so far.
     keyrings: Mutex<(BTreeSet<rtdb_keys::names::KeyringId>, storage_law::KeyringWatch)>,
     /// The deadlines the time oracle armed on the first witness, and the witness accumulated since.
@@ -310,9 +315,29 @@ impl World {
         Ok(session)
     }
 
-    async fn rows(&self, sql: &str) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
+    async fn rows(&self, sql: &str, at: Option<i64>) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
         let mut session = self.session().await?;
-        let mut cursor = session.query_sql(sql, vec![]).await?;
+        let context = session.query_context().await?;
+        let arguments: Vec<_> = at.into_iter().map(|value| Value::Timestamp {
+            value,
+            unit: rtdb_value::logical::TimeUnit::Microsecond,
+            timezone: Some("UTC".into()),
+        }).collect();
+        let statement = {
+            let mut reads = self.reads.lock().unwrap();
+            if let Some(statement) = reads.get(sql) {
+                statement.clone()
+            } else {
+                let options = rtdb_sql::PrepareOptions {
+                    parameter_types: arguments.iter().map(Value::logical_type).enumerate().collect(),
+                    ..Default::default()
+                };
+                let statement = rtdb_session::PreparedSql::prepare_with_cache(sql, &context, options, session.shared_plans())?;
+                reads.insert(sql.to_owned(), statement.clone());
+                statement
+            }
+        };
+        let mut cursor = statement.open_query(context, arguments).await?;
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await? {
             let batch = batch.as_record_batch();
@@ -332,16 +357,16 @@ impl World {
     }
 
     /// Reads `sql`, retrying only while the database is between writers.
-    async fn read(&self, sql: &str) -> Vec<Vec<Value>> {
+    async fn read(&self, sql: &str, at: Option<i64>) -> Vec<Vec<Value>> {
         let mut last = None;
         for attempt in 0..200u64 {
-            match self.rows(sql).await {
+            match self.rows(sql, at).await {
                 Ok(rows) => return rows,
                 Err(error) => last = Some(error),
             }
             tokio::time::sleep(Duration::from_millis(5 * (attempt + 1).min(20))).await;
         }
-        panic!("seed {}: read never completed: {sql}: {last:?}", self.seed)
+        panic!("seed {}: read never completed: {sql} at {at:?}: {last:?}", self.seed)
     }
 
     async fn execute(&self, op: &Op) -> Outcome {
@@ -444,7 +469,7 @@ impl World {
             "SELECT _id, val, n, _system_from, _system_to FROM docs FOR SYSTEM_TIME ALL FOR VALID_TIME AS OF {VALID_FOREVER}"
         );
         let mut versions: Vec<Version> = self
-            .read(&sql)
+            .read(&sql, None)
             .await
             .iter()
             .map(|row| Version {
@@ -460,13 +485,12 @@ impl World {
     async fn rows_at(&self, at: Option<i64>) -> Vec<Row> {
         let sql = match at {
             None => "SELECT _id, val, n FROM docs".to_owned(),
-            Some(at) => format!(
-                "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF {} FOR VALID_TIME AS OF {VALID_FOREVER}",
-                timestamp_literal(at)
+            Some(_) => format!(
+                "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME AS OF {VALID_FOREVER}"
             ),
         };
         let mut rows: Vec<Row> = self
-            .read(&sql)
+            .read(&sql, at)
             .await
             .iter()
             .map(|row| Row { id: int(&row[0]), val: text(&row[1]), n: int(&row[2]) })
@@ -477,7 +501,7 @@ impl World {
 
     async fn indexed_order(&self) -> Vec<(i64, i64)> {
         self.sync_keeper_clock();
-        self.read("SELECT _id, n FROM docs WHERE n >= 0 ORDER BY n, _id")
+        self.read("SELECT _id, n FROM docs WHERE n >= 0 ORDER BY n, _id", None)
             .await
             .iter()
             .map(|row| (int(&row[0]), int(&row[1])))
@@ -487,7 +511,7 @@ impl World {
     async fn search_hits(&self, token: &str) -> Vec<i64> {
         self.sync_keeper_clock();
         let sql = format!("SELECT _id FROM docs WHERE MATCH(body, '{token}') ORDER BY _id");
-        self.read(&sql).await.iter().map(|row| int(&row[0])).collect()
+        self.read(&sql, None).await.iter().map(|row| int(&row[0])).collect()
     }
 
     async fn compact_traced(&self, label: &str) {
@@ -794,12 +818,46 @@ impl World {
         self.sync_keeper_clock();
         let sql = match at {
             None => "SELECT bal FROM acct".to_owned(),
-            Some(at) => format!(
-                "SELECT bal FROM acct FOR SYSTEM_TIME AS OF {} FOR VALID_TIME AS OF {VALID_FOREVER}",
-                timestamp_literal(at)
+            Some(_) => format!(
+                "SELECT bal FROM acct FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME AS OF {VALID_FOREVER}"
             ),
         };
-        self.read(&sql).await.iter().map(|row| int(&row[0])).sum()
+        self.read(&sql, at).await.iter().map(|row| int(&row[0])).sum()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Steps {
+    Fixed,
+    Brisk,
+    Deep,
+}
+
+impl Steps {
+    fn for_sweep(seed: u64, adaptive: bool, pinned: bool) -> Self {
+        if pinned || !adaptive {
+            return Self::Fixed;
+        }
+        // Select one slot per block independently of the five workload profiles and worker order.
+        if seed % 5 == Rng::new(seed / 5, 0xD33F).below(5) { Self::Deep } else { Self::Brisk }
+    }
+
+    fn plan(self, seed: u64) -> Plan {
+        let mut plan = Plan::for_seed(seed);
+        match self {
+            Self::Fixed => {}
+            Self::Brisk => {
+                plan.ops_per_client = plan.ops_per_client.div_ceil(2);
+                plan.maintenance_steps = plan.maintenance_steps.div_ceil(2);
+            }
+            Self::Deep => {
+                plan.ops_per_client += plan.ops_per_client / 2;
+                plan.maintenance_steps += plan.maintenance_steps / 2;
+                plan.erase_per_mille = plan.erase_per_mille.max(120);
+                plan.reclaim_per_mille = plan.reclaim_per_mille.max(300);
+            }
+        }
+        plan
     }
 }
 
@@ -1086,12 +1144,11 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
         rows.sort();
         rows
     };
-    let mut by_index = world.indexed_order().await;
+    let by_index = world.indexed_order().await;
     let mut expected: Vec<(i64, i64)> = open.iter().map(|row| (row.n, row.id)).collect();
     expected.sort();
     let expected: Vec<(i64, i64)> = expected.into_iter().map(|(n, id)| (id, n)).collect();
     assert_eq!(by_index, expected, "seed {} [{phase}]: the ordered index read disagrees with the base rows", world.seed);
-    by_index.clear();
 
     // Search index agreement: every live key matches its token, and no deleted/erased key matches.
     let live_ids: BTreeSet<i64> = open.iter().map(|row| row.id).collect();
@@ -1130,10 +1187,14 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
     cuts.extend(committed.iter().copied());
     for at in cuts.into_iter().filter(|at| *at > 0) {
         let rows = world.rows_at(Some(at)).await;
-        let balance = world.balance_at(Some(at)).await;
+        let balance = if acct_setup_at.is_some_and(|setup| at >= setup) {
+            Some(world.balance_at(Some(at)).await)
+        } else {
+            None
+        };
         let mut guard = journal.lock().unwrap();
         guard.reads.push((format!("{phase}-asof"), Some(at), rows));
-        if acct_setup_at.is_some_and(|setup| at >= setup) {
+        if let Some(balance) = balance {
             guard.balances.push((format!("{phase}-asof"), Some(at), balance));
         }
     }
@@ -1148,16 +1209,25 @@ struct SeedOutcome {
     buggify: BuggifyReport,
 }
 
-fn run_seed(seed: u64) -> SeedOutcome {
-    let plan = Arc::new(Plan::for_seed(seed));
+fn run_model<F: Future>(seed: u64, runtime: &DeterministicEffects, scenario: F) -> F::Output {
+    // The cold-manifest regression runs seeds 1..=4. Keep production compression on its first seed.
+    if seed % 5 == 1 {
+        runtime.block_on(scenario)
+    } else {
+        rtdb_format::parquet::simulation::with_fast_zstd(|| runtime.block_on(scenario))
+    }
+}
+
+fn run_seed(seed: u64, steps: Steps) -> SeedOutcome {
+    let plan = Arc::new(steps.plan(seed));
     let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
     if verbose {
-        eprintln!("sim_model: seed {seed} profile={} (replay: RTDB_SIM_MODEL_SEED={seed})", plan.profile);
+        eprintln!("sim_model: seed {seed} profile={} steps={steps:?}", plan.profile);
     }
     let deterministic = sim_effects(seed);
     let effects = deterministic.effects();
     let buggify_cfg = BuggifyConfig::swarm_for_seed(seed);
-    deterministic.block_on(async move {
+    run_model(seed, &deterministic, async move {
         let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
         let principal = placed::eraser().await;
         let started = Instant::now();
@@ -1171,6 +1241,7 @@ fn run_seed(seed: u64) -> SeedOutcome {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            reads: Default::default(),
         });
         let journal = Arc::new(Mutex::new(Journal::default()));
         let clock_stop = tokio_util::sync::CancellationToken::new();
@@ -1309,6 +1380,7 @@ fn lost_coverage_checkpoint_is_rebuilt_from_retained_publications() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1358,6 +1430,7 @@ fn a_stale_pending_projection_cannot_revoke_a_covered_cold_root() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1406,6 +1479,7 @@ fn rebuilding_coverage_preserves_outstanding_retirement() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
         let store = world.placed.cell.logs().storage().store();
@@ -1466,6 +1540,7 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            reads: Default::default(),
         };
         world.sync_keeper_clock();
         let _ = world.execute(&Op::Insert { key: 1, tag: "before-park".into() }).await;
@@ -1525,6 +1600,7 @@ fn consecutive_erases_on_same_keyring_at_unchanged_keeper_clock_advance_swap_gen
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
 
@@ -1575,10 +1651,48 @@ fn exact_cuts_checks_repeated_observations_and_exclusive_ends() {
 }
 
 #[test]
+fn adaptive_budgets_are_seed_local_and_never_change_pins() {
+    for block in 0..50 {
+        let mut deep = 0;
+        for seed in block * 5..block * 5 + 5 {
+            assert_eq!(Steps::for_sweep(seed, true, true), Steps::Fixed);
+            assert_eq!(Steps::for_sweep(seed, false, false), Steps::Fixed);
+            let fixed = Plan::for_seed(seed);
+            let steps = Steps::for_sweep(seed, true, false);
+            let plan = steps.plan(seed);
+            assert_eq!(plan.profile, fixed.profile);
+            assert_eq!(plan.clients, fixed.clients);
+            match steps {
+                Steps::Fixed => unreachable!(),
+                Steps::Brisk => {
+                    assert!(plan.ops_per_client < fixed.ops_per_client);
+                    assert!(plan.maintenance_steps < fixed.maintenance_steps);
+                }
+                Steps::Deep => {
+                    deep += 1;
+                    assert!(plan.ops_per_client > fixed.ops_per_client);
+                    assert!(plan.maintenance_steps > fixed.maintenance_steps);
+                }
+            }
+        }
+        assert_eq!(deep, 1);
+    }
+}
+
+#[test]
+fn model_replays_raw_journal_and_coverage() {
+    let first = run_seed(7, Steps::Fixed);
+    let second = run_seed(7, Steps::Fixed);
+    assert_eq!(first.journal, second.journal);
+    assert_eq!(first.sometimes_hits, second.sometimes_hits);
+    assert_eq!(first.buggify, second.buggify);
+}
+
+#[test]
 fn pinned_wave1_to_3_regression_seeds() {
     // Historical failing seeds from DST Waves 1–4 that uncovered real RTDB bugs.
     for seed in [1u64, 24, 56, 70, 84, 89, 93, 285, 401, 1818] {
-        let outcome = run_seed(seed);
+        let outcome = run_seed(seed, Steps::Fixed);
         assert!(
             outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
             "pinned seed {seed}: nothing committed"
@@ -1589,6 +1703,8 @@ fn pinned_wave1_to_3_regression_seeds() {
 #[test]
 fn seeded_model_workload_preserves_history_durability_and_cuts() {
     let seeds = configured_seeds();
+    let pinned = std::env::var_os("RTDB_SIM_MODEL_SEED").is_some();
+    let adaptive = std::env::var("RTDB_SIM_ADAPTIVE_STEPS").as_deref() == Ok("1");
     let workers = std::env::var("RTDB_SIM_MODEL_THREADS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -1614,9 +1730,13 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
                     }
                     let index = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(index) else { break };
-                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_seed(seed))) {
+                    let steps = Steps::for_sweep(seed, adaptive, pinned);
+                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_seed(seed, steps))) {
                         Ok(outcome) => outcome,
                         Err(payload) => {
+                            if steps != Steps::Fixed {
+                                eprintln!("Replay {steps:?} without sharding: RTDB_SIM_ADAPTIVE_STEPS=1 RTDB_SIM_MODEL_FIRST={seed} RTDB_SIM_MODEL_SEEDS=1");
+                            }
                             failed_ref.store(true, std::sync::atomic::Ordering::Release);
                             std::panic::resume_unwind(payload);
                         }
@@ -1670,6 +1790,7 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             .collect();
         let receipt = serde_json::json!({
             "suite": "sim_model",
+            "adaptive_steps": adaptive && !pinned,
             "seeds": seeds,
             "seed_count": seeds.len(),
             "elapsed_secs": elapsed_secs,
@@ -1775,7 +1896,8 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 keyrings: Default::default(),
                 time: Default::default(),
                 lease: Default::default(),
-            edges: Default::default(),
+                edges: Default::default(),
+                reads: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let db_id = world.placed.database_id(DB);
@@ -1950,7 +2072,8 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 keyrings: Default::default(),
                 time: Default::default(),
                 lease: Default::default(),
-            edges: Default::default(),
+                edges: Default::default(),
+                reads: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let journal = Mutex::new(Journal::default());
@@ -2020,7 +2143,8 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 keyrings: Default::default(),
                 time: Default::default(),
                 lease: Default::default(),
-            edges: Default::default(),
+                edges: Default::default(),
+                reads: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
             let query_db = |db_name: &str, sql: &str| {
@@ -2196,7 +2320,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
     for seed in 1..=4u64 {
         let deterministic = sim_effects(seed ^ 0xC01D_0000);
         let effects = deterministic.effects();
-        deterministic.block_on(async move {
+        run_model(seed, &deterministic, async move {
             let principal = placed::eraser().await;
             let started = Instant::now();
             // Configure immediate cold Parquet graduation + ColdManifest offload for historical runs aged past 1970-01-01.
@@ -2215,7 +2339,8 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 keyrings: Default::default(),
                 time: Default::default(),
                 lease: Default::default(),
-            edges: Default::default(),
+                edges: Default::default(),
+                reads: Default::default(),
             });
             let (clock_stop, clock_ticker) = world.start_clock_ticker();
 
