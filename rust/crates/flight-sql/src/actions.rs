@@ -24,7 +24,7 @@ impl Service {
                     native.state_mut().set_read_floor(shared.state().effective_read_floor().cloned()).map_err(status)?;
                     native.state_mut().set_timezone(shared.state().effective_timezone()).map_err(status)?;
                     native.state_mut().set_auto_commit(false).await.map_err(status)?;
-                    let handle = Bytes::copy_from_slice(Uuid::new_v4().as_bytes());
+                    let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
                     let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), self.memory().reserve(512).map_err(status)?));
                     self.0.transactions.insert(handle.clone(), tx, self.0.transport.transaction_idle_timeout, self.0.transport.transaction_idle_timeout, false, 16).map_err(status)?;
                     Ok(vec![Ok(packed(&ActionBeginTransactionResult { transaction_id: handle }, self)?)])
@@ -64,7 +64,7 @@ impl Service {
                     let scope = request.transaction_id.map_or_else(|| PreparedScope::Session(call.database.clone()), PreparedScope::Transaction);
                     let charge = self.memory().reserve(wire::add(request.query.capacity(), wire::add(call.database.len(), 1024)?)?).map_err(status)?;
                     let prepared = Arc::new(Prepared::new(call.session.owner(), request.query, shape.plan, scope, charge));
-                    let handle = Bytes::copy_from_slice(Uuid::new_v4().as_bytes());
+                    let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
                     let _parameters = self.memory().reserve(wire::add(wire::mul(shape.parameters, 1024)?, 4096)?).map_err(status)?;
                     let parameters = Schema::new((0..shape.parameters).map(|_| Field::new("", DataType::Null, true)).collect::<Vec<_>>());
                     let result = protocol::PreparedResult { prepared_statement_handle: handle.clone(), dataset_schema: shape.schema.as_ref().map(|schema| wire::schema_message(schema, self.memory())).transpose()?.unwrap_or_default(), parameter_schema: wire::schema_message(&parameters, self.memory())?, is_update: shape.schema.is_none() };

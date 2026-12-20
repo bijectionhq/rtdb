@@ -57,6 +57,7 @@ impl ServerDriver {
         let mut sweep = tokio::time::interval(self.service.0.transport.sweep_interval);
         loop {
             tokio::select! {
+                biased;
                 () = cancellation.cancelled() => break,
                 _ = sweep.tick() => self.service.sweep(),
             }

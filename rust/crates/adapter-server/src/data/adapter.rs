@@ -519,6 +519,7 @@ impl ReadCall {
             }
             drop((read, delivery));
             tokio::select! {
+                biased;
                 changed = applied.local_changed() => changed.map_err(|error| refusal_of(&error))?,
                 _ = self.monotonic.sleep_until(until) => {},
                 _ = self.cancellation.cancelled() => return Err(Reason::Unavailable(proto::Empty {})),

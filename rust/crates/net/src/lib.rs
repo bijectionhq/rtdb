@@ -251,6 +251,7 @@ impl NetStream {
             let closed = closed.clone();
             Box::pin(async move {
                 tokio::select! {
+                    biased;
                     _ = clock.sleep_until(deadline) => (),
                     _ = closed.cancelled() => (),
                 }

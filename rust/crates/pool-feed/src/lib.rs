@@ -1017,6 +1017,7 @@ impl FeedSubscription {
                     }
                     if wait {
                         tokio::select! {
+                            biased;
                             _ = cancellation.cancelled() => return FeedEnd::Cancelled,
                             waited = self.feed.await_advance(&position, self.config.advance_wait) => waited.map(|_| ()),
                         }
@@ -1050,6 +1051,7 @@ impl FeedSubscription {
                         .saturating_mul(1u32 << shift)
                         .min(self.config.max_backoff);
                     tokio::select! {
+                        biased;
                         _ = cancellation.cancelled() => return FeedEnd::Cancelled,
                         _ = tokio::time::sleep(delay) => {}
                     }

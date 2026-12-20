@@ -315,6 +315,7 @@ impl LogkeeperLogs {
     pub(crate) async fn run_keepers(&self, cancellation: tokio_util::sync::CancellationToken) {
         loop {
             tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => return,
                 _ = tokio::time::sleep(KEEPER_HINTS_EVERY) => {}
             }

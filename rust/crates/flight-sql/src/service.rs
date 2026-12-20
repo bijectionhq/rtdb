@@ -417,7 +417,7 @@ impl Service {
             chains, raw, origin.proof, self.0.node.clock().now(),
         ).await?;
         Ok(Arc::new(Caller {
-            owner: CallerOwner::Authenticated(Uuid::new_v4()),
+            owner: CallerOwner::Authenticated(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
             principal,
             mac: credentials.raw().map(|raw| self.0.auth.keyring.credential_mac(raw)),
         }))

@@ -375,6 +375,7 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
     let mut stream = BufReader::new(stream);
     loop {
         let request = tokio::select! {
+            biased;
             () = cancellation.cancelled() => return Ok(()),
             frame = read_frame(&mut stream) => match frame? {
                 Some(bytes) => serde_json::from_slice::<JobRequest>(&bytes).map_err(malformed)?,
@@ -386,6 +387,7 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
         let build = builder.build_reply(&request, &token);
         tokio::pin!(build);
         let result = tokio::select! {
+            biased;
             result = &mut build => result,
             peek = stream.fill_buf() => {
                 if !matches!(peek, Ok(bytes) if !bytes.is_empty()) {

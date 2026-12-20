@@ -80,6 +80,7 @@ impl ReadCutProgress {
         match self {
             // The replica drives its own log reads. A record waiting to be folded is not apply progress.
             Self::Replica(applied) => tokio::select! {
+                biased;
                 changed = applied.changed() => changed.map_err(|_| crate::replica::replica_closed()),
                 () = clock.sleep_until(deadline) => Ok(()),
             },

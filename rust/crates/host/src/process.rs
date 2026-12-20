@@ -1078,6 +1078,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
                 let _ = sync_analytical_directory(&directory, &membership, &pool, now, "grpc+tls");
                 tokio::select! {
+                    biased;
                     _ = cancellation.cancelled() => return Ok(()),
                     changed = changes.changed() => {
                         if changed.is_err() {

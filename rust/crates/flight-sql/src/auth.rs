@@ -24,7 +24,11 @@ impl Authentication {
 
     pub async fn authenticate(&self, listener: ListenerAuth, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let principal = login::configured(&self.authenticator, listener, credentials, peer, "Flight SQL").await?;
-        let owner = if matches!(credentials, Credentials::None) { CallerOwner::Anonymous } else { CallerOwner::Authenticated(Uuid::new_v4()) };
+        let owner = if matches!(credentials, Credentials::None) {
+            CallerOwner::Anonymous
+        } else {
+            CallerOwner::Authenticated(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))
+        };
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keyring.credential_mac(raw)) }))
     }
 }

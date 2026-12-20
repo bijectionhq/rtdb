@@ -1780,6 +1780,7 @@ where
         loop {
             // The branches run after the select, where `try_stream!` sees their `?`.
             let step = tokio::select! {
+                biased;
                 command = commands.next() => WatchStep::Command(command),
                 next = events.next(), if !events.is_empty() => WatchStep::Event(next),
             };

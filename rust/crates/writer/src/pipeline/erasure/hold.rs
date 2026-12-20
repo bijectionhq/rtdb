@@ -708,6 +708,7 @@ pub async fn settle_stream(
         }
     };
     tokio::select! {
+        biased;
         settled = wait => settled,
         () = monotonic.sleep_until(give_up) => Err(takeover_blocked()),
     }

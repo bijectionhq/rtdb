@@ -237,6 +237,7 @@ impl DerivedLane {
             }
 
             tokio::select! {
+                biased;
                 () = cancellation.cancelled() => {
                     workers.cancel();
                     while running.next().await.is_some() {}
@@ -391,7 +392,7 @@ pub async fn build_derived_job(
     }
 
     let descriptor = ENTITY_HISTORY_DESCRIPTOR;
-    let build_id = BuildId::fresh();
+    let build_id = BuildId::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
     let record = ArtefactRecord {
         kind: Some(descriptor.id.to_string()),
         definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),

@@ -121,6 +121,7 @@ impl RouteAppender {
         loop {
             let room = QUEUE_LIMIT - pending;
             tokio::select! {
+                biased;
                 _ = stop.cancelled() => return,
                 Some(pool) = active.next() => {
                     busy.remove(&pool);

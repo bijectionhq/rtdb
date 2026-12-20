@@ -205,6 +205,7 @@ async fn expire<K, V>(
             *until - now
         };
         tokio::select! {
+            biased;
             _ = changed.notified() => {},
             _ = scheduler.sleep(delay) => {},
         }

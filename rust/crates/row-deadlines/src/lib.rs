@@ -319,7 +319,7 @@ impl<'a> RowDeadlineIndex<'a> {
     pub fn new(objects: &'a RegisterStore, memory: &'a Arc<MemoryBudget>, pool: &Pool, database: Db) -> Self {
         let prefix = format!("due/{pool}/row-deadlines/{database}");
         Self {
-            pages: DeadlinePages { objects, prefix, allocation: Uuid::new_v4(), next: AtomicU64::new(0) },
+            pages: DeadlinePages { objects, prefix, allocation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), next: AtomicU64::new(0) },
             memory,
         }
     }

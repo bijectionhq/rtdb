@@ -877,6 +877,7 @@ impl WriterHandle {
         let end = reordering.deadline(now, wall);
         if now >= end { return Err(expired); }
         tokio::select! {
+            biased;
             result = applied.local_changed() => if result.is_err() { return Err(expired) },
             () = self.monotonic.sleep_until(wake.min(end)) => {}
         }

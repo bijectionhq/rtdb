@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 logkeeper-law.workspace = true
 rtdb-blob.workspace = true
+rtdb-effects.workspace = true
 rtdb-value.workspace = true
 tokio.workspace = true
 uuid.workspace = true

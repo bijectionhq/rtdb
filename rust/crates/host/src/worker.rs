@@ -120,6 +120,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             let run = exporter.run();
             tokio::pin!(run);
             tokio::select! {
+                biased;
                 () = &mut run => {}
                 () = cancellation.cancelled() => {
                     handle.close();

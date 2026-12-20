@@ -112,6 +112,7 @@ impl DataService {
             }),
             futures::stream::once(async move {
                 tokio::select! {
+                    biased;
                     result = cancellation.run_until_cancelled(driver) => result.ok_or_else(incomplete)?,
                     _ = clock.sleep_until(deadline) => Err(incomplete()),
                 }

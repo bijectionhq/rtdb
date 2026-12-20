@@ -378,8 +378,10 @@ pub struct WriteId(uuid::Uuid);
 impl WriteId {
     /// Mints a fresh non-nil 128-bit random write identity.
     pub fn fresh() -> Self {
-        let id = uuid::Uuid::new_v4();
-        debug_assert!(!id.is_nil());
+        let mut id = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
+        while id.is_nil() {
+            id = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
+        }
         Self(id)
     }
 

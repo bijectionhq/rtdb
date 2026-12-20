@@ -619,7 +619,7 @@ impl StagedWrite {
 
     pub fn assign_event_origins(mut self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         self.segments.take();
-        let commit = rtdb_value::time::EventOrigin::new_commit();
+        let commit = rtdb_effects::entropy::random_uuid_bytes();
         // An origin's source coordinate is the batch's position now that the live index has no block numbering.
         let block = Version(u64::try_from(self.tx_key.tx_id.0).map_err(|_| invalid("A transaction precedes the log"))?);
         let mut first = 0u64;

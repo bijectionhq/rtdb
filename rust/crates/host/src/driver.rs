@@ -201,6 +201,7 @@ impl HostDriver {
             let mut serving = false;
             let exit = loop {
                 tokio::select! {
+                    biased;
                     addresses = &mut ready, if !serving => match addresses {
                         Ok(mut addresses) => {
                             if let Some((handle, listener)) = self.probe.take() {

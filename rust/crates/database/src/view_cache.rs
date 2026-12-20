@@ -117,6 +117,7 @@ impl<T: Clone> FreshViewCoalescer<T> {
                 }
 
                 tokio::select! {
+                    biased;
                     changed = rx.changed() => {
                         match changed {
                             Ok(()) => {
