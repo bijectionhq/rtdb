@@ -224,8 +224,8 @@ impl Forks<'_> {
     /// exactly rather than by the cursor's batch time, or for a name live in the other register class.
     /// The hold counts in `class`, the register class its holder declared (R45).
     /// `terms` arm the submission whose receipt settles the hold ([`rtdb_history::history_pin::settle_pin`]) and name the
-    /// quota account it is charged to ([`rtdb_history::history_pin::PinAccount`]); a repeat that arms another settlement
-    /// or names another account appends a renewal whatever its expiry.
+    /// quota account it is charged to ([`rtdb_history::history_pin::PinAccount`]).
+    /// A renewal keeps the account and the first outstanding arming.
     pub async fn pin_feed(
         &mut self, name: &str, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms,
     ) -> Result<rtdb_value::coord::TimedCut> {
@@ -244,11 +244,8 @@ impl Forks<'_> {
         let existing = self.database.head().meta.pin(name);
         let held = match existing {
             Some(held) => {
-                let extended = feed_renewal(name, held, after, until, class)?;
-                let arms = terms.settling.is_some_and(|settling| Some(settling) != held.settling)
-                    || terms.account.is_some_and(|account| Some(account) != held.account);
-                if extended.is_some() || arms {
-                    self.pin_from(name, held.time, extended.unwrap_or(held.expires), Some(after), class, terms).await?;
+                if let Some(expires) = feed_renewal(name, held, after, until, class, terms)? {
+                    self.pin_from(name, held.time, expires, Some(after), class, terms).await?;
                 }
                 held
             }

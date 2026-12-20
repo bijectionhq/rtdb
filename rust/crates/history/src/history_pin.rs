@@ -418,13 +418,26 @@ impl CursorPinWindow {
     }
 }
 
-/// A live feed hold keeps its original cut and register class, and appends only an extension of its expiry.
-pub fn feed_renewal(name: &str, held: HistoryPinState, after: u64, until: Timestamp, class: PinClass) -> Result<Option<Timestamp>> {
+/// A live pin cannot change quota accounts by renewing instead of acquiring a slot.
+fn require_same_account(name: &str, held: HistoryPinState, asked: Option<PinAccount>) -> Result<()> {
+    if asked.is_some() && asked != held.account {
+        return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold with different quota terms")
+            .with_context("pin", name.into()));
+    }
+    Ok(())
+}
+
+/// A live feed hold keeps its original cut, class and account. Record only a longer hold or a new arming.
+pub fn feed_renewal(
+    name: &str, held: HistoryPinState, after: u64, until: Timestamp, class: PinClass, terms: PinTerms,
+) -> Result<Option<Timestamp>> {
     if held.cursor_started.is_some() || held.after != Some(after) || held.class != class {
         return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold from another cursor")
             .with_context("pin", name.into()));
     }
-    Ok((until > held.expires).then_some(until))
+    require_same_account(name, held, terms.account)?;
+    let arms = renewed_arming(held.settling, terms.settling) != held.settling;
+    Ok((until > held.expires).then_some(until).or(arms.then_some(held.expires)))
 }
 
 pub fn check_window(pin: HistoryPinState) -> Result<()> {
@@ -458,8 +471,8 @@ pub fn fold_pin<'a>(
         Some(held) if held.time == pin.time && held.after == pin.after && held.class == pin.class
             && held.cursor_started.is_none() && pin.cursor_started.is_none() =>
         {
-            // A renewal that names no account keeps the held pin's account. Its arming is `renewed_arming`'s.
-            let pin = HistoryPinState { settling: renewed_arming(held.settling, pin.settling), account: pin.account.or(held.account), ..pin };
+            require_same_account(name, held, pin.account)?;
+            let pin = HistoryPinState { settling: renewed_arming(held.settling, pin.settling), account: held.account, ..pin };
             Ok(HistoryPinState { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
         }
         Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
@@ -945,12 +958,34 @@ mod tests {
     #[test]
     fn feed_pin_renewal_preserves_its_cursor_and_never_shortens_expiry() {
         let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2), cursor_started: None, class: PinClass::Read, settling: None, account: None };
-        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(19), PinClass::Read).unwrap(), None);
-        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21), PinClass::Read).unwrap(), Some(Timestamp(21)));
-        assert_eq!(feed_renewal("feed", pin, 3, Timestamp(21), PinClass::Read).unwrap_err().code, CONFLICT);
-        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21), PinClass::Durable).unwrap_err().code, CONFLICT);
+        let renew = |after, until, class| feed_renewal("feed", pin, after, Timestamp(until), class, PinTerms::default());
+        assert_eq!(renew(2, 19, PinClass::Read).unwrap(), None);
+        assert_eq!(renew(2, 21, PinClass::Read).unwrap(), Some(Timestamp(21)));
+        assert_eq!(renew(3, 21, PinClass::Read).unwrap_err().code, CONFLICT);
+        assert_eq!(renew(2, 21, PinClass::Durable).unwrap_err().code, CONFLICT);
         assert!(pin.holds(Some(Timestamp(19))));
         assert!(!pin.holds(Some(Timestamp(20))));
+    }
+
+    #[test]
+    fn renewal_cannot_move_a_pin_into_a_full_account() {
+        let full = PinAccount::of(b"orders", 1);
+        let pin = HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(30), at: Some(3), after: Some(2), cursor_started: None,
+            class: PinClass::Durable, settling: None, account: Some(full),
+        };
+        let release = PinSettling { request: settling_key(b"replace"), on: SettlesOn::Commit, fence: Timestamp(25) };
+        for account in [None, Some(PinAccount::of(b"invoices", 1))] {
+            let held = HistoryPinState { account, ..pin };
+            let live = BTreeMap::from([(String::from("full"), pin), (String::from("held"), held)]);
+            let terms = PinTerms { account: Some(full), settling: Some(release) };
+            assert_eq!(feed_renewal("held", held, 2, Timestamp(30), held.class, terms).unwrap_err().code, CONFLICT);
+            assert_eq!(fold_pin("held", pin, &live, DEFAULT_PIN_LIMITS, None).unwrap_err().code, CONFLICT);
+            let terms = PinTerms { account: None, ..terms };
+            assert_eq!(feed_renewal("held", held, 2, Timestamp(20), held.class, terms).unwrap(), Some(held.expires));
+            let armed = HistoryPinState { account: None, settling: Some(release), ..held };
+            assert_eq!(fold_pin("held", armed, &live, DEFAULT_PIN_LIMITS, None).unwrap(), HistoryPinState { account, ..armed });
+        }
     }
 
     #[test]

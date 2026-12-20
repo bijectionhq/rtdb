@@ -359,8 +359,7 @@ impl MemoryDatabase {
     /// Records a named hold under the caller's stable principal identity.
     /// A repeat returns the original hold's cut, including when it extends the expiry.
     /// `terms` arm the submission whose answer settles the hold and name the quota account it is charged to, as the
-    /// hosted register takes them: a repeat that arms another settlement or names another account records it whatever
-    /// its expiry, and one that arms nothing keeps the arming.
+    /// hosted register takes them. A renewal keeps the account and the first outstanding arming.
     pub fn pin_feed(
         &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp,
     ) -> Result<TimedCut> {
@@ -385,9 +384,7 @@ impl MemoryDatabase {
         let held = self.retention.holds.get(&name).copied();
         let basis_time = match held {
             Some(held) => {
-                let arms = terms.settling.is_some_and(|settling| Some(settling) != held.settling)
-                    || terms.account.is_some_and(|account| Some(account) != held.account);
-                if feed_renewal(&name, held, after, request.until, request.class)?.is_none() && !arms {
+                if feed_renewal(&name, held, after, request.until, request.class, terms)?.is_none() {
                     let at = held.at.expect("a logged hold has a position");
                     return Ok(self.timed_cut(at, &self.history[&at].state));
                 }
