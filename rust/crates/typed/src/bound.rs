@@ -3,7 +3,7 @@
 //!
 //! A bound is a bounded total's index at one scope group ([`BoundKey`]): the values of the bound's `scope` columns in a row.
 //!
-//! - **The parent row** (`sys.bounds`) is keyed by the bound and holds `max`, `free`, `debt` and every owner's outstanding block. Its
+//! - **The parent row** (`sys.bounds`) is keyed by the bound and holds `max`, `free`, `debt`, owner credits and outstanding blocks. Its
 //!   table is placed by its key's place, so the key's cell names its owner. A bound's identity starts with its table's prefix
 //!   ([`table_prefix`]), so every parent of a table is one key range ([`parents_range`]).
 //! - **A block row** (`sys.bound_blocks`) is keyed by the bound at a logical place naming its owner, the shard whose rows spend it. It is shard-local: it
@@ -22,7 +22,7 @@ pub mod ledger;
 
 use std::collections::BTreeSet;
 
-use ledger::{BlockRow, BoundRow, Mode, NO_RESTATEMENTS, decode_blocks, encode_blocks};
+use ledger::{BlockRow, BoundRow, Mode, decode_blocks, encode_blocks};
 use rtdb_value::labels::BoundAuthority;
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -55,7 +55,7 @@ pub fn bounds_table() -> TableDef {
         column("free", ColumnType::Int64),
         column("debt", ColumnType::Int64),
         column("blocks", ColumnType::Binary),
-        column("asked", ColumnType::Binary),
+        column("credits", ColumnType::Binary),
         column("mode", ColumnType::Int64),
     ]);
     def.place_by = Some(PlaceBy::place());
@@ -262,7 +262,7 @@ pub(crate) fn scope_bytes(values: &[Value]) -> Vec<u8> {
     bincode::serialize(&identities).expect("a typed scope has a fixed serialization")
 }
 
-fn int(value: u64) -> Value { Value::Int64(i64::try_from(value).unwrap_or(i64::MAX)) }
+fn int(value: u64) -> Option<Value> { Some(Value::Int64(i64::try_from(value).ok()?)) }
 
 fn read_int(row: &Row, column: &str) -> Option<u64> {
     match row.columns.get(column) {
@@ -283,19 +283,19 @@ fn row(place: &[u8], id: Vec<u8>, columns: Vec<(&str, Value)>) -> Row {
 }
 
 /// The parent row of `key` holding `bound`.
-pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
-    row(BOUND_PLACE, key.id().to_vec(), vec![
+pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Option<Row> {
+    Some(row(BOUND_PLACE, key.id().to_vec(), vec![
         ("bound", Value::Id(key.id().to_vec())),
         ("table", Value::Utf8(key.table.to_string())),
         ("index", Value::Utf8(key.index.clone())),
         ("scope", Value::Binary(key.scope.clone())),
-        ("max", int(bound.max)),
-        ("free", int(bound.free)),
-        ("debt", int(bound.debt)),
+        ("max", int(bound.max)?),
+        ("free", int(bound.free)?),
+        ("debt", int(bound.debt)?),
         ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
-        ("asked", Value::Binary(NO_RESTATEMENTS.to_vec())),
+        ("credits", Value::Binary(encode_blocks(&bound.credits))),
         ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1 })),
-    ])
+    ]))
 }
 
 /// The parent a stored row holds, `None` for a row that is not one.
@@ -304,16 +304,18 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         Some(Value::Binary(bytes)) => decode_blocks(bytes)?,
         _ => return None,
     };
-    if !matches!(row.columns.get("asked"), Some(Value::Binary(bytes)) if bytes.as_slice() == NO_RESTATEMENTS) {
-        return None;
-    }
+    let Some(Value::Binary(bytes)) = row.columns.get("credits") else { return None };
+    let credits = decode_blocks(bytes)?;
+    if credits.values().any(|&credit| credit > i64::MIN.unsigned_abs()) { return None; }
     let mode = match row.columns.get("mode") {
-        None | Some(Value::Null | Value::Int64(0)) => Mode::Lending,
+        Some(Value::Int64(0)) => Mode::Lending,
         Some(Value::Int64(1)) => Mode::Exact,
         _ => return None,
     };
-    read_parent_key(row)?;
-    let parent = BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks };
+    if mode == Mode::Exact && credits.keys().any(|owner| blocks.contains_key(owner)) { return None; }
+    let key = read_parent_key(row)?;
+    if row.key() != key.parent_key() || block_bound(row) != Some(key.id()) { return None; }
+    let parent = BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, credits, blocks };
     parent.accounts()?.conserved().then_some(parent)
 }
 
@@ -334,15 +336,15 @@ pub fn block_bound(row: &Row) -> Option<[u8; 32]> {
 }
 
 /// `owner`'s block row of `key` holding `block`.
-pub fn block_row(key: &BoundKey, owner: u64, block: &BlockRow) -> Row {
-    row(&owner.to_be_bytes(), key.id().to_vec(), vec![
+pub fn block_row(key: &BoundKey, owner: u64, block: &BlockRow) -> Option<Row> {
+    Some(row(&owner.to_be_bytes(), key.id().to_vec(), vec![
         ("bound", Value::Id(key.id().to_vec())),
-        ("owner", int(owner)),
-        ("spent", int(block.spent)),
-        ("headroom", int(block.headroom)),
+        ("owner", int(owner)?),
+        ("spent", int(block.spent)?),
+        ("headroom", int(block.headroom)?),
         ("lease_until", Value::Int64(block.lease_until)),
-        ("lent_under", int(block.lent_under)),
-    ])
+        ("lent_under", int(block.lent_under)?),
+    ]))
 }
 
 /// The block a stored row holds, `None` for a row that is not one.
@@ -370,14 +372,14 @@ mod tests {
     #[test]
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
         for mode in [Mode::Lending, Mode::Exact] {
-            let bound = BoundRow { mode, max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]) };
-            let parent = parent_row(&key(), &bound);
+            let bound = BoundRow { mode, max: 10, free: 4, debt: 0, credits: BTreeMap::new(), blocks: BTreeMap::from([(0, 6)]) };
+            let parent = parent_row(&key(), &bound).unwrap();
             parent.conforms(&bounds_table()).expect("a parent row conforms");
             assert_eq!(read_parent(&parent), Some(bound));
             assert_eq!(read_parent_key(&parent), Some(key()));
         }
         let block = BlockRow { spent: 5, headroom: 1, lease_until: 99, lent_under: 10 };
-        let stored = block_row(&key(), 3, &block);
+        let stored = block_row(&key(), 3, &block).unwrap();
         stored.conforms(&bound_blocks_table()).expect("a block row conforms");
         assert_eq!((read_block(&stored), block_owner(&stored), block_bound(&stored)), (Some(block), Some(3), Some(key().id())));
         assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
@@ -386,14 +388,14 @@ mod tests {
     }
 
     #[test]
-    fn a_declared_total_parent_refuses_retired_restatement_bytes() {
-        let parent = parent_row(&key(), &BoundRow::new(10));
-        assert_eq!(parent.columns.get("asked"), Some(&Value::Binary(vec![1])));
+    fn a_declared_total_parent_refuses_truncated_credits_and_unknown_modes() {
+        let parent = parent_row(&key(), &BoundRow::new(10)).unwrap();
+        assert_eq!(parent.columns.get("credits"), Some(&Value::Binary(vec![1])));
 
         let mut outstanding = parent.clone();
-        let mut asked = vec![1];
-        asked.extend_from_slice(&0u64.to_le_bytes());
-        outstanding.columns.insert("asked".into(), Value::Binary(asked));
+        let mut truncated = vec![1];
+        truncated.extend_from_slice(&0u64.to_le_bytes());
+        outstanding.columns.insert("credits".into(), Value::Binary(truncated));
         assert_eq!(read_parent(&outstanding), None);
 
         let mut closed = parent;
@@ -408,8 +410,8 @@ mod tests {
         let (lo, hi) = parents_range(&seats);
         assert!(lo <= key().parent_key() && key().parent_key() < hi, "a parent lies in its table's range");
         assert!(!(lo <= other.parent_key() && other.parent_key() < hi), "and no other table's parent does");
-        assert!(parents_of(&seats).matches(&parent_row(&key(), &BoundRow::new(1))));
-        assert!(!parents_of(&seats).matches(&parent_row(&other, &BoundRow::new(1))));
+        assert!(parents_of(&seats).matches(&parent_row(&key(), &BoundRow::new(1)).unwrap()));
+        assert!(!parents_of(&seats).matches(&parent_row(&other, &BoundRow::new(1)).unwrap()));
         let total = |bound: Option<TotalBound>| crate::model::IndexDef {
             name: "by_label".into(),
             kind: IndexKind::Total {

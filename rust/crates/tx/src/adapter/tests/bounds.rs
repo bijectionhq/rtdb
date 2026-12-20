@@ -134,11 +134,11 @@ fn denied(resolution: Result<Resolution, Refusal>) -> Refusal {
 fn key(max: u64, sum: &str) -> BoundKey { BoundKey::of(&seats(), "charges", &total_bound(max, sum), &seat(b"any", 0)) }
 
 fn with_parent(view: &mut View, key: &BoundKey, parent: &BoundRow) {
-    view.rows.insert((bound::bounds_table().table, key.parent_key()), vec![bound::parent_row(key, parent)]);
+    view.rows.insert((bound::bounds_table().table, key.parent_key()), vec![bound::parent_row(key, parent).unwrap()]);
 }
 
 fn with_block(view: &mut View, key: &BoundKey, owner: u64, block: &BlockRow) {
-    view.rows.insert((bound::bound_blocks_table().table, key.block_key(owner)), vec![bound::block_row(key, owner, block)]);
+    view.rows.insert((bound::bound_blocks_table().table, key.block_key(owner)), vec![bound::block_row(key, owner, block).unwrap()]);
 }
 
 /// The parent and the blocks a batch's writes moved.
@@ -247,7 +247,7 @@ fn at_one_owner_a_first_spend_borrows_from_the_parent_at_home_and_the_next_is_a_
 #[test]
 fn a_spend_past_the_bound_refuses_capacity_exceeded_and_a_refund_is_never_refused() {
     let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
-    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into() });
+    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 2)].into() });
     with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     assert_eq!(denied(decide(&full, &submit(vec![put_seat(b"c", 1)]))), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary), "2 of 2 spent: full");
     let (_, blocks) = moved(&writes(&full, vec![delete_seat(b"a")]));
@@ -261,7 +261,7 @@ fn two_owners() -> View { two_owners_for("") }
 
 fn two_owners_for(sum: &str) -> View {
     let mut view = view(10, sum, &[]);
-    with_parent(&mut view, &key(10, sum), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into() });
+    with_parent(&mut view, &key(10, sum), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 4), (7, 6)].into() });
     with_block(&mut view, &key(10, sum), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
     with_block(&mut view, &key(10, sum), 7, &BlockRow { spent: 2, headroom: 4, lease_until: ALIVE, lent_under: 10 });
     view
@@ -299,7 +299,7 @@ fn a_bound_row_the_judge_has_not_read_re_plans_the_batch_and_refuses_nothing() {
 fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back_under_it() {
     let rows = [seat(b"a", 1), seat(b"b", 1), seat(b"c", 1), seat(b"d", 1), seat(b"e", 1)];
     let mut lowered = view(3, "", &rows);
-    with_parent(&mut lowered, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: [(0, 6)].into() });
+    with_parent(&mut lowered, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, credits: BTreeMap::new(), blocks: [(0, 6)].into() });
     with_block(&mut lowered, &key(3, ""), 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 10 });
     assert_eq!(denied(decide(&lowered, &submit(vec![put_seat(b"f", 1)]))), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary),
         "headroom lent under 10 does not spend under 3");
@@ -307,7 +307,7 @@ fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back
     assert_eq!(parent, None, "a refund asks nobody");
     assert_eq!((blocks[&0].spent, blocks[&0].headroom), (2, 4), "the 5 spent above the new maximum were never refused retroactively");
     let mut refunded = view(3, "", &rows[3..]);
-    with_parent(&mut refunded, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: [(0, 6)].into() });
+    with_parent(&mut refunded, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, credits: BTreeMap::new(), blocks: [(0, 6)].into() });
     with_block(&mut refunded, &key(3, ""), 0, &blocks[&0]);
     let (parent, blocks) = moved(&writes(&refunded, vec![put_seat(b"f", 1)]));
     let parent = parent.expect("the spend re-lends under the lowered maximum");
@@ -320,7 +320,7 @@ fn lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit() {
     let existing = seat(b"existing", 1);
     let mut held = view(4, "amount", &[existing]);
     let key = key(4, "amount");
-    with_parent(&mut held, &key, &BoundRow { mode: Mode::Lending, max: 4, free: 2, debt: 0, blocks: [(0, 2)].into() });
+    with_parent(&mut held, &key, &BoundRow { mode: Mode::Lending, max: 4, free: 2, debt: 0, credits: BTreeMap::new(), blocks: [(0, 2)].into() });
     with_block(&mut held, &key, 0, &BlockRow { spent: 1, headroom: 1, lease_until: ALIVE, lent_under: 4 });
 
     let redefine = writes(&held, vec![Mutation::Define(bounded(0, "amount"))]);
@@ -338,7 +338,7 @@ fn lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit() {
 #[test]
 fn a_bounded_add_spends_its_delta_on_a_sum_bound() {
     let mut view = view(10, "amount", &[seat(b"a", 3)]);
-    with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, max: 10, free: 5, debt: 0, blocks: [(0, 5)].into() });
+    with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, max: 10, free: 5, debt: 0, credits: BTreeMap::new(), blocks: [(0, 5)].into() });
     with_block(&mut view, &key(10, "amount"), 0, &BlockRow { spent: 3, headroom: 2, lease_until: ALIVE, lent_under: 10 });
     let add = |delta| Mutation::Add(BoundedAdd {
         bound_debits: BoundDebits::new(vec![refusing_charge("l")]).unwrap(),
@@ -394,7 +394,7 @@ fn governed(scope: &[&str]) -> View {
         view.rows.insert((seats(), row.key()), vec![row.clone()]);
     }
     let key = BoundKey::of(&seats(), "charges", &bound, &rows[0]);
-    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into() });
+    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 2)].into() });
     with_block(&mut view, &key, 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     view
 }
@@ -523,7 +523,7 @@ fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
 fn only_the_arm_a_condition_selects_is_judged_against_a_bound() {
     // `seats` is full at 2. The condition adds 1 to seat `a`'s amount, true while it stays at most `max`; it changes no count.
     let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
-    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into() });
+    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 2)].into() });
     with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     let condition = |max| BoundedAdd {
         bound_debits: Default::default(),
@@ -555,7 +555,7 @@ fn a_bound_denial_attributes_the_net_overlay_and_condition_adds_separately() {
     let rows = [seat(b"a", 3), seat(b"b", 2)];
     let mut full = view(6, "amount", &rows);
     let key = key(6, "amount");
-    with_parent(&mut full, &key, &BoundRow { mode: Mode::Lending, max: 6, free: 0, debt: 0, blocks: [(0, 6)].into() });
+    with_parent(&mut full, &key, &BoundRow { mode: Mode::Lending, max: 6, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 6)].into() });
     with_block(&mut full, &key, 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 6 });
     let add = |id: &[u8], delta| BoundedAdd {
         bound_debits: BoundDebits::new(vec![refusing_charge("l")]).unwrap(),
@@ -689,7 +689,7 @@ fn a_multi_bound_fit_condition_records_the_failing_targets_even_without_a_denial
 
     let mut unreadable = held(def);
     let receiver_key = key(5, "amount");
-    with_parent(&mut unreadable, &receiver_key, &BoundRow { mode: Mode::Lending, max: 5, free: 2, debt: 0, blocks: [(0, 3)].into() });
+    with_parent(&mut unreadable, &receiver_key, &BoundRow { mode: Mode::Lending, max: 5, free: 2, debt: 0, credits: BTreeMap::new(), blocks: [(0, 3)].into() });
     unreadable.bounds_unread.insert(receiver_key.block_key(0));
     assert_eq!(
         decide(&unreadable, &request(6)).unwrap_err(),
@@ -835,11 +835,72 @@ fn a_drop_and_a_fresh_define_start_a_fresh_bound() {
 #[test]
 fn a_reclaim_that_empties_a_block_deletes_it_and_its_parent_no_longer_lists_it() {
     let mut view = view(10, "", &[]);
-    with_parent(&mut view, &key(10, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into() });
+    with_parent(&mut view, &key(10, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 4), (7, 6)].into() });
     with_block(&mut view, &key(10, ""), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
     with_block(&mut view, &key(10, ""), 7, &BlockRow { spent: 0, headroom: 6, lease_until: ALIVE, lent_under: 10 });
     let writes = writes(&view, vec![put_seat(b"c", 1)]);
     assert_eq!(deleted(&writes), BTreeSet::from([(bound::bound_blocks_table().table, key(10, "").block_key(7))]));
     let (parent, _) = moved(&writes);
     assert_eq!(parent.expect("the reclaim writes the parent").owners().collect::<Vec<_>>(), vec![0], "a parent lists every block there is");
+}
+
+#[test]
+fn negative_stock_survives_frame_replay_and_only_funds_its_own_group() {
+    let empty = view(0, "amount", &[]);
+    let request = submit(vec![put_seat(b"credit", -3)]);
+    let Resolution::Append(batch) = decide(&empty, &request).unwrap() else { panic!("ordered credit") };
+    let bytes = crate::adapter::SubmitFrame::from_batch(batch).encode().unwrap();
+    let frame = crate::adapter::SubmitFrame::decode(&bytes).unwrap();
+    let BatchOutcome::Writes { writes: recorded, .. } = frame.outcome() else { panic!("credit rows") };
+    let mut next = view(0, "amount", &[]);
+    for write in recorded {
+        if let Write::Put { table, row } = write {
+            next.rows.insert((table.clone(), row.key()), vec![row.clone()]);
+        }
+    }
+    let (parent, blocks) = moved(recorded);
+    assert_eq!(parent.unwrap().exposure(0), Some(-3));
+    assert!(blocks.is_empty());
+    let other = submit(vec![put_group_seat(b"other", 1, "other")]);
+    let refusal = denied(decide(&next, &other));
+    assert_eq!(refusal.bound_denial().unwrap().1.scope, vec![Value::Utf8("other".into())]);
+    let (settled, blocks) = moved(&writes(&next, vec![put_seat(b"debit", 3)]));
+    assert_eq!(settled.unwrap().exposure(0), Some(0));
+    assert!(blocks.is_empty());
+    let replaced = submit(vec![put_seat(b"credit", 1)]);
+    assert_eq!(denied(decide(&next, &replaced)), capacity(false, &[0], (0, 3)).at(SubmitSite::Primary));
+    let no_debt = DecisionVisibility::unrestricted().with_bound_authority(rtdb_value::labels::BoundAuthority::None);
+    assert!(matches!(judge_as(&next, &no_debt, vec![delete_seat(b"credit")]), Err(Refusal::Unauthorized)));
+    let (deleted, _) = moved(&writes(&next, vec![delete_seat(b"credit")]));
+    assert!(deleted.unwrap().credits.is_empty());
+}
+
+#[test]
+fn wrong_group_duplicate_opening_and_duplicate_debit_cannot_authorize_spending() {
+    let debit = refusing_charge("l");
+    assert!(BoundDebits::new(vec![debit.clone(), debit]).is_none());
+    let mut held = two_owners();
+    let storage = (bound::bound_blocks_table().table, key(10, "").block_key(0));
+    let original = held.rows[&storage][0].clone();
+    let request = submit(vec![put_seat(b"c", 1)]);
+    let mut wrong = original.clone();
+    wrong.columns.insert("bound".into(), Value::Id(vec![0; 32]));
+    for rows in [vec![], vec![wrong], vec![original.clone(), original]] {
+        held.rows.insert(storage.clone(), rows);
+        assert!(matches!(decide(&held, &request), Err(Refusal::EvidenceUnavailable)));
+    }
+}
+
+#[test]
+fn ledger_cells_never_saturate_and_signed_minimum_can_be_reversed() {
+    let group = key(0, "amount");
+    assert!(bound::parent_row(&group, &BoundRow::new(u64::MAX)).is_none());
+    assert!(bound::block_row(&group, 0, &BlockRow { spent: u64::MAX, ..BlockRow::default() }).is_none());
+    let (parent, _) = moved(&writes(&view(0, "amount", &[]), vec![put_seat(b"min", i64::MIN)]));
+    let parent = parent.unwrap();
+    assert_eq!(parent.exposure(0), Some(i128::from(i64::MIN)));
+    let mut held = view(0, "amount", &[seat(b"min", i64::MIN)]);
+    with_parent(&mut held, &group, &parent);
+    let (cleared, _) = moved(&writes(&held, vec![delete_seat(b"min")]));
+    assert!(cleared.unwrap().credits.is_empty());
 }

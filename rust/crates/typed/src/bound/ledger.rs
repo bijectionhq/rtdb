@@ -105,6 +105,8 @@ pub struct BoundRow {
     pub debt: u64,
     /// Each owner's outstanding block, `spent + headroom` as the last movement left it.
     pub blocks: BTreeMap<u64, u64>,
+    /// Negative stock beyond a full refund, by owner. No lease can spend it twice.
+    pub credits: BTreeMap<u64, u64>,
 }
 
 /// What a parent holds at one cut. The identity is the conservation law of an escrowed bound.
@@ -159,6 +161,11 @@ impl BoundRow {
     pub fn accounts(&self) -> Option<Accounts> {
         let blocks = self.blocks.values().try_fold(0u64, |sum, granted| sum.checked_add(*granted))?;
         Some(Accounts { max: self.max, blocks, free: self.free, debt: self.debt })
+    }
+
+    /// The signed row sum is gross spent less unapplied credits.
+    pub fn exposure(&self, spent: u64) -> Option<i128> {
+        self.credits.values().try_fold(i128::from(spent), |net, credit| net.checked_sub(i128::from(*credit)))
     }
 
     /// What `owner`'s block holds in the parent's account.
@@ -369,7 +376,7 @@ pub fn judge(
     parent.set_max(max);
     let mut block = block;
     if parent.lend(owner, &mut block, add, now).is_some() {
-        let spent = block.spend(delta, max, now).expect("a block lent the spend holds it");
+        let Ok(spent) = block.spend(delta, max, now) else { return Judged::Unrepresentable };
         return Judged::Borrowed { bound: parent, block: spent };
     }
     let Some(others) = others else {
@@ -384,7 +391,7 @@ pub fn judge(
         return Judged::NeedsBlocks(missing);
     }
     if parent.lend(owner, &mut block, add, now).is_some() {
-        let spent = block.spend(delta, max, now).expect("a block lent the spend holds it");
+        let Ok(spent) = block.spend(delta, max, now) else { return Judged::Unrepresentable };
         return Judged::Reclaimed { bound: parent, block: spent, others: folded };
     }
     past_full(on_full, owner, parent, block, add, folded)
@@ -415,9 +422,6 @@ fn refusal(parent: &BoundRow, block: &BlockRow, delta: u64) -> Option<Refused> {
     let spent = parent.accounts()?.blocks.checked_sub(block.headroom)?;
     Some(Refused { max: parent.max, spent, delta })
 }
-
-/// The reserved empty `asked` column on declared-total rows.
-pub const NO_RESTATEMENTS: &[u8] = &[BLOCKS_VERSION];
 
 /// The parent row's `blocks` column: a version byte, then each owner and its outstanding block, both little-endian `u64`.
 pub fn encode_blocks(blocks: &BTreeMap<u64, u64>) -> Vec<u8> {
@@ -463,6 +467,14 @@ mod tests {
         let mut block = BlockRow::default();
         bound.lend(owner, &mut block, need, NOW).expect("room");
         block
+    }
+
+    #[test]
+    fn a_lease_with_no_representable_exclusive_end_cannot_settle_a_spend() {
+        let parent = BoundRow::new(1);
+        assert!(matches!(judge(0, BlockRow::default(), 1, 1, i64::MAX, Some(&parent), None, OnFull::Refuse),
+            Judged::Unrepresentable));
+        assert_eq!(parent, BoundRow::new(1));
     }
 
     #[test]

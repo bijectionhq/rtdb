@@ -9,7 +9,7 @@ fn bound_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() -> 
     let group = adapter::BoundGroup {
         table: TableName::new("app", "accounts").unwrap(), index: "total".into(), scope: Vec::new(),
     };
-    let row = bound::parent_row(&group.bound_key(), &rtdb_typed::bound::ledger::BoundRow::new(2));
+    let row = bound::parent_row(&group.bound_key(), &rtdb_typed::bound::ledger::BoundRow::new(2)).unwrap();
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
     let cells = cells::cells(&row)?;
     let mut stored = cells.clone();

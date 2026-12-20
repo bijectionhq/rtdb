@@ -10,11 +10,11 @@ pub(super) struct Prefix {
 impl Prefix {
     /// Returns whether this operation crosses the current declaration's maximum.
     pub(super) fn judge(
-        &mut self, exposure: u64, max: u64, delta: i128, disposition: BoundDisposition,
+        &mut self, exposure: i128, max: u64, delta: i128, disposition: BoundDisposition,
     ) -> Option<bool> {
         let next = self.delta.checked_add(delta)?;
-        let ordered = i128::from(exposure).checked_add(next)?;
-        if ordered > i128::from(u64::MAX) {
+        let ordered = exposure.checked_add(next)?;
+        if i64::try_from(ordered).is_err() {
             return None;
         }
         let crossing = delta > 0 && disposition == BoundDisposition::Refuse && ordered > i128::from(max);
@@ -58,7 +58,9 @@ mod tests {
     #[test]
     fn an_unrepresentable_prefix_has_no_capacity_outcome() {
         let mut prefix = Prefix::default();
-        assert_eq!(prefix.judge(u64::MAX, 10, i128::MAX, OweDebt), None);
+        assert_eq!(prefix.judge(i128::from(u64::MAX), 10, i128::MAX, OweDebt), None);
+        assert_eq!(prefix.judge(i128::from(i64::MAX), 10, 1, OweDebt), None);
+        assert_eq!(prefix.judge(i128::from(i64::MIN), 10, -1, Refuse), None);
         assert_eq!(prefix.judge(0, 10, 10, Refuse), Some(false));
     }
 }

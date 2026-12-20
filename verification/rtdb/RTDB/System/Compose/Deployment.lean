@@ -1,4 +1,5 @@
 import RTDB.System.Compose.Database
+import RTDB.Core.Temporal.Span
 
 set_option autoImplicit false
 
@@ -293,6 +294,189 @@ theorem unique_class (prior : Nat) (history : List (Database.Slot V)) (i : Nat)
     ((List.getElem?_eq_getElem hi).symm.trans ((indexed_iff ..).mp member).2)
   subst other
   exact ⟨rfl, classified.symm⟩
+
+/-- The selector includes the installation's path and scope when a label
+has several accounts. Ambiguous declarations do not select a group. -/
+def escrowGroup {Label : Type} [DecidableEq Label]
+    (installed : List (Label × Core.TableRef × Option (List UInt8))) (label : Label) :
+    Option (Core.TableRef × Option (List UInt8)) :=
+  match installed.filter (fun row => decide (row.1 = label)) with
+  | [row] => some row.2
+  | _ => none
+
+theorem duplicate_group {Label : Type} [DecidableEq Label] (label : Label)
+    (a b : Core.TableRef × Option (List UInt8)) :
+    escrowGroup [(label, a), (label, b)] label = none := by
+  simp [escrowGroup]
+
+/-- At one valid instant a later put replaces every previous version at
+this address. An erase needs the declaration's retention policy. -/
+def escrowEdit (table : Core.TableRef) (time : Core.Time) (rows : List (Core.Iid × V)) :
+    Core.Op V → Option (List (Core.Iid × V))
+  | .put target iid span value =>
+      if target = table ∧ span.mem time then
+        some ((iid, value) :: rows.filter (fun r => decide (r.1 ≠ iid)))
+      else some rows
+  | .delete target iid span =>
+      if target = table ∧ span.mem time then some (rows.filter (fun r => decide (r.1 ≠ iid)))
+      else some rows
+  | .dropTable target => if target = table then some [] else some rows
+  | .erase scope _ => if scope.table = table then none else some rows
+  | .floor _ | .assert _ | .attach .. | .detach _ | .receipt _ => some rows
+
+def escrowMachine (table : Core.TableRef) (time : Core.Time) :
+    Core.Machine (Option (List (Core.Iid × V))) (Core.Batch V) :=
+  ⟨some [], fun state batch => state.bind fun rows => batch.ops.foldlM (escrowEdit table time) rows⟩
+
+/-- Count physical slots before dropping holes. Replaying a prefix uses
+the same intake watermarks as the database fold, even across a restart. -/
+def escrowRows (history : List (Database.Slot V)) (pos : Nat) (table : Core.TableRef) :
+    Option (List (Core.Iid × V)) := do
+  guard (0 < pos)
+  let some frame ← history[pos - 1]? | none
+  let .batch batch := frame.stored.entry | none
+  let prior := (history.take (pos - 1)).filterMap Core.frameEntry
+  (Core.fold (Core.Intake.machine (escrowMachine table batch.t_c)) prior).1
+
+def escrowBefore (history : List (Database.Slot V)) (pos : Nat)
+    (table : Core.TableRef) (iid : Core.Iid) : Option (Option V) :=
+  (escrowRows history pos table).map fun rows =>
+    (rows.find? fun row => decide (row.1 = iid)).map Prod.snd
+
+theorem escrow_stable {before after : Log.View (Database.Slot V)} (growth : before.Grows after)
+    {i : Nat} {slot : Database.Slot V} (seen : before.history[i]? = some slot)
+    (table : Core.TableRef) :
+    escrowRows after.history (i + 1) table = escrowRows before.history (i + 1) table := by
+  obtain ⟨suffix, same⟩ := growth.1
+  obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp seen
+  rw [← same]
+  simp only [escrowRows, Nat.add_sub_cancel, List.getElem?_append_left inside,
+    List.take_append_of_le_length (Nat.le_of_lt inside)]
+
+theorem escrow_retry (table : Core.TableRef) (time : Core.Time)
+    (prior : List (Core.Entry V)) (batch : Core.Batch V) (id : Core.Intake)
+    (tag : batch.intake = some id)
+    (stale : Core.Intake.admissible
+      (Core.fold (Core.Intake.machine (escrowMachine table time)) prior).2 id = false) :
+    Core.fold (Core.Intake.machine (escrowMachine table time)) (prior ++ [.batch batch]) =
+      Core.fold (Core.Intake.machine (escrowMachine table time)) prior := by
+  simp only [Core.fold, List.foldl_append, List.foldl_cons, List.foldl_nil, Core.applyEntry]
+  exact Core.Intake.stale_batch_skipped _ _ _ tag stale
+
+/-- Even intervening admissions cannot reopen an intake already applied.
+The retry may contain different operations. -/
+theorem escrow_once (table : Core.TableRef) (time : Core.Time)
+    (prior intervening : List (Core.Entry V)) (first retry : Core.Batch V) (id : Core.Intake)
+    (original : first.intake = some id) (again : retry.intake = some id)
+    (fresh : Core.Intake.admissible
+      (Core.Intake.watermarks (escrowMachine table time) prior) id = true) :
+    let history := prior ++ [.batch first] ++ intervening
+    Core.fold (Core.Intake.machine (escrowMachine table time)) (history ++ [.batch retry]) =
+      Core.fold (Core.Intake.machine (escrowMachine table time)) history := by
+  let logical := escrowMachine (V := V) table time
+  have installed : Core.Intake.watermarks logical (prior ++ [.batch first]) id.src = some id.coord := by
+    change Core.Intake.admissible (Core.Intake.watermarks logical prior) id = true at fresh
+    unfold Core.Intake.watermarks Core.fold at fresh ⊢
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil, Core.applyEntry]
+    simp only [Core.Intake.machine, original] at fresh ⊢
+    simp [fresh, Core.Intake.advance]
+  obtain ⟨latest, stored, later⟩ :=
+    Core.Intake.intake_monotone logical (prior ++ [.batch first]) intervening id.src id.coord installed
+  have blocked : ¬ latest < id.coord := by
+    intro earlier
+    rcases later with same | newer
+    · exact Core.Intake.coord_lt_irrefl _ (same ▸ earlier : latest < latest)
+    · exact Core.Intake.coord_lt_irrefl _ (Core.Intake.coord_lt_trans newer earlier)
+  apply escrow_retry table time _ retry id again
+  change Core.Intake.admissible
+    (Core.Intake.watermarks logical (prior ++ [.batch first] ++ intervening)) id = false
+  simp [Core.Intake.admissible, stored, blocked]
+
+/-- Refusal maintenance may put or delete ledger rows but cannot
+publish application cells. Inspect the targets of the actual writes. -/
+def ledgerOnly (table : Core.TableRef) : Core.Op V → Prop
+  | .put target .. | .delete target .. => target ≠ table
+  | .receipt _ => True
+  | _ => False
+
+theorem escrow_unchanged (table : Core.TableRef) (time : Core.Time)
+    (rows : List (Core.Iid × V)) (ops : List (Core.Op V))
+    (other : ∀ op ∈ ops, ledgerOnly table op) :
+    ops.foldlM (escrowEdit table time) rows = some rows := by
+  induction ops with
+  | nil => rfl
+  | cons op rest ih =>
+    have outside := other op (by simp)
+    have skip : escrowEdit table time rows op = some rows := by
+      cases op <;> simp_all [ledgerOnly, escrowEdit]
+    rw [List.foldlM_cons, skip]
+    exact ih (fun x mem => other x (by simp [mem]))
+
+/-- A decoded group contributes its signed units, every other group zero.
+The removed amount comes from the actual earlier cells, including a move
+out of the group. -/
+def escrowTotal (units : V → Int) (rows : List (Core.Iid × V)) : Int :=
+  (rows.map fun r => units r.2).sum
+
+private theorem escrow_partition (units : V → Int) (iid : Core.Iid) (rows : List (Core.Iid × V)) :
+    escrowTotal units (rows.filter (fun r => decide (r.1 ≠ iid))) +
+      escrowTotal units (rows.filter (fun r => decide (r.1 = iid))) = escrowTotal units rows := by
+  induction rows with
+  | nil => rfl
+  | cons row rest ih =>
+    by_cases same : row.1 = iid <;> simp [escrowTotal, same] at ih ⊢ <;> omega
+
+theorem escrow_replace (table : Core.TableRef) (time : Core.Time) (span : Core.Span)
+    (live : span.mem time) (units : V → Int) (rows : List (Core.Iid × V)) (iid : Core.Iid) (value : V) :
+    (escrowEdit table time rows (.put table iid span value)).map (escrowTotal units) =
+      some (escrowTotal units rows - escrowTotal units (rows.filter (fun r => decide (r.1 = iid))) +
+        units value) := by
+  have split := escrow_partition units iid rows
+  simp [escrowEdit, live, escrowTotal] at split ⊢
+  omega
+
+theorem escrow_delete (table : Core.TableRef) (time : Core.Time) (span : Core.Span)
+    (live : span.mem time) (units : V → Int) (rows : List (Core.Iid × V)) (iid : Core.Iid) :
+    (escrowEdit table time rows (.delete table iid span)).map (escrowTotal units) =
+      some (escrowTotal units rows - escrowTotal units (rows.filter (fun r => decide (r.1 = iid)))) := by
+  have split := escrow_partition units iid rows
+  simp [escrowEdit, live, escrowTotal] at split ⊢
+  omega
+
+/-- The signed split written by judge_bound includes the minimum Int64.
+Spending a credit and then deleting that charge cannot mint headroom. -/
+theorem escrow_signed_split (spent credit delta : Int) :
+    let next := spent - credit + delta
+    max next 0 - max (-next) 0 = spent - credit + delta := by
+  dsimp
+  omega
+
+/-- Debt is exactly the uncovered part of an authorized charge.
+The physical parent has already folded the other leases at this cut. -/
+theorem escrow_overdraw (spent free debt limit add : Nat)
+    (balanced : spent + free = limit + debt) :
+    spent + add + (free - min add free) = limit + (debt + (add - min add free)) := by
+  omega
+
+private def escrowSlot (pos : Nat) (ops : List (Core.Op Int)) (coord : Nat) : Database.Slot Int :=
+  some ⟨pos, ⟨Vector.replicate 32 0, none⟩,
+    ⟨.batch ⟨Int.ofNat pos, ops, none, some ⟨.source, ⟨7, coord⟩⟩⟩, Vector.replicate 32 1⟩⟩
+
+/-- Missing decision, committed debit, lost reply, stale retry with a
+different payload, then replacement. Only the next cut sees the new value. -/
+example :
+    let table : Core.TableRef := ⟨"sys", "escrow"⟩
+    let iid : Core.Iid := Vector.replicate 16 0
+    let put := fun (value : Int) => Core.Op.put table iid ⟨0, 100⟩ value
+    let history := [escrowSlot 1 [put 5] 0, none, escrowSlot 3 [put 99] 0,
+      escrowSlot 4 [put (-2)] 1, escrowSlot 5 [.delete table iid ⟨0, 100⟩] 2, escrowSlot 6 [] 3]
+    escrowBefore history 1 table iid = some none ∧
+    escrowBefore history 2 table iid = none ∧
+    escrowBefore history 4 table iid = some (some 5) ∧
+    escrowBefore history 5 table iid = some (some (-2)) ∧
+    escrowBefore history 6 table iid = some none ∧
+    escrowBefore history 7 table iid = none := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private def submitted (p : Nat) : Database.Slot Nat :=
   some ⟨p, ⟨Vector.replicate 32 0, none⟩,

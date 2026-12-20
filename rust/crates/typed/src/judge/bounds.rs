@@ -83,7 +83,14 @@ enum Read {
 
 fn read<V: Predecessor>(view: &AtCommit<'_, V>, table: &TableName, key: &[u8]) -> Result<Read, Refusal> {
     match view.view.versions(table, key) {
-        Ok(rows) => Ok(Read::Row(rows.iter().find(|row| row.valid.contains(view.time)).cloned())),
+        Ok(rows) => {
+            let mut active = rows.iter().filter(|row| row.valid.contains(view.time));
+            let row = active.next();
+            if active.next().is_some() || row.is_some_and(|row| row.key() != key) {
+                return Err(Refusal::EvidenceUnavailable);
+            }
+            Ok(Read::Row(row.cloned()))
+        }
         Err(Refusal::EvidenceUnavailable) => Ok(Read::Unread),
         Err(refusal) => Err(refusal),
     }
@@ -130,7 +137,7 @@ impl Held {
     }
 
     /// `owner`'s block, read once. A block row is written whenever a parent lists its owner, so a listed owner whose block reads as
-    /// absent lies where this read did not reach, and is unread.
+    /// absent contradicts the parent. Only an unopened key may request another read.
     fn block<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
         if let Some(block) = self.blocks.get(&owner) {
             return Ok(*block);
@@ -142,28 +149,35 @@ impl Held {
         let table = bound::bound_blocks_table().table;
         let storage = key.block_key(owner);
         let block = match read(view, &table, &storage)? {
-            Read::Row(Some(row)) => bound::read_block(&row).ok_or(Refusal::EvidenceUnavailable)?,
+            Read::Row(Some(row)) => {
+                if bound::block_bound(&row) != Some(key.id()) || bound::block_owner(&row) != Some(owner) {
+                    return Err(Refusal::EvidenceUnavailable.into());
+                }
+                bound::read_block(&row).ok_or(Refusal::EvidenceUnavailable)?
+            }
             Read::Row(None) if !listed => BlockRow::default(),
-            Read::Row(None) | Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
+            Read::Row(None) => return Err(Refusal::EvidenceUnavailable.into()),
+            Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
         };
         self.blocks.insert(owner, block);
         Ok(block)
     }
 
     /// Exact exposure at the common predecessor after folding native headroom.
-    fn exposure<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<u64, Unread> {
+    fn exposure<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<i128, Unread> {
         let parent = self.parent(view, key)?;
         // An exact parent carries spent amounts only. Its conserved account
         // gives the full exposure without reading the individual blocks.
         if parent.mode == Mode::Exact {
             let accounts = parent.accounts().ok_or(Refusal::EvidenceUnavailable)?;
-            return Ok(accounts.blocks);
+            return parent.exposure(accounts.blocks).ok_or(Refusal::EvidenceUnavailable.into());
         }
         let mut spent = 0u64;
         let mut unread = Vec::new();
         for owner in parent.owners() {
             match self.block(view, key, owner, true) {
-                Ok(block) if block.spent.checked_add(block.headroom) == Some(parent.granted(owner)) => {
+                Ok(block) if block.spent.checked_add(block.headroom) == Some(parent.granted(owner))
+                    && (block.spent == 0 || !parent.credits.contains_key(&owner)) => {
                     spent = spent.checked_add(block.spent).ok_or(Refusal::EvidenceUnavailable)?;
                 }
                 Ok(_) => return Err(Refusal::EvidenceUnavailable.into()),
@@ -172,7 +186,7 @@ impl Held {
             }
         }
         if !unread.is_empty() { return Err(Unread::Keys(unread)); }
-        Ok(spent)
+        parent.exposure(spent).ok_or(Refusal::EvidenceUnavailable.into())
     }
 
     /// The bound's parent, read once; a bound never lent is all free.
@@ -187,7 +201,12 @@ impl Held {
         let table = bound::bounds_table().table;
         let storage = key.parent_key();
         let parent = match read(view, &table, &storage)? {
-            Read::Row(Some(row)) => bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?,
+            Read::Row(Some(row)) => {
+                if bound::read_parent_key(&row).as_ref() != Some(key) {
+                    return Err(Refusal::EvidenceUnavailable.into());
+                }
+                bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?
+            }
             Read::Row(None) => BoundRow::new(self.max),
             Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
         };
@@ -207,7 +226,13 @@ impl Held {
         let mut unread = Vec::new();
         for other in owners {
             match self.block(view, key, other, true) {
-                Ok(block) => { others.insert(other, block); }
+                Ok(block) => {
+                    let parent = self.parent.as_ref().ok_or(Refusal::EvidenceUnavailable)?;
+                    if block.spent.checked_add(block.headroom) != Some(parent.granted(other)) {
+                        return Err(Refusal::EvidenceUnavailable.into());
+                    }
+                    others.insert(other, block);
+                }
                 Err(Unread::Keys(keys)) => unread.extend(keys),
                 Err(refused) => return Err(refused),
             }
@@ -267,7 +292,7 @@ struct GroupPlan {
 
 impl GroupPlan {
     fn first_crossing<V: Predecessor>(&self, view: &AtCommit<'_, V>) -> Result<Option<Denial>, Unread> {
-        if self.steps.iter().all(|step| step.delta <= 0) {
+        if self.steps.is_empty() {
             return Ok(None);
         }
         let max = self.steps[0].max;
@@ -281,9 +306,10 @@ impl GroupPlan {
             {
                 first = Some(Denial {
                     order: step.order,
-                    full: exposure >= step.max,
+                    full: exposure >= i128::from(step.max),
                     crossing: BoundCrossing {
-                        site: step.site, mutation_index: step.ordinal, headroom: step.max.saturating_sub(exposure),
+                        site: step.site, mutation_index: step.ordinal, headroom: u64::try_from((i128::from(step.max) - exposure).max(0))
+                            .map_err(|_| Refusal::EvidenceUnavailable)?,
                     },
                 });
             }
@@ -373,6 +399,10 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                 }
                 supplied.disposition
             } else {
+                // Removing a negative cell increases exposure even without a Put or Add.
+                if delta > 0 && self.authority != BoundAuthority::Write {
+                    return Err(Refusal::Unauthorized);
+                }
                 BoundDisposition::OweDebt
             };
             group.steps.push(DebitStep { order, site, ordinal: u32::try_from(ordinal).map_err(|_| invalid())?, delta, disposition, max });
@@ -462,7 +492,7 @@ impl Reclaims {
         let before = predecessor.read_blocks(view, key, parent.owners())?;
         let mut blocks = before.clone();
         parent.enter_exact(&mut blocks).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let writes = moved_rows(key, &parent, &before, &blocks);
+        let writes = moved_rows(key, &parent, &before, &blocks)?;
         self.0.insert(key.clone(), ExactReclaim { parent, blocks, writes });
         Ok(true)
     }
@@ -581,6 +611,17 @@ pub(super) fn spend<V: Predecessor>(
     for (key, state) in &mut held {
         reclaims.seed(key, state);
         judge_bound(view, key, state).map_err(refusal)?;
+        if let Some(parent) = &state.parent {
+            if !parent.accounts().is_some_and(|a| a.conserved()) {
+                return Err(Refusal::EvidenceUnavailable);
+            }
+            for &owner in &state.moved {
+                let block = &state.blocks[&owner];
+                if block.spent.checked_add(block.headroom) != Some(parent.granted(owner)) {
+                    return Err(Refusal::EvidenceUnavailable);
+                }
+            }
+        }
     }
 
     let parents = bound::bounds_table().table;
@@ -594,7 +635,7 @@ pub(super) fn spend<V: Predecessor>(
         .cloned().map(|write| (ledger_write_key(&write), write)).collect();
     for (key, state) in held {
         if state.moved_parent && let Some(parent) = &state.parent {
-            let write = Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, parent) };
+            let write = Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, parent).ok_or(Refusal::EvidenceUnavailable)? };
             moved.insert(ledger_write_key(&write), write);
         }
         for owner in &state.moved {
@@ -603,7 +644,7 @@ pub(super) fn spend<V: Predecessor>(
             let write = if block.granted() == 0 {
                 delete(bound::bound_blocks_table().table, key.block_key(*owner))
             } else {
-                Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(&key, *owner, block) }
+                Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(&key, *owner, block).ok_or(Refusal::EvidenceUnavailable)? }
             };
             moved.insert(ledger_write_key(&write), write);
         }
@@ -642,7 +683,8 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         }
         for row in view.view.visible(&bound::bounds_table().table, &bound::parents_of(table))? {
             if !row.valid.contains(view.time) { continue; }
-            let Some(key) = bound::read_parent_key(&row).filter(|key| key.table == *table && row.key() == key.parent_key()) else { continue };
+            let key = bound::read_parent_key(&row).ok_or(Refusal::EvidenceUnavailable)?;
+            if key.table != *table { continue; }
             if !ending.contains(key.index.as_str()) { continue; }
             let parent = bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?;
             deletes.push(delete(bound::bounds_table().table, key.parent_key()));
@@ -661,11 +703,33 @@ fn judge_bound<V: Predecessor>(
     let mut spends: Vec<(u64, i128)> = bound.spends.iter().map(|(owner, delta)| (*owner, *delta)).filter(|(_, delta)| *delta != 0).collect();
     spends.sort_by_key(|(_, delta)| *delta);
     for (owner, delta) in spends {
-        let delta = i64::try_from(delta).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let block = bound.block(view, key, owner, false)?;
-        let (mut parent, mut others) = (bound.parent.clone(), None);
+        let mut account = bound.parent(view, key)?;
+        let block = bound.block(view, key, owner, account.blocks.contains_key(&owner))?;
+        let credit = account.credits.get(&owner).copied().unwrap_or(0);
+        if block.spent.checked_add(block.headroom) != Some(account.granted(owner))
+            || (account.mode == Mode::Exact && block.headroom != 0)
+            || (credit != 0 && block.spent != 0)
+        {
+            return Err(Refusal::EvidenceUnavailable.into());
+        }
+        let net = (i128::from(block.spent) - i128::from(credit)).checked_add(delta)
+            .ok_or(Refusal::EvidenceUnavailable)?;
+        let next = i64::try_from(net).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let remaining = next.min(0).unsigned_abs();
+        if remaining != credit {
+            if remaining == 0 {
+                account.credits.remove(&owner);
+            } else {
+                account.credits.insert(owner, remaining);
+            }
+            bound.moved_parent = true;
+            bound.parent = Some(account.clone());
+        }
+        let delta = next.max(0) - i64::try_from(block.spent).map_err(|_| Refusal::EvidenceUnavailable)?;
+        if delta == 0 { continue; }
+        let mut others = None;
         loop {
-            match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref(), OnFull::Owe) {
+            match ledger::judge(owner, block, delta, bound.max, view.time, Some(&account), others.as_ref(), OnFull::Owe) {
                 Judged::Local(after) => {
                     bound.settle_block(owner, block, after);
                     break;
@@ -692,11 +756,10 @@ fn judge_bound<V: Predecessor>(
                     break;
                 }
                 Judged::Refused(_) | Judged::Unrepresentable => return Err(Refusal::EvidenceUnavailable.into()),
-                Judged::NeedsParent => parent = Some(bound.parent(view, key)?),
-                Judged::NeedsBlocks(_) => {
-                    let read = parent.clone().unwrap_or_else(|| BoundRow::new(bound.max));
-                    others = Some(bound.others(view, key, &read, owner)?);
+                Judged::NeedsBlocks(_) if others.is_none() => {
+                    others = Some(bound.others(view, key, &account, owner)?);
                 }
+                Judged::NeedsParent | Judged::NeedsBlocks(_) => return Err(Refusal::EvidenceUnavailable.into()),
             }
         }
     }
@@ -712,20 +775,14 @@ fn refusal(unread: Unread) -> Refusal {
 
 /// The parent's and the blocks' rows a movement of `key` leaves: the parent, then each owner's block in `moved` that changed, an
 /// emptied one deleted, so a parent lists every block row there is.
-fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Vec<Write> {
-    let mut writes = vec![Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent) }];
-    writes.extend(moved_blocks(key, read, moved));
-    writes
-}
-
-fn moved_blocks(key: &BoundKey, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Vec<Write> {
-    let mut writes = Vec::new();
+fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Result<Vec<Write>, Refusal> {
+    let mut writes = vec![Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent).ok_or(Refusal::EvidenceUnavailable)? }];
     for (owner, block) in moved.iter().filter(|(owner, block)| read.get(owner) != Some(block)) {
         if block.granted() == 0 {
             writes.push(delete(bound::bound_blocks_table().table, key.block_key(*owner)));
             continue;
         }
-        writes.push(Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(key, *owner, block) });
+        writes.push(Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(key, *owner, block).ok_or(Refusal::EvidenceUnavailable)? });
     }
-    writes
+    Ok(writes)
 }

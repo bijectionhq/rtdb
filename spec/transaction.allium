@@ -382,7 +382,17 @@ rule CommitTransaction {
 -- At a zero maximum, a positive Refuse debit crosses, a representable OweDebt debit can increase debt, and a refund reduces exposure.
 -- Signed credits and debits accumulate per declaration generation in actual operation order.
 -- A drop or replacement starts the next generation with independent stock and retains judgement of earlier candidate operations.
--- Committed spend enters initial exposure.
+-- Initial exposure is committed spent less outstanding signed credits in this exact table, index and scope.
+-- At each owner the positive part of its signed stock is spent and the magnitude of the negative part is its parent credit.
+-- A negative row beyond a complete refund persists as credit, including the magnitude of Int64 minimum.
+-- Replacement subtracts the old contribution before adding the new one, and deleting a negative cell consumes credit.
+-- A positive effect without an explicit debit, including removal of a negative cell, needs write authority to owe debt.
+-- Every ordered exposure and each settled owner stock must fit Int64, even for an authorized overdraft.
+-- Missing evidence, duplicate active ledger rows, a wrong group or owner, contradictory grants and unencodable cells cannot authorize a movement or yield a fit verdict.
+-- A listed block absent on a completed read contradicts its parent.
+-- Only an unopened key can request a further predecessor read.
+-- A refusal may fold leases independently but leaves signed stock and application cells unchanged.
+-- Restoring the committed prefix and replaying the same intake preserves the first movement across intervening admissions.
 -- The first Refuse debit whose positive change takes the signed prefix plus initial exposure above the maximum crosses.
 -- A capacity denial uses complete committed exposure, and its reported initial headroom is clamped at zero.
 -- A later refund or overwrite preserves any earlier crossing, and intermediate groups participate even when the final net change is zero.

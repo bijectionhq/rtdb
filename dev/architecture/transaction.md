@@ -192,6 +192,20 @@ A cleared total-bound denial has its own ordered receipt and ledger entry.
 R95 allows that record to close the bound's leases and reclaim their unspent headroom at the ordered predecessor.
 The same reclaim is retained when a failed fit selects an alternative, whose application writes are evaluated at that predecessor.
 After the reclaim, the parent alone can deny further charges.
+The parent stores nonzero negative balances by owner in `credits`, replacing the reserved `asked` column.
+The typed judge uses the same canonical ordered owner encoding as `blocks`.
+The physical grant equation remains `sum(spent + headroom) + free = max + debt`.
+For admission the signed row sum is `sum(spent) - sum(credits)`.
+A credit of three at a zero maximum admits a later charge of three only in that group.
+Deleting the credit after the charge increases exposure and requires authority to owe the resulting debt.
+Headroom is never a credit, so reclaim or lease expiry cannot spend or discard it.
+The writer reads a parent and, in lending mode, each listed block at the deciding cut.
+It retains one credit per negative owner and one block per outstanding grant.
+Failure before append discards the proposed movements together with the application writes.
+After append the original receipt and recorded ledger writes survive a lost reply.
+`Compose.Physical.escrowRows` uses the deciding batch time and the intake fold over the preceding physical slots.
+The projection needs the complete prefix from birth and returns unavailable for a scoped erase without the declaration's retention policy.
+The installation supplies the independent group declarations and typed cell interpretation.
 Accepted charges withdraw the exact amount, and credits repay parent debt before increasing free capacity.
 A credit that leaves more than one eighth of the maximum free with no debt reopens lending.
 Cleared `CapacityExceeded.exact_bound` reports the persisted exact mode.
