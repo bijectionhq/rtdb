@@ -166,7 +166,11 @@ pub struct LogTier {
 
 /// The Logkeeper client's effects drawn from a node's `effects`: its entropy and its wall clock.
 pub fn node_ports(effects: &rtdb_effects::Effects) -> NodePorts {
-    NodePorts { entropy: Arc::clone(effects.entropy()), wall: Arc::clone(effects.wall()) }
+    NodePorts {
+        monotonic: Arc::clone(effects.monotonic()),
+        entropy: Arc::clone(effects.entropy()),
+        wall: Arc::clone(effects.wall()),
+    }
 }
 
 impl LogTier {

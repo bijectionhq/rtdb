@@ -69,7 +69,9 @@ impl CellLogs {
         store: Arc<UnitStore>,
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     ) -> Self {
-        let keepers = KeeperCell::simulated(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), monotonic)
+        let keepers = KeeperCell::simulated(
+            QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), monotonic, store.keys().entropy().clone(),
+        )
             .expect("simulated in-process keepers start");
         Self { keepers, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
     }

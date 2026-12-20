@@ -34,6 +34,7 @@ struct Partition {
 type Partitions = Arc<Mutex<HashMap<logkeeper_contract::SegmentId, Partition>>>;
 
 struct CellShared {
+    node_ports: logkeeper::NodePorts,
     keepers: KeeperSet,
     ports: KeeperPorts,
     scope: Scope,
@@ -99,13 +100,14 @@ impl KeeperCell {
 
 
     #[cfg(any(test, feature = "sim"))]
-    /// Three virtual-clock simulated keepers in three zones, driven solely by `monotonic`
+    /// Three virtual-clock simulated keepers in three zones, driven by the supplied monotonic clock and entropy
     /// with zero background WAL threads and zero real-time `Instant::now()` / `boot_ms()` checks.
     /// Immune to CPU-starvation `MonotonicDiverged` under parallel runs.
     pub fn simulated(
         quiet: std::time::Duration,
         segment_keys: Arc<dyn SegmentKeys>,
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     ) -> Result<Self> {
         let scope = Scope {
             cell: CellId::new("cell").expect("a valid cell name"),
@@ -121,7 +123,7 @@ impl KeeperCell {
             CELL_KEEPERS,
             quiet_ms,
             logkeeper_contract::ClockBounds::DEFAULT,
-            monotonic,
+            monotonic.clone(),
             rtdb_effects::manual::SharedWall::over(Arc::clone(&wall)),
             |keeper| {
                 let mut seed = [0; 32];
@@ -134,6 +136,11 @@ impl KeeperCell {
         let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
         Ok(Self {
             shared: Arc::new(CellShared {
+                node_ports: logkeeper::NodePorts {
+                    monotonic,
+                    entropy,
+                    wall: Arc::new(rtdb_effects::manual::SharedWall::over(wall.clone())),
+                },
                 keepers,
                 ports,
                 scope,
@@ -175,6 +182,10 @@ impl KeeperCell {
         let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
         Ok(Self {
             shared: Arc::new(CellShared {
+                node_ports: logkeeper::NodePorts {
+                    wall: Arc::new(rtdb_effects::manual::SharedWall::over(wall.clone())),
+                    ..logkeeper::NodePorts::host()
+                },
                 keepers,
                 ports,
                 scope,
@@ -242,7 +253,6 @@ impl KeeperCell {
             silenced: Arc::clone(&self.shared.silenced),
         });
         let config = logkeeper::LogConfig::new(self.shared.quiet);
-        let wall = Arc::clone(&self.shared.wall);
         logkeeper::Log::new(
             port,
             registers,
@@ -253,10 +263,7 @@ impl KeeperCell {
             config,
             self.verifier(),
             roots,
-            logkeeper::NodePorts {
-                entropy: rtdb_effects::system::entropy(),
-                wall: Arc::new(rtdb_effects::manual::SharedWall::over(wall)),
-            },
+            self.shared.node_ports.clone(),
         )
         .expect("the keeper cell's log configuration is valid")
     }
