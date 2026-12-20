@@ -133,6 +133,21 @@ jobs:
         run: |
           cargo +1.94.1 test --locked -p rtdb-host --test sim --test cell_media
 
+  dst-fleet:
+    name: DST fleet and regression corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: '1.94.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Set up Rust and protobuf
+        run: |
+          rustup toolchain install 1.94.1 --profile minimal
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Run the sharded fleet
+        run: python3 dev/run-dst-fleet.py --profile dst --shards 4 --workers 4 --buggify --regression-corpus
+
   acceptance:
     name: Driver acceptance (${{ matrix.case }})
     runs-on: ubuntu-latest
@@ -344,6 +359,7 @@ jobs:
       - workspace
       - typed-wasi
       - simulation
+      - dst-fleet
       - acceptance
       - acceptance-tiers
       - binary
