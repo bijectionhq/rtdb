@@ -1119,6 +1119,9 @@ entity CensusFencedAppend {
 -- Each burst hands off between Resolve, Log, and Apply through checked stage values: Resolve emits a non-empty contiguous single-epoch group paired 1-to-1 with its waiters, Log confirms the landed batch against its writer epoch, frame digests, and confirmed tail LSN before Apply, and Apply returns receipts, log positions, and any deferred full-pack evidence while keeping rolled-segment and fork-birth archiving synchronous.
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
+-- Recovery withdraws before catch-up if the fresh head falls below either the acknowledged head or the installed recovered end.
+-- Equality passes this lower bound even when the last publication lost its acknowledgement.
+-- A surviving packet prefix replays every frame after the opening through the committed cut, excluding later appends even when the head has advanced.
 -- On every schedule fence evidence leaves the writer withdrawn until a new claim (RTDB.System.Multi.Schedule.fence_withdraws; Schedule.Control.fence_stranded, 5a7d4a81c4).
 -- An expired segment retains its definite expired refusal across recovery until rolled by the caller or cell.
 -- Recovery of an unknown append withdraws the writer in the same pass when the seat gave up its capability, as when the recovered end disagrees with the unknown claim's settlement by request identity (spec/log.allium UnknownAppendResealsInPlace).

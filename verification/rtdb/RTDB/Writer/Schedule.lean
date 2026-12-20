@@ -1,4 +1,5 @@
 import Std
+import RTDB.Writer.RootLife
 import Logkeeper.Fold
 import Logkeeper.Settlement
 
@@ -730,18 +731,30 @@ def absorb (rs : RS) : Entry → RS
   | .file _ | .sketches | .beacon => { rs with lsn := rs.lsn + 1 }
   | .packet _ => rs
 
-/-- Replay at `43790e6e2a`: a cutless publication names the position
-    before it; a re-published root is its immutable stored image, whose stamp is
-    the cut point's and which, raised to the live floor, is the applied catalog
-    (the deleted `images_unchanged_since`); any other root is the image at the
-    cut point. Since Phase 21 lane 11 the Rust decides a re-publication as an
-    observation of the root's one record (`RTDB.Writer.RootLife.republish_absorbed`:
-    same identity, fold, stamp and floors, no catalog step since); this model keeps
-    the image judgment, and restating it as the observation is owed (11-final). -/
+open _root_.RTDB.Writer.RootLife (precedes acceptsCoverage RootId)
+
+/-- The publication is the next physical record and must name a preceding cut.
+A duplicate observes the immutable stored root at the frozen stamp.
+No catalog-edit event occurs in this alphabet. Rust additionally checks
+SinceRoot.catalog and the authenticated root digest, fold and floors.
+The opening's live floor and pruned catalog are never identity evidence. -/
 def RS.accepts (rs : RS) (r : Root) : Bool :=
-  decide ((rs.pending r).isSome = true ∨ r.through = rs.lsn) &&
-    (if rs.stored = some r then decide (r.stamp = rs.stampFor r ∧ prune rs.floor r.kept = rs.kept)
+  precedes r.through (rs.lsn + 1) &&
+    decide ((rs.pending r).isSome = true ∨ r.through = rs.lsn) &&
+    (if rs.stored = some r then decide (r.stamp = rs.stampFor r)
      else decide (r = ⟨r.through, rs.floor, rs.stampFor r, rs.kept⟩))
+
+/-- After replay, coverage must reference this publication's LSN.
+The caller supplies the authenticated digest of the published object. -/
+theorem coverage_after_publish {rs : RS} {r : Root} (accepted : rs.accepts r = true)
+    (digest coveredAt : Nat) (target : RootId) (reference : Nat) :
+    acceptsCoverage ⟨r.through, digest⟩ (absorb rs (.publish r)).lsn coveredAt target reference = true ↔
+      (⟨r.through, digest⟩ : RootId) = target ∧ rs.lsn + 1 = reference ∧ reference < coveredAt := by
+  have before : precedes r.through (rs.lsn + 1) = true := by
+    cases h : precedes r.through (rs.lsn + 1) with
+    | true => rfl
+    | false => simp [RS.accepts, h] at accepted
+  simp only [acceptsCoverage, absorb, before, Bool.true_and, decide_eq_true_eq]
 
 /-- Replay at `c6204b4056`, before `43790e6e2a`: a re-published root is compared
     modulo the live floor alone (`is_unchanged_since`), without the pruning the
@@ -1010,6 +1023,7 @@ structure Recorder where
   segment : Nat
   packet : Nat
   frames : List Frame
+  deriving DecidableEq
 
 /-- The recorder's fold: the writer's entry fold, with the entry's frame appended; a fresh continuing segment moves
     the segment, and a packet framing moves the packet end. -/
@@ -1088,8 +1102,7 @@ def RS.fresh (rs : RS) (c : Cut) : Root := ⟨c.through, rs.floor, c.stamp, rs.k
 def RS.rootFor (rs : RS) (c : Cut) (republish : Bool) : Root :=
   match rs.stored with
   | some s =>
-    if republish = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp ∧
-        prune rs.floor s.kept = rs.kept then s
+    if republish = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp then s
     else rs.fresh c
   | none => rs.fresh c
 
@@ -1143,6 +1156,19 @@ def W.onLost (fx : Fixes) (w : W) (republish : Bool) : W :=
       else { w with log := w.log ++ [Entry.publish (w.rs.rootFor c republish)] }
     else w
   | none => w
+
+/-- Lost acknowledgement changes the recovery obligation, never the committed
+projection. The statement includes the case where the handler refused to send. -/
+theorem lost_projection (w : W) (republish : Bool) :
+    (w.onLost fixed republish).recorder = (w.onPublish fixed republish).recorder ∧
+    (w.onLost fixed republish).log = (w.onPublish fixed republish).log := by
+  unfold W.onLost W.onPublish
+  cases h : w.rs.cut with
+  | none => exact ⟨rfl, rfl⟩
+  | some c =>
+    by_cases allowed : canAppend fixed w
+    · simp only [ite_eq_left allowed] <;> exact ⟨rfl, rfl⟩
+    · simp only [ite_eq_right allowed] <;> exact ⟨rfl, rfl⟩
 
 /-- `FlushWriter::catalog_due` with no rows waiting: the newest root is withheld
     or the head moved past it. Before `dff60dfc7d` a withheld root counted only
@@ -1450,24 +1476,17 @@ theorem good_cutless {rs : RS} (g : Good rs) (hc : rs.cut = none) :
 inductive Named (rs : RS) (c : Cut) : Root → Prop where
   | fresh : Named rs c (rs.fresh c)
   | again (s : Root) (stored : rs.stored = some s) (boundary : c.boundary = true)
-      (through : s.through = c.through) (stamp : s.stamp = c.stamp)
-      (kept : prune rs.floor s.kept = rs.kept) : Named rs c s
+      (through : s.through = c.through) (stamp : s.stamp = c.stamp) : Named rs c s
 
 theorem Named.through_eq {rs : RS} {c : Cut} {r : Root} (n : Named rs c r) : r.through = c.through := by
   cases n with
   | fresh => rfl
-  | again _ _ _ through _ _ => exact through
+  | again _ _ _ through _ => exact through
 
 theorem Named.stamp_eq {rs : RS} {c : Cut} {r : Root} (n : Named rs c r) : r.stamp = c.stamp := by
   cases n with
   | fresh => rfl
-  | again _ _ _ _ stamp _ => exact stamp
-
-theorem Named.kept_eq {rs : RS} {c : Cut} {r : Root} (g : Good rs) (n : Named rs c r) :
-    prune rs.floor r.kept = rs.kept := by
-  cases n with
-  | fresh => exact g.kept
-  | again _ _ _ _ _ kept => exact kept
+  | again _ _ _ _ stamp => exact stamp
 
 theorem rootFor_named (rs : RS) (c : Cut) (rp : Bool) : Named rs c (rs.rootFor c rp) := by
   unfold RS.rootFor
@@ -1475,12 +1494,10 @@ theorem rootFor_named (rs : RS) (c : Cut) (rp : Bool) : Named rs c (rs.rootFor c
   | none => exact Named.fresh
   | some s =>
     show Named rs c
-      (if rp = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp ∧
-          prune rs.floor s.kept = rs.kept then s else rs.fresh c)
-    by_cases g : rp = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp ∧
-        prune rs.floor s.kept = rs.kept
+      (if rp = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp then s else rs.fresh c)
+    by_cases g : rp = true ∧ c.boundary = true ∧ s.through = c.through ∧ s.stamp = c.stamp
     · rw [ite_eq_left g]
-      exact Named.again s hs g.2.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2
+      exact Named.again s hs g.2.1 g.2.2.1 g.2.2.2
     · rw [ite_eq_right g]
       exact Named.fresh
 
@@ -1493,7 +1510,7 @@ theorem pending_named {rs : RS} {c : Cut} {r : Root} (g : Good rs) (hc : rs.cut 
       cases hb : c.boundary with
       | false => exact Or.inl (fun hs => Nat.lt_irrefl c.through (g.ordinary c _ hc hb hs))
       | true => exact Or.inr rfl
-    | again _ _ boundary through _ _ => exact ⟨through, Or.inr boundary⟩
+    | again _ _ boundary through _ => exact ⟨through, Or.inr boundary⟩
   unfold RS.pending
   rw [hc]
   show (if r.through = c.through ∧ (rs.stored ≠ some r ∨ c.boundary = true) then some c else none) = some c
@@ -1510,19 +1527,21 @@ theorem verify_named {rs : RS} {c : Cut} {r : Root} (g : Good rs) (hc : rs.cut =
   have p := pending_named g hc n
   have sf := stampFor_pending p
   have st := n.stamp_eq
-  have kp := n.kept_eq g
+  have before : precedes r.through (rs.lsn + 1) = true := by
+    rw [n.through_eq]
+    exact decide_eq_true (Nat.lt_succ_of_lt (g.cut c hc))
   show (!rs.owed && RS.accepts rs r) = true
   unfold RS.accepts
-  rw [o, p, sf]
+  rw [o, p, sf, before]
   by_cases hs : rs.stored = some r
   · rw [ite_eq_left hs]
-    simp [st, kp]
+    simp [st]
   · rw [ite_eq_right hs]
     cases n with
     | fresh => simp [RS.fresh]
-    | again _ stored _ _ _ _ => exact absurd stored hs
+    | again _ stored _ _ _ => exact absurd stored hs
 
-theorem verify_cutless {rs : RS} (g : Good rs) (hc : rs.cut = none) (o : rs.owed = false) :
+theorem verify_cutless {rs : RS} (hc : rs.cut = none) (o : rs.owed = false) :
     verify rs (.publish rs.current) = true := by
   have p : rs.pending rs.current = none := pending_none hc
   have sf : rs.stampFor rs.current = rs.stamp := by
@@ -1532,9 +1551,9 @@ theorem verify_cutless {rs : RS} (g : Good rs) (hc : rs.cut = none) (o : rs.owed
   rw [o, p, sf]
   by_cases hs : rs.stored = some rs.current
   · rw [ite_eq_left hs]
-    simp [RS.current, g.kept]
+    simp [RS.current, precedes]
   · rw [ite_eq_right hs]
-    simp [RS.current]
+    simp [RS.current, precedes]
 
 theorem verify_tx {rs : RS} (o : rs.owed = false) (d : Decision) : verify rs (.tx d) = true := by
   simp [verify, verifyWith, o]
@@ -1687,7 +1706,7 @@ theorem inv_catalogRoot {w : W} (I : Inv w) : Inv (w.onCatalogRoot fixed) := by
   by_cases a : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true
   · rw [ite_eq_left a]
     have o := (appends a.1).2
-    exact inv_lands I o (verify_cutless I.good a.2.1 o) (good_cutless I.good a.2.1)
+    exact inv_lands I o (verify_cutless a.2.1 o) (good_cutless I.good a.2.1)
   · rw [ite_eq_right a]
     exact I
 
@@ -2135,8 +2154,8 @@ Countermodel `Control.blind_unrecorded`: a writer that takes a landed publicatio
 Conversely, every log the writer's own append guard admits (`Appends`, from a reachable writer) is appended by a
 `Schedule` run (`drive`, `advance`), whose record is the recorder Fold of that log (`refines`). Replay acceptance is
 not enough (`Control.replay_not_writer`: replay accepts two cuts in a row, the writer never appends them). The writer
-view of a Logkeeper ideal run (`Logkeeper.Ideal.WriterView`) is such a log; `Chosen.ideal_drives` drives the writer by
-it. -/
+view of a Logkeeper ideal run (`Logkeeper.Ideal.WriterView`) needs that emission check.
+`Chosen.ideal_restart` uses it at the committed restart cut. -/
 
 /-- The writer's record is the recorder's fold of its log from its opening. -/
 def Recorded (w : W) : Prop := w.log.foldl Recorder.record w.base = w.recorder
@@ -2324,113 +2343,40 @@ def drive (w : W) : Entry → Event
   | .beacon => .park false
   | .packet last => .packet (last - w.rs.lsn)
 
-/-- The fixed writer's own guard for appending an entry: exactly what its event requires before it appends. -/
-def Appends (w : W) : Entry → Prop
-  | .tx _ => canAppend fixed w
-  | .cut => canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true
-  | .genesis => canAppend fixed w ∧ w.rolling = false
-  | .boundary => w.phase = .serving ∧ w.rolling = true
-  | .publish r => canAppend fixed w ∧
-      ((∃ c, w.rs.cut = some c ∧ (r = w.rs.rootFor c true ∨ r = w.rs.rootFor c false)) ∨
-        (w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true ∧ r = w.rs.current))
-  | .file _ | .sketches => canAppend fixed w ∧ w.rs.cut.isSome = true
-  | .beacon => canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.rs.lsn = w.opening.through
-  | .packet last => w.phase = .serving ∧ w.rs.lsn ≤ last
+/-- The lower bound checked before recover_prefix calls catch_up.
+Neither an acknowledged position nor a recovered installation may be lost. -/
+def recoveryAdmits (acknowledged : Nat) (installed : Option Nat) (head : Nat) : Bool :=
+  let protectedEnd := match installed with
+    | none => acknowledged
+    | some last => max last acknowledged
+  decide (protectedEnd ≤ head)
 
-/-- One driven append. -/
+theorem recovery_bounds (acknowledged : Nat) (installed : Option Nat) (head : Nat) :
+    recoveryAdmits acknowledged installed head = true ↔
+      acknowledged ≤ head ∧ ∀ last, installed = some last → last ≤ head := by
+  cases installed <;> simp [recoveryAdmits] <;> omega
+
+/-- The candidate is submitted to the actual event handler.
+Comparing the emitted entry also detects a handler that succeeded with a different
+root or packet end. A new opening cannot witness an append to this incarnation. -/
 def advance (w : W) (e : Entry) : W := step fixed w (drive w e)
 
-/-- A guarded entry is appended by its event, and the opening does not move. -/
-theorem advance_emits {w : W} : ∀ (e : Entry), Appends w e →
-    (advance w e).log = w.log ++ [e] ∧ (advance w e).base = w.base
-  | .tx d, a => by
-    have a' : canAppend fixed w := a
-    show (w.onTx fixed d).log = _ ∧ (w.onTx fixed d).base = _
-    unfold W.onTx
-    rw [ite_eq_left a']
-    exact ⟨rfl, rfl⟩
-  | .cut, a => by
-    have a' : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true := a
-    show (w.onFlush fixed).log = _ ∧ (w.onFlush fixed).base = _
-    unfold W.onFlush
-    rw [ite_eq_left a']
-    exact ⟨rfl, rfl⟩
-  | .genesis, a => by
-    have a' : canAppend fixed w ∧ w.rolling = false := a
-    show (w.onRoll fixed).log = _ ∧ (w.onRoll fixed).base = _
-    unfold W.onRoll
-    rw [ite_eq_left a']
-    exact ⟨rfl, rfl⟩
-  | .boundary, a => by
-    have a' : w.phase = .serving ∧ w.rolling = true := a
-    show w.onBoundaryCut.log = _ ∧ w.onBoundaryCut.base = _
-    unfold W.onBoundaryCut
-    rw [ite_eq_left a']
-    exact ⟨rfl, rfl⟩
-  | .publish r, a => by
-    have a' : canAppend fixed w ∧
-        ((∃ c, w.rs.cut = some c ∧ (r = w.rs.rootFor c true ∨ r = w.rs.rootFor c false)) ∨
-          (w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true ∧ r = w.rs.current)) := a
-    obtain ⟨ca, choice⟩ := a'
-    rcases choice with ⟨c, hc, named⟩ | ⟨hc, hd, due, rfl⟩
-    · have root : w.rs.rootFor c (decide (r = w.rs.rootFor c true)) = r := by
-        by_cases t : r = w.rs.rootFor c true
-        · rw [decide_eq_true t]
-          exact t.symm
-        · rw [decide_eq_false t]
-          exact (named.resolve_left t).symm
-      have ev : drive w (.publish r) = .publish (decide (r = w.rs.rootFor c true)) := by
-        simp only [drive, hc]
-      show (step fixed w (drive w (.publish r))).log = _ ∧ (step fixed w (drive w (.publish r))).base = _
-      rw [ev]
-      show (w.onPublish fixed (decide (r = w.rs.rootFor c true))).log = _ ∧
-        (w.onPublish fixed (decide (r = w.rs.rootFor c true))).base = _
-      unfold W.onPublish
-      rw [hc]
-      show (if canAppend fixed w then w.lands fixed (w.rs.rootFor c (decide (r = w.rs.rootFor c true))) else w).log = _ ∧
-        (if canAppend fixed w then w.lands fixed (w.rs.rootFor c (decide (r = w.rs.rootFor c true))) else w).base = _
-      rw [ite_eq_left ca, root]
-      exact ⟨rfl, rfl⟩
-    · have ev : drive w (.publish w.rs.current) = .catalogRoot := by
-        simp only [drive, hc]
-      show (step fixed w (drive w (.publish w.rs.current))).log = _ ∧
-        (step fixed w (drive w (.publish w.rs.current))).base = _
-      rw [ev]
-      show (w.onCatalogRoot fixed).log = _ ∧ (w.onCatalogRoot fixed).base = _
-      unfold W.onCatalogRoot
-      have due' : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.catalogDue fixed = true :=
-        ⟨ca, hc, hd, due⟩
-      rw [ite_eq_left due']
-      exact ⟨rfl, rfl⟩
-  | .file t, a => by
-    have a' : canAppend fixed w ∧ w.rs.cut.isSome = true := a
-    show (w.onControl fixed (.file t)).log = _ ∧ (w.onControl fixed (.file t)).base = _
-    unfold W.onControl
-    rw [ite_eq_left a']
-    exact ⟨rfl, rfl⟩
-  | .sketches, a => by
-    have a' : canAppend fixed w ∧ w.rs.cut.isSome = true := a
-    show (w.onControl fixed .sketches).log = _ ∧ (w.onControl fixed .sketches).base = _
-    unfold W.onControl
-    rw [ite_eq_left a']
-    exact ⟨rfl, rfl⟩
-  | .beacon, a => by
-    have a' : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false ∧ w.rs.lsn = w.opening.through := a
-    obtain ⟨ca, hc, hd, hl⟩ := a'
-    have b : w.beaconed = w.emit .beacon := by
-      unfold W.beaconed
-      rw [ite_eq_left hl]
-    have parks : canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = false := ⟨ca, hc, hd⟩
-    show (w.onPark fixed false).log = _ ∧ (w.onPark fixed false).base = _
-    unfold W.onPark
-    rw [ite_eq_left parks, b]
-    exact ⟨rfl, rfl⟩
-  | .packet last, a => by
-    have a' : w.phase = .serving ∧ w.rs.lsn ≤ last := a
-    show (w.onPacket (last - w.rs.lsn)).log = _ ∧ (w.onPacket (last - w.rs.lsn)).base = _
-    unfold W.onPacket
-    rw [ite_eq_left a'.1, Nat.add_sub_of_le a'.2]
-    exact ⟨rfl, rfl⟩
+def Appends (w : W) (e : Entry) : Prop :=
+  (advance w e).log = w.log ++ [e] ∧ (advance w e).base = w.base
+
+instance (w : W) (e : Entry) : Decidable (Appends w e) := by
+  unfold Appends
+  infer_instance
+
+/-- Fail at the first missing or substituted emission, even if replay alone
+would have admitted the requested entry. -/
+def submitLog (w : W) (entries : List Entry) : Option W :=
+  entries.foldlM (_root_.Logkeeper.Fold.guardStep Appends advance) w
+
+theorem submitted {w : W} {entries : List Entry}
+    (ok : submitLog w entries = some (entries.foldl advance w)) :
+    _root_.Logkeeper.Fold.guarded Appends advance w entries :=
+  (_root_.Logkeeper.Fold.guarded_iff_machineM Appends advance w entries).2 ok
 
 /-- A guarded log is appended by the driven run, from the same opening. -/
 theorem drive_run : ∀ (L : List Entry) (w : W), _root_.Logkeeper.Fold.guarded Appends advance w L →
@@ -2438,7 +2384,7 @@ theorem drive_run : ∀ (L : List Entry) (w : W), _root_.Logkeeper.Fold.guarded 
   | [], w, _ => ⟨(List.append_nil w.log).symm, rfl⟩
   | e :: es, w, g => by
     have g' := (_root_.Logkeeper.Fold.guarded_cons Appends advance w e es).1 g
-    have one := advance_emits e g'.1
+    have one : (advance w e).log = w.log ++ [e] ∧ (advance w e).base = w.base := g'.1
     have rest := drive_run es (advance w e) g'.2
     refine ⟨?_, rest.2.trans one.2⟩
     show (es.foldl advance (advance w e)).log = w.log ++ e :: es
@@ -2664,10 +2610,46 @@ def twoCuts : List Entry := [.tx (.at .sibling 0), .cut, .cut]
 theorem replay_not_writer :
     (replay verify init.base.rs twoCuts).isSome = true ∧
       ¬ _root_.Logkeeper.Fold.guarded Appends advance init twoCuts := by
-  refine ⟨by decide, fun g => ?_⟩
-  obtain ⟨_, _, third, _⟩ := g
-  obtain ⟨_, pending, _⟩ := third
-  exact absurd pending (by decide)
+  decide
+
+theorem regressed_recovery :
+    recoveryAdmits 11 (some 13) 12 = false ∧ recoveryAdmits 13 (some 11) 12 = false ∧
+    recoveryAdmits 13 none 12 = false ∧ recoveryAdmits 11 (some 13) 13 = true := by
+  decide
+
+/-- A boundary re-observation after an intervening decision covers 5,
+is published at 8 and can be referenced by the coverage record at 9.
+Substituting the cut LSN or an earlier publication fails. -/
+theorem positioned_duplicate :
+    let rs := (exec fixed init [.claim opening 0, .boundaryCut, tx]).rs
+    let id : RootId := ⟨5, 37⟩
+    rs.accepts opening = true ∧
+    acceptsCoverage id (absorb rs (.publish opening)).lsn 9 id 8 = true ∧
+    acceptsCoverage id 8 9 id 5 = false ∧ acceptsCoverage id 8 9 id 7 = false ∧
+    acceptsCoverage id 8 9 ⟨5, 38⟩ 8 = false := by
+  intro rs id
+  have observed : rs.accepts opening = true := rfl
+  exact ⟨observed, (coverage_after_publish observed 37 9 id 8).2 ⟨rfl, rfl, by decide⟩,
+    rfl, rfl, rfl⟩
+
+theorem refused_emissions :
+    submitLog init twoCuts = none ∧
+    submitLog init [.tx (.at .sibling 0), .cut, .publish opening] = none ∧
+    submitLog init [.tx (.at .sibling 0), .packet 0] = none := by
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- Recovery observes one landed entry. The unknown reply changes the seat,
+but neither the recorder nor the surviving suffix. A second unguarded send
+would append the stale publication in the blind revision. -/
+theorem recovered_once :
+    let w := exec fixed init lostOnce
+    let acknowledged := exec fixed init [.claim opening 0, .boundaryCut, .publish true]
+    w.recorder = acknowledged.recorder ∧ w.log = acknowledged.log ∧
+    replay verify w.base.rs w.log = some w.rs ∧
+    submitLog (step fixed w (.retry (.decided .kept))) [.publish opening] = none :=
+  by
+    have same := lost_projection (exec fixed init [.claim opening 0, .boundaryCut]) true
+    exact ⟨same.1, same.2, replay_total ⟨lostOnce, rfl⟩, rfl⟩
 
 end Control
 

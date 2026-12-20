@@ -565,6 +565,21 @@ mod tests {
         assert!(resume_position(FrameCoordinates::default(), Lsn(7), Version(u64::MAX)).is_err());
     }
 
+    #[test]
+    fn restart_after_a_nonempty_boundary_resumes_beyond_every_control() {
+        for (opening, publication, cut) in [(3, 11, 13), (11, 15, 17)] {
+            let stream = FrameCoordinates::aligned_at(Lsn(opening), Version(opening + 40)).unwrap();
+            assert_eq!(
+                resume_position(stream, Lsn(cut), Version(publication + 40)).unwrap(),
+                (Version(cut + 40), Lsn(cut + 1)),
+            );
+            assert_eq!(
+                resume_position(stream, Lsn(cut), Version(cut + 41)).unwrap(),
+                (Version(cut + 41), Lsn(cut + 2)),
+            );
+        }
+    }
+
     #[tokio::test]
     async fn recovery_adopts_the_replayed_receipt_and_the_control_frame_beyond_it() {
         use crate::pipeline::tests::put;
@@ -605,6 +620,10 @@ mod tests {
         let replay = db.apply_transaction(&request).await.unwrap();
         assert!(replay.replayed);
         assert_eq!(replay.basis.position(), position.0);
+        let resumed = db.seat.phase.serving().unwrap();
+        assert_eq!(resumed.acknowledged, head);
+        assert_eq!(resumed.next, next(head).unwrap());
+        assert_eq!(resumed.sequencer.last(), version);
         let after = db.apply_transaction(&put(2, 2, "after")).await.unwrap();
         assert_eq!(after.basis.position(), version.0 + 1);
     }

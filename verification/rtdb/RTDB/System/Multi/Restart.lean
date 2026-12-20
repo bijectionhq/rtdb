@@ -7,6 +7,137 @@ import Logkeeper.Ideal.WriterView
 set_option autoImplicit false
 set_option maxRecDepth 8192
 
+namespace RTDB.System.Multi.Chosen
+
+open Schedule (Entry W Frame fixed init verify replay advance Recorder)
+
+/-! ## The surviving packet prefix
+
+Use the free Fold so that a missing frame refuses the entire mapM.
+An annotation that silently drops an unrecognized record would renumber the suffix.
+The one-based keeper positions remain local to the installed history.
+Only Frame.shift translates them to stream versions. -/
+
+open _root_.Logkeeper.Ideal.WriterView (events read_steps read_admitted)
+
+def surviving {K Wk R X : Type} [DecidableEq K] (s : _root_.Logkeeper.Ideal.Sys K Wk R X)
+    (checkpoint cut : Nat) : List R :=
+  ((events some (_root_.Logkeeper.Ideal.history s) cut).drop checkpoint).map Prod.snd
+
+/-- At the committed cut, the surviving records in a later ideal state
+decode to the actual emitted frames. The writer may already have restarted.
+The opening is the acknowledged prefix and the recovered end is the cut.
+The decoder is checked against the recorder from that opening, independently
+of the state reached by submitting the entries. -/
+theorem ideal_restart {K Wk R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+    (hinj : _root_.Logkeeper.Ideal.ChainInjective H) {s t : _root_.Logkeeper.Ideal.Sys K Wk R X}
+    (reach : _root_.Logkeeper.Ideal.Reachable H d0 s) {S time : Nat} (hot : s.head = .hot S)
+    (installed : s.installed S = some time) (v : _root_.Logkeeper.Catalog.CutView.View)
+    (committed : _root_.Logkeeper.Ideal.Committed s S v.cut) (run : _root_.Logkeeper.Ideal.Steps H d0 s t)
+    (unlost : t.lost S = none) (lo : v.floor ≤ v.cut)
+    (start : W)
+    (protectedHead : Schedule.recoveryAdmits start.base.rs.lsn (some v.cut) v.head = true)
+    (seated : Schedule.Reachable fixed start) (empty : start.log = [])
+    (entries : List Entry) (sent : Schedule.submitLog start entries = some (entries.foldl advance start))
+    (offset : Nat) (frame : R → Option Frame)
+    (decoded : (surviving t start.base.rs.lsn v.cut).mapM frame =
+      some (((entries.foldl Recorder.record start.base).frames.drop start.base.frames.length).map
+        (Frame.shift offset))) :
+    let w := entries.foldl advance start
+    (surviving s start.base.rs.lsn v.cut).mapM frame =
+      some ((w.frames.drop start.base.frames.length).map (Frame.shift offset)) ∧
+    w.log = entries ∧ replay verify start.base.rs entries = some w.rs := by
+  have hi := ((Schedule.recovery_bounds _ _ _).mp protectedHead).2 v.cut rfl
+  have stable := read_steps hinj reach hot installed some
+    (_root_.Logkeeper.Fold.free (Nat × R)) v committed run unlost lo hi
+  rw [read_admitted _ _ t v lo hi, read_admitted _ _ s v lo hi] at stable
+  have same : events some (_root_.Logkeeper.Ideal.history t) v.cut =
+      events some (_root_.Logkeeper.Ideal.history s) v.cut := Option.some.inj stable
+  obtain ⟨reached, log, base, recEq⟩ := Schedule.refines seated entries (Schedule.submitted sent)
+  rw [empty, List.nil_append] at log recEq
+  have replica := Schedule.replay_total reached
+  rw [base, log] at replica
+  refine ⟨?_, log, replica⟩
+  unfold surviving at decoded
+  rw [same, ← recEq] at decoded
+  exact decoded
+
+/-- Project the writer log by its physical position.
+Genesis and packet framing advance no position. A cut inside a packet
+can be projected, but the restart reader must refuse it. -/
+def throughCut (cut : Nat) (rs : Schedule.RS) : List Entry → List Entry
+  | [] => []
+  | e :: es =>
+    if rs.lsn < cut then e :: throughCut cut (Schedule.absorb rs e) es else []
+
+namespace Primary
+
+open NativeHistory.Writes.Primary
+
+/-- A packet header is a log entry but occupies no LSN.
+The first twelve entries end at 13, before the claim and mark at 14 and 15. -/
+def restartLog : List Entry := throughCut 13 live.base.rs live.log
+
+def claimed : W := Schedule.step fixed old (.claim opening 0)
+
+theorem restart_frames {R : Type} (row : Nat → R) (frame : R → Option Frame)
+    (codec : ∀ p, frame (row p) = NativeHistory.atLsn p) :
+    (RetirementA.suffix row).mapM frame = some ((NativeHistory.frames.drop 3).take 10) := by
+  have seated : Schedule.Reachable fixed claimed :=
+    Schedule.reachable_step (w := old) ⟨oldEvents, rfl⟩ (.claim opening 0)
+  have cut := ideal_restart NativeHistory.injective (NativeHistory.reachable row)
+    (S := 2) rfl (NativeHistory.live_installed row) ⟨13, 3, 15⟩
+    (NativeHistory.committed row) (NativeHistory.extension row) rfl (by decide)
+    claimed (by decide) seated rfl restartLog rfl 40 frame (by
+      change [row 4,row 5,row 6,row 7,row 8,row 9,row 10,row 11,row 12,row 13].mapM frame = _
+      simp only [List.mapM_cons, codec] <;> rfl)
+  rw [RetirementA.suffix_eq]
+  exact cut.1
+
+/-- The suffix contains the publication. Losing its header refuses decoding.
+Reading the extended head as the old cut instead introduces two more records. -/
+theorem missing_publication :
+    let row := fun p => if p = 11 then none else NativeHistory.atLsn p
+    (RetirementA.suffix row).mapM id = none ∧
+    (surviving (NativeHistory.finalState row) 3 15).length = 12 ∧
+    (surviving (NativeHistory.finalState row) 3 13).length = 10 := by
+  intro row
+  rw [RetirementA.suffix_eq]
+  exact ⟨rfl, rfl, rfl⟩
+
+end Primary
+
+namespace Alternate
+
+open NativeHistory.Writes.Alternate
+
+theorem lost_runs : Schedule.Reachable fixed lost :=
+  ⟨firstEvents ++ middleEvents,
+    _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents⟩
+
+/-- The replacement at 15 covers the recovered lost append at 11.
+The restart ends at 17, before the claim and mark at 18 and 19. -/
+def restartLog : List Entry := throughCut 17 live.base.rs live.log
+
+def claimed : W := Schedule.step fixed lost (.claim taken 0)
+
+theorem restart_frames {R : Type} (row : Nat → R) (frame : R → Option Frame)
+    (codec : ∀ p, frame (row p) = NativeHistory.alternateAt p) :
+    (RetirementA.alternateSuffix row).mapM frame = some ((NativeHistory.alternate.drop 11).take 6) := by
+  have seated : Schedule.Reachable fixed claimed := Schedule.reachable_step lost_runs (.claim taken 0)
+  have cut := ideal_restart NativeHistory.injective (NativeHistory.Alt.reachable row)
+    (S := 3) (time := NativeHistory.Alt.installedAt) rfl rfl ⟨17, 11, 19⟩
+    (NativeHistory.Alt.committed row) (NativeHistory.Alt.extension row) rfl (by decide)
+    claimed (by decide) seated rfl restartLog rfl 40 frame (by
+      change [row 12,row 13,row 14,row 15,row 16,row 17].mapM frame = _
+      simp only [List.mapM_cons, codec] <;> rfl)
+  rw [RetirementA.alternateSuffix_eq]
+  exact cut.1
+
+end Alternate
+
+end RTDB.System.Multi.Chosen
+
 namespace RTDB.System.Multi.Restart
 
 open _root_.Logkeeper.Composition
@@ -924,6 +1055,19 @@ private theorem valid_example : Valid atLsn keyed :=
   ⟨issued 2 42 100 90, issued 3 43 120 90, issued 12 52 200 190, issued 13 53 220 190,
     rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,⟨42,rfl⟩,⟨52,rfl⟩⟩
 
+/-- The terminal at 12 and its sibling at 13 belong to one packet.
+Removing the sibling from both sides preserves the lengths and all prior
+controls. Only the packet end prevents accepting the truncated replay. -/
+theorem split_packet :
+    let base := (frozen atLsn keyed, files)
+    let frames := (NativeHistory.frames.drop 3).take 10
+    let records := RetirementA.suffix atLsn
+    admitted ⟨1,2,3,40⟩ keyed base frames records = true ∧
+    admitted ⟨1,2,3,40⟩ keyed base (frames.take 9) (records.take 9) = false := by
+  dsimp only
+  rw [RetirementA.suffix_eq]
+  exact ⟨rfl, rfl⟩
+
 /-- On the frame projection every replay header is obtained from the
     surviving records. The two retained payloads project the original
     operations. Point authentication remains a separate read. -/
@@ -940,8 +1084,7 @@ theorem projected :
       (Record.writesAt (req 2).slot writes, Record.writesAt (req 12).slot writes)) =
         some ([effect 10, effect 20], [effect 11]) := by
   refine ⟨NativeHistory.Interpretation.valid, ?_, ?_, ?_⟩
-  · change (RetirementA.suffix atLsn).mapM id = _
-    rw [RetirementA.suffix_eq] <;> rfl
+  · exact Chosen.Primary.restart_frames atLsn id (fun _ => rfl)
   · rw [recovered atLsn keyed valid_example] <;> rfl
   · rw [recovered atLsn keyed valid_example] <;> rfl
 
@@ -973,12 +1116,10 @@ theorem both_readers :
   constructor
   · change read id keyed emptyLedger (issue atLsn (frozen atLsn keyed)) = _
     refine (read_eq _ _ _ _ ?_).trans (recovered atLsn keyed valid_example)
-    change (RetirementA.suffix atLsn).mapM id = _
-    rw [RetirementA.suffix_eq] <;> rfl
+    exact Chosen.Primary.restart_frames atLsn id (fun _ => rfl)
   · change read id keyed emptyLedger (alternateIssue alternateAt keyed) = _
     refine (read_eq _ _ _ _ ?_).trans (alternate_recovered alternateAt keyed alternate_example emptyLedger)
-    change (RetirementA.alternateSuffix alternateAt).mapM id = _
-    rw [RetirementA.alternateSuffix_eq] <;> rfl
+    exact Chosen.Alternate.restart_frames alternateAt id (fun _ => rfl)
 
 /-- At the first interruption the new writer can read the stored image
     while the old segment is still available. The sibling landed during
@@ -1163,8 +1304,7 @@ theorem unavailable_state (point : RetirementA.PublicPoint) :
     ask { s with records := [none] } = .error .stateUnavailable := by
   let s := alternateIssue alternateAt keyed
   have ok : s.records.mapM id = some s.frames := by
-    change (RetirementA.alternateSuffix alternateAt).mapM id = _
-    rw [RetirementA.alternateSuffix_eq] <;> rfl
+    exact Chosen.Alternate.restart_frames alternateAt id (fun _ => rfl)
   have wrong : resume keyed emptyLedger { s with tip := .initial } = none := by
     apply wrong_chain
     change (RetirementA.alternateSuffix alternateAt).foldl NativeHistory.link s.boundary ≠ .initial
@@ -1297,10 +1437,6 @@ end Primary
 namespace Alternate
 
 open NativeHistory.Writes.Alternate
-
-theorem lost_runs : Schedule.Reachable fixed lost :=
-  ⟨firstEvents ++ middleEvents,
-    _root_.Logkeeper.Fold.machine_checkpoint (Schedule.step fixed) init firstEvents middleEvents⟩
 
 theorem runs : Schedule.Reachable fixed live := by
   refine ⟨firstEvents ++ middleEvents ++ liveEvents, ?_⟩
