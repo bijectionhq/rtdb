@@ -757,6 +757,11 @@ It does not establish codec fidelity, crash durability or bitmap implementation 
 It uses the transaction reducer, a birth version, floor bits and cut-stamped retractions.
 `staged_boundaries` applies that equality to the admitted overlay and both `RTDB.Read.Instant` boundary predicates.
 `rewrite_scan` projects rows with their bitmap columns and `resume_scan` preserves masked equivalence through the suffix.
+`Packed.restored_map` derives equality across all signed starts after packing, filtering, column reload and rewind.
+`Packed.restored_future` carries origin-bearing rows through subsequent edits without a separate installed-image equality premise.
+`Packed.recovery_cases` allows either atomic root after lost acknowledgement and distinguishes retired cuts from empty answers.
+An authenticated, complete root and suffix, a left inverse on retained slot positions, faithful codec and common policy, clock and page binding remain physical or implementation premises.
+No result implies eventual floor advancement or availability under a smaller decode budget.
 The Rust owners are `fold-persisted/src/persisted/timeseries_store/sample_retention.rs`, the transaction delta fold and `tx/src/replay.rs` for inherited closure.
 The theorem assumes authenticated decoding of the kept slots, monotone closure and an admitted cut.
 It does not establish byte-codec correctness, the authenticity of ledger observations or physical provider deletion.
