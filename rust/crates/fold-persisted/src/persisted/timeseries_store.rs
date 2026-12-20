@@ -1008,6 +1008,54 @@ pub struct InstantSeriesManifest {
 }
 
 impl InstantSeriesManifest {
+    /// Rewind physically discards undone starts and masks. A valid block
+    /// descriptor alone cannot establish that its origins survived a restore.
+    pub(crate) fn require_history(&self, floor: u64, holes: impl Iterator<Item = (u64, u64)>) -> Result<()> {
+        if self.retained_floor != floor {
+            return Err(invalid("Instant series floor differs from the raised history floor"));
+        }
+        let mut holes: Vec<_> = holes.collect();
+        if holes.is_empty() || self.is_empty() { return Ok(()); }
+        // Prefix maxima handle nested restores, including inherited intervals.
+        holes.sort_unstable();
+        let mut end = 0;
+        for (_, marker) in &mut holes {
+            end = end.max(*marker);
+            *marker = end;
+        }
+        let undone = |v: Version| {
+            let count = holes.partition_point(|&(cap, _)| cap < v.0);
+            count > 0 && v.0 < holes[count - 1].1
+        };
+        if self.events.keys().chain(self.registered_tables.values()).any(|&v| undone(v)) {
+            return Err(invalid("Instant series checkpoint retains an undone registration or event"));
+        }
+        for store in self.series.values() {
+            let mut prior = 0u64;
+            for block in store.blocks() {
+                if undone(block.created_at) || block.retractions.deltas().iter().any(|(at, _)| undone(*at)) {
+                    return Err(invalid("Instant series checkpoint retains an undone block or retraction"));
+                }
+                // Above the floor admission already equates every origin with creation.
+                // Only reopen packed columns whose creation interval crosses a hole.
+                let count = holes.partition_point(|&(cap, _)| cap < block.created_at.0);
+                if matches!(block.source, BlockSource::Inline(_)) && block.created_at.0 <= floor
+                    && count > 0 && holes[count - 1].1 > prior.saturating_add(1)
+                {
+                    let decoded = block.sample_block()?;
+                    let Some(TimeSeriesColumn::Int64(origins)) = decoded.column("origin") else {
+                        return Err(invalid("Missing transaction sample origins"));
+                    };
+                    if origins.iter().any(|&v| undone(Version(v as u64))) {
+                        return Err(invalid("Packed transaction sample belongs to an undone version"));
+                    }
+                }
+                prior = block.created_at.0;
+            }
+        }
+        Ok(())
+    }
+
     /// A replay needs the original basis as well as today's selection.
     pub fn check_retained_version(&self, cut: Version) -> Result<()> {
         admit_cut(self.retained_floor, cut)
@@ -1822,13 +1870,18 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
         }
     }
     let mut manifest = InstantSeriesManifest { retained_floor: msg.retained_floor, registered_tables, series, events: BTreeMap::new() };
+    let mut previous = None;
     for event in msg.events {
         let edit = decode_edit(event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?)?;
-        let entries = manifest.events.entry(Version(event.version)).or_default();
-        if event.version == 0 || event.version < msg.retained_floor || entries.last().is_some_and(|(ordinal, _)| *ordinal >= event.ordinal) {
+        let at = Version(event.version);
+        let position = (at, event.ordinal);
+        if event.version == 0 || event.version < msg.retained_floor || previous.is_some_and(|prior| prior >= position)
+            || manifest.registered_tables.get(&edit.table.table_ref()).is_none_or(|registered| *registered > at)
+        {
             return Err(invalid("Invalid instant series feed position"));
         }
-        entries.push((event.ordinal, edit));
+        previous = Some(position);
+        manifest.events.entry(at).or_default().push((event.ordinal, edit));
     }
     Ok(manifest)
 }

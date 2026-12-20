@@ -13,6 +13,14 @@ Rewind truncates whole blocks and suffix masks, then rebuilds evidence when the 
 Packing targets 16,384 rows and 8 MiB of estimated input per run, passing larger individual blocks through with masks compacted.
 This bounds run inputs independently of the full replacement manifest, retained masks and per-block decode scratch.
 The source and replacement coexist until installation.
+Flush and floor advancement use the same whole-manifest fold, preserving a cursor partway through the floor commit.
+On reopen, the retention register supplies the floor and lineage supplies the open intervals removed by restores.
+Sorted caps and prefix maxima of their markers handle nested intervals in logarithmic time per lookup.
+Only settled inline blocks whose creation interval can intersect a hole need a second decode to inspect hidden origins.
+The per-store block identity index costs one entry per block and is rebuilt on rewind, replacement and reopen.
+A native seek uses the same named columns as admission and purge.
+For a fixed query and policy, compare successful reads at a budget covering the larger of the two measured workspace peaks.
+Packing can increase the largest decoded block even when the visible rows, cursor and custody agree.
 
 A single-stream database's explicit floor raise offers a complete-table horizon rewrite even if ordinary compaction would leave one or more live files untouched.
 The pruning publication consumes every live file while the table has no unflushed writes and uses the existing answer-preserving horizon merge.

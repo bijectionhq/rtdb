@@ -7,6 +7,9 @@
 -- Each surviving origin exceeds the preceding block bound and lies at or below its own bound.
 -- Only a settled block can carry an earlier origin or a sealed inline mask.
 -- Reopen, rewind and fork retain the floor, including when no address survives.
+-- A flush repacks through the published history floor using the same whole-manifest fold as a floor raise.
+-- Reopening requires that floor even for a manifest with no surviving starts.
+-- A surviving event keeps its original ordinal, including after a purged put becomes a point retraction.
 -- The caller drives asynchronous merge I/O and publication, including every delay.
 -- Only synchronous input work leaves the task, with all cursor state returned before a spill retry.
 -- A reader waiting for a fetched window requires a parallel port, otherwise the merge retains or spills the input.

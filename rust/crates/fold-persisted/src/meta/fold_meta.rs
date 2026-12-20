@@ -742,13 +742,6 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Compacts instant-series retraction deltas at or below `floor` into base roaring bitmaps.
-    pub fn compact_instant_series_through(&self, floor: Version) -> Result<Self> {
-        let mut next = self.clone();
-        next.index_mut().instant_series.compact_through(floor)?;
-        Ok(next)
-    }
-
     pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { self.index.lineage.inherited_cap(capped_at) }
 
     /// The typed registry describes the schema at the system cut. Its rows start at the

@@ -233,6 +233,9 @@
 -- Retractions on persisted `RTDBTS02` blocks are recorded as durable MVCC cut-stamped `CutRetractionDelta` roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
 -- Every `PersistedTimeSeriesBlock` records its `created_at` commit `Version` alongside its `VersionedRetractions`, and compaction through a floor `Version` folds deltas at or below that floor into the block's base roaring bitmap.
 -- `InstantSeriesManifest` and `InstantSeriesDelta` persist durable instant-series block descriptors and cut-stamped retraction deltas on the sealed schema page of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.
+-- An instant checkpoint agrees with the raised history floor and excludes registrations, events, creations, origins and mask deltas strictly inside own and inherited undone spans.
+-- Reconstruct the feed in strictly increasing (version, ordinal) order after registration, permitting gaps left by projection.
+-- A later physical creation cannot legitimize an undone logical origin.
 -- A hosted series registration or edit belongs to one transaction batch at its ordered version and time.
 -- Replaying a detached edit, a mismatched stamp or an edit without a registered instant table fails closed.
 -- A fork or rewind retains only registrations, blocks and retractions at or below its cut.
