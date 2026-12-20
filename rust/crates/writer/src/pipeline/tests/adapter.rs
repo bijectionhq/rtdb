@@ -2904,7 +2904,7 @@ async fn granted_native_writes_replay_after_expiry_and_writer_handoff() {
 }
 
 #[tokio::test]
-async fn two_elections_read_the_original_before_retry_across_a_flush() {
+async fn successors_read_the_absorbed_original_before_retry() {
     use rtdb_tx::transact::ReceiptMatch;
     use rtdb_value::id::Place;
 
@@ -2921,10 +2921,16 @@ async fn two_elections_read_the_original_before_retry_across_a_flush() {
     let original = submit(&mut writer, epoch, first.clone()).await;
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
 
-    for node in [2, 1] {
+    let checkpoint = writer.forks().retained_root(None).await.unwrap();
+    assert!(checkpoint.0 >= original.basis.position());
+    for node in [2, 1, 2, 1] {
         writer = cell.writer(DATABASE, node).await;
+        let opened = writer.seat_status().opened_checkpoint().unwrap();
+        assert!(opened.0 >= checkpoint.0);
+        if opened.0 == checkpoint.0 { assert_eq!(opened, checkpoint); }
         let before = writer.head().cut();
         let recovered = writer.writes().anchored_receipt(&original.key, None, Place::Home, wanted(&first)).await.unwrap();
+        assert_eq!(recovered.system_time, original.system_time);
         assert_eq!(recovered.basis, original.basis);
         assert_eq!(recovered.adapter, original.adapter);
         let conflict = writer.writes().anchored_receipt(&original.key, None, Place::Home, wanted(&changed)).await.unwrap_err();

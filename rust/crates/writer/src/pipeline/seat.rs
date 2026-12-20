@@ -58,6 +58,12 @@ pub(super) struct OpeningRoot {
     pub(super) last_masking: Lsn,
 }
 
+#[derive(Clone, Copy)]
+enum WriterOpening {
+    Checkpoint { through: Lsn, digest: [u8; 32] },
+    Prewarmed(Lsn),
+}
+
 pub(super) struct WriterState {
     /// Where this database's writer seat is in its lifecycle, with the prefix each phase holds.
     pub(super) phase: SeatPhase,
@@ -72,9 +78,8 @@ pub(super) struct WriterState {
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`
     /// or promoting a pre-warmed reader directly into a writer during two-phase `TakeOver`.
     pub(super) opening_root: Option<OpeningRoot>,
-    /// The log position through which the most recent writer open reused a pre-warmed read-only prefix, skipping cold
-    /// root hydration and replaying only `(prewarmed_through..=head]`.
-    pub(super) prewarmed_through: Option<Lsn>,
+    /// The prefix actually installed before suffix replay, absent on a birth or unfinished open.
+    writer_opening: Option<WriterOpening>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: AdmissionState,
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
@@ -97,7 +102,7 @@ impl WriterState {
             register: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
-            prewarmed_through: None,
+            writer_opening: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             equivocation: None,
@@ -932,7 +937,8 @@ impl SeatLifecycle<'_> {
         });
         self.database.seat.phase.open_seat(super::seat::SeatOpened { epoch: writer_epoch.epoch, at: opened })?;
         let prewarmed_root = self.database.seat.opening_root.take();
-        self.database.seat.prewarmed_through = None;
+        self.database.seat.writer_opening = None;
+        let mut opening = None;
         self.database.clear_exact_mirror();
         // A clean wake can use the parallel ledger refresh as its only refresh.
         // Changing the birth set afterwards would invalidate the merged masks.
@@ -1039,7 +1045,7 @@ impl SeatLifecycle<'_> {
                 Some(mut state) => {
                     self.database.create_keys().await?;
                     state.set_recorded_cut(None);
-                    self.database.seat.prewarmed_through = Some(state.head);
+                    opening = Some(WriterOpening::Prewarmed(state.head));
                     state
                 }
                 None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?,
@@ -1051,6 +1057,12 @@ impl SeatLifecycle<'_> {
             }
             (through, false, true)
         };
+        if opening.is_none() && let ColdRoot::Root(root) = &cold {
+            opening = Some(WriterOpening::Checkpoint {
+                through: self.database.state().head,
+                digest: root.root_publish.root,
+            });
+        }
         if !clean_cold {
             self.database.recover_archive_prefix(opened).await?;
         }
@@ -1157,6 +1169,7 @@ impl SeatLifecycle<'_> {
         let state = self.database.state();
         let version = state.stream.version(state.head)?;
         self.database.open_automatic_expiry().await?;
+        self.database.seat.writer_opening = opening;
         Ok(version)
     }
 
@@ -1316,7 +1329,19 @@ impl SeatStatus<'_> {
     /// The log position through which the current writer reused a pre-warmed read-only prefix when it opened,
     /// replaying only the cutover delta `(through..=head]` without cold root hydration.
     pub fn prewarmed_through(&self) -> Option<Lsn> {
-        self.database.seat.prewarmed_through
+        match self.database.seat.writer_opening {
+            Some(WriterOpening::Prewarmed(at)) => Some(at),
+            Some(WriterOpening::Checkpoint { .. }) | None => None,
+        }
+    }
+
+    /// The serving writer's cold replay base, independent of subsequent publications.
+    pub fn opened_checkpoint(&self) -> Option<(u64, [u8; 32])> {
+        self.database.seat.phase.serving()?;
+        match self.database.seat.writer_opening {
+            Some(WriterOpening::Checkpoint { through, digest }) => Some((through.0, digest)),
+            Some(WriterOpening::Prewarmed(_)) | None => None,
+        }
     }
 }
 
@@ -1543,6 +1568,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 
     target_b.seat_lifecycle().open_writer(won).await.unwrap();
     assert_eq!(target_b.seat_status().prewarmed_through(), Some(prewarmed_through));
+    assert_eq!(target_b.seat_status().opened_checkpoint(), None);
     // Successor replays (prewarmed_through..=parked_cut] and appends its 1 claim boundary cut.
     let head_after_open = target_b.state().head;
     assert!(

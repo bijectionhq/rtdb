@@ -585,6 +585,8 @@ pub struct WriterHandle {
 
 #[derive(Clone)]
 pub struct WriterStatus {
+    /// Physical suffix lower bound and catalog digest hydrated at writer open, when serving from a checkpoint.
+    pub opened_checkpoint: Option<(u64, [u8; 32])>,
     pub role: Role,
     seated_epoch: Option<u64>,
     seat: Option<rtdb_log::segment_log::SeatedLog>,
@@ -601,6 +603,7 @@ impl WriterStatus {
     fn of(database: &WriterCore) -> Self {
         let seat = database.seat_status();
         Self {
+            opened_checkpoint: seat.opened_checkpoint(),
             role: database.role(),
             seated_epoch: database.db_log.seat().map(|seat| seat.epoch.0),
             seat: database.db_log.seat().cloned(),

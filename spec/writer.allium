@@ -12,7 +12,10 @@
 -- Each elected successor takes its predecessor cut from the installed seal and checks its own later replay end separately.
 -- Intermediate flushes can change the opening root and page boundaries without changing the ordered receipt events at the same physical cut.
 -- A successful directory read requires a complete material fold and matching opening evidence.
--- A hidden receipt retains its occupied slot even after a second election.
+-- Only a completed serving writer that hydrated its own checkpoint reports the installed physical suffix lower bound and catalog digest.
+-- A later publication cannot change this observation and prewarmed prefix reuse supplies no cold checkpoint observation.
+-- Across any finite sequence of installed successors a covered receipt retains its slot even when rollback or erasure masks the decision.
+-- A bounded horizon can expire from the trusted floor alone, otherwise unavailable row evidence cannot establish absence.
 -- A pending or unreadable frame is not a negative receipt observation.
 -- Changing flush age or inflight erase policy shares the same immutable cache inputs and budgets.
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.
