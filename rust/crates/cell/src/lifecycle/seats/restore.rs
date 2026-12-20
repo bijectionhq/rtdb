@@ -16,7 +16,7 @@ impl Seats {
             // The awake register fixes the writer's opening boundary. Its
             // committed tail may have appended past that position without CAS.
             let buffers = opener.buffers();
-            opener.reader_at_head(log, observed.head, buffers.object_store().as_ref(), None).await?
+            opener.reader_at_head(log, observed.head, buffers.object_store().as_ref()).await?
         } else {
             opener.recorded_reader_at_head(log, observed.head).await?
         };
@@ -230,7 +230,7 @@ impl Seats {
         let storage = self.databases.opener();
         let database = if matches!(head.value, Head::Hot { .. }) {
             let buffers = storage.buffers();
-            storage.reader_at_head(log.clone(), head.clone(), buffers.object_store().as_ref(), None).await?
+            storage.reader_at_head(log.clone(), head.clone(), buffers.object_store().as_ref()).await?
         } else {
             storage.recorded_reader_at_head(log.clone(), head.clone()).await?
         };

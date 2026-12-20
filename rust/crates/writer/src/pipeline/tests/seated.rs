@@ -159,6 +159,25 @@ async fn born(cell: &Cell, log: &Mem) -> (DatabaseLog, Versioned<Head>) {
     (handle, head)
 }
 
+#[tokio::test]
+async fn cold_reader_decodes_only_the_selected_head_and_refuses_a_truncated_image() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, mut head) = born(&cell, &log).await;
+    let selected = ColdImage::of_cold_head(&head.value).unwrap();
+    let reader = cell.storage.reader_state_at_head(handle.clone(), head.clone(), cell.store.as_ref()).await.unwrap();
+    let opening = reader.seat.opening_root.as_ref().unwrap();
+    assert_eq!(opening.root, selected.decode().unwrap());
+    assert_eq!(opening.last_masking, selected.last_masking);
+
+    // Keep the readable birth object and the earlier reader alive.
+    let Head::Cold(cold) = &mut head.value else { unreachable!() };
+    cold.root.truncate(1);
+    let refused = cell.storage.reader_state_at_head(handle, head, cell.store.as_ref()).await;
+    assert!(matches!(refused, Err(error) if error.code.name == rtdb_fold_persisted::errors::ROOT_MALFORMED.name));
+    assert_eq!(opening.root.encode().unwrap(), selected.root);
+}
+
 /// Seals `log`'s head `Hot` from `version`, returning the head it installed and the capability to write its segment.
 async fn seal_hot(log: &DatabaseLog, version: HeadVersion) -> (Versioned<Head>, Box<dyn Writer>) {
     match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
@@ -2442,7 +2461,7 @@ async fn an_as_of_fork_between_writes_signs_the_recorded_time_and_reads_at_the_r
     assert_eq!(child.state().forked.unwrap().1.cap, Some(first.system_time));
     let child_log = handle.sibling(CHILD);
     let head = child_log.head().await.unwrap();
-    let replayed = cell.storage.reader_state_at_head(child_log, head, cell.store.as_ref(), None).await.unwrap();
+    let replayed = cell.storage.reader_state_at_head(child_log, head, cell.store.as_ref()).await.unwrap();
     assert_eq!(super::visible_docs(&replayed).await, 1);
     assert_eq!(replayed.head().meta.inherited_cap(first.basis.version()).unwrap().system_time, asked);
     assert_eq!(replayed.state().forked.unwrap().1.cap, Some(first.system_time));

@@ -82,7 +82,7 @@ impl Seats {
         let opened = if matches!(observed.head.value, Head::End { .. }) {
             opener.sealed_reader_at_head(log, observed.head).await?
         } else {
-            opener.reader_at_head(log, observed.head, opener.units(), None).await?
+            opener.reader_at_head(log, observed.head, opener.units()).await?
         };
         opened.applied_fence_floors().await
     }

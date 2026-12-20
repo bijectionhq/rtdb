@@ -1240,14 +1240,26 @@ theorem Opened.no_swap (read : Opened store ref) (other : RootRef Nat D)
 def Opened.view (read : Opened store ref) : Material × Directory A :=
   decodePages read.pages read.fetched.bytes.owed
 
-theorem Protected.opened (pub : Protected line src store i n s ref)
+/-- The selected reference fixes the actual header (including erase
+obligations) and the catalog supplying the directory and retention pins.
+No separately decoded opening is available to the reader. -/
+theorem Protected.selected (pub : Protected line src store i n s ref)
     (binding : Binding store) (read : Opened store ref) :
-    read.view = (s.material, directory s.receipts) := by
+    read.fetched.bytes = header store s pub.cp.through pub.frontier pub.mask ∧
+    read.pages = writePages s ∧ store.pages (store.digest (writePages s)) = some (writePages s) := by
   obtain ⟨_, _, digest, _, _, _⟩ := RootRef.matches_exact read.exactRef
   have emitted := congrArg (fun r : RootRef Nat D => r.root) pub.emitted
   have bytes : read.fetched.bytes = header store s pub.cp.through pub.frontier pub.mask :=
     binding.header read.canonical pub.canonical (digest.trans emitted)
   have pages := binding.catalog read.decoded pub.encoded (read.checked.trans (congrArg Header.catalog bytes))
+  have found := read.available
+  rw [bytes, pages] at found
+  exact ⟨bytes, pages, found⟩
+
+theorem Protected.opened (pub : Protected line src store i n s ref)
+    (binding : Binding store) (read : Opened store ref) :
+    read.view = (s.material, directory s.receipts) := by
+  obtain ⟨bytes, pages, _⟩ := pub.selected binding read
   unfold Opened.view
   rw [pages, bytes]
   exact decoded_write s
@@ -1445,12 +1457,7 @@ theorem Published.missing (pub : Published line src store i n s ref)
     (binding : Binding store) (missing : store.pages (store.digest (writePages s)) = none) :
     ¬ Nonempty (Opened store ref) := by
   rintro ⟨read⟩
-  have digest := (RootRef.matches_exact read.exactRef).2.2.1
-  have emitted := congrArg (fun r : RootRef Nat D => r.root) pub.emitted
-  have bytes := binding.header read.canonical pub.canonical (digest.trans emitted)
-  have present := read.available
-  rw [bytes] at present
-  change store.pages (store.digest (writePages s)) = some read.pages at present
+  have present := (pub.toProtected.selected binding read).2.2
   rw [missing] at present
   cases present
 

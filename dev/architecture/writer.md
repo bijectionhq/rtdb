@@ -67,6 +67,16 @@ A caller missing the terminal or mark reply can retry only under its own receipt
 The application versions move from 42,43,52,53,54,55 to 42,44,56,57,58,59.
 Comparing a scoped request's operations across these placements never transports a packet opening, a grant or an exact receipt between them.
 
+### Reader opening
+
+`DatabaseOpener::reader_at_head` checks the head before `SeatLifecycle::open_reader` decodes its selected image.
+A Cold seat has no replay tail and uses the head bytes directly.
+A Hot seat uses `walk_recorded` or `walk_for_read` and retains the selected segments for replay.
+The same image supplies the masking frontier, catalog, directory and birth erase obligations.
+A local keeper WAL cut only controls that keeper's replay.
+It cannot replace the checkpoint evidence, root binding, retained dependencies or scoped register observation.
+Failure to open yields no receipt observation and grants no retry or retirement authority.
+
 ### Every schedule
 
 `NativeHistory`, `NativePublication` and `Restart` follow chosen histories.

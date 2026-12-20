@@ -334,18 +334,8 @@ impl CellLogs {
     /// from the newest root object and every committed record of the segments above it. Its fresh reads ask the
     /// register.
     pub async fn reader(&self, db_id: Uuid) -> Result<WriterHandle> {
-        self.reader_opening(db_id, None).await
-    }
-
-    /// A reader of `db_id` like [`CellLogs::reader`] that opens from `root` rather than the root its head names, and
-    /// folds every committed record above it: what a replica opening from an older retained root does.
-    pub async fn reader_from(&self, db_id: Uuid, root: ColdRoot) -> Result<WriterHandle> {
-        self.reader_opening(db_id, Some(root)).await
-    }
-
-    async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<WriterHandle> {
         let log = self.observer(db_id);
         let head = log.head().await.map_err(log_anomaly)?;
-        self.storage.reader_at_head(log, head, self.store.as_ref(), opening).await
+        self.storage.reader_at_head(log, head, self.store.as_ref()).await
     }
 }

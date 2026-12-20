@@ -383,7 +383,7 @@ mod tests {
 
         let via_reader = cell
             .storage
-            .reader_at_head(log.clone(), cold.clone(), cell.storage.store().as_ref(), None)
+            .reader_at_head(log.clone(), cold.clone(), cell.storage.store().as_ref())
             .await
             .unwrap()
             .retention_floor(Some(Timestamp(3_000_000)))

@@ -3707,6 +3707,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
     `restored_pair` and `pin_obligation` separate old readers and held catalogs from the new receipt observer.
     Directory.cuts_iff derives matching admission and partial observations from readable status, retry, publish and work probes along the installed paths.
     `Suffix.successors` locates a committed occurrence inside the protected prefix and `Suffix.absorbed` excludes a miss through masking and repeated takeover.
+    `RecoveredImage.Protected.selected` binds the returned header and pages to the selected checkpoint before directory hydration.
+    `SeatLifecycle::open_reader` takes no independent decoded root.
+    Birth decoding, physical catalog reads, retained dependency availability and native failure correspondence remain owed.
     `SeatStatus::opened_checkpoint` captures the hydrated catalog and physical suffix start before catch-up and reports them only after a serving open.
     Binding native packet verification, catalog contents and the scoped seat observations to those ideal steps remains a refinement obligation.
   - `rust/crates/cell/src/lifecycle/region_recovery/source.rs` (`WriterImageSource::capture`, `ResidentTenures::signer`)

@@ -695,7 +695,7 @@ class WriterShellTests(ShellCase):
             ("the restore frontier is opened at the expected head generation and projected in versions",
              "if observed.head.version != expected {", "if false {"),
             ("the restore frontier is opened at the expected head generation and projected in versions",
-             "opener.reader_at_head(log, observed.head, buffers.object_store().as_ref(), None).await?",
+             "opener.reader_at_head(log, observed.head, buffers.object_store().as_ref()).await?",
              "opener.recorded_reader_at_head(log, observed.head).await?"),
             ("the restore frontier is opened at the expected head generation and projected in versions",
              "_ => head.applied_version(),", "_ => Version(recorded_lsn.0),"),

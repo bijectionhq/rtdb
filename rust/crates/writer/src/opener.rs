@@ -439,26 +439,26 @@ impl DatabaseOpener {
     /// The reader has applied the round's position and refreshed its erasure ledgers before any lookup.
     pub async fn receipt_directory(&self, log: rtdb_log::DatabaseLog) -> Result<ReceiptDirectory> {
         let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
-        let mut reader = self.reader_state_at_head(log, head, self.units(), None).await?;
+        let mut reader = self.reader_state_at_head(log, head, self.units()).await?;
         let position = reader.seat_lifecycle().confirm_fresh_read().await?.0;
         Ok(ReceiptDirectory { reader, position })
     }
 
-    /// Opens a database for reads from the supplied head, with an optional retained root for replay.
+    /// Opens a database for reads from the supplied head and its selected replay base.
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::durable_roots::ColdRoot>,
+        root_store: &UnitStore,
     ) -> Result<WriterHandle> {
-        self.reader_state_at_head(log, head, root_store, opening).await.map(WriterHandle::new)
+        self.reader_state_at_head(log, head, root_store).await.map(WriterHandle::new)
     }
 
     pub(crate) async fn reader_state_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::durable_roots::ColdRoot>,
+        root_store: &UnitStore,
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
-        database.seat_lifecycle().open_reader(log, head, root_store, opening, crate::pipeline::seat::ReadHead::Latest).await?;
+        database.seat_lifecycle().open_reader(log, head, root_store, crate::pipeline::seat::ReadHead::Latest).await?;
         Ok(database)
     }
 
@@ -474,7 +474,7 @@ impl DatabaseOpener {
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
-        database.seat_lifecycle().open_reader(log, head, self.store.as_ref(), None, crate::pipeline::seat::ReadHead::Recorded).await?;
+        database.seat_lifecycle().open_reader(log, head, self.store.as_ref(), crate::pipeline::seat::ReadHead::Recorded).await?;
         Ok(database)
     }
 

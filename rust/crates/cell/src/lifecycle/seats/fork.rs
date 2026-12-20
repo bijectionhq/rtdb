@@ -641,7 +641,7 @@ impl Seats {
             Head::End { root: Some(_), .. } => storage.sealed_reader_at_head(log.clone(), observed.head.clone()).await,
             Head::End { root: None, .. } => storage.ended_member_reader(log.clone(), observed.head.clone()).await,
             Head::Hot { .. } | Head::Cold(_) => storage.reader_at_head(
-                log.clone(), observed.head.clone(), storage.buffers().object_store().as_ref(), None,
+                log.clone(), observed.head.clone(), storage.buffers().object_store().as_ref(),
             ).await,
         }
     }

@@ -207,7 +207,7 @@ pub(crate) async fn checked_reader(
     rtdb_log::checked_head(&read, &head.value)?;
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
     let buffers = opener.buffers();
-    let seat = opener.reader_at_head(read, head.clone(), buffers.object_store().as_ref(), None).await?;
+    let seat = opener.reader_at_head(read, head.clone(), buffers.object_store().as_ref()).await?;
     let scope = Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) });
     Ok(CheckedReader { seat, scope, head })
 }
@@ -333,7 +333,7 @@ pub async fn open_push_replica(
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
     let head_version = head.version;
     let buffers = opener.buffers();
-    let writes = Arc::new(opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?);
+    let writes = Arc::new(opener.reader_at_head(read, head, buffers.object_store().as_ref()).await?);
     let owner = Arc::new(());
     let seed = writes.assign_follower(&owner).await?;
     let replica = ReplicaHandle::spawn_with_push(seed, writes.monotonic(), push);

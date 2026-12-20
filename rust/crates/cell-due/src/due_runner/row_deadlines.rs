@@ -216,7 +216,7 @@ pub async fn convert_reaction_due(
         if index.reaction_firing_slot(roots, &firing).await?.is_none_or(|slot| slot.schedule().event_id != due.event_id) {
             return Ok(true);
         }
-        let cursor = opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref(), None).await?;
+        let cursor = opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await?;
         let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).current_head().await?;
         let state = head.state();
         let at = state.cut().basis.version();

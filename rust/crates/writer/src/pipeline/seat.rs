@@ -694,9 +694,9 @@ impl WriterCore {
 }
 
 impl SeatLifecycle<'_> {
-    /// Opens a read-only seat from a checked head and its committed tail, optionally replaying from an older root.
+    /// Opens a read-only seat from the checked Cold head or the root selected by the Hot predecessor walk.
     pub(crate) async fn open_reader(
-        &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore, opening: Option<ColdRoot>,
+        &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore,
         read_head: ReadHead,
     ) -> Result<()> {
         let database = &mut *self.database;
@@ -730,10 +730,9 @@ impl SeatLifecycle<'_> {
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
         let last_masking = root.last_masking;
-        let root = match opening {
-            Some(opening) => opening,
-            None => root.decode()?,
-        };
+        // Hydrate the same image that supplied the masking frontier.
+        // A Cold seat has no segment with which to repair a different cut.
+        let root = root.decode()?;
         // A root of roots, or a placement naming a shard's own database, opens home's log with its versions read from its headers (`from_cold`).
         let mut state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         state.set_recorded_cut(recorded_cut);

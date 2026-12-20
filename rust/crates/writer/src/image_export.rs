@@ -79,7 +79,7 @@ impl DatabaseOpener {
             return Err(unrooted("The recovery cut lies below the database's first root of its own"));
         };
         let publish = &root.root_publish;
-        let reader = self.reader_state_at_head(log, head, self.store().as_ref(), None).await?;
+        let reader = self.reader_state_at_head(log, head, self.store().as_ref()).await?;
         let db_log = reader.segment_log();
         let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         if committed < at.position {
@@ -156,7 +156,7 @@ impl DatabaseOpener {
     /// reader seat of its own from durable state. An export at this cut then reaches it exactly.
     pub async fn committed_cut(&self, log: DatabaseLog, head: Versioned<Head>) -> Result<ExportCut> {
         let database = log.database();
-        let reader = self.reader_state_at_head(log.clone(), head, self.store().as_ref(), None).await?;
+        let reader = self.reader_state_at_head(log.clone(), head, self.store().as_ref()).await?;
         let db_log = reader.segment_log();
         let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         let image = newest_object_through(self.store(), database, Some(committed)).await?

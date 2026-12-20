@@ -4,6 +4,9 @@
 -- Checkpoint publication packs only transaction blocks covered by the captured raised floor.
 -- Each opener takes its replication profile, frame and record interpreters, staging stock and reservation policy at construction.
 -- Cold readers, family reads and recovery replay retain those interpreters.
+-- A reader decodes the Cold head itself or the image selected by the authenticated Hot walk.
+-- Its masking frontier, material, inherited erase obligations and receipt directory come from that selection.
+-- Unreadable selected bytes or unavailable required pages refuse opening even if another root survives at the same position.
 -- Before walking a failover tail, the log database and pool must match the writer and the supplied seal result must equal its exact installed head, including the annex.
 -- Later annex changes do not replace this seal result.
 -- At promotion a matching opening root covers its own cut only.

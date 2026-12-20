@@ -376,7 +376,7 @@ impl LocalPreWarmTarget {
         let buffers = self.opener.buffers();
         let handle = Arc::new(
             self.opener
-                .reader_at_head(read_log.clone(), head, buffers.object_store().as_ref(), None)
+                .reader_at_head(read_log.clone(), head, buffers.object_store().as_ref())
                 .await
                 .map_err(PreWarmAbort::Failed)?,
         );
