@@ -92,11 +92,14 @@ impl ScanAdmission {
     }
 
     pub(crate) fn require_table(catalog: &CatalogSnapshot, scan: &Scan) -> Result<()> {
-        if catalog.permits_table(&scan.table.name) {
-            Ok(())
-        } else {
-            Err(Anomaly::from_code(crate::errors::SCAN_SCOPE, "The relation is outside the admitted scan scope"))
+        if !catalog.permits_table(&scan.table.name) {
+            return Err(Anomaly::from_code(crate::errors::SCAN_SCOPE, "The relation is outside the admitted scan scope"));
         }
+        // Check the captured inventory before a share, label or empty predicate can omit an owner.
+        for partition in catalog.database(&scan.table.name.database)?.partitions() {
+            partition.require_pinned(&scan.table.name.table)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn inferred_iids(

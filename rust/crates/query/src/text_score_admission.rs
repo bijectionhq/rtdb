@@ -146,13 +146,8 @@ async fn bind(
     ScanAdmission::require_table(&context.catalog, scan)?;
     let table = &scan.table.name.table;
     let database = context.catalog.database(&scan.table.name.database)?;
-    let owns_table = |partition: &Partition| {
-        let placement = partition.snapshot().placement(table);
-        partition.share().of_table(placement).is_some()
-    };
-    let first = database.partitions().iter().find(|partition| owns_table(partition))
+    let first = database.partitions().first()
         .ok_or_else(|| section_missing(table))?;
-    first.require_pinned(table)?;
     let (declaration, ordinal) = first.declarations(table).into_iter()
         .filter(|declaration| declaration.kind == SEARCH_KIND)
         .find_map(|declaration| {
@@ -177,15 +172,13 @@ async fn bind(
         && matches!(scan.system_time, TemporalFilter::Default)
         && matches!(scan.valid_time, TemporalFilter::Default);
     for owner in database.partitions() {
-        if !owns_table(owner) { continue; }
-        owner.require_pinned(table)?;
         let read = owner.read();
         if owner.cut() != first.cut() || read.snapshot().label_column(table) != label_column
             || captured_target(owner, &declaration, ordinal)?.key != key
         {
             return Err(section_missing(table));
         }
-        let system_limit = database.partition_system_limit(owner, table);
+        let system_limit = database.system_limit(read.snapshot().system_time_cap());
         let bounds = rtdb_query_scan::basis::bounds_at(scan, system_limit, execution).await?;
         epoch_eligible &= owner.cut().recorded_time.is_some_and(|time| {
             bounds.system_time.lower() == time && bounds.valid_time.lower() >= time
@@ -310,7 +303,6 @@ async fn bind(
             }
         }
     }
-    for source in &sources { source.owner.require_pinned(table)?; }
     Ok((bind_corpus(query, terms, &totals, table)?, footprint))
 }
 

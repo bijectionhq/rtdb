@@ -200,6 +200,16 @@ Counts and aggregates retain their separate row reduction route.
 Index-time resolution reads through `CatalogSnapshot::overlaid`, which resolves tables only within its one database by construction, so no transaction-scope check remains.
 An overlaid capture uses its private transaction time for SQL temporal bounds while retaining the admitted durable cut for catalog lookup.
 An explicit system-time cap still restricts the rows and signed entries visible through the overlay.
+Only `ReadStage::Catalog` keeps a cap to replay when statement residency replaces the unloaded snapshot.
+After opening, `Basis::system_limit` intersects the temporal cut with the resident cap for both ordinary scans and text statistics.
+At a fixed temporal cut and fixed admission head, two successful cap histories with the same installed minimum give the same future windows under further narrowing.
+A private time of 20 over durable time 10 admits a private row at 20 until a cap of 10 excludes it.
+Erases through the observed head still apply and an untimed control prefix stays untimed.
+`ScanAdmission::require_table` checks the entire immutable partition slice before any label, share or predicate filter can remove a member.
+A passing pin is necessarily Whole, so no lease can supply a second system limit or lapse during corpus collection.
+One check per partition costs linear time and constant extra space.
+`RTDB.System.Execution.SessionBasis` connects this reduction to event admission, historical partition selection, committed slots and the compacted erase endpoint.
+Delivery still requires the live ledger and the held head's mask observation even when the row cap or selected position is older.
 The C ABI uses the session's statement preparation and `StatementAdmission` columnar execution ports and pulls batches through `ResultCursor`.
 It prepares and reads against the default database captured when it created the statement.
 A statement's `QueryContext` takes the host's execution ports (entropy, monotonic and wall clocks, scan indexes, side indexes) as one `QueryHost` value when it is built (`QueryContext::hosted`; `QueryContext::new` is the detached host), and no builder sets one afterwards.

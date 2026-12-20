@@ -51,6 +51,16 @@ pub struct ReadCut {
 }
 
 impl ReadCut {
+    /// Session progress is measured on the durable prefix even for a private overlay.
+    pub fn require_floor(self, floor: Cut) -> Result<()> {
+        if floor.database_id() != self.basis.database_id()
+            || rtdb_value::cut_selection::cut_ahead(self.basis.position(), floor.position())
+        {
+            return Err(crate::persisted::basis_ahead());
+        }
+        Ok(())
+    }
+
     pub fn timed(self) -> Option<TimedCut> {
         self.recorded_time.map(|system_time| TimedCut { basis: self.basis, system_time })
     }
@@ -385,6 +395,9 @@ mod tests {
         assert!(populated.snapshot().has_overlays());
         for private in [empty, populated] {
             assert_eq!(private.cut(), base.cut());
+            private.cut().require_floor(base.cut().basis)?;
+            assert_eq!(private.cut().require_floor(Basis::new([7; 16], 1)).unwrap_err().code, crate::errors::BASIS_AHEAD);
+            assert_eq!(private.cut().require_floor(Basis::new([8; 16], 0)).unwrap_err().code, crate::errors::BASIS_AHEAD);
             assert_eq!(private.erase_position(), base.erase_position());
             assert!(Arc::ptr_eq(&private.erase_masks(), &base.erase_masks()));
             assert!(private.erase_masks().closes(&[1; 32]));

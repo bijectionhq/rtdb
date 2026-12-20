@@ -728,6 +728,79 @@ mod accelerator_tests {
         Ok(())
     }
 
+    #[test]
+    fn scan_admission_refuses_even_an_excluded_late_share() -> Result<()> {
+        use crate::scan_admission::ScanAdmission;
+        use rtdb_fold_persisted::read::{Partition, over_bare_snapshot};
+        use rtdb_plan::{QualifiedTable, Scan, ScanAccess, TemporalFilter};
+
+        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let read = over_bare_snapshot(state.value().snapshot());
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let scan = Scan {
+            table: TableBinding::new(QualifiedTable { database: "db".into(), table: docs() }, Some(1), BTreeMap::new().into()),
+            columns: vec![], access: ScanAccess::default(), system_time: TemporalFilter::All,
+            valid_time: TemporalFilter::All, clamp_valid_time: false, predicates: vec![], nullness: Default::default(),
+        };
+        let admit = |parts| {
+            let database = DatabaseSnapshot::from_partitions(parts, Arc::clone(&storage), crate::open_source);
+            let catalog = CatalogSnapshot::new("db", BTreeMap::from([("db".into(), database)]))?;
+            ScanAdmission::require_table(&catalog, &scan)
+        };
+        let whole = Partition::whole(read.clone());
+        let excluded = Partition::new(read, PartitionShare::Shard { placed: None, home: false });
+        admit(vec![whole.clone()])?;
+        for parts in [vec![whole.clone(), excluded.clone()], vec![excluded, whole]] {
+            assert_eq!(admit(parts).unwrap_err().code, rtdb_fold_persisted::errors::PIN_MISSING);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn repeated_caps_survive_residency_narrowing_and_private_writes() -> Result<()> {
+        use rtdb_fold_persisted::{live::TransactionBuffer, read::{AdmittedCut, DatabaseCapture, over_bare_snapshot, with_own_writes}};
+        use rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, value::Value};
+
+        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let memory = MemoryBudget::new(1 << 22);
+        let stage = |snapshot, id| -> Result<_> {
+            let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id * 100) };
+            let mut tx = TransactionBuffer::new(snapshot, key, Arc::clone(&memory))?;
+            tx.put(docs(), StructFields::from([("_id".into(), Value::I64(id))]), Interval::ALL)?;
+            Ok(tx)
+        };
+        let first = stage(state.value().snapshot(), 1)?.stage()?;
+        let head = over_bare_snapshot(state.value().snapshot().with_applied(&first)?).into_head();
+        let at = rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new([0; 16], 1), system_time: Timestamp(100),
+        };
+        let meta = head.meta.advance(at)?;
+        let base = rtdb_fold_persisted::read::read(&head.with_meta(Arc::new(meta)), None, at)?;
+        let private = with_own_writes(&base, &stage(base.snapshot().clone(), 2)?)?;
+        let capture = DatabaseCapture::from_read(private, Arc::clone(&storage))?;
+        let mut overlay = DatabaseSnapshot::from_capture(capture, crate::open_source);
+        assert_eq!(overlay.system_limit(None), Some(Timestamp(200)));
+        let cut = base.cut();
+        let admitted = AdmittedCut::from_head(base.into_head(), cut, None)?;
+        let mut catalog = DatabaseSnapshot::admitted(admitted, storage, crate::open_source)?;
+        for db in [&mut catalog, &mut overlay] {
+            for cap in [Some(Timestamp(80)), None, Some(Timestamp(90))] { db.cap_partitions(cap)?; }
+        }
+        let opened = catalog.opened(&[docs()]).await?.unwrap();
+        for db in [&opened, &overlay] {
+            let narrowed = db.narrowed_to(&db.partitions()[0]).unwrap();
+            let part = &narrowed.partitions()[0];
+            assert_eq!(part.cut(), cut);
+            assert_eq!(part.snapshot().system_time_cap(), Some(Timestamp(80)));
+            assert_eq!(narrowed.basis(), db.basis());
+            assert_eq!(narrowed.system_limit(part.snapshot().system_time_cap()), Some(Timestamp(80)));
+            part.cut().require_floor(at.basis)?;
+            assert!(part.cut().require_floor(rtdb_value::coord::Cut::new([0; 16], 2)).is_err());
+        }
+        Ok(())
+    }
+
     /// Home's state read as two shares beside shard 1's (SHARD-v1 §4): a listing reads each shard's state once.
     #[test]
     fn a_read_across_shards_lists_each_shard_s_state_once_and_one_shard_lists_every_partition() {

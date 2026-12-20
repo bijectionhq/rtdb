@@ -26,15 +26,6 @@ impl HeldRead {
         self.0.cut()
     }
 
-    /// Requires that this capture covers the session's database read floor.
-    pub fn require_floor(&self, floor: rtdb_value::coord::Cut) -> Result<()> {
-        let cut = self.cut().basis;
-        if floor.database_id() != cut.database_id() || rtdb_value::cut_selection::cut_ahead(cut.position(), floor.position()) {
-            return Err(rtdb_fold_persisted::persisted::basis_ahead());
-        }
-        Ok(())
-    }
-
     /// Commits to the erasure state this read answers under: the admitted family closure and the head's own folded
     /// erases, as every sealed continuation context stamps it.
     pub fn erasure_fingerprint(&self) -> [u8; 32] {

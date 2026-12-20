@@ -726,6 +726,27 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_deadline_cannot_cover_a_missed_erase_or_advance_the_floor() -> Result<()> {
+        use rtdb_value::schema::Schema;
+
+        let mut history = Erasure::default();
+        let at = |position| Cut { basis: Basis::new(INC, position), system_time: Timestamp(position as i64) };
+        let deadline = Timestamp(5000);
+        for position in 1..=1024 { history.record(at(position), deadline); }
+        let held = crate::read::ReadCut::row_fold(at(1024));
+        let next = at(1025);
+        assert!(history.erases_above(held.basis.position())?.is_empty());
+        history.record(next, deadline);
+        let reopened = Erasure::try_decode(&history.encode()?)?;
+        assert_eq!(reopened.erase_by(1024), reopened.erase_by(1025));
+        assert_eq!(reopened.erases_above(held.basis.position()).unwrap_err().code,
+            rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+        assert_eq!(held.require_floor(next.basis).unwrap_err().code, crate::errors::BASIS_AHEAD);
+        assert!(reopened.erases_above(next.basis.position())?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn a_full_fold_refuses_every_reader_inside_a_compacted_span_after_restore() -> Result<()> {
         use rtdb_value::schema::Schema;
         use sha2::Digest;

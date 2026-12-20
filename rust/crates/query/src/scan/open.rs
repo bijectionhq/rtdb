@@ -133,13 +133,9 @@ impl ScanCursor {
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let Some(confined) = intersect_confined(confined, context.scan_iid_range) else { continue };
-            let system_limit = database.partition_system_limit(partition, &scan.table.name.table);
+            let system_limit = database.system_limit(snapshot.system_time_cap());
             let bounds = bounds_at(&scan, system_limit, &execution).await?;
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
-                // SHARD-v2 ix-cut: a placed table's SQL sections are read from every owner under the pin the read was
-                // admitted with, and an owner with no evidence, or whose pin expired, refuses.
-                partition.require_pinned(&scan.table.name.table)?;
-                // The declaration in force at the cut, from the pinned owner at the cut's time, never the head's.
                 let declaration = partition.declaration(&scan.table.name.table, &claim.declaration_name)
                     .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
                     .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;

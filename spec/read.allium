@@ -1758,7 +1758,13 @@ entity FollowedRead {
 -- A retired placement admission in the root or speculative fold refuses before constructing the read.
 -- A staged extension advances the same database without changing the last restore marker and ends at the fold's version and time.
 -- Each staged predecessor follows the previous visible transaction, beginning at the captured snapshot.
--- Only a whole share with a whole pin serves SQL sections.
+-- Every captured partition must have a whole share and a whole pin before scan normalization or text scoring can filter the inventory.
+-- This requirement applies to a plain scan and to an excluded share even when no rows would be returned.
+-- The unopened catalog retains the tightest requested cap for replay after residency.
+-- Each opened scan uses the filtered snapshot cap and temporal cut, including after narrowing and after any further successful cap requests.
+-- An absent data time stays absent under every cap.
+-- The durable position selects the catalog and session floor even when a private overlay changes the temporal cut.
+-- Delivery compares the held head and family masks independently, refusing a missed compacted span through its last position exclusive.
 -- Neither a live lease nor a current owner identifies the owner before movement.
 -- Missing, lapsed and partial observations cannot substitute a different cut, declaration or label set.
 

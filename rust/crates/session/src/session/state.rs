@@ -635,7 +635,7 @@ impl SessionState {
         self.require_usable_transaction()?;
         let options = match &self.txn {
             TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(),
-            TxnState::Writing(WriteTxn { open: Some(open), .. }) => return open.prepare_basis(self.effective_timezone().to_owned()),
+            TxnState::Writing(WriteTxn { open: Some(open), .. }) => return open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor()),
             TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => {
                 self.service.admit_await_floor(self.effective_read_floor())?;
                 let mut basis = basis.basis.clone();
@@ -655,7 +655,7 @@ impl SessionState {
             if matches!(&self.txn, TxnState::Writing(WriteTxn { open: Some(_), .. })) {
                 self.ensure_writing_linearizable().await?;
                 if let TxnState::Writing(WriteTxn { open: Some(open), .. }) = &self.txn {
-                    return open.prepare_basis(self.effective_timezone().to_owned());
+                    return open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor());
                 }
             }
             self.pin(&ReadOptions::default()).await
@@ -866,7 +866,7 @@ impl SessionState {
         let Some(open) = &mut tx.open else {
             return Err(Anomaly::from_code(crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"));
         };
-        open.read_basis(timezone)
+        open.read_basis(timezone, self.read_floor.as_deref().map(|floor| &floor.value))
     }
     /// Submits `operations` to `database`'s writer under the transaction's client `key`, or a key minted for the call.
     async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, key: Option<ClientKey>) -> Result<CommitResult> {

@@ -191,15 +191,18 @@ impl Node {
             crate::snapshot_token::authenticated_snapshot(token, held.database_id(), &principal_binding, keyring)
         }).transpose()?;
         let build = |snapshot: DatabaseSnapshot, read: Option<&HeldRead>, guard| {
-            basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.snapshot().tx_basis()))?;
+            let [partition] = snapshot.partitions() else {
+                return Err(Anomaly::from_code(rtdb_query::errors::NO_PARTITION, "A session capture requires one Home partition"));
+            };
+            basis.require_applied(database, partition.snapshot().tx_basis())?;
             let history = read.map(crate::snapshot_token::history_identity);
             if restored.is_some_and(|restored| {
                 Some(restored.history) != history || read.map(|read| read.cut().basis) != Some(restored.cut())
             }) {
                 return Err(invalid("SQL snapshot token does not match the admitted database cut"));
             }
-            if let (Some(floor), Some(read)) = (basis.await_floor, read) {
-                read.require_floor(floor)?;
+            if let Some(floor) = basis.await_floor {
+                partition.cut().require_floor(floor)?;
             }
             let snapshot_token = match (read.zip(history), keyring) {
                 (Some((read, history)), Some(keyring)) if unrestricted && system_reader.is_some() => {

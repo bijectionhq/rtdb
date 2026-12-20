@@ -21,7 +21,24 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
+        "the session floor names the same database and a covered durable position": "if floor\\.database_id\\(\\) != self\\.basis\\.database_id\\(\\)\\s*\\|\\| rtdb_value::cut_selection::cut_ahead\\(self\\.basis\\.position\\(\\), floor\\.position\\(\\)\\)\\s*\\{\\s*return Err\\(crate::persisted::basis_ahead\\(\\)\\);",
         "private segments layer over the observed base": "let snapshot = buffer\\.snapshot_over\\(base\\.snapshot\\(\\)\\)\\?;\\s*Ok\\(Read \\{ head: base\\.head\\.clone\\(\\)\\.with_snapshot\\(snapshot\\), cut: base\\.cut \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/session/state.rs"
+      ],
+      "require": {
+        "write preparation and execution both project the session floor": "(?s)pub async fn prepare_basis\\(&self\\).*?open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\).*?pub async fn unchecked_read_basis.*?open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\).*?async fn read_in_transaction.*?open\\.read_basis\\(timezone, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/connection/open_write.rs"
+      ],
+      "require": {
+        "both open write paths pass the floor into capture": "(?s)pub fn read_basis\\(.*?self\\.staged\\.capture\\(timezone, floor\\).*?pub fn prepare_basis\\(.*?self\\.staged\\.capture\\(timezone, floor\\)"
       }
     },
     {
@@ -29,6 +46,7 @@
         "rust/crates/session/src/connection/placed_write.rs"
       ],
       "require": {
+        "the attachment projects the session floor for the private capture": "await_floor: floor\\.and_then\\(\\|floor\\| floor\\.basis_for\\(&database\\.database_id\\(\\)\\)\\)",
         "one staged batch supplies the overlay, base observation, clock and claim recorder": "(?s)let database = self\\.attachment\\.upgrade\\(\\).*?let batch = self\\.staged\\.batch\\.as_ref\\(\\);\\s*let read = batch\\.read\\(\\)\\?;\\s*let key = read\\.snapshot\\(\\)\\.tx_basis\\(\\)\\.ok_or_else\\(.*?TRANSACTION_STATE,.*?\\)\\)\\?;\\s*let capture = TransactionCapture \\{\\s*attachment: self\\.attachment\\.clone\\(\\),\\s*capture: DatabaseCapture::from_read\\(read, Arc::clone\\(database\\.storage\\(\\)\\.engine_files\\(\\)\\)\\)\\?,\\s*claim_reads: Arc::clone\\(batch\\.claim_reads\\(\\)\\),\\s*\\};\\s*Ok\\(QueryBasis \\{.*?current_time: key\\.system_time\\.into\\(\\),"
       }
     },
@@ -53,6 +71,7 @@
         "rust/crates/session/src/connection/attached_connection.rs"
       ],
       "require": {
+        "both session paths check their sole durable partition before token issuance": "(?s)let \\[partition\\] = snapshot\\.partitions\\(\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_query::errors::NO_PARTITION,.*?if let Some\\(floor\\) = basis\\.await_floor \\{\\s*partition\\.cut\\(\\)\\.require_floor\\(floor\\)\\?;\\s*\\}\\s*let snapshot_token = match",
         "the guard is built from the attachment admitted for this replay": "(?s)let \\(held, authority\\) = self\\.admit_attached\\(database, Right::Read, principal, placement, cancellation\\)\\.await\\?;.*?HeldQueryDelivery::new\\(\\s*self\\.monotonic\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), &held, inflight,\\s*\\).*?crate::open_captured_context\\(\\s*&held, held\\.storage\\(\\), basis\\.capture\\.as_ref\\(\\),"
       }
     },
@@ -259,8 +278,9 @@
         "rust/crates/query/src/context/snapshot.rs"
       ],
       "require": {
-        "the catalog takes its basis from the admission and only an opened snapshot carries a separate basis": "(?s)enum ReadStage \\{\\s*Catalog\\(AdmittedCut\\),\\s*Opened\\(Option<TemporalBasis>\\),\\s*\\}.*?ReadStage::Catalog\\(admitted\\) => Some\\(admitted\\.basis\\(\\)\\),\\s*ReadStage::Opened\\(basis\\) => \\*basis,",
-        "the statement gives its typed read to Query": "async fn opened\\(&self, tables: &\\[TableRef\\]\\) -> Result<Option<Self>> \\{\\s*let ReadStage::Catalog\\(admitted\\) = &self\\.stage else \\{ return Ok\\(None\\) \\};\\s*let capture = admitted\\.open\\(tables, Arc::clone\\(&self\\.storage\\)\\)\\.await\\?;\\s*let mut opened = Self::from_capture\\(capture, self\\.scan_factory\\);\\s*opened\\.cap_partitions\\(self\\.system_time_cap\\)\\?;\\s*Ok\\(Some\\(opened\\)\\)"
+        "only a pending catalog replay retains the minimum requested cap": "if let ReadStage::Catalog \\{ reopen_cap, \\.\\. \\} = &mut self\\.stage \\{\\s*\\*reopen_cap = Some\\(reopen_cap\\.map_or\\(cap, \\|held\\| held\\.min\\(cap\\)\\)\\);",
+        "the catalog takes its basis from the admission and only an opened snapshot carries a separate basis": "(?s)enum ReadStage \\{\\s*///[^\\n]*\\s*Catalog \\{ admitted: AdmittedCut, reopen_cap: Option<Timestamp> \\},\\s*Opened\\(Option<TemporalBasis>\\),\\s*\\}.*?ReadStage::Catalog \\{ admitted, \\.\\. \\} => Some\\(admitted\\.basis\\(\\)\\),\\s*ReadStage::Opened\\(basis\\) => \\*basis,",
+        "the statement gives its typed read to Query": "async fn opened\\(&self, tables: &\\[TableRef\\]\\) -> Result<Option<Self>> \\{\\s*let ReadStage::Catalog \\{ admitted, reopen_cap \\} = &self\\.stage else \\{ return Ok\\(None\\) \\};\\s*let capture = admitted\\.open\\(tables, Arc::clone\\(&self\\.storage\\)\\)\\.await\\?;\\s*let mut opened = Self::from_capture\\(capture, self\\.scan_factory\\);\\s*opened\\.cap_partitions\\(\\*reopen_cap\\)\\?;\\s*Ok\\(Some\\(opened\\)\\)"
       }
     },
     {
