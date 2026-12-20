@@ -1395,23 +1395,15 @@ theorem Surviving.future {source : Source (Packet V) V A}
 /-- The order, not a received reply, excludes a fresh admission at the same slot.
     This also covers a decision inside the root and a later redaction in the suffix. -/
 theorem Surviving.retry_not_fresh {source : Source (Packet V) V A}
-    (w : Surviving row source xs ys) (past rest : List (Retained.Event A))
-    (first later : Retained.Tx A) (atSlot : later.request.slot = first.request.slot)
-    (ordered : events [xs,ys] = past ++ (.tx first :: rest)) (duration : Nat) :
-    w.rows.observe (.retry later.request) duration true true ≠ .miss := by
+    (w : Surviving row source xs ys) (first : Retained.Tx A) (retry : Retained.Request)
+    (atSlot : retry.slot = first.request.slot) (ordered : .tx first ∈ events [xs,ys])
+    (duration : Nat) (available caughtUp : Bool) :
+    w.rows.observe (.retry retry) duration available caughtUp ≠ .miss := by
   have run : Run (HistoryA.line row) source 15 6 [xs,ys] := .next (xs := [xs]) w.prior w.page
-  have legal := run.journal.ordered
-  rw [ordered] at legal
-  have tail := ((ordered_append _ _ _).mp legal).2
-  rw [orderedEvents] at tail
-  have fresh : Retained.admissible (Retained.project past) first.request.slot := tail.1
+  rw [w.installed.2, observe_directory _ (coherent _)]
   intro miss
-  have allowed := (permits_iff_miss w.rows later duration).mpr miss
-  rw [w.installed.2, directory_permits, ordered, Retained.checkpoint, List.foldl_cons] at allowed
-  change Retained.admissible (rest.foldl Retained.step (Retained.step (Retained.project past) (.tx first)))
-    later.request.slot at allowed
-  rw [atSlot] at allowed
-  exact Retained.not_fresh_again _ first rest fresh allowed
+  have excluded := (retry_miss_iff _ run.journal.ordered retry duration available caughtUp).mp miss
+  exact excluded.2.2.2 first ordered atSlot
 
 theorem RecoveredA.recovered {source : Source (Packet V) V A}
     (h : RecoveredA row source xs ys) :
