@@ -147,6 +147,8 @@ impl VerifiedCache {
 /// Positive verifications are cached by per-process secret-keyed digest of `(hash, password)` with bounded capacity and TTL;
 /// plaintext passwords and negative results are never stored.
 pub(crate) struct PasswordAdmission {
+    #[cfg(test)]
+    pub(super) kdf_calls: std::sync::atomic::AtomicUsize,
     turns: Semaphore,
     memory: Arc<MemoryBudget>,
     cache_key: Zeroizing<[u8; 32]>,
@@ -170,6 +172,8 @@ impl PasswordAdmission {
         let mut cache_key = Zeroizing::new([0u8; 32]);
         OsRng.fill_bytes(&mut *cache_key);
         Ok(Self {
+            #[cfg(test)]
+            kdf_calls: Default::default(),
             turns: Semaphore::new(turns),
             memory: MemoryBudget::new(limit),
             cache_key,
@@ -208,6 +212,8 @@ impl PasswordAdmission {
             return Ok(true);
         }
         let (hash, password, memory) = (hash.clone(), Zeroizing::new(password.to_owned()), Arc::clone(&self.memory));
+        #[cfg(test)]
+        self.kdf_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let verified = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
             hash.verify(&password, &memory)?
         } else {

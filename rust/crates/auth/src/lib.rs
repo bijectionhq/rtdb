@@ -1996,6 +1996,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn capability_bypasses_password_kdf_on_keyed_login() {
+        struct Roots(Arc<TrustRootFreshness>);
+
+        impl std::fmt::Debug for Roots {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Roots") }
+        }
+
+        #[async_trait]
+        impl TrustRootLookup for Roots {
+            async fn roots_for(&self, cell: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
+                assert_eq!(cell, "cell");
+                Ok(Arc::clone(&self.0))
+            }
+
+            fn configured_position(&self, _: &str, _: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+                unreachable!()
+            }
+        }
+
+        let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
+        let shared = MemRegister::default();
+        TrustRootAdmin::new(shared.clone()).activate_signer(1, &SeedCustody(1)).await.unwrap();
+        let roots = Roots(Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic))));
+        roots.0.install(shared.observed(), monotonic.now());
+        let chain = PoolSigner::new(1, &[1; 32]).issue(
+            &CellName::try_from("cell".to_owned()).unwrap(), &PoolName::try_from("pool".to_owned()).unwrap(),
+            [4; 16], vec![1], [7; 32], Timestamp(10),
+        ).unwrap().encode_cbor();
+        let account = LocalAccount::new(PasswordHash::bcrypt("fixture").unwrap(), AccountIncarnation::new([1; 16]).unwrap());
+        let auth = Authenticator::open(AuthConfig::UserList {
+            users: [("alice".to_owned(), account)].into(),
+            rules: vec![MethodRule::any(Method::Password)],
+            grants: BTreeMap::new(),
+        }, MemoryBudget::new(1 << 20), monotonic, None).await.unwrap();
+        let auth = Arc::new(auth);
+        let admission = crate::chain::ChainAdmission::new(Arc::clone(&auth), Arc::new(roots));
+        let now = WallTime::from_micros(25);
+        let Authentication::UserList { passwords, .. } = &auth.authentication else { unreachable!() };
+        let calls = || passwords.kdf_calls.load(std::sync::atomic::Ordering::Relaxed);
+        for proof in [ConnectionProof::Anonymous, ConnectionProof::Keyed([8; 32])] {
+            assert!(admission.admit_login(&chain, proof, MethodOutcome::NoRule, now).await.is_err());
+        }
+        let principal = admission.admit_login(&chain, ConnectionProof::Keyed([7; 32]), MethodOutcome::NoRule, now).await.unwrap();
+        assert!(principal.is_capability() && principal.is_keyed_only());
+        assert_eq!(calls(), 0);
+        auth.verify_password("alice", "fixture").await.unwrap();
+        assert_eq!(calls(), 1);
+    }
+
+    #[tokio::test]
     async fn capability_admission_refuses_anonymous_and_keeps_one_receipt_namespace_per_actor_across_credentials() {
         let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
         let shared = MemRegister::default();
