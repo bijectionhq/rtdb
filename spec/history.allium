@@ -228,7 +228,9 @@
 -- Retractions on persisted `RTDBTS02` blocks are recorded as durable MVCC cut-stamped `CutRetractionDelta` roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
 -- Every `PersistedTimeSeriesBlock` records its `created_at` commit `Version` alongside its `VersionedRetractions`, and compaction through a floor `Version` folds deltas at or below that floor into the block's base roaring bitmap.
 -- `InstantSeriesManifest` and `InstantSeriesDelta` persist durable instant-series block descriptors and cut-stamped retraction deltas on the sealed schema page of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.
--- Hosted databases expose `InstantSeriesCatalog` dispatch hooks taking explicit MVCC `Version` cuts so `valid: "instant"` series persist, range-scan with automatic `ZoneMapQuery` pruning, and batch-retract via cut-stamped Roaring deltas with zero per-point marker-row fan-out.
+-- A hosted series registration or edit belongs to one transaction batch at its ordered version and time.
+-- Replaying a detached edit, a mismatched stamp or an edit without a registered instant table fails closed.
+-- A fork or rewind retains only registrations, blocks and retractions at or below its cut.
 -- A persisted point lookup stops at the latest live row for the instant visible at the read cut, including a null value.
 -- Scans intersect inclusive timestamp bounds with the reader's half-open valid-time window for every returned row.
 -- Inclusive reads and retractions can reach the greatest representable timestamp even when a page's exclusive upper bound saturates.

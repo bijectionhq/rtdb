@@ -553,6 +553,7 @@ fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
         table: typed::TableName { schema: "app".to_owned(), name: "rows".to_owned() },
         columns,
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: true,
         expires: true,
         place_by: None,

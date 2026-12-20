@@ -1064,6 +1064,7 @@ mod tests {
                 IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } },
                 IndexDef { name: "by_part_rank".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned(), "rank".to_owned()] } },
             ],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,

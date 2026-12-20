@@ -59,7 +59,7 @@ impl State {
                         _ => None,
                     }));
                 }
-                Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => {}
+                Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => {}
             }
         }
         Ok(mask)

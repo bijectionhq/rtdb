@@ -694,7 +694,7 @@ fn stage_over(
         meta = meta.fold_control(&section, cut.basis.position())?;
     }
     let mut sections = metadata.sections(floor, &addresses)?;
-    let mut labels = Vec::new();
+    let mut labels: Vec<_> = metadata.instant_edits().iter().map(|edit| edit.label.clone()).collect();
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
     for (index, effect) in effects.iter().enumerate() {
@@ -1106,7 +1106,7 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
             ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
             ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
         ],
-        indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
+        indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None,
         domain: None,
     };
     let enrollment = ReactionInterest::new_keyed(

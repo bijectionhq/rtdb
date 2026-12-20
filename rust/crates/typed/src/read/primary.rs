@@ -920,6 +920,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
             col("d", ColumnType::Decimal { precision: 10, scale: 2 }),
             col("s", ColumnType::Utf8),
         ],
+        instant_series: false,
         valid_time: true,
         expires: true,
         indexes: Vec::new(),

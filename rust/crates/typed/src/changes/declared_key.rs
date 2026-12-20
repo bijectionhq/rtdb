@@ -74,7 +74,7 @@ mod tests {
         let table = TableName::new("app", "jobs").unwrap();
         let definition = TableDef {
             table, columns: vec![ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: Vec::new(), valid_time: true, expires: false, place_by: None,
+            indexes: Vec::new(), instant_series: false, valid_time: true, expires: false, place_by: None,
             domain: None,
         };
         let key = DeclaredReactionKey::bind(&definition, "queue").unwrap();

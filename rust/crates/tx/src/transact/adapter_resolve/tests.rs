@@ -370,7 +370,7 @@ fn placed_table() -> TableName { TableName::new("app", "placed").unwrap() }
 
 fn placed_def() -> TableDef {
     TableDef {
-        table: placed_table(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: true,
+        table: placed_table(), columns: Vec::new(), indexes: Vec::new(), instant_series: false, valid_time: false, expires: true,
         place_by: Some(typed::PlaceBy::place()),
         domain: None,
     }
@@ -663,7 +663,7 @@ fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
 #[test]
 fn an_evolving_definition_records_the_position_of_the_define_that_added_each_column() {
     let column = |name: &str| typed::ColumnDef { name: name.to_owned(), ty: typed::ColumnType::Int64, nullable: true, backfill: Some(typed::Value::Int64(0)) };
-    let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None };
+    let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None, domain: None };
     let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new() };
     let registry = cells::definitions();
     let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 4, Timestamp(20), &|_| false).unwrap().into_iter().find_map(|op| match op {
@@ -677,7 +677,7 @@ fn an_evolving_definition_records_the_position_of_the_define_that_added_each_col
 fn a_typed_visibility_declaration_lowers_to_the_native_catalog_effect() {
     let visibility = Visibility { column: typed::PLACE.into() };
     let def = TableDef {
-        table: table(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false,
+        table: table(), columns: Vec::new(), indexes: Vec::new(), instant_series: false, valid_time: false, expires: false,
         place_by: None,
         domain: None,
     };
@@ -696,6 +696,7 @@ fn a_definition_with_an_ordered_index_declares_no_table_for_it_and_writes_no_ent
         table: table(),
         columns: vec![typed::ColumnDef { name: "part".to_owned(), ty: typed::ColumnType::Binary, nullable: false, backfill: None }],
         indexes: vec![typed::IndexDef { name: "by_part".to_owned(), kind: typed::IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,

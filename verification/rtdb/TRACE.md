@@ -739,3 +739,13 @@ Nothing in this section was executed.
 | 5 Vacant seats | `b6d4ca691a` | attach progress after takeover | `SeatRoll.verdicts_follow_occupancy`, `keeps_seat_is_occupancy`, `one_verdict`, `b6d4ca691a_releases_a_recovering_seat` (05), control `pre_b6d4ca691a_keeps_a_vacated_seat` |
 | 6 Adopted units' keyring | `5ce2b273ee`; one owner since lane 14 (`release_rooted`) | reads after collection and restart in `sim_model.rs` fail if a referenced unit's keyring retired; `storage_law::KeyringWatch` checks `publication_names_only_what_it_sealed` and `retired_keyring_stays_retired` after every maintenance step | `RTDB.Erase.KeyringProvenance.adopted_units_keep_their_keyring` (06), `publication_names_only_what_it_sealed`, `retired_keyring_stays_retired` |
 | 7 Keeper clocks | `e5513a6add` | the chaos plan's skewed keepers, now inside X-7 | X-7 as narrowed by 03: Logkeeper `ProtocolBasis.headLeaseHoldsUs_excludes_silent_fence`, control `control_envelope_lease_outlives_a_signed_quiet_window` |
+
+### Ordered instant edits
+
+`RTDB.Transaction.Instant` models one series projected at an arbitrary signed instant.
+`live_at_cut` uses the Logkeeper CutView and machine fold, and `checkpoint` splits that fold at a prefix.
+`reduction_exact` and `staged_at_cut` relate masks and surviving appends to sequential semantics.
+`mixed_commit` and `rollback` project one settled decision onto ordinary and series state.
+The order and exclusive-end controls distinguish earlier masking from deleting a later replacement.
+The model assumes an admitted ordered stream, faithful address and sample projection and atomic publication of a single decision.
+It does not establish codec fidelity, crash durability or bitmap implementation correctness.

@@ -686,3 +686,9 @@ invariant ReadVerifiesDigestAndKey {
     for r in PublicationReceipt:
         r.verified implies r.key_gen.id >= 0
 }
+
+-- Hosted instant-series edits reduce separately for each table, place and series.
+-- A mask eliminates matching predecessor slots before any surviving sample is appended.
+-- Coalescing earlier masks must never enlarge the current operation's extent over staged samples.
+-- The transaction version identifies each appended block and each newly retracted slot.
+-- A checkpoint retains the ordered sample payload, label, erasure membership, deadline and acceptance time together.

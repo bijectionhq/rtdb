@@ -7,6 +7,7 @@ message InstantSeriesManifest {
   message TableName {
     string schema = 1;
     string table = 2;
+    uint64 registered_at = 3;
   }
   message PageZoneMap {
     uint64 label_bloom_or_bitset = 1;
@@ -19,7 +20,10 @@ message InstantSeriesManifest {
   }
   message BlockEntry {
     bytes block_id = 1;
-    string object_key = 2;
+    oneof source {
+      string object_key = 2;
+      bytes inline = 9;
+    }
     uint64 encoded_bytes = 3;
     uint32 row_count = 4;
     uint64 created_at = 5;
@@ -61,10 +65,44 @@ message InstantSeriesDelta {
   message CompactThrough {
     uint64 floor = 1;
   }
+  message Transaction {
+    uint64 version = 1;
+    repeated RegisterTable registrations = 2;
+    repeated InstantSeriesEdit edits = 3;
+    repeated bytes closed_units = 4;
+  }
   oneof kind {
+    Transaction transaction = 5;
     RegisterTable register_table = 1;
     AppendBlock append_block = 2;
     RetractBlock retract_block = 3;
     CompactThrough compact_through = 4;
   }
+}
+
+message InstantSeriesEdit {
+  message Sample {
+    sint64 at_micros = 1;
+    bytes value = 2;
+    bytes label = 3;
+    repeated bytes units = 4;
+    optional sint64 expires_micros = 5;
+    optional sint64 accepted_micros = 6;
+    optional sint64 expires_after_micros = 7;
+  }
+  message Span {
+    sint64 from_micros = 1;
+    optional sint64 to_micros = 2;
+  }
+  string schema = 1;
+  string table = 9;
+  bytes place = 2;
+  bytes series_id = 3;
+  oneof op {
+    Sample put = 4;
+    sint64 point_micros = 5;
+    Span span = 6;
+  }
+  bytes key_payload = 7;
+  bytes label = 8;
 }

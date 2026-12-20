@@ -421,6 +421,7 @@ impl Fixture {
             table: TableName::new("app", name).expect("a conformance table name"),
             columns: vec![column("body", ColumnType::Utf8, false, None)],
             indexes: vec![],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,
@@ -552,6 +553,7 @@ impl Fixture {
 
         let base = TableDef {
             table: self.def("evolution_history").table,
+            instant_series: false,
             valid_time: true,
             ..base
         };

@@ -120,7 +120,7 @@ impl Adapter {
         let def = TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![], valid_time: false, expires: false, place_by: None,
+            indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
             domain: None,
         };
         let batch = Batch {

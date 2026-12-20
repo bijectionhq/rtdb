@@ -24,6 +24,7 @@ fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
             table: TableName::new("app", "records").unwrap(),
             columns: Vec::new(),
             indexes: Vec::new(),
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,

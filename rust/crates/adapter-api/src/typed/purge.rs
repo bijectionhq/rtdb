@@ -358,7 +358,7 @@ mod tests {
             db.submit(&request, [9; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()
         };
         submit(&mut db, 1, vec![Mutation::Define(TableDef {
-            table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false,
+            table: table.clone(), columns: Vec::new(), indexes: Vec::new(), instant_series: false, valid_time: false, expires: false,
             place_by: None,
             domain: None,
         })]);

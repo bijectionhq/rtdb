@@ -10,7 +10,10 @@ pub const MAX_STAGED_BYTES: usize = 1 << 20;
 
 /// The replacement timeline for each edited key of the query's table.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Staged(BTreeMap<Vec<u8>, Option<Arc<Row>>>);
+pub struct Staged {
+    rows: BTreeMap<Vec<u8>, Option<Arc<Row>>>,
+    pub instant_series: Vec<crate::instant::Edit>,
+}
 
 impl Staged {
     pub fn new(additions: Vec<Row>, retractions: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Self, String> {
@@ -34,11 +37,32 @@ impl Staged {
         if bytes > MAX_STAGED_BYTES {
             return Err("A staged overlay exceeds 1 MiB".into());
         }
-        Ok(Self(edits))
+        Ok(Self { rows: edits, instant_series: Vec::new() })
     }
 
     pub(super) fn check(&self, predicate: &Predicate, def: &TableDef) -> Result<(), String> {
-        for (key, replacement) in &self.0 {
+        if def.instant_series && !self.rows.is_empty() || !def.instant_series && !self.instant_series.is_empty()
+            || self.instant_series.len() > MAX_STAGED_EDITS
+        {
+            return Err("Staged edits must match the table storage and edit limit".into());
+        }
+        let mut bytes = 0usize;
+        for edit in &self.instant_series {
+            if !edit.valid() || edit.table != predicate.table || !predicate.admits_place(&edit.place) {
+                return Err("Invalid staged series address or operation".into());
+            }
+            bytes = bytes.saturating_add(edit.place.len() + edit.series_id.len() + edit.label.len()
+                + edit.key_payload.len() + edit.table.schema.len() + edit.table.name.len() + 16);
+            if let crate::instant::Op::Put(sample) = &edit.op {
+                if sample.accepted_micros.is_some() || !def.expires && (sample.expires_micros.is_some() || sample.expires_after_micros.is_some()) {
+                    return Err("Staged expiry requires a lifetime".into());
+                }
+                bytes = bytes.saturating_add(sample.label.len() + sample.value.len()
+                    + sample.units.iter().map(Vec::len).sum::<usize>());
+            }
+            if bytes > MAX_STAGED_BYTES { return Err("A staged overlay exceeds 1 MiB".into()); }
+        }
+        for (key, replacement) in &self.rows {
             let (place, id) = split_key(key).ok_or("Malformed staged key")?;
             if !keyable(place) || !keyable(id) || !predicate.admits_place(place) {
                 return Err("A staged key must belong to a selected place of the query's table".into());
@@ -54,21 +78,21 @@ impl Staged {
     }
 
     pub fn keys(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
-        self.0.keys().map(|key| split_key(key).expect("a checked staged key has a place and an id"))
+        self.rows.keys().map(|key| split_key(key).expect("a checked staged key has a place and an id"))
     }
 
     /// Every edit in key order, including additions that will have expired at a particular read cut.
     pub fn changes(&self) -> impl Iterator<Item = ((&[u8], &[u8]), Option<&Row>)> {
-        self.keys().zip(self.0.values().map(Option::as_deref))
+        self.keys().zip(self.rows.values().map(Option::as_deref))
     }
 
-    pub fn edits(&self, key: &[u8]) -> bool { self.0.contains_key(key) }
+    pub fn edits(&self, key: &[u8]) -> bool { self.rows.contains_key(key) }
 
     pub fn additions(&self, now: i64) -> impl Iterator<Item = &Row> {
-        self.0.values().filter_map(Option::as_deref).filter(move |row| row.live_at(now))
+        self.rows.values().filter_map(Option::as_deref).filter(move |row| row.live_at(now))
     }
 
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.instant_series.is_empty() }
 }
 
 fn keyable(key: &[u8]) -> bool { !key.is_empty() && key.len() <= MAX_KEY_BYTES }

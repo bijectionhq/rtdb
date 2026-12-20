@@ -53,6 +53,7 @@ fn bounded(max: u64, sum: &str) -> TableDef {
                 overflow: Default::default(), on_expire: Default::default(), bound: Some(total_bound(max, sum)),
             },
         }],
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,

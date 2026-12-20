@@ -422,7 +422,7 @@ async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
         ops: vec![Mutation::Define(TableDef {
             table: table(), columns: vec![ColumnDef {
                 name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None,
-            }], indexes: vec![], valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+            }], indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
             domain: None,
         })], alternative: None, within: None,
     })).await.unwrap();
@@ -1243,7 +1243,7 @@ async fn staged_binding_conflict_names_the_reference_without_settling_the_part()
     });
     let defined = writer.apply_transaction(&write(3, vec![
         adapter::Mutation::Define(TableDef {
-            table: table(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+            table: table(), columns: vec![], indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
             domain: None,
         }),
         adapter::Mutation::DefineGoverned {
@@ -1352,7 +1352,7 @@ async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_cover
         },
     };
     let before = writer.apply_transaction(&write(3, vec![adapter::Mutation::Define(TableDef {
-        table: table(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+        table: table(), columns: vec![], indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
         domain: None,
     })])).await.unwrap().basis.position();
     writer.apply_transaction(&write(4, vec![row(b"earlier-unrelated")])).await.unwrap();

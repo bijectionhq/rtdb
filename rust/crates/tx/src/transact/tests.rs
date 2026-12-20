@@ -1685,6 +1685,7 @@ impl BoundedSeats {
                     bound: Some(TotalBound::new("amount".into(), 5, Vec::new())),
                 },
             }],
+            instant_series: false,
             valid_time: false, expires: false, place_by: None,
             domain: None,
         });
@@ -2228,5 +2229,67 @@ async fn frameless_refusal_replays_only_with_the_ordered_request() -> Result<()>
     assert_eq!(seats.follower.clone().apply(2, TransactionRecord::Tx(forged)).unwrap_err().code, invalid_record().code);
     let recovered = seats.follower.clone().apply(2, TransactionRecord::Tx(refused))?.unwrap();
     assert!(retired_sources_evidence(&recovered).is_some());
+    Ok(())
+}
+
+#[tokio::test]
+async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()> {
+    use rtdb_fold_persisted::persisted::timeseries_store::{InstantSeriesKey, InstantSeriesManifest};
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation};
+    use rtdb_value::coord::Version as Position;
+
+    let mut seats = BoundedSeats::new().await?;
+    let table = TableName::new("app", "samples").unwrap();
+    let key = InstantSeriesKey::new(table.table_ref(), b"home".to_vec(), b"x".to_vec());
+    let define = Mutation::Define(TableDef {
+        table: table.clone(), instant_series: true, valid_time: true, expires: true,
+        columns: ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into(), indexes: vec![], domain: None, place_by: None,
+    });
+    let edit = |op| Mutation::InstantSeries(Edit {
+        table: table.clone(), place: key.place.clone(), series_id: key.series_id.clone(),
+        key_payload: vec![], label: key.place.clone(), op,
+    });
+    let put = |at_micros, byte| edit(Op::Put(Sample {
+        at_micros, value: vec![byte], label: key.place.clone(), units: Default::default(),
+        expires_micros: None, expires_after_micros: None, accepted_micros: None,
+    }));
+    let request = |tag, ops| BoundedSeats::request(tag, ops, DecisionVisibility::unrestricted());
+    let first = request(2, vec![define, BoundedSeats::put(2, None, 10), put(4, 1), put(5, 2)]);
+    let receipt = seats.adopt_and_replay(&first, 2).await?;
+    assert_eq!(receipt.outcome, Outcome::Then);
+    let next = request(3, vec![
+        put(4, 3), edit(Op::Span { from: 4, to: Some(5) }), put(4, 4), put(4, 5), BoundedSeats::put(3, None, 20),
+    ]);
+    let (append, staged) = prepare_typed(&seats.author, &seats.buffers, &next, 3, None).await?;
+    assert_eq!(staged.tables()[&BoundedSeats::table().table_ref()].batch().unwrap().len(), 1);
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?, &rtdb_format::log_record::AlignedRecordFacts)?
+        else { panic!("missing mixed decision") };
+    let TransactionRecord::Tx(tx) = append.record();
+    let receipt = seats.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+    let replayed = seats.follower.apply_prefetched(&seats.buffers, 3, TransactionRecord::Tx(record)).await?;
+    assert_eq!(replayed, Some(receipt.clone()));
+    let manifest = seats.author.head().meta.instant_series().clone();
+    assert_eq!(&manifest, seats.follower.head().meta.instant_series());
+    assert_eq!(InstantSeriesManifest::decode_standalone(&manifest.encode_standalone()?)?, manifest);
+    let blocks = manifest.series_store(&key).unwrap().blocks();
+    assert_eq!(blocks.len(), 2);
+    assert!(!blocks[0].retractions.is_retracted_at(0, Position(2)));
+    assert!(blocks[0].retractions.is_retracted_at(0, Position(3)));
+    assert!(!blocks[0].retractions.is_retracted_at(1, Position(3)));
+    assert_eq!(blocks[1].created_at, receipt.basis.version());
+    let rows = blocks[1].samples()?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].value, [5]);
+    assert_eq!(rows[0].accepted_micros, Some(receipt.system_time.0));
+
+    let refused = request(4, vec![put(4, 6), BoundedSeats::put(4, Some(6), 30)]);
+    let (append, staged) = prepare_typed(&seats.author, &seats.buffers, &refused, 4, None).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    assert!(matches!(tx.receipt.outcome, Outcome::Refused { .. }));
+    assert!(tx.metadata().instant_edits().is_empty());
+    assert!(!staged.tables().contains_key(&BoundedSeats::table().table_ref()));
+    assert_eq!(append.meta().instant_series(), &manifest);
     Ok(())
 }

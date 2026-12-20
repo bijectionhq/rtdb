@@ -279,6 +279,7 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> prot
         table: Some(table(&def.table)),
         columns: def.columns.iter().map(column_def).collect(),
         indexes: def.indexes.iter().map(index_def).collect(),
+        instant_series: def.instant_series,
         valid_time: Some(def.valid_time),
         expires: Some(def.expires),
         visibility_column: visibility.map(|visibility| visibility.column.clone()),
@@ -311,6 +312,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         table: table_name_of(def.table)?,
         columns: def.columns.into_iter().map(column_def_of).collect::<Result<_>>()?,
         indexes: def.indexes.into_iter().map(index_def_of).collect::<Result<_>>()?,
+        instant_series: def.instant_series,
         valid_time: required(def.valid_time, "a definition's valid-time flag")?,
         expires: required(def.expires, "a definition's expiry flag")?,
         place_by: def.placed_by_key_place.unwrap_or(false).then(rtdb_typed::model::PlaceBy::place),
@@ -1063,6 +1065,7 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
             from: from.map(instant), to: to.map(instant), units: set(units),
         }),
         Mutation::Add(add) => Kind::Add(bounded_add(add)),
+        Mutation::InstantSeries(edit) => Kind::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::encode_edit(edit)),
         Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
             key: Some(key.clone()), value_digest: Some(value_digest.to_vec()),
         }),
@@ -1155,6 +1158,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             units: removal_units(retract.units)?,
         },
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
+        Kind::InstantSeries(edit) => Mutation::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
         Kind::SetGlobal(wire) => Mutation::SetGlobal {
             key: valid_global_key(required(wire.key, "a named global key")?)?,
             value_digest: array(required(wire.value_digest, "a named global value digest")?, "global value digest")?,
@@ -1708,6 +1712,7 @@ pub(crate) fn write(write: &Write) -> proto::Write {
             versions: versions.iter().map(version_at).collect(),
             ends_visible: Some(*ends_visible),
         }),
+        Write::InstantSeries(edit) => Kind::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::encode_edit(edit)),
         Write::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
             key: Some(key.clone()), value_digest: Some(value_digest.to_vec()),
         }),
@@ -1757,6 +1762,7 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
             versions: erase.versions.into_iter().map(version_at_of).collect::<Result<_>>()?,
             ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
         },
+        Kind::InstantSeries(edit) => Write::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
         Kind::SetGlobal(change) => Write::SetGlobal {
             key: valid_global_key(required(change.key, "a named global key")?)?,
             value_digest: array(required(change.value_digest, "a named global value digest")?, "global value digest")?,
@@ -1906,6 +1912,7 @@ mod tests {
                 backfill: Some(Value::Struct([("v".to_owned(), Value::Vector(vec![F32(1.5), F32(f32::NAN)]))].into())),
             }],
             indexes: vec![IndexDef { name: "by_tags".into(), kind: IndexKind::Ordered { columns: vec!["tags".into()] } }],
+            instant_series: false,
             valid_time: true,
             expires: false,
             place_by: Some(rtdb_typed::model::PlaceBy::place()),

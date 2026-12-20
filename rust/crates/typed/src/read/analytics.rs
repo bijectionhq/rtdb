@@ -154,6 +154,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
         indexes: vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered {
             columns: vec!["unused".into(), "n".into()],
         } }],
+        instant_series: false,
         valid_time: false, expires: false, place_by: None,
         domain: None,
     };

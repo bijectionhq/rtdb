@@ -30,7 +30,7 @@ impl FrameClass for HoldFrame<'_> {
             let mut written = HoldWrites::default();
             for transaction in &transactions {
                 let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), *facts)?;
-                let share = hold_writes(tx.effects());
+                let share = transaction_holds(&tx);
                 written.units.extend(share.units);
                 written.masked.extend(share.masked);
                 written.touches_all |= share.touches_all;
@@ -38,8 +38,14 @@ impl FrameClass for HoldFrame<'_> {
             return Ok(Some(GatedFrame::Commit(written)));
         }
         let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, *facts)? else { return Ok(None) };
-        Ok(Some(GatedFrame::Transaction(hold_writes(tx.effects()))))
+        Ok(Some(GatedFrame::Transaction(transaction_holds(&tx))))
     }
+}
+
+fn transaction_holds(tx: &crate::transact::ResolvedTransact) -> HoldWrites {
+    let mut holds = hold_writes(tx.effects());
+    holds.units.extend(tx.metadata().instant_units().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0));
+    holds
 }
 
 /// The exact known units and the conservative fence match of an erase without a family binding.

@@ -2015,6 +2015,7 @@ mod tests {
                 indexes: vec![IndexDef { name: "words".into(), kind: IndexKind::Text {
                     column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new(),
                 } }],
+                instant_series: false,
                 valid_time: false, expires: false, place_by: None,
                 domain: None,
             });
@@ -2104,12 +2105,14 @@ mod tests {
                     kind: IndexKind::Total { group_by: vec!["category".into()], sums: Vec::new(), keeps_erased: false,
                         overflow: Default::default(), on_expire: Default::default(), bound: None },
                 }],
+                instant_series: false,
                 valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
                 domain: None,
             }), typed::Mutation::Define(TableDef {
                 table: registry.clone(),
                 columns: vec![column("member", ColumnType::Binary)],
                 indexes: vec![IndexDef { name: "by_member".into(), kind: IndexKind::Ordered { columns: vec!["member".into()] } }],
+                instant_series: false,
                 valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
                 domain: None,
             })], Vec::new()).await.unwrap();
@@ -2330,6 +2333,7 @@ mod tests {
                     name: "by_group".into(),
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
                 }],
+                instant_series: false,
                 valid_time: false, expires: false,
                 place_by: None,
                 domain: None,
@@ -2439,6 +2443,7 @@ mod tests {
                     name: "by_group".into(),
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
                 }],
+                instant_series: false,
                 valid_time: false, expires: false,
                 place_by: None,
                 domain: None,
@@ -2746,7 +2751,7 @@ mod tests {
                 }
             };
             let define = |table| typed::Mutation::Define(TableDef {
-                table, columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+                table, columns: vec![], indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
                 domain: None,
             });
             let after = order(1, vec![define(watched.clone()), define(other.clone())]).await;

@@ -203,6 +203,7 @@ mod tests {
                     filter_fields: Vec::new(),
                 },
             }],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,

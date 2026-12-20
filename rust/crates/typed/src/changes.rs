@@ -697,7 +697,7 @@ mod tests {
         let mut def = TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "title".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: Vec::new(), valid_time: true, expires: true, place_by: None, domain: None,
+            indexes: Vec::new(), instant_series: false, valid_time: true, expires: true, place_by: None, domain: None,
         };
         let selection = Selection {
             table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
@@ -734,7 +734,7 @@ mod tests {
         let def = TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "title".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None,
+            indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None, domain: None,
         };
         let selection = Selection {
             table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,

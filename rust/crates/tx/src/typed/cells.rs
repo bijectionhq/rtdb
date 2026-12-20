@@ -300,6 +300,7 @@ mod tests {
                 column("extra", ColumnType::Struct(vec![FieldType { name: "n".into(), ty: ColumnType::Int64, nullable: true }])),
             ],
             indexes: Vec::new(),
+            instant_series: false,
             valid_time: true,
             expires: true,
             place_by: None,

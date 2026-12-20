@@ -10,6 +10,9 @@ use std::{
 };
 
 use arrow_array::RecordBatch;
+use rtdb_typed::instant::{Edit, Op, Reduction, Sample};
+use rtdb_value::unit_digest::UnitDigest;
+use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef};
 use parking_lot::RwLock;
 use prost::Message;
 use rtdb_blob::key::ObjectKey;
@@ -41,12 +44,19 @@ use crate::{
 
 use super::page_reader::ZoneMapPruningStats;
 
+/// Transaction blocks travel inside the fold. Materialized blocks are addressed in the object store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockSource {
+    Object(ObjectKey),
+    Inline(Arc<[u8]>),
+}
+
 /// Metadata for one immutable persisted `RTDBTS02` [`TimeSeriesBlock`] object plus its MVCC
 /// cut-stamped [`VersionedRetractions`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistedTimeSeriesBlock {
     pub block_id: [u8; 32],
-    pub key: ObjectKey,
+    pub source: BlockSource,
     pub encoded_bytes: u64,
     pub row_count: usize,
     pub created_at: Version,
@@ -104,9 +114,17 @@ impl PersistedTimeSeriesBlock {
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(TimeSeriesBlock, Arc<MemoryReservation>)> {
+        let key = match &self.source {
+            BlockSource::Inline(bytes) => {
+                let block = TimeSeriesBlock::decode(bytes)?;
+                let reservation = memory.reserve(block.estimated_memory_bytes())?;
+                return Ok((block, reservation));
+            }
+            BlockSource::Object(key) => key,
+        };
         storage.record_batch_requested();
         let lease = storage
-            .scan_known_range(&self.key, self.encoded_bytes, 0..self.encoded_bytes, memory)
+            .scan_known_range(key, self.encoded_bytes, 0..self.encoded_bytes, memory)
             .await?;
         let block = TimeSeriesBlock::decode(lease.as_slice())?;
         let reservation = memory.reserve(block.estimated_memory_bytes())?;
@@ -204,7 +222,7 @@ impl PersistedTimeSeriesStore {
     pub fn append_entry(&mut self, entry: PersistedTimeSeriesBlock) -> Result<()> {
         entry.validate()?;
         if let Some(existing) = self.blocks.iter_mut().find(|b| b.block_id == entry.block_id) {
-            if existing.key != entry.key
+            if existing.source != entry.source
                 || existing.encoded_bytes != entry.encoded_bytes
                 || existing.row_count != entry.row_count
                 || existing.created_at != entry.created_at
@@ -242,7 +260,7 @@ impl PersistedTimeSeriesStore {
         let zone_map = block.to_zone_map(&zone_map_salt, labels, units);
         let entry = PersistedTimeSeriesBlock {
             block_id,
-            key,
+            source: BlockSource::Object(key),
             encoded_bytes: len as u64,
             row_count: block.len(),
             created_at: committed_at,
@@ -642,21 +660,6 @@ impl PersistedTimeSeriesStore {
             entry.compact_through(floor);
         }
     }
-
-    /// Merges two stores by `block_id`, combining any additional MVCC retraction deltas for matching blocks.
-    pub fn merge_with(&self, other: &Self) -> Self {
-        let mut merged = self.clone();
-        for entry in &other.blocks {
-            if let Some(existing) = merged.blocks.iter_mut().find(|b| b.block_id == entry.block_id) {
-                for (ver, bm) in entry.retractions.deltas() {
-                    existing.retractions.record_delta(*ver, bm.clone());
-                }
-            } else {
-                merged.blocks.push(entry.clone());
-            }
-        }
-        merged
-    }
 }
 
 /// Identifies one `valid: "instant"` series within a table and place.
@@ -686,6 +689,12 @@ pub struct InstantSeriesStats {
 /// Durable WAL / log-fold delta for MVCC `valid: "instant"` series mutations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InstantSeriesDelta {
+    Transaction {
+        version: Version,
+        registrations: Vec<TableRef>,
+        edits: Vec<Edit>,
+        closed_units: BTreeSet<UnitDigest>,
+    },
     RegisterTable {
         table: TableRef,
     },
@@ -708,6 +717,15 @@ impl Schema for InstantSeriesDelta {
 
     fn encode(&self) -> Result<Vec<u8>> {
         let kind = match self {
+            Self::Transaction { version, registrations, edits, closed_units } =>
+                delta_wire::Kind::Transaction(delta_wire::Transaction {
+                    version: version.0,
+                    registrations: registrations.iter().map(|table| delta_wire::RegisterTable {
+                        schema: table.schema.clone(), table: table.table.clone(),
+                    }).collect(),
+                    edits: edits.iter().map(encode_edit).collect(),
+                    closed_units: closed_units.iter().map(|unit| unit.0.to_vec()).collect(),
+                }),
             Self::RegisterTable { table } => {
                 if table.schema.is_empty() || table.table.is_empty() {
                     return Err(invalid("InstantSeriesDelta table requires non-empty schema and table names"));
@@ -745,6 +763,13 @@ impl Schema for InstantSeriesDelta {
         let msg = proto::InstantSeriesDelta::decode(bytes).map_err(malformed)?;
         let kind = msg.kind.ok_or_else(|| invalid("InstantSeriesDelta missing kind"))?;
         match kind {
+            delta_wire::Kind::Transaction(tx) => Ok(Self::Transaction {
+                version: Version(tx.version),
+                registrations: tx.registrations.into_iter().map(|reg| decode_table_ref(reg.schema, reg.table)).collect::<Result<_>>()?,
+                edits: tx.edits.into_iter().map(decode_edit).collect::<Result<_>>()?,
+                closed_units: tx.closed_units.into_iter().map(|bytes| bytes.try_into().map(UnitDigest)
+                    .map_err(|_| invalid("Invalid closed series unit"))).collect::<Result<_>>()?,
+            }),
             delta_wire::Kind::RegisterTable(reg) => {
                 let table = decode_table_ref(reg.schema, reg.table)?;
                 Ok(Self::RegisterTable { table })
@@ -782,7 +807,7 @@ impl Schema for InstantSeriesDelta {
 /// recovery, checkpoint restore, fork inheritance, and in-place restore.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InstantSeriesManifest {
-    pub registered_tables: BTreeSet<TableRef>,
+    pub registered_tables: BTreeMap<TableRef, Version>,
     pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
 }
 
@@ -796,7 +821,7 @@ impl InstantSeriesManifest {
     }
 
     pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
-        self.registered_tables.contains(table)
+        self.registered_tables.contains_key(table)
     }
 
     pub fn series_store(&self, key: &InstantSeriesKey) -> Option<&PersistedTimeSeriesStore> {
@@ -807,19 +832,56 @@ impl InstantSeriesManifest {
     pub fn object_keys(&self) -> BTreeSet<ObjectKey> {
         self.series
             .values()
-            .flat_map(|store| store.blocks().iter().map(|b| b.key.clone()))
+            .flat_map(|store| store.blocks().iter().filter_map(|b| match &b.source {
+                BlockSource::Object(key) => Some(key.clone()),
+                BlockSource::Inline(_) => None,
+            }))
             .collect()
     }
 
     /// Deterministically applies one durable [`InstantSeriesDelta`].
     pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
         match delta {
+            InstantSeriesDelta::Transaction { version, registrations, edits, closed_units } => {
+                let mut next = self.clone();
+                for table in registrations {
+                    next.registered_tables.entry(table.clone()).or_insert(*version);
+                }
+                let mut reductions = BTreeMap::new();
+                for edit in edits {
+                    let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+                    if !edit.valid() || !next.is_instant_series_table(&key.table) {
+                        return Err(invalid("Invalid or unregistered series edit"));
+                    }
+                    reductions.entry(key).or_insert_with(Reduction::default).push(&edit.op);
+                }
+                for (key, reduction) in reductions {
+                    if let Some(store) = next.series.get_mut(&key) {
+                        for block in &mut store.blocks {
+                            if block.created_at >= *version { return Err(invalid("Series transaction is out of order")); }
+                            let mask = block.samples()?.iter().enumerate()
+                                .filter(|(_, sample)| reduction.masks(sample.at_micros))
+                                .map(|(i, _)| i as u32).collect::<RoaringBitmap>();
+                            block.retract_at(*version, mask)?;
+                        }
+                    }
+                    if !reduction.append.is_empty() {
+                        let samples = reduction.append.into_values().collect::<Vec<_>>();
+                        let block = PersistedTimeSeriesBlock::from_samples(*version, &samples)?;
+                        next.series.entry(key).or_default().append_entry(block)?;
+                    }
+                }
+                next.record_edits(*version, edits);
+                if !closed_units.is_empty() { next = next.rewrite_excluding(closed_units)?; }
+                *self = next;
+                Ok(())
+            }
             InstantSeriesDelta::RegisterTable { table } => {
-                self.registered_tables.insert(table.clone());
+                self.registered_tables.entry(table.clone()).or_insert(Version(0));
                 Ok(())
             }
             InstantSeriesDelta::AppendBlock { key, block } => {
-                self.registered_tables.insert(key.table.clone());
+                self.registered_tables.entry(key.table.clone()).or_insert(block.created_at);
                 self.series.entry(key.clone()).or_default().append_entry(block.clone())
             }
             InstantSeriesDelta::RetractBlock { key, delta } => {
@@ -858,13 +920,14 @@ impl InstantSeriesManifest {
             })
             .collect();
         Self {
-            registered_tables: self.registered_tables.clone(),
+            registered_tables: self.registered_tables.iter().filter(|(_, at)| **at <= cut).map(|(key, at)| (key.clone(), *at)).collect(),
             series,
         }
     }
 
     /// Rewinds this manifest in place to `cut` (used on in-place restore).
     pub fn rewind(&mut self, cut: Version) {
+        self.registered_tables.retain(|_, at| *at <= cut);
         self.series.retain(|_, store| {
             store.rewind(cut);
             !store.is_empty()
@@ -1078,7 +1141,7 @@ impl InstantSeriesCatalog {
 
     /// Marks `table` as a native `valid: "instant"` time-series table and returns the durable delta.
     pub fn register_table(&self, table: TableRef) -> InstantSeriesDelta {
-        self.manifest.write().registered_tables.insert(table.clone());
+        self.manifest.write().registered_tables.entry(table.clone()).or_insert(Version(0));
         InstantSeriesDelta::RegisterTable { table }
     }
 
@@ -1152,7 +1215,7 @@ impl InstantSeriesCatalog {
         let zone_map = block.to_zone_map(&zone_map_salt, &effective_labels, units);
         let entry = PersistedTimeSeriesBlock {
             block_id,
-            key: obj_key,
+            source: BlockSource::Object(obj_key),
             encoded_bytes: len as u64,
             row_count: block.len(),
             created_at: committed_at,
@@ -1424,11 +1487,12 @@ impl InstantSeriesCatalog {
 
 fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::InstantSeriesManifest> {
     let mut registered_tables = Vec::with_capacity(manifest.registered_tables.len());
-    for table in &manifest.registered_tables {
+    for (table, registered_at) in &manifest.registered_tables {
         if table.schema.is_empty() || table.table.is_empty() {
             return Err(invalid("InstantSeriesManifest table requires non-empty schema and table names"));
         }
         registered_tables.push(manifest_wire::TableName {
+            registered_at: registered_at.0,
             schema: table.schema.clone(),
             table: table.table.clone(),
         });
@@ -1455,10 +1519,10 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
 }
 
 fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSeriesManifest> {
-    let mut registered_tables = BTreeSet::new();
+    let mut registered_tables = BTreeMap::new();
     for entry in msg.registered_tables {
         let table = decode_table_ref(entry.schema, entry.table)?;
-        if !registered_tables.insert(table) {
+        if registered_tables.insert(table, Version(entry.registered_at)).is_some() {
             return Err(invalid("InstantSeriesManifest repeats a registered table"));
         }
     }
@@ -1483,7 +1547,10 @@ fn encode_block_entry(block: &PersistedTimeSeriesBlock) -> Result<manifest_wire:
         .map_err(|_| invalid("PersistedTimeSeriesBlock row_count exceeds u32"))?;
     Ok(manifest_wire::BlockEntry {
         block_id: block.block_id.to_vec(),
-        object_key: block.key.as_str().to_owned(),
+        source: Some(match &block.source {
+            BlockSource::Object(key) => manifest_wire::block_entry::Source::ObjectKey(key.as_str().to_owned()),
+            BlockSource::Inline(bytes) => manifest_wire::block_entry::Source::Inline(bytes.to_vec()),
+        }),
         encoded_bytes: block.encoded_bytes,
         row_count,
         created_at: block.created_at.0,
@@ -1506,8 +1573,10 @@ fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeS
         .block_id
         .try_into()
         .map_err(|_| invalid("PersistedTimeSeriesBlock block_id must be 32 bytes"))?;
-    let key = ObjectKey::new(entry.object_key)
-        .map_err(|e| invalid(format!("Invalid PersistedTimeSeriesBlock object key: {e}")))?;
+    let source = match entry.source.ok_or_else(|| invalid("Missing series block source"))? {
+        manifest_wire::block_entry::Source::ObjectKey(key) => BlockSource::Object(ObjectKey::new(key)?),
+        manifest_wire::block_entry::Source::Inline(bytes) => BlockSource::Inline(bytes.into()),
+    };
     let zone_map_salt: [u8; 32] = entry
         .zone_map_salt
         .try_into()
@@ -1536,7 +1605,7 @@ fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeS
     let retractions = VersionedRetractions::decode_exact(&entry.versioned_retractions)?;
     let block = PersistedTimeSeriesBlock {
         block_id,
-        key,
+        source,
         encoded_bytes: entry.encoded_bytes,
         row_count: entry.row_count as usize,
         created_at: Version(entry.created_at),
@@ -1935,5 +2004,138 @@ mod tests {
             catalog.point_at(&storage, &memory, &series_key, to_retract[0], Version(8), &ZoneMapQuery::unrestricted(), None).await.unwrap(),
             None
         );
+    }
+}
+
+fn encode_sample(row: &Sample) -> proto::instant_series_edit::Sample {
+    proto::instant_series_edit::Sample {
+        at_micros: row.at_micros, label: row.label.clone(), value: row.value.clone(),
+        units: row.units.iter().cloned().collect(), accepted_micros: row.accepted_micros,
+        expires_micros: row.expires_micros, expires_after_micros: row.expires_after_micros,
+    }
+}
+
+fn decode_sample(row: proto::instant_series_edit::Sample) -> Result<Sample> {
+    if !row.units.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err(invalid("Noncanonical sample unit set"));
+    }
+    Ok(Sample {
+        at_micros: row.at_micros, label: row.label, value: row.value, units: row.units.into_iter().collect(),
+        accepted_micros: row.accepted_micros, expires_micros: row.expires_micros, expires_after_micros: row.expires_after_micros,
+    })
+}
+
+pub fn encode_edit(edit: &Edit) -> proto::InstantSeriesEdit {
+    use proto::instant_series_edit::{Op as Wire, Span};
+    proto::InstantSeriesEdit {
+        schema: edit.table.schema.clone(), table: edit.table.name.clone(),
+        place: edit.place.clone(), series_id: edit.series_id.clone(),
+        key_payload: edit.key_payload.clone(), label: edit.label.clone(),
+        op: Some(match &edit.op {
+            Op::Put(row) => Wire::Put(encode_sample(row)),
+            Op::Point(t) => Wire::PointMicros(*t),
+            Op::Span { from, to } => Wire::Span(Span { from_micros: *from, to_micros: *to }),
+        }),
+    }
+}
+
+pub fn decode_edit(wire: proto::InstantSeriesEdit) -> Result<Edit> {
+    use proto::instant_series_edit::Op as Wire;
+    let edit = Edit {
+        table: rtdb_typed::model::TableName::new(&wire.schema, &wire.table).ok_or_else(|| invalid("Invalid series table"))?,
+        place: wire.place, series_id: wire.series_id, key_payload: wire.key_payload, label: wire.label,
+        op: match wire.op.ok_or_else(|| invalid("Missing series operation"))? {
+            Wire::Put(row) => Op::Put(decode_sample(row)?),
+            Wire::PointMicros(t) => Op::Point(t),
+            Wire::Span(span) => Op::Span { from: span.from_micros, to: span.to_micros },
+        },
+    };
+    if !edit.valid() { return Err(invalid("Malformed instant series operation")); }
+    Ok(edit)
+}
+
+impl PersistedTimeSeriesBlock {
+    /// Inline blocks are part of the same immutable log decision as their ordinary rows.
+    /// No upload, mutable object pointer or second commit is needed to recover an acknowledged edit.
+    pub fn from_samples(created_at: Version, samples: &[Sample]) -> Result<Self> {
+        if samples.is_empty() || !samples.windows(2).all(|pair| pair[0].at_micros < pair[1].at_micros) {
+            return Err(invalid("A transaction block requires distinct ordered instants"));
+        }
+        let values = samples.iter().map(|row| row.value.as_slice()).collect::<Vec<_>>();
+        let labels = samples.iter().map(|row| row.label.as_slice()).collect::<Vec<_>>();
+        let metadata = samples.iter().map(|row| {
+            let mut fields = encode_sample(row);
+            fields.value.clear();
+            fields.label.clear();
+            fields.at_micros = 0;
+            fields.encode_to_vec()
+        }).collect::<Vec<_>>();
+        let block = TimeSeriesBlock::from_columns(samples.iter().map(|row| row.at_micros).collect(), vec![
+            ("value".into(), TimeSeriesColumn::from_bytes(&values)?),
+            ("label".into(), TimeSeriesColumn::from_bytes(&labels)?),
+            ("metadata".into(), TimeSeriesColumn::from_bytes(&metadata)?),
+        ])?;
+        let bytes = block.encode()?;
+        // Equal payloads committed twice are different MVCC incarnations.
+        let block_id = TimeSeriesBlock::content_block_id(&[&created_at.0.to_be_bytes()[..], &bytes[..]].concat());
+        let zone_map_salt = derive_zone_map_salt(&block_id);
+        // A mixed page with unbound rows must never acquire an all-rows-bound certificate.
+        let units = if samples.iter().any(|row| row.units.is_empty()) { Vec::new() } else {
+            samples.iter().flat_map(|row| &row.units).map(|unit| UnitDigest::of(unit).0).collect()
+        };
+        Ok(Self {
+            block_id, created_at, encoded_bytes: bytes.len() as u64, row_count: samples.len(),
+            source: BlockSource::Inline(bytes.into()), zone_map_salt,
+            zone_map: block.to_zone_map(&zone_map_salt, &labels, &units),
+            retractions: VersionedRetractions::empty(),
+        })
+    }
+
+    pub fn samples(&self) -> Result<Vec<Sample>> {
+        let BlockSource::Inline(bytes) = &self.source else { return Err(invalid("Expected a transaction block")); };
+        let block = TimeSeriesBlock::decode(bytes)?;
+        if block.len() != self.row_count || !block.timestamps().windows(2).all(|pair| pair[0] < pair[1]) {
+            return Err(invalid("Invalid transaction block dimensions"));
+        }
+        block.timestamps().iter().enumerate().map(|(i, t)| {
+            let column = |name| match block.column(name).and_then(|values| values.get(i)) {
+                Some(TimeSeriesValueRef::Bytes(bytes)) => Ok(bytes),
+                _ => Err(invalid("Missing binary sample column")),
+            };
+            let mut row = decode_sample(proto::instant_series_edit::Sample::decode(column("metadata")?).map_err(malformed)?)?;
+            row.value = column("value")?.to_vec();
+            row.label = column("label")?.to_vec();
+            row.at_micros = *t;
+            Ok(row)
+        }).collect()
+    }
+}
+
+impl InstantSeriesDelta {
+    pub fn require_cut(&self, cut: rtdb_value::coord::TimedCut) -> Result<()> {
+        let Self::Transaction { version, edits, .. } = self else {
+            return Err(invalid("Only transaction series sections may enter history"));
+        };
+        if *version != cut.basis.version() || edits.iter().any(|edit| matches!(&edit.op,
+            Op::Put(row) if row.accepted_micros != Some(cut.system_time.0) || row.expires_after_micros.is_some()
+                || row.expires_micros.is_some_and(|end| end <= cut.system_time.0)))
+        {
+            return Err(invalid("Series transaction stamp differs from the ordered cut"));
+        }
+        Ok(())
+    }
+
+    pub fn admit(
+        &self, admitted: &rtdb_history::admission::AdmittedSchemas, inventory: &rtdb_history::admission::SchemaInventory,
+    ) -> Result<rtdb_history::admission::AdmittedSchemas> {
+        let mut next = admitted.clone();
+        for (family, id) in [(Self::NAME, Self::ID), (InstantSeriesManifest::NAME, InstantSeriesManifest::ID),
+            (crate::sections::TxBatch::NAME, crate::sections::TxBatch::ID)]
+        {
+            if !next.schemas().any(|entry| entry == (family, id)) {
+                next = next.apply(rtdb_history::admission::SchemaAdmitted::from_single(family, id), inventory)?;
+            }
+        }
+        Ok(next)
     }
 }

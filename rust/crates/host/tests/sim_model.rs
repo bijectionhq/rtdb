@@ -1732,6 +1732,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                     backfill: None,
                 }],
                 indexes: Vec::new(),
+                instant_series: false,
                 valid_time: false,
                 expires: false,
                 place_by: None,

@@ -35,6 +35,7 @@ fn schema() -> TableDef {
             },
         ],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: true,
         expires: true,
         place_by: None,
@@ -806,6 +807,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
             },
         ],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: true,
         expires: true,
         place_by: None,
@@ -994,6 +996,7 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
     // Legacy Query.Staged protobuf fallback still decodes identically.
     let mut legacy_q = wire_q.clone();
     legacy_q.staged = Some(proto::query::Staged {
+        instant_series: Vec::new(),
         additions: vec![encode::typed_row_to_wire(&staged_row)],
         retractions: vec![proto::query::staged::Key {
             id: Bytes::from_static(b"retracted-id"),

@@ -250,6 +250,16 @@ pub(in crate::transact) fn check_record(
             }).collect();
             let mut applied_globals = super::super::Metadata::default();
             applied_globals.set_globals(writes);
+            applied_globals.set_instant_series(receipt.basis.version(), writes, &tx.effects);
+            let requested = ops.iter().filter_map(|op| match op {
+                adapter::Mutation::InstantSeries(edit) => Some(edit.at_commit(receipt.system_time.0)),
+                _ => None,
+            });
+            if !applied_globals.same_instant_series(&tx.metadata)
+                || !requested.eq(tx.metadata.instant_edits().iter().cloned().map(Some))
+            {
+                return Err(invalid_record());
+            }
             if applied_globals.globals() != tx.metadata.globals()
                 || applied_globals.globals().map(|changes| &changes.0) != (!declared.is_empty()).then_some(&declared)
             {
@@ -263,7 +273,7 @@ pub(in crate::transact) fn check_record(
                     removed.table_ref() == *table && row.as_slice() == key,
                 adapter::Write::Drop(dropped) => dropped.table_ref() == *table,
                 adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. }
-                | adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } | adapter::Write::SetGlobal { .. } => false,
+                | adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } | adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => false,
             });
             if !cancelled.iter().all(|ended| removes(&ended.address.key.table, &ended.address.key.bytes)) {
                 return Err(invalid_record());

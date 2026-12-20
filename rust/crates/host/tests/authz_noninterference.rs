@@ -491,6 +491,7 @@ fn typed_definition(name: &str, visibility: TypedVisibility) -> TableDef {
             name: TYPED_TEXT_INDEX.into(),
             kind: IndexKind::Text { column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new() },
         }).into_iter().collect(),
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,

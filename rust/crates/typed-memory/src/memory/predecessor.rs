@@ -328,6 +328,18 @@ impl ErasedUnits for PredecessorView<'_> {
 }
 
 impl Predecessor for PredecessorView<'_> {
+    fn require_series_labels(
+        &self, edit: &rtdb_typed::instant::Edit, visibility: &DecisionVisibility,
+    ) -> Result<(), Refusal> {
+        let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
+        if let Some(rows) = self.db.state.instant_series.get(&key)
+            && rows.values().any(|(_, row)| edit.op.covers(row.at_micros) && !visibility.admits_write_label(&row.label))
+        {
+            return Err(Refusal::ProtectedRowUnreadable);
+        }
+        Ok(())
+    }
+
     fn arm_observations_loaded(&self, branch: rtdb_typed::submit::Branch) -> bool { self.observed_arm == Some(branch) }
 
     fn binding_time(&self) -> BindingTime { self.binding_time }

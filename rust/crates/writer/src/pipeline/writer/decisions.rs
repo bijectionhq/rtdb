@@ -1903,6 +1903,7 @@ mod tests {
             table: typed_items_table(),
             columns: vec![col("value", ColumnType::Binary), col("count", ColumnType::Int64)],
             indexes: vec![IndexDef { name: "by_val".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,

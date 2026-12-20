@@ -366,6 +366,9 @@ impl CheckedEntry {
             None => previous.clone(),
         };
         if let Some(EntryBatch::Application(_)) = &self.batch {
+            if let Some(edit) = sections.decode_section::<rtdb_fold_persisted::history::InstantSeriesDelta>()? {
+                next = edit.admit(&next, inventory)?;
+            }
             if let Some(edit) = sections.decode_section::<SetGlobals>()? { next = edit.admit(&next, inventory)?; }
             if let Some(edit) = sections.decode_section::<OwnerCounterEdit>()? { next = edit.admit(&next, inventory)?; }
         }
@@ -1975,6 +1978,7 @@ impl Committed {
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::FenceEdits as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::GenerationFloorSection as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::history::InstantSeriesDelta as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::SetGlobals as rtdb_value::schema::Schema>::NAME
                 | <rtdb_format::event::EventAdmission as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ReactionRetirements as rtdb_value::schema::Schema>::NAME

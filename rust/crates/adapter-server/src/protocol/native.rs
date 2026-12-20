@@ -689,6 +689,7 @@ fn lower_mutations(
                 row.bound_debits = lower_bound_debits(&mutation.bound_debits)?;
                 Ok(tx::Mutation::PutBound { table, row, bindings: binding_refs(&bound.bindings)? })
             }
+            Some(Op::InstantSeries(edit)) => Ok(tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?)),
             Some(Op::DeleteRow(delete)) => {
                 let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
                 Ok(tx::Mutation::Delete {
@@ -924,7 +925,7 @@ mod tests {
         let table = TableName::new("app", "records").unwrap();
         let another = TableName::new("app", "other").unwrap();
         let def = TableDef {
-            table: table.clone(), columns: vec![], indexes: vec![], valid_time: true, expires: true, place_by: None,
+            table: table.clone(), columns: vec![], indexes: vec![], instant_series: false, valid_time: true, expires: true, place_by: None,
             domain: None,
         };
         let generation = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 2 };

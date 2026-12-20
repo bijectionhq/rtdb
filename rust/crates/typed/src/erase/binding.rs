@@ -149,6 +149,7 @@ pub fn definition() -> TableDef {
                 kind: IndexKind::Ordered { columns: vec![SUBJECT.into(), ISSUED.into(), UNIT.into()] },
             },
         ],
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: Some(PlaceBy::place()),

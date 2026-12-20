@@ -282,6 +282,34 @@ message TableDef {
   // The dependency domain the table's rows belong to, fixed with the definition like place_by: a define that adds,
   // changes or drops it is refused. Omission: the table's writes advance no domain.
   DomainDecl domain = 9;
+  bool instant_series = 10;
+}
+
+// One ordered operation. A put replaces the point, even when the value is identical.
+message InstantSeriesEdit {
+  message Sample {
+    sint64 at_micros = 1;
+    bytes value = 2;
+    bytes label = 3;
+    repeated bytes units = 4;
+    optional sint64 expires_micros = 5;
+    optional sint64 accepted_micros = 6;
+    optional sint64 expires_after_micros = 7;
+  }
+  message Span {
+    sint64 from_micros = 1;
+    optional sint64 to_micros = 2;
+  }
+  Table table = 1;
+  bytes place = 2;
+  bytes series_id = 3;
+  oneof op {
+    Sample put = 4;
+    sint64 point_micros = 5;
+    Span span = 6;
+  }
+  bytes key_payload = 7;
+  bytes label = 8;
 }
 
 // A table's dependency domain: every committed write of the table's rows advances the domain's epoch (StructuralEpochs).

@@ -316,6 +316,7 @@ fn mutations_to_wire<'a>(
                     _ => Op::Put(put),
                 }
             }
+            Mutation::InstantSeries(edit) => Op::InstantSeries(super::instant_edit_to_wire(edit)),
             Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), units: units_to_wire(units) }),
             Mutation::Add(add) => Op::Add(add_to_wire(add)),
             Mutation::Erase(erase) => Op::Erase(proto::EraseUnits {
@@ -494,7 +495,7 @@ fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Byt
         Ok(ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None })
     }).collect::<Result<_, Status>>()?;
     let layout = TableDef {
-        table: table.clone(), columns, indexes: Vec::new(), valid_time: true, expires: true, place_by: None,
+        table: table.clone(), columns, indexes: Vec::new(), instant_series: false, valid_time: true, expires: true, place_by: None,
         domain: None,
     };
     rows::encode_submit(&layout, puts)

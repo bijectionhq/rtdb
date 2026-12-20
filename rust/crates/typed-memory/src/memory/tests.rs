@@ -563,6 +563,7 @@ fn definition() -> Mutation {
         indexes: vec![IndexDef { name: "body".into(), kind: IndexKind::Text {
             column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
         } }],
+        instant_series: false,
         valid_time: false, expires: false,
         place_by: None,
         domain: None,
@@ -1041,7 +1042,7 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
     apply(&mut db, 1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: names.iter().map(|name| ColumnDef { name: name.clone(), ty: ColumnType::Int64, nullable: true, backfill: None }).collect(),
-        indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None,
+        indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None, domain: None,
     })]);
     apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -2237,6 +2238,7 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
             ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "destination".into()] } }],
+        instant_series: false,
         valid_time: true, expires: false, place_by: None,
         domain: None,
     };
@@ -3894,6 +3896,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         indexes: ["a", "b"].map(|column| IndexDef {
             name: format!("by_{column}"), kind: IndexKind::Ordered { columns: vec![column.into()] },
         }).to_vec(),
+        instant_series: false,
         valid_time: false, expires: false, place_by: None,
         domain: None,
     };
@@ -4020,6 +4023,7 @@ fn a_column_label_count_holds_only_its_admitted_label_ranges() {
             ColumnDef { name: "kind".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_label".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "kind".into()] } }],
+        instant_series: false,
         valid_time: false, expires: false, place_by: None,
         domain: None,
     };
@@ -6242,6 +6246,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
             ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
+        instant_series: false,
         valid_time: false, expires: false, place_by: None,
         domain: None,
     };
@@ -6330,6 +6335,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
             ColumnDef { name: "member".into(), ty: ColumnType::Id, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
+        instant_series: false,
         valid_time: true, expires: false, place_by: None,
         domain: None,
     };
@@ -6421,6 +6427,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
             ColumnDef { name: "member".into(), ty: ColumnType::Id, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
+        instant_series: false,
         valid_time: true, expires: false, place_by: None,
         domain: None,
     })]);
@@ -6597,6 +6604,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
             ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
+        instant_series: false,
         valid_time: false, expires: false, place_by: None,
         domain: None,
     })]);
@@ -7246,6 +7254,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
             name: "by_body".into(),
             kind: IndexKind::Ordered { columns: vec!["body".into()] },
         }],
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,
@@ -7695,7 +7704,7 @@ fn state_definitions_stay_shared_across_data_commits_and_update_on_ddl() {
             def: TableDef {
                 table: governed.clone(),
                 columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-                indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None,
+                indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None, domain: None,
             },
             visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
         },
@@ -7743,12 +7752,12 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     let other_def = TableDef {
         table: other.clone(),
         columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None,
+        indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None, domain: None,
     };
     let timed_def = TableDef {
         table: timed.clone(),
         columns: vec![ColumnDef { name: "tag".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: Vec::new(), valid_time: false, expires: true, place_by: None, domain: None,
+        indexes: Vec::new(), instant_series: false, valid_time: false, expires: true, place_by: None, domain: None,
     };
     apply(&mut db, 1, vec![definition(), Mutation::Define(other_def), Mutation::Define(timed_def)]);
     apply(&mut db, 2, vec![
@@ -7905,6 +7914,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         table: frontiers.clone(),
         columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,
@@ -8014,6 +8024,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
         table: timeline.clone(),
         columns: vec![ColumnDef { name: "price".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: true,
         expires: false,
         place_by: None,
@@ -8107,6 +8118,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         table: timeline.clone(),
         columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: true,
         expires: false,
         place_by: None,
@@ -8243,6 +8255,7 @@ mod costed_join_plan_stats {
                 name: "by_k".into(),
                 kind: IndexKind::Ordered { columns: vec!["k".into()] },
             }],
+            instant_series: false,
             valid_time,
             expires: false,
             place_by: None,
@@ -8669,4 +8682,47 @@ fn an_embedded_pin_released_before_acquire_stays_closed_and_refuses_late_acquire
     let late_sibling = db.pin_feed(FeedPinRequest { until: Timestamp(300), ..hold(3) }, b"holder", armed, Timestamp(103)).unwrap_err();
     assert_eq!(late_sibling.code.name, rtdb_value::error::PIN_CONFLICT);
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 3)).is_none());
+}
+
+#[test]
+fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let name = TableName::new("app", "samples").unwrap();
+    let def = Mutation::Define(TableDef {
+        table: name.clone(), instant_series: true, valid_time: true, expires: true,
+        columns: ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into(), indexes: vec![], place_by: None, domain: None,
+    });
+    let sample = |byte, accepted_micros| Mutation::InstantSeries(Edit {
+        table: name.clone(), place: vec![1], series_id: vec![2], label: vec![1], key_payload: vec![],
+        op: Op::Put(Sample {
+            at_micros: 4, accepted_micros, expires_after_micros: Some(10), expires_micros: None,
+            value: vec![byte], label: vec![1], units: [b"unit/s".to_vec()].into(),
+        }),
+    });
+    assert!(matches!(apply(&mut db, 1, vec![definition(), def]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 2, vec![put(1, "kept", b"subject"), sample(3, None), sample(4, None)]),
+        Evidence::Applied { .. }));
+    let key = (name.clone(), vec![1], vec![2]);
+    let (version, row) = &db.state.instant_series[&key][&4];
+    assert_eq!(*version, db.cut().basis.version());
+    assert_eq!(row.value, [4]);
+    assert_eq!(row.expires_micros, Some(db.cut().system_time.0 + 10));
+    let before = Arc::clone(&db.state);
+    let request = Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
+        guards: Vec::new(), alternative: None, within: None,
+        ops: vec![sample(5, None), put(2, "never", b"subject"), sample(6, Some(77))],
+    };
+    let result = db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3));
+    let cause = match result {
+        Err(cause) | Ok(Evidence::Refused(cause)) => cause,
+        _ => panic!("a caller cannot stamp a sample"),
+    };
+    assert!(matches!(cause.site_and_cause().1, Refusal::InvalidMutation { mutation: 2 }));
+    assert_eq!(db.state.instant_series, before.instant_series);
+    assert_eq!(db.state.tables[&table()].rows.len(), before.tables[&table()].rows.len());
 }

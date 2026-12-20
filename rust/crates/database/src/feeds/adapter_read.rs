@@ -187,6 +187,7 @@ impl AdapterRows {
         read_typed_columnar_with_zone_map_stats(head, storage, queries, at, scope, record_answers, work).await
     }
 
+    #[cfg(test)]
     pub(crate) fn instant_series_zone_map_query(
         scope: &ReaderScope,
         valid: rtdb_typed::filter::ValidSelect,
@@ -1231,6 +1232,7 @@ pub(crate) fn build_zone_map_query(
 
 /// Constructs a [`rtdb_format::zone_map::ZoneMapQuery`] for `valid: "instant"` time-series reads
 /// from the reader's clearance scope, valid-time selector, and active closed erasure units.
+#[cfg(test)]
 pub(crate) fn build_instant_series_zone_map_query(
     scope: &ReaderScope,
     valid: rtdb_typed::filter::ValidSelect,
@@ -5786,6 +5788,7 @@ mod columnar_read_tests {
                 ColumnDef { name: "tag".into(), ty: ColumnType::Binary, nullable: true, backfill: None },
             ],
             indexes: Vec::new(),
+            instant_series: false,
             valid_time: true,
             expires: true,
             place_by: None,
@@ -6031,6 +6034,7 @@ mod columnar_read_tests {
                 backfill: None,
             }],
             indexes: Vec::new(),
+            instant_series: false,
             valid_time: true,
             expires: false,
             place_by: None,
@@ -6419,6 +6423,7 @@ mod covering_scan_tests {
                 name: "by_status_amount".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into(), "amount".into()] },
             }],
+            instant_series: false,
             valid_time: true,
             expires: true,
             place_by: None,
@@ -7181,6 +7186,7 @@ mod covering_scan_tests {
                 name: "by_status_amount".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into(), "amount".into()] },
             }],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,
@@ -7579,6 +7585,7 @@ mod covering_scan_tests {
                 name: "by_status_amount".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into(), "amount".into()] },
             }],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,
@@ -8006,6 +8013,7 @@ mod covering_scan_tests {
                     name: "by_k".into(),
                     kind: IndexKind::Ordered { columns: vec!["k".into()] },
                 }],
+                instant_series: false,
                 valid_time,
                 expires: false,
                 place_by: None,
@@ -8214,6 +8222,7 @@ mod covering_scan_tests {
                 ColumnDef { name: "payload".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
             ],
             indexes: Vec::new(),
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,
@@ -8907,6 +8916,7 @@ mod covering_scan_tests {
                 ColumnDef { name: "score".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
             ],
             indexes: vec![],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,

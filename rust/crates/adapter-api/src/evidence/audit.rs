@@ -548,6 +548,7 @@ mod tests {
                 col("vec", ColumnType::Vector { dims: 2 }),
                 col("loc", ColumnType::Point),
             ],
+            instant_series: false,
             valid_time: true,
             expires: true,
             indexes: Vec::new(),

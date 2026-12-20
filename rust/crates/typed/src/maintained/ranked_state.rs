@@ -5690,6 +5690,7 @@ mod tests {
                 name: "by_status".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into()] },
             }],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,
@@ -6402,7 +6403,7 @@ mod tests {
                 columns: vec![ColumnDef {
                     name: "reference".into(), ty: ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: vec![], valid_time: false, expires: false, place_by: None, domain: None,
+                indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None, domain: None,
             },
             uncovered_fields: BTreeSet::new(), added: BTreeMap::new(), staged: Vec::new(),
         }
@@ -6806,6 +6807,7 @@ mod tests {
                 name: "by_head_seq".into(),
                 kind: IndexKind::Ordered { columns: vec!["head_key".into(), "seq".into()] },
             }],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,
@@ -7143,6 +7145,7 @@ mod tests {
                 ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
             ],
             indexes: vec![],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,

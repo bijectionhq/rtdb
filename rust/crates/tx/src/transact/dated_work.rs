@@ -54,7 +54,8 @@ impl ResolvedTransact {
             fingerprint: self.fingerprint,
         };
         let decision = TimedCut { basis: self.receipt.basis, system_time: self.receipt.system_time };
-        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest).collect();
+        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest)
+            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();
         let (admissions, admit_before) = admit(request, founder, decision, &written, evidence)?.into_parts();
         self.check_unit_mints(&admissions).map_err(|_| Refusal::Malformed)?;
         self.dated_units = admissions;
@@ -72,7 +73,8 @@ impl ResolvedTransact {
         {
             return Err(invalid_record());
         }
-        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest).collect();
+        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest)
+            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();
         if admissions.iter().any(|admission| {
             admission.founder() != first.founder() || admission.origin().basis != self.receipt.basis
                 || admission.origin().system_time != self.receipt.system_time || admission.expires_at() != first.expires_at()

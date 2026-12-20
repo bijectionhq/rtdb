@@ -24,6 +24,7 @@ pub fn definition(table: TableName) -> TableDef {
         table,
         columns: vec![ColumnDef { name: PAYLOAD.into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: vec![],
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: Some(PlaceBy::place()),

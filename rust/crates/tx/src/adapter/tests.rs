@@ -147,6 +147,7 @@ fn def() -> TableDef {
             ColumnDef { name: "balance".to_owned(), ty: ColumnType::Int64, nullable: true, backfill: None },
         ],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,
@@ -793,6 +794,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         indexes: vec![rtdb_typed::model::IndexDef {
             name: "by_part".to_owned(), kind: rtdb_typed::model::IndexKind::Ordered { columns: vec!["part".to_owned()] },
         }],
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,

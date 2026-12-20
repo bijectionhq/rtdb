@@ -11,6 +11,8 @@
 //! differ from the ones its staging builds.
 
 use prost::Message;
+use rtdb_fold_persisted::history::InstantSeriesDelta;
+use rtdb_typed::instant::Edit;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, ReactionRetirements, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
@@ -40,6 +42,7 @@ pub struct Metadata {
     generation_floors: Option<GenerationFloorSection>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
+    instant_series: Option<InstantSeriesDelta>,
     owner_counter_edit: Option<OwnerCounterEdit>,
     custody_edep: Option<CustodyEdep>,
 }
@@ -64,11 +67,11 @@ impl Metadata {
 
     pub(crate) fn has_non_staging_edits(&self) -> bool {
         !self.defines.is_empty() || self.hold.is_some() || self.fence_edits.is_some()
-            || self.set_globals.is_some() || self.owner_counter_edit.is_some()
+            || self.set_globals.is_some() || self.instant_series.is_some() || self.owner_counter_edit.is_some()
     }
 
     pub(super) fn set_custody_edep(&mut self, cover: Option<u64>, effects: &[Effect]) {
-        self.custody_edep = cover.filter(|_| writes_edep(effects)).map(CustodyEdep);
+        self.custody_edep = cover.filter(|_| writes_edep(effects) || !self.instant_edits().is_empty()).map(CustodyEdep);
     }
 
     pub fn generation_floors(&self) -> Option<&GenerationFloors> {
@@ -83,6 +86,37 @@ impl Metadata {
 
     pub(super) fn set_owner_counter_edit(&mut self, edit: Option<OwnerCounterEdit>) {
         self.owner_counter_edit = edit;
+    }
+
+    pub fn instant_edits(&self) -> &[Edit] {
+        match &self.instant_series {
+            Some(InstantSeriesDelta::Transaction { edits, .. }) => edits,
+            _ => &[],
+        }
+    }
+
+    pub fn instant_units(&self) -> impl Iterator<Item = &Vec<u8>> {
+        self.instant_edits().iter().filter_map(Edit::units).flatten()
+    }
+
+    pub(super) fn set_instant_series(&mut self, version: Version, writes: &[rtdb_typed::submit::Write], effects: &[Effect]) {
+        use rtdb_typed::submit::Write;
+        let mut registrations = Vec::new();
+        let mut edits = Vec::new();
+        for write in writes {
+            match write {
+                Write::Define { def, .. } if def.instant_series => registrations.push(def.table.table_ref()),
+                Write::InstantSeries(edit) => edits.push(edit.clone()),
+                _ => {}
+            }
+        }
+        let closed_units = crate::record_effect::closed_by(effects).into_iter().collect::<std::collections::BTreeSet<_>>();
+        self.instant_series = (!registrations.is_empty() || !edits.is_empty() || !closed_units.is_empty())
+            .then_some(InstantSeriesDelta::Transaction { version, registrations, edits, closed_units });
+    }
+
+    pub(super) fn same_instant_series(&self, other: &Self) -> bool {
+        self.instant_series == other.instant_series
     }
 
     pub fn sets_globals(&self) -> bool { self.set_globals.is_some() }
@@ -140,6 +174,10 @@ impl Metadata {
             let folded = edits.fold(head.fence_floors(), head.head().basis.version())?;
             head = head.with_fence_floors(folded.register);
         }
+        if let Some(delta) = &self.instant_series {
+            delta.require_cut(head.head())?;
+            head = head.apply_instant_series_delta(delta)?;
+        }
         if let Some(changes) = &self.set_globals {
             head = head.with_set_globals(changes)?;
         }
@@ -165,6 +203,7 @@ impl Metadata {
             generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
+            instant_series: self.instant_series.clone(),
             owner_counter_edit: self.owner_counter_edit.clone(),
             custody_edep: self.custody_edep.clone(),
             text_erase: None,
@@ -199,6 +238,7 @@ impl Metadata {
             generation_floors: self.generation_floors.as_ref().map(owner_section).transpose()?,
             fence_edits: self.fence_edits.as_ref().map(owner_section).transpose()?,
             set_globals: self.set_globals.as_ref().map(owner_section).transpose()?,
+            instant_series: self.instant_series.as_ref().map(owner_section).transpose()?,
             owner_counter_edit: self.owner_counter_edit.as_ref().map(owner_section).transpose()?,
         })
     }
@@ -240,6 +280,7 @@ impl Metadata {
             generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
             fence_edits: message.fence_edits.map(owner_section_of).transpose()?,
             set_globals: message.set_globals.map(owner_section_of).transpose()?,
+            instant_series: message.instant_series.map(owner_section_of).transpose()?,
             owner_counter_edit: message.owner_counter_edit.map(owner_section_of).transpose()?,
             custody_edep: None,
         };
@@ -317,6 +358,7 @@ pub struct MetadataSections {
     generation_floors: Option<GenerationFloorSection>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
+    instant_series: Option<InstantSeriesDelta>,
     owner_counter_edit: Option<OwnerCounterEdit>,
     custody_edep: Option<CustodyEdep>,
     pub(super) text_erase: Option<TextEraseCorrections>,
@@ -346,6 +388,7 @@ impl MetadataSections {
             generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
+            instant_series: self.instant_series.clone(),
             owner_counter_edit: self.owner_counter_edit.clone(),
             custody_edep: self.custody_edep.clone(),
         })
@@ -358,6 +401,7 @@ impl MetadataSections {
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
         if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
         if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?.into_untyped()); }
+        if let Some(delta) = &self.instant_series { sections.push(Framed::encode(delta)?.into_untyped()); }
         if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?.into_untyped()); }
         if let Some(edit) = &self.owner_counter_edit { sections.push(Framed::encode(edit)?.into_untyped()); }
         if let Some(stamp) = &self.custody_edep { sections.push(Framed::encode(stamp)?.into_untyped()); }
@@ -375,6 +419,7 @@ impl MetadataSections {
             generation_floors: entry.decode_section()?,
             fence_edits: entry.decode_section()?,
             set_globals: entry.decode_section()?,
+            instant_series: entry.decode_section()?,
             owner_counter_edit: entry.decode_section()?,
             custody_edep: entry.decode_section()?,
             text_erase: entry.decode_section()?,
@@ -395,6 +440,15 @@ fn writes_edep(effects: &[Effect]) -> bool {
 impl ResolvedTransact {
     /// Checks every owner section the record carries beside its batch against the decision it records.
     pub(super) fn check_owner_sections(&self) -> Result<()> {
+        if let Some(delta) = &self.metadata.instant_series {
+            delta.require_cut(rtdb_value::coord::TimedCut { basis: self.receipt.basis, system_time: self.receipt.system_time })?;
+            if matches!(self.receipt.outcome, super::Outcome::Refused { .. }) { return Err(invalid_record()); }
+        }
+        if self.adapter_frame.is_none() {
+            let mut expected = Metadata::default();
+            expected.set_instant_series(self.receipt.basis.version(), &[], &self.effects);
+            if !self.metadata.same_instant_series(&expected) { return Err(invalid_record()); }
+        }
         self.check_write_admission()?;
         self.check_reaction_retirements()
     }
@@ -414,7 +468,7 @@ impl ResolvedTransact {
     }
 
     fn check_write_admission(&self) -> Result<()> {
-        let carries_events = self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some())
+        let carries_events = (!self.metadata.instant_edits().is_empty() || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()))
             && !matches!(self.receipt.outcome, super::Outcome::Refused { .. });
         if !carries_events {
             return if self.write_admission.is_none() { Ok(()) } else { Err(invalid_record()) };
@@ -436,7 +490,7 @@ impl ResolvedTransact {
 
     pub(super) fn check_custody_edep_binding(&self) -> Result<()> {
         let admitted = self.request.as_ref().map(super::CanonicalRequest::custody_edep).transpose()?.flatten();
-        let expected = admitted.filter(|_| writes_edep(&self.effects) && !matches!(self.receipt.outcome, super::Outcome::Refused { .. }));
+        let expected = admitted.filter(|_| (writes_edep(&self.effects) || !self.metadata.instant_edits().is_empty()) && !matches!(self.receipt.outcome, super::Outcome::Refused { .. }));
         if self.custody_edep() != expected {
             return Err(invalid_record());
         }
@@ -446,7 +500,7 @@ impl ResolvedTransact {
     pub(super) fn check_custody_edep(&self) -> Result<()> {
         let resolution = self.receipt_namespace == Some(crate::request::resolution_namespace());
         if self.custody_edep().is_some()
-            && (!writes_edep(&self.effects) || matches!(self.receipt.outcome, super::Outcome::Refused { .. })
+            && (!writes_edep(&self.effects) && self.metadata.instant_edits().is_empty() || matches!(self.receipt.outcome, super::Outcome::Refused { .. })
                 || (self.adapter_frame.is_none() && !resolution))
         {
             return Err(invalid_record());
@@ -587,6 +641,7 @@ impl EntryBatch {
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
             if (entry.section(CustodyEdep::NAME).is_some() && entry.section(rtdb_history::lineage::Restored::NAME).is_none()
                     && entry.section(EdepHeadRestore::NAME).is_none())
+                || entry.section(InstantSeriesDelta::NAME).is_some()
                 || entry.section(OwnerCounterEdit::NAME).is_some() || entry.section(EventAdmission::NAME).is_some()
                 || entry.section(ReactionRetirements::NAME).is_some()
             {

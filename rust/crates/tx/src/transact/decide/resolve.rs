@@ -63,6 +63,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let Decided { mut metadata, mut effects } = candidate.into_decided();
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
     let dependency = view.head.snapshot().lineage_erasures().custody_edep(resolution.erase.issuer, resolution.erase.position);
+    metadata.set_instant_series(Version(position), &[], &effects);
     metadata.set_custody_edep(dependency, &effects);
     let receipt = Receipt {
         key: key.key.clone(),

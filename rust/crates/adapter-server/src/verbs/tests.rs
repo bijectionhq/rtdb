@@ -1563,6 +1563,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     let selection = rtdb_adapter_api::typed::selection(&at_home()).unwrap();
     let definition = TableDef {
         table: selection.table.clone(), columns: Vec::new(), indexes: Vec::new(),
+        instant_series: false,
         valid_time: false, expires: false, place_by: None,
         domain: None,
     };
@@ -2417,6 +2418,7 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
         table: TableName::new("app", "items").unwrap(),
         columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: true,
         expires: true,
         place_by: None,

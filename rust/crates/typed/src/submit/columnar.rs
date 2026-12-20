@@ -71,6 +71,7 @@ impl ColumnarSubmitBatch {
             },
             columns,
             indexes: Vec::new(),
+            instant_series: false,
             valid_time: true,
             expires: true,
             place_by: None,

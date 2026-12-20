@@ -167,6 +167,7 @@ macro_rules! writer_case_helpers {
                 table: adapter_table(),
                 columns: vec![column("value", ColumnType::Binary), column(rtdb_format::census::COUNTER_FIELD, ColumnType::Int64)],
                 indexes: Vec::new(),
+                instant_series: false,
                 valid_time: false,
                 expires: false,
                 place_by: None,

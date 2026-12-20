@@ -699,6 +699,8 @@ impl IndexHead {
                 self.fence_floors.0 = enrolled.fold(&self.fence_floors.0, incarnation)?;
             }
             IndexFamily::InstantSeriesDelta(delta) => {
+                delta.require_cut(self.cut)?;
+                self.admitted = delta.admit(&self.admitted, inventory)?;
                 self.instant_series.apply_delta(&delta)?;
             }
             // SHARD-v2 R60 P1 K-a: home logged that P2′ holds at `through`⁺; the carries at or below it fold, never prune.
@@ -1156,7 +1158,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if system_time.is_none() && entry.section(TxBatch::NAME).is_some() {
             return Err(invalid("A transaction batch section requires a committed entry system time"));
         }
-        if (entry.section(FenceEdits::NAME).is_some() || entry.section(SetGlobals::NAME).is_some())
+        if (entry.section(InstantSeriesDelta::NAME).is_some() || entry.section(FenceEdits::NAME).is_some() || entry.section(SetGlobals::NAME).is_some())
             && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Global edits require their ordered transaction batch"));
         }

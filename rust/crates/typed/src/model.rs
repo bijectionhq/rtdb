@@ -665,6 +665,7 @@ pub struct TableDef {
     pub table: TableName,
     pub columns: Vec<ColumnDef>,
     pub indexes: Vec<IndexDef>,
+    pub instant_series: bool,
     /// The table uses native valid time.
     pub valid_time: bool,
     /// The table uses `_expires`.
@@ -689,6 +690,7 @@ impl TableDef {
     pub fn evolution(&self, current: &TableDef) -> Result<TableDef, String> {
         let table = &self.table;
         if self.table != current.table { return Err(format!("Table {table} cannot evolve {}", current.table)); }
+        if self.instant_series != current.instant_series { return Err(format!("Table {table} cannot change storage kind")); }
         if self.valid_time != current.valid_time { return Err(format!("Table {table} cannot change whether it keeps valid time")); }
         if current.expires && !self.expires { return Err(format!("Table {table} cannot remove its lifetime")); }
         if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }
@@ -741,6 +743,14 @@ impl TableDef {
 
     /// Distinct names, valid types, and indexes over existing columns of a fitting type.
     pub fn validate(&self) -> Result<(), String> {
+        if self.instant_series && (!self.valid_time || !(self.columns.len() == 2 || self.columns.len() == 3
+                && self.column("accepted_micros").is_some_and(|c| c.ty == ColumnType::Int64 && c.nullable && c.backfill.is_none()))
+            || ["value", "label"].iter().any(|name| !self.column(name).is_some_and(|column|
+                column.ty == ColumnType::Binary && !column.nullable && column.backfill.is_none()))
+            || !self.indexes.is_empty() || self.domain.is_some())
+        {
+            return Err(format!("Instant series {} has a fixed sample schema", self.table));
+        }
         if self.columns.len() > MAX_COLUMNS || self.indexes.len() > MAX_INDEXES {
             return Err(format!("Table {} declares too many columns or indexes", self.table));
         }
@@ -1012,6 +1022,7 @@ pub fn legal_hold_definition() -> TableDef {
             name: "by_hold".to_owned(),
             kind: IndexKind::Ordered { columns: vec!["hold".to_owned(), "source_table".to_owned(), "source_id".to_owned()] },
         }],
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,

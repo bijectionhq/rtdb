@@ -34,6 +34,9 @@ impl State {
             next.stats = stats::TableStats::rebuild(&next, &BTreeSet::new());
             tables.insert(name.clone(), Arc::new(next));
         }
+        self.instant_series.retain(|(table, place, id), _| {
+            filter.contains(&table.table_ref(), &rtdb_value::place::row_key(place, id))
+        });
         self.tables = tables;
         let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
         self.sections = self.sections.iter().filter_map(|(key, section)| {
@@ -94,6 +97,17 @@ impl State {
             }
             BatchOutcome::Refused(cause) => (batch.reclaimed_bounds(), Evidence::Refused(cause.clone())),
         };
+        let mut series = BTreeMap::new();
+        for write in writes {
+            if let Write::InstantSeries(edit) = write {
+                series.entry((edit.table.clone(), edit.place.clone(), edit.series_id.clone()))
+                    .or_insert_with(rtdb_typed::instant::Reduction::default).push(&edit.op);
+            }
+        }
+        for (key, reduction) in series {
+            let live = self.instant_series.entry(key).or_default();
+            reduction.overlay(live, |row| (batch.position(), row.clone()));
+        }
         for (ordinal, write) in writes.iter().enumerate() {
             match write {
                 Write::Define { def, lineage, visibility, uncovered_fields } => {
@@ -203,6 +217,7 @@ impl State {
                     }
                     closed.extend(units.iter().map(|unit| UnitDigest::of(unit)));
                 }
+                Write::InstantSeries(_) => {}
                 Write::SetGlobal { key, .. } => {
                     self.named_globals.insert(key.clone(), Version(at));
                     named_globals.insert(key.clone());

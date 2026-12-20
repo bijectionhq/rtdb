@@ -740,6 +740,7 @@ impl GuardedWrite {
         fn rows(ops: &[rtdb_typed::submit::Mutation]) -> BTreeSet<TableRef> {
             use rtdb_typed::submit::Mutation;
             ops.iter().filter_map(|op| match op {
+                Mutation::InstantSeries(edit) => Some(edit.table.table_ref()),
                 Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
                 | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => Some(table.table_ref()),
                 _ => None,

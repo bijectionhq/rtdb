@@ -186,7 +186,7 @@ pub(in crate::transact) fn lower(
                 });
                 entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit), is_placed, None)?;
             }
-            adapter::Write::SetGlobal { .. } => {}
+            adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
             adapter::Write::EndExpiries { table, key, expiries } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 entries(&mut ops, index::expiry_ends(table, key, expiries), None, is_placed, None)?;

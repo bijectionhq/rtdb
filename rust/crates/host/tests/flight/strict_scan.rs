@@ -105,6 +105,7 @@ impl ScanFixture {
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let definition = TableDef {
             table: TableName::new("app", "scan_rows").unwrap(), columns: vec![], indexes: vec![],
+            instant_series: false,
             valid_time: false, expires: false, place_by: (shards > 1).then(PlaceBy::place),
             domain: None,
         };

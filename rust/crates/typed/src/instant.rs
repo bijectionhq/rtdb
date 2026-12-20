@@ -1,0 +1,142 @@
+//! Ordered valid-instant edits. A reduction is local to one table, place and series.
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Sample {
+    pub at_micros: i64,
+    pub accepted_micros: Option<i64>,
+    pub expires_after_micros: Option<i64>,
+    pub expires_micros: Option<i64>,
+    pub value: Vec<u8>,
+    pub label: Vec<u8>,
+    pub units: BTreeSet<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Op {
+    Put(Sample),
+    Point(i64),
+    Span { from: i64, to: Option<i64> },
+}
+
+impl Op {
+    pub fn covers(&self, at: i64) -> bool {
+        match self {
+            Self::Put(sample) => sample.at_micros == at,
+            Self::Point(t) => *t == at,
+            Self::Span { from, to } => *from <= at && to.is_none_or(|end| at < end),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Edit {
+    pub table: TableName,
+    pub place: Vec<u8>,
+    pub series_id: Vec<u8>,
+    pub op: Op,
+    pub key_payload: Vec<u8>,
+    pub label: Vec<u8>,
+}
+
+impl Edit {
+    pub fn valid(&self) -> bool {
+        let key = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_KEY_BYTES;
+        key(&self.place) && key(&self.series_id) && key(&self.label) && match &self.op {
+            Op::Put(row) => row.label == self.label && !(row.expires_after_micros.is_some() && row.expires_micros.is_some()) && admitted_row_units(&row.units)
+                && row.units.iter().all(|unit| key(unit)),
+            Op::Point(_) => true,
+            Op::Span { from, to } => to.is_none_or(|end| *from < end),
+        }
+    }
+
+    pub fn at_commit(&self, time: i64) -> Option<Self> {
+        if !self.valid() { return None; }
+        let mut edit = self.clone();
+        if let Op::Put(row) = &mut edit.op {
+            if row.accepted_micros.replace(time).is_some() { return None; }
+            if let Some(offset) = row.expires_after_micros.take() {
+                row.expires_micros = Some(time.checked_add(offset)?);
+            }
+        }
+        Some(edit)
+    }
+
+    pub fn units(&self) -> Option<&BTreeSet<Vec<u8>>> {
+        match &self.op {
+            Op::Put(row) => Some(&row.units),
+            Op::Point(_) | Op::Span { .. } => None,
+        }
+    }
+}
+
+/// Disjoint inclusive ranges avoid needing a successor for i64::MAX.
+#[derive(Default, Debug)]
+pub struct Reduction {
+    removed: BTreeMap<i64, i64>,
+    pub append: BTreeMap<i64, Sample>,
+}
+
+impl Reduction {
+    pub fn push(&mut self, op: &Op) {
+        let (mut first, mut last) = match op {
+            Op::Point(at) => (*at, *at),
+            Op::Put(row) => (row.at_micros, row.at_micros),
+            Op::Span { from, to } => {
+                if to.is_some_and(|end| end <= *from) { return; }
+                (*from, to.map_or(i64::MAX, |end| end - 1))
+            }
+        };
+        // Remove staged rows only in this operation's extent, before coalescing old masks.
+        while let Some((&at, _)) = self.append.range(first..=last).next() {
+            self.append.remove(&at);
+        }
+        if let Op::Put(row) = op { self.append.insert(first, row.clone()); }
+        if let Some((&start, &end)) = self.removed.range(..=first).next_back()
+            && end >= first
+        {
+            first = start;
+        }
+        while let Some((&start, &end)) = self.removed.range(first..=last).next() {
+            last = last.max(end);
+            self.removed.remove(&start);
+        }
+        self.removed.insert(first, last);
+    }
+
+    pub fn masks(&self, at: i64) -> bool {
+        self.removed.range(..=at).next_back().is_some_and(|(_, end)| at <= *end)
+    }
+
+    pub fn overlay<T>(&self, live: &mut BTreeMap<i64, T>, mut staged: impl FnMut(&Sample) -> T) {
+        live.retain(|at, _| !self.masks(*at));
+        live.extend(self.append.iter().map(|(at, row)| (*at, staged(row))));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staged_order_masks_old_rows_but_not_later_puts() {
+        let put = |at_micros, byte| Op::Put(Sample {
+            at_micros, accepted_micros: None, expires_after_micros: None, expires_micros: None, value: vec![byte], label: vec![byte], units: [vec![byte]].into(),
+        });
+        let mut reduction = Reduction::default();
+        for op in [put(1, 1), Op::Span { from: 1, to: Some(3) }, put(2, 2), put(2, 3),
+            Op::Point(1), Op::Span { from: i64::MAX, to: None }, put(i64::MAX, 4)]
+        {
+            reduction.push(&op);
+        }
+        let mut live = BTreeMap::from([(1, 0), (2, 0), (3, 0), (i64::MAX, 0)]);
+        reduction.overlay(&mut live, |row| row.value[0]);
+        assert_eq!(live, [(2, 3), (3, 0), (i64::MAX, 4)].into());
+        assert_eq!(reduction.append[&2].units, [vec![3]].into());
+        assert_eq!(reduction.append[&2].label, vec![3]);
+    }
+}

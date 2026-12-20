@@ -1483,6 +1483,7 @@ fn notes_definition() -> rtdb_typed::submit::Mutation {
         table: notes(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,

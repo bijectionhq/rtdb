@@ -403,6 +403,7 @@ pub struct EraseUnits {
 /// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.data.v1` names it (`Mutation.op`).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Mutation {
+    InstantSeries(crate::instant::Edit),
     /// Create a table or evolve its definition while keeping its rows. The accepted definition ends its stages.
     Define(TableDef),
     DefineGoverned { def: TableDef, visibility: rtdb_value::labels::Visibility },
@@ -870,6 +871,7 @@ pub fn row_addresses<'a>(
             Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => {
                 rows.insert((table.clone(), row_key(place, id)));
             }
+            Mutation::InstantSeries(edit) => { rows.insert((edit.table.clone(), row_key(&edit.place, &edit.series_id))); }
             Mutation::RowDeadline(edit) => {
                 if let Some(table) = edit.address.key.typed_table() {
                     rows.insert((table, edit.address.key.bytes.to_vec()));
@@ -894,6 +896,7 @@ pub fn new_units<'a>(
         match op {
             Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => units.extend(row.units.iter().cloned()),
             Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
+            Mutation::InstantSeries(edit) => units.extend(edit.units().into_iter().flatten().cloned()),
             Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),
             Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => {
                 units.insert(crate::erase::hold_unit(&hold.id));
@@ -912,6 +915,7 @@ pub fn validate_unit_ids<'a>(
         Mutation::Put { row, .. } => Some(&row.units),
         Mutation::PutBound { row, .. } => Some(&row.units),
         Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
+        Mutation::InstantSeries(edit) => edit.units(),
         Mutation::Add(add) => Some(&add.units_on_create),
         Mutation::Erase(erase) => Some(&erase.units),
         _ => None,
@@ -1086,6 +1090,7 @@ impl Submit {
                         tables.insert(crate::erase::binding::attachment_table());
                     }
                 }
+                Mutation::InstantSeries(edit) => { tables.insert(edit.table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::ExpireIndexStage(expiry) => { tables.insert(expiry.table.clone()); }
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
@@ -1159,6 +1164,7 @@ impl Submit {
         self.all_ops().filter_map(|op| match op {
             Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } =>
                 Some((table.clone(), Some(row_key(place, id)))),
+            Mutation::InstantSeries(_) => None,
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
@@ -1659,6 +1665,10 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     }
     fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor;
     fn label_column(&self, table: &TableName) -> Option<&str>;
+    /// Check every live label the edit would displace, including a put's implicit point removal.
+    fn require_series_labels(
+        &self, _edit: &crate::instant::Edit, _visibility: &rtdb_value::labels::DecisionVisibility,
+    ) -> Result<(), Refusal> { Err(Refusal::EvidenceUnavailable) }
     fn receipt(&self, principal: &Digest, key: &RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
@@ -1848,6 +1858,7 @@ pub struct ExpiredEvent {
 /// One typed write a decided batch makes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Write {
+    InstantSeries(crate::instant::Edit),
     /// Records the definition, with the table's [`Lineage`].
     Define { def: TableDef, lineage: Lineage, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
     Drop(TableName),
@@ -1893,7 +1904,7 @@ impl Write {
         match self {
             Self::Put { table, row } => Some((table, row.key())),
             Self::Delete { table, key, .. } | Self::Erase { table, key, .. } => Some((table, key.clone())),
-            Self::Define { .. } | Self::Drop(_) | Self::EndExpiries { .. } | Self::FoldExpired { .. } | Self::SetGlobal { .. } => None,
+            Self::Define { .. } | Self::Drop(_) | Self::EndExpiries { .. } | Self::FoldExpired { .. } | Self::SetGlobal { .. } | Self::InstantSeries(_) => None,
         }
     }
 }

@@ -463,3 +463,17 @@ The memory snapshot, signed guard observations, family indexes and application e
 They do not model distributed reads, quorum publication, configured hosted perpetual-answer retention or recovery from durable media.
 An independent history must fix the first refusal's time and position before losing its reply and advancing the head.
 Agreement between two callers of decide_receipt would also hold if both projected the latest head.
+
+### Instant-series writes
+
+Define registers an instant table in the same decision as its typed definition.
+Submit carries ordered point puts, point removals and half-open span removals alongside ordinary mutations.
+The judge admits the address, label and units and stamps each put at the transaction time.
+The transaction derives a series section from its admitted writes and closures, and replay checks that section against the decision.
+The hosted head has no independently writable series catalog.
+
+For each series the reducer removes staged puts in the current extent before merging it into the predecessor mask.
+It retains a sorted map of surviving puts, including a replacement at the largest signed instant without constructing a successor.
+The persisted fold applies masks to predecessor blocks before appending the survivors at the decision version.
+The memory store and staged selection use the same reduction.
+An unsettled submission still requires resolution through the original receipt.

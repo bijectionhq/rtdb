@@ -1429,3 +1429,28 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A Flight SQL service or session node operating in sealed stateless analytical reader mode holds no writer tenure or Logkeeper write seat and refuses all DML, update, transaction-begin, and bulk-ingest requests with `rtdb.session/read-only-tx`.
 -- A retained application batch covered by the opened root is checked without repeating its effects.
 -- Its receipt must be original and name the same database and the stream-mapped decision version, exactly as for an uncovered batch.
+
+-- Project one mixed decision onto an ordinary effect and one series instant.
+-- A put or point retraction covers its instant and a span covers from inclusive to exclusive, with an absent upper bound unbounded.
+-- A put replaces the whole sample including its label, units, expiry and acceptance time.
+-- The last covering operation wins in request order for both the staged overlay and the accepted decision.
+-- Staging neither supplies the acceptance stamp nor changes history.
+entity InstantSeriesDecision {
+    cut: history/Cut
+    accepted: Boolean
+    ordinary_applied: Boolean
+    series_applied: Boolean
+    previously_live: Boolean
+    covered: Boolean
+    last_cover_is_put: Boolean
+    live_count: Integer
+}
+
+invariant OneInstantPerMixedDecision {
+    for decision in InstantSeriesDecision:
+        decision.ordinary_applied = decision.accepted
+        decision.series_applied = decision.accepted
+        decision.live_count = 0 or decision.live_count = 1
+        (decision.accepted and decision.covered) implies ((decision.live_count = 1) = decision.last_cover_is_put)
+        (not decision.accepted or not decision.covered) implies ((decision.live_count = 1) = decision.previously_live)
+}

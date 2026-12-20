@@ -430,7 +430,7 @@ mod tests {
         let tables = BTreeMap::from([(table.clone(), Defined::fresh(TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: Vec::new(), valid_time: false, expires: false,
+            indexes: Vec::new(), instant_series: false, valid_time: false, expires: false,
             place_by: None,
             domain: None,
         }))]);

@@ -42,6 +42,7 @@ impl Adapter {
             table: table.clone(),
             columns: vec![],
             indexes: vec![],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,

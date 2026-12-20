@@ -1062,6 +1062,7 @@ mod tests {
             table: TableName::new("app", "parts").unwrap(),
             columns: vec![ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
             indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
+            instant_series: false,
             valid_time: false,
             expires: false,
             place_by: None,

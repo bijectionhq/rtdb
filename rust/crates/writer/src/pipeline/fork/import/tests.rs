@@ -255,7 +255,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     let definition = typed(DATABASE, 1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
-        indexes: vec![], valid_time: false, expires: false, place_by: Some(PlaceBy::place()), domain: None,
+        indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: Some(PlaceBy::place()), domain: None,
     })]);
     issuer.apply_transaction(&definition).await.unwrap();
     issuer.flush_writer().flush().await.unwrap().unwrap();

@@ -3,6 +3,7 @@ syntax = "proto3";
 package rtdb.tx;
 
 import "owner_counters.proto";
+import "instant_series.proto";
 
 import "registers.proto";
 import "fence_edits.proto";
@@ -694,6 +695,7 @@ message TransactionMetadata {
   optional OwnerSection fence_edits = 6;
   optional OwnerSection set_globals = 7;
   optional OwnerSection owner_counter_edit = 8;
+  optional OwnerSection instant_series = 9;
 }
 
 // A resolved transaction: its canonical request's fingerprint, receipt, metadata and effects, the ordered admission
@@ -920,6 +922,7 @@ message TypedTableDef {
   repeated string uncovered_fields = 9;
   // The table's dependency domain (rtdb_value::domain::DomainDecl), absent for a table that declares none.
   optional TypedDomainDecl domain = 10;
+  bool instant_series = 11;
 }
 
 message TypedDomainDecl {
@@ -1387,6 +1390,7 @@ message Mutation {
     ExpireIndexStage expire_index_stage = 20;
     rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
     rtdb.fold.OwnerCounterSettlement settle_owner_counter = 22;
+    rtdb.fold.InstantSeriesEdit instant_series = 24;
   }
   repeated BoundDebit bound_debits = 23;
 }
@@ -1865,6 +1869,7 @@ message Write {
     EndExpiries end_expiries = 7;
     SetGlobal set_global = 9;
     FoldedExpiry folded_expiry = 8;
+    rtdb.fold.InstantSeriesEdit instant_series = 10;
   }
 }
 

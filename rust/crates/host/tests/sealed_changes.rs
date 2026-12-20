@@ -123,6 +123,7 @@ fn define() -> adapter::Mutation {
         table: table(),
         columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: Vec::new(),
+        instant_series: false,
         valid_time: false,
         expires: false,
         place_by: None,
@@ -1310,6 +1311,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         table: registry.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: vec![IndexDef { name: "members".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
+        instant_series: false,
         valid_time: false, expires: false, place_by: None,
         domain: None,
     })]).await;

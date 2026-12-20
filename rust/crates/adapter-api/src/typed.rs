@@ -361,6 +361,7 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
             };
             Ok(IndexDef { name: index.name.clone(), kind })
         }).collect::<Result<_, Status>>()?,
+        instant_series: def.instant_series,
         valid_time: def.valid_time,
         expires: def.expires,
         place_by: def.place_by.as_ref().map(|_| PlaceBy::place()),
@@ -435,6 +436,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
                 _ => Vec::new(),
             },
         }).collect(),
+        instant_series: def.instant_series,
         valid_time: def.valid_time,
         expires: def.expires,
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
@@ -1440,3 +1442,42 @@ mod round_trip;
 
 mod submit_refusal;
 pub use submit_refusal::{submit_cut_to_wire, submit_refusal_to_wire};
+
+pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed::instant::Edit, Status> {
+    use proto::instant_series_edit::Op as Wire;
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    let op = match wire.op.as_ref().ok_or_else(|| invalid("missing series operation"))? {
+        Wire::Put(row) => {
+            let units = row.units.iter().map(|unit| unit.to_vec()).collect::<std::collections::BTreeSet<_>>();
+            if units.len() != row.units.len() { return Err(invalid("duplicate sample unit")); }
+            Op::Put(Sample { at_micros: row.at_micros, expires_micros: row.expires_micros,
+                accepted_micros: row.accepted_micros, expires_after_micros: row.expires_after_micros, value: row.value.to_vec(), label: row.label.to_vec(), units })
+        }
+        Wire::PointMicros(t) => Op::Point(*t),
+        Wire::Span(span) => Op::Span { from: span.from_micros, to: span.to_micros },
+    };
+    let edit = Edit {
+        table: table(wire.table.as_ref())?, place: wire.place.to_vec(), series_id: wire.series_id.to_vec(), op,
+        key_payload: wire.key_payload.to_vec(), label: wire.label.to_vec(),
+    };
+    if !edit.valid() { return Err(invalid("invalid instant series edit")); }
+    Ok(edit)
+}
+
+pub fn instant_edit_to_wire(edit: &rtdb_typed::instant::Edit) -> proto::InstantSeriesEdit {
+    use proto::instant_series_edit::{Op as Wire, Sample, Span};
+    use rtdb_typed::instant::Op;
+    proto::InstantSeriesEdit {
+        table: Some(table_to_wire(&edit.table)), place: edit.place.clone().into(), series_id: edit.series_id.clone().into(),
+        key_payload: edit.key_payload.clone().into(), label: edit.label.clone().into(),
+        op: Some(match &edit.op {
+            Op::Put(row) => Wire::Put(Sample {
+                at_micros: row.at_micros, expires_micros: row.expires_micros,
+                accepted_micros: row.accepted_micros, expires_after_micros: row.expires_after_micros, value: row.value.clone().into(), label: row.label.clone().into(),
+                units: row.units.iter().cloned().map(Into::into).collect(),
+            }),
+            Op::Point(t) => Wire::PointMicros(*t),
+            Op::Span { from, to } => Wire::Span(Span { from_micros: *from, to_micros: *to }),
+        }),
+    }
+}

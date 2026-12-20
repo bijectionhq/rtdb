@@ -588,6 +588,25 @@ pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<b
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {
+    fn require_series_labels(
+        &self, edit: &rtdb_typed::instant::Edit, visibility: &rtdb_value::labels::DecisionVisibility,
+    ) -> std::result::Result<(), Refusal> {
+        use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
+        let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+        let Some(store) = self.view.meta().instant_series().series_store(&key) else { return Ok(()); };
+        let cut = self.head.cut.through;
+        for block in store.blocks().iter().filter(|block| block.created_at <= cut) {
+            for (i, sample) in block.samples().map_err(|_| Refusal::EvidenceUnavailable)?.iter().enumerate() {
+                if edit.op.covers(sample.at_micros) && !block.retractions.is_retracted_at(i as u32, cut)
+                    && !visibility.admits_write_label(&sample.label)
+                {
+                    return Err(Refusal::ProtectedRowUnreadable);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn arm_observations_loaded(&self, branch: adapter::Branch) -> bool { self.observed_arm == Some(branch) }
 
     fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { self.binding_time }

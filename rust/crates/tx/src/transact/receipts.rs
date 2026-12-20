@@ -216,6 +216,7 @@ impl ResolvedTransact {
     pub(super) fn bind_receipt_units(&mut self, set: &ReadSet) -> Result<()> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let mut entries = set.dependencies();
+        entries.extend(self.metadata.instant_units().cloned());
         for effect in &self.effects {
             match effect {
                 Effect::Put { table, cells, .. } if *table != receipts =>
