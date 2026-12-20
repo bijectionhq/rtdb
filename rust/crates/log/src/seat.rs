@@ -207,7 +207,7 @@ impl LeaseSend {
 
 /// Identity of one physical capability, independent of the retained read tail.
 /// A weak reference pins the allocation identity without retaining retired segments.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Opening {
     segment: SegmentId,
     fence: std::sync::Weak<AtomicBool>,
@@ -1308,7 +1308,7 @@ impl Seat {
         let mut pacing = crate::retry::Backoff::new();
         loop {
             let Some(writer) = held.as_ref() else { return Ok(LivePath::Fence) };
-            let timer = crate::time::RoundTimer::start(log.monotonic.as_ref());
+            let timer = logkeeper_contract::effects::RoundTimer::start(log.monotonic.as_ref()).map_err(crate::time::unwitnessed);
             let settled = writer.settle_live().await;
             match settled {
                 Ok(LiveSettlement::Resumed { through }) => {

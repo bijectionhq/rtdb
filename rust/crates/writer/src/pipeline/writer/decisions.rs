@@ -111,6 +111,11 @@ impl GroupTime {
         sample: &mut Option<Self>, database: &WriterCore, request: &GuardedWrite, epoch: WriterEpoch,
         prepared: Option<&mut Prefetched>,
     ) -> Result<(rtdb_log::Witnessed, Timestamp)> {
+        // A reservation is spent on this attempt, including a cache hit,
+        // an epoch refusal or cancellation during the ordered challenge.
+        let reservation = prepared.and_then(|reads| {
+            reads.witness.take().map(|stamp| (reads.mark.generation, stamp))
+        });
         let seat = database.db_log.seat().ok_or_else(no_writer)?;
         database.require_live_seat()?;
         let stand = seat.stand();
@@ -124,9 +129,11 @@ impl GroupTime {
             }
         }
         let writer = database.seat.phase.serving().ok_or_else(no_writer)?;
-        let evidence = prepared.filter(|reads| reads.mark.generation == writer.pipeline.generation())
-            .and_then(|reads| reads.witness.take())
-            .and_then(|stamp| writer.keeper_time.consume(stamp));
+        let evidence = reservation.filter(|(generation, _)| {
+            *generation == writer.pipeline.generation()
+                && request.window.not_before.is_none()
+                && rtdb_tx::time_window::TimeWindow::of(request).not_before.is_none()
+        }).and_then(|(_, stamp)| writer.keeper_time.consume(stamp));
         let (witnessed, ordered) = match evidence {
             Some(witnessed) => {
                 tracing::debug!(target: "rtdb::writer::commit", consumed_witnesses = 1u64);
@@ -1578,6 +1585,27 @@ mod tests {
         cell.at(20_000);
         keeper.witness().await.unwrap();
         assert!(keeper.consume(stale).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_lower_bound_spends_the_reservation_but_requires_ordered_time() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap().epoch;
+        let mut request = put(1, 1, "reserved");
+        let mut reads = writer.writes().prefetch_at_snapshot(&request, &VerifiedClaims::default()).await.unwrap();
+        cell.at(10_000);
+        reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
+        request.window.not_before = Some(Timestamp(10_001));
+        cell.at(20_000);
+        let mut group = None;
+        let (ordered, _) = GroupTime::acquire(&mut group, &writer, &request, epoch, Some(&mut reads)).await.unwrap();
+        assert_eq!(ordered.upper(), Timestamp(20_000 + i64::try_from(ordered.effective_bounds().max_behind_us).unwrap()));
+        assert!(reads.witness.is_none());
+        reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
+        GroupTime::acquire(&mut group, &writer, &request, epoch, Some(&mut reads)).await.unwrap();
+        assert!(reads.witness.is_none());
     }
 
     #[tokio::test]

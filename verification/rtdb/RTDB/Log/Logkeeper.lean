@@ -469,7 +469,7 @@ theorem acknowledged_range_before_cutoff
     {zones : List Nat} {zoneOf : Nat → Nat} {answers : List Answer} {nonce f elapsed rate : Nat}
     {signedAt : Answer → Int} {bad : Nat → Bool} {policy : ClockBounds}
     {origin finished cutoff : Int} {bounds : OnlineBounds}
-    (round : BoundFreshPostSyncRound H d0 before op.seg (stepTime fact.time) zones zoneOf answers nonce f elapsed rate
+    (round : BoundFreshPostSyncRound H d0 before op.seg stepTime fact.time zones zoneOf answers nonce f elapsed rate
       signedAt bad policy origin finished bounds)
     (early : bounds.latestBeginUs < cutoff) (segOf : Nat → Nat) :
     ack.gen.members.Nodup ∧
@@ -485,7 +485,7 @@ theorem acknowledged_range_before_cutoff
     bounds.policyFloor = policy ∧ bounds.bounds.Covers policy ∧
     (∀ a ∈ answers, bounds.bounds.Covers a.bounds) := by
   obtain ⟨distinct, ⟨w, lt, durable⟩, _, unique, _, floorEq, covers, signed⟩ :=
-    effective_append_durable_round injective ack round.toFreshPostSyncRound early segOf
+    effective_append_durable_round injective ack (round.toFreshPostSyncRound ack.stepTimeMono) early segOf
   have same := unique sent digest
   obtain ⟨ti, installed⟩ := ack.installed injective
   refine ⟨distinct, ⟨w, lt, ?_⟩,

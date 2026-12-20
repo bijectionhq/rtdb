@@ -83,6 +83,9 @@
 -- Replacing the stand starts an independent round sequence even when only the retained tail changes.
 -- A closed refresh intake can subscribe once for its fixed member count.
 -- It can draw at most that many single-use intervals from the verified round.
+-- Each subscription carries the elected sender's opening, writer epoch and original suspend-counting port.
+-- Consumption on a replaced port or epoch refuses even if the segment and numerical readings agree.
+-- A retry starts a new measurement on the sender that actually dispatches the challenge.
 -- Preparation leaves the retained lower bound unchanged until ordered consumption.
 -- A fenced, uncertain or replaced stand or an interval below the retained lower bound requires fresh evidence.
 -- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.

@@ -23,33 +23,7 @@ use tokio::sync::{Mutex, MutexGuard, OnceCell};
 
 use crate::seat::Stand;
 
-/// Suspend-counting timer for online keeper round duration measurement (`D_meas`).
-///
-/// Retain the node's timeline for the whole challenge. Neither a scheduling
-/// tick nor a replacement process can supply the missing end of a round.
-pub(crate) struct RoundTimer<'a> {
-    clock: &'a dyn logkeeper_contract::effects::Monotonic,
-    start: Duration,
-}
-
-impl<'a> RoundTimer<'a> {
-    pub(crate) fn start(clock: &'a dyn logkeeper_contract::effects::Monotonic) -> Result<Self> {
-        let start = clock.through_suspend()
-            .ok_or_else(|| unwitnessed("no suspend-counting clock for keeper round"))?;
-        Ok(Self { clock, start })
-    }
-
-    pub(crate) fn elapsed_us(self) -> Result<u64> {
-        Self::finish(self.start, self.clock.through_suspend())
-    }
-
-    fn finish(start: Duration, end: Option<Duration>) -> Result<u64> {
-        let elapsed = end.and_then(|sample| sample.checked_sub(start))
-            .ok_or_else(|| unwitnessed("keeper round lost its suspend-counting clock"))?;
-        u64::try_from(elapsed.as_nanos().div_ceil(1_000))
-            .map_err(|_| unwitnessed("keeper round duration overflow"))
-    }
-}
+use logkeeper_contract::effects::RoundTimer;
 
 /// A keeper-witnessed `[lower, upper]` true-time interval in microseconds since
 /// the Unix epoch, already widened ONCE by explicit X-7 [`ClockBounds`]:
@@ -211,14 +185,21 @@ pub enum Due {
 /// A single-use online stamp round for a request already present when the round began.
 /// An old segment cannot keep a writer alive or authorize its successor, and a stricter
 /// clock policy floor installed before consumption is applied before releasing bounds.
-pub struct PreparedWitness {
+pub struct PreparedWitness(Arc<Stamp>);
+
+/// The elected sender owns the measurement. A follower cannot relabel
+/// it with its own epoch or clock after the waiting room closes.
+#[derive(Debug)]
+pub(crate) struct Stamp {
+    epoch: rtdb_value::coord::WriterEpoch,
+    source: Weak<dyn logkeeper_contract::effects::Monotonic>,
     opening: crate::seat::Opening,
     round: VerifiedClockRound,
 }
 
 /// A finite set of single-use intervals. Membership closes before sending the challenge.
 pub struct PreparedCohort {
-    sample: PreparedWitness,
+    sample: Arc<Stamp>,
     remaining: usize,
 }
 
@@ -227,7 +208,7 @@ impl Iterator for PreparedCohort {
 
     fn next(&mut self) -> Option<Self::Item> {
         self.remaining = self.remaining.checked_sub(1)?;
-        Some(PreparedWitness { opening: self.sample.opening.clone(), round: self.sample.round.clone() })
+        Some(PreparedWitness(self.sample.clone()))
     }
 }
 
@@ -236,7 +217,7 @@ type WaitingRoom<T> = OnceCell<Result<T>>;
 /// One monitor per stand. Only waiting callers own the room, one strong reference each.
 /// The async mutex guard hands off the physical round on both completion and cancellation.
 #[derive(Debug)]
-pub(crate) struct WitnessRounds<T = VerifiedClockRound> {
+pub(crate) struct WitnessRounds<T = Arc<Stamp>> {
     flight: Mutex<()>,
     next: parking_lot::Mutex<Weak<WaitingRoom<T>>>,
 }
@@ -298,14 +279,14 @@ impl crate::segment_log::SeatedLog {
     pub async fn prepare_cohort(&self, members: std::num::NonZeroUsize) -> Result<PreparedCohort> {
         let stand = self.stand();
         let round = self.stamp_round(&stand, members.get()).await?;
-        Ok(PreparedCohort { sample: PreparedWitness::new(&stand, round), remaining: members.get() })
+        Ok(PreparedCohort { sample: round, remaining: members.get() })
     }
 
     /// Collect evidence without changing the ordered clock on a preparation task.
     pub async fn prepare_witness(&self) -> Result<PreparedWitness> {
         let stand = self.stand();
         let round = stand.witnesses.collect(|members| self.stamp_round(&stand, members)).await?;
-        Ok(PreparedWitness::new(&stand, round))
+        Ok(PreparedWitness(round))
     }
 
     #[cfg(feature = "test-fixtures")]
@@ -313,16 +294,16 @@ impl crate::segment_log::SeatedLog {
         self.writer.stamp_rounds.load(Ordering::Relaxed)
     }
 
-    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<VerifiedClockRound> {
+    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<Arc<Stamp>> {
         debug_assert!(members > 0);
         #[cfg(feature = "test-fixtures")]
         self.writer.stamp_rounds.fetch_add(1, Ordering::Relaxed);
         if stand.segment.db() != &self.log.db {
             return Err(unwitnessed("the stamp segment belongs to another database"));
         }
-        let timer = RoundTimer::start(self.log.monotonic.as_ref())?;
+        let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
-        let round_duration_us = timer.elapsed_us()?;
+        let round_duration_us = timer.elapsed_us().map_err(unwitnessed)?;
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
         let round = stamps.verify_online_round(
@@ -333,13 +314,12 @@ impl crate::segment_log::SeatedLog {
             self.log.policy_floor(),
         ).map_err(unwitnessed)?;
         self.log.observe_clock_bounds(round.signed_bounds());
-        round.strengthen_policy(self.log.policy_floor()).map_err(unwitnessed)
-    }
-}
-
-impl PreparedWitness {
-    fn new(stand: &Arc<Stand>, round: VerifiedClockRound) -> Self {
-        Self { opening: stand.opening(), round }
+        Ok(Arc::new(Stamp {
+            opening: stand.opening(),
+            source: Arc::downgrade(&self.log.monotonic),
+            epoch: self.epoch,
+            round,
+        }))
     }
 }
 
@@ -404,10 +384,12 @@ impl KeeperTime {
     /// Consume evidence only on its original live seat and segment, re-applying the active
     /// policy floor so any stricter clock policy installed after preparation governs the witness.
     /// A concurrent lower bound survives the meet, even beyond the fresh ceiling.
-    pub fn consume(&self, sample: PreparedWitness) -> Option<Witnessed> {
+    pub fn consume(&self, PreparedWitness(sample): PreparedWitness) -> Option<Witnessed> {
         let seat = self.seat.as_ref()?;
         let stand = seat.stand();
-        if !stand.matches_opening(&sample.opening)
+        if sample.epoch != seat.epoch
+            || !sample.source.ptr_eq(&Arc::downgrade(&self.log.monotonic))
+            || !stand.matches_opening(&sample.opening)
             || stand.segment.db() != &self.log.db
             || !stand.is_current_authority()
             || seat.writer.is_withdrawn()
@@ -423,7 +405,7 @@ impl KeeperTime {
         let Some(seat) = &self.seat else { return self.witness_scope().await };
         let stand = seat.stand();
         let round = seat.stamp_round(&stand, 1).await?;
-        self.consume(PreparedWitness::new(&stand, round))
+        self.consume(PreparedWitness(round))
             .ok_or_else(|| unwitnessed("the stamp round no longer covers this opening and policy"))
     }
 
@@ -449,9 +431,9 @@ impl KeeperTime {
             return Err(unwitnessed("the requested clock policy floor is invalid"));
         }
         let requested_floor = self.log.policy_floor().join(minimum_policy);
-        let timer = RoundTimer::start(self.log.monotonic.as_ref())?;
+        let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
-        let round_duration_us = timer.elapsed_us()?;
+        let round_duration_us = timer.elapsed_us().map_err(unwitnessed)?;
         let round = witnessed.verify_online_round(
             &self.log.db.cell,
             self.log.verifier.as_ref(),
@@ -514,7 +496,7 @@ impl crate::DatabaseLog {
     /// (`Writer::settle_live`), measured by `timer`, started before the call that ran it: a measurement longer than the
     /// round only widens the interval. The round's nonce was drawn for it, so it is online evidence like a stamp round's.
     pub(crate) fn witness_settle_round(&self, segment: &SegmentRef, round: &Stamps, timer: RoundTimer<'_>) -> Result<Witnessed> {
-        let round_duration_us = timer.elapsed_us()?;
+        let round_duration_us = timer.elapsed_us().map_err(unwitnessed)?;
         if round.segment != segment.id {
             return Err(unwitnessed("the settlement round names another segment"));
         }
@@ -603,16 +585,6 @@ mod tests {
         assert_eq!(retained, Some((9, a)));
         assert_eq!(retain_floor(&mut retained, 2, b), 2);
         assert_eq!(retained, Some((2, b)));
-    }
-
-    #[test]
-    fn online_duration_requires_continuity_and_rounds_outward() {
-        let start = Duration::from_secs(8);
-        assert!(RoundTimer::finish(start, None).is_err());
-        assert!(RoundTimer::finish(start, Some(Duration::ZERO)).is_err());
-        assert!(RoundTimer::finish(start, Some(Duration::MAX)).is_err());
-        assert_eq!(RoundTimer::finish(start, Some(start)).unwrap(), 0);
-        assert_eq!(RoundTimer::finish(start, Some(start + Duration::from_nanos(1_001))).unwrap(), 2);
     }
 
     #[tokio::test]
@@ -827,6 +799,16 @@ mod tests {
         assert!(stamps.verify_online_round(
             &segment.genesis.header(), &wrong, log.verifier.as_ref(), 0, log.policy_floor(),
         ).is_err());
+        let mut replacement = seat.clone();
+        replacement.epoch = WriterEpoch(head.version.0 + 1);
+        assert!(KeeperTime::seated(&replacement).consume(seat.prepare_witness().await.unwrap()).is_none());
+        replacement.epoch = seat.epoch;
+        replacement.log.monotonic = Arc::new(logkeeper_contract::effects::Host::new());
+        let mut cohort = seat.prepare_cohort(std::num::NonZeroUsize::new(2).unwrap()).await.unwrap();
+        assert!(KeeperTime::seated(&replacement).consume(cohort.next().unwrap()).is_none());
+        assert!(KeeperTime::seated(&seat).consume(cohort.next().unwrap()).is_some());
+        assert!(cohort.next().is_none());
+
         let sample_before = seat.prepare_witness().await.unwrap();
         let baseline = KeeperTime::seated(&seat).consume(sample_before).unwrap();
         assert_eq!(baseline.clock_bounds(), ClockBounds::DEFAULT);
