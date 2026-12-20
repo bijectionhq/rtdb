@@ -73,16 +73,11 @@ impl DueRunner {
         self.config.initial_backoff.saturating_mul(1u32 << shift).min(self.config.escalation_ceiling)
     }
 
-    /// Runs `act` under the claim `held` to its end, renewing the claim every quarter of the escalation ceiling to one
-    /// ceiling ahead ([`Attempt::Renew`]), and answers the act's outcome with the claim's last successor. A claim's
-    /// successor comes due only after a ceiling without renewal, so a live act is never cut short and no other runner
-    /// fires the item while it runs, even under wall-clock skew of up to half the ceiling minus rate margin.
-    ///
-    /// `None` when a renewal finds the claim retired (the item was cleared or disposed while the act ran), or when
-    /// monotonic elapsed time since the send of the last confirmed claim/renewal (`claim_send`) exhausts the safe
-    /// lease budget (`rtdb_value::lapse::holder_lease_holds`), or when wall time reaches half the claim remaining.
-    /// Checking monotonic elapsed time from `claim_send` ensures a backwards host wall-clock jump or stalled renewal
-    /// RPC can never keep an expired claim running into a successor's tenure.
+    /// Poll the local act under the claim and schedule renewal every quarter ceiling.
+    /// A timely confirmed renewal moves the successor one ceiling ahead.
+    /// An outstanding renewal suspends polling of the act.
+    /// Retirement or exhaustion of the measured lease budget returns None without settlement.
+    /// Dropping the act releases its local permits but cannot recall a sent request.
     async fn run_claimed(
         &self,
         act: impl std::future::Future<Output = Result<FireOutcome>>,
@@ -159,15 +154,9 @@ impl DueRunner {
         }
     }
 
-    /// Fires one invitation under a claim (audit 7 S8). The claim is a [`DueRegisters::retime`] of the invitation's
-    /// generation to one escalation ceiling ahead: only the runner whose CAS retires that generation acts, so neither an
-    /// old and a new shard owner nor two tenures of one node fire it twice, and its successor stays queued, so a runner
-    /// that stops or dies mid-fire never loses it. While the act runs the runner renews its claim every quarter of the
-    /// ceiling ([`Self::run_claimed`]), so the successor never comes due while the act runs and the act is never cut
-    /// short. The act's outcome then settles the successor, re-times it for the item's next occurrence, or backs it off
-    /// toward the escalation ceiling (T34).
-    ///
-    /// [`DueRegisters::retime`]: crate::due_queue::DueRegisters::retime
+    /// Only the winner of the generation CAS enters the claimed act (audit 7 S8).
+    /// The indexed successor survives interruption and may need announcement repair.
+    /// A returned outcome still needs the move check and conditional settlement.
     pub(crate) async fn fire_work(&self, work: &DueWork, split: bool) -> Result<()> {
         let timers = self.registers.timers();
         match work.marker.kind {
@@ -339,8 +328,8 @@ impl DueRunner {
                 return self.executor.maintain(db, &MaintenanceWork::ExpireIndex(expiry)).await;
             }
             DueKind::Maintenance => {
-                // Yield an unstarted wake under saturation. Once admitted,
-                // the writer retains its permit through the entire pass.
+                // Yield an unstarted wake under saturation. The admitted local
+                // future holds this permit until return or drop, even across promotion.
                 let _permit = tokio::select! {
                     biased;
                     permit = self.wake_permits.acquire() => permit.expect("semaphore open"),

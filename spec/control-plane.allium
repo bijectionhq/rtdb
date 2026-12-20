@@ -2262,7 +2262,11 @@ rule ClaimDueInvitation {
     -- The claim carries the item's body (payload, segment subject, deadline) onto the successor, so the act reads the body from the successor, never from the retired generation, and an act that names its invitation to another process names the successor.
     -- While an act runs, its runner renews the claim every quarter of the escalation ceiling, re-timing the successor one ceiling ahead in a CAS that keeps the claim (its node, shard and re-arm) and the failure count, so the successor never comes due while a live act runs, even under wall-clock skew of up to three quarters of the ceiling.
     -- A renewal that finds the claim retired (the item was cleared or disposed), or renewals that keep failing until half the claim is left, stop the act, because the item is no longer the runner's to act on; nothing is settled.
-    -- A runner that stops or dies mid-fire renews nothing, and leaves the successor to whichever node owns its shard when the claim lapses.
+    -- The renewal cadence requires timely polling and confirmation within the clock and lease budgets.
+    -- Stopping the act here means dropping its local future.
+    -- A runner that stops or dies mid-fire initiates no further renewal.
+    -- A renewal or act sent before that cut may still apply.
+    -- On lapse the next owner must observe the indexed generation and win its own claim.
     -- An act that names its invitation to another process names the successor it was claimed under; when a renewal has since re-timed it, the other process finds that invitation no longer armed and refuses the request as not the claim's owner, and the runner re-routes the item.
     -- The act's outcome then settles the successor, re-times it for the item's next occurrence, or backs it off toward the escalation ceiling.
     -- A HoldFenceClose visit to the one-log writer settles the invitation with no work left.
