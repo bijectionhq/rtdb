@@ -34,6 +34,11 @@ pub enum KeyFamily {
 }
 
 impl KeyFamily {
+    /// Local creates and recovery transfers race retirement on this gate.
+    pub fn requires_close(self) -> bool {
+        self.sealed() || self.ships_to_recovery()
+    }
+
     pub(crate) fn ships_to_recovery(self) -> bool {
         matches!(self, Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions)
     }

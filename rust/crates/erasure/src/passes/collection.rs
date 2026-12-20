@@ -1618,7 +1618,7 @@ impl Reclamation<'_> {
                 self.storage.object_retirement().retire(store, &key).await?;
             } else {
                 // Final retirement carries no seals. Settle before losing the stored header.
-                if rtdb_unit_store::unit_name::is_unit(&key) && !probe.close(store).await? {
+                if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() && !probe.close(store).await? {
                     left = true;
                     continue;
                 }
@@ -1925,7 +1925,7 @@ impl Reclamation<'_> {
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = Claims::default();
         for (key, claims_of_key) in candidates {
-            let probe = if rtdb_unit_store::unit_name::is_unit(key) {
+            let probe = if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
                 let probe = RetirementProbe::begin(store, key).await?;
                 if collection.claims(db).await?.get(key).is_some_and(|now| now.iter().any(|claim| !claims_of_key.contains(claim))) {
                     continue;
@@ -2483,8 +2483,10 @@ impl Reclamation<'_> {
         }
         // An unresolved create may have only a claim and no listed bytes.
         // Leave its authority with orphan settlement until the send resolves.
-        if outstanding.keys().any(rtdb_unit_store::unit_name::is_unit) {
-            return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() });
+        for key in outstanding.keys() {
+            if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
+                return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() });
+            }
         }
         let mut listed = inventory.objects_and_claims;
         // A descendant can read the erase ledger and progress through the lineage's live fork edges.
@@ -2513,7 +2515,7 @@ impl Reclamation<'_> {
         let mut reached = Vec::new();
         let no_claims = Claims::default();
         for key in listed {
-            let probe = if rtdb_unit_store::unit_name::is_unit(&key) {
+            let probe = if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() {
                 Some(RetirementProbe::begin(store, &key).await?)
             } else {
                 None

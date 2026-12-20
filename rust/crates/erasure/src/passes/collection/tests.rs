@@ -685,6 +685,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     other.write(store.as_ref(), bytes).await.unwrap();
     assert!(matches!(pass.root_custody(&family, CHILD, &other_key).await.unwrap(), super::RootCustody::Held));
     assert_eq!(super::covered_image(&store, CHILD, &family.root_set).await.unwrap(), Some(cold));
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
     cell.erasure.object_retirement().retire(store.as_ref(), &key).await.unwrap();
     assert!(super::covered_image(&store, CHILD, &family.root_set).await.is_err());
     records.delete_root_register(CHILD, &cell.keeper_time(CHILD)).await.unwrap();

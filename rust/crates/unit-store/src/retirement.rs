@@ -40,12 +40,9 @@ impl ObjectRetirement {
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
-        // A root has no sealed claim. Its local creates and transfers share
-        // this gate, even when it never shipped or never became reachable.
-        if family == KeyFamily::RootOfPositions && !RetirementProbe::begin(store, key).await?.close(store).await? {
-            return Err(Anomaly::from_code(OBJECT_HELD, format!("Root {key} has an outstanding create or transfer")));
-        }
-        let target = if family.sealed() || family.ships_to_recovery() {
+        // Never sample a new revision here. The collector must close the
+        // revision it observed before checking reachability and claims.
+        let target = if family.requires_close() {
             let Some((Admission::Closed { target }, _)) = Admission::read(store, &admission_key(key)?).await? else {
                 return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no settled retirement reservation")));
             };
@@ -62,7 +59,7 @@ impl ObjectRetirement {
         }
         self.erase(key, family).await?;
         store.forget(key).await?;
-        if family.sealed() || family == KeyFamily::RootOfPositions {
+        if family.requires_close() {
             match store.head_fresh(key).await {
                 Err(Error::MissingObject(_)) => {}
                 Ok(_) => return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} remains after retirement"))),

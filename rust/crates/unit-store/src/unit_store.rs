@@ -2052,6 +2052,7 @@ mod tests {
         local.put(&key, Bytes::from_static(b"root")).await.unwrap();
         local.register_transfer(&key, history.bucket_name()).await.unwrap();
         let retirement = crate::retirement::ObjectRetirement::new(Arc::new(handle));
+        assert!(crate::retirement::RetirementProbe::begin(&local, &key).await.unwrap().close(&local).await.unwrap());
         assert!(retirement.retire(&local, &key).await.is_err());
         let mounted = local.with_recovery_history(history.clone());
         retirement.retire(&mounted, &key).await.unwrap();
@@ -2068,6 +2069,9 @@ mod tests {
         store.put(&key, body.clone()).await.unwrap();
         assert!(!probe.close(&store).await.unwrap());
         let retirement = ObjectRetirement::new(Arc::new(handle));
+        assert!(retirement.retire(&store, &key).await.is_err());
+        assert_eq!(store.read_fresh(&key).await.unwrap(), body);
+        assert!(RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
         retirement.retire(&store, &key).await.unwrap();
         let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
         let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
@@ -2087,6 +2091,7 @@ mod tests {
         let lost = Error::Remote { key: key.to_string(), message: "lost reply".into() };
         pending.answer(Some(&lost)).await.unwrap();
         store.put(&key, body).await.unwrap();
+        assert!(!crate::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
         assert!(ObjectRetirement::new(Arc::new(handle)).retire(&store, &key).await.is_err());
         assert!(store.head_fresh(&key).await.is_ok());
     }
@@ -2100,6 +2105,7 @@ mod tests {
         store.put(&key, Bytes::from_static(b"root")).await.unwrap();
         store.ship_recovery_object(&key).await.unwrap();
         let retirement = crate::retirement::ObjectRetirement::new(Arc::new(handle));
+        assert!(crate::retirement::RetirementProbe::begin(&local, &key).await.unwrap().close(&local).await.unwrap());
         assert!(retirement.retire(&local, &key).await.is_err());
         assert_eq!(&history.get(&key)[..], b"root");
         assert!(store.ship_recovery_object(&key).await.is_err());

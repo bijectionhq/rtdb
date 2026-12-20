@@ -34,6 +34,8 @@ async fn provider_retirement_erases_units_immutable_objects_and_registers_in_the
     assert!(blob.head(&full_unit, &ctx).await.is_ok());
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &unit_key).await.unwrap().close(&store).await.unwrap());
     retirement.retire(&store, &unit_key).await.unwrap();
+    assert_eq!(retirement.retire(&store, &imm_key).await.unwrap_err().code, OBJECT_HELD);
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &imm_key).await.unwrap().close(&store).await.unwrap());
     retirement.retire(&store, &imm_key).await.unwrap();
     retirement.retire(&store, &reg_key).await.unwrap();
 

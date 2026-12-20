@@ -131,12 +131,14 @@ pub(super) async fn retire_root_objects(
     for (key, root) in objects.iter().filter(|(key, _)| retired.contains(key)) {
         // An intervening observation can change the ranking and the restore basis,
         // even if the candidate itself was never retained.
+        let probe = RetirementProbe::begin(store.as_ref(), key).await?;
         if records.read_root_register(db).await?.as_ref() != Some(&registry) { break; }
         if records.claims(db).await?.contains_key(key) { continue; }
         let (edges, births) = lineage_protected_roots(store.as_ref(), db).await?;
         if let ColdRoot::Root(root) = root && (edges.contains(&root_identity(root)) || births.contains(&root_identity(root))) {
             continue;
         }
+        if !probe.close(store.as_ref()).await? { continue; }
         retirement.retire(store.as_ref(), key).await?;
         deleted += 1;
     }

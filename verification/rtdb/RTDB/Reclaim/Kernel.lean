@@ -1027,6 +1027,23 @@ theorem revision_floor {state : Nat → Gate}
       | unchanged _ => exact bound
     exact advance (steps _) ih
 
+/-- Even after an arbitrary suffix (including definite replies and reopen),
+a collector cannot close the revision sampled before this root create. -/
+theorem stale_root_close {state : Nat → Gate}
+    (steps : ∀ t, Change (state t) (state (t + 1)))
+    {sent finish revision sends : Nat}
+    (installed : state sent = .available (revision + 1) (sends + 1))
+    (later : sent ≤ finish) : closeAt revision (state finish) = false := by
+  have bound := revision_floor steps (floor := revision + 1) later
+    (by rw [installed]; exact Nat.le_refl _)
+  generalize state finish = finalGate at bound ⊢
+  cases finalGate with
+  | closed => rfl
+  | available r n =>
+    change revision + 1 ≤ r at bound
+    have different : revision ≠ r := by omega
+    cases n <;> simp [closeAt, different]
+
 /-- At the same open revision there was no intervening send or answer.
 The sampled debt is determined by the CAS preimage. -/
 theorem same_revision_debt {state : Nat → Gate}

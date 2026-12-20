@@ -373,6 +373,8 @@ rule CollectUnreachableObjects {
     -- Each unsealed root create, including a fork-staged publication, reserves a send on the transfer gate before provider work.
     -- A strict create sends once and compares occupied bytes without replaying an unknown attempt.
     -- Interrupted or unknown sends block close through reopen and independent retries.
+    -- Rank, orphan, final and disposed sweeps sample the gate before rechecking protections.
+    -- A stale close defers removal. Deletion never takes a replacement sample after those reads.
     -- Close precedes retirement and fresh absence of the root descriptor.
     -- A closed local admission authorizes no recovery deletion, even at an identical name on a mounted bucket.
     -- A registered bucket is owed even if execution stopped before the first send.
