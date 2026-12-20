@@ -1611,6 +1611,122 @@ mod tests {
     }
 
     #[test]
+    fn repaired_rankings_share_the_split_source_across_gaps_and_hidden_replacements() {
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect}, model::{F32, TextAnalyzer},
+            query::{Answer, Nearness, Projection, Query, Shape, SpatialArea, SpatialProbe}, workspace::Workspace,
+        };
+
+        let mut defined = parts();
+        defined.def.valid_mode = true.into();
+        defined.def.expires = true;
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        defined.def.columns.extend([
+            ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None },
+            ColumnDef { name: "p".into(), ty: ColumnType::Point, nullable: true, backfill: None },
+        ]);
+        let analyzer = TextAnalyzer::default();
+        defined.def.indexes = vec![
+            IndexDef { name: "text".into(), kind: IndexKind::Text { column: "part".into(), analyzer, filter_fields: vec![] } },
+            IndexDef { name: "cos".into(), kind: IndexKind::Vector {
+                column: "v".into(), filter_fields: vec![], recall: None, model: None,
+                router: rtdb_index::projection::RouterScheme::LearnedPerPlace,
+            } },
+            IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "p".into(), partition_fields: vec![] } },
+        ];
+        let sample = |id: &[u8], x, lon, expires| {
+            let mut row = row(id, b"");
+            row.columns.insert("part".into(), Value::Utf8("fox".into()));
+            row.columns.insert("v".into(), Value::Vector(vec![F32(x), F32(1.0)]));
+            row.columns.insert("p".into(), Value::Point { lon: F64(lon), lat: F64(0.0) });
+            row.expires = expires;
+            row
+        };
+        let old = sample(b"a", -1.0, 0.0, None);
+        let peer = sample(b"b", 0.0, 179.99, None);
+        let new = sample(b"a", 1.0, -179.99, Some(60));
+        let mut history = vec![put(1, 1, &old), event(1, 2, StoredOperation::DELETE),
+            event(1, 3, StoredOperation::DELETE), put(1, 4, &new)];
+        for (event, (lo, hi)) in history.iter_mut().zip([(0, 50), (10, 15), (30, 35), (5, 40)]) {
+            event.valid_time = Interval::from_micros(lo, hi).unwrap();
+        }
+        let other = put(2, 1, &peer);
+        let (first, last, second) = (version_of(&history[0]), version_of(&history[3]), version_of(&other));
+        history.reverse();
+        let histories = BTreeMap::from([(other.iid, vec![other.clone()]), (history[0].iid, history)]);
+        let derivation = TypedDerivation { cut_time: Timestamp(50), definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) };
+        let repair = |name| {
+            let key = section_key(&defined.def, name, 0).unwrap();
+            histories.values().flatten().map(|event| {
+                derivation.derive(&key, std::slice::from_ref(event), &histories).unwrap()
+            }).collect::<Vec<_>>()
+        };
+        let (text, vectors, points) = (repair("text"), repair("cos"), repair("geo"));
+        let places = BTreeSet::from([b"home".to_vec()]);
+        let restricted = BTreeSet::from([first, second]);
+        let clear = EraseMask::default();
+        let erased = EraseMask::new([last]);
+        for (at, instant, now, mask, admission, winner) in [
+            (3, 20, 50, &clear, None, Some(first)),
+            (4, 4, 50, &clear, None, Some(first)),
+            (4, 5, 50, &clear, None, Some(last)),
+            (4, 20, 50, &clear, None, Some(last)),
+            (4, 39, 50, &clear, None, Some(last)),
+            (4, 40, 50, &clear, None, Some(first)),
+            (4, 20, 60, &clear, None, None),
+            (4, 20, 50, &clear, Some(&restricted), None),
+            (4, 20, 50, &erased, None, None),
+        ] {
+            let valid = ValidSelect::At(instant);
+            let staged = Staged::default();
+            let read = TextRead::new(analyzer, "fox", &valid, now).unwrap();
+            let hits = rank_text(&read, &[(&places, IndexRead::new(&text, at, mask).with_admitted_versions(admission))],
+                &staged, staged.additions(now)).into_ordered();
+            let expected = winner.into_iter().chain([second]).collect::<Vec<_>>();
+            assert_eq!(hits.iter().map(|hit| match hit.document {
+                rtdb_typed::text::Document::Stored { version, .. } => version,
+                _ => unreachable!(),
+            }).collect::<Vec<_>>(), expected);
+            assert!(hits.iter().all(|hit| hit.score == hits[0].score));
+
+            let query = |shape| Query {
+                predicate: Predicate { table: defined.def.table.clone(), places: places.clone(), families: Default::default(), valid, filter: None },
+                shape, staged: Staged::default(), section_after: None,
+            };
+            let nearest = query(Shape::Vector {
+                index: "cos".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+                project: Projection::All, limit: 1, after: None, within: None,
+            });
+            let cut = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], at), system_time: Timestamp(now) };
+            let (plan, mut rank) = nearest.vector_rank::<()>(&defined.def, cut, [0; 32]).unwrap();
+            let source = RankedSectionsAtPlace { place: b"home", sections: IndexRead::new(&vectors, at, mask).with_admitted_versions(admission) };
+            let mut budget = Workspace::unlimited();
+            for candidate in plan.score(&source) {
+                let version = candidate.unwrap().version;
+                let row = if version == first { &old } else if version == last { &new } else { &peer };
+                rank.add(row, &(), None, &mut budget).unwrap();
+            }
+            let Answer::Nearest { page, .. } = rank.finish() else { unreachable!() };
+            let best = if winner == Some(last) { &new } else { &peer };
+            assert_eq!(page.rows[0].0.0.id, best.id);
+            assert_eq!(page.resume.is_some(), winner.is_some());
+
+            let region = query(Shape::Spatial {
+                index: "geo".into(), project: Projection::All, limit: 1, after: None,
+                area: SpatialArea::Within { west: F64(179.9), east: F64(-179.9), south: F64(-0.1), north: F64(0.1) },
+            });
+            let mut probe = SpatialProbe::new(&defined.def, &region).unwrap();
+            probe.cover();
+            let sections = IndexRead::new(&points, at, mask).with_admitted_versions(admission);
+            let found: BTreeSet<_> = probe.ranges(b"home").flat_map(|range| probe.entries(&sections, &range, now))
+                .map(|entry| entry.version).collect();
+            assert!(found.contains(&second));
+            assert_eq!(found.contains(&last), winner == Some(last));
+            assert!(probe.row_score(&old).unwrap().is_none());
+        }
+    }
+
+    #[test]
     fn text_combines_partition_statistics_before_ranking_any_postings() {
         use rtdb_typed::{filter::{Column, Compare, Filter, ValidSelect}, model::TextAnalyzer, query::Staged, text::{Document, TextRead}};
 

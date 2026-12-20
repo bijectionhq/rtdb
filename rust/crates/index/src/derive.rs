@@ -49,29 +49,8 @@ pub fn ordered_keys<'section, 'read>(
 /// A version whose entries are asserted: what is left of its valid time.
 pub struct Asserted<I> {
     pub image: I,
+    /// Ordered, disjoint, nonempty half-open slices.
     pub remaining: Vec<(i64, i64)>,
-}
-
-/// What is left of `remaining` outside `[lo, hi)`.
-fn outside(remaining: &[(i64, i64)], (lo, hi): (i64, i64)) -> Vec<(i64, i64)> {
-    remaining.iter().flat_map(|&(start, end)| {
-        [(start, end.min(lo)), (start.max(hi), end)].into_iter().filter(|(from, to)| from < to)
-    }).collect()
-}
-
-struct SliceReplacement {
-    asserted: Vec<(i64, i64)>,
-    surviving: Vec<(i64, i64)>,
-}
-
-impl SliceReplacement {
-    fn new(previous: &[(i64, i64)], replaced: (i64, i64)) -> Self {
-        let asserted: Vec<_> = previous.iter().copied()
-            .filter(|&(from, to)| from < replaced.1 && to > replaced.0)
-            .collect();
-        let surviving = outside(&asserted, replaced);
-        Self { asserted, surviving }
-    }
 }
 
 pub struct IndexTarget<'a, B = ()> {
@@ -172,33 +151,45 @@ pub fn derive_event<I: ProjectableImage>(
     held: &mut Vec<Asserted<I>>, replaced: (i64, i64), put: Option<I>, stamp: Option<(u64, i64)>,
     indexes: &[IndexTarget<'_, I::Backfill>], delta: &mut IndexDelta,
 ) {
-    for mut version in std::mem::take(held) {
-        let previous = std::mem::take(&mut version.remaining);
-        version.remaining = outside(&previous, replaced);
+    let (lo, hi) = replaced;
+    held.retain_mut(|version| {
+        let remaining = &mut version.remaining;
+        let start = remaining.partition_point(|&(_, to)| to <= lo);
+        let end = remaining.partition_point(|&(from, _)| from < hi);
+        if start >= end { return true; }
+
+        // Every interior slice ends completely. Only the two outside edges can survive.
+        let asserted = &remaining[start..end];
+        let left = asserted[0].0;
+        let right = asserted[asserted.len() - 1].1;
+        let edges = [(left, lo), (hi, right)];
+        let surviving = match (left < lo, hi < right) {
+            (true, true) => &edges[..],
+            (true, false) => &edges[..1],
+            (false, true) => &edges[1..],
+            (false, false) => &[],
+        };
         if let Some(stamp) = stamp {
-            let ended: Vec<_> = previous.iter().map(|&(from, to)| (from.max(replaced.0), to.min(replaced.1)))
-                .filter(|(from, to)| from < to).collect();
-            if !ended.is_empty() {
-                let mut slices = None;
-                for target in indexes {
-                    let entries = delta.entry(target.key.clone()).or_default();
-                    if matches!(target.projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) {
-                        if ended.iter().any(|&(from, to)| from <= stamp.1 && stamp.1 < to) {
-                            signed(target, stamp, &version.image, Sign::Minus, &ended, true, entries);
-                        }
-                    } else if carries_valid_slices(&target.projection) {
-                        // Section merge cancels signs by the original assertion's exact key and source version.
-                        let slices = slices.get_or_insert_with(|| SliceReplacement::new(&previous, replaced));
-                        signed(target, stamp, &version.image, Sign::Minus, &slices.asserted, true, entries);
-                        signed(target, stamp, &version.image, Sign::Plus, &slices.surviving, true, entries);
-                    } else {
-                        signed(target, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(), entries);
+            let removed = asserted.len() == remaining.len() && surviving.is_empty();
+            for target in indexes {
+                let entries = delta.entry(target.key.clone()).or_default();
+                if matches!(target.projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) {
+                    if lo <= stamp.1 && stamp.1 < hi && asserted.iter().any(|&(from, to)| from <= stamp.1 && stamp.1 < to) {
+                        signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
                     }
+                } else if carries_valid_slices(&target.projection) {
+                    signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
+                    if !surviving.is_empty() {
+                        signed(target, stamp, &version.image, Sign::Plus, surviving, true, entries);
+                    }
+                } else if removed {
+                    signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
                 }
             }
         }
-        if !version.remaining.is_empty() { held.push(version); }
-    }
+        remaining.splice(start..end, surviving.iter().copied());
+        !remaining.is_empty()
+    });
     if let Some(image) = put {
         let remaining = vec![replaced];
         if let Some(stamp) = stamp {

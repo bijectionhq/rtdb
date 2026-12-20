@@ -221,6 +221,53 @@ theorem mixed_extrema :
     possible q (join a b) ∧ ¬ possible q a ∧ ¬ possible q b := by
   simp only [possible, join] <;> omega
 
+/-- The nonempty run selected by the two partition points.
+Only its first and last endpoints matter outside the replacement.
+The middle may contain holes. -/
+theorem surviving_edges (t lo hi left right : Int) (run : List (Int × Int))
+    (first : ∃ stop, (left, stop) ∈ run ∧ lo < stop)
+    (last : ∃ start, (start, right) ∈ run ∧ start < hi)
+    (bounds : ∀ s ∈ run, left ≤ s.1 ∧ s.2 ≤ right) :
+    ((∃ s ∈ run, s.1 ≤ t ∧ t < s.2) ∧ ¬ (lo ≤ t ∧ t < hi)) ↔
+      (left ≤ t ∧ t < lo) ∨ (hi ≤ t ∧ t < right) := by
+  constructor
+  · rintro ⟨⟨s, mem, begins, ends⟩, outside⟩
+    have := bounds s mem
+    omega
+  · rintro (before | after)
+    · obtain ⟨stop, mem, h⟩ := first
+      exact ⟨⟨(left, stop), mem, before.1, Int.lt_trans before.2 h⟩, by omega⟩
+    · obtain ⟨start, mem, h⟩ := last
+      have lower : start ≤ t := by omega
+      exact ⟨⟨(start, right), mem, lower, after.2⟩, by omega⟩
+
+/-- Weight at a fixed pin for one source version. The same visibility,
+erasure and expiry decision applies to both signs, even when a hidden
+replacement caused the retraction. -/
+def weight (w : α → Int) : List α → Int
+  | [] => 0
+  | x :: xs => w x + weight w xs
+
+theorem weight_append (w : α → Int) (xs ys : List α) :
+    weight w (xs ++ ys) = weight w xs + weight w ys := by
+  induction xs with
+  | nil => simp [weight]
+  | cons x xs ih => simp only [List.cons_append, weight, ih]; omega
+
+/-- The retained splice and the posted minus/plus pair agree for every
+exact posting key, including a key absent from the replacement image.
+Use indicator weights for membership or clipped widths for a window. -/
+theorem signed_splice (w : α → Int) (before touched after edges : List α) :
+    weight w (before ++ touched ++ after) - weight w touched + weight w edges =
+      weight w (before ++ edges ++ after) := by
+  simp only [weight_append]
+  omega
+
+theorem hidden_replacement :
+    let visible : Nat → Int := fun v => if v = 1 then 1 else 0
+    weight visible [1] - weight visible [1] + weight visible [2] = 0 ∧
+    weight visible [1] + weight visible [2] = 1 := by decide
+
 /-- After successful ordered inspection, each list is one place's surviving
 candidate stream. Deleting zero-length streams preserves even batch boundaries. -/
 theorem flat_places (places : List (List α)) :
