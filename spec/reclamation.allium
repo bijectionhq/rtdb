@@ -270,6 +270,9 @@ rule EraseFrameDestruction {
     -- Ordinary node activation or a hot wake can supply idle work without another install.
     -- Replacement loses the local directory position and FIFO rank.
     -- After a late primary lands, count successful ordered directory reads through wrap and admitted FIFO turns in one incarnation.
+    -- Observe the post-enqueue queue at the directory hit, before the first admitted turn.
+    -- Each observed next queue preserves the previous tail and adds only arrivals.
+    -- The chronological dispatch prefix must match that same worker through the selected scan.
     -- Each effective shared cursor transition uses a distinct prior page and first polls every selected child before publishing its successor.
     -- Interrupted dispatch buys no shared advance, and an ambiguous landed advance proves attempts only.
     -- Across owners the shared cursor rank follows storage order, including competing advances and complete zero-to-zero turns.
