@@ -578,6 +578,8 @@ entity KeyedAttempt {
 }
 
 rule ReplayRetainedReceiptBeforeFreshAdmission {
+    -- Embedded and hosted retries compare an occupied slot before preparing a fresh predecessor or validating schema edits.
+    -- Database identity, principal partition and erasure visibility still govern access to that receipt.
     -- Fresh checks are the current fence incarnation and enrollment, serving scope, authority, generation and reservation ticket admission.
     when: KeyedAttemptOrdered(attempt)
     requires: not attempt.horizon_reached and not attempt.adapter_lapsed and attempt.retained_receipt and attempt.comparable and attempt.fingerprint_matches

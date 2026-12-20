@@ -44,7 +44,8 @@ The native adapter binds fence premises in Submit and staged admission, and expo
 A fence-only no-op carries the committed cut and fence values without allocating a log position or providing a frame seal.
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
-The embedded submission module supplies the reflected family state to the shared judge and checks a retained retry before admitting a reservation turn.
+The embedded submission module reads a retained receipt under the family erase lock and calls the same SubmitJudge::compare_receipt as the hosted retry adapter.
+Only a vacant slot proceeds to reservation admission, family reflection and fresh predecessor validation.
 The embedded read module captures the closed units and grouped carries under one family ledger lock.
 
 `rtdb-session` owns connection state, transaction begin/buffer/commit/rollback, access mode (`read_only` | `read_write`), read basis, and prepared-statement caching.

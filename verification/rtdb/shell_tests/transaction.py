@@ -4777,11 +4777,14 @@ class TransactionShellTests(ShellCase):
              "return Ok(OrderedDecision::Deferred { until });", ""),
             ("a deferred attempt publishes neither a receipt nor the candidate state",
              "let check = self.reservations.check(turn);", "let check = reservation::Check::default();"),
-            ("a recorded retry precedes reservation admission",
-             "if self.receipts.contains_key(&(principal, request.retry_key.clone())) {", "if false {"),
-            ("a recorded retry precedes reservation admission",
-             "return match self.submit_stamped(request, principal, visibility, time, cover, lease)",
-             "return match self.submit(request, principal, visibility, time)"),
+            ("the folded bound dominates absence and occupied slots bypass reservation admission",
+             "RetryRoute::Retained => return self.replay_ordered(request, principal, visibility, cover),",
+             "RetryRoute::Retained => None,"),
+            ("the native replay supplies the refusal head before fresh application",
+             "SubmitJudge::compare_receipt(retained, None, || {", "SubmitJudge::compare_receipt(None, None, || {"),
+            ("the native replay supplies the refusal head before fresh application",
+             "Ok(Some(rtdb_typed::submit::Recorded::Refused { head, cause })) => SubmitOrder::RecordedRefusal { head, cause },",
+             "Ok(Some(rtdb_typed::submit::Recorded::Refused { cause, .. })) => SubmitOrder::Refused(cause),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

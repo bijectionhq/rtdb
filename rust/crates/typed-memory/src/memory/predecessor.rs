@@ -380,9 +380,7 @@ impl Predecessor for PredecessorView<'_> {
     fn receipt(&self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal> {
         // submit_ordered_with_erasure checked the folded horizon before constructing
         // this view. The exclusive borrow keeps the table stable across admission.
-        Ok(self.db.receipts.get(&(*principal, key.clone())).map(|receipt| {
-            receipt.read(self.erased, |folded, since| self.family.reached_since(DatabaseId(self.db.id), folded, since))
-        }))
+        Ok(self.db.retained_receipt(principal, key, self.family, self.erased))
     }
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
     fn declared_reaction_keys(&self, table: &TableName) -> &[DeclaredReactionKey] {

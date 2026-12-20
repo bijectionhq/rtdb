@@ -124,12 +124,6 @@ pub enum SubmitOrder {
     Deferred { until: Timestamp },
 }
 
-#[derive(Clone, Copy)]
-enum Admission {
-    Retained,
-    Fresh { turn: Option<u64> },
-}
-
 enum OrderedDecision {
     Settled(Evidence),
     RecordedRefusal { head: Head, cause: Refusal },

@@ -432,6 +432,12 @@ fn a_lost_window_refusal_replays_at_its_original_cut_after_another_commit() {
     assert_eq!(db.head, 1);
     assert_eq!(db.retry_route([5; 32], &request.retry_key, None), RetryRoute::Fresh);
     apply(&mut db, 20, vec![Mutation::SetGlobal { key: b"later".to_vec(), value_digest: [2; 32] }]);
+    let mut rebound = request.clone();
+    rebound.ops = vec![definition(), definition()];
+    assert_eq!(db.submit(&rebound, principal, &scope, Timestamp(30)), Err(Refusal::KeyConflict));
+    let mut foreign = request.clone();
+    foreign.database_id = LogId::of(DatabaseId([9; 16])).bytes();
+    assert!(matches!(db.submit(&foreign, principal, &scope, Timestamp(30)), Err(Refusal::HistoryRegressed { .. })));
     let SubmitOrder::RecordedRefusal { head, cause } =
         db.submit_ordered(&request, principal, &scope, Timestamp(30), &order)
     else { panic!("the lost answer must still occupy its slot") };

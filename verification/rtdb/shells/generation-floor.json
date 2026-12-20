@@ -17,7 +17,7 @@
         "rust/crates/typed-memory/src/memory/submissions.rs"
       ],
       "require": {
-        "embedded adjudication checks the same generation evidence at its ordered time": "(?s)match self\\.decide_ordered\\(request, principal, visibility, time, turn, cover, lease\\) \\{.*?let verdict = SubmitJudge::judge_at_with_fences\\(\\s*&view, visibility, principal, request, time, \\|request\\| fingerprint\\(request, cover\\),\\s*\\|previous\\| \\{\\s*if let Some\\(previous\\) = previous && time\\.0 <= previous \\{\\s*return Err\\(Refusal::NotAfterPredecessor \\{ predecessor: Timestamp\\(previous\\) \\}\\);\\s*\\}\\s*Ok\\(time\\)\\s*\\},\\s*None, None, lease\\.and_then\\(\\|lease\\| lease\\.at\\(time\\)\\), \\|\\| Ok\\(\\(\\)\\),\\s*\\);"
+        "embedded adjudication checks the same generation evidence at its ordered time": "(?s)let decided = self\\.decide_ordered\\(request, principal, visibility, time, turn, cover, lease\\);.*?let verdict = SubmitJudge::judge_at_with_fences\\(\\s*&view, visibility, principal, request, time, \\|request\\| fingerprint\\(request, cover\\),\\s*\\|previous\\| \\{\\s*if let Some\\(previous\\) = previous && time\\.0 <= previous \\{\\s*return Err\\(Refusal::NotAfterPredecessor \\{ predecessor: Timestamp\\(previous\\) \\}\\);\\s*\\}\\s*Ok\\(time\\)\\s*\\},\\s*None, None, lease\\.and_then\\(\\|lease\\| lease\\.at\\(time\\)\\), \\|\\| Ok\\(\\(\\)\\),\\s*\\);"
       }
     },
     {
