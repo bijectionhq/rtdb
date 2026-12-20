@@ -16,9 +16,9 @@ use logkeeper_contract::{
     KeyDigest, Member, NodeId, PoolId, Role, SignKind, Signer, StoreIncarnation,
 };
 use logkeeper_keeper::{
-    ClockReading, KeeperIdentity, SimDisk, SimDiskFaults, SimKeeperConfig, SimKeeperStore, StoreMint,
+    ClockReading, Held, KeeperIdentity, SimDisk, SimDiskFaults, SimKeeperConfig, SimKeeperStore, StoreMint,
 };
-use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
+use logkeeper_proto::{SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
 use logkeeper_contract::effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallClock};
 use rtdb_effects::Effects;
@@ -372,7 +372,8 @@ impl SimulatedKeepers {
         caller: &Caller,
         keeper: KeeperId,
         request: SegRequest,
-    ) -> std::result::Result<SegReply, PortError> {
+        hold_until: Option<Tick>,
+    ) -> std::result::Result<Held, PortError> {
         let slot = self.slots.get(&keeper).ok_or(PortError::Unreachable)?;
         let mut guard = slot.lock();
         let Some(running) = guard.running.as_mut() else {
@@ -380,9 +381,6 @@ impl SimulatedKeepers {
         };
         if !Arc::ptr_eq(process, &running.process) {
             return Err(PortError::Unreachable);
-        }
-        if matches!(request, SegRequest::Owner(_)) {
-            return Ok(SegReply::Refused(SegRefusal::NotFound));
         }
         let now_ms = self.now_ms();
         let wall_us = running.clock.now().as_micros();
@@ -392,6 +390,9 @@ impl SimulatedKeepers {
         };
         // A preceding maintenance sync cannot take an append fault.
         running.store.tick_maintenance(now_ms, wall_us, reading).map_err(|_| PortError::Unreachable)?;
+        if hold_until.is_some_and(|deadline| self.monotonic.now() < deadline) {
+            return running.store.hold(caller, request, now_ms, wall_us, reading).map_err(|_| PortError::Unreachable);
+        }
         if let SegRequest::Append { segment, at, records, seal, .. } = &request {
             let mut schedule = self.schedule.lock();
             if let Schedule::Armed(target, position, cut) = *schedule
@@ -409,10 +410,10 @@ impl SimulatedKeepers {
                 let (reply, hit) = running.store.step_with_wal_cut(caller, request, now_ms, wall_us, reading, cut);
                 attempt.hit = hit;
                 *schedule = Schedule::Observed(Box::new(attempt));
-                return reply.map_err(|_| PortError::Unreachable);
+                return reply.map(Held::Answer).map_err(|_| PortError::Unreachable);
             }
         }
-        running.store.step(caller, request, now_ms, wall_us, reading).map_err(|_| PortError::Unreachable)
+        running.store.step(caller, request, now_ms, wall_us, reading).map(Held::Answer).map_err(|_| PortError::Unreachable)
     }
 }
 
@@ -481,7 +482,24 @@ impl KeeperPort for SimulatedKeeperPort {
             if rtdb_effects::buggify!("log.memory.yield_on_keeper_step", 60_000) {
                 self.shared.monotonic.yield_now().await;
             }
-            self.shared.step(&process, &self.caller, keeper, request)
+            let clock = self.shared.monotonic.as_ref();
+            if let Some(bound) = request.hold_bound() {
+                let deadline = clock.now().saturating_add(bound);
+                while clock.now() < deadline {
+                    match self.shared.step(&process, &self.caller, keeper, request.clone(), Some(deadline))? {
+                        Held::Answer(reply) => return Ok(reply),
+                        Held::Wait(wake) => tokio::select! {
+                            biased;
+                            () = clock.sleep_until(deadline) => break,
+                            _ = wake => {}
+                        },
+                    }
+                }
+            }
+            match self.shared.step(&process, &self.caller, keeper, request, None)? {
+                Held::Answer(reply) => Ok(reply),
+                Held::Wait(_) => unreachable!("a step without registration cannot wait"),
+            }
         })
     }
 }
@@ -501,5 +519,5 @@ fn a_retained_restart_rejects_an_already_admitted_attempt() {
     sim.crash_unfsynced(member.keeper, Skew::NONE).unwrap();
     assert_eq!(sim.members(), vec![member.clone()]);
     let request = SegRequest::Witness { cell, nonce: [1; 32] };
-    assert!(matches!(sim.step(&old, &caller, member.keeper, request), Err(PortError::Unreachable)));
+    assert!(matches!(sim.step(&old, &caller, member.keeper, request, None), Err(PortError::Unreachable)));
 }

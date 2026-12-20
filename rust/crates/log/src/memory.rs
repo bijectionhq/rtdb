@@ -380,20 +380,21 @@ impl KeeperPort for InProcessKeeperPort {
                 };
             };
             let clock = self.shared.monotonic.as_ref();
-            let deadline = clock.now() + bound;
-            loop {
+            let deadline = clock.now().saturating_add(bound);
+            while clock.now() < deadline {
                 let asked = request.clone();
                 match call.decide(|store| store.hold(&self.caller, asked))? {
                     Held::Answer(reply) => return Ok(reply),
                     Held::Wait(wake) => {
                         tokio::select! {
                             biased;
-                            () = clock.sleep_until(deadline) => return call.decide(|store| store.step(&self.caller, request)),
+                            () = clock.sleep_until(deadline) => break,
                             _ = wake => {}
                         }
                     }
                 }
             }
+            call.decide(|store| store.step(&self.caller, request))
         })
     }
 }
@@ -720,6 +721,30 @@ mod held_read_tests {
         let reply = port.call(keeper, held_position(&cell, &pool)).await.unwrap();
         assert!(matches!(reply, SegReply::Refused(SegRefusal::Busy | SegRefusal::NotFound | SegRefusal::NotInScope)), "{reply:?}");
         assert!(started.elapsed() < Duration::from_millis(u64::from(MAX_ADVANCE_HOLD_MS)), "an unowned stream is not held");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn simulated_owner_reads_distinguish_missing_view_from_foreign_scope() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let cell = CellId::new("cell").unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
+        let (keepers, ports) = in_process_simulated(
+            cell.clone(), 3, 3, 1_000, logkeeper_contract::ClockBounds::DEFAULT, &det.effects(),
+        ).unwrap();
+        let member = keepers.members().remove(0);
+        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+            panic!("expected an in-process keeper port");
+        };
+        let foreign = CellId::new("foreign").unwrap();
+        for (scope, refusal) in [(&cell, SegRefusal::Busy), (&foreign, SegRefusal::NotInScope)] {
+            let reply = port.call_member(&member, held_position(scope, &pool)).await.unwrap();
+            assert_eq!(reply, SegReply::Refused(refusal));
+        }
+        assert!(keepers.stop(member.keeper));
+        keepers.start(member.keeper, KeeperMedia::Fresh, Skew::NONE).unwrap();
+        assert!(keepers.checkpoint_turn(&member, SimWalCut::AfterDirectorySync).is_none());
     }
 
     #[tokio::test]
