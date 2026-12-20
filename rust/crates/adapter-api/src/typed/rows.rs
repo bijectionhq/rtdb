@@ -21,7 +21,7 @@ pub use rtdb_typed::submit::ColumnarSubmitBatch as SubmitBatch;
 use crate::status::invalid_request_status;
 
 /// The metadata key marking a column whose Arrow type alone does not name its typed type.
-pub const TYPED_KEY: &str = "rtdb.typed";
+pub use rtdb_typed::read::ARROW_TYPED_KEY as TYPED_KEY;
 pub const ORIGIN: &str = "_origin";
 pub const ORIGIN_DATABASE: &str = "_origin_database";
 pub const SCORE: &str = "_score";
@@ -42,33 +42,7 @@ fn point_fields() -> Fields {
     Fields::from(vec![Field::new("lon", DataType::Float64, false), Field::new("lat", DataType::Float64, false)])
 }
 
-pub(super) fn field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
-    let field = Field::new(name, data_type(ty), nullable);
-    match ty {
-        ColumnType::Id => field.with_metadata([(TYPED_KEY.to_owned(), "id".to_owned())].into()),
-        ColumnType::Point => field.with_metadata([(TYPED_KEY.to_owned(), "point".to_owned())].into()),
-        ColumnType::Geometry => field.with_metadata([(TYPED_KEY.to_owned(), "geometry".to_owned())].into()),
-        _ => field,
-    }
-}
-
-pub(super) fn data_type(ty: &ColumnType) -> DataType {
-    match ty {
-        ColumnType::Bool => DataType::Boolean,
-        ColumnType::Int64 => DataType::Int64,
-        ColumnType::Float64 => DataType::Float64,
-        ColumnType::Decimal { precision, scale } => DataType::Decimal128(*precision, *scale as i8),
-        ColumnType::Utf8 => DataType::Utf8,
-        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => DataType::Binary,
-        ColumnType::Timestamp => timestamp_type(),
-        ColumnType::Vector { dims } => {
-            DataType::FixedSizeList(Arc::new(Field::new("item", DataType::Float32, false)), i32::from(*dims))
-        }
-        ColumnType::Point => DataType::Struct(point_fields()),
-        ColumnType::List(element) => DataType::List(Arc::new(field("item", element, true))),
-        ColumnType::Struct(fields) => DataType::Struct(struct_fields(fields)),
-    }
-}
+pub(super) use rtdb_typed::read::arrow_field as field;
 
 fn struct_fields(fields: &[FieldType]) -> Fields {
     Fields::from(fields.iter().map(|field_type| field(&field_type.name, &field_type.ty, field_type.nullable)).collect::<Vec<_>>())
@@ -212,7 +186,7 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
             let mut valid = Vec::with_capacity(values.len());
             for value in values {
                 match value {
-                    Value::Struct(_) => valid.push(true),
+                    Value::Struct(_) if ty.admits(value) => valid.push(true),
                     Value::Null => valid.push(false),
                     _ => return Err(mismatch()),
                 }
@@ -306,59 +280,7 @@ pub fn encode_batch(batch: &RecordBatch) -> Result<Bytes, Status> {
 }
 
 pub(super) fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
-    let mismatch = || invalid("a typed column does not have its declared Arrow type");
-    if array.is_null(index) {
-        return Ok(Value::Null);
-    }
-    macro_rules! downcast {
-        ($array:ty) => {
-            array.as_any().downcast_ref::<$array>().ok_or_else(mismatch)?
-        };
-    }
-    Ok(match ty {
-        ColumnType::Bool => Value::Bool(downcast!(BooleanArray).value(index)),
-        ColumnType::Int64 => Value::Int64(downcast!(Int64Array).value(index)),
-        ColumnType::Float64 => Value::Float64(F64(downcast!(Float64Array).value(index))),
-        ColumnType::Decimal { scale, .. } => {
-            if array.data_type() != &data_type(ty) { return Err(mismatch()); }
-            let value = Value::Decimal { scale: *scale, unscaled: downcast!(Decimal128Array).value(index) };
-            if !ty.admits(&value) { return Err(mismatch()); }
-            value
-        }
-        ColumnType::Utf8 => Value::Utf8(downcast!(StringArray).value(index).to_owned()),
-        ColumnType::Binary => Value::Binary(downcast!(BinaryArray).value(index).to_vec()),
-        ColumnType::Id => Value::Id(downcast!(BinaryArray).value(index).to_vec()),
-        ColumnType::Geometry => Value::Geometry(downcast!(BinaryArray).value(index).to_vec()),
-        ColumnType::Timestamp => Value::Timestamp(downcast!(TimestampMicrosecondArray).value(index)),
-        ColumnType::Vector { dims } => {
-            let list = downcast!(FixedSizeListArray);
-            if list.value_length() != i32::from(*dims) { return Err(mismatch()); }
-            let items = list.value(index);
-            let items = items.as_any().downcast_ref::<Float32Array>().ok_or_else(mismatch)?;
-            Value::Vector(items.values().iter().map(|item| F32(*item)).collect())
-        }
-        ColumnType::Point => {
-            let point = downcast!(StructArray);
-            let coordinate = |name| point.column_by_name(name)
-                .and_then(|column| column.as_any().downcast_ref::<Float64Array>().map(|column| column.value(index)))
-                .ok_or_else(mismatch);
-            Value::Point { lon: F64(coordinate("lon")?), lat: F64(coordinate("lat")?) }
-        }
-        ColumnType::List(element) => {
-            let items = downcast!(ListArray).value(index);
-            Value::List((0..items.len()).map(|item| value_at(element, items.as_ref(), item)).collect::<Result<_, _>>()?)
-        }
-        ColumnType::Struct(fields) => {
-            let members = downcast!(StructArray);
-            let mut values = BTreeMap::new();
-            for field_type in fields {
-                let column = members.column_by_name(&field_type.name).ok_or_else(mismatch)?;
-                let value = value_at(&field_type.ty, column.as_ref(), index)?;
-                if !value.is_null() { values.insert(field_type.name.clone(), value); }
-            }
-            Value::Struct(values)
-        }
-    })
+    rtdb_typed::submit::columnar::arrow_value_at(ty, array, index).map_err(invalid)
 }
 
 fn micros(batch: &RecordBatch, name: &str, index: usize) -> Result<Option<i64>, Status> {
@@ -429,10 +351,17 @@ fn decode_with<T>(
         let field = schema.field_with_name(name).map_err(|_| invalid("a read answer lacks a required system column"))?;
         if field.data_type() != ty { return Err(invalid("a read answer has an invalid system column type")); }
     }
+    let mut names = std::collections::BTreeSet::new();
     for field in schema.fields() {
+        if !names.insert(field.name()) {
+            return Err(invalid("typed rows repeat a column"));
+        }
         let name = field.name().as_str();
-        if !system.contains(&name) && !extra.iter().any(|(extra, _)| *extra == name) && def.column(name).is_none() {
-            return Err(invalid("typed rows carry a column their table does not declare"));
+        if !system.contains(&name) && !extra.iter().any(|(extra, _)| *extra == name) {
+            let declared = def.column(name).ok_or_else(|| invalid("typed rows carry a column their table does not declare"))?;
+            if column_type(field)? != declared.ty {
+                return Err(invalid("typed rows disagree with the declared column type"));
+            }
         }
     }
     let mut rows = Vec::new();
@@ -544,47 +473,9 @@ pub(super) fn change_layout(bytes: &[u8]) -> Result<TableDef, Status> {
 
 fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
     let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
-    let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
-    let columns = reader.schema().fields().iter()
-        .filter(|field| !system.contains(&field.name().as_str()))
-        .map(|field| Ok(typed::ColumnDef { name: field.name().clone(), ty: column_type(field)?, nullable: true, backfill: None }))
-        .collect::<Result<Vec<_>, Status>>()?;
-    Ok(TableDef {
-        table: typed::TableName { schema: "app".to_owned(), name: "rows".to_owned() },
-        columns,
-        indexes: Vec::new(),
-        instant_series: false,
-        valid_time: true,
-        expires: true,
-        place_by: None,
-        domain: None,
-    })
+    ColumnarSubmitBatch::infer_layout(reader.schema().as_ref()).map_err(invalid)
 }
 
 pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
-    let marked = field.metadata().get(TYPED_KEY).map(String::as_str);
-    Ok(match (field.data_type(), marked) {
-        (DataType::Boolean, _) => ColumnType::Bool,
-        (DataType::Int64, _) => ColumnType::Int64,
-        (DataType::Float64, _) => ColumnType::Float64,
-        (DataType::Decimal128(precision, scale), _) => ColumnType::decimal(u32::from(*precision),
-            u32::try_from(*scale).map_err(|_| invalid("a decimal scale cannot be negative"))?,
-        ).ok_or_else(|| invalid("a decimal column requires 1 to 38 digits and scale at most precision"))?,
-        (DataType::Utf8, _) => ColumnType::Utf8,
-        (DataType::Binary, Some("id")) => ColumnType::Id,
-        (DataType::Binary, Some("geometry")) => ColumnType::Geometry,
-        (DataType::Binary, _) => ColumnType::Binary,
-        (DataType::Timestamp(TimeUnit::Microsecond, _), _) => ColumnType::Timestamp,
-        (DataType::FixedSizeList(item, dims), _) if *item.data_type() == DataType::Float32 => {
-            ColumnType::Vector { dims: u16::try_from(*dims).map_err(|_| invalid("a vector column is too wide"))? }
-        }
-        (DataType::Struct(_), Some("point")) => ColumnType::Point,
-        (DataType::List(item), _) => ColumnType::List(Box::new(column_type(item)?)),
-        (DataType::Struct(fields), _) => ColumnType::Struct(fields.iter().map(|field| Ok(FieldType {
-            name: field.name().clone(),
-            ty: column_type(field)?,
-            nullable: field.is_nullable(),
-        })).collect::<Result<_, Status>>()?),
-        _ => return Err(invalid("a typed column has an Arrow type no typed type maps to")),
-    })
+    rtdb_typed::submit::columnar::column_type_from_field(field).map_err(invalid)
 }

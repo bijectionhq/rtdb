@@ -1058,3 +1058,12 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
     assert_eq!(answer(&def, &wire_full_cc).unwrap(), full_cc_reply);
 }
 
+
+#[test]
+fn same_binary_storage_does_not_authorize_relabelling_an_id() {
+    let mut def = schema();
+    def.columns = vec![ColumnDef { name: "ref".into(), ty: ColumnType::Id, nullable: true, backfill: None }];
+    let ipc = rows::encode(&def, &[], None).unwrap();
+    def.columns[0].ty = ColumnType::Binary;
+    assert!(rows::decode(&def, &ipc).is_err());
+}

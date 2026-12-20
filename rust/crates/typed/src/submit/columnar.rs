@@ -20,7 +20,7 @@ use crate::model::{
 use super::{Instant, PutRow, Term};
 
 /// Metadata key marking columns whose Arrow data type alone does not distinguish their RTDB type.
-pub const TYPED_KEY: &str = "rtdb.typed";
+pub use crate::read::ARROW_TYPED_KEY as TYPED_KEY;
 
 const SYSTEM_COLUMNS: [&str; 6] = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
 
@@ -51,6 +51,10 @@ struct SystemIndices {
 impl ColumnarSubmitBatch {
     /// Infers the untyped submit [`TableDef`] from an Arrow [`Schema`].
     pub fn infer_layout(schema: &Schema) -> Result<TableDef, &'static str> {
+        let mut names = BTreeSet::new();
+        if schema.fields().iter().any(|field| !names.insert(field.name())) {
+            return Err("typed rows repeat a column");
+        }
         let columns = schema
             .fields()
             .iter()
@@ -99,6 +103,9 @@ impl ColumnarSubmitBatch {
         let mut total = 0usize;
 
         for batch in &batches {
+            if batch.schema().as_ref() != schema {
+                return Err("typed batch disagrees with its stream schema");
+            }
             validate_batch(batch, &layout, sys, &declared_indices)?;
             total = total
                 .checked_add(batch.num_rows())
@@ -525,26 +532,9 @@ fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'sta
                 .downcast_ref::<TimestampMicrosecondArray>()
                 .ok_or(mismatch)?;
         }
-        ColumnType::Vector { dims } => {
-            let list = array
-                .as_any()
-                .downcast_ref::<FixedSizeListArray>()
-                .ok_or(mismatch)?;
-            if list.value_length() != i32::from(*dims) {
-                return Err(mismatch);
-            }
-            list.values()
-                .as_any()
-                .downcast_ref::<Float32Array>()
-                .ok_or(mismatch)?;
-        }
-        ColumnType::Point => {
-            let point = array.as_any().downcast_ref::<StructArray>().ok_or(mismatch)?;
-            for coord in ["lon", "lat"] {
-                point
-                    .column_by_name(coord)
-                    .and_then(|c| c.as_any().downcast_ref::<Float64Array>())
-                    .ok_or(mismatch)?;
+        ColumnType::Vector { .. } | ColumnType::Point => {
+            for index in 0..array.len() {
+                validate_element_at(ty, array, index)?;
             }
         }
         ColumnType::List(element) => {
@@ -561,11 +551,13 @@ fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'sta
             for field_type in fields {
                 let col = members.column_by_name(&field_type.name).ok_or(mismatch)?;
                 if members.null_count() == 0 {
+                    if !field_type.nullable && col.null_count() != 0 { return Err(mismatch); }
                     validate_column_array(&field_type.ty, col.as_ref())?;
                 } else {
                     // Only validate positions where the enclosing struct is non-null.
                     for i in 0..members.len() {
-                        if !members.is_null(i) && !col.is_null(i) {
+                        if !members.is_null(i) {
+                            if !field_type.nullable && col.is_null(i) { return Err(mismatch); }
                             validate_element_at(&field_type.ty, col.as_ref(), i)?;
                         }
                     }
@@ -618,28 +610,8 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
                 .downcast_ref::<TimestampMicrosecondArray>()
                 .ok_or(mismatch)?;
         }
-        ColumnType::Vector { dims } => {
-            let list = array
-                .as_any()
-                .downcast_ref::<FixedSizeListArray>()
-                .ok_or(mismatch)?;
-            if list.value_length() != i32::from(*dims) {
-                return Err(mismatch);
-            }
-            list.values()
-                .as_any()
-                .downcast_ref::<Float32Array>()
-                .ok_or(mismatch)?;
-        }
-        ColumnType::Point => {
-            let point = array.as_any().downcast_ref::<StructArray>().ok_or(mismatch)?;
-            for coord in ["lon", "lat"] {
-                point
-                    .column_by_name(coord)
-                    .and_then(|c| c.as_any().downcast_ref::<Float64Array>())
-                    .ok_or(mismatch)?;
-            }
-        }
+        ColumnType::Vector { dims } => { vector_items(array, index, *dims)?; }
+        ColumnType::Point => { point_at(array, index)?; }
         ColumnType::List(element) => {
             let list = array.as_any().downcast_ref::<ListArray>().ok_or(mismatch)?;
             let slice = list.value(index);
@@ -649,6 +621,7 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
             let members = array.as_any().downcast_ref::<StructArray>().ok_or(mismatch)?;
             for field_type in fields {
                 let col = members.column_by_name(&field_type.name).ok_or(mismatch)?;
+                if !field_type.nullable && col.is_null(index) { return Err(mismatch); }
                 validate_element_at(&field_type.ty, col.as_ref(), index)?;
             }
         }
@@ -752,9 +725,35 @@ pub fn arrow_value_charged_bytes(ty: &ColumnType, array: &dyn Array, index: usiz
     }
 }
 
+// A null parent masks its children. For a live parent, never interpret
+// padding in a null child slot as a physical coordinate or component.
+fn vector_items(array: &dyn Array, index: usize, dims: u16) -> Result<&[f32], &'static str> {
+    let mismatch = "invalid typed vector";
+    let list = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or(mismatch)?;
+    if list.value_length() != i32::from(dims) { return Err(mismatch); }
+    let items = list.values().as_any().downcast_ref::<Float32Array>().ok_or(mismatch)?;
+    let start = index * usize::from(dims);
+    let end = start + usize::from(dims);
+    if items.null_count() != 0 && (start..end).any(|i| items.is_null(i)) { return Err(mismatch); }
+    Ok(&items.values()[start..end])
+}
+
+fn point_at(array: &dyn Array, index: usize) -> Result<Value, &'static str> {
+    let mismatch = "invalid typed point";
+    let point = array.as_any().downcast_ref::<StructArray>().ok_or(mismatch)?;
+    let coordinate = |name| {
+        let values = point.column_by_name(name)
+            .and_then(|column| column.as_any().downcast_ref::<Float64Array>()).ok_or(mismatch)?;
+        if values.is_null(index) { return Err(mismatch); }
+        Ok(F64(values.value(index)))
+    };
+    Ok(Value::Point { lon: coordinate("lon")?, lat: coordinate("lat")? })
+}
+
 /// Decodes one Arrow value at `index` according to `ty`.
 pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
     let mismatch = "a typed column does not have its declared Arrow type";
+    if index >= array.len() { return Err(mismatch); }
     if array.is_null(index) {
         return Ok(Value::Null);
     }
@@ -791,33 +790,10 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
         }
         ColumnType::Id => Value::Id(downcast!(BinaryArray).value(index).to_vec()),
         ColumnType::Timestamp => Value::Timestamp(downcast!(TimestampMicrosecondArray).value(index)),
-        ColumnType::Vector { dims } => {
-            let list = downcast!(FixedSizeListArray);
-            if list.value_length() != i32::from(*dims) {
-                return Err(mismatch);
-            }
-            let items = list.value(index);
-            let items = items.as_any().downcast_ref::<Float32Array>().ok_or(mismatch)?;
-            Value::Vector(items.values().iter().map(|item| F32(*item)).collect())
-        }
-        ColumnType::Point => {
-            let point = downcast!(StructArray);
-            let coordinate = |name| {
-                point
-                    .column_by_name(name)
-                    .and_then(|column| {
-                        column
-                            .as_any()
-                            .downcast_ref::<Float64Array>()
-                            .map(|column| column.value(index))
-                    })
-                    .ok_or(mismatch)
-            };
-            Value::Point {
-                lon: F64(coordinate("lon")?),
-                lat: F64(coordinate("lat")?),
-            }
-        }
+        ColumnType::Vector { dims } => Value::Vector(
+            vector_items(array, index, *dims)?.iter().copied().map(F32).collect(),
+        ),
+        ColumnType::Point => point_at(array, index)?,
         ColumnType::List(element) => {
             let items = downcast!(ListArray).value(index);
             Value::List(
@@ -832,6 +808,7 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
             for field_type in fields {
                 let column = members.column_by_name(&field_type.name).ok_or(mismatch)?;
                 let value = arrow_value_at(&field_type.ty, column.as_ref(), index)?;
+                if value.is_null() && !field_type.nullable { return Err(mismatch); }
                 if !value.is_null() {
                     values.insert(field_type.name.clone(), value);
                 }
@@ -845,38 +822,84 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
 pub fn column_type_from_field(field: &Field) -> Result<ColumnType, &'static str> {
     let marked = field.metadata().get(TYPED_KEY).map(String::as_str);
     Ok(match (field.data_type(), marked) {
-        (DataType::Boolean, _) => ColumnType::Bool,
-        (DataType::Int64, _) => ColumnType::Int64,
-        (DataType::Float64, _) => ColumnType::Float64,
-        (DataType::Decimal128(precision, scale), _) => ColumnType::decimal(
+        (DataType::Boolean, None) => ColumnType::Bool,
+        (DataType::Int64, None) => ColumnType::Int64,
+        (DataType::Float64, None) => ColumnType::Float64,
+        (DataType::Decimal128(precision, scale), None) => ColumnType::decimal(
             u32::from(*precision),
             u32::try_from(*scale).map_err(|_| "a decimal scale cannot be negative")?,
         )
         .ok_or("a decimal column requires 1 to 38 digits and scale at most precision")?,
-        (DataType::Utf8, _) => ColumnType::Utf8,
+        (DataType::Utf8, None) => ColumnType::Utf8,
         (DataType::Binary, Some("id")) => ColumnType::Id,
         (DataType::Binary, Some("geometry")) => ColumnType::Geometry,
-        (DataType::Binary, _) => ColumnType::Binary,
-        (DataType::Timestamp(TimeUnit::Microsecond, _), _) => ColumnType::Timestamp,
-        (DataType::FixedSizeList(item, dims), _) if *item.data_type() == DataType::Float32 => {
+        (DataType::Binary, None) => ColumnType::Binary,
+        (DataType::Timestamp(TimeUnit::Microsecond, _), None) => ColumnType::Timestamp,
+        (DataType::FixedSizeList(item, dims), None) if *item.data_type() == DataType::Float32
+            && !item.metadata().contains_key(TYPED_KEY) => {
             ColumnType::Vector {
                 dims: u16::try_from(*dims).map_err(|_| "a vector column is too wide")?,
             }
         }
-        (DataType::Struct(_), Some("point")) => ColumnType::Point,
-        (DataType::List(item), _) => ColumnType::List(Box::new(column_type_from_field(item)?)),
-        (DataType::Struct(fields), _) => ColumnType::Struct(
-            fields
-                .iter()
-                .map(|field| {
-                    Ok(FieldType {
-                        name: field.name().clone(),
-                        ty: column_type_from_field(field)?,
-                        nullable: field.is_nullable(),
-                    })
-                })
-                .collect::<Result<_, &'static str>>()?,
-        ),
+        (DataType::Struct(fields), Some("point")) if fields.len() == 2
+            && fields[0].name() == "lon" && fields[1].name() == "lat"
+            && fields.iter().all(|child| child.data_type() == &DataType::Float64
+                && !child.metadata().contains_key(TYPED_KEY)) => ColumnType::Point,
+        (DataType::List(item), None) => ColumnType::List(Box::new(column_type_from_field(item)?)),
+        (DataType::Struct(fields), None) => {
+            let mut names = BTreeSet::new();
+            if fields.iter().any(|child| !names.insert(child.name())) {
+                return Err("a typed struct repeats a field");
+            }
+            ColumnType::Struct(fields.iter().map(|field| Ok(FieldType {
+                name: field.name().clone(),
+                ty: column_type_from_field(field)?,
+                nullable: field.is_nullable(),
+            })).collect::<Result<_, &'static str>>()?)
+        }
         _ => return Err("a typed column has an Arrow type no typed type maps to"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arrow_array::{Array, FixedSizeListArray, Float32Array, Float64Array, StructArray};
+    use arrow_schema::{DataType, Field};
+
+    use super::{arrow_value_at, column_type_from_field, validate_column_array, TYPED_KEY};
+    use crate::model::{ColumnType, F32, FieldType, Value};
+
+    #[test]
+    fn only_live_vector_children_contribute_to_the_image() {
+        let ty = ColumnType::Vector { dims: 2 };
+        let vectors = FixedSizeListArray::try_new(
+            Arc::new(Field::new("item", DataType::Float32, true)), 2,
+            Arc::new(Float32Array::from(vec![None, None, Some(-0.0), Some(0.0), None, Some(1.0)])),
+            Some(vec![false, true, true].into()),
+        ).unwrap();
+        assert!(validate_column_array(&ty, &vectors.slice(0, 2)).is_ok());
+        assert_eq!(arrow_value_at(&ty, &vectors, 0), Ok(Value::Null));
+        assert_eq!(arrow_value_at(&ty, &vectors.slice(1, 1), 0), Ok(Value::Vector(vec![F32(-0.0), F32(0.0)])));
+        assert!(validate_column_array(&ty, &vectors).is_err());
+        assert!(arrow_value_at(&ty, &vectors, 2).is_err());
+        assert!(arrow_value_at(&ty, &vectors, vectors.len()).is_err());
+    }
+
+    #[test]
+    fn typed_struct_omission_is_the_only_nullable_member_spelling() {
+        let ty = ColumnType::Struct(vec![FieldType { name: "x".into(), ty: ColumnType::Float64, nullable: true }]);
+        let child = StructArray::new(
+            vec![Field::new("x", DataType::Float64, true)].into(),
+            vec![Arc::new(Float64Array::from(vec![None::<f64>]))], None,
+        );
+        let absent = Value::Struct(Default::default());
+        assert!(ty.admits(&absent));
+        assert_eq!(arrow_value_at(&ty, &child, 0), Ok(absent));
+        assert!(!ty.admits(&Value::Struct([("x".into(), Value::Null)].into())));
+        let wrong = Field::new("x", DataType::Float64, true)
+            .with_metadata([(TYPED_KEY.to_owned(), "id".to_owned())].into());
+        assert!(column_type_from_field(&wrong).is_err());
+    }
 }

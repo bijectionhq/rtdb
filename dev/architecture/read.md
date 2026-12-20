@@ -1282,3 +1282,11 @@ For base-scan IID-partitionable plans (`Relation::supports_iid_scan_confinement`
 `ReadSettings::default_valid_time` propagates an optional statement default valid-time `AS OF` timestamp (such as Flight SQL's `x-rtdb-valid-at` header) into `ScanBasis::default_valid_time`, governing `TemporalFilter::Default` without overriding explicit `FOR VALID_TIME` clauses or `CURRENT_TIMESTAMP`.
 `ReadSettings::default_valid_time_range` propagates an optional half-open valid-time window `[from, to)` (such as Flight SQL's `x-rtdb-valid-from` / `x-rtdb-valid-to` headers, mutually exclusive with `default_valid_time`) into `ScanBasis::default_valid_time_range`, governing `TemporalFilter::Default` scans without rewriting SQL text or overriding explicit `FOR VALID_TIME` clauses.
 `ReaderScope::narrow_to_read_labels`, `StatelessAnalyticalReader::with_narrowed_reader_scope`, and `QueryAdmission::with_narrowed_reader_scope` enforce fail-closed read-scope narrowing (such as Flight SQL's `x-rtdb-member-scope` header), intersecting into a covered subset of the caller's admitted `ReaderScope` and refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
+
+## Typed Arrow identity
+
+The typed crate owns Arrow field construction, layout inference and cell opening for row and columnar submissions.
+The adapter compares supplied field types with the declared types even for an empty answer.
+A sparse struct omits nullable members, since Arrow cannot distinguish explicit null from omission there.
+An application that needs both states must retain presence separately.
+Only live parents expose child slots, and a live vector or point requires every component.

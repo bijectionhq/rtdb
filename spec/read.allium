@@ -1922,6 +1922,10 @@ entity CertifiedOwnerPage {
 -- Binary prefixes on ids compare bytes, while equality and membership retain the logical id type.
 -- An opt-in audited read (`require_audit_proof`) implies Exact cut evidence, forbids speculative reads and staged overlays, and attaches keyless offline audit proofs for every returned row.
 -- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.
+-- A typed Arrow stream names each column once and each submitted batch agrees with the stream schema.
+-- A supplied typed field must agree with its declared type including nested identity markers even when there are no rows.
+-- Sparse typed structs omit null members and refuse an explicit null map entry in place of omission.
+-- A null parent masks its children, while a live point or vector refuses null components and preserves both signs of zero.
 -- Submitted Arrow IPC table batches may be validated, charged against the append envelope, and converted into storage event batches directly over Arrow column arrays without materializing per-row maps while preserving identical validation and byte-charging semantics.
 -- Grouped answers, fused ranked hits, staged query overlays, and count contributor pages stream as self-describing columnar Arrow IPC payloads alongside backward-compatible legacy protobuf decoding.
 -- An attachment preflight cannot guard a transaction or its staged fallback.

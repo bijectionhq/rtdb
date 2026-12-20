@@ -390,7 +390,10 @@ impl ColumnType {
             (Self::Struct(fields), Value::Struct(values)) => {
                 values.keys().all(|key| fields.iter().any(|field| &field.name == key))
                     && fields.iter().all(|field| match values.get(&field.name) {
-                        None | Some(Value::Null) => field.nullable,
+                        // Arrow has one missing-member representation. Only omission
+                        // survives opening a nullable child as the same typed map.
+                        None => field.nullable,
+                        Some(Value::Null) => false,
                         Some(value) => field.ty.admits(value),
                     })
             }
