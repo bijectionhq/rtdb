@@ -1,3 +1,4 @@
+import Logkeeper.ProtocolBasis
 import RTDB.Serve.Lease
 import RTDB.Writer.Schedule
 import RTDB.Writer.Suspension
@@ -101,13 +102,23 @@ structure Stand where
   segment : Nat
   epoch : Nat
   acknowledgedSend : Option Nat
+  signedRate : Nat
+  previous : Option Nat
+  unknownSeen : Bool
   fenceSeen : Bool
   needsReseal : Bool
   capability : Bool
 
-def excludesFence (stand : Stand) (checked quietMs error : Nat) : Prop :=
+open Logkeeper.DurableTime (observeSuspend gap_persists)
+open Logkeeper.ProtocolBasis (headLeaseHoldsUs headLeaseHoldsUs_excludes_silent_fence)
+
+/-- The seat serializes observations even across overlapping sends.
+The acknowledgement selects a send, never a new counter origin. -/
+def excludesFence (stand : Stand) (checked quietUs holderRate : Nat) : Prop :=
   stand.capability = true ∧ stand.fenceSeen = false ∧ stand.needsReseal = false ∧
-    ∃ sent, stand.acknowledgedSend = some sent ∧ valid sent checked (headLeaseWindow quietMs error)
+    stand.unknownSeen = false ∧ observeSuspend stand.previous (some checked) = some checked ∧
+    ∃ sent, stand.acknowledgedSend = some sent ∧ sent ≤ checked ∧
+      headLeaseHoldsUs ((checked - sent + 999) / 1000) quietUs holderRate stand.signedRate = true
 
 inductive ScopeSource where
   | local (epoch : Nat)
@@ -115,18 +126,43 @@ inductive ScopeSource where
   deriving DecidableEq
 
 open Classical in
-noncomputable def scopeSource (stand : Stand) (checked quietMs error : Nat) : ScopeSource :=
-  if excludesFence stand checked quietMs error then .local stand.epoch else .readHead
+noncomputable def scopeSource (stand : Stand) (checked quietUs holderRate : Nat) : ScopeSource :=
+  if excludesFence stand checked quietUs holderRate then .local stand.epoch else .readHead
 
 theorem scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
-    (stand : Stand) (checked quietMs error : Nat)
-    (expired : ¬ excludesFence stand checked quietMs error) :
-    scopeSource stand checked quietMs error = .readHead := by
+    (stand : Stand) (checked quietUs holderRate : Nat)
+    (expired : ¬ excludesFence stand checked quietUs holderRate) :
+    scopeSource stand checked quietUs holderRate = .readHead := by
   simp [scopeSource, expired]
 
+theorem gap_forces_head_read (stand : Stand) (later : List (Option Nat))
+    (checked quietUs holderRate : Nat) :
+    scopeSource { stand with previous := later.foldl observeSuspend none }
+      checked quietUs holderRate = .readHead := by
+  apply scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
+  simp [excludesFence, gap_persists, observeSuspend]
+
+theorem local_excludes_silence {stand : Stand} {checked quietUs holderRate trueUs silentUs : Nat}
+    (localUse : excludesFence stand checked quietUs holderRate)
+    (fits : quietUs ≤ Logkeeper.ProtocolBasis.maxU64)
+    (holder : ∀ sent, stand.acknowledgedSend = some sent →
+      trueUs * (Logkeeper.ProtocolBasis.rateScale - holderRate) * 1000 ≤
+        (checked - sent) * 1000000)
+    (keeper : silentUs * Logkeeper.ProtocolBasis.rateScale ≤
+      trueUs * (Logkeeper.ProtocolBasis.rateScale + stand.signedRate)) :
+    silentUs + Logkeeper.ProtocolBasis.leasePrecisionUs < quietUs := by
+  obtain ⟨_, _, _, _, _, sent, ack, _, live⟩ := localUse
+  refine headLeaseHoldsUs_excludes_silent_fence fits ?_ keeper live
+  have raw := holder sent ack
+  unfold Logkeeper.ProtocolBasis.rateScale at *
+  omega
+
+example : headLeaseHoldsUs ((1 + 999) / 1000) 1001 0 0 = false ∧
+    headLeaseHoldsUs 0 1001 0 0 = true := by decide
+
 theorem a_voluntary_fence_invalidates_the_local_check
-    (stand : Stand) (checked quietMs error : Nat) :
-    scopeSource { stand with fenceSeen := true } checked quietMs error = .readHead := by
+    (stand : Stand) (checked quietUs holderRate : Nat) :
+    scopeSource { stand with fenceSeen := true } checked quietUs holderRate = .readHead := by
   apply scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
   simp [excludesFence]
 
@@ -134,8 +170,8 @@ def roll (stand : Stand) (segment : Nat) : Stand :=
   { stand with segment := segment, acknowledgedSend := none, fenceSeen := false, needsReseal := false }
 
 theorem a_roll_keeps_the_epoch_and_needs_a_new_acknowledgement
-    (stand : Stand) (segment checked quietMs error : Nat) :
-    (roll stand segment).epoch = stand.epoch ∧ scopeSource (roll stand segment) checked quietMs error = .readHead := by
+    (stand : Stand) (segment checked quietUs holderRate : Nat) :
+    (roll stand segment).epoch = stand.epoch ∧ scopeSource (roll stand segment) checked quietUs holderRate = .readHead := by
   refine ⟨rfl, ?_⟩
   apply scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
   simp [excludesFence, roll]

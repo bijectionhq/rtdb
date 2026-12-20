@@ -177,9 +177,20 @@ const UNDECIDED_WAIT: Duration = Duration::from_secs(2);
 /// Installed once with the capability. The issuing log's policy can
 /// widen during a pending append, so read it at use, never at installation.
 struct HeadLeaseClock {
+    previous: Mutex<Option<Duration>>,
     now: Box<dyn Fn() -> Option<Duration> + Send + Sync>,
     quiet: Duration,
     holder_rate_ppm: Box<dyn Fn() -> u32 + Send + Sync>,
+}
+
+impl HeadLeaseClock {
+    // Serialize the reads themselves. Concurrent publication in reverse
+    // order must not look like a counter reset. A gap disables only the
+    // local shortcut for this seat, including racing late acknowledgements.
+    fn sample(&self) -> Option<Duration> {
+        let mut previous = self.previous.lock().ok()?;
+        logkeeper_contract::effects::observe_suspend(&mut previous, (self.now)())
+    }
 }
 
 /// The send a head lease runs from: the instant, on the seat's lease clock, an append left, and the clock bounds the
@@ -507,6 +518,7 @@ impl Seat {
         quiet: Duration, holder_rate_ppm: impl Fn() -> u32 + Send + Sync + 'static,
     ) -> Self {
         self.lease_clock = Some(HeadLeaseClock {
+            previous: Mutex::new(Some(Duration::ZERO)),
             now: Box::new(now), quiet, holder_rate_ppm: Box::new(holder_rate_ppm),
         });
         self
@@ -622,7 +634,7 @@ impl Seat {
         let Some(clock) = self.lease_clock.as_ref() else { return false };
         let Some(send) = *lock(&stand.acknowledged_send) else { return false };
         let holder_rate_ppm = (clock.holder_rate_ppm)();
-        let Some(elapsed) = (clock.now)().and_then(|now| now.checked_sub(send.sent)) else { return false };
+        let Some(elapsed) = clock.sample().and_then(|now| now.checked_sub(send.sent)) else { return false };
         logkeeper_contract::head_lease_holds(elapsed, clock.quiet, holder_rate_ppm, send.acknowledged)
             && !self.is_withdrawn() && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
     }
@@ -918,7 +930,7 @@ impl Seat {
                 .ok_or(WriteError::Definite(Refusal::Busy))
         }).transpose()?;
         let database = self.demand_database(&stand);
-        let sent = self.lease_clock.as_ref().and_then(|clock| (clock.now)());
+        let sent = self.lease_clock.as_ref().and_then(HeadLeaseClock::sample);
         let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));
         if let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
             capacity.unknown(round);
@@ -2669,6 +2681,10 @@ mod tests {
             suspended.store(200, std::sync::atomic::Ordering::SeqCst);
             assert!(monotonic.now().into_std() < sent + Duration::from_millis(100), "the ticks did not move");
             assert!(!writer.has_head_lease(), "the suspend ended the lease");
+            suspended.store(0, std::sync::atomic::Ordering::SeqCst);
+            assert!(!writer.has_head_lease(), "a rollback above the send cannot revive the lease");
+            suspended.store(201, std::sync::atomic::Ordering::SeqCst);
+            assert!(!writer.has_head_lease());
         });
     }
 

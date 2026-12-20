@@ -625,6 +625,9 @@ rule UnknownSealSettledByTheHead {
 rule HeadLeaseExcludesASuccessorFence {
     -- A serving writer may confirm a linearizable read at its applied head with no Logkeeper round only while it holds the head lease (log/src/seat.rs has_head_lease).
     -- The lease runs from the local send of the latest quorum-acknowledged append on the current segment, never from the acknowledgement's receipt, on a lease clock that counts host suspension.
+    -- HeadLeaseClock serializes all sends and checks on this seat, including concurrent append groups.
+    -- A missing or decreasing suspend reading disables local service until a new seat opens, even if a pending acknowledgement arrives.
+    -- Equal readings cost zero and a positive fractional microsecond rounds up after subtraction.
     -- Logkeeper owns the rule (logkeeper_contract::head_lease_holds over law::head_lease_holds, CONTRACT §5 "Writer authority and the head lease"); RTDB keeps no copy of the margin.
     -- The keepers' rate is per answer: signed_rate_ppm is the largest max_rate_ppm the members that acknowledged the append the lease runs from signed on that acknowledgement (VerifiedAppend::acknowledged_clock_bounds, kept with the send in log/src/seat.rs LeaseSend), never the pool's envelope of observed bounds; holder_rate_ppm is this host's lease-clock rate, the pool's policy floor (log/src/segment_log.rs SeatedLog::has_head_lease).
     -- A later send keeps its own acknowledgement's bounds, since a successor's fence quorum meets the members that acknowledged it; two acknowledgements of one send instant join.
@@ -636,11 +639,13 @@ rule HeadLeaseExcludesASuccessorFence {
     -- Response side (13 F13-8): a leased read answers the applied head as of that judgment, which the writer's single actor holds between append groups, and the read was invoked before the judgment; its response may reach the client after a successor commits, which is linearizable at the judgment.
     -- This holds on every path that reaches Logkeeper's fence_recover while this process holds the writer: a seal over the Hot head (a park, a move fence, a self-seal), Writer::reseal (Seat::roll, Seat::recover_append, Seats::roll after withdraw) and Maintenance::fence; none needs a write hold of the seat's capability for it (13 N-K).
     -- The scope checks share one lease-or-observe owner (log/src/segment_log.rs SeatedLog::head_epoch); they bear no SerialHistory safety: keepers refuse a stale epoch's appends whatever the writer believes.
-    when: HeadLeaseJudged(seat, elapsed_us, quiet_us, holder_rate_ppm, signed_rate_ppm, worst_us, fence_seen, unknown_seen, needs_reseal, leased)
+    when: HeadLeaseJudged(seat, continuous, previous_ns, sent_ns, checked_ns, elapsed_us, quiet_us, holder_rate_ppm, signed_rate_ppm, worst_us, fence_seen, unknown_seen, needs_reseal, leased)
     requires: holder_rate_ppm + signed_rate_ppm < 1000000
+    requires: continuous == (previous_ns != null and checked_ns != null and sent_ns != null and sent_ns <= previous_ns and previous_ns <= checked_ns)
+    requires: not continuous or (elapsed_us * 1000 >= checked_ns - sent_ns and elapsed_us * 1000 < checked_ns - sent_ns + 1000)
     requires: worst_us * (1000000 - holder_rate_ppm - signed_rate_ppm) >= elapsed_us * 1000000
     ensures:
-        leased == (worst_us + 1000 < quiet_us and not fence_seen and not unknown_seen and not needs_reseal)
+        leased == (continuous and worst_us + 1000 < quiet_us and not fence_seen and not unknown_seen and not needs_reseal)
 }
 
 rule DeclaredLossRestsOnItsCertificate {
