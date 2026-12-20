@@ -8,7 +8,7 @@ use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedPageMeta, RankedWindow, ReadFootprint, Staged, VectorServed};
-use rtdb_index::router::{FirstPageRecall, RouterCalibration, cosine_distance};
+use rtdb_index::router::{CosineProbe, FirstPageRecall, RouterCalibration};
 
 impl Nearness {
     pub(crate) fn resolve(request: Option<Self>, declared: Option<F64>) -> Self {
@@ -143,7 +143,7 @@ impl<'q> VectorCandidates<'q> {
 /// One top-k window on a pinned vector generation.
 pub struct VectorRanking<'q, R> {
     pub(super) column: &'q str,
-    pub(super) components: &'q [F32],
+    pub(super) probe: CosineProbe<'q, F32>,
     pub(super) predicate: &'q Predicate,
     pub(super) mode: Nearness,
     pub(super) window: RankedWindow<'q, R>,
@@ -214,7 +214,7 @@ impl<R: Clone> VectorRanking<'_, R> {
     pub fn add(&mut self, row: &Row, extra: &R, version: Option<(Version, u64)>, budget: &mut impl Admission) -> Result<()> {
         if !self.predicate.matches(row) { return Ok(()); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
-        let Some(distance) = cosine_distance(stored.iter().map(|value| value.0), self.components.iter().map(|value| value.0)) else { return Ok(()) };
+        let Some(distance) = self.probe.distance(stored.iter().map(|value| value.0)) else { return Ok(()) };
         let distance = F64(distance);
         if matches!(self.mode, Nearness::Approximate { .. }) && matches!(self.budget, VectorBudget::Flat) && self.examined == FLAT_CANDIDATES {
             return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));

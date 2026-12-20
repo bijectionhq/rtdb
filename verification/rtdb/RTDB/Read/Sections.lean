@@ -260,4 +260,15 @@ theorem covered_suffix (first last priorFirst priorLast x : Nat)
     priorFirst ≤ x ∧ x ≤ priorLast := by
   omega
 
+/-- Each pair is a stored and query component after width admission.
+The left accumulator holds dot and stored squared length, the right holds query
+squared length. No associativity, exact arithmetic or reassociation is needed. -/
+theorem split_cosine {β γ : Type} (row : β → α × α → β) (probe : γ → α → γ)
+    (xs : List (α × α)) (r : β) (q : γ) :
+    xs.foldl (fun (acc : β × γ) x => (row acc.1 x, probe acc.2 x.2)) (r, q) =
+      (xs.foldl row r, (xs.map Prod.snd).foldl probe q) := by
+  induction xs generalizing r q with
+  | nil => rfl
+  | cons x xs ih => exact ih (row r x) (probe q x.2)
+
 end RTDB.Read.Sections.Posting

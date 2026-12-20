@@ -620,6 +620,7 @@ entity TypedRead {
     -- At equal start a captured cursor needs the originating version and ordinal, while replay consumes the logical slice or the whole point-selected row.
     -- A physical commit slice alone cannot resolve logical start.
     -- Text orders by descending BM25 score, then ascending ID, place, valid start, originating version and ordinal.
+    -- Typed vector serving and replay reuse only the probe length, preserving the original component order, undefined distances, counters and closed ceiling.
     -- Vector orders by ascending cosine distance, then ascending ID, place, valid start, originating version and ordinal.
     -- Spatial distance reads order by ascending geodesic distance in metres on the WGS84 ellipsoid, then ascending ID, place, originating version, ordinal and valid start.
     -- A spatial region, a box or a geometry with an optional distance, scores every hit zero and orders by ascending leaf cell, then ID, place, originating version, ordinal and valid start.

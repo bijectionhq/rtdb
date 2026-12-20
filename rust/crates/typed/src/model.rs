@@ -152,6 +152,10 @@ total_float!(
     f32
 );
 
+impl From<F32> for f32 {
+    fn from(value: F32) -> Self { value.0 }
+}
+
 #[cfg(test)]
 mod float_tests {
     use super::*;

@@ -611,7 +611,7 @@ impl Query {
         };
         let candidates = VectorCandidates::new(&self.predicate, filter_fields, cut.system_time.0, vector.len(), &self.staged);
         Ok((candidates, VectorRanking {
-            column, components: vector, predicate: &self.predicate, mode, window, examined: 0, within: *within, beyond: 0,
+            column, probe: rtdb_index::router::CosineProbe::new(vector), predicate: &self.predicate, mode, window, examined: 0, within: *within, beyond: 0,
             budget: if mode.requires_exact() { vector::VectorBudget::Exact } else { vector::VectorBudget::Flat },
         }))
     }
@@ -622,7 +622,7 @@ impl Query {
         let mode = Nearness::resolve(*near, *recall);
         let window = RankedWindow::replay(RankOrder::Ascending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid);
         Some(VectorRanking {
-            column, components: vector, predicate: &self.predicate, mode,
+            column, probe: rtdb_index::router::CosineProbe::new(vector), predicate: &self.predicate, mode,
             window, examined: 0, within: *within, beyond: 0, budget: vector::VectorBudget::Exact,
         })
     }

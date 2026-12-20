@@ -84,6 +84,7 @@ rule StreamCoveredVectorPartition {
     -- Probing opens at least the budget measured at the generation's activation cut and keeps opening cells until recall is certified or all cells have been scored.
     -- The first-page certification uses a strict bound that allows for rounding into the float32 router domain.
     -- Other reads use the flat section, including recall one and reads with null or residual versions.
+    -- Reusing a typed probe length never rescales components before the ordered dot product.
     -- Typed nearest reads route only over places the reader admits whole (read TypedRead).
     -- A typed distance ceiling admits a scored candidate only at most that cosine distance, after the filter and before the window.
     -- It counts excluded candidates, binds the cursor, and stops probing at the first cell whose bound exceeds it;

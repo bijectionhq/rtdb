@@ -119,9 +119,10 @@ impl RouterCalibration {
             let probe = vectors[test];
             let order: BTreeMap<_, _> = model.probe(probe)?.into_iter().enumerate()
                 .map(|(index, cell)| (cell.path, (index + 1) as u16)).collect();
+            let cosine = CosineProbe::new(probe);
             let mut neighbours: Vec<_> = vectors.iter().enumerate().filter(|(index, _)| *index != test)
                 .map(|(index, point)| {
-                    let distance = cosine_distance(point.iter().copied(), probe.iter().copied()).ok_or_else(invalid_model)?;
+                    let distance = cosine.distance(point.iter().copied()).ok_or_else(invalid_model)?;
                     Ok((distance, index))
                 }).collect::<Result<_>>()?;
             neighbours.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
@@ -208,7 +209,37 @@ pub fn cosine_distance(
         let probe = f64::from(probe);
         (dot + stored * probe, stored_norm + stored * stored, probe_norm + probe * probe)
     });
-    let divisor = stored_norm.sqrt() * probe_norm.sqrt();
+    cosine_from_products(dot, stored_norm, probe_norm.sqrt())
+}
+
+/// A borrowed query and its length, inseparable for the lifetime of a ranking.
+/// Keep the original components. Normalizing them before the dot changes rounding.
+pub struct CosineProbe<'a, T> {
+    components: &'a [T],
+    norm: f64,
+}
+
+impl<'a, T: Copy + Into<f32>> CosineProbe<'a, T> {
+    pub fn new(components: &'a [T]) -> Self {
+        let norm = components.iter().fold(0.0_f64, |sum, &component| {
+            let value = f64::from(Into::<f32>::into(component));
+            sum + value * value
+        }).sqrt();
+        Self { components, norm }
+    }
+
+    pub fn distance(&self, stored: impl ExactSizeIterator<Item = f32>) -> Option<f64> {
+        if stored.len() != self.components.len() { return None; }
+        let (dot, squared) = stored.zip(self.components).fold((0.0, 0.0), |(dot, squared), (x, &y)| {
+            let x = f64::from(x);
+            (dot + x * f64::from(Into::<f32>::into(y)), squared + x * x)
+        });
+        cosine_from_products(dot, squared, self.norm)
+    }
+}
+
+fn cosine_from_products(dot: f64, stored_norm: f64, probe_length: f64) -> Option<f64> {
+    let divisor = stored_norm.sqrt() * probe_length;
     (divisor.is_finite() && divisor > 0.0).then(|| 1.0 - (dot / divisor).clamp(-1.0, 1.0))
 }
 
@@ -399,6 +430,22 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    #[test]
+    fn prepared_cosine_matches_full_scan_bits_and_undefined_inputs() {
+        let cases: &[&[f32]] = &[
+            &[], &[1.0], &[0.0, -0.0], &[f32::NAN, 1.0], &[1.0, f32::INFINITY],
+            &[f32::MAX, f32::MIN_POSITIVE], &[0.1, 0.7], &[-0.1, -0.7], &[0.7, -0.1],
+            &[1e20, 1.0, -1e20], &[1.0, 1.0, 1.0],
+        ];
+        for &query in cases {
+            let prepared = CosineProbe::new(query);
+            for &row in cases {
+                let scan = cosine_distance(row.iter().copied(), query.iter().copied());
+                assert_eq!(prepared.distance(row.iter().copied()).map(f64::to_bits), scan.map(f64::to_bits));
+            }
+        }
+    }
 
     #[test]
     fn deterministic_router_keeps_tied_points_together_and_every_leaf_above_its_minimum() {
