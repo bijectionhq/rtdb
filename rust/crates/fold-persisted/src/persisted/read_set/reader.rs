@@ -879,7 +879,7 @@ impl<'a> Reader<'a> {
                     }
                 }
             }
-            let mut next = 0;
+            let mut unread = pages.as_slice();
             let mut counted = 0usize;
             let mut found = Vec::new();
             if use_prefetch {
@@ -888,18 +888,9 @@ impl<'a> Reader<'a> {
                 let mut in_flight_bytes = 0usize;
                 while seek.wanted.is_none_or(|wanted| counted < wanted) {
                     let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
-                    let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
+                    let following = unread.first().map(|(_, _, keys)| keys.as_ref());
                     let next_live = next_live_key(&mut live_runs, seek.reverse);
-                    let is_settled = |(key, _): &&(Vec<u8>, Iid)| {
-                        seek.settled(key, following) && next_live.is_none_or(|(_, live, _)| {
-                            if seek.reverse { &key[1..] > live } else { &key[1..] < live }
-                        })
-                    };
-                    let settled = if seek.reverse {
-                        candidates.iter().rev().take(room).take_while(is_settled).count()
-                    } else {
-                        candidates.iter().take(room).take_while(is_settled).count()
-                    };
+                    let settled = seek.settled_prefix(&candidates, room, following, next_live.map(|(_, key, _)| key));
                     let mut live_advanced = false;
                     let mut added = 0;
                     while settled + added < room {
@@ -918,8 +909,8 @@ impl<'a> Reader<'a> {
                         }
                     }
                     if live_advanced { continue; }
-                    if settled < room && next < pages.len() {
-                        let window = if next == 0 && seek.wanted.is_some_and(|w| w <= 2) {
+                    if settled < room && !unread.is_empty() {
+                        let window = if unread.len() == pages.len() && seek.wanted.is_some_and(|w| w <= 2) {
                             lookahead.min(2)
                         } else {
                             lookahead
@@ -948,7 +939,6 @@ impl<'a> Reader<'a> {
                         let (trie, page, est_bytes, events_res) =
                             next_prefetched(&self.cancellation, &mut in_flight).await?.expect("in_flight contains the next nominated page");
                         in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
-                        next += 1;
                         if let Some(s) = stats.as_deref_mut() {
                             s.record_decoded();
                         }
@@ -991,6 +981,7 @@ impl<'a> Reader<'a> {
                                 candidates.insert(nominee);
                             }
                         }
+                        unread = &unread[1..];
                         continue;
                     }
                     if settled == 0 { break; }
@@ -1017,18 +1008,9 @@ impl<'a> Reader<'a> {
             } else {
                 while seek.wanted.is_none_or(|wanted| counted < wanted) {
                     let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
-                    let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
+                    let following = unread.first().map(|(_, _, keys)| keys.as_ref());
                     let next_live = next_live_key(&mut live_runs, seek.reverse);
-                    let is_settled = |(key, _): &&(Vec<u8>, Iid)| {
-                        seek.settled(key, following) && next_live.is_none_or(|(_, live, _)| {
-                            if seek.reverse { &key[1..] > live } else { &key[1..] < live }
-                        })
-                    };
-                    let settled = if seek.reverse {
-                        candidates.iter().rev().take(room).take_while(is_settled).count()
-                    } else {
-                        candidates.iter().take(room).take_while(is_settled).count()
-                    };
+                    let settled = seek.settled_prefix(&candidates, room, following, next_live.map(|(_, key, _)| key));
                     // Fill a prefix from whichever source may nominate the next unsettled key.
                     let mut live_advanced = false;
                     let mut added = 0;
@@ -1049,8 +1031,7 @@ impl<'a> Reader<'a> {
                         }
                     }
                     if live_advanced { continue; }
-                    if settled < room && let Some((trie, page, _)) = pages.get(next) {
-                        next += 1;
+                    if settled < room && let Some((trie, page, _)) = unread.first() {
                         let window = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(*trie, *page)));
                         let (events, _charge) = keyed[*trie].event_page(*page, &self.memory, Some(&identity), window).await?;
                         if let Some(s) = stats.as_deref_mut() {
@@ -1094,6 +1075,7 @@ impl<'a> Reader<'a> {
                                 candidates.insert(nominee);
                             }
                         }
+                        unread = &unread[1..];
                         continue;
                     }
                     if settled == 0 { break; }
@@ -1116,9 +1098,9 @@ impl<'a> Reader<'a> {
                     }
                 }
             }
-            // Prefetch submission is not consumption. Only next advances past a
-            // processed page. An exact point above resolves its whole domain.
-            exhausted &= next == pages.len() && candidates.is_empty()
+            // Prefetch submission is not consumption. Only a processed page leaves
+            // the unread suffix. An exact point above resolves its whole domain.
+            exhausted &= unread.is_empty() && candidates.is_empty()
                 && next_live_key(&mut live_runs, seek.reverse).is_none();
             entries.push(found);
         }

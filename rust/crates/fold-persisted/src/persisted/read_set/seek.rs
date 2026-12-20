@@ -70,6 +70,24 @@ impl KeySeek<'_> {
         }
     }
 
+    /// Recompute after each nomination. Equal live keys and equal truncated
+    /// page bounds can still change the history at the boundary.
+    pub(super) fn settled_prefix(
+        &self, candidates: &BTreeSet<(Vec<u8>, Iid)>, room: usize,
+        following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>,
+    ) -> usize {
+        let settled = |(key, _): &&(Vec<u8>, Iid)| {
+            self.settled(key, following) && next_live.is_none_or(|live| {
+                if self.reverse { &key[1..] > live } else { &key[1..] < live }
+            })
+        };
+        if self.reverse {
+            candidates.iter().rev().take(room).take_while(settled).count()
+        } else {
+            candidates.iter().take(room).take_while(settled).count()
+        }
+    }
+
     /// Whether no page from `following` on can hold a key at or before the typed `key` in the walk's direction.
     /// Page bounds are prefixes of payloads, so they are compared against the key payload's own prefix; a range across
     /// types settles nothing before its last page.
