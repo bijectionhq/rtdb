@@ -511,8 +511,17 @@ impl MemoryDatabase {
                 .collect();
             let removed_rows = !affected_tables.is_empty();
             let ended_armings = entry.state.deadlines.values().any(|slots| slots.arming_events().any(|event| masked.contains(&event)));
-            if removed_rows || ended_armings {
+            let erased_sample = |sample: &rtdb_typed::instant::Sample| sample.is_erased(|unit| units.contains(unit));
+            let removed_samples = entry.state.instant_series.values()
+                .any(|series| series.values().any(|(_, sample)| erased_sample(sample)));
+            if removed_rows || ended_armings || removed_samples {
                 let state = Arc::make_mut(&mut entry.state);
+                if removed_samples {
+                    state.instant_series.retain(|_, series| {
+                        series.retain(|_, (_, sample)| !erased_sample(sample));
+                        !series.is_empty()
+                    });
+                }
                 if ended_armings {
                     state.deadlines.retain(|_, slots| {
                         slots.retain_armings(|event| !masked.contains(&event));

@@ -323,3 +323,14 @@ The family transition appends that exact effect to the issuer's closure chain th
 Both regions stage the canonical `FamilyState` before the witness compares that predecessor.
 The erase seal settles only after the witness records the closure's successor.
 Retrying a retained preparation consults its original witness revision, and reconstructing an exact retry from the ledger returns the same committed seal even after the family head moves.
+
+## Instant series
+
+The transaction fold applies closure to inline blocks and their retained changes before the head becomes publishable.
+The closure comes from the ordered record so replicas rebuild identical slot positions.
+A read additionally applies the current family ledger, including closures newer than its selected cut.
+A replacement's point retraction belongs to the older block and survives removal of the replacement.
+The rewrite projects both the floor bitmap and each later bitmap through the surviving slots in order.
+An interrupted writer can leave an older root, a claimed upload or an outstanding log frame.
+Ordinary image and frame retirement still cover those copies.
+The collector requires each retained head to be unchanged by the same closure projection before settling its images.

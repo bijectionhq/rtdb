@@ -284,7 +284,13 @@ impl DbHead {
             live,
             structural_epochs: super::StructuralEpochHistory::inherited(structural_epochs.head().advanced_all()),
             cold_index: cold_index.clone(),
-            instant_series: instant_series.through(selected.basis.version()),
+            instant_series: {
+                let inherited = instant_series.through(selected.basis.version());
+                match valid_time {
+                    Some(limit) => inherited.capped_valid_time(limit.0)?,
+                    None => inherited,
+                }
+            },
             ..fresh
         };
         let rest = HostRegisters(

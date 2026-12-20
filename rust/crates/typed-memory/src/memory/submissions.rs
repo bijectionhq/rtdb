@@ -251,7 +251,7 @@ impl MemoryDatabase {
         }
         if let BatchOutcome::Writes { writes, erasures, .. } = prepared.outcome()
             && (!erasures.is_empty() || writes.iter().any(|write| {
-                matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. })
+                matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::InstantSeries(_))
             }))
         {
             state.custody_edep = state.custody_edep.max(cover);
@@ -274,7 +274,15 @@ impl MemoryDatabase {
             }
             self.masked_armings.extend(self.state.erased_armings(&effects.closed));
             own_closed = std::mem::take(&mut effects.closed);
-            let reached = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed)).map(|(name, _)| name.clone()).collect();
+            let mut reached: BTreeSet<_> = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed))
+                .map(|(name, _)| name.clone()).collect();
+            for entry in self.history.values() {
+                for ((name, _, _), series) in &entry.state.instant_series {
+                    if series.values().any(|(_, sample)| sample.is_erased(|unit| own_closed.contains(unit))) {
+                        reached.insert(name.clone());
+                    }
+                }
+            }
             family.record(self.timed_cut(position, &state), erasures, own_closed.clone(), reached, effects.held,
                 std::mem::take(&mut effects.kept_totals), rtdb_typed::generation_floor::purged_generations(selected),
                 cover).map_err(|_| Refusal::EvidenceUnavailable)?;
@@ -291,6 +299,10 @@ impl MemoryDatabase {
                 units.extend(writes.iter().filter_map(|write| match write {
                     Write::Put { table, row } => Some(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)).collect::<Vec<_>>()),
                     Write::Delete { units, .. } => Some(units.iter().map(|unit| UnitDigest::of(unit)).collect()),
+                    Write::InstantSeries(edit) => match &edit.op {
+                        rtdb_typed::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| UnitDigest::of(unit)).collect()),
+                        _ => None,
+                    },
                     _ => None,
                 }).flatten());
             }

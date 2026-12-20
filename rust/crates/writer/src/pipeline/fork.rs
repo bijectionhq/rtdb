@@ -289,6 +289,17 @@ impl Forks<'_> {
             let (empty, catalog) = projection.files(&head, Selection::Filter(filter, &mut birth_census), birth_version, cut).await?;
             let (census, birth_census) = birth_census.finish(fork.birth_time)?;
             let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
+            let closed = head.snapshot().lineage_erasures().closed_units()
+                .map(rtdb_value::unit_digest::UnitDigest).collect();
+            let mut series = meta.instant_series().rewrite_excluding(&closed)?;
+            series.series.retain(|key, _| filter.entries().iter()
+                .any(|entry| entry.admits(&key.table, &key.place, &key.series_id)));
+            series.events.retain(|_, edits| {
+                edits.retain(|edit| filter.entries().iter()
+                    .any(|entry| entry.admits(&edit.table.table_ref(), &edit.place, &edit.series_id)));
+                !edits.is_empty()
+            });
+            let meta = meta.with_instant_series(series);
             let meta = match fork.witnessed_floor {
                 Some(floor) => meta.witnessed(floor),
                 None => meta,

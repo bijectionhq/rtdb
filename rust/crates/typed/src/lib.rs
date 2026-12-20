@@ -37,3 +37,10 @@ pub mod workspace;
 pub mod purge;
 pub mod changes;
 pub mod count_contributors;
+
+impl instant::Sample {
+    /// Each attachment independently closes the whole sample, including at historical cuts.
+    pub fn is_erased(&self, mut closed: impl FnMut(&rtdb_value::unit_digest::UnitDigest) -> bool) -> bool {
+        self.units.iter().any(|unit| closed(&rtdb_value::unit_digest::UnitDigest::of(unit)))
+    }
+}

@@ -85,7 +85,7 @@ impl Collector {
         if !evidence.reader_leases_expired(now.lower().0) {
             return Ok(Standing::owed(ImagesHeld::KeyLease, entry.erase_by, now));
         }
-        match self.images_through(member, issuer, position, now).await? {
+        match self.images_through(member, issuer, position, now, &entry.units).await? {
             Ok(through) => {
                 self.record(issuer, position, &EraseProgress::ImagesRetired {
                     db: *member.as_bytes(), through, keyrings: evidence.keyrings_digest(), lower: now.lower().0, at_micros: now.upper().0,
@@ -103,7 +103,7 @@ impl Collector {
 
     /// The oldest root `member` keeps, once everything it stores reflects the erase; zero where it keeps none.
     async fn images_through(
-        &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed,
+        &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed, units: &[[u8; 32]],
     ) -> Result<std::result::Result<u64, ImagesHeld>> {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
@@ -140,12 +140,17 @@ impl Collector {
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
         let mut reflected_at = if roots.is_empty() { u64::MAX } else { 0 };
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         for &(owner, at, digest) in roots {
             let names = self.storage.object_names(owner).await?;
             let catalog = BoundedCatalog::install(
                 root_ref(owner, Lsn(at), digest), store.clone(), names, Arc::clone(&cache), self.storage.head_codec(),
             ).await?;
-            let Some(from) = self.storage.open_head(&catalog)?.and_then(|image| reflected(&image, issuer, position)) else {
+            let Some(image) = self.storage.open_head(&catalog)? else { return Ok(Err(ImagesHeld::Root)) };
+            let Some(from) = reflected(&image, issuer, position) else { return Ok(Err(ImagesHeld::Root)) };
+            // A reflected position alone cannot attest to a completed inline rewrite.
+            let series = image.instant_series();
+            if !closed.is_empty() && series.rewrite_excluding(&closed)? != *series {
                 return Ok(Err(ImagesHeld::Root));
             };
             reflected_at = reflected_at.max(from);

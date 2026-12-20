@@ -8780,3 +8780,37 @@ fn series_empty_and_partial_answer_guards_cover_transient_phantoms_and_the_next_
     assert!(matches!(&groups[0].events[0].change.action,
         ChangeAction::InstantSeries(Edit { op: Op::Span { from: 15, to: Some(21) }, .. })));
 }
+
+#[test]
+fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.instant_series = true;
+    def.valid_time = true;
+    def.indexes.clear();
+    def.columns = ["value", "label"].map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).into();
+    apply(&mut parent, 1, vec![Mutation::Define(def)]);
+    let key = (table(), b"one".to_vec(), vec![7]);
+    let sample = |at, unit: &[u8]| Mutation::InstantSeries(Edit {
+        table: table(), place: key.1.clone(), series_id: key.2.clone(), key_payload: key.2.clone(), label: key.1.clone(),
+        op: Op::Put(Sample {
+            at_micros: at, value: vec![at as u8], label: key.1.clone(), units: [unit.to_vec()].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    });
+    apply(&mut parent, 2, vec![sample(1, b"unit/kept"), sample(2, b"unit/closed")]);
+    let cap = parent.cut().basis.position();
+    let mut child = parent.fork([2; 16], cap, [8; 32], None).unwrap();
+    assert_eq!(child.state.instant_series[&key].len(), 2);
+    apply(&mut parent, 3, vec![erase_unit(b"unit/closed")]);
+    child.purge(Timestamp(4)).unwrap();
+    parent.restore(cap, Timestamp(5)).unwrap();
+    for database in [&parent, &child] {
+        assert_eq!(database.state.instant_series[&key].keys().copied().collect::<Vec<_>>(), [1]);
+        assert!(database.history.values().all(|entry| entry.state.instant_series.values()
+            .all(|rows| rows.values().all(|(_, row)| !row.units.contains(b"unit/closed".as_slice())))));
+    }
+}

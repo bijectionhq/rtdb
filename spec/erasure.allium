@@ -1252,3 +1252,14 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A delayed grant check may shorten each original deadline but cannot resample the boot origin.
 -- A proposed transport window must preserve every arm of the grant at the same or an earlier cutoff.
 -- Missing or regressing request or receipt samples disallow relay, including when a missing start probe recovers.
+---- Instant series
+
+-- Every sample carries its own set of unit attachments.
+-- A closed digest excludes each attached sample at every retained cut, including on an unresolved descendant.
+-- Apply the transaction's point and span retractions at their own versions even when its replacement is subsequently erased.
+-- Apply label scope and closure before choosing a predecessor or the next visible boundary.
+-- A block summary cannot establish which individual samples survive.
+-- A physical rewrite keeps the original creation version and projects the compacted base and every later retraction through the same surviving slot order.
+-- The same closure removes payloads from retained change delivery and from every embedded snapshot.
+-- A failed rewrite publishes no partially rewritten head.
+-- A live member cannot retire its images while any retained head still carries a reached sample or change payload.
