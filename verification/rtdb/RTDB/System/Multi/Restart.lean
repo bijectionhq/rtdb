@@ -246,6 +246,28 @@ theorem positioned_restart {R : Type} (row : Nat → R) (frame : R → Option Fr
     rw [cov] at restored ⊢
     exact restored
 
+/-- A common payload supplies the header and the section to both readers.
+Deleting only the section at 12 preserves the header projection but prevents
+reconstruction from the known committed extent. -/
+theorem positioned_payload :
+    let sectionsAt : Nat → Option NativePublication.Positioned.Section := fun
+      | 11 => some (.publish ⟨3, 37⟩ 43)
+      | 12 => some (.cover ⟨3, 37⟩ 11)
+      | _ => none
+    let row := fun n => (NativeHistory.coverageFrames[n - 1]?, sectionsAt n)
+    let missing := fun n => ((row n).1, if n = 12 then none else sectionsAt n)
+    (surviving (NativeHistory.keyDropped row) 3 12).mapM Prod.fst =
+      some (NativeHistory.coverageFrames.drop 3) ∧
+    (NativePublication.Positioned.restore row Prod.snd).bind
+      (fun r => (r.localRoots 3).winner) = some 37 ∧
+    (∀ n, (missing n).1 = (row n).1) ∧
+    NativePublication.Positioned.restore missing Prod.snd = none := by
+  intro sectionsAt row missing
+  have run := positioned_restart row Prod.fst (fun _ _ _ => rfl) Prod.snd 37 rfl rfl
+  have restored := (NativePublication.Positioned.restore_exact row 37 Prod.snd rfl rfl).1
+  refine ⟨run.1, ?_, fun _ => rfl, rfl⟩
+  rw [restored] <;> rfl
+
 end Primary
 
 namespace Alternate
