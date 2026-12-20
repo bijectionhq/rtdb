@@ -75,7 +75,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         (TableRef::new("public", "docs"), RecencyMode::Partition),
     ] {
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+        let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
         let job = CompactionJob {
             table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
@@ -130,7 +130,7 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
         source_precedence: vec![0],
     };
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32] }];
+    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32] }];
     let mut job = CompactionJob {
         table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -222,7 +222,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     // Pass 1: erasure redacts both receipts while floor < 100; bounded row keeps its `_retry_horizon`.
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32] }];
+    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32] }];
     let job = CompactionJob {
         table: table.clone(), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -248,7 +248,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     // Pass 2: once witnessed floor reaches 100, the redacted bounded receipt reclaims while the redacted perpetual stays.
     let data2 = PrimaryReader { _opening: memory.reserve(redacted_bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&redacted_bytes), None)?) };
-    let mut inputs2 = [InputSegment { data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32] }];
+    let mut inputs2 = vec![InputSegment { data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32] }];
     let job2 = CompactionJob {
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: inputs2[0].key.clone().with_epoch(1), recency_mode: RecencyMode::Preserve,
@@ -324,7 +324,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
     let erased = Arc::new(erased);
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
     let job = CompactionJob {
         table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -412,7 +412,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
     assert!(input.admitted() < Version(5), "the input is tainted by the erase");
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
     let job = CompactionJob {
         table, base: Version(5), inputs: vec![input], part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -1907,7 +1907,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         owned: None,
         data_digest: [2; 32],
     };
-    let mut inputs = [seg_parquet, seg_arrow];
+    let mut inputs = vec![seg_parquet, seg_arrow];
     let plan = MergePlan {
         tasks: vec![planner::Task {
             path: Vec::new(),
@@ -2001,6 +2001,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     struct DelayedBlobStore {
         inner: Arc<dyn BlobStore>,
         sleeps: Arc<AtomicUsize>,
+        runtime: Arc<dyn Monotonic>,
     }
 
     #[async_trait::async_trait]
@@ -2008,7 +2009,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
         fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
         async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_blob::Result<CreateOutcome> {
             self.sleeps.fetch_add(1, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.runtime.sleep(Duration::from_secs(1)).await;
             self.inner.create(key, bytes).await
         }
         async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> rtdb_blob::Result<ReplaceOutcome> {
@@ -2019,12 +2020,12 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
         }
         async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> rtdb_blob::Result<Bytes> {
             self.sleeps.fetch_add(1, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.runtime.sleep(Duration::from_secs(1)).await;
             self.inner.read(key, range, ctx).await
         }
         async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<BlobMeta> {
             self.sleeps.fetch_add(1, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.runtime.sleep(Duration::from_secs(1)).await;
             self.inner.head(key, ctx).await
         }
         async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<Option<(Bytes, Tag)>> {
@@ -2037,7 +2038,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
         }
         async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> rtdb_blob::Result<UploadToken> {
             self.sleeps.fetch_add(1, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.runtime.sleep(Duration::from_secs(1)).await;
             self.inner.stage(key, payload).await
         }
         async fn complete(&self, token: &UploadToken) -> rtdb_blob::Result<CreateOutcome> {
@@ -2054,8 +2055,10 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     let units = rtdb_unit_store::memory::MemoryUnits::new();
     let sleeps = Arc::new(AtomicUsize::new(0));
     let sleeps_ref = Arc::clone(&sleeps);
+    let runtime = rtdb_effects::system::monotonic();
+    let delay_clock = Arc::clone(&runtime);
     let delayed_store = Arc::new(units.reader(move |inner| {
-        Arc::new(DelayedBlobStore { inner, sleeps: sleeps_ref }) as Arc<dyn BlobStore>
+        Arc::new(DelayedBlobStore { inner, sleeps: sleeps_ref, runtime: delay_clock }) as Arc<dyn BlobStore>
     }));
 
     // Build a minimal real input file in `units` and run `SegmentCompactor::execute` through `delayed_store`.
@@ -2144,9 +2147,9 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     // RTDB #10: `spawn_blocking(|| runtime.block_on(work))` inhibited the paused clock's auto-advance and deadlocked the
     // first timer awaited inside `DelayedBlobStore`. The merge now leaves its caller only through the runtime port, and a
     // port on a paused current-thread runtime runs nothing beside its caller.
-    let runtime = rtdb_effects::system::monotonic();
+
     assert!(!runtime.parallel(), "a paused current-thread runtime has no executor beside the caller");
-    let compactor = SegmentCompactor::new(delayed_store, state, memory, MergeConfig::default(), runtime)?;
+    let compactor = SegmentCompactor::new(delayed_store, state, memory, MergeConfig::default(), Arc::clone(&runtime))?;
     let cancel = CancellationToken::new();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let watchdog = std::thread::spawn(move || {
@@ -2155,7 +2158,9 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
             "SegmentCompactor::execute deadlocked on paused current_thread runtime",
         );
     });
+    let before = runtime.now();
     let _result = compactor.execute(&job, &cancel).await;
+    assert!(runtime.now() - before >= Duration::from_secs(1));
     let _ = done_tx.send(());
     watchdog.join().unwrap();
     assert!(sleeps.load(Ordering::Relaxed) > 0, "expected delayed store timer to be awaited");

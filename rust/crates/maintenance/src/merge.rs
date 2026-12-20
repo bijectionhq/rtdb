@@ -191,19 +191,10 @@ impl SegmentCompactor {
         let read_ctx = ReadContext::foreground().with_held_view(view);
         let mut executor = self.clone();
         executor.store = Arc::new(executor.store.with_read_context(&read_ctx));
-        let job = job.clone();
         let cancellation = cancellation.child_token();
         let _cancel_on_drop = cancellation.clone().drop_guard();
-        let work = async move {
-            executor.execute_job(&job, snapshot, &cancellation).await
-        };
-        if !self.monotonic.parallel() {
-            return work.await;
-        }
-        // A ranged input blocks its reader on a window that a task beside it fetches, so the merge leaves the caller's
-        // task. The port offloads only when it runs tasks beside the caller; one without an executor (a paused
-        // current-thread runtime) runs the merge on the caller above and never reaches this drive (RTDB #10).
-        run_offloaded(self.monotonic.as_ref(), move || futures::executor::block_on(work)).await
+        // Keep storage and its timers on this task, including on parallel hosts (RTDB #10).
+        executor.execute_job(job, snapshot, &cancellation).await
     }
 
     async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<PublishRecord> {
@@ -262,7 +253,9 @@ impl SegmentCompactor {
                 data_size, &self.memory, retained_data, cancellation, &self.monotonic).await?;
             metadata.push(open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
                 metadata_size, &self.memory, retained_metadata, cancellation, None, &self.monotonic).await?);
-            let data = data.read(&self.memory, cancellation, Ok)?;
+            let memory = Arc::clone(&self.memory);
+            let token = cancellation.clone();
+            let data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await?;
             inputs.push(InputSegment {
                 key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
             });
@@ -398,24 +391,38 @@ impl SegmentCompactor {
         Ok(events)
     }
 
-    async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut [InputSegment], plan: &MergePlan, initial: MergeOutput,
+    async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut Vec<InputSegment>, plan: &MergePlan, initial: MergeOutput,
         rebuild: Option<&(&Maintained, Vec<&rtdb_index::section::SectionKey>)>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let historical_ceiling = initial.recency.map(|date| {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
         let mut outputs = vec![initial];
+        let read_job = Arc::new(job.clone());
         for task in &plan.tasks {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             let mut rows = Vec::new();
-            let mut charges = Vec::new();
             let mut erase_times = BTreeMap::new();
-            let mut pages = Vec::with_capacity(task.pages.len());
-            let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
-            for page in &task.pages {
-                let input = &mut inputs[page.segment];
-                let events = self.masked_page(job, input, page.page, path, outputs[0].schema.positions, &mut charges)?;
-                pages.push((page.segment, events));
-            }
+            // The synchronous reader can wait for a ranged fetch. Move it off the executor,
+            // then return every cursor even on a budget refusal so the spill retry can reuse it.
+            let mut readers = std::mem::take(inputs);
+            let executor = self.clone();
+            let read_job = Arc::clone(&read_job);
+            let positions = outputs[0].schema.positions;
+            let path = if job.part.len() > task.path.len() { job.part.clone() } else { task.path.clone() };
+            let requests = task.pages.clone();
+            let token = cancellation.clone();
+            let (returned, result) = run_offloaded(self.monotonic.as_ref(), move || {
+                let mut charges = Vec::new();
+                let pages = requests.into_iter().map(|page| {
+                    if token.is_cancelled() { return Err(crate::closed()); }
+                    let input = &mut readers[page.segment];
+                    let events = executor.masked_page(&read_job, input, page.page, &path, positions, &mut charges)?;
+                    Ok((page.segment, events))
+                }).collect::<Result<Vec<_>>>();
+                (readers, pages.map(|pages| (pages, charges)))
+            }).await;
+            *inputs = returned;
+            let (pages, _charges) = result?;
             for (segment, events) in pages {
                 if job.recency_mode == RecencyMode::Partition || job.horizon.is_some() {
                     for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {

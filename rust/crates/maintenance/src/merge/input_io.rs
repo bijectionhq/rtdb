@@ -18,7 +18,7 @@ use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::ExpectedObject;
 use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
 use rtdb_value::error::{BusyKind, Kind, Result};
-use logkeeper_contract::effects::{Monotonic, Task};
+use logkeeper_contract::effects::{Monotonic, Task, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
@@ -98,13 +98,16 @@ pub(super) async fn open_metadata(
         (spill_bytes(spill, bytes.as_slice())?, inspected)
     } else if runtime.parallel() && store.keeps_scan_ranges(key) {
         let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation, runtime)?;
-        if publication.is_some() || MetadataFile::has_point_prefix(&mut ranged)? {
-            return open_run_metadata(ranged, memory, publication);
-        }
-        let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
-        let reservation = memory.reserve(layout.full_allocation_bound()?)?;
-        let file = ranged.open(layout)?;
-        return Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation });
+        let memory = Arc::clone(memory);
+        return run_offloaded(runtime.as_ref(), move || {
+            if publication.is_some() || MetadataFile::has_point_prefix(&mut ranged)? {
+                return open_run_metadata(ranged, &memory, publication);
+            }
+            let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
+            let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+            let file = ranged.open(layout)?;
+            Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation })
+        }).await;
     } else {
         (download_spill(store, memory, key, spill, size, cancellation).await?, None)
     };
