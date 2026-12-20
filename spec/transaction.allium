@@ -256,6 +256,13 @@ rule CommitTransaction {
 -- A complete row, count or group answer can carry an authenticated observation for an answer guard.
 -- Ordering judges the full witness at the ordered predecessor and uses that cut for any required re-evaluation.
 -- Ordering authenticates the observation against the retained cut and effective read scope.
+-- The admitted single log supplies the entire witness, membership, signed rows and carries from its folded predecessor.
+-- An admitted placement history requires independent coverage of every selected cell at that predecessor, including the anchor and owners with no matching entries.
+-- The retired placement trail cannot supply that coverage and refuses before the unchanged shortcut or any answer comparison.
+-- A request supplies neither an owner verdict nor replacement heads.
+-- A replay round retains the same metadata, applied frontier, lineage mask and assigned clock through comparison.
+-- A changed signed data generation conflicts before comparison, even if the new generation produces equal keys.
+-- An unreadable family entry cannot establish an empty selection.
 -- The signed dependency determines which observations can have changed, including expiry before the assigned time.
 -- Without a signed section, use the admitted change and expiry evidence for the selected places and families.
 -- Capturing and opening an answer observation require a selection the ordered evaluator can replay, including its membership where present.

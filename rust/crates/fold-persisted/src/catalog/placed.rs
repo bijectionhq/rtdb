@@ -30,10 +30,13 @@ mod tests {
     use rtdb_value::schema::Schema;
 
     #[test]
-    fn retired_purge_admissions_each_select_the_unsupported_catalog() {
+    fn retired_placement_and_purge_admissions_each_select_the_unsupported_catalog() {
         let schema = SchemaId([1; 32]);
         let reservation = (ReservationSnapshot::NAME, ReservationSnapshot::ID);
-        for retired in ["rtdb.fold.PurgeLogged", "rtdb.fold.PurgeFrontiers"] {
+        for retired in [
+            "rtdb.fold.PlacedHeadSnapshot", "rtdb.fold.PlacementTrailSnapshot",
+            "rtdb.fold.PurgeLogged", "rtdb.fold.PurgeFrontiers",
+        ] {
             assert!(placed([reservation, (retired, schema)]));
         }
         assert!(!placed([reservation]));

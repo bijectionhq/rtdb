@@ -3437,7 +3437,7 @@ class ControlPlaneShellTests(ShellCase):
             ("captured SQL place enumeration admits only the canonical places its partition serves",
              "lo.0[..4] <= prefix[..] && prefix[..] <= hi.0[..4]", ("true", "lo.0[..4] <= prefix[..]")),
             ("repair rechecks the owner pin after opening the held SQL section",
-             "partition.require_pinned(&key.table)?;\n        Ok(vec![sections])", ("Ok(vec![sections])",)),
+             "partition.require_pinned(&key.table)?;\n        Ok(sections)", ("Ok(sections)",)),
             ("SQL opens the projection through the owner section source and filters signed entries before returning it",
              "sections.retaining_places(|place| Ok(owns_sql_place(partition, &key.table, place)))?",
              ("sections", "sections.retaining_places(|_| Ok(true))?")),

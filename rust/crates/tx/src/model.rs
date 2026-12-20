@@ -287,21 +287,6 @@ pub struct AdapterSubmission {
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
     pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
-    /// Witnessed guards already judged over every owner's part at the ordered predecessor (SHARD-v2 R43), which the
-    /// decision takes in place of evaluating the witness at its own head. Request-local, excluded from canonical bytes.
-    pub(crate) owner_judgments: std::collections::BTreeMap<Vec<u8>, OwnerJudgment>,
-    /// Each indexed Absent or Unchanged guard of a placed database, keyed by its predicate and basis, as the shard writer selected
-    /// it over every registry and data-cell owner at the ordered predecessor (SHARD-v2 R43): the deduplicated destinations and
-    /// the registry's first change since the basis. Request-local, excluded from canonical bytes. Empty at N = 1, where the
-    /// decision selects at its own head.
-    pub(crate) owner_indexed_guards: std::collections::BTreeMap<
-        (rtdb_typed::filter::Predicate, Option<LogVersion>),
-        std::result::Result<rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError>,
-    >,
-    /// The signed kept-count partials of every owner of a placed database at the ordered predecessor (SHARD-v2 R38, R45), which
-    /// an answer guard's exact re-evaluation sums in place of the deciding head's own partial. Request-local, excluded from
-    /// canonical bytes. `None` at N = 1: the head's partial is the whole.
-    pub(crate) owner_kept: Option<OwnerKeptPartials>,
     /// The caller's optional attempt and standing at the ordering authority.
     /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
     pub(crate) turn: rtdb_typed::reservation::Turn,
@@ -321,36 +306,6 @@ pub struct AdapterSubmission {
 pub struct BindingRetirement {
     pub windows: rtdb_erase_ledger::retirement::RetirementWindows,
     pub retired_through: Option<Timestamp>,
-}
-
-/// What the owners of a placed database judged of one witnessed guard at the decision's ordered predecessor: the first
-/// version that changed what the witness read, or that it cannot be judged there (SHARD-v2 R43).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OwnerJudgment {
-    /// Some owner's evidence is missing, retired or not the witness's: the guard refuses as an invalid read witness.
-    Invalid,
-    /// Every owner's part was merged and judged once: the first conflicting version, and the earliest row expiry observed.
-    Checked { first: Option<LogVersion>, expiry: Option<Timestamp> },
-}
-
-/// Every owner's signed kept-count partials at one pinned predecessor (SHARD-v2 R57 §3.1, R38, R45): the residue of an erased,
-/// expired place is the sum of the partials of every owner it had at the cut, never the deciding head's alone. The shard writer
-/// that collected the owners' heads at the decision's predecessor supplies it with an answer guard's judgment.
-pub trait OwnerKept: Send + Sync {
-    /// The places of `section` some owner holds a kept count of at or before `through`, each listed once.
-    fn places(&self, section: &rtdb_index::section::SectionKey, through: (Timestamp, u64)) -> Vec<Vec<u8>>;
-    /// The kept counts of `place` at or before `through`, by admission time, summed over the owners of the place.
-    /// Refused where the owners of the place at the pinned predecessor cannot be named: a partial is never left out.
-    fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: (Timestamp, u64)) -> Result<Vec<(Timestamp, u64)>>;
-    /// The grouped residue under the ordered `prefix` of `place` (its place and group fields) of `section` at `cut`, admitted
-    /// before `valid_until`, summed over the owners of the place at the pinned predecessor before any overflow applies
-    /// (SHARD-v2 R44, R57 §3.1). Refused where the owners of the place cannot be named: a partial is never left out.
-    fn grouped(
-        &self, section: &rtdb_index::section::SectionKey, place: &[u8], prefix: &[u8], cut: Cut,
-        valid_until: Timestamp, width: usize,
-    ) -> Result<rtdb_index::section::WideSummary>;
-    /// Every owner, at the pinned predecessor, of any one of `places` of `table` (SHARD-v2 R38).
-    fn answer_owners(&self, table: &TableRef, places: &BTreeSet<Vec<u8>>) -> Result<Option<Vec<AnswerOwner>>>;
 }
 
 /// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
@@ -417,29 +372,6 @@ pub fn reservation_succeeded(succession: rtdb_typed::reservation::Succession) ->
 pub fn reservation_deferred(until: Timestamp) -> Anomaly {
     Anomaly::from_code(crate::errors::RESERVATION_DEFERRED, "The submission yields to an earlier reservation's turn")
         .with_context("until-micros", until.0.into())
-}
-
-/// What a signed answer's replay reads of one owner of a placed database at the pinned predecessor (SHARD-v2 R38).
-#[derive(Clone)]
-pub struct AnswerOwner {
-    pub shard: u32,
-    pub head: rtdb_fold_persisted::head::HeadState,
-    /// Whether the owner holds cells of the place at the pin.
-    pub owns: Arc<dyn Fn(&[u8]) -> Result<bool> + Send + Sync>,
-    /// Whether the owner holds the place's anchor cell at the pin.
-    pub anchors: Arc<dyn Fn(&[u8]) -> Result<bool> + Send + Sync>,
-}
-
-impl std::fmt::Debug for AnswerOwner {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(formatter, "AnswerOwner({:?})", self.shard) }
-}
-
-/// A shared [`OwnerKept`].
-#[derive(Clone)]
-pub struct OwnerKeptPartials(pub Arc<dyn OwnerKept>);
-
-impl std::fmt::Debug for OwnerKeptPartials {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("OwnerKeptPartials(..)") }
 }
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
@@ -811,22 +743,6 @@ impl GuardedWrite {
 
     /// The owners' unique-key claims at the decision's predecessor, `None` where none were assembled (N = 1).
     pub fn unique_claims(&self) -> Option<&UniqueClaims> { self.adapter.as_ref().and_then(|adapter| adapter.unique_claims.as_ref()) }
-
-    /// Records every owner's kept-count partials at the decision's predecessor, which an answer guard's exact re-evaluation sums.
-    pub fn with_owner_kept(mut self, kept: OwnerKeptPartials) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.owner_kept = Some(kept);
-        }
-        self
-    }
-
-    /// Records the owners' judgment of the witnessed guard `sealed`, which the decision takes as the guard's answer.
-    pub fn with_owner_judgment(mut self, sealed: Vec<u8>, judgment: OwnerJudgment) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.owner_judgments.insert(sealed, judgment);
-        }
-        self
-    }
 
     /// Whether authority must accompany this request to a decision that evaluates user-supplied conditions.
     pub fn owner_counter_settlement(&self) -> Option<&rtdb_typed::owner_counter::Settlement> {

@@ -61,9 +61,25 @@ pub(super) fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Pred
     Ok(selection.row_ranges(members))
 }
 
-pub(super) fn family_members<'v>(view: &'v View<'_>, table: &TableName, selection: &PlaceSeeks) -> Result<impl Iterator<Item = Vec<u8>> + use<'v>> {
+pub(super) fn family_members(view: &View<'_>, table: &TableName, selection: &PlaceSeeks) -> Result<Vec<Vec<u8>>> {
     let families = seeks(view, &Index::Places.of(table), selection.family_ranges())?;
-    Ok(families.into_iter().flatten().filter_map(|(key, _)| split_ordered_place(key).map(|(place, _)| place)))
+    families.into_iter().flatten().map(|(key, _)| family_place(key)).collect()
+}
+
+fn family_place(key: &[u8]) -> Result<Vec<u8>> {
+    match split_ordered_place(key) {
+        Some((place, [])) => Ok(place),
+        _ => Err(invalid_record()),
+    }
+}
+
+#[test]
+fn an_unreadable_family_member_is_not_an_empty_family() {
+    let mut key = index::places_key(b"a\0b");
+    assert_eq!(family_place(&key).unwrap(), b"a\0b");
+    assert!(family_place(&key[..key.len() - 1]).is_err());
+    key.push(0);
+    assert!(family_place(&key).is_err());
 }
 
 /// The visible versions an `absent` guard may match ([`GuardSeek`]): the rows the required unit's entries name at its

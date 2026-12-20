@@ -1,6 +1,6 @@
 //! Signed answer reads requested by the guard judge after its dependency matcher rechecks.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, OnceLock}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
@@ -12,14 +12,13 @@ use rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, labels::Reade
 
 use crate::typed::derive::TypedDerivation;
 
-use super::AnswerOwner;
-
 mod ranked;
 
 /// A decision-local exchange between the synchronous guard judge and its ordered reader.
 /// Every loaded answer is consumed only in rounds at the same predecessor and assigned time.
 pub struct AnswerReplays {
     memory: Arc<MemoryBudget>,
+    predecessor: OnceLock<(HeadState, Timestamp)>,
     reads: Mutex<BTreeMap<(Vec<u8>, Digest), Read>>,
 }
 
@@ -29,25 +28,33 @@ enum Read {
 }
 
 pub(super) struct Observation {
-    /// Every owner of the places it reads at the pinned predecessor (SHARD-v2 R38), which a database of shards collected, each
-    /// with the places it answers for. Empty replays on the decider's own head, the single log's; one owner replays on its head;
-    /// several merge their signed entries and rows at the one pin, as a read across them does.
-    pub owners: Vec<AnswerOwner>,
     pub answer: RecordedAnswer,
     pub defined: Defined,
-    pub generation: u64,
     pub places: BTreeSet<Vec<u8>>,
     pub scope: ReaderScope,
     pub visibility: Option<String>,
-    pub time: Timestamp,
 }
 
 impl AnswerReplays {
     pub fn new(memory: &Arc<MemoryBudget>) -> Self {
-        Self { memory: Arc::clone(memory), reads: Mutex::default() }
+        Self { memory: Arc::clone(memory), predecessor: OnceLock::new(), reads: Mutex::default() }
     }
 
-    pub(super) fn request(&self, key: &(Vec<u8>, Digest), replay: impl FnOnce() -> Observation) -> Result<bool> {
+    /// Capture the judge's actual immutable head, including its family mask.
+    /// No later read task can substitute a new head, even for an empty selection.
+    pub(super) fn request(
+        &self, key: &(Vec<u8>, Digest), head: &HeadState, time: Timestamp, replay: impl FnOnce() -> Observation,
+    ) -> Result<bool> {
+        let (pinned, assigned) = self.predecessor.get_or_init(|| (head.clone(), time));
+        // Writer rounds retain the same catalog. A control frame can
+        // advance without changing the row cut, and a family erase can change
+        // the mask without advancing either position.
+        if !Arc::ptr_eq(&pinned.meta, &head.meta) || pinned.applied_version() != head.applied_version()
+            || pinned.snapshot().lineage_erasures() != head.snapshot().lineage_erasures() || *assigned != time
+        {
+            use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
+            return Err(DerivedReadToken::invalid());
+        }
         let mut reads = self.reads.lock().expect("decision answer reads");
         match reads.entry(key.clone()).or_insert_with(|| Read::Requested(replay())) {
             Read::Requested(_) => Err(super::db_writer::need_reads()),
@@ -55,16 +62,15 @@ impl AnswerReplays {
         }
     }
 
-    pub async fn read_at(&self, head: &HeadState, buffers: &Arc<BufferPool>, admission: &mut Admission) -> Result<()> {
+    pub async fn read_pending(&self, buffers: &Arc<BufferPool>, admission: &mut Admission) -> Result<()> {
+        let Some((head, time)) = self.predecessor.get() else { return Ok(()); };
         let pending: Vec<_> = {
             let mut reads = self.reads.lock().expect("decision answer reads");
             reads.extract_if(.., |_, read| matches!(read, Read::Requested(_))).collect()
         };
         for (key, read) in pending {
-            let Read::Requested(mut observation) = read else { unreachable!("pending answer read") };
-            // The sole owner's head replaces the decider's, as before; several are merged inside the comparison.
-            let owner = (observation.owners.len() == 1).then(|| observation.owners[0].head.clone());
-            let agrees = observation.compare(owner.as_ref().unwrap_or(head), buffers, &self.memory, admission).await?;
+            let Read::Requested(observation) = read else { unreachable!("pending answer read") };
+            let agrees = observation.compare(head, *time, buffers, &self.memory, admission).await?;
             self.reads.lock().expect("decision answer reads").insert(key, Read::Compared(agrees));
         }
         Ok(())
@@ -72,14 +78,15 @@ impl AnswerReplays {
 }
 
 impl Observation {
-    async fn compare(self, head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, admission: &mut Admission) -> Result<bool> {
+    async fn compare(self, head: &HeadState, time: Timestamp, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, admission: &mut Admission) -> Result<bool> {
         let query = self.answer.query();
         if !self.answer.is_aggregate_page() {
-            return ranked::compare(self, head, buffers, memory, admission).await;
+            return ranked::compare(self, head, time, buffers, memory, admission).await;
         }
         let access = self.scope.for_table(self.visibility.is_some());
+        let generation = head.meta.table(&query.predicate.table.table_ref()).map_or(0, |definition| definition.generation);
         let Some(replay) = AggregateReplay::new(
-            &self.defined.def, query, self.generation, &self.places, access, self.visibility.as_deref(),
+            &self.defined.def, query, generation, &self.places, access, self.visibility.as_deref(),
             |bytes| admission.charge(bytes),
         )? else { return Ok(false); };
         let predecessor = head.cut();
@@ -93,31 +100,48 @@ impl Observation {
             }
             None => None,
         };
-        let cut = rtdb_value::coord::TimedCut { system_time: self.time, ..predecessor };
+        let cut = rtdb_value::coord::TimedCut { system_time: time, ..predecessor };
         self.answer.agrees_signed_answer(&replay.answer(cut, sections.as_ref().map(|sections| sections.read()))?)
     }
 
-    /// The signed sections of `key` over `range` at the pin. At one owner (or none), the head's own. Across owners (SHARD-v2
-    /// R38), each owner's repaired sections at the one pinned position, kept to the places that owner held there before any
-    /// merge (R30), as one set: the read over the union merges their runs in the index's own order, so a split place sums its
-    /// owners' partials exactly as a read across the owners does.
     async fn sections(
         &self, head: &HeadState, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation,
         buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     ) -> Result<IndexSections> {
         let tables = std::slice::from_ref(&key.table);
-        if self.owners.len() < 2 {
-            let resident = head.make_resident(tables).await?;
-            return repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await;
-        }
-        // One position for every owner: the decision's predecessor, never an owner's own head position.
-        let position = head.cut().basis.position();
-        let mut parts = Vec::with_capacity(self.owners.len());
-        for owner in &self.owners {
-            let resident = owner.head.make_resident(tables).await?;
-            let held = repaired_sections_at(resident.snapshot(), buffers, key, range, position, Repair { memory, derivation }).await?;
-            parts.push(held.retaining_places(|place| (owner.owns)(place))?);
-        }
-        IndexSections::union(position, parts).ok_or_else(crate::errors::invalid_record)
+        let resident = head.make_resident(tables).await?;
+        repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
+    use rtdb_value::coord::{SpaceId, Version};
+
+    #[test]
+    fn compared_answers_cannot_cross_a_control_frame_mask_catalog_or_clock() {
+        let memory = MemoryBudget::new(1 << 20);
+        let store: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+        let head = HeadState::empty(
+            SpaceId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(Arc::clone(&memory)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let reads = AnswerReplays::new(&memory);
+        let key = (vec![1], [2; 32]);
+        let time = Timestamp(17);
+        reads.predecessor.get_or_init(|| (head.clone(), time));
+        reads.reads.lock().unwrap().insert(key.clone(), Read::Compared(true));
+        let cached = |head: &HeadState, at| reads.request(&key, head, at, || unreachable!());
+        assert!(cached(&head.clone(), time).unwrap());
+        assert!(cached(&head, Timestamp(18)).is_err());
+        assert!(cached(&head.clone().with_applied_version(Version(1)), time).is_err());
+        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+        masks.close_units([[7; 32]], Timestamp(15));
+        assert!(cached(&head.with_lineage_erasures(Arc::new(masks)), time).is_err());
+        let table = rtdb_value::id::TableRef::new("app", "items");
+        let meta = head.meta.define(table, rtdb_fold_persisted::meta::BranchTable::default(), Timestamp::MIN).unwrap();
+        assert!(cached(&head.with_meta(Arc::new(meta)), time).is_err());
     }
 }

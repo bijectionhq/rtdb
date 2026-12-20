@@ -275,13 +275,14 @@ pub enum VectorRouting {
     Exact,
 }
 
-/// Signed sections from the owners of an admitted cut, restricted to the places each owner held.
+/// One required section set for a window of the admitted source.
+/// A set may contain no entries. A missing owner cannot supply a set.
 pub trait OwnerSectionSource: Sync {
     type Budget: Admission;
     type Sections: ReadSections;
 
     fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Self::Budget)
-        -> impl Future<Output = Result<Vec<Self::Sections>>> + Send;
+        -> impl Future<Output = Result<Self::Sections>> + Send;
 }
 
 /// Resources and views are held by the caller at one admitted cut.

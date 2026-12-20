@@ -749,6 +749,9 @@ entity TypedRead {
     -- Equal winners and continuation do not excuse an off-page candidate crossing the ceiling.
     -- After a possible change, exact and approximate vector guards both replay the signed ranking at the assigned clock, including scope, masks and staged expiry.
     -- Missing required owner evidence cannot authorize a row-only replacement replay.
+    -- Each selected total window requires one complete signed section set, including a set with no entries.
+    -- No selected windows is a known empty selection only after owner admission.
+    -- The single-log typed reader refuses placement history without historical coverage before issuing or redeeming an answer.
     -- Single-log approximate vector and fused observations over explicit places and without valid-time slices can record their scored pages.
     -- Ordered replay uses the predecessor's signed flat or calibrated rank, its committed router inputs and the original logical cursor.
     -- A fused comparison includes each component rank and the vector serving evidence.

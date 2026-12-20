@@ -251,9 +251,6 @@ fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
         && adapter.staged_absent.is_empty()
         && adapter.witnesses.is_empty()
         && adapter.answers.is_empty()
-        && adapter.owner_judgments.is_empty()
-        && adapter.owner_indexed_guards.is_empty()
-        && adapter.owner_kept.is_none()
         && adapter.turn.attempt.is_none()
         && adapter.unique_claims.is_none()
         && !adapter.closed_ancestors

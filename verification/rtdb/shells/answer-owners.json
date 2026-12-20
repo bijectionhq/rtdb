@@ -1,61 +1,34 @@
 {
   "checks": [
     {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
+      "paths": ["rust/crates/database/src/feeds/adapter_read.rs"],
       "require": {
-        "the decision takes the owners' judgment of an answer guard's witness in place of its own head's": "request\\.owner_judgments\\.get\\(sealed\\)\\.copied\\(\\), request\\.owner_kept\\.as_ref\\(\\)\\.map\\(\\|kept\\| kept\\.0\\.as_ref\\(\\)\\),"
+        "typed issuance refuses retired placement before redemption and records only admitted answers": "(?s)fn read_typed_at_mode_inner.*?if head\\.fold\\(\\)\\.meta\\.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE,.*?count_contributors::redemption.*?let records = result\\.record_pages\\(\\s*&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption\\.is_none\\(\\), Ok,\\s*\\)\\.await\\?;.*?let answers = result\\.answers;\\s*let recorded_answers = records\\.answers;"
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
-      ],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/witness.rs"],
       "require": {
-        "a placed database's residue is the sum of every owner's partial, never the deciding head's alone": "if let Some\\(owners\\) = owner_kept \\{\\s*let places: BTreeSet<Vec<u8>> = owners\\.places\\(section, through\\)\\.into_iter\\(\\)\\.filter\\(\\|place\\| admitted\\(place\\)\\)\\.collect\\(\\);\\s*return places\\.into_iter\\(\\)\\.try_fold\\(0, \\|count, place\\| \\{\\s*let kept = rtdb_index::total::kept_total\\(owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\), valid_until\\)\\?;\\s*rtdb_index::total::add_kept\\(count, kept\\.count\\)",
-        "an owner's timeline is refused rather than left out": "owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\)",
-        "a flagged signed answer of a placed database replays over every owner of its places at the pin, and an uncollected owner is missing evidence (SHARD-v2 R38)": "let owners = match owner_kept \\{\\s*Some\\(owners\\) => match owners\\.answer_owners\\(&table\\.table_ref\\(\\), &places\\)\\? \\{\\s*Some\\(heads\\) => heads,\\s*None => return Ok\\(WitnessCheck::Invalid\\),\\s*\\},\\s*None => Vec::new\\(\\),\\s*\\};\\s*let agrees = replays\\.request\\(key, \\|\\| super::answer_replay::Observation \\{\\s*owners,"
+        "the predecessor judges the opened answer before the unchanged shortcut": "(?s)let check = witnessed_changes\\(view, definitions, answer\\.witness\\(\\), scope, Some\\(answer\\)\\)\\?;\\s*let WitnessCheck::Checked \\{ first, expiry \\} = check else \\{ return Ok\\(WitnessCheck::Invalid\\); \\};.*?if first\\.is_none\\(\\).*?key\\.table == data && key\\.generation != generation.*?return Ok\\(conflict\\(true\\)\\);.*?replays\\.request\\(key, view\\.head, time,",
+        "the folded predecessor enumerates carry places independently of row hits": "(?s)view\\.meta\\(\\)\\.kept_erased_places\\(section, through\\)\\.filter\\(\\|place\\| admitted\\(place\\)\\)\\.collect\\(\\);\\s*places\\.into_iter\\(\\)\\.try_fold\\(0, \\|count, place\\| \\{\\s*let kept = view\\.meta\\(\\)\\.kept_erased_total\\(section, place, through, valid_until\\)\\?;.*?view\\.meta\\(\\)\\.grouped_carries_at\\(section, &prefix, view\\.cut, valid_until, width\\)\\?\\.0;"
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/transact/answer_replay.rs"
-      ],
+      "paths": ["rust/crates/tx/src/transact/answer_replay.rs"],
       "require": {
-        "a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)": "let owner = \\(observation\\.owners\\.len\\(\\) == 1\\)\\.then\\(\\|\\| observation\\.owners\\[0\\]\\.head\\.clone\\(\\)\\);\\s*let agrees = observation\\.compare\\(owner\\.as_ref\\(\\)\\.unwrap_or\\(head\\), buffers, &self\\.memory, admission\\)\\.await\\?;",
-        "a signed section replayed across owners keeps each owner's entries to the places it held at the pin before any merge, then reads one union (SHARD-v2 R38, R30)": "parts\\.push\\(held\\.retaining_places\\(\\|place\\| \\(owner\\.owns\\)\\(place\\)\\)\\?\\);[\\s\\S]*?IndexSections::union\\(position, parts\\)",
-        "every owner's signed sections are read at the one pinned position, never its own head's (SHARD-v2 R38)": "let position = head\\.cut\\(\\)\\.basis\\.position\\(\\);[\\s\\S]*?repaired_sections_at\\(resident\\.snapshot\\(\\), buffers, key, range, position,"
+        "every comparison consumes the original head and assigned time": "(?s)self\\.predecessor\\.get_or_init\\(\\|\\| \\(head\\.clone\\(\\), time\\)\\);.*?!Arc::ptr_eq\\(&pinned\\.meta, &head\\.meta\\) \\|\\| pinned\\.applied_version\\(\\) != head\\.applied_version\\(\\).*?pinned\\.snapshot\\(\\)\\.lineage_erasures\\(\\) != head\\.snapshot\\(\\)\\.lineage_erasures\\(\\) \\|\\| \\*assigned != time.*?return Err\\(DerivedReadToken::invalid\\(\\)\\);.*?fn read_pending\\(&self, buffers:.*?let Some\\(\\(head, time\\)\\) = self\\.predecessor\\.get\\(\\).*?observation\\.compare\\(head, \\*time, buffers, &self\\.memory, admission\\)\\.await\\?;"
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/transact/answer_replay/ranked.rs"
-      ],
+      "paths": ["rust/crates/typed/src/read/held.rs"],
       "require": {
-        "ranked sections merge at the requested predecessor": "IndexSections::union\\(self\\.position, held\\)\\.ok_or_else\\(crate::errors::invalid_record\\)",
-        "a ranked replay across owners reads each owner kept to the places it held at the pin, as one set (SHARD-v2 R38, R30)": "sections\\.retaining_places\\(\\|place\\| part\\.owns\\(place\\)\\)\\?",
-        "a ranked replay's rows come from every owner that holds cells of the place (SHARD-v2 R38)": "Some\\(\\(place, _\\)\\) => part\\.owns\\(place\\)\\?,",
-        "a place's published text statistics are its anchor owner's, never summed (SHARD-v2 R38, R57 \u00a73.1)": "self\\.parts\\.iter\\(\\)\\.find\\(\\|part\\| part\\.anchors\\(place\\)\\.unwrap_or\\(false\\)\\)",
-        "a ranked replay's routers are each owner's own, for the places it held (SHARD-v2 R38, R57 \u00a73)": "if part\\.owns\\(&router\\.generation\\.id\\(\\)\\.scope\\.place\\)\\? \\{ routers\\.push\\(router\\); \\}",
-        "every owner is read at the one pinned position (SHARD-v2 R38)": "repaired_sections_at\\(part\\.head\\.snapshot\\(\\), self\\.buffers, key, range, self\\.position,"
+        "all selected total windows require an owner answer": "for window in windows\\(ranges, reach\\) \\{\\s*let owned = captured\\.owner_sections\\(key, &window, budget\\)\\.await\\?;\\s*held\\.push\\(\\(window, owned\\)\\);"
       }
     },
     {
-      "paths": [
-        "rust/crates/fold-persisted/src/index.rs"
-      ],
+      "paths": ["rust/crates/fold-persisted/src/index.rs"],
       "require": {
-        "empty, stale and mixed-cut unions refuse before mask combination": "if parts\\.is_empty\\(\\) \\|\\| parts\\.iter\\(\\)\\.any\\(\\|part\\| part\\.cut != cut\\) \\{ return None; \\}\\s*let mask = EraseMask::union"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
-      ],
-      "require": {
-        "a placed database records a signed-replay answer at issuance, held across the owners the read pinned (SHARD-v2 R38)": "(?s)let records = result\\.record_pages\\(\\s*&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption\\.is_none\\(\\), Ok,\\s*\\)\\.await\\?;\\s*let answers = result\\.answers;\\s*let recorded_answers = records\\.answers;"
+        "empty, stale and mixed-cut unions refuse before mask combination": "if parts\\.is_empty\\(\\) \\|\\| parts\\.iter\\(\\)\\.any\\(\\|part\\| part\\.cut != cut\\) \\{ return None; \\}\\s*let mask = EraseMask::union\\(parts\\.iter\\(\\)\\.map\\(\\|part\\| part\\.mask\\.as_ref\\(\\)\\)\\);"
       }
     }
   ]

@@ -97,8 +97,8 @@ impl<T: ReadSections> Held<T> {
     }
 }
 
-impl<T> Held<Vec<T>> {
-    /// Opens each owner's sections over every window, as one additive set of partial reads.
+impl<T> Held<T> {
+    /// Require one answer for every independently selected window.
     pub(crate) async fn open_owners<S: OwnerSectionSource<Sections = T>>(
         captured: &S, key: &SectionKey, ranges: &[KeyRange], reach: Reach, budget: &mut S::Budget,
     ) -> Result<Self> {
@@ -110,9 +110,9 @@ impl<T> Held<Vec<T>> {
         Ok(Self { windows: held })
     }
 
-    /// Every owner's sections of every window. The windows are disjoint, so their reads add.
+    /// The windows are disjoint, so their reads add.
     pub(crate) fn sections(&self) -> impl Iterator<Item = &T> {
-        self.windows.iter().flat_map(|(_, owned)| owned)
+        self.windows.iter().map(|(_, owned)| owned)
     }
 }
 

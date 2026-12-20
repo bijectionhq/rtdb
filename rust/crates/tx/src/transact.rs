@@ -19,9 +19,9 @@ use {
 };
 
 pub use crate::model::{
-    AdapterSubmission, AnswerOwner, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
+    AdapterSubmission, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
     Effects, FenceAdmission, FenceEnrollment, FenceGate, FencePremises, FiringRefusal, Frame, GrantedTime, Guard,
-    GuardRound, GuardedWrite, LayoutRead, LiveWitness, OwnerJudgment, OwnerKept, OwnerKeptPartials, PlacedEntity,
+    GuardRound, GuardedWrite, LayoutRead, LiveWitness, PlacedEntity,
     Receipt, Row, RowEffect, SideIndexDeclaration, SpanGrant, UniqueClaim, UniqueClaims, Version, When, Window,
     firing_sources_retired, recorded_admission, recorded_total_bound_refusal, reservation_deferred,
     reservation_order_refusal, reservation_refused, reservation_restored, reservation_succeeded, seal_layout_read,
@@ -42,8 +42,8 @@ pub use adapter_resolve::erasure::retained_hold_versions;
 pub use adapter_resolve::retired_sources_evidence;
 pub mod answer_replay;
 pub use adapter_resolve::{
-    ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, indexed_guard_part, judge_unchanged_witness_parts,
-    judge_witness_parts, live_witness, witness_part, witness_part_for_tables,
+    ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, indexed_guard_part,
+    live_witness, witness_part, witness_part_for_tables,
 };
 pub use rtdb_index_witness::footprint::Use;
 mod candidate;
@@ -237,7 +237,7 @@ impl GuardedWrite {
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
-                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
+                witnesses: Default::default(), answers: Default::default(),
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
             }),
             request_digest: None,

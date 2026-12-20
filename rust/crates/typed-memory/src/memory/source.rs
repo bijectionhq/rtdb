@@ -101,8 +101,8 @@ impl OwnerSectionSource for MemorySections<'_> {
     type Budget = Budget;
     type Sections = HeldSections;
 
-    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Budget) -> Result<Vec<HeldSections>> {
-        Ok(vec![self.sections(key, range, &[], budget).await?])
+    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Budget) -> Result<HeldSections> {
+        self.sections(key, range, &[], budget).await
     }
 }
 

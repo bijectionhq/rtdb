@@ -1174,7 +1174,7 @@ async fn resolve_reads(
             let valid_from = rtdb_tx::decide::read_valid_from(&base, kernel);
             (reads, admission) = Box::pin(read_task(async move {
                 if let Some(replays) = answers {
-                    replays.read_at(&base, &storage, &mut admission).await?;
+                    replays.read_pending(&storage, &mut admission).await?;
                 }
                 let fresh = rtdb_fold_persisted::persisted::prefetch_from(&base, &storage, &missing, cut, valid_from, &mut admission).await?;
                 let mut complete = reads.rebase(cut, fresh)?;

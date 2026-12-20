@@ -1178,6 +1178,26 @@ mod tests {
     }
 
     #[test]
+    fn a_retraction_and_an_empty_run_mask_both_survive_owner_union() {
+        let key = place_key(b"a", b"1");
+        let plus = entry(&key, 1, 3, Sign::Plus);
+        let minus = entry(&key, 1, 5, Sign::Minus);
+        let erased = entry(&place_key(b"a", b"2"), 2, 4, Sign::Plus);
+        let mut empty = held(Vec::new());
+        Arc::make_mut(&mut empty.mask).extend([erased.version]);
+        let assertions = held(vec![plus, erased]);
+        let retractions = held(vec![minus]);
+        assert_eq!(keys_of(&IndexSections::union(9, [assertions.clone(), empty.clone()]).unwrap()), [key]);
+        for parts in [
+            [assertions.clone(), retractions.clone(), empty.clone()],
+            [empty, retractions, assertions],
+        ] {
+            let combined = IndexSections::union(9, parts).unwrap();
+            assert!(keys_of(&combined).is_empty());
+        }
+    }
+
+    #[test]
     fn filtering_owned_sections_refuses_a_key_without_a_place() {
         let sections = held(vec![entry(b"unterminated", 1, 3, Sign::Plus)]);
         assert_eq!(sections.retaining_places(|_| Ok(true)).err().unwrap().code.name, "rtdb.index/corrupt-section");

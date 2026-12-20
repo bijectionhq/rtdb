@@ -69,15 +69,11 @@ pub(super) fn witnessed_changes(
 pub(super) fn indexed_guard_selection(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, since: Option<Version>,
     scope: &rtdb_value::labels::ReaderScope,
-    owners: Option<&std::result::Result<IndexedGuardSelection, IndexedGuardError>>,
 ) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
     use IndexedGuardError::History;
 
-    // At N > 1 the shard writer that collected every registry and data-cell owner at the ordered predecessor supplies the
-    // selection (SHARD-v2 R43): Home's one cut, the members each registry owner holds by cell, deduplicated, and the registry
-    // judgment over every owner's part. A placed guard without that evidence refuses; it never reads one owner's rows as the whole.
     if view.meta().placed() {
-        return Ok(owners.cloned().unwrap_or(Err(History(ChangeError::Unavailable))));
+        return Ok(Err(History(ChangeError::Unavailable)));
     }
     let cut = if let Some(since) = since {
         if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
@@ -197,18 +193,15 @@ pub async fn indexed_guard_part(
 
 pub(super) fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
-    scope: &rtdb_value::labels::ReaderScope, time: Timestamp, judged: Option<super::OwnerJudgment>,
-    owner_kept: Option<&dyn super::OwnerKept>,
+    scope: &rtdb_value::labels::ReaderScope, time: Timestamp,
     replay: Option<(&super::answer_replay::AnswerReplays, &(Vec<u8>, rtdb_value::hash::Digest))>,
 ) -> Result<WitnessCheck> {
     if view.head.check_answer_erasure(answer.erasure()).is_err() {
         return Ok(WitnessCheck::Invalid);
     }
-    let check = match judged {
-        Some(super::OwnerJudgment::Invalid) => WitnessCheck::Invalid,
-        Some(super::OwnerJudgment::Checked { first, expiry }) => WitnessCheck::Checked { first, expiry },
-        None => witnessed_changes(view, definitions, answer.witness(), scope, Some(answer))?,
-    };
+    // The local witness path refuses placed admissions before it can
+    // certify an unchanged answer. No split trail is executable here.
+    let check = witnessed_changes(view, definitions, answer.witness(), scope, Some(answer))?;
     let WitnessCheck::Checked { first, expiry } = check else { return Ok(WitnessCheck::Invalid); };
     let query = answer.query();
     let table = &query.predicate.table;
@@ -280,9 +273,10 @@ pub(super) fn answer_changed(
     };
     if answer.requires_local_signed_replay() {
         let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
-        // A family's members across owners are not in one owner's index: a database of shards has no evidence for them here.
-        if members.is_none() && owner_kept.is_some() && !query.predicate.families.is_empty() {
-            return Ok(WitnessCheck::Invalid);
+        let data = table.table_ref();
+        let generation = view.meta().table(&data).map_or(0, |definition| definition.generation);
+        if answer.witness().footprint().sections().any(|key| key.table == data && key.generation != generation) {
+            return Ok(conflict(true));
         }
         let places = match members {
             Some(places) => places,
@@ -292,21 +286,10 @@ pub(super) fn answer_changed(
                 selection.with_members(members)
             }
         };
-        // SHARD-v2 R38: a database of shards replays the signed answer over every owner of its places at the pinned predecessor,
-        // each owner's signed entries merged as a read across them merges; an owner with no head at the pin is missing
-        // evidence, never unchanged.
-        let owners = match owner_kept {
-            Some(owners) => match owners.answer_owners(&table.table_ref(), &places)? {
-                Some(heads) => heads,
-                None => return Ok(WitnessCheck::Invalid),
-            },
-            None => Vec::new(),
-        };
-        let agrees = replays.request(key, || super::answer_replay::Observation {
-            owners, answer: answer.clone(), defined: defined.clone(),
-            generation: view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation),
+        let agrees = replays.request(key, view.head, time, || super::answer_replay::Observation {
+            answer: answer.clone(), defined: defined.clone(),
             places,
-            scope: scope.clone(), visibility: label.map(str::to_owned), time,
+            scope: scope.clone(), visibility: label.map(str::to_owned),
         })?;
         return Ok(conflict(!agrees));
     }
@@ -331,15 +314,6 @@ pub(super) fn answer_changed(
         let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section, valid_until| {
             let admitted = |place: &[u8]| query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
                 && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place);
-            // A placed database's residue of a place is the sum of every owner's signed partial at the one pinned predecessor
-            // (SHARD-v2 R57 §3.1, R38), never the deciding head's alone.
-            if let Some(owners) = owner_kept {
-                let places: BTreeSet<Vec<u8>> = owners.places(section, through).into_iter().filter(|place| admitted(place)).collect();
-                return places.into_iter().try_fold(0, |count, place| {
-                    let kept = rtdb_index::total::kept_total(owners.timeline(section, &place, through)?.into_iter(), valid_until)?;
-                    rtdb_index::total::add_kept(count, kept.count)
-                });
-            }
             let places: BTreeSet<_> = view.meta().kept_erased_places(section, through).filter(|place| admitted(place)).collect();
             places.into_iter().try_fold(0, |count, place| {
                 let kept = view.meta().kept_erased_total(section, place, through, valid_until)?;
@@ -355,12 +329,7 @@ pub(super) fn answer_changed(
             places.into_iter().filter(|place| admits_carry(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {
                     let (prefix, _) = rtdb_typed::index_projection::total_group_range(&place, group).ok_or_else(invalid_record)?;
-                    // A placed database's grouped residue is every owner's partial of the place at the one pinned predecessor,
-                    // combined before overflow (SHARD-v2 R44, R57 §3.1), never the deciding head's alone.
-                    let carry = match owner_kept {
-                        Some(owners) => owners.grouped(section, &place, &prefix, view.cut, valid_until, width)?,
-                        None => view.meta().grouped_carries_at(section, &prefix, view.cut, valid_until, width)?.0,
-                    };
+                    let carry = view.meta().grouped_carries_at(section, &prefix, view.cut, valid_until, width)?.0;
                     total.add_expiry(&carry)
                 },
             )
@@ -811,8 +780,8 @@ pub async fn witness_part_for_tables(
     })
 }
 
-fn require_witness_through(witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, through: Version) -> Result<()> {
-    if witness.cut().basis.position() > through.0 {
+fn require_witness_through(parts: &[WitnessPart], witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, through: Version) -> Result<()> {
+    if parts.is_empty() || witness.cut().basis.position() > through.0 {
         use rtdb_index::read_token::TokenPayload;
         return Err(rtdb_index::read_token::DerivedReadToken::invalid());
     }
@@ -851,7 +820,7 @@ fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart
 pub fn judge_unchanged_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version,
 ) -> Result<Option<Version>> {
-    require_witness_through(witness, through)?;
+    require_witness_through(&parts, witness, through)?;
     let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, through);
     Ok(conflict.or_else(|| first_recheck(witness, Use::Unchanged, commits).into_iter().chain(router).chain(epoch).min()))
 }
@@ -861,7 +830,7 @@ pub fn judge_unchanged_witness_parts(
 pub fn judge_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
 ) -> Result<super::LiveWitness> {
-    require_witness_through(witness, through)?;
+    require_witness_through(&parts, witness, through)?;
     let WitnessPart { commits: merged, router, epoch, expiry, summary_slices, summary_kept, mut kept_commits, conflict } = merge_witness_parts(parts, through);
     // A stale definition seen past the judged cut invalidates at that cut.
     if let Some(conflict) = conflict {

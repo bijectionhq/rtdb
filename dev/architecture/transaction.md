@@ -200,7 +200,17 @@ Ordering applies that overlay at the assigned time, so both a retracted key and 
 An admitted staged addition can expire between reading and ordering even when the footprint has seen no committed write.
 When an ordinary place or family read has no signed footprint or that footprint exceeds the seal bound even after widening, the writer checks the selected places' and families' change and expiry evidence.
 An indexed place-set observation preserves its signed membership dependency through footprint widening.
-The order point judges the owner witness parts together and re-evaluates flagged complete answers against the same predecessor.
+The ordered and live judges derive the single part from the predecessor through `witness_part_at`.
+The admission vocabulary in `catalog/placed.rs` includes inherited placement trails, and `tx/src/replay.rs` refuses their records.
+The retired split and merge orders in `cell/src/lifecycle/desk.rs` leave no producer for a historical cell partition.
+Consequently the writer refuses placed evidence before the unchanged shortcut, even for one responding owner or zero selected places.
+A local assertion and the same assertion with a silent remote retraction give identical replies and different totals.
+Neither a row census nor a list of responding owners can justify coverage.
+`AnswerReplays::request` retains one immutable judge head and clock for all flagged answers in this decision.
+`read_pending` has no head argument and opens both ranked and aggregate sections from that pin.
+The cache rejects a changed catalog, applied frontier, lineage mask or clock.
+A read failure leaves no comparison for that key.
+The decision must acquire evidence again after interruption.
 `Guard.witnessed` redeems the sealed empty hash interval as a dependency from its answering cut forward.
 The shared ordered witness matcher tests its exact index range through the predecessor, including matching writes since removed by another commit.
 For spatial reads on tables without custom valid time, a guard replays the scored page at the assigned instant using the original logical cursor position.

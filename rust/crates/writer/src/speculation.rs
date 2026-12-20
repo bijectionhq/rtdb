@@ -211,7 +211,7 @@ impl DecisionSnapshot {
                 Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Publication(_) => return Ok((reads, None)),
             };
             keys.extend(more.iter().cloned());
-            if let Some(replays) = &replays { replays.read_at(&self.head, buffers, &mut replay_admission).await?; }
+            if let Some(replays) = &replays { replays.read_pending(buffers, &mut replay_admission).await?; }
             reads.merge(prefetch_from(&self.head, buffers, &more, cut, valid_from, admission).await?)?;
         }
     }

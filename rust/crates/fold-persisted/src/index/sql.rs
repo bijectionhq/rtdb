@@ -329,7 +329,7 @@ async fn open_target(
 ) -> Result<IndexSections> {
     let key = target.key.clone();
     let source = CapturedOwnerSections { partition, storage, target };
-    source.owner_sections(&key, range, budget).await?.into_iter().next().ok_or_else(|| section_missing(&key.table))
+    source.owner_sections(&key, range, budget).await
 }
 
 /// One share of the pinned owner's snapshot. SQL scans merge the resulting ordered heads across shares.
@@ -343,7 +343,7 @@ impl OwnerSectionSource for CapturedOwnerSections<'_> {
     type Budget = Admission;
     type Sections = IndexSections;
 
-    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Admission) -> Result<Vec<IndexSections>> {
+    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Admission) -> Result<IndexSections> {
         let partition = self.partition;
         partition.require_pinned(&key.table)?;
         let snapshot = partition.snapshot();
@@ -361,7 +361,7 @@ impl OwnerSectionSource for CapturedOwnerSections<'_> {
             sections
         };
         partition.require_pinned(&key.table)?;
-        Ok(vec![sections])
+        Ok(sections)
     }
 }
 

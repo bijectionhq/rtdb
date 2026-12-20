@@ -292,12 +292,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
                 if self.answers.contains_key(&key) { continue; }
                 let result = match (assigned, request.answers.get(&key)) {
-                    // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them
-                    // (SHARD-v2 R38): the witness's verdict is theirs, and an answer a changed witness flags is re-evaluated
-                    // exactly over every owner's rows and signed kept-count partials.
                     (Some(time), Some(Ok(answer))) => answer_changed(
                         view, &self.definitions, answer, request.visibility.read_scope(), time,
-                        request.owner_judgments.get(sealed).copied(), request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),
                         answer_replays.map(|replays| (replays, &key)),
                     )?,
                     (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
@@ -324,11 +320,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                             WitnessCheck::Checked { first: (!unchanged).then_some(at), expiry: None }
                         }
                     }
-                    // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them (SHARD-v2 R43).
-                    Some(Ok(OpenedWitness::Derived(_))) if request.owner_judgments.contains_key(sealed) => match request.owner_judgments[sealed] {
-                        super::super::OwnerJudgment::Invalid => WitnessCheck::Invalid,
-                        super::super::OwnerJudgment::Checked { first, expiry } => WitnessCheck::Checked { first, expiry },
-                    },
                     Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
@@ -345,7 +336,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 if let std::collections::btree_map::Entry::Vacant(slot) = self.indexed_guards.entry(key.clone()) {
                     slot.insert(indexed_guard_selection(
                         view, &self.definitions, predicate, since, request.visibility.read_scope(),
-                        request.owner_indexed_guards.get(&key),
                     )?);
                 }
                 let Some(data) = self.indexed_guards[&key].as_ref().ok().and_then(|selection| selection.data.as_ref()) else { continue; };

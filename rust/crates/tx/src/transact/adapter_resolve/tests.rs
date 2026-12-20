@@ -165,6 +165,8 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         matches!(judged, Ok(crate::transact::LiveWitness::Invalidated { at }) if at == Version(cause));
     let stable = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Stable { expiry: None }));
 
+    assert!(judge(Vec::new(), 8).is_err());
+    assert!(judge_unchanged_witness_parts(&witness, Vec::new(), Version(8)).is_err());
     assert!(stable(judge(vec![part(vec![]), part(vec![])], 8)), "no owner wrote since the cut");
     assert!(invalidated(judge(vec![part(vec![write(b"left", 7)]), part(vec![])], 8), 7), "a change on the first owner's place");
     assert!(invalidated(judge(vec![part(vec![]), part(vec![write(b"right", 6)])], 8), 6), "a change on the second owner's place");

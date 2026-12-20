@@ -865,7 +865,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a witness minted above the pinned cut is invalid there",
-            "if witness.cut().basis.position() > through.0 {",
+            "if parts.is_empty() || witness.cut().basis.position() > through.0 {",
             ("if witness.cut().basis.position() < through.0 {", "if false {"),
         )
         self.check_rejected_replacements(
@@ -945,8 +945,8 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
-            "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, false)",
-            ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None, false)", "Ok(None)"),
+            "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, None)",
+            ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None, None)", "Ok(None)"),
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
@@ -1922,27 +1922,28 @@ class TransactionShellTests(ShellCase):
             ("self.apply_staged(position, record)",
              "let applied = self.apply_staged(position, record);\n        self.prefetch_index_reads(buffers, &record).await?;\n        applied"))
 
-    def test_a_witness_is_judged_over_every_owner_of_its_data_and_membership_under_one_cut(self):
-        shell = "witness-owners"
+    def test_witness_authority_comes_from_the_predecessor(self):
         self.check_rejected_replacements(
-            shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
-            "Some(Ok(OpenedWitness::Derived(_))) if request.owner_judgments.contains_key(sealed) =>", ("Some(Ok(_)) if false =>",))
+            "witness-owners", "the ordered judge derives witnessed guards from the predecessor",
+            "witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?",
+            ("WitnessCheck::Checked { first: None, expiry: None }",))
+        self.check_rejected_replacements(
+            "witness-owners", "the single-log witness cannot stand for a placed history",
+            "(!part && meta.placed())", ("false",))
 
-    def test_an_answer_guard_is_judged_over_every_owner_and_sums_every_owners_signed_partial(self):
-        shell = "answer-owners"
+    def test_an_answer_guard_requires_the_complete_predecessor(self):
         for law, original, mutants in (
-            ("the decision takes the owners' judgment of an answer guard's witness in place of its own head's",
-             "request.owner_judgments.get(sealed).copied(), request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),",
-             ("None, request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),",)),
-            ("a placed database's residue is the sum of every owner's partial, never the deciding head's alone",
-             "if let Some(owners) = owner_kept {", ("if let Some(owners) = None::<&dyn super::OwnerKept> {",)),
-            ("a placed database's residue is the sum of every owner's partial, never the deciding head's alone",
-             "return places.into_iter().try_fold(0, |count, place| {",
-             ("return places.into_iter().take(1).try_fold(0, |count, place| {",)),
-            ("an owner's timeline is refused rather than left out",
-             "owners.timeline(section, &place, through)?.into_iter()", ("owners.timeline(section, &place, through).unwrap_or_default().into_iter()",)),
+            ("the predecessor judges the opened answer before the unchanged shortcut",
+             "let check = witnessed_changes(view, definitions, answer.witness(), scope, Some(answer))?;",
+             ("let check = WitnessCheck::Checked { first: None, expiry: None };",)),
+            ("the predecessor judges the opened answer before the unchanged shortcut",
+             "key.table == data && key.generation != generation", ("false",)),
+            ("the folded predecessor enumerates carry places independently of row hits",
+             "places.into_iter().try_fold(0, |count, place| {", ("places.into_iter().take(1).try_fold(0, |count, place| {",)),
+            ("the folded predecessor enumerates carry places independently of row hits",
+             "view.meta().kept_erased_total(section, place, through, valid_until)?", ("Default::default()",)),
         ):
-            self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements("answer-owners", law, original, mutants)
 
     def test_routed_owner_sections_keep_all_selected_evidence(self):
         law = "owner metadata sections keep the selected text and row addresses and default the other fields"
@@ -3944,8 +3945,8 @@ class TransactionShellTests(ShellCase):
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
              "else { view.reads.range(&table, &lo, &hi)? };", "else { view.reads.seek(&table, &lo, &hi)? };"),
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
-             "return Ok(owners.cloned().unwrap_or(Err(History(ChangeError::Unavailable))));",
-             "return Ok(owners.cloned().unwrap_or(Ok(IndexedGuardSelection { data: None, registry_changed: None })));"),
+             "return Ok(Err(History(ChangeError::Unavailable)));",
+             "return Ok(Ok(IndexedGuardSelection { data: None, registry_changed: None }));"),
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
              "if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }", ""),
         ):
@@ -4126,10 +4127,10 @@ class TransactionShellTests(ShellCase):
             ("an aggregate page matches prefix changes independently of valid time",
              "let valid = (!aggregate_page).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
             ("aggregate replay reads predecessor signed sections and uses the assigned expiry clock",
-             "system_time: self.time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
+             "system_time: time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
             ("single-head signed sections are read at the head's own predecessor position",
-             "return repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await;",
-             "return repaired_sections_at(resident.snapshot(), buffers, key, range, 0, Repair { memory, derivation }).await;"),
+             "repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await",
+             "repaired_sections_at(resident.snapshot(), buffers, key, range, 0, Repair { memory, derivation }).await"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -4142,8 +4143,8 @@ class TransactionShellTests(ShellCase):
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
              "cut.basis.version(), cut.system_time, self.clock, limit)", "cut.basis.version(), cut.system_time, cut.system_time, limit)"),
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
-             "vec![Part { head: head.make_resident(std::slice::from_ref(&table)).await?, owns: None, anchors: None }]",
-             "vec![Part { head: head.clone(), owns: None, anchors: None }]"),
+             "head: head.make_resident(std::slice::from_ref(&table)).await?,",
+             "head: head.clone(),"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -4483,37 +4484,24 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_placed_signed_answers_replay_over_every_owner_at_the_pin(self):
-        """SHARD-v2 R38 (needs-batch-b2): a signed answer of a placed database replays over every owner at the pin, merged."""
-        shell = "answer-owners"
-        for law, original, mutants in (
-            ("a flagged signed answer of a placed database replays over every owner of its places at the pin, and an uncollected owner is missing evidence (SHARD-v2 R38)",
-             "None => return Ok(WitnessCheck::Invalid),\n            },", ("None => Vec::new(),\n            },",)),
-            ("a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)",
-             "observation.compare(owner.as_ref().unwrap_or(head), buffers, &self.memory, admission)",
-             ("observation.compare(head, buffers, &self.memory, admission)",)),
-            ("a signed section replayed across owners keeps each owner's entries to the places it held at the pin before any merge, then reads one union (SHARD-v2 R38, R30)",
-             "parts.push(held.retaining_places(|place| (owner.owns)(place))?);", ("parts.push(held);",)),
-            ("every owner's signed sections are read at the one pinned position, never its own head's (SHARD-v2 R38)",
-             "let held = repaired_sections_at(resident.snapshot(), buffers, key, range, position,",
-             ("let held = repaired_sections_at(resident.snapshot(), buffers, key, range, owner.head.cut().basis.position(),",)),
-            ("a ranked replay across owners reads each owner kept to the places it held at the pin, as one set (SHARD-v2 R38, R30)",
-             "held.push(if self.merged() { sections.retaining_places(|place| part.owns(place))? } else { sections });",
-             ("held.push(sections);",)),
-            ("a ranked replay's rows come from every owner that holds cells of the place (SHARD-v2 R38)",
-             "Some((place, _)) => part.owns(place)?,", ("Some((place, _)) => true,",)),
-            ("a place's published text statistics are its anchor owner's, never summed (SHARD-v2 R38, R57 \u00a73.1)",
-             "self.parts.iter().find(|part| part.anchors(place).unwrap_or(false))", ("self.parts.first()",)),
-            ("a ranked replay's routers are each owner's own, for the places it held (SHARD-v2 R38, R57 \u00a73)",
-             "if part.owns(&router.generation.id().scope.place)? { routers.push(router); }", ("routers.push(router);",)),
-            ("every owner is read at the one pinned position (SHARD-v2 R38)",
-             "repaired_sections_at(part.head.snapshot(), self.buffers, key, range, self.position,",
-             ("repaired_sections_at(part.head.snapshot(), self.buffers, key, range, part.head.cut().basis.position(),",)),
-            ("a placed database records a signed-replay answer at issuance, held across the owners the read pinned (SHARD-v2 R38)",
-             "let recorded_answers = records.answers;",
-             ("let recorded_answers = records.answers.into_iter().flatten().filter(|answer| local_sections || !answer.requires_local_signed_replay());",)),
+    def test_signed_answers_retain_the_judges_head(self):
+        for law, original, mutant in (
+            ("every comparison consumes the original head and assigned time",
+             "pinned.applied_version() != head.applied_version()", "false"),
+            ("every comparison consumes the original head and assigned time",
+             "pinned.snapshot().lineage_erasures() != head.snapshot().lineage_erasures()", "false"),
+            ("every comparison consumes the original head and assigned time",
+             "observation.compare(head, *time, buffers, &self.memory, admission)", "observation.compare(head, head.cut().system_time, buffers, &self.memory, admission)"),
+            ("all selected total windows require an owner answer",
+             "let owned = captured.owner_sections(key, &window, budget).await?;", "let Some(owned) = captured.owner_sections(key, &window, budget).await.ok() else { continue; };"),
+            ("empty, stale and mixed-cut unions refuse before mask combination",
+             "EraseMask::union(parts.iter().map(|part| part.mask.as_ref()))", "EraseMask::default()"),
+            ("typed issuance refuses retired placement before redemption and records only admitted answers",
+             "if head.fold().meta.placed() {", "if false {"),
+            ("typed issuance refuses retired placement before redemption and records only admitted answers",
+             "let recorded_answers = records.answers;", "let recorded_answers = Vec::new();"),
         ):
-            self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements("answer-owners", law, original, (mutant,))
 
     def test_unique_conditions_are_decided_from_signed_holders_and_the_selected_overlay(self):
         shell = "bound-judge"

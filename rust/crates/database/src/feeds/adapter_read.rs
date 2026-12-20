@@ -437,6 +437,9 @@ async fn read_typed_at_mode_inner(
     stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
+    if head.fold().meta.placed() {
+        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Typed reads require certified historical owner coverage"));
+    }
     let TypedReadOptions { record_answers, prefer_columnar, require_audit_proof, max_page_bytes } = options;
     read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
@@ -1342,8 +1345,8 @@ impl OwnerSectionSource for DurableSections<'_> {
     type Budget = ReadBudget;
     type Sections = IndexSections;
 
-    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut ReadBudget) -> Result<Vec<IndexSections>> {
-        Ok(vec![self.sections(key, range, &[], budget).await?])
+    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut ReadBudget) -> Result<IndexSections> {
+        self.sections(key, range, &[], budget).await
     }
 }
 

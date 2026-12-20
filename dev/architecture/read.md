@@ -555,6 +555,10 @@ A committed hit's row coordinate consists of its originating version and within-
 The cursor requires an explicit version field, including zero for staged hits and logical replay positions.
 Under a single ordering authority, an aggregate section page over explicit places can record its signed fragment and logical continuation.
 The dependency covers the input through the next prefix, including retracted prefixes that can consume page work.
+Typed issuance refuses a placed catalog before token redemption or recording because the split interpreter is retired.
+For each disjoint total window, `OwnerSectionSource` returns the required signed sections with their mask or fails.
+Empty windows and an answered window containing no entries are distinct from a missing response.
+A SQL partition likewise returns its one share after checking the pin on both sides of repair.
 After a possible change, the writer uses the serving prefix walk on the predecessor's signed sections at the assigned expiry clock.
 Single-log text observations over explicit places reuse the serving BM25 scorer, with signed predecessor postings and the corpus statistics admitted at the assigned clock.
 For a table without valid-time slices, replay compares the new page from the recorded logical score, id and place.

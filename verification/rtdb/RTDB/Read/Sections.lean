@@ -1077,4 +1077,93 @@ theorem every_owner (cut : Nat) (load : Nat → Option (Nat × List (List α)))
   | cons first rest =>
     exact ⟨by simp, collected_owner cut load (first :: rest) runs opened⟩
 
+/-- The catalog interpreter rejects a placed admission, including a trail
+inherited at birth. Only the single log has an executable owner producer.
+The selected windows come from the predicate and resolved membership.
+Even an empty selection requires an admitted head. -/
+def openAdmitted (placed : Bool) (cut : Nat) (windows : List Nat)
+    (head : Option (Nat × (Nat → Option (List (List α))))) : Option (List (List α)) := do
+  if placed then none else
+    let (position, read) ← head
+    if position != cut then none else
+      let runs ← windows.mapM read
+      openOwners cut (fun _ => some (position, runs.flatten)) [0]
+
+theorem admitted_windows (cut : Nat) (windows : List Nat)
+    (read : Nat → Option (List (List α))) :
+    openAdmitted false cut windows (some (cut, read)) =
+      (windows.mapM read).map List.flatten := by
+  cases h : windows.mapM read <;> simp [openAdmitted, h, openOwners, collectOwners]
+
+theorem admitted_requires_head (placed : Bool) (cut : Nat) (windows : List Nat)
+    (head : Option (Nat × (Nat → Option (List (List α))))) (runs : List (List α))
+    (ok : openAdmitted placed cut windows head = some runs) :
+    placed = false ∧ ∃ read, head = some (cut, read) ∧
+      ∃ parts, windows.mapM read = some parts ∧ parts.flatten = runs := by
+  cases placed with
+  | true => simp [openAdmitted] at ok
+  | false =>
+    cases head with
+    | none => simp [openAdmitted] at ok
+    | some held =>
+      rcases held with ⟨position, read⟩
+      by_cases same : position = cut
+      · subst position
+        rw [admitted_windows] at ok
+        refine ⟨rfl, read, rfl, ?_⟩
+        cases h : windows.mapM read with
+        | none => simp [h] at ok
+        | some parts => exact ⟨parts, rfl, by simpa [h] using ok⟩
+      · simp [openAdmitted, same] at ok
+
+/-- The selected window may have no entries. It must still have opened,
+even if a different window has already supplied all the eventual hits. -/
+theorem every_admitted_window (cut : Nat) (windows : List Nat)
+    (read : Nat → Option (List (List α))) (runs : List (List α))
+    (ok : openAdmitted false cut windows (some (cut, read)) = some runs)
+    (window : Nat) (selected : window ∈ windows) :
+    ∃ localRuns, read window = some localRuns ∧ ∀ run ∈ localRuns, run ∈ runs := by
+  rw [admitted_windows] at ok
+  induction windows generalizing runs with
+  | nil => simp at selected
+  | cons first rest ih =>
+    cases h : read first with
+    | none => simp [List.mapM_cons, h] at ok
+    | some here =>
+      cases tail : rest.mapM read with
+      | none => simp [List.mapM_cons, h, tail] at ok
+      | some later =>
+        simp [List.mapM_cons, h, tail] at ok
+        subst runs
+        rcases List.mem_cons.mp selected with rfl | inRest
+        · exact ⟨here, h, fun _ mem => List.mem_append.mpr (.inl mem)⟩
+        · obtain ⟨part, found, incl⟩ := ih later.flatten (by simp [tail]) inRest
+          exact ⟨part, found, fun run mem => List.mem_append.mpr (.inr (incl run mem))⟩
+
+/-- A response-only observer sees exactly the same local assertion when
+the other owner is silent and when there is no other owner.
+A retraction on the missing owner changes the signed result. -/
+theorem replies_do_not_determine_total :
+    ¬ ∃ decideTotal : List Int → Int,
+      ∀ localSigns hidden : List Int,
+        decideTotal localSigns = Posting.weight id (localSigns ++ hidden) := by
+  rintro ⟨decideTotal, exactTotal⟩
+  have alone := exactTotal [1] []
+  have moved := exactTotal [1] [-1]
+  simp [Posting.weight] at alone moved
+  omega
+
+theorem mask_before_total (left right : List α) (a b : α → Bool) (sign : α → Int) :
+    let visible := fun x => if a x || b x then 0 else sign x
+    Posting.weight visible (left ++ right) =
+      Posting.weight visible left + Posting.weight visible right :=
+  Posting.weight_append _ _ _
+
+theorem empty_selection_requires_authority :
+    openAdmitted false 7 [] (some (7, fun _ => (none : Option (List (List Nat))))) = some [] ∧
+    openAdmitted (α := Nat) false 7 [] none = none ∧
+    openAdmitted (α := Nat) true 7 [] (some (7, fun _ => some [])) = none ∧
+    openAdmitted (α := Nat) false 7 [1, 2] (some (7, fun i => if i = 1 then some [] else none)) = none := by
+  decide
+
 end RTDB.Read.Sections
