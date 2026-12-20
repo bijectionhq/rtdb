@@ -195,16 +195,21 @@ impl DbHead {
             instant_series, // (1): zero-copy inheritance of RTDBTS02 block descriptors capped at the fork cut
         } = &**index;
         let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
-        if head.basis.version() > root.version {
-            return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "The pinned root's fold metadata runs past the pinned position"));
+        let frontier = Basis::new(parent_id, root.version.0);
+        if child == parent_id || parent.ancestors().iter().any(|ancestor| ancestor.database_id == child) {
+            return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source history"));
+        }
+        if head.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt) {
+            return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "The pinned fold must belong to the parent and be covered by its root"));
         }
         if let Some(cut) = cut
-            && (cut.basis.database_id() != parent_id || cut.basis.version() > root.version || cut.system_time > root.time)
+            && (cut.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt) || cut.system_time > root.time)
         {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork's cut must be the parent's, at or below its basis root"));
         }
         if let Some(cut) = cut {
             parent.check_retained_version(cut.basis.version())?;
+            parent.check_not_undone(cut.basis.position())?;
         }
         // A cut at the root's own head with no valid-time cap caps nothing.
         let cap = cut
@@ -418,6 +423,11 @@ mod tests {
         let undone = |meta: &DbHead| (1..=15).filter(|position| meta.receipt_undone(*position)).collect::<Vec<_>>();
         let expected = (4..=12).collect::<Vec<u64>>();
         assert_eq!(undone(&restored), expected);
+        for position in [4, 10, 12] {
+            let cut = timed(position, 100 * position as i64);
+            let error = DbHead::fork_child(&restored, PARENT, CHILD, 14, Some(cut), lineage(14), HeadLimits::default()).unwrap_err();
+            assert_eq!(error.code.name, rtdb_value::error::CUT_UNDONE);
+        }
 
         let root = BirthRoot { version: Version(14), time: Timestamp(1_400) };
         let child = DbHead::fork_child_at_root(&restored, PARENT, CHILD, Lsn(14), root, None, None, lineage(14), HeadLimits::default())?;
@@ -543,7 +553,7 @@ mod tests {
     fn materialization_closes_the_active_edge_and_a_later_fork_starts_from_depth_one() -> Result<()> {
         let mut meta = parent()?;
         for depth in 1..=12 {
-            meta = DbHead::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
+            meta = DbHead::fork_child(&meta, meta.head().basis.database_id(), [depth as u8 + 1; 16], 3, None, lineage(3), HeadLimits::default())?;
             assert_eq!(meta.lineage().fork_depth(), depth);
         }
         let materialized = |at| crate::history::control_section(&rtdb_history::lineage::ForkMaterialized { at: Version(at) });
@@ -553,7 +563,7 @@ mod tests {
         assert_eq!(rerooted.lineage().fork_depth(), 0);
         assert_eq!(rerooted.lineage().edge(), None);
         assert_eq!(rerooted.lineage().birth_edge(), Some(lineage(3)));
-        let fork = DbHead::fork_child(&rerooted, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
+        let fork = DbHead::fork_child(&rerooted, rerooted.head().basis.database_id(), [14; 16], 3, None, lineage(3), HeadLimits::default())?;
         assert_eq!(fork.lineage().fork_depth(), 1);
         Ok(())
     }
@@ -626,6 +636,12 @@ mod tests {
     #[test]
     fn a_cut_above_the_root_or_of_another_database_id_is_refused() -> Result<()> {
         let parent = parent()?;
+        let foreign = Cut { basis: Basis::new([3; 16], 3), system_time: Timestamp(300) };
+        for cut in [None, Some(foreign)] {
+            let refused = DbHead::fork_child(&parent, [3; 16], CHILD, 3, cut, lineage(3), HeadLimits::default()).unwrap_err();
+            assert_eq!(refused.code.name, "rtdb/fork-past-pin");
+        }
+        assert!(DbHead::fork_child(&parent, PARENT, PARENT, 3, None, lineage(3), HeadLimits::default()).is_err());
         for cut in [timed(4, 300), Cut { basis: Basis::new(CHILD, 1), system_time: Timestamp(100) }, timed(2, 301)] {
             let refused = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), HeadLimits::default()).unwrap_err();
             assert_eq!(refused.code.name, "rtdb/fork-past-root");
@@ -664,6 +680,7 @@ mod tests {
             .advance(Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) })?
             .advance(Cut { basis: Basis::new(CHILD, 5), system_time: Timestamp(500) })?;
         let cut = Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) };
+        assert!(DbHead::fork_child(&child, CHILD, PARENT, 5, Some(cut), lineage(5), HeadLimits::default()).is_err());
         let grandchild = DbHead::fork_child(&child, CHILD, GRANDCHILD, 5, Some(cut), lineage(5), HeadLimits::default())?;
         assert_eq!(grandchild.lineage().fork_caps(), [
             ForkCap { at: 3, position: 1, system_time: Timestamp(150), valid_time: None }, ForkCap { at: 5, position: 4, system_time: Timestamp(400), valid_time: None },

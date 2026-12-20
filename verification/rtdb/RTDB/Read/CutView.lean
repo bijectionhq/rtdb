@@ -144,7 +144,25 @@ theorem restored_floor (db source floor incoming head position : Nat) :
   simp only [select_admitted_iff]
   split <;> omega
 
+/-- Crossing a second fork intersects the prefix already inherited.
+The receiving line may have advanced arbitrarily far in the meantime. -/
+theorem fork_descent (first second position : Nat) :
+    onHistory false (some (min first second)) position ↔
+      onHistory false (some first) position ∧ onHistory false (some second) position := by
+  simp only [inherited_iff, Nat.le_min]
+
+/-- Selection inside the parent bounds does not establish survival.
+Each retained restore link separately excludes its open interval. -/
+theorem fork_survival (floor head position cap marker : Nat) :
+    select floor head position = .admitted ∧ ¬ (cap < position ∧ position < marker) ↔
+      floor ≤ position ∧ position ≤ head ∧ (position ≤ cap ∨ marker ≤ position) := by
+  rw [select_admitted_iff]
+  omega
+
 namespace Controls
+
+theorem undone_marker :
+    select 0 14 10 = .admitted ∧ ¬ ((10 : Nat) ≤ 3 ∨ 13 ≤ (10 : Nat)) := by decide
 
 theorem foreign_floor :
     select (if (1 : Nat) = 2 then max 5 35 else 5) 5 5 = .admitted ∧

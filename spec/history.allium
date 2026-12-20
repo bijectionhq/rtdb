@@ -927,6 +927,9 @@ rule RecordInPlaceRestore {
     -- A fork pin addresses the parent catalog by log position and its exact inherited cut by database version.
     -- A single-stream birth bounds the inherited cut by the authenticated parent image's version, including when its pinned log position is lower.
     -- For a composed birth, the pinned image and cut are judged against the source root's version frontier and the cut's time is bounded by the line's time at the root.
+    -- Both the fold head and any selected cut must belong to the registered parent and be covered by its logical frontier.
+    -- The selected cut lies outside every open undo interval on that line.
+    -- Only then may birth rebind definition and index bases to a child distinct from the parent and its ancestors.
     -- A cut ordered below that root caps inherited files through the root's version frontier.
     -- A composed child's head keeps the pinned log position and starts at the source root's line time.
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
