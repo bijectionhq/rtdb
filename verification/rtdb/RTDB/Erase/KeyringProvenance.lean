@@ -384,6 +384,45 @@ theorem retired_keyring_stays_retired {rev : Revision} {s t : State R O} {k : R}
   | release _ => exact retired
   | delete _ _ _ => exact retired
 
+/-- Steps between two successful reads of the same ring.
+An unreadable sample supplies no endpoint. -/
+inductive SampleSpan (rev : Revision) (first : State R O) : State R O → Prop where
+  | same : SampleSpan rev first first
+  | next {s t : State R O} : SampleSpan rev first s → Step rev s t → SampleSpan rev first t
+
+theorem sampled_retirement_persists {rev : Revision} {s t : State R O} {k : R}
+    (span : SampleSpan rev s t) (retired : s.ring k = .destroyed) : t.ring k = .destroyed := by
+  induction span with
+  | same => exact retired
+  | next _ step ih => exact retired_keyring_stays_retired step ih
+
+/-- A successful empty key-home read after a live observation cannot be pre-creation absence.
+This is the premise used by KeyringWatch even when intermediate reads failed. -/
+theorem live_then_missing_is_retired {rev : Revision} {s t : State R O} {k : R}
+    (span : SampleSpan rev s t) (live : s.ring k = .live) (missing : t.ring k ≠ .live) :
+    t.ring k = .destroyed := by
+  suffices known : t.ring k = .live ∨ t.ring k = .destroyed from known.resolve_left missing
+  clear missing
+  induction span with
+  | same => exact Or.inl live
+  | next _ step ih =>
+    rcases ih with held | retired
+    · cases step with
+      | create r => exact Or.inl (live_after_create held)
+      | retire r _ _ =>
+        by_cases h : k = r
+        · subst r
+          right
+          simp [upd, held, applyDestroy, destroy]
+        · left
+          simp [upd, h, held]
+      | _ => exact Or.inl held
+    · exact Or.inr (retired_keyring_stays_retired step retired)
+
+/-- Without a previous live read the same empty answer permits a successful first create. -/
+theorem missing_before_creation_can_turn_live :
+    KeyState.absent ≠ .live ∧ applyCreate .absent = .live := by decide
+
 section Controls
 
 /-- Only the drop guard is removed. The prefix uses the fixed adoption and publication rules,

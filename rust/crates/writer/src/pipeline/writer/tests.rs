@@ -1837,3 +1837,118 @@ fn a_full_slot_hands_the_publication_back() {
     }
     assert!(waiting.offer(DerivedClass::Compaction, Box::new(PublicationRequest::prepare(*record(2, None), rtdb_fold_core::erasure::LedgerMark::empty()).unwrap()), oneshot::channel().0).is_err());
 }
+
+#[tokio::test]
+async fn seeded_read_holders_fill_the_installed_class_across_writer_replay() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_history::history_pin::{PinAccount, PinAccountAsked, PinClass, PinTerms, refused_account, refused_class};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let cut = writer.head().cut();
+    let after = cut.basis.position();
+    let until = Timestamp(cut.system_time.0 + 60_000_000);
+    let limit = writer.head().meta.pin_register(&[], None).limits.read;
+    let holders: Vec<_> = (0..limit).map(|i| {
+        let holder = format!("reader-{i}").into_bytes();
+        PinAccountAsked { account: PinAccount::of(&holder, 1), holder }
+    }).collect();
+    let seed = 41;
+    for offset in 0..limit {
+        let i = (seed + offset) % limit;
+        let terms = PinTerms { account: Some(holders[i].account), settling: None };
+        writer.forks().pin_feed(&format!("read-{i}"), after, until, PinClass::Read, terms).await.unwrap();
+    }
+    drop(writer);
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let full = successor.head().meta.pin_register(&holders, None);
+    assert_eq!(full.occupancy.read, limit, "RT-E13 seed {seed}");
+    assert!(full.accounts.iter().all(|account| account.live == 1));
+    let refused = successor.forks().pin_feed("extra", after, until, PinClass::Read, PinTerms::default()).await.unwrap_err();
+    assert_eq!(refused_class(&refused), Some(PinClass::Read));
+    let i = seed % limit;
+    let terms = PinTerms { account: Some(holders[i].account), settling: None };
+    let refused = successor.forks().pin_feed("duplicate", after, until, PinClass::Read, terms).await.unwrap_err();
+    assert_eq!(refused_account(&refused), Some(holders[i].account.id));
+    successor.forks().release_pin(&format!("read-{i}")).await.unwrap();
+    successor.forks().pin_feed("replacement", after, until, PinClass::Read, terms).await.unwrap();
+    assert_eq!(successor.head().meta.pin_register(&holders, None), full);
+}
+
+#[tokio::test]
+async fn seeded_full_handover_settles_one_holder_across_writer_replay() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_catalog::Limits;
+    use rtdb_fold_persisted::meta::HeadLimits;
+    use rtdb_history::history_pin::{
+        PinAccount, PinAccountAsked, PinClass, PinSettling, PinTerms, SettlesOn, refused_account, refused_class, settling_key,
+    };
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal, WindowSide};
+
+    for seed in [42u8, 43] {
+        let applies = seed % 2 == 1;
+        let mut limits = HeadLimits::default();
+        limits.pins.durable = 2;
+        let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let key = rtdb_value::retry_identity::RetryIdentity::perpetual([seed; 16]).unwrap();
+        let id = PublicationId { database: admission.writer.db_log, principal: [3; 32], key };
+        let cut = writer.head().cut();
+        let after = cut.basis.position();
+        let until = Timestamp(cut.system_time.0 + 60_000_000);
+        let fence = Timestamp(cut.system_time.0 + 30_000_000);
+        let request = settling_key(adapter::receipt_key(&id.principal, &id.key).as_bytes());
+        let asked = [b"orders".as_slice(), b"peer".as_slice()].map(|holder| PinAccountAsked {
+            holder: holder.to_vec(), account: PinAccount::of(holder, 1),
+        });
+        let terms = |on| PinTerms {
+            account: Some(asked[0].account),
+            settling: Some(PinSettling { request, on, fence }),
+        };
+        let class = PinClass::Durable;
+        writer.forks().pin_feed("peer", after, until, class, PinTerms {
+            account: Some(asked[1].account), settling: None,
+        }).await.unwrap();
+        writer.forks().pin_feed("old", after, until, class, PinTerms {
+            account: Some(asked[0].account), settling: None,
+        }).await.unwrap();
+        writer.forks().pin_feed("old", after, until, class, terms(SettlesOn::Commit)).await.unwrap();
+        let full = writer.head().meta.pin_register(&asked, None);
+        assert_eq!((full.occupancy.durable, full.free(class)), (2, 0));
+        let mut foreign = terms(SettlesOn::Refusal);
+        foreign.settling.as_mut().unwrap().request = settling_key(b"unrelated");
+        let denied = writer.forks().pin_feed("foreign", after, until, class, foreign).await.unwrap_err();
+        assert_eq!(refused_account(&denied), Some(asked[0].account.id));
+        writer.forks().pin_feed("new", after, until, class, terms(SettlesOn::Refusal)).await.unwrap();
+        let pending = writer.head().meta.pin_register(&asked, None);
+        assert_eq!((pending.occupancy.durable, pending.accounts[0].live, pending.accounts[1].live), (3, 2, 1));
+        let denied = writer.forks().pin_feed("overflow", after, until, class, PinTerms::default()).await.unwrap_err();
+        assert_eq!(refused_class(&denied), Some(class));
+
+        let part = PartKey { cell: PartCell::HOME, name: vec![seed] };
+        let staged = writer.stage_publication_part(admission, &id, part, None, Part::new(Vec::new(), Vec::new(), None).unwrap(), 2).await.unwrap();
+        let within = Some(HistoryWindow::Before(if applies { fence } else { Timestamp(1) }));
+        let receipt = writer.publish_publication(admission, &id, staged.manifest, None, within, DecisionVisibility::unrestricted()).await.unwrap();
+        let (held, freed) = if applies {
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { branch: adapter::Branch::Primary, .. })));
+            ("new", "old")
+        } else {
+            assert_eq!(receipt.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
+            ("old", "new")
+        };
+        drop(writer);
+        let mut successor = cell.writer(DATABASE, 2).await;
+        let head = successor.head();
+        assert_eq!(head.meta.pin_register(&asked, None), full, "RT-E13 seed {seed}");
+        assert_eq!(head.meta.pin(held).map(|pin| (pin.account, pin.settling)), Some((Some(asked[0].account), None)));
+        assert!(head.meta.pin(freed).is_none());
+        assert_eq!(head.meta.pin("peer").unwrap().account, Some(asked[1].account));
+        let extra = PinTerms { account: Some(asked[0].account), settling: None };
+        let denied = successor.forks().pin_feed("extra", after, until, class, extra).await.unwrap_err();
+        assert_eq!(refused_account(&denied), Some(asked[0].account.id));
+    }
+}

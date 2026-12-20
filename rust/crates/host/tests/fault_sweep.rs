@@ -2,12 +2,9 @@
 //!
 //! Every live control of `RTDB.System.Sim.registry` (`verification/rtdb/RTDB/System/Sim/Faults.lean`) is a [`Fault`]
 //! here, with the oracle that judges it ([`Judge`], Lean `Control.judge`) and the law clause that must reject it
-//! ([`Caught`], Lean `Control.law`). For every seed, a schedule drawn from the seed alone is run twice through the
-//! production rules the control's law binds (`logkeeper_contract::{judge_witness, stamp, Stamp::arm, Lease,
-//! observe_verdict, claim_survives_loss}`, `storage_law::head_lease_rule`): once lawful, which the judge must accept as
-//! a whole, and once with the fault planted at a step the seed chooses, which the judge must reject through the named
-//! clause. Each planter is the mutation of one production rule or one storage effect the control names (Lean
-//! `Control.plant`), so the sweep is a mutant-killing run of each oracle over seeded schedules, not a fixed literal.
+//! ([`Caught`], Lean `Control.law`). History, linearizability, budget, settlement and split controls mutate
+//! observations to challenge the judges. Calling a scalar law on a drawn value does not run a writer or replica.
+//! The retirement schedule below instead takes every observation from the production key home.
 //!
 //! `RTDB_FAULT_SWEEP_SEED=<n>` replays one seed; `RTDB_FAULT_SWEEP_SEEDS=<count>` sweeps seeds `1..=count` (default 64)
 //! and `RTDB_FAULT_SWEEP_FIRST=<n>` moves the first seed. Every failure names the control, the seed and the clause.
@@ -992,4 +989,38 @@ fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
         }
     }
     Judged::one(Ok(()))
+}
+
+#[tokio::test]
+async fn retired_keyring_refuses_recreation_through_the_key_home() {
+    use rtdb_blob::error::Error;
+    use rtdb_keys::keyrings::{KeyringRegions, UnitKeyrings};
+    use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
+    use rtdb_keys::names::{KeyringId, LineageId};
+
+    async fn observe(
+        watch: &mut storage_law::KeyringWatch, keys: &UnitKeyrings, ring: KeyringId,
+        expected: KeyringRegions, label: String,
+    ) {
+        assert_eq!(keys.settle(ring).await.unwrap(), expected, "{label}");
+        let mut sample = storage_law::KeyringSample { label, ..Default::default() };
+        sample.read_ring(keys, ring).await.unwrap();
+        assert_eq!(sample.names[&format!("{ring:?}")].is_some(), expected == KeyringRegions::Live, "{}", sample.label);
+        watch.observe(sample).unwrap();
+    }
+
+    for seed in seeds() {
+        let keys = memory_keyrings(std::sync::Arc::new(ManualLeaseClock::default())).await.unwrap();
+        let ring = KeyringId { lineage: LineageId([1; 16]), keyring: (u128::from(seed) + 1).to_be_bytes() };
+        let mut watch = storage_law::KeyringWatch::default();
+        keys.ensure_keyring(ring).await.unwrap();
+        observe(&mut watch, &keys, ring, KeyringRegions::Live, format!("seed {seed} created")).await;
+        keys.retire(ring).await.unwrap();
+        observe(&mut watch, &keys, ring, KeyringRegions::Retired, format!("seed {seed} retired")).await;
+        if seed % 2 == 0 {
+            keys.retire(ring).await.unwrap();
+        }
+        assert!(matches!(keys.ensure_keyring(ring).await, Err(Error::KeyPunctured { .. })), "seed {seed}");
+        observe(&mut watch, &keys, ring, KeyringRegions::Retired, format!("seed {seed} refused recreation")).await;
+    }
 }

@@ -671,14 +671,32 @@ Each removed theorem was a `decide` control of an oracle predicate over that wir
 `loss` and `time` are restated over the primitives rather than removed.
 The catalogue names 9 oracles (`lease` added in Phase 20). Every fault control names its judge (`Control.judge : OracleId`) and the shape law that oracle checks (`Control.law`, Lean name then Rust rule); a control with no judge is not representable, and `unboundControls` is gone. Phase 20 lane 08 bound 25 of the 39 unjudged controls (`NC-DAMAGED`, `NC-GUARD`, `NC-SP1-STEWARD-WRITES` to `history`; `NC-READFENCE` to `linearizable`; `NC-L13`, `NC-TWO-DECIDERS`, `NC-SP3-TWOLIVE` to `settlement`; `NC-OVERWRITE`, `NC-OBJ-FAKE`, `NC-FLOOR`, `NC-WALK`, `NC-PUBLISH` to `fold`; `NC-EXPIRY`, `NC-STAMP` to `time`; `NC-RATE`, `NC-LEASE`, `NC-RELEASE`, `NC-L4`, `NC-ACTIVATE-UNADDRESSED-DIRECT`, `NC20`, `NC-J20-REGIONAL`, `NC-SP3-RENEWREAD` to `lease`; `NC-CHARGE`, `NC-WAKE-UNADMITTED`, `NC-J8-NEST` to `bounded`) and deleted 14 with their reasons in `Faults.lean` (liveness: `NC-SLOWDOWN`, `NC-J4-PREAMBLE`, `NC-FAILOVER-STARVED`, `NC-GRAY`; authentication and identity: `NC-UNAUTH`, `NC-PRINCIPAL`, `NC-CHANNEL`, `NC-GRANT-FOREIGN-SIGNER`, `NC-INCARNATION`, `NC-J9-JOURNAL`; routing efficiency: `NC-SCAN`, `NC-J3-FEED`, `NC-J5-HINTEARLY`; plaintext at rest: `NC-PLAINTEXT`). The 17 removed catalogue oracles stay deleted (owner decision 5). Phase 21 lane 08 plants every control in a seeded sweep (`rust/crates/host/tests/fault_sweep.rs`, § Seeded planted-fault sweep below). `Sim.Closure.closed` ranges over harnessed oracles only.
 
+### Production schedules beside the judge controls
+
+The history, linearizability, budget, settlement and split planters manufacture observations.
+The scalar Budget and Settlement calls inside those controls do not establish register or writer coverage.
+
+* RT-E13 in writer/pipeline/writer/tests.rs uses seed 41 to rotate distinct quota holders through every read slot, reopen, require both typed refusals and transfer one slot.
+  Seeds 42 and 43 fill a two-slot durable class, deny a foreign handover, stage and publish a refusal or primary commit, then check the surviving key, unrelated holder and account refusal after failover.
+  These drive PinRegisterBudget through Forks, DbHead and Publish, outside the host sweep.
+  They do not measure Bijection census sharing.
+* RT-E6 in sim_model requires two distinct sealers with successful live name reads before crediting the existing gate.
+  This alone does not establish a cross-writer adoption.
+  In fault_sweep, RTDB_FAULT_SWEEP_SEED selects a keyring and whether retirement repeats before recreation.
+  UnitKeyrings must settle Live, Retired and Retired and refuse recreation as KeyPunctured.
+  Both paths use KeyringSample::read_ring and KeyringWatch.
+  KeyringProvenance.live_then_missing_is_retired and sampled_retirement_persists model arbitrary gaps between successful reads, assuming a successful name lookup reports the ring's liveness faithfully.
+  The controls distinguish first creation, a missed read, a retired ring and a forbidden resurrection.
+  The Lean source models Step, without a machine-checked refinement of the Rust adapter.
+
 ### Seeded planted-fault sweep
 
 `rust/crates/host/tests/fault_sweep.rs` closes history 8 for every live control of `RTDB.System.Sim.registry` (38).
-For each seed (`RTDB_FAULT_SWEEP_SEEDS`, default 64) a schedule drawn from the seed drives the production rules each control's law binds; the judge must accept it whole, and the same schedule with the fault planted at a seed-chosen step must fail the control's named clause.
+For each seed (`RTDB_FAULT_SWEEP_SEEDS`, default 64) a schedule drawn from the seed challenges the named judge; the judge must accept it whole, and the same schedule with the fault planted at a seed-chosen step must fail the control's named clause.
 `the_sweep_covers_every_live_control_once` keeps the table one-to-one with the registry's names.
 The Lean side is `Oracles/Primitives.lean` § Planted families: for the families below marked "all", the rejection is a theorem over every parameter a seed can draw, so a seed only picks parameters.
 
-| Judge | Controls | Lawful schedule (production rules) | Planted mutation | Caught by | Lean, every parameter |
+| Judge | Controls | Lawful schedule | Planted mutation | Caught by | Lean, every parameter |
 | --- | --- | --- | --- | --- | --- |
 | `history` | `NC-EARLYACK`, `NC-SYNC`, `NC-DAMAGED`, `NC-SAME-ZONE-COPIES` | inserts and increments acknowledged and tiled, one AS-OF read | drop the last acknowledged version (of the history, a key, two keys) or a key's whole history | `HostHistory.acknowledgedDurable` | literal controls only |
 | `history` | `NC-KEYS`, `NC-REPEAT` | as above | one tag on two keys; a retried write applied twice | `tagsNameOneVersion` | literal controls only |

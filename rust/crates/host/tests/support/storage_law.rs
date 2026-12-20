@@ -248,12 +248,33 @@ pub struct KeyringSample {
     pub sealed_by: BTreeMap<String, String>,
 }
 
+impl KeyringSample {
+    /// An unreadable key home supplies no observation, distinct from a successful read of no keyring.
+    pub async fn read_ring(
+        &mut self, keys: &rtdb_keys::keyrings::UnitKeyrings, ring: rtdb_keys::names::KeyringId,
+    ) -> rtdb_blob::error::Result<()> {
+        let names = keys.named_objects(ring).await?;
+        self.names.insert(format!("{ring:?}"), names.map(|names| names.into_values().collect()));
+        Ok(())
+    }
+
+    pub fn multiple_live_sealers(&self) -> bool {
+        self.sealed_by.values().filter(|ring| self.names.get(*ring).is_some_and(Option::is_some))
+            .collect::<BTreeSet<_>>().len() >= 2
+    }
+}
+
 /// The keyring observations of one run, judged step by step between consecutive samples.
 #[derive(Default)]
 pub struct KeyringWatch {
     previous: Option<KeyringSample>,
-    /// Keyrings once read live, then read absent: retired, since the key home never deletes a created keyring.
-    retired: BTreeMap<String, String>,
+    /// Missing entries were never observed live. A missed read preserves the last successful observation.
+    rings: BTreeMap<String, RingObservation>,
+}
+
+enum RingObservation {
+    Live,
+    Retired(String),
 }
 
 impl KeyringWatch {
@@ -293,24 +314,20 @@ impl KeyringWatch {
     /// live. Retirement within one sample interval is not observed.
     fn retired_stays_retired(&mut self, sample: &KeyringSample) -> Verdict {
         for (ring, names) in &sample.names {
-            match (names, self.retired.get(ring)) {
-                (Some(_), Some(at)) => {
+            match (names, self.rings.get(ring)) {
+                (Some(_), Some(RingObservation::Retired(at))) => {
                     return violated(
                         Law::RetiredKeyringStaysRetired,
                         format!("[{}] keyring {ring}, retired by [{at}], reads live again", sample.label),
                     );
                 }
-                (None, None) => {
-                    let was_live = self
-                        .previous
-                        .as_ref()
-                        .and_then(|previous| previous.names.get(ring))
-                        .is_some_and(Option::is_some);
-                    if was_live {
-                        self.retired.insert(ring.clone(), sample.label.clone());
-                    }
+                (Some(_), None) => {
+                    self.rings.insert(ring.clone(), RingObservation::Live);
                 }
-                _ => {}
+                (None, Some(RingObservation::Live)) => {
+                    self.rings.insert(ring.clone(), RingObservation::Retired(sample.label.clone()));
+                }
+                (Some(_), Some(RingObservation::Live)) | (None, None | Some(RingObservation::Retired(_))) => {}
             }
         }
         Ok(())
@@ -1169,6 +1186,25 @@ mod controls {
         assert_eq!(law_of(watch.observe(before)), None);
         let after = sample("t", &[("r", Some(&["u"])), ("k", Some(&["u"]))], &[("u", "k")]);
         assert_eq!(law_of(watch.observe(after)), Some(Law::PublicationNamesOnlyWhatItSealed));
+    }
+
+    #[test]
+    fn two_seals_require_two_readable_live_keyrings() {
+        let seals = &[("a", "r"), ("b", "s")];
+        assert!(!sample("miss", &[("r", Some(&[]))], seals).multiple_live_sealers());
+        assert!(!sample("gone", &[("r", Some(&[])), ("s", None)], seals).multiple_live_sealers());
+        assert!(sample("live", &[("r", Some(&[])), ("s", Some(&[]))], seals).multiple_live_sealers());
+    }
+
+    #[test]
+    fn missing_reads_neither_retire_nor_forget_a_live_keyring() {
+        let mut watch = KeyringWatch::default();
+        for names in [Some(&[][..]), None] {
+            watch.observe(sample("live", &[("r", Some(&[]))], &[])).unwrap();
+            watch.observe(sample("unreadable", &[], &[])).unwrap();
+            watch.observe(sample("read", &[("r", names)], &[])).unwrap();
+        }
+        assert_eq!(law_of(watch.observe(sample("revived", &[("r", Some(&[]))], &[]))), Some(Law::RetiredKeyringStaysRetired));
     }
 
     #[test]

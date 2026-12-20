@@ -409,6 +409,8 @@ rule DestroyDisposedGenerationSeries {
     -- The scan sees the actual conditional replacement after restart, including a payment whose reply was lost.
     -- A repeated inventory cursor keeps fork staging pending and cannot establish the absence of writers.
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
+    -- An unreadable key home supplies no new observation and cannot erase a previous live observation.
+    -- A successful missing name-set read after a live reading rules out first creation, but only settlement confirms both regions.
     -- A publication keyring collection retires is destroying while only the serving region holds its tombstone: collection settles it through the key home and fails the pass until both regions hold the tombstone, keeping the retirement record that names it.
     -- If the keyring still protects other objects, the pass settles the puncture revision through the key home, including on a retry whose puncture changes nothing in the primary.
     -- An erase job's upload is deleted only if no database that erase reaches reads it, because the job patches files a fork wrote after its birth.

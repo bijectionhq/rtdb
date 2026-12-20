@@ -635,13 +635,12 @@ impl World {
             storage_law::bounded_resources("cell memory", cell.memory.peak_bytes(), cell.memory.limit_bytes()),
         );
         let sample = self.keyring_sample(phase).await;
-        if sample.sealed_by.values().collect::<BTreeSet<_>>().len() >= 2 {
-            // Edge RT-E6 (18-ledger.md): live units sealed under two keyrings, so the keyring watch below judges
-            // adoption and collection across keyrings (RTDB #6).
-            self.reached("units_sealed_under_two_keyrings_judged");
-        }
+        let multiple_live_sealers = sample.multiple_live_sealers();
         let verdict = self.keyrings.lock().unwrap().1.observe(sample);
         self.verdict(phase, verdict);
+        if multiple_live_sealers {
+            self.reached("units_sealed_under_two_keyrings_judged");
+        }
         self.judge_time(phase).await;
         if quiescent {
             let audit = cell
@@ -778,9 +777,8 @@ impl World {
             sample.sealed_by.insert(unit.as_str().to_owned(), format!("{:?}", seal.ring()));
         }
         for ring in &rings {
-            if let Ok(names) = store.keys().named_objects(*ring).await {
-                sample.names.insert(format!("{ring:?}"), names.map(|names| names.into_values().collect()));
-            }
+            // The ring remains in the census for the next sample even when this read fails.
+            let _ = sample.read_ring(store.keys(), *ring).await;
         }
         self.keyrings.lock().unwrap().0 = rings;
         sample
