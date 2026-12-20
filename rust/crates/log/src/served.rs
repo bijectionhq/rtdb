@@ -66,6 +66,18 @@ struct Owed {
     walks: HashMap<(DbId, SegmentId), Walk>,
 }
 
+/// A dropped pass may already have consumed the only notification. A
+/// completed pass returns retry timing to the host, including on failure.
+struct WakeOnCancel<'a>(Option<&'a Notify>);
+
+impl Drop for WakeOnCancel<'_> {
+    fn drop(&mut self) {
+        if let Some(wake) = self.0 {
+            wake.notify_one();
+        }
+    }
+}
+
 /// Monitor Object: the served tails of every database this process served before its segment ended, as the Fold of its
 /// served log, and what their settlements still owe the log. One per node ([`crate::PoolLog::with_revocations`]);
 /// [`Self::settle_owed`] is the settler's pass that appends what is owed.
@@ -191,16 +203,30 @@ impl Revocations {
     /// and applies it. Whatever fails stays owed. A walk that reaches the lineage's start without meeting the served
     /// segment (a head older than the claim) leaves the claim to the next checked head read.
     pub async fn settle_owed(&self, segments: &dyn SegmentReads) -> Result<()> {
-        let walks: Vec<_> = self.owed.lock().walks.drain().collect();
+        self.settle_with(async |walk: &Walk| segments.genesis(&walk.db, walk.at, &walk.members).await).await
+    }
+
+    async fn settle_with(
+        &self, mut genesis: impl AsyncFnMut(&Walk) -> logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>,
+    ) -> Result<()> {
+        let mut wake = WakeOnCancel(Some(&self.wake));
+        let walks = self.owed.lock().walks.clone();
         let mut failed = None;
         for ((db, served), mut walk) in walks {
+            // Leave this walk and every unvisited walk in the queue while
+            // awaiting genesis. Never hold the observer's lock over I/O.
+            let start = walk.at;
             loop {
-                let read = segments.genesis(&walk.db, walk.at, &walk.members).await;
+                let read = genesis(&walk).await;
                 let segment = match read {
                     Ok(segment) => segment,
                     Err(refusal) => {
                         failed = Some(crate::log_error(refusal));
-                        self.owed.lock().walks.insert((db, served), walk);
+                        if let Some(queued) = self.owed.lock().walks.get_mut(&(db, served))
+                            && queued.at == start
+                        {
+                            *queued = walk;
+                        }
                         break;
                     }
                 };
@@ -210,8 +236,12 @@ impl Revocations {
                     }
                     TailEnd::Before { segment: older, members } => {
                         // One pass reads at most MAX_LINEAGE_WALK segments; the walk resumes here at the next pass.
-                        self.owed.lock().walks.insert((db, served), Walk { db: segment.db().clone(), at: older, members, steps: 0 });
-                        self.wake.notify_one();
+                        if let Some(queued) = self.owed.lock().walks.get_mut(&(db, served))
+                            && queued.at == start
+                        {
+                            *queued = Walk { db: segment.db().clone(), at: older, members, steps: 0 };
+                            self.wake.notify_one();
+                        }
                         break;
                     }
                     end => {
@@ -219,12 +249,23 @@ impl Revocations {
                         let decided = ledger.open(db).find(|tail| tail.segment() == served)
                             .and_then(|tail| ServedLedger::settlement(db, tail, &end));
                         drop(ledger);
-                        self.owed.lock().records.extend(decided);
+                        let mut owed = self.owed.lock();
+                        if owed.walks.get(&(db, served)).is_some_and(|queued| queued.at == start) {
+                            owed.walks.remove(&(db, served));
+                            owed.records.extend(decided);
+                        }
                         break;
                     }
                 }
             }
         }
+        let result = self.append_owed().await;
+        wake.0 = None;
+        result?;
+        failed.map_or(Ok(()), Err)
+    }
+
+    async fn append_owed(&self) -> Result<()> {
         if !self.owed.lock().records.is_empty() {
             let mut turn = self.log().await?;
             // Keep the prefix owed across cancellation. Concurrent head
@@ -236,7 +277,7 @@ impl Revocations {
                 self.owed.lock().records.drain(..count);
             }
         }
-        failed.map_or(Ok(()), Err)
+        Ok(())
     }
 
     /// Every incident raised, from this process's run or replayed from the served log, with its database, in log
@@ -378,6 +419,34 @@ mod tests {
             "a second settlement raises nothing, and a serve above the loss after the revocation is refused and raises nothing",
         );
         assert_eq!(revocations.open_count(), 1, "another database's tail stays open");
+    }
+
+    #[tokio::test]
+    async fn cancelling_the_first_genesis_keeps_both_walks_and_wakes_the_next_pass() {
+        let world = world();
+        let (revocations, _) = process(&world);
+        for id in [DB, OTHER] {
+            let db = database(id);
+            revocations.owed.lock().walks.insert(
+                (db.db, SegmentId(5)), Walk { db, at: SegmentId(8), members: Vec::new(), steps: 0 },
+            );
+        }
+        let mut reads = 0;
+        {
+            let pass = revocations.settle_with(async |_: &Walk| {
+                reads += 1;
+                std::future::pending().await
+            });
+            tokio::pin!(pass);
+            assert!(futures::poll!(&mut pass).is_pending());
+            assert_eq!(revocations.owed.lock().walks.len(), 2);
+        }
+        assert_eq!(reads, 1);
+        assert!(futures::poll!(Box::pin(revocations.owed())).is_ready());
+        let owed = revocations.owed.lock();
+        for id in [DB, OTHER] {
+            assert_eq!(owed.walks[&(DbId(id.as_u128()), SegmentId(5))].at, SegmentId(8));
+        }
     }
 
     #[tokio::test]
