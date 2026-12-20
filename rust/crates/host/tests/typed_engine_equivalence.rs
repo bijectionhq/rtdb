@@ -1,0 +1,67 @@
+//! Supply the embedded peer to the database crate's differential scenarios.
+#![recursion_limit = "256"]
+
+use rtdb_database::feeds::engine_equivalence::{self, Page, Reference};
+use rtdb_typed::{query::Query, submit::{Evidence, Submit}};
+use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
+use rtdb_value::{
+    coord::{TimedCut, Version},
+    epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
+    labels::{DecisionVisibility, ReaderScope},
+    timestamp::Timestamp,
+};
+
+struct Embedded(MemoryDatabase);
+
+impl Reference for Embedded {
+    fn create(id: [u8; 16]) -> Self { Self(MemoryDatabase::create(id, [9; 32])) }
+
+    fn cut(&self) -> TimedCut { self.0.cut() }
+
+    fn control(&mut self, cut: TimedCut) { self.0.replay_control(cut); }
+
+    fn submit(&mut self, request: &Submit, time: Timestamp) -> Evidence {
+        self.0.submit(request, [4; 32], &DecisionVisibility::unrestricted(), time).unwrap_or_else(Evidence::Unrecorded)
+    }
+
+    fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> Result<ObservedEpochs, EpochRefusal> {
+        self.0.check_structural_epochs(at, expected)
+    }
+
+    async fn read(&self, query: &Query, at: Option<u64>, record: bool, max_page_bytes: Option<u64>) -> rtdb_value::error::Result<Page> {
+        let options = ReadOptions { max_page_bytes, omit_recorded_answers: !record };
+        let mut read = self.0.read_with_options(
+            std::slice::from_ref(query), at, &ReaderScope::Unrestricted, 128 << 20, options, self.cut().system_time, None,
+        ).await.map_err(|refusal| refusal.reason)?;
+        Ok(Page {
+            cut: read.cut,
+            answer: read.result.answers.pop().unwrap().answer,
+            recorded: read.recorded_answers.iter().map(Option::is_some).collect(),
+        })
+    }
+}
+
+#[test]
+fn primary_pages_and_invalid_cursors() {
+    engine_equivalence::primary_pages_and_invalid_cursors::<Embedded>();
+}
+
+#[test]
+fn flushed_multi_page_points_with_and_without_recording() {
+    engine_equivalence::flushed_multi_page_points_with_and_without_recording::<Embedded>();
+}
+
+#[test]
+fn valid_slices_and_transaction_cuts() {
+    engine_equivalence::valid_slices_and_transaction_cuts::<Embedded>();
+}
+
+#[test]
+fn epochs_are_checked_at_the_requested_cut_before_scanning() {
+    engine_equivalence::epochs_are_checked_at_the_requested_cut_before_scanning::<Embedded>();
+}
+
+#[test]
+fn unchanged_guards_distinguish_disjoint_writes_from_conflicts() {
+    engine_equivalence::unchanged_guards_distinguish_disjoint_writes_from_conflicts::<Embedded>();
+}

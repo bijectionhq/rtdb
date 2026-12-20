@@ -285,6 +285,8 @@ The cell, session and protocols use `rtdb-database` for its serving and placemen
 `rtdb-database` uses Trust's `AnswerRelease`, the authority each answer page its delivery handoffs and connection egress accept consumes.
 `rtdb-typed-memory` uses Foundation, including the shared judge and read models in `rtdb-typed` and the signed sections in `rtdb-index`.
 Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapter API and Host use it in tests.
+Host tests supply `MemoryDatabase` to the differential scenarios in `rtdb-database` under its `test-support` feature.
+The hosted peer runs a seated writer over in-memory units and keepers.
 
 ## 7. Control plane
 

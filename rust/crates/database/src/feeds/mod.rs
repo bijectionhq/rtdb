@@ -1,5 +1,7 @@
 mod feed;
 mod adapter_read;
+#[cfg(any(test, feature = "test-support"))]
+pub use adapter_read::engine_equivalence;
 mod adapter_changes;
 pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.

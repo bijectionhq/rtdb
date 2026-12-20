@@ -318,6 +318,14 @@ impl MemoryDatabase {
         })
     }
 
+    /// Mirror a hosted control entry between typed commits in differential tests.
+    #[cfg(feature = "test-support")]
+    pub fn replay_control(&mut self, cut: TimedCut) {
+        assert_eq!(cut.basis, Cut::new(self.id, self.head + 1));
+        assert!(self.state.time.is_none_or(|last| cut.system_time >= last));
+        self.publish_control(cut.basis.position(), cut.system_time);
+    }
+
     pub(super) fn publish_control(&mut self, position: u64, time: Timestamp) {
         let mut state = self.state.as_ref().clone();
         state.time = Some(time);

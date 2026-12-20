@@ -1,0 +1,433 @@
+//! Run identical typed operations through the embedded store and a seated writer on memory media.
+
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
+
+use logkeeper_contract::{Next, SealEnvelope, Sealed};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, Seed}};
+use rtdb_fold_persisted::durable_roots::{self, ColdImage};
+use rtdb_log::{CellLimits, DatabaseLog, memory::KeeperCell};
+use rtdb_typed::{
+    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
+    model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value},
+    query::{Answer, Projection, Query, Shape},
+    read::AdapterRow,
+    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, SubmitSeal, Term},
+};
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_value::{
+    coord::{TimedCut, Version},
+    timestamp::Timestamp,
+    domain::{DomainDecl, DomainName},
+    epochs::{DomainExpectation, EpochExpectation, EpochRefusal, ObservedEpochs},
+    error::Result,
+    labels::{DecisionVisibility, ReaderScope},
+    retry_identity::RetryIdentity,
+};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, WriterHandle};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::{AdapterReadEvidence, decode_wire_batch_to_rows};
+use crate::{DatabaseHandle, serving::{CommittedReadOutcome, HostedDatabase}};
+
+const ID: Uuid = Uuid::from_bytes([7; 16]);
+const PLACE: &[u8] = b"one";
+const MEMORY: usize = 128 << 20;
+
+struct NoCollection(rtdb_erasure::ByReachability);
+
+impl rtdb_writer::reclaim::SuccessorSource for NoCollection {
+    fn followed_successors(
+        &self, store: Arc<UnitStore>, units: UnitStore, db: Uuid,
+    ) -> Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {
+        self.0.followed_successors(store, units, db)
+    }
+
+    fn successors_through(
+        &self, store: Arc<UnitStore>, units: UnitStore, db: Uuid, chain: &[Uuid],
+    ) -> Arc<dyn rtdb_catalog::Successors> {
+        self.0.successors_through(store, units, db, chain)
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_writer::reclaim::DomainReclaim for NoCollection {
+    async fn collect(
+        &self, _: &rtdb_writer::ParkedFloor, _: &DatabaseLog,
+        _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<()> { Ok(()) }
+
+    async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+}
+
+/// The comparison engine is supplied by the test assembly that owns both serving implementations.
+pub trait Reference {
+    fn create(id: [u8; 16]) -> Self;
+    fn cut(&self) -> TimedCut;
+    fn control(&mut self, cut: TimedCut);
+    fn submit(&mut self, request: &Submit, time: Timestamp) -> Evidence;
+    fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal>;
+    fn read(&self, query: &Query, at: Option<u64>, record: bool, max_bytes: Option<u64>)
+        -> impl Future<Output = Result<Page>>;
+}
+
+pub struct Page {
+    pub cut: TimedCut,
+    pub answer: Answer<AdapterRow>,
+    pub recorded: Vec<bool>,
+}
+
+struct InMemoryHostedHarness<R> {
+    hosted: HostedDatabase,
+    writer: Arc<WriterHandle>,
+    keepers: KeeperCell,
+    wall: Arc<AtomicI64>,
+    embedded: R,
+    serial: u8,
+}
+
+impl<R> InMemoryHostedHarness<R> {
+    async fn open(embedded: R, effects: Effects) -> Self {
+        let memory = MemoryBudget::new(MEMORY);
+        let wall = Arc::new(AtomicI64::new(1));
+        let settings = DatabaseSettings {
+            staging_stock_bytes: 64 << 20,
+            monotonic: effects.monotonic().clone(),
+            wall: rtdb_effects::manual::SharedWall::over(wall.clone()),
+            limits: rtdb_catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
+            fold_meta_limits: Default::default(),
+            flush_max_age: Duration::ZERO,
+            cache_bytes: 8 << 20,
+            memory: memory.clone(),
+            buffer_bytes: 8 << 20,
+            lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
+            erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
+            adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
+            erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
+            hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
+        };
+        let units = rtdb_unit_store::memory::units();
+        let domain = rtdb_keys::StorageDomain::new("domain").unwrap();
+        let keepers = KeeperCell::simulated(
+            CellLimits::TEST_DEFAULT.quiet(), rtdb_keys::memory::memory_segment_keys(domain.as_str()).unwrap(),
+            effects.monotonic().clone(), effects.entropy().clone(),
+        ).unwrap();
+        keepers.set_time(1);
+        let marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
+            rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(), units.keys().clock().clone(),
+        );
+        let storage = DatabaseOpener::new(OpenerParts {
+            replication: logkeeper_contract::Replication::Standard,
+            interpreters: OpenerInterpreters::aligned(),
+            domain, units, settings,
+            keys: Arc::new(rtdb_keys::memory::LocalKeyService::new(effects.entropy().clone())),
+            parent_roots: Arc::new(durable_roots::ParentRoots::cached()),
+            incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
+            reclaim: Arc::new(NoCollection(rtdb_erasure::ByReachability::without_retirement())),
+            ports: PoolPorts { masking_marks: Some(marks), ..PoolPorts::isolated() },
+        }).unwrap();
+        let log = DatabaseLog::open(
+            Arc::new(keepers.handle(1, storage.parent_roots())), keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), ID,
+        );
+        let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        durable_roots::put_birth_root(storage.store(), ID, &cold, None).await.unwrap();
+        let current = log.create(cold.root.clone()).await.unwrap();
+        let seal = SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None });
+        let Sealed::Hot { head, writer } = log.heads.seal(seal).await.unwrap() else { panic!("expected writer seat") };
+        let won = rtdb_writer::recovery::Won {
+            log, writer, version: head.version, root: ColdImage::of_cold_head(&current.value).unwrap(), tail: Vec::new(),
+        };
+        let writer = Arc::new(storage.writer_database(ID).await.unwrap());
+        writer.open_writer(won).await.unwrap();
+        let hosted = HostedDatabase::new(DatabaseHandle::open(writer.clone()), memory);
+        Self { hosted, writer, keepers, wall, embedded, serial: 0 }
+    }
+}
+
+fn run<R, F: Future<Output = ()>>(embedded: R, scenario: impl FnOnce(InMemoryHostedHarness<R>) -> F) {
+    let runtime = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+    runtime.block_on(async {
+        let pair = InMemoryHostedHarness::open(embedded, runtime.effects()).await;
+        scenario(pair).await;
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn seated_writer_refuses_a_read_ahead_of_genesis() {
+    run((), async |pair| {
+        let head = pair.hosted.current_head().await.unwrap();
+        assert_eq!(head.cut().basis.database_id(), *ID.as_bytes());
+        let Err(error) = pair.hosted.adapter_read_columnar_bounded(
+            vec![scan(1, None, false)], Some(u64::MAX), AdapterReadEvidence::None, &ReaderScope::Unrestricted,
+            &CancellationToken::new(), false, None, None, false,
+        ).await else { panic!("read admitted ahead of genesis") };
+        assert_eq!(error, rtdb_history::basis::basis_ahead());
+    });
+}
+
+impl<R: Reference> InMemoryHostedHarness<R> {
+    async fn submit(&mut self, ops: Vec<Mutation>, guards: Vec<Guard>) -> Evidence {
+        self.serial += 1;
+        let time = i64::from(self.serial) * 1_000_000;
+        self.keepers.set_time(time);
+        self.wall.store(time, Ordering::SeqCst);
+        let seat = self.hosted.handle().adapter_writer().await.unwrap();
+        let mut key = [self.serial; 16];
+        key[0] = 1;
+        let request = Submit {
+            database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual(key).unwrap(),
+            ops, guards, alternative: None, within: None, fence_lineage: None,
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        let (receipt, _) = self.hosted.handle().adapter_submit(
+            seat.epoch, [4; 32], request.clone(), SubmitSeal::ReceiptOnly, None, visibility,
+        ).await.unwrap_or_else(|e| panic!("submit {} {e:?}", self.serial));
+        let actual = receipt.adapter.unwrap();
+        let captured = self.hosted.current_head().await.unwrap();
+        // An unrecorded conflict leaves no typed entry, but a flush can publish a control at the same time.
+        let predecessor = match &actual {
+            Evidence::Applied { head, .. } => head.cut.through.0 - 1,
+            Evidence::Unrecorded(_) => captured.cut().basis.position(),
+            Evidence::Refused(_) | Evidence::Validated { .. } => panic!("unexpected submit outcome {actual:?}"),
+        };
+        for position in self.embedded.cut().basis.position() + 1..=predecessor {
+            let control = crate::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(position)).await.unwrap();
+            self.embedded.control(control);
+        }
+        let judged_at = if matches!(actual, Evidence::Unrecorded(_)) { Timestamp(time) } else { receipt.system_time };
+        let expected = self.embedded.submit(&request, judged_at);
+        // The hosted digest commits to the encoded log frame, the embedded digest to the judged batch.
+        let decision = |mut evidence: Evidence| {
+            if let Evidence::Applied { batch_digest, .. } = &mut evidence { *batch_digest = [0; 32]; }
+            evidence
+        };
+        assert_eq!(decision(actual.clone()), decision(expected));
+        actual
+    }
+
+    async fn apply(&mut self, ops: Vec<Mutation>) -> u64 {
+        assert!(self.submit(ops, vec![]).await.applied_primary());
+        self.embedded.cut().basis.position()
+    }
+
+    async fn page(&self, query: Query, at: Option<u64>, record: bool) -> Result<Answer<AdapterRow>> {
+        let scope = ReaderScope::Unrestricted;
+        let memory = self.embedded.read(&query, at, record, None).await;
+        let hosted = self.hosted.adapter_read_columnar_bounded(
+            vec![query], at, AdapterReadEvidence::None, &scope, &CancellationToken::new(), false, None, None, record,
+        ).await;
+        let memory = match memory {
+            Ok(read) => read,
+            Err(error) => {
+                let Err(refusal) = hosted else { panic!("only embedded refused {:?}", error) };
+                assert_eq!(refusal, error);
+                return Err(refusal);
+            }
+        };
+        let CommittedReadOutcome::Read(read) = hosted.expect("only hosted refused") else { panic!("unconditional read") };
+        let mut rows = read.rows;
+        assert_eq!(rows.cut, memory.cut);
+        assert_eq!(memory.recorded.len(), usize::from(record));
+        assert_eq!(rows.recorded_answers.len(), memory.recorded.len());
+        assert_eq!(rows.recorded_answers.first().is_some_and(Option::is_some), record);
+        assert_eq!(memory.recorded.first().copied().unwrap_or(false), record);
+        let answer = rows.answers.pop().unwrap();
+        let actual = match rows.columnar_answers.remove(&0) {
+            Some(page) => {
+                let rows = decode_wire_batch_to_rows(&answer.def, &page.batch).unwrap();
+                Answer::Rows { rows, resume: page.resume }
+            }
+            None => answer.answer,
+        };
+        assert_eq!(actual, memory.answer);
+        Ok(actual)
+    }
+}
+
+fn table() -> TableName { TableName::new("app", "records").unwrap() }
+
+fn define(valid_time: bool) -> Mutation {
+    Mutation::Define(TableDef {
+        table: table(),
+        columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
+        indexes: vec![], valid_time, expires: false, place_by: None, domain: None,
+    })
+}
+
+fn put(id: u32, seq: i64, valid: Option<(i64, i64)>) -> Mutation {
+    Mutation::Put { table: table(), row: PutRow {
+        id: id.to_be_bytes().to_vec(), place: PLACE.to_vec(), units: BTreeSet::new(),
+        valid_from: valid.map(|(from, _)| Instant::At(from)), valid_to: valid.map(|(_, to)| Instant::At(to)),
+        expires: None, bound_debits: Default::default(),
+        columns: BTreeMap::from([("seq".into(), Term::Value(Value::Int64(seq)))]),
+    }}
+}
+
+fn scan(limit: u32, after: Option<Keyset>, descending: bool) -> Query {
+    let shape = if descending {
+        Shape::Rows { project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit, after }
+    } else {
+        Shape::PrimaryRows { project: Projection::All, limit, after }
+    };
+    Query {
+        predicate: Predicate {
+            table: table(), places: BTreeSet::from([PLACE.to_vec()]), families: BTreeSet::new(),
+            valid: ValidSelect::All, filter: None,
+        },
+        shape, staged: Default::default(), section_after: None,
+    }
+}
+
+fn point(id: u32) -> Query {
+    let mut query = scan(1, None, false);
+    query.predicate.filter = Some(Filter::Compare {
+        column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_be_bytes().to_vec()),
+    });
+    query
+}
+
+pub fn primary_pages_and_invalid_cursors<R: Reference>() {
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.apply(vec![define(false)]).await;
+        let cut = pair.apply((1..=7).map(|id| put(id, id.into(), None)).collect()).await;
+        for max_page_bytes in [0, 1] {
+            let query = scan(2, None, false);
+            let scope = ReaderScope::Unrestricted;
+            let Err(memory) = pair.embedded.read(&query, None, true, Some(max_page_bytes)).await
+                else { panic!("embedded read exceeded its page ceiling") };
+            let Err(hosted) = pair.hosted.adapter_read_columnar_bounded(
+                vec![query], None, AdapterReadEvidence::None, &scope, &CancellationToken::new(), false, Some(max_page_bytes), None, true,
+            ).await else { panic!("hosted read exceeded its page ceiling") };
+            assert_eq!(hosted, memory);
+        }
+        for reverse in [false, true] {
+            let mut after = None;
+            let mut ids = Vec::new();
+            for n in 0..4 {
+                let query = scan(2, after.take(), reverse);
+                let Answer::Rows { rows, resume } = pair.page(query, Some(cut), n % 2 == 0).await.unwrap() else { panic!() };
+                ids.extend(rows.into_iter().map(|(row, _)| u32::from_be_bytes(row.id.try_into().unwrap())));
+                assert_eq!(resume.is_some(), n < 3);
+                after = resume;
+            }
+            let mut expected = (1..=7).collect::<Vec<_>>();
+            if reverse { expected.reverse(); }
+            assert_eq!(ids, expected);
+            for bad in [
+                Value::Id(vec![1]), Value::Binary(vec![]), Value::Binary(rtdb_value::place::row_key(b"outside", &[1])),
+            ] {
+                let query = scan(2, Some(Keyset(vec![bad])), reverse);
+                assert_eq!(pair.page(query, None, false).await.unwrap_err().code, rtdb_typed::errors::INVALID_PREDICATE);
+            }
+        }
+    });
+}
+
+pub fn flushed_multi_page_points_with_and_without_recording<R: Reference>() {
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.apply(vec![define(false)]).await;
+        for start in (0..2560).step_by(256) {
+            pair.apply((start..start + 256).map(|id| put(id, id.into(), None)).collect()).await;
+        }
+        let cut = pair.embedded.cut().basis.position();
+        assert!(pair.writer.flush().await.unwrap().is_some());
+        let head = pair.hosted.current_head().await.unwrap();
+        let (_, stats) = super::read_typed_columnar_with_zone_map_stats(
+            &head, pair.hosted.files(), &[scan(2560, None, false)], Some(cut), &ReaderScope::Unrestricted, false, false,
+        ).await.unwrap();
+        assert!(stats.pages_decoded > 1, "the fixture must span persisted leaves");
+        for id in [0, 1, 255, 512, 1023, 1024, 1793, 2048, 2559, 2560] {
+            for record in [false, true] {
+                let Answer::Rows { rows, .. } = pair.page(point(id), Some(cut), record).await.unwrap() else { panic!() };
+                assert_eq!(rows.len(), usize::from(id < 2560));
+                if let Some((row, _)) = rows.first() { assert_eq!(row.id, id.to_be_bytes()); }
+            }
+        }
+    });
+}
+
+pub fn valid_slices_and_transaction_cuts<R: Reference>() {
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.apply(vec![define(true)]).await;
+        let before = pair.apply(vec![put(1, 1, Some((0, 30)))]).await;
+        let after_write = pair.apply(vec![put(1, 2, Some((10, 20)))]).await;
+        for cut in [before, after_write] {
+            for (valid, count) in [
+                (ValidSelect::All, if cut == before { 1 } else { 3 }),
+                (ValidSelect::At(10), 1), (ValidSelect::At(20), 1), (ValidSelect::At(30), 0),
+                (ValidSelect::Overlaps(ValidTime::new(9, Some(21)).unwrap()), if cut == before { 1 } else { 3 }),
+            ] {
+                let mut query = scan(5, None, false);
+                query.predicate.valid = valid;
+                let Answer::Rows { rows, .. } = pair.page(query, Some(cut), false).await.unwrap() else { panic!() };
+                assert_eq!(rows.len(), count);
+            }
+        }
+        let mut after = None;
+        for start in [0, 10, 20] {
+            let Answer::Rows { rows, resume } = pair.page(scan(1, after, false), None, true).await.unwrap() else { panic!() };
+            assert_eq!(rows[0].0.valid.from, start);
+            after = resume;
+        }
+        assert!(after.is_none());
+    });
+}
+
+pub fn epochs_are_checked_at_the_requested_cut_before_scanning<R: Reference>() {
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut first) = define(false) else { unreachable!() };
+        let domain = DomainName::new("notes").unwrap();
+        first.domain = Some(DomainDecl { name: domain.clone(), partition: None });
+        let first_cut = pair.apply(vec![Mutation::Define(first)]).await;
+        let Mutation::Define(mut second) = define(false) else { unreachable!() };
+        second.table = TableName::new("app", "second").unwrap();
+        let second_cut = pair.apply(vec![Mutation::Define(second)]).await;
+        let latest = pair.apply(vec![put(1, 1, None)]).await;
+        for (at, catalog, epoch) in [
+            (Some(first_cut), 1, 1), (Some(first_cut), 2, 1), (Some(second_cut), 2, 1),
+            (None, 1, 2), (None, 2, 1), (None, 2, 2), (Some(latest + 100), 2, 2),
+        ] {
+            let expected = EpochExpectation::new(Some(catalog), Some(0), vec![
+                DomainExpectation { domain: domain.clone(), bucket: None, epoch: Some(epoch) },
+            ]).unwrap();
+            let memory = pair.embedded.epochs(at.map(Version), &expected);
+            let invalid = Keyset(vec![Value::Id(vec![])]);
+            let query = scan(1, memory.is_err().then_some(invalid), false);
+            let hosted = pair.hosted.adapter_read_columnar_bounded(
+                vec![query], at, AdapterReadEvidence::None, &ReaderScope::Unrestricted,
+                &CancellationToken::new(), false, None, Some(&expected), false,
+            ).await;
+            let (cut, actual) = match hosted {
+                Ok(CommittedReadOutcome::Read(read)) => (read.rows.cut, Ok(read.observed_epochs.unwrap())),
+                Ok(CommittedReadOutcome::EpochMismatch { cut, mismatch, .. }) => (cut, Err(EpochRefusal::Mismatch(mismatch))),
+                Ok(CommittedReadOutcome::EpochRefused { cut, refusal, .. }) => (cut, Err(EpochRefusal::Refused(refusal))),
+                Err(error) => {
+                    let Err(EpochRefusal::Refused(reason)) = memory else { panic!("unexpected refusal {error:?}") };
+                    assert_eq!(at, Some(latest + 100));
+                    assert_eq!(error, reason);
+                    continue;
+                }
+            };
+            assert_eq!(cut.basis.position(), at.unwrap_or(latest));
+            assert_eq!(actual, memory);
+        }
+    });
+}
+
+pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>() {
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let since = pair.apply(vec![define(false)]).await;
+        let guard = Guard::Unchanged { predicate: point(1).predicate, since };
+        pair.apply(vec![put(2, 2, None)]).await;
+        assert!(pair.submit(vec![put(1, 1, None)], vec![guard.clone()]).await.applied_primary());
+        let refused = pair.submit(vec![put(3, 3, None)], vec![guard]).await;
+        assert!(matches!(refused, Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
+        let after_conflict = pair.embedded.cut().basis.position();
+        let Answer::Rows { rows, .. } = pair.page(point(3), Some(after_conflict), false).await.unwrap() else { panic!() };
+        assert!(rows.is_empty());
+    });
+}

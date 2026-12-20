@@ -9214,3 +9214,6 @@ mod covering_scan_tests {
         assert_eq!(after_clear.columnar_answers[&0], cold.columnar_answers[&0]);
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod engine_equivalence;
