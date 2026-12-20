@@ -65,10 +65,10 @@ pub trait ResolveAttempt: Send {
 #[allow(clippy::too_many_arguments)]
 pub async fn complete_write(
     writer: &dyn Writer, submitting: &mut Submitting, namespace: &[u8; 32], fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
-    first: FirstAttempt, fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, memory: &Arc<MemoryBudget>,
-    cancellation: &CancellationToken,
+    first: FirstAttempt, fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, conflicts: &InteractiveConflicts,
+    memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
-    let decided = decide(writer, submitting, namespace, fingerprint, admitted, first, fresh, clocks, memory, cancellation).await;
+    let decided = decide(writer, submitting, namespace, fingerprint, admitted, first, fresh, clocks, conflicts, memory, cancellation).await;
     let (key, decided) = decided.map_err(|error| submitting.settle(error))?;
     match decided {
         Decided::TakenKey(anchor) => {
@@ -117,7 +117,8 @@ enum Decided {
 async fn decide(
     writer: &dyn Writer, submitting: &mut Submitting, namespace: &[u8; 32], fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
     mut first: FirstAttempt,
-    fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, conflicts: &InteractiveConflicts, memory: &Arc<MemoryBudget>,
+    cancellation: &CancellationToken,
 ) -> Result<(RetryIdentity, Decided)> {
     let read = matches!(first, FirstAttempt::Read(_));
     let key = submitting.key().ledger_key();
@@ -129,7 +130,7 @@ async fn decide(
         submitting.admit(clocks.wall, cancellation)?;
         let recorded = if submitting.key().resumable() { recorded(writer, &key, *namespace, anchor, cancellation).await? } else { None };
         if recorded.as_ref().is_some_and(|receipt| matches!(receipt.outcome, Outcome::Otherwise { .. })) {
-            if read { return Err(read_conflict()); }
+            if read { return Err(conflicts.refuse()); }
             first = FirstAttempt::None;
             continue;
         }
@@ -155,7 +156,7 @@ async fn decide(
         match outcome? {
             None => return Ok((key, Decided::TakenKey(anchor))),
             Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
-                if read { return Err(read_conflict()); }
+                if read { return Err(conflicts.refuse()); }
             }
             Some(receipt) => return Ok((key, Decided::Receipt(receipt))),
         }
@@ -220,25 +221,25 @@ fn serialization_failure() -> Anomaly {
     )
 }
 
-pub fn interactive_conflicts() -> u64 { conflicts::interactive() }
+/// Passive: the transactions refused at commit after their client read inside them, on one node.
+/// The node owns it (`DatabaseFactory`) and every attachment it opens shares it, so two nodes in one process, a
+/// simulation's or a test's, never count each other's refusals (lane 14, wave-4 census S1).
+#[derive(Debug, Default)]
+pub struct InteractiveConflicts(std::sync::atomic::AtomicU64);
 
-mod conflicts {
-    use std::sync::atomic::{AtomicU64, Ordering};
+impl InteractiveConflicts {
+    /// The refusals counted so far.
+    pub fn count(&self) -> u64 { self.0.load(std::sync::atomic::Ordering::Relaxed) }
 
-    static INTERACTIVE_CONFLICTS: AtomicU64 = AtomicU64::new(0);
-
-    pub fn interactive() -> u64 { INTERACTIVE_CONFLICTS.load(Ordering::Relaxed) }
-
-    pub(super) fn record_interactive() { INTERACTIVE_CONFLICTS.fetch_add(1, Ordering::Relaxed); }
-}
-
-/// The database changed after a transaction read it: only its client can tell whether what it read still holds.
-fn read_conflict() -> Anomaly {
-    conflicts::record_interactive();
-    Anomaly::from_code(
-        crate::errors::SERIALIZATION_FAILURE,
-        "The database changed after the transaction read it",
-    )
+    /// The database changed after a transaction read it: only its client can tell whether what it read still holds.
+    /// Counts the refusal.
+    fn refuse(&self) -> Anomaly {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Anomaly::from_code(
+            crate::errors::SERIALIZATION_FAILURE,
+            "The database changed after the transaction read it",
+        )
+    }
 }
 
 #[cfg(test)]
@@ -379,12 +380,12 @@ mod tests {
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Then].into();
         let memory = MemoryBudget::new(1 << 20);
-        let (_, first) = decide(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new())
+        let (_, first) = decide(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &InteractiveConflicts::default(), &memory, &CancellationToken::new())
             .await.unwrap();
         assert!(matches!(first, Decided::Receipt(_)));
         assert_eq!(writer.0.lock().unwrap().anchors, vec![Place::Home], "before any resolution the write's anchor is unknown");
 
-        let other = complete_write(&writer, &mut submitting(client_key()), &ALICE, [8; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new())
+        let other = complete_write(&writer, &mut submitting(client_key()), &ALICE, [8; 32], None, FirstAttempt::None, &mut AnchoredAt(AT), clocks(), &InteractiveConflicts::default(), &memory, &CancellationToken::new())
             .await.unwrap();
         assert!(matches!(other, TransactionResult::Aborted { .. }));
         assert_eq!(writer.0.lock().unwrap().anchors.last(), Some(&AT), "the decided key's receipt lives at its attempt's anchor");
@@ -393,7 +394,7 @@ mod tests {
 
         let before = writer.0.lock().unwrap().anchors.len();
         let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(AT), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
-        complete_write(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, read, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new()).await.unwrap();
+        complete_write(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, read, &mut AnchoredAt(AT), clocks(), &InteractiveConflicts::default(), &memory, &CancellationToken::new()).await.unwrap();
         assert_eq!(writer.0.lock().unwrap().anchors[before], AT, "a first resolution's anchor is where its receipt is looked up first");
     }
 
@@ -415,7 +416,7 @@ mod tests {
 
     async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(rtdb_value::retry_identity::RetryIdentity, Decided)> {
         let mut submitting = Submitting::new(client_key(), now(), timeout);
-        decide(writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
+        decide(writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, resolutions, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }
 
     #[tokio::test]
@@ -484,15 +485,15 @@ mod tests {
     async fn a_conflict_on_a_transaction_its_client_read_is_refused_40001_at_once_and_counted() {
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Otherwise { failed: vec![0] }].into();
-        let before = conflicts::interactive();
+        let conflicts = InteractiveConflicts::default();
         let mut resolutions = Resolutions::default();
         let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
         let mut minted = submitting(SubmissionKey::for_commit(None, now(), None));
-        let refused = decide(&writer, &mut minted, &ALICE, [9; 32], None, read, &mut resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
+        let refused = decide(&writer, &mut minted, &ALICE, [9; 32], None, read, &mut resolutions, clocks(), &conflicts, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code.name, "rtdb.session/serialization-failure");
         assert_eq!(refused.kind, Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
-        assert!(conflicts::interactive() > before);
+        assert_eq!(conflicts.count(), 1, "the node that refused counts it once");
     }
 
     #[tokio::test]
@@ -500,13 +501,13 @@ mod tests {
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Then].into();
         run(&writer, &mut Resolutions::default()).await.unwrap();
-        let other = decide(&writer, &mut submitting(client_key()), &ALICE, [8; 32], None, FirstAttempt::None, &mut Resolutions::default(), clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
+        let other = decide(&writer, &mut submitting(client_key()), &ALICE, [8; 32], None, FirstAttempt::None, &mut Resolutions::default(), clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
         assert!(matches!(other, Ok((_, Decided::TakenKey(Place::Home)))));
     }
 
     async fn commit(writer: &FakeWriter, first: FirstAttempt, timeout: Option<Duration>) -> Result<TransactionResult> {
         let mut submitting = Submitting::new(client_key(), now(), timeout);
-        complete_write(writer, &mut submitting, &ALICE, [9; 32], None, first, &mut Resolutions::default(), clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
+        complete_write(writer, &mut submitting, &ALICE, [9; 32], None, first, &mut Resolutions::default(), clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }
 
     fn overloaded() -> Anomaly {
@@ -589,7 +590,7 @@ mod tests {
         }
         let mut resolutions = Resolutions::default();
         let mut submitting = Submitting::new(client_key(), now(), Some(Duration::from_millis(80)));
-        let ended = complete_write(&writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, &mut resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new())
+        let ended = complete_write(&writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, &mut resolutions, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new())
             .await.err().unwrap();
         assert_eq!(resolutions.0, 2, "the conflict re-resolved the unread transaction under the same key");
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));

@@ -130,7 +130,7 @@ pub async fn submit_placed_write(
         }
     };
     let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation, force_linearizable };
-    complete_write(&writer, &mut submitting, &namespace, fingerprint, admitted.as_ref(), first, &mut fresh, clocks, memory, cancellation).await
+    complete_write(&writer, &mut submitting, &namespace, fingerprint, admitted.as_ref(), first, &mut fresh, clocks, database.interactive_conflicts(), memory, cancellation).await
 }
 
 fn admit_first_attempt(

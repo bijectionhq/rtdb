@@ -35,10 +35,14 @@ pub struct Database {
     query_cpu: Arc<rtdb_query::QueryCpu>,
     fragment_origin: rtdb_query_scan::FragmentOrigin,
     side_indexes: Arc<rtdb_query::SideIndexes>,
+    interactive_conflicts: Arc<crate::connection::InteractiveConflicts>,
     cancellation: CancellationToken,
 }
 
 impl Database {
+    /// Its node's count of transactions refused after their client read inside them.
+    pub(crate) fn interactive_conflicts(&self) -> &crate::connection::InteractiveConflicts { &self.interactive_conflicts }
+
     /// Validates side-index declaration options through the registered plug-in [`IndexSpec`] codec.
     pub fn validate_index_spec(
         &self,
@@ -154,6 +158,8 @@ pub(crate) struct DatabaseFactory {
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
+    /// This node's count of transactions refused after their client read inside them, shared by its attachments.
+    pub interactive_conflicts: Arc<crate::connection::InteractiveConflicts>,
 }
 
 impl DatabaseFactory {
@@ -176,7 +182,8 @@ impl DatabaseFactory {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), name, storage, resolve, memory,
             serving: driver, attachment_generation: token,
             submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin,
-            side_indexes: Arc::clone(&self.side_indexes), cancellation,
+            side_indexes: Arc::clone(&self.side_indexes), interactive_conflicts: Arc::clone(&self.interactive_conflicts),
+            cancellation,
         }))
     }
 }

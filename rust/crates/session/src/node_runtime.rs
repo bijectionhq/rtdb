@@ -136,7 +136,7 @@ impl Node {
             execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
             side_indexes: if options.scan_acceleration { services.side_indexes } else { Arc::new(services.side_indexes.without_acceleration()) },
-            options });
+            interactive_conflicts: Arc::default(), options });
         let (placement, catalog_driver) = AttachmentPort::channel(
             Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(factory.memory.limit_bytes() as u64), closed,
         );
