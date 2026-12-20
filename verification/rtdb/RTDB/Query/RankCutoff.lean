@@ -283,18 +283,140 @@ def observePage (admit : α → Bool) (image cursor : α → Nat)
     some (page, if width < hits.length then page.getLast? else none,
       throughOverflow admit width ordered)
 
+/-- Sorted view of the heap followed by at most one excluded key.
+Only the prefix before that key needs projected images. -/
+def window (image : α → Nat) : Nat → Nat → List α → List α
+  | _, _, [] => []
+  | 0, _, x :: _ => [x]
+  | n + 1, bytes, x :: xs =>
+    if image x ≤ bytes then x :: window image n (bytes - image x) xs else [x]
+
+private theorem shrink_window (image : α → Nat) (xs : List α)
+    (n m b c : Nat) (count : n ≤ m) (budget : b ≤ c) :
+    window image n b (window image m c xs) = window image n b xs := by
+  induction xs generalizing n m b c with
+  | nil => simp [window]
+  | cons x xs ih =>
+    cases m with
+    | zero =>
+      have : n = 0 := by omega
+      simp [this, window]
+    | succ m =>
+      by_cases fits : image x ≤ c
+      · cases n with
+        | zero => simp [window, fits]
+        | succ n =>
+          have tail := ih n m (b - image x) (c - image x) (by omega) (by omega)
+          simp [window, fits, tail]
+      · have tooBig : ¬ image x ≤ b := by omega
+        cases n <;> simp [window, fits, tooBig]
+
+/-- A new arrival cannot make room for an old excluded suffix.
+An earlier insertion spends one slot and its own image before the old
+prefix. A later one competes only after the head's charge. -/
+theorem insert_window (order : Order α) (image : α → Nat) (x : α)
+    (xs : List α) (n b : Nat) :
+    window image n b (List.merge [x] (window image n b xs) order.le) =
+      window image n b (List.merge [x] xs order.le) := by
+  induction xs generalizing n b with
+  | nil => simp [window]
+  | cons y ys ih =>
+    cases n with
+    | zero => cases h : order.le x y <;> simp [window, List.merge, h]
+    | succ n =>
+      cases h : order.le x y with
+      | false =>
+        by_cases fits : image y ≤ b
+        · simp [window, fits, List.merge, h, ih n (b - image y)]
+        · simp [window, fits, List.merge, h]
+      | true =>
+        have head : List.merge [x] (window image (n + 1) b (y :: ys)) order.le =
+            x :: window image (n + 1) b (y :: ys) := by
+          by_cases fits : image y ≤ b <;> simp [window, fits, List.merge, h]
+        rw [head]
+        have tail := shrink_window image (y :: ys) n (n + 1) (b - image x) b
+          (Nat.le_succ n) (Nat.sub_le _ _)
+        have full : List.merge [x] (y :: ys) order.le = x :: y :: ys := by
+          simp [List.merge, h]
+        rw [full, window, window image (n + 1) b (x :: y :: ys), tail]
+
+/-- Newest arrival first. Each step retains only the charged window. -/
+def retainBest (order : Order α) (image : α → Nat) (count bytes : Nat) : List α → List α
+  | [] => []
+  | x :: xs => window image count bytes (List.merge [x] (retainBest order image count bytes xs) order.le)
+
+theorem best_is_prefix (order : Order α) (image : α → Nat) (count bytes : Nat) (xs : List α) :
+    retainBest order image count bytes xs = window image count bytes (xs.mergeSort order.le) := by
+  induction xs with
+  | nil => simp [retainBest, window]
+  | cons x xs ih =>
+    have step : List.merge [x] (xs.mergeSort order.le) order.le =
+        (x :: xs).mergeSort order.le := by
+      apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+      · exact fun a b _ _ => order.antisymm a b
+      · exact List.pairwise_merge order.trans order.total _ _ (by simp)
+          (List.pairwise_mergeSort order.trans order.total xs)
+      · exact List.pairwise_mergeSort order.trans order.total _
+      · exact (List.merge_perm_append order.le).trans
+          (((List.mergeSort_perm xs order.le).cons x).trans (List.mergeSort_perm _ _).symm)
+    rw [retainBest, ih, insert_window, step]
+
+/-- The excluded head alone determines truncation at every work stop. -/
+theorem frontier_at_cut (order : Order α) (cut : Option α) (first : α) (tail : List α)
+    (sorted : (first :: tail).Pairwise (fun a b => order.le a b = true)) :
+    (first :: tail).any (fun x => cut.all (order.le x)) = cut.all (order.le first) := by
+  cases cut with
+  | none => simp
+  | some stop =>
+    cases h : order.le first stop with
+    | true => simp [h]
+    | false =>
+      have outside : ¬ tail.any (fun x => order.le x stop) = true := by
+        intro hit
+        obtain ⟨x, mem, inside⟩ := List.any_eq_true.mp hit
+        have before := (List.pairwise_cons.mp sorted).1 x mem
+        have contradiction := order.trans first x stop before inside
+        simp [h] at contradiction
+      have empty : tail.any (fun x => order.le x stop) = false := by
+        cases e : tail.any (fun x => order.le x stop) with
+        | false => rfl
+        | true => exact False.elim (outside e)
+      simp [h, empty]
+
+/-- The reference walks the whole sorted input, stopping before
+the first count or image overflow. The key survives without its image. -/
+def chargedPrefix (image : α → Nat) : Nat → Nat → List α → List α × Option α
+  | _, _, [] => ([], none)
+  | 0, _, x :: _ => ([], some x)
+  | n + 1, bytes, x :: xs =>
+    if image x ≤ bytes then
+      let rest := chargedPrefix image n (bytes - image x) xs
+      (x :: rest.1, rest.2)
+    else ([], some x)
+
+theorem window_suffices (image : α → Nat) (n b : Nat) (xs : List α) :
+    chargedPrefix image n b (window image n b xs) = chargedPrefix image n b xs := by
+  induction xs generalizing n b with
+  | nil => simp [window]
+  | cons x xs ih =>
+    cases n with
+    | zero => simp [window, chargedPrefix]
+    | succ n =>
+      by_cases fits : image x ≤ b <;> simp [window, chargedPrefix, fits, ih]
+
 /-- RankedWindow::finish_bounded removes the worst hit until the final
 footprint, side data, images and actual continuation fit. A spatial work
 cut may resume an empty page. Dropping every eligible hit instead refuses. -/
-def finishRanked (order : Order α) (image cursor : α → Nat) (fixed limit bytes : Nat)
-    (workCut byteCut : Option α) (best : List α) : Option (List α × Option α) :=
+def finishRanked (order : Order α) (image cursor : α → Nat) (base side limit bytes : Nat)
+    (workCut : Option α) (best : List α) : Option (List α × Option α) :=
   let within := fun x => workCut.all (order.le x)
-  let eligible := best.filter within
-  let truncated := byteCut.any within
+  let kept := chargedPrefix image limit (bytes - base) best
+  let eligible := kept.1.filter within
+  let truncated := kept.2.any within
   let position := fun n =>
     if n < eligible.length ∨ truncated then (eligible.take n).getLast? else workCut
   let fits := fun n =>
-    let used := fixed + ((eligible.take n).map image).sum + ((position n).map cursor).getD 0
+    let used := base + side + ((eligible.take n).map image).sum + ((position n).map cursor).getD 0
     decide (used ≤ bytes) && (n != 0 || (eligible.isEmpty && !truncated))
   ((List.range (min limit eligible.length + 1)).reverse.find? fits).map
     (fun n => (eligible.take n, position n))
@@ -304,7 +426,7 @@ only resolved hits after the residual and exclusive cursor comparison.
 Approximate recall is not an exact plan. -/
 inductive ExactPlan (α : Type) where
   | ordered (admit : α → Bool)
-  | ranked (fixed : Nat) (workCut byteCut : Option α)
+  | ranked (base side : Nat) (workCut : Option α)
 
 /-- Full positions include the tie suffix and identify the projected image at the pin.
 The reference sorts the whole input, independently of arrival or run layout. -/
@@ -314,10 +436,9 @@ def eval (order : Order α) (plan : ExactPlan α) (image cursor : α → Nat)
   | .ordered admit =>
     (observePage admit image cursor limit bytes (candidates.mergeSort order.le)).map
       (fun p => (p.1, p.2.1))
-  | .ranked fixed workCut byteCut =>
-    let competitive := candidates.filter (fun x => byteCut.all (fun endPos => !order.le endPos x))
-    finishRanked order image cursor fixed limit bytes workCut byteCut
-      ((competitive.mergeSort order.le).take (limit + 1))
+  | .ranked base side workCut =>
+    finishRanked order image cursor base side limit bytes workCut
+      (candidates.mergeSort order.le)
 
 /-- Section construction sorts each run. Its merge therefore supplies its
 own order and multiplicity evidence, including ties across distinct runs. -/
@@ -359,94 +480,14 @@ theorem ordered_eval (order : Order α) (masked edited admit : α → Bool)
     | cons run rest ih => simp only [List.map_cons, List.flatten_cons, ih, List.filter_append]
   simp only [merge_exact, admittedRuns, List.flatten_cons, distribute, eval]
 
-/-- Extensional state of RankedWindow after each insertion: the best
-positions including a single count lookahead, in finalization order. -/
-def retainBest (order : Order α) (count : Nat) : List α → List α
-  | [] => []
-  | x :: xs => (List.merge [x] (retainBest order count xs) order.le).take count
-
-private theorem insert_prefix (order : Order α) (x : α) (xs : List α) (n : Nat) :
-    (List.merge [x] (xs.take n) order.le).take n =
-      (List.merge [x] xs order.le).take n := by
-  induction n generalizing xs with
-  | zero => simp
-  | succ n ih =>
-    cases xs with
-    | nil => simp
-    | cons y ys =>
-      cases h : order.le x y with
-      | false => simp [List.merge, h, ih ys]
-      | true =>
-        simp only [List.take_succ_cons, List.merge, h, if_true]
-        cases n with
-        | zero => rfl
-        | succ k => simp [List.take_take, Nat.min_eq_left (Nat.le_succ k)]
-
-theorem best_is_prefix (order : Order α) (count : Nat) (xs : List α) :
-    retainBest order count xs = (xs.mergeSort order.le).take count := by
-  induction xs with
-  | nil => simp [retainBest]
-  | cons x xs ih =>
-    have step : List.merge [x] (xs.mergeSort order.le) order.le =
-        (x :: xs).mergeSort order.le := by
-      apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
-      · exact fun a b _ _ => order.antisymm a b
-      · exact List.pairwise_merge order.trans order.total _ _ (by simp)
-          (List.pairwise_mergeSort order.trans order.total xs)
-      · exact List.pairwise_mergeSort order.trans order.total _
-      · exact (List.merge_perm_append order.le).trans
-          (((List.mergeSort_perm xs order.le).cons x).trans (List.mergeSort_perm _ _).symm)
-    rw [retainBest, ih, insert_prefix, step]
-
-/-- Newest exclusion first. The list is the event history, never retained
-by the reader. Both oversized admissions and cumulative evictions feed
-the same one-position reduction. -/
-def byteFrontier (order : Order α) : List α → Option α
-  | [] => none
-  | x :: xs =>
-    match byteFrontier order xs with
-    | none => some x
-    | some prior => if order.le prior x then some prior else some x
-
-/-- For every possible spatial stop, the one retained position answers
-whether any byte exclusion requires a continuation inside that stop. -/
-theorem frontier_at_cut (order : Order α) (cut : Option α) (losses : List α) :
-    let within := fun x => cut.all (order.le x)
-    (byteFrontier order losses).any within = losses.any within := by
-  induction losses with
-  | nil => rfl
-  | cons x xs ih =>
-    dsimp only at ih ⊢
-    rw [byteFrontier, List.any_cons, ← ih]
-    cases h : byteFrontier order xs with
-    | none => simp
-    | some prior =>
-      cases cut with
-      | none => cases before : order.le prior x <;> simp [before]
-      | some stop =>
-        cases before : order.le prior x with
-        | true =>
-          cases inside : order.le x stop with
-          | false => simp [before, inside]
-          | true => simp [before, inside, order.trans prior x stop before inside]
-        | false =>
-          have reverse : order.le x prior = true := by
-            simpa [before] using order.total prior x
-          cases inside : order.le prior stop with
-          | false => simp [before, inside]
-          | true => simp [before, inside, order.trans x prior stop reverse inside]
-
-/-- The order-independent count window suffices even for the final
-byte trim and spatial work cursor. The byte frontier is a full position.
-Only positions before that frontier compete for retained image slots. -/
+/-- Count, byte exclusion and the actual final cursor follow from the
+arrivals. No loss log or caller-chosen byte frontier is an input. -/
 theorem ranked_eval (order : Order α) (resolved : List α)
-    (image cursor : α → Nat) (fixed limit bytes : Nat) (workCut : Option α) (losses : List α) :
-    let byteCut := byteFrontier order losses
-    let competitive := resolved.filter (fun x => byteCut.all (fun endPos => !order.le endPos x))
-    finishRanked order image cursor fixed limit bytes workCut byteCut
-        (retainBest order (limit + 1) competitive) =
-      eval order (.ranked fixed workCut byteCut) image cursor limit bytes resolved := by
-  simp only [best_is_prefix, eval]
+    (image cursor : α → Nat) (base side limit bytes : Nat) (workCut : Option α) :
+    finishRanked order image cursor base side limit bytes workCut
+        (retainBest order image limit (bytes - base) resolved) =
+      eval order (.ranked base side workCut) image cursor limit bytes resolved := by
+  simp only [best_is_prefix, eval, finishRanked, window_suffices]
 
 /-- A minimum computed over the unresolved tail bounds every possible
 hydrated survivor. No sorted-tail or successful-hydration premise. -/
@@ -466,11 +507,11 @@ private def positionOrder : Order Nat where
   antisymm a b ab ba := Nat.le_antisymm (of_decide_eq_true ab) (of_decide_eq_true ba)
 
 theorem ranked_controls :
-    eval positionOrder (.ranked 1 none none) (fun _ => 2) (fun _ => 1) 3 4 [3,1,2] =
+    eval positionOrder (.ranked 1 0 none) (fun _ => 2) (fun _ => 1) 3 4 [3,1,2] =
       some ([1], some 1) ∧
-    eval positionOrder (.ranked 1 (some 2) (some 3)) (fun _ => 2) (fun _ => 1) 3 4 [3] =
+    eval positionOrder (.ranked 1 0 (some 2)) (fun _ => 4) (fun _ => 1) 3 4 [3] =
       some ([], some 2) ∧
-    eval positionOrder (.ranked 1 (some 2) (some 1)) (fun _ => 2) (fun _ => 1) 3 4 [1] =
+    eval positionOrder (.ranked 1 0 (some 2)) (fun _ => 4) (fun _ => 1) 3 4 [1] =
       none := by decide
 
 /-- A held run cannot disappear during the owner merge.

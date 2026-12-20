@@ -336,8 +336,8 @@ The passive `RankedText` owns the consumed prefix separately from the positions 
 Selection at the first unissued index leaves a minimum pivot there, so subsequent calls can compare the next sorted position or pivot before extending the ordered prefix.
 `TextBounds::proves_order` tests every outsider against the last issued candidate, independently of outsider order.
 Changing the admitted corpus requires fresh scoring and selection unless the recorded stability or epoch evidence covers the change.
-`RankedWindow::page_boundary` uses the heap maximum when a count lookahead survives, since byte eviction removes every position at or after its cutoff.
-Otherwise only the byte cutoff can bound the page.
+`RankedWindow::page_boundary` borrows the first excluded full position for both count and image overflow.
+A replacement must improve that position, and popping the maximum can only tighten it further.
 Full positions must improve this boundary, while `beyond_page` compares only the prefix known before hydration.
 Only a strict loss excludes the unordered remainder, since equal keys may still differ at a hydrated slice or origin.
 A failed point read discards this local traversal before `RankedText::footprint` can certify a page.
@@ -535,7 +535,7 @@ An all-columns leg widens that table alone.
 Captured and replayed fusion borrow each component window, including its full admitted payload and origin.
 The merge compares overlapping images by value before discarding zero-weight contributions or applying table-wide vector ceilings.
 A candidate borrows its table, place, ID and complete image and holds one charged vector of rank slots.
-The ranked heap charges and copies only a competitive hit's table projection and any selected nulls, including lookahead.
+The ranked heap charges and copies only a competitive hit's table projection and any selected nulls.
 It can record a byte cutoff without copying an oversized payload.
 Staged additions share immutable rows across component query expansion and the ranking digest streams their contents in the same canonical order.
 The typed evaluator shares one complete answer definition per table across an expanded batch and its fused outputs.
@@ -1365,8 +1365,11 @@ A native read passes its own budget, and a caller that runs passive operators ov
 `Admission::headroom` exposes remaining admitted headroom without consulting undisclosed rows so adaptive operators can size windows safely.
 `AggregateFold`, `AggregateMerger` and `JoinReduction` charge each new group's key, map entry, accumulators and finished answer, and each extremum and floating sum as it grows.
 `JoinReduction::window` also charges its matching scratch and returns it when the window is folded.
-`RankedWindow` charges a hit's projected copy before it makes it and returns the hit it evicts, so a page holds its hits, one lookahead and at most one copy more.
-Under `max_page_bytes`, `RankedWindow` checks projected hit bytes before copying, tracks the earliest excluded `byte_cutoff` position so rank order never skips an oversized hit, and returns either a valid byte-bounded prefix with its exact `RankedCursor` or `LimitExceeded(PageBytes)` when the next hit or page metadata alone exceeds the ceiling.
+`RankedWindow` charges before copying and transfers an evicted hit's key charge to the first exclusion.
+The heap holds at most the page and one incoming copy, with one additional excluded key.
+An oversized image or a losing tail needs only the key charge.
+Finalization pays the actual cursor after applying the work cut and side charges.
+A terminal image that exactly fills the budget fits, while the same image followed by a later hit can require `LimitExceeded(PageBytes)`.
 A fused page charges the copies it takes of its components, which stay held as its inputs.
 A row page charges the cursor keys it selects by and its projected copy of each row, and returns the keys of the rows it does not answer.
 A row counts as `Row::held_bytes`, the memory it occupies, and never as the smaller measure of its submit envelope.
@@ -1524,9 +1527,11 @@ A posting with an unresolved origin cannot settle a tied position.
 A byte exclusion inside the spatial work cut resumes at the last delivered hit, while a later exclusion leaves the work cursor intact.
 A nonmatching document can change BM25 scores, so expired or unavailable epoch evidence requires the admitted corpus, including staged replacements.
 The ordered witness does not replace text stability or epoch evidence, spatial settled ranges or vector router dependencies.
-Oversized hits and cumulative evictions both call `RankedWindow::tighten_byte_cutoff`.
-For every work cut the retained minimum answers whether any exclusion fell inside, without keeping the exclusion history.
-The exact model excludes recall-only answers and assumes correct position encoding, hydration, scoring, byte charges and individual eviction decisions.
+`RankedWindow::exclude` replaces a single position after a competitive rejection or worst-first eviction.
+`Query.insert_window` models insertion into the sorted view of that heap.
+An earlier insertion spends a slot and its own image bytes, so it cannot make a discarded suffix competitive again.
+`Query.window_suffices` compares the retained positions with the entire sorted input for every final side charge and work cut.
+The model excludes recall-only answers and assumes correct position encoding, hydration, scoring, size estimates and correspondence of the concrete heap operations.
 It establishes no completeness claim about an unpublished object or a missing catalog descriptor.
 
 `Query::fuse_rank_bounded` consumes ordered text and vector windows before combining their projection evidence.

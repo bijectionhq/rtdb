@@ -553,8 +553,10 @@ entity TypedRead {
     -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
     -- Rank the admitted corpus at this cut before omitting any text hydration.
     -- Only a strict loss by the minimum remaining score, ID and place in text order against a retained lookahead or byte cutoff permits stopping.
-    -- Byte eviction leaves every retained full position strictly earlier than the byte cutoff.
-    -- When a count lookahead survives, that position alone bounds both full-position admission and prefix comparison.
+    -- Ranked selection keeps the first full position excluded by count or cumulative projected image bytes after the base footprint.
+    -- Its charged key bounds admission and prefix comparison without retaining the excluded image.
+    -- A terminal ranked answer pays no cursor charge.
+    -- Finalization pays the final footprint, side metadata and the actual work or last-hit cursor, trimming the worst hit until the page fits or refusing.
     -- Equal prefixes keep unresolved valid starts and origins, and a residual hole does not fill the window.
     -- Selecting a proper text prefix leaves the least outsider at the split, so that pivot can exclude another selection without sorting the remaining postings.
     -- The original physical head lacks this evidence.
