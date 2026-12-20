@@ -152,6 +152,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     if let Some(path) = ready {
         let mut lifecycle = handle.lifecycle();
         let served = tokio::select! {
+            biased;
             addresses = lifecycle.serving() => addresses,
             () = cancellation.cancelled() => Err(Anomaly::from_code(crate::errors::LOCAL_MEMBERSHIP, "The local process stopped before it served")),
         };
@@ -163,6 +164,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
         }
     }
     tokio::select! {
+        biased;
         () = cancellation.cancelled() => handle.shutdown(),
         finished = &mut running => return driver_result(finished),
     }
@@ -347,6 +349,7 @@ async fn shutdown_signal() {
         use tokio::signal::unix::{SignalKind, signal};
         if let Ok(mut terminate) = signal(SignalKind::terminate()) {
             tokio::select! {
+                biased;
                 _ = tokio::signal::ctrl_c() => {},
                 _ = terminate.recv() => {},
             }

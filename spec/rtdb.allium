@@ -20,6 +20,11 @@
 
 ---- System conventions
 
+-- Process and fixture event loops poll simultaneous events in declared order.
+-- The service launcher observes exit before polling readiness and the pgwire fixture handles shutdown before ticking.
+-- The single-process CLI observes serving before startup cancellation, then shutdown before driver completion.
+-- A closed certificate watch takes precedence over its next expiry check.
+
 -- The process's network provider owns every node-role listener and its address.
 -- In-memory media bind and connect through the same port without opening operating-system sockets.
 -- Exported RTDB spans identify their instrumentation scope as `rtdb` independently of the configured service name.

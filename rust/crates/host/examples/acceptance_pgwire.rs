@@ -47,6 +47,7 @@ async fn serve() {
     let start = tokio::time::Instant::now();
     loop {
         tokio::select! {
+            biased;
             result = &mut shutdown => {
                 result.expect("wait for fixture shutdown");
                 break;

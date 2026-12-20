@@ -104,6 +104,7 @@ impl ServiceProcess {
         let deadline = tokio::time::Instant::now() + launch.ready_timeout;
         loop {
             tokio::select! {
+                biased;
                 status = leader.exited() => {
                     return Err(format!(
                         "{} exited before it served ({status}){}",

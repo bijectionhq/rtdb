@@ -367,6 +367,7 @@ fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: 
             let capped = now.saturating_add(Duration::from_secs(60)).min(next);
             let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), capped);
             tokio::select! {
+                biased;
                 () = sender.closed() => return,
                 () = monotonic.sleep_until(deadline) => {}
             }
