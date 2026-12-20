@@ -34,6 +34,7 @@ pub(in crate::transact) fn check_record(
     let frame = SubmitFrame::decode(frame_bytes)?;
     frame.check_metadata_digest(tx.metadata.submit_digest()?)?;
     let receipt = &tx.receipt;
+    crate::transact::outcome::check_adapter_receipt(receipt)?;
     let applied = frame.head();
     let db_log = LogId::of(head.basis.database);
     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
@@ -423,7 +424,7 @@ pub(in crate::transact) fn check_record(
             } else {
                 written == effected && removed == removals
             };
-            if receipt.outcome != Outcome::Then || !effects_match || folded != applied_folds
+            if !effects_match || folded != applied_folds
                 || tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))
             {
                 return Err(invalid_record());
@@ -434,8 +435,7 @@ pub(in crate::transact) fn check_record(
             if let Some(shard) = tx.kept_owner {
                 effects.retain(|effect| crate::typed::bound_places::effect_owner(view, effect) == Some(shard));
             }
-            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == recorded_refusal(cause).code)
-                || tx.effects != effects || !tx.metadata.is_empty()
+            if tx.effects != effects || !tx.metadata.is_empty()
             {
                 return Err(invalid_record());
             }

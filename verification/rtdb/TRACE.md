@@ -561,6 +561,8 @@ online_origin assumes process-local timer lifetime and Logkeeper src/log/clock.r
 strengthen_input models the per-answer lower input of law/src/clock.rs, leaving the quorum and signed cluster checks to Logkeeper.
 The shell bindings are authz-receipt-birth.json and exact-before-fence.json.
 
+`Core.Resolve.Retained.retry_settlement` derives original versus changed retry evidence from an ordered append and live exact observation. `contradictory_receipt` uses Logkeeper's observation order. `Evidence::matches_recorded_head`, `check_adapter_receipt` and `receipt_submit` require original coordinate and compatible native outcome before projection. Authentication, faithful decoding, stable principal and fingerprint binding remain premises. Unchecked.
+
 For KeyedRetryOnce, `Core.Resolve.Retained.judge` consumes the completed predecessor read at the anchor, receipt namespace and typed ticket of the request.
 `writer/src/pipeline/writer/decisions.rs` checks durable retries, revalidates the suffix in `first_reads`, and repeats `resolve_reads` on misses.
 The fast paths use `SpeculativeHead::{judge_preresolved,validate_preresolved_for_parallel}`, conflict footprints, deciding identities and per-grant rebinding.

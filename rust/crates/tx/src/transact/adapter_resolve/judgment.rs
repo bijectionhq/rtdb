@@ -401,7 +401,7 @@ fn clock_refused() -> Anomaly {
     Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned")
 }
 
-pub(super) fn recorded_refusal(cause: &Refusal) -> Anomaly {
+pub(in crate::transact) fn recorded_refusal(cause: &Refusal) -> Anomaly {
     match cause {
         Refusal::Fence(cause) => cause.anomaly(),
         cause if cause.bound_denial().is_some() => Anomaly::capacity_exceeded(),

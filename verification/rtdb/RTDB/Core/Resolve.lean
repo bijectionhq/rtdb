@@ -1,4 +1,5 @@
 import RTDB.Core.Fold
+import Logkeeper.Settlement
 
 namespace RTDB.Core.Resolve
 
@@ -1710,6 +1711,38 @@ theorem judge_append (s : State A) (t : Turn A) (tx : Tx A)
           subst tx
           exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             window_fresh s t (miss_vacant _ _ _ prior) window⟩
+
+/-- Only the original retained decision contributes terminal evidence for
+a retry. In particular a miss, expiry, or conflict is not a recorded refusal. -/
+def Observation.settlement : Observation A → Logkeeper.Settlement.Verdict (Pos × Decision A)
+  | .original p d => .decided (p, d)
+  | .unavailable | .behind | .miss | .expired | .unverifiable _ | .conflict => .pending
+
+/-- After an actual ordered append, losing the reply and observing the
+same slot recovers the original decision only for the original binding.
+The retained row must still be readable and live. -/
+theorem retry_settlement (s : State A) (t : Turn A) (tx : Tx A) (r : Request)
+    (made : judge s t = .append tx) (same : r.slot = tx.request.slot)
+    (live : lapsed s.floor tx.request.slot tx.time t.retention = false) :
+    (observe (step s (.tx tx)) (.retry r) t.retention true true).settlement =
+      if r = t.request then .decided (tx.pos, tx.decision) else .pending := by
+  obtain ⟨_, _, req, _, _, _, _, _, fresh⟩ := judge_append s t tx made
+  rw [req]
+  by_cases eq : r = tx.request
+  · subst r
+    rw [«exact» s tx t.retention fresh.1 live, if_pos rfl]
+    rfl
+  · rw [changed s tx r t.retention fresh.1 same eq live, if_neg eq]
+    rfl
+
+/-- Later conflicting terminal evidence cannot replace the original
+position or decision, even if the request key was reused. -/
+theorem contradictory_receipt [DecidableEq A] (tx : Tx A) (p : Pos) (d : Decision A)
+    (different : (tx.pos, tx.decision) ≠ (p, d)) :
+    Logkeeper.Settlement.Verdict.observe
+      (Observation.original tx.pos tx.decision).settlement
+      (Observation.original p d).settlement = (.revoked, .contradicted) := by
+  simp only [Observation.settlement, Logkeeper.Settlement.Verdict.observe, if_neg different]
 
 theorem ordered_read (s : State A) (t : Turn A) (tx : Tx A)
     (made : judge s t = .append tx) :

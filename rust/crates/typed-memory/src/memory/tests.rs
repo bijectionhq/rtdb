@@ -5001,7 +5001,9 @@ fn memory_replayed_applied_receipt_preserves_the_original_head_bytes() {
     db.reclaim(Version(latest.basis.position())).unwrap();
     let replayed = db.submit(&request, principal, &scope, Timestamp(3)).unwrap();
     assert_eq!(bincode::serialize(&replayed).unwrap(), bincode::serialize(&original).unwrap());
-    assert_eq!(replayed.recorded(db.head_at(2, Some(Timestamp(2)))), original.recorded(head));
+    assert_eq!(replayed.recorded(head), original.recorded(head));
+    assert!(replayed.recorded(db.head_at(2, Some(Timestamp(2)))).is_none());
+    assert!(replayed.recorded(db.head_at(1, Some(Timestamp(2)))).is_none());
     assert_eq!(db.cut(), latest);
 }
 

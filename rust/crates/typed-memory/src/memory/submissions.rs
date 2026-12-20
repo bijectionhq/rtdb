@@ -234,6 +234,7 @@ impl MemoryDatabase {
         let mut effects = Effects::default();
         let head = self.head_at(position, state.time);
         let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
+        let recorded = evidence.recorded(head).ok_or(Refusal::EvidenceUnavailable)?;
         let check = self.reservations.check(turn);
         let mut occupied = BTreeSet::new();
         for probe in check.occupancy_probes(&effects.delta) {
@@ -281,7 +282,7 @@ impl MemoryDatabase {
         } else {
             false
         };
-        if let Some(recorded) = evidence.recorded(head) {
+        {
             // The receipt depends on every row it writes and every row its decision read (`spec/erasure.allium`
             // ReceiptsRedactWhatErasureCovers): an erase closing any of their units redacts it ([`MemoryReceipt::read`]).
             // An erase's own receipt keeps an answer that only acknowledges it, and any other is withheld from its first retry.

@@ -1753,8 +1753,19 @@ impl Evidence {
             Refusal::IncarnationChanged | Refusal::Fence(crate::fence::FenceRefusal::FencesUnenrolled { .. })))
     }
 
+    /// The enclosing receipt supplies the original head, never the retry's
+    /// current head. Applied evidence must agree before it can be projected.
+    pub fn matches_recorded_head(&self, original: Head) -> bool {
+        match self {
+            Self::Applied { head, .. } => *head == original,
+            Self::Refused(_) => true,
+            Self::Validated { .. } | Self::Unrecorded(_) => false,
+        }
+    }
+
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
+        if !self.matches_recorded_head(head) { return None; }
         match self {
             Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
                 head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),

@@ -3,6 +3,8 @@
 -- Missing or unknown class evidence never authorizes selecting a default class.
 -- A positive unit key absence stops retry of that read, while an unsettled write remains unknown even if it names a missing key.
 -- A swap below the inclusive closure uses GenerationBelowFloor without fabricating a row mutation or wrapping.
+-- A mismatched applied head or contradictory native outcome is invalid evidence.
+-- The decoder cannot substitute the retry head or interpret damaged evidence as key conflict.
 -- The recorded adapter head comes from the original receipt database, version and time for either outcome.
 -- Scoped evidence can be ordered only within its log.
 -- A retained receipt body must belong to this history before any fingerprint comparison, including Publish and adapter replay.

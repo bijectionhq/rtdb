@@ -1089,7 +1089,16 @@ mod tests {
                     minimum_arm: Some(arm),
                 }],
             };
-            let SubmitResult::Applied(applied) = complete_submit(database, recorded) else { panic!("expected an applied receipt") };
+            let mut receipt = tx::AdapterReceipt {
+                basis: rtdb_value::coord::Cut::new(database.0, 2), system_time: Timestamp(200),
+                adapter: Some(recorded.into()), reservation_guard: None, extension: None, admission: None,
+            };
+            let Ok(SubmitResult::Applied(applied)) = receipt_submit(database, &receipt) else { panic!("expected an applied receipt") };
+            receipt.system_time = Timestamp(201);
+            assert!(receipt_submit(database, &receipt).is_err());
+            receipt.system_time = Timestamp(200);
+            receipt.basis = rtdb_value::coord::Cut::new(database.0, 3);
+            assert!(receipt_submit(database, &receipt).is_err());
             let [edited] = applied.row_deadlines.as_slice() else { panic!("expected one deadline edit") };
             assert_eq!(edited.minimum_arm, Some(expected as i32));
             let Some(Outcome::Armed(armed)) = &edited.outcome else { panic!("expected an armed deadline") };

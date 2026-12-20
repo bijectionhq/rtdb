@@ -36,7 +36,8 @@ fn retained(stored: &StoredReceipt) -> Result<RetainedReceipt> {
     let fingerprint = stored.fingerprint;
     let head = crate::transact::outcome::evidence_head(receipt.basis, receipt.system_time);
     let evidence = receipt.adapter.clone().or_else(|| retired_sources_evidence(receipt));
-    let recorded = evidence.and_then(|evidence| evidence.recorded(head)).ok_or_else(crate::transact::receipts::conflicting_key)?;
+    let evidence = evidence.ok_or_else(crate::transact::receipts::conflicting_key)?;
+    let recorded = evidence.recorded(head).ok_or_else(|| invalid_record().with_prior_use_unknown())?;
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
 }
 

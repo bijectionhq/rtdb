@@ -52,6 +52,7 @@ impl TransactionRecord {
         if let Some(frame) = &message.adapter_frame {
             let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed::submit::batch_digest(frame));
             receipt.adapter = Some(evidence);
+            check_adapter_receipt(&receipt)?;
         }
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
@@ -198,7 +199,24 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
     receipt_with_adapter(receipt, true)
 }
 
+// A stored row and a frame reconstructed during replay must tell one
+// story. Reject contradictions before encoding drops the redundant head
+// or a reader projects the adapter answer without the native outcome.
+pub(super) fn check_adapter_receipt(receipt: &Receipt) -> Result<()> {
+    let Some(answer) = &receipt.adapter else { return Ok(()) };
+    if !answer.matches_recorded_head(evidence_head(receipt.basis, receipt.system_time)) {
+        return Err(invalid_record().with_prior_use_unknown());
+    }
+    match (answer, &receipt.outcome) {
+        (Evidence::Applied { .. }, Outcome::Then) => Ok(()),
+        (Evidence::Refused(cause), Outcome::Refused { error })
+            if !error.prior_use_unknown() && error.code == adapter_resolve::recorded_refusal(cause).code => Ok(()),
+        _ => Err(invalid_record().with_prior_use_unknown()),
+    }
+}
+
 fn receipt_with_adapter(receipt: &Receipt, include_adapter: bool) -> Result<proto::Receipt> {
+    check_adapter_receipt(receipt)?;
     Ok(proto::Receipt {
         key: Some(receipt.key.as_bytes().to_vec()),
         basis: Some(cut(receipt.basis)),
@@ -217,7 +235,7 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
     let basis = cut_of(receipt.basis)?;
     let system_time = timestamp_of(receipt.system_time, "a receipt's system time")?;
     let head = evidence_head(basis, system_time);
-    Ok(Receipt {
+    let decoded = Receipt {
         key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(receipt.key, "a receipt's key")?)
             .map_err(|_| crate::errors::invalid_record())?,
         basis,
@@ -229,7 +247,9 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
         reservation_guard: None,
         extension: None, admission: None,
         cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(cancelled_deadline_of).collect::<Result<_>>()?,
-    })
+    };
+    check_adapter_receipt(&decoded)?;
+    Ok(decoded)
 }
 
 const REFUSAL_CODES: &[(proto::RecordedRefusalCode, rtdb_value::error::Code)] = &[
@@ -1089,7 +1109,19 @@ mod tests {
                 mutation: 2, table: rtdb_typed::model::TableName::new("app", "t").unwrap(),
             }),
         ] {
-            let stored = Receipt { adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
+            let outcome = match &adapter {
+                Evidence::Refused(cause) => Outcome::Refused { error: super::adapter_resolve::recorded_refusal(cause) },
+                _ => Outcome::Then,
+            };
+            let stored = Receipt { outcome, adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
+            let mut contradictory = receipt(&stored).unwrap();
+            contradictory.outcome = Some(super::outcome(&Outcome::Otherwise { failed: vec![0] }).unwrap());
+            assert!(receipt_of(Some(contradictory)).is_err());
+            if matches!(stored.adapter, Some(Evidence::Applied { .. })) {
+                let mut changed = stored.clone();
+                changed.system_time = Timestamp(31);
+                assert!(receipt(&changed).is_err());
+            }
             assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);
         }
         assert!(evidence(&Evidence::Unrecorded(Refusal::KeyConflict)).is_err(), "an unrecorded refusal is never stored");
