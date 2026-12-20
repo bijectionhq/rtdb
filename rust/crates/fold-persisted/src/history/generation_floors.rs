@@ -64,6 +64,28 @@ mod tests {
     use crate::{catalog::roots::base_inventory, history::{DbHead, restore::Restore}, meta::HeadLimits};
 
     #[test]
+    fn equal_rows_after_reopen_do_not_authorize_reusing_a_closed_generation() -> Result<()> {
+        use rtdb_typed::generation_floor::GenerationLease;
+        use rtdb_value::unit_digest::GenerationUnit;
+
+        let unit = GenerationUnit { protection: [7; 32], generation: 0 };
+        let lease = GenerationLease::new([1; 16], 1, Timestamp(20), [unit]).unwrap();
+        let base = DbHead::genesis([1; 16]);
+        let mut raised = GenerationFloors::default();
+        raised.close(unit);
+        let reopened = DbHead::restore(&base.with_generation_floors(&raised).snapshots()?, &base_inventory())?;
+        let admit = |head: &DbHead| GenerationFloors::default().require(
+            |key| head.generation_floors().get(key), lease.at(Timestamp(19)), &[unit.to_unit()].into(), 0,
+        );
+        assert!(admit(&base).is_ok());
+        assert!(matches!(admit(&reopened), Err(rtdb_typed::submit::Refusal::GenerationBelowFloor {
+            floor: GenerationFloor::AtLeast(1), ..
+        })));
+        assert_eq!(reopened.generation_floors().purged().get(&unit.protection), Some(0));
+        Ok(())
+    }
+
+    #[test]
     fn generation_floors_survive_checkpoint_restore_and_capped_fork() -> Result<()> {
         let parent = [1; 16];
         let child = [2; 16];

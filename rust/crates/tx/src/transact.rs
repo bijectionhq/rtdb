@@ -586,18 +586,6 @@ impl ResolvedTransact {
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
 
-    /// The exact protection generations purged by the committed arm, to publish with its family closure.
-    pub fn purged_generations(&self) -> Result<rtdb_value::unit_digest::PurgedGenerations> {
-        let Some(rtdb_typed::submit::Evidence::Applied { branch, erasures, .. }) = &self.receipt.adapter else {
-            return Ok(Default::default());
-        };
-        if erasures.is_empty() { return Ok(Default::default()); }
-        let request = self.request.as_ref().ok_or_else(invalid_record)?.decode()?;
-        let (_, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
-        let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
-        Ok(rtdb_typed::generation_floor::purged_generations(ops))
-    }
-
     pub fn with_extension(mut self, extension: Option<Vec<u8>>) -> Self {
         self.receipt.extension = extension;
         self

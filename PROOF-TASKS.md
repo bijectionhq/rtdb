@@ -7,6 +7,12 @@ Codex agents implement the proofs; Claude lanes write source, specs and tests on
 A source lane that changes code a proof mounts appends a task here instead of editing Verus, Lean or TLA, and keeps only the mechanical `area.json` path re-points the pre-push binding check needs.
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
 
+**Kernel 32 generation floors.**
+`Erase.Ledger.floor_minimal` covers the per-protection floor observer, and `family_admits` joins a notice with prior closes.
+Connect exact arm extraction, digest identity, section decoding and the three checked calls to `taints` to those laws.
+The generation-floor shell and regression sources are unexecuted.
+Neither a clean publication nor that summary discharges physical destruction, reader or notice obligations.
+
 **Evidence boundary at Kernel 23 entry.**
 Task status tracks work, including incomplete correspondence.
 The [trace](verification/rtdb/TRACE.md), inventory, shell bindings and mutation cases locate source.

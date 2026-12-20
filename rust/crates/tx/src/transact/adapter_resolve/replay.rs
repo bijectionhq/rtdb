@@ -122,12 +122,7 @@ pub(in crate::transact) fn check_record(
                 (None, None) if operations.is_empty() => {}
                 _ => return Err(invalid_record()),
             }
-            if tx.metadata.generation_floors().is_some() {
-                let expected = rtdb_typed::generation_floor::GenerationFloors::of_arm(ops);
-                if tx.metadata.generation_floors() != (!expected.is_empty()).then_some(&expected) {
-                    return Err(invalid_record());
-                }
-            }
+            tx.metadata.check_generation_floors(ops)?;
             let mut ended_rows = BTreeSet::new();
             let mut erased_versions = BTreeSet::new();
             if writes.iter().any(|write| matches!(write, adapter::Write::FoldExpired { .. })) {

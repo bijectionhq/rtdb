@@ -1,7 +1,7 @@
 //! Orders and publishes embedded submissions with the held family state.
 
 use super::*;
-use rtdb_typed::generation_floor::GenerationLease;
+use rtdb_typed::generation_floor::{GenerationFloors, GenerationLease};
 
 impl MemoryDatabase {
     /// Applies the hosted binding proposal horizon at each local commit.
@@ -276,10 +276,14 @@ impl MemoryDatabase {
         if let Some(until) = check.defer_with_occupancy(&effects.changes, &effects.delta, &occupied) {
             return Ok(OrderedDecision::Deferred { until });
         }
-        if let Evidence::Applied { branch, .. } = &evidence {
+        let closing = if let Evidence::Applied { branch, erasures, .. } = &evidence {
             let ops = request.selected_ops(*branch).expect("a judged branch was submitted");
-            state.generation_floors.join(&rtdb_typed::generation_floor::GenerationFloors::of_arm(ops));
-        }
+            let raised = GenerationFloors::of_arm(ops);
+            state.generation_floors.join(&raised);
+            (!erasures.is_empty()).then_some((ops, erasures, raised))
+        } else {
+            None
+        };
         if let BatchOutcome::Writes { writes, erasures, .. } = prepared.outcome()
             && (!erasures.is_empty() || writes.iter().any(|write| {
                 matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::InstantSeries(_))
@@ -295,9 +299,8 @@ impl MemoryDatabase {
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let mut own_closed = BTreeSet::new();
-        let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
+        let erasing = if let Some((selected, erasures, raised)) = closing {
             self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
-            let selected = request.selected_ops(*branch).expect("a judged branch was submitted");
             for operation in selected {
                 if let Mutation::Erase(erase) = operation {
                     effects.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
@@ -323,7 +326,7 @@ impl MemoryDatabase {
                 }
             }
             family.record(self.timed_cut(position, &state), erasures, own_closed.clone(), reached, effects.held,
-                std::mem::take(&mut effects.kept_totals), rtdb_typed::generation_floor::purged_generations(selected),
+                std::mem::take(&mut effects.kept_totals), raised.purged(),
                 cover).map_err(|_| Refusal::EvidenceUnavailable)?;
             true
         } else {

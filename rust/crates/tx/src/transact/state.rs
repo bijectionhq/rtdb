@@ -2241,7 +2241,10 @@ fn taints(
                 if batch != at || !ordinals.insert(ordinal) { return Err(invalid_record()); }
             }
         }
-        Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(tx.purged_generations()?).with_custody_edep(tx.custody_edep()))
+        // Every adoption path checked the arm and its erase ordinals before staging this notice.
+        // The post-commit head would also include closes from unrelated earlier decisions.
+        let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();
+        Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep()))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }

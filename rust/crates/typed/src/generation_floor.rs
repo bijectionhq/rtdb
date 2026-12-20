@@ -80,6 +80,18 @@ impl GenerationFloors {
         raised
     }
 
+    /// Project the selected arm before joining the predecessor. Family retirement
+    /// keeps the greatest closed generation per protection, including u64::MAX.
+    pub fn purged(&self) -> PurgedGenerations {
+        self.entries().iter().filter_map(|(&protection, &floor)| {
+            let generation = match floor {
+                GenerationFloor::AtLeast(minimum) => minimum.checked_sub(1)?,
+                GenerationFloor::Exhausted => u64::MAX,
+            };
+            Some(GenerationUnit { protection, generation })
+        }).collect()
+    }
+
     /// Admit each new wrapping unit at the ordered predecessor, including the selected arm's raises.
     pub fn require(
         &self, predecessor: impl Fn(&[u8; 32]) -> GenerationFloor,
@@ -176,14 +188,6 @@ impl GenerationLease {
         }).collect::<Option<Vec<_>>>()?;
         Self::new(database, position, before, units)
     }
-}
-
-/// Only exact generations named by the selected arm's erases reach other members' floors.
-pub fn purged_generations(ops: &[Mutation]) -> PurgedGenerations {
-    ops.iter().filter_map(|op| match op {
-        Mutation::Erase(erase) => Some(erase.units.iter()),
-        _ => None,
-    }).flatten().filter_map(|unit| GenerationUnit::from_unit(unit)).collect()
 }
 
 #[cfg(test)]

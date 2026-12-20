@@ -97,6 +97,16 @@ A member awaiting its first checked root holds the family minimum.
 An in-progress disposal retains a separate family edge after unlink so it still constrains the floor until the disposal receipt lands.
 Collection judges the witness window, decision lease plus skew and recorded in-flight bound against the keepers' witnessed lower bound.
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
+For each protection, `GenerationFloors::of_arm` takes the maximum successor of the selected erase generations.
+Replay compares the entire optional section, including absence, with that map.
+`GenerationFloors::purged` projects the arm before joining the predecessor, so a preceding close at 9 cannot turn this arm's close at 4 into a notice for 9.
+Exhaustion projects to the largest generation and an absent entry contributes nothing.
+Checkpoint, capped fork and restore retain the joined minimum even when the visible rows coincide.
+An old live lease for generation zero distinguishes an empty register from a close at zero.
+Keep this fence while a delayed write or restored owner can name the protection.
+Reusing the identity after dropping the fence can authorize an old wrapping, and reusing it with the fence can deny a new one.
+Exact unit digests, held copies and unpaid notices have separate observers and retirement conditions.
+A missing checkpoint or an unreadable suffix gives no authority to initialize a register.
 
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
 Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.

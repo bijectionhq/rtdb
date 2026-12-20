@@ -1,13 +1,31 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
+      "require": {
+        "replay checks even an absent floor section after checking fences": "_ => return Err\\(invalid_record\\(\\)\\),\\s*\\}\\s*tx\\.metadata\\.check_generation_floors\\(ops\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/entry.rs"],
+      "require": {
+        "the selected arm determines both presence and the entire floor map": "let expected = GenerationFloors::of_arm\\(ops\\);\\s*if self\\.generation_floors\\(\\) != \\(!expected\\.is_empty\\(\\)\\)\\.then_some\\(&expected\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/state.rs"],
+      "require": {
+        "the family notice projects only the checked arm": "let purged = tx\\.metadata\\.generation_floors\\(\\)\\.map\\(\\|arm\\| arm\\.purged\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*Ok\\(notice\\.with_erase_ordinals\\(ordinals\\)\\.with_purged_generations\\(purged\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/typed/src/generation_floor.rs"
       ],
       "require": {
         "an owner's generation floor never decreases": "let current = self\\.get\\(&protection\\);\\s*let raised = current\\.max\\(minimum\\);\\s*if raised != current \\{\\s*Arc::make_mut\\(&mut self\\.0\\)\\.insert\\(protection, raised\\);",
         "a write below its current generation floor never commits": "for unit in units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\) \\{\\s*let floor = predecessor\\(&unit\\.protection\\)\\.max\\(self\\.get\\(&unit\\.protection\\)\\);\\s*if !floor\\.admits\\(unit\\.generation\\) \\{\\s*return Err\\(Refusal::GenerationBelowFloor",
-        "a generation publication expires at its exclusive cutoff": "pub fn at\\(&self, now: Timestamp\\) -> Option<LiveGenerations<'_>> \\{\\s*\\(now < self\\.before\\)\\.then_some\\(LiveGenerations\\(&self\\.generations\\)\\)\\s*\\}",
+        "a generation publication expires at its exclusive cutoff": "pub fn at\\(&self, decided: Timestamp\\) -> Option<LiveGenerations<'_>> \\{\\s*rtdb_value::lapse::before\\(self\\.before, decided\\)\\.then_some\\(LiveGenerations\\(&self\\.generations\\)\\)\\s*\\}",
         "a wrapping unit requires live evidence naming its exact generation": "let published = publication\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*let current = published\\.0\\.get\\(&unit\\.protection\\)\\.copied\\(\\);\\s*if current != Some\\(unit\\.generation\\) \\{\\s*let floor = match current \\{\\s*Some\\(value\\) if unit\\.generation < value => GenerationFloor::AtLeast\\(value\\),\\s*Some\\(_\\) => return Err\\(Refusal::EvidenceUnavailable\\),\\s*None => GenerationFloor::Exhausted,\\s*\\};\\s*return Err\\(Refusal::GenerationBelowFloor \\{ mutation, protection: unit\\.protection, generation: unit\\.generation, floor \\}\\);",
         "an exact generation purge raises only that protection to its successor": "pub fn close\\(&mut self, unit: GenerationUnit\\) \\{\\s*self\\.raise\\(unit\\.protection, GenerationFloor::after\\(unit\\.generation\\)\\);"
       }

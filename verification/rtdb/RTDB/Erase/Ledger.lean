@@ -1,3 +1,4 @@
+import Logkeeper.Catalog
 import RTDB.Erase.Scope
 
 namespace RTDB.Erase.Ledger
@@ -34,6 +35,98 @@ theorem publish_clean_after_arm {tainted : Unit → Bool} {generation : Nat}
   · refine ⟨same.symm, ?_⟩
     cases dirty : tainted entry.name <;> simp [publication_tag, same, dirty] at clean ⊢
   · simp [publication_tag, same] at clean
+
+/-- One protection, newest first. The successor of u64::MAX denotes Exhausted.
+These are admitted closes, never a listing of surviving rows. -/
+def generationFloor : List Nat → Nat
+  | [] => 0
+  | g :: past => max (generationFloor past) (g + 1)
+
+theorem floor_admits (past : List Nat) (g : Nat) :
+    generationFloor past ≤ g ↔ ∀ closed ∈ past, closed < g := by
+  induction past with
+  | nil => simp [generationFloor]
+  | cons c past ih =>
+    rw [generationFloor, List.forall_mem_cons, ← ih]
+    omega
+
+/-- Only the arm contributes to its notice. The next local snapshot also
+includes the predecessor, even if a restore has rewound every data row. -/
+theorem floor_join (arm past : List Nat) :
+    generationFloor (arm ++ past) = max (generationFloor past) (generationFloor arm) := by
+  induction arm with
+  | nil => simp [generationFloor]
+  | cons c arm ih => simp only [List.cons_append, generationFloor, ih, Nat.max_assoc]
+
+def familyMaximum : Nat → Option Nat
+  | 0 => none
+  | n + 1 => some n
+
+theorem family_roundtrip (floor : Nat) :
+    (familyMaximum floor).elim 0 Nat.succ = floor := by
+  cases floor <;> rfl
+
+theorem family_admits (arm prior : List Nat) (g : Nat) :
+    max (generationFloor prior) ((familyMaximum (generationFloor arm)).elim 0 Nat.succ) ≤ g ↔
+      ∀ closed ∈ arm ++ prior, closed < g := by
+  rw [family_roundtrip, ← floor_join, floor_admits]
+
+/-- GenerationBelowFloor reports the exact minimum before consulting a lease.
+None inside an available answer means this gate passed, not that the write landed. -/
+def floorProbe (floor g : Nat) : Option (Option Nat) :=
+  some (if g < floor then some floor else none)
+
+def floorFuture (past : List Nat) :=
+  Logkeeper.Catalog.Factors.future
+    (Logkeeper.Fold.guardStep (fun (_ : List Nat) (g : Nat) => g < 2 ^ 64)
+      (fun history g => g :: history))
+    (fun history => floorProbe (generationFloor history)) (some past)
+
+theorem floor_factor (past : List Nat) :
+    floorFuture past = Logkeeper.Catalog.Factors.future
+      (Logkeeper.Fold.guardStep (fun (_ : Nat) (g : Nat) => g < 2 ^ 64)
+        (fun floor g => max floor (g + 1))) floorProbe (some (generationFloor past)) := by
+  symm
+  exact Logkeeper.Catalog.Factors.future_guarded
+    (fun (_ : List Nat) (g : Nat) => g < 2 ^ 64) (fun history g => g :: history)
+    (fun (_ : Nat) (g : Nat) => g < 2 ^ 64) (fun floor g => max floor (g + 1))
+    generationFloor (fun _ => True) (fun history => floorProbe (generationFloor history))
+    floorProbe (fun _ _ _ => Iff.rfl) (fun _ _ _ _ => ⟨trivial, rfl⟩)
+    (fun _ _ _ => rfl) past trivial
+
+theorem floor_minimal (a b : List Nat) :
+    floorFuture a = floorFuture b ↔ generationFloor a = generationFloor b := by
+  rw [floor_factor, floor_factor]
+  constructor
+  · intro same
+    have probe_inj (x y : Nat) (eq : floorProbe x 0 = floorProbe y 0) : x = y := by
+      cases x <;> cases y <;> simp [floorProbe] at eq ⊢ <;> assumption
+    apply probe_inj
+    exact ((Logkeeper.Catalog.Factors.step_iff
+      (fun (_ : Nat) (g : Nat) => g < 2 ^ 64) (fun floor g => max floor (g + 1))
+      floorProbe (generationFloor a) (generationFloor b)).mp same).1 0
+  · intro same
+    rw [same]
+
+theorem same_floor_distinct_duties :
+    floorFuture [4, 1] = floorFuture [4] ∧ (1 : Nat) ∈ [4, 1] ∧ (1 : Nat) ∉ [4] ∧
+      familyMaximum (generationFloor [1]) ≠ familyMaximum (generationFloor [1, 4]) := by
+  rw [floor_minimal]
+  decide
+
+theorem single_publication (dirty : Unit → Bool) (name : Unit) (current g : Nat) :
+    admit_publish dirty current [⟨name, g⟩] = true ↔ g = current ∧ dirty name = false := by
+  constructor
+  · intro accepted
+    exact publish_clean_after_arm accepted (entry := ⟨name, g⟩) (by simp)
+  · rintro ⟨rfl, clean⟩
+    simp [admit_publish, publication_tag, clean]
+
+theorem reopened_publication (past : List Nat) (dirty : Unit → Bool)
+    (name : Unit) (current g : Nat) :
+    (generationFloor past ≤ g ∧ admit_publish dirty current [⟨name, g⟩] = true) ↔
+      (∀ closed ∈ past, closed < g) ∧ g = current ∧ dirty name = false := by
+  rw [floor_admits, single_publication]
 
 theorem publish_excludes_erased_material {tainted : Unit → Bool}
     {summary : Unit → Scope.Summary Table Iid} {erase : Scope.Erase Table Iid}

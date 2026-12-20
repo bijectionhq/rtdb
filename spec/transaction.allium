@@ -1388,6 +1388,9 @@ rule RefuseIncompatibleDefinition {
 -- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.
 -- A selected SetGlobal on Home installs the decision version as the key's generation.
 -- A refused or unselected SetGlobal installs no generation.
+-- For an applied adapter arm replay derives per-protection maxima from that arm's exact erase units.
+-- The generation section is absent iff this map is empty, even when the predecessor already dominates every raise.
+-- A digest matching an omitted or substituted section cannot authorize a different arm summary.
 -- Replay recognizes a global edit, fence edit or generation floor section with its transaction batch and refuses it without that batch.
 -- SubscribeGlobalChanges projects selected named generations from the applied Home fold in ascending version and key order.
 -- The exclusive cursor follows a whole committed version and carries its database incarnation.

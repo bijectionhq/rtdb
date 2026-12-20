@@ -4613,7 +4613,16 @@ class TransactionShellTests(ShellCase):
         shell = "generation-floor"
         for law, original, mutant in (
             ("a generation publication expires at its exclusive cutoff",
-             "now < self.before", "now <= self.before"),
+             "rtdb_value::lapse::before(self.before, decided)", "decided <= self.before"),
+            ("replay checks even an absent floor section after checking fences",
+             "tx.metadata.check_generation_floors(ops)?;",
+             "if tx.metadata.generation_floors().is_some() { tx.metadata.check_generation_floors(ops)?; }"),
+            ("the selected arm determines both presence and the entire floor map",
+             "if self.generation_floors() != (!expected.is_empty()).then_some(&expected) {",
+             "if self.generation_floors().is_some() && self.generation_floors() != Some(&expected) {"),
+            ("the family notice projects only the checked arm",
+             "tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default()",
+             "after.generation_floors().purged()"),
             ("a wrapping unit requires live evidence naming its exact generation",
              "current != Some(unit.generation)", "false"),
             ("embedded adjudication checks the same generation evidence at its ordered time",

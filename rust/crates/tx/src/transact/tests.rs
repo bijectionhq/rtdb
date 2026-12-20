@@ -840,6 +840,32 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
 }
 
 #[test]
+fn replay_requires_exact_arm_floors_even_when_the_section_is_absent() -> Result<()> {
+    use rtdb_typed::{generation_floor::GenerationFloors, submit::{EraseUnits, Mutation}};
+    use rtdb_value::unit_digest::GenerationUnit;
+
+    let unit = |generation| GenerationUnit { protection: [8; 32], generation };
+    let erase = |units| Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None });
+    let selected = [erase([unit(0).to_unit(), unit(4).to_unit(), b"ordinary".to_vec()].into())];
+    let ordinary = [erase([b"ordinary".to_vec()].into())];
+    let mut metadata = Metadata::default();
+    metadata.check_generation_floors(&ordinary)?;
+    assert!(metadata.check_generation_floors(&selected).is_err());
+    metadata.set_generation_floors(GenerationFloors::of_arm(&selected));
+    assert!(metadata.check_generation_floors(&ordinary).is_err());
+    metadata.check_generation_floors(&selected)?;
+    let raised = metadata.generation_floors().unwrap();
+    assert_eq!(raised.purged().get(&[8; 32]), Some(4));
+    let mut predecessor = GenerationFloors::default();
+    predecessor.close(unit(u64::MAX));
+    predecessor.join(raised);
+    assert_eq!(predecessor.purged().get(&[8; 32]), Some(u64::MAX));
+    metadata.set_generation_floors(predecessor);
+    assert!(metadata.check_generation_floors(&selected).is_err());
+    Ok(())
+}
+
+#[test]
 fn only_erasure_effects_leave_a_suspension_unbroken() {
     let table = || TableRef::new("public", "notes");
     assert!(!crate::log_entry::effect_commits_beyond_erasure(&Effect::Erase {

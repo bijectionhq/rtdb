@@ -2004,7 +2004,7 @@ mod tests {
         };
         let digests: BTreeSet<_> = submit.erased_units().iter().map(|unit| UnitDigest::of(unit)).collect();
         assert_eq!(digests.len(), 2);
-        let floors = crate::generation_floor::purged_generations(&submit.ops);
+        let floors = crate::generation_floor::GenerationFloors::of_arm(&submit.ops).purged();
         assert_eq!(floors.get(&previous.protection), Some(next.generation));
     }
 

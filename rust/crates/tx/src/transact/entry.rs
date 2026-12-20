@@ -82,6 +82,14 @@ impl Metadata {
         self.generation_floors = (!floors.is_empty()).then_some(GenerationFloorSection(floors));
     }
 
+    pub(super) fn check_generation_floors(&self, ops: &[rtdb_typed::submit::Mutation]) -> Result<()> {
+        let expected = GenerationFloors::of_arm(ops);
+        if self.generation_floors() != (!expected.is_empty()).then_some(&expected) {
+            return Err(invalid_record());
+        }
+        Ok(())
+    }
+
     pub fn owner_counter_edit(&self) -> Option<&OwnerCounterEdit> { self.owner_counter_edit.as_ref() }
 
     pub(super) fn set_owner_counter_edit(&mut self, edit: Option<OwnerCounterEdit>) {
