@@ -269,6 +269,37 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         Ok(bytes)
     }
 
+    // Admit the complete signed side against the same seed before any
+    // callbacks. A cancellation may cross i64 bounds in delivery order.
+    fn admit_side(
+        &self,
+        side: Side,
+        changes: impl IntoIterator<Item = (Option<K>, R, i64)>,
+    ) -> Result<Vec<(Option<K>, R, i64)>, Refusal> {
+        let mut net = BTreeMap::new();
+        for (key, row, delta) in changes {
+            if delta == 0 { continue; }
+            let identity = (key, row);
+            let count = net.get(&identity).copied().unwrap_or(0i128)
+                .checked_add(i128::from(delta)).ok_or(Refusal::Overflow)?;
+            if count == 0 {
+                net.remove(&identity);
+            } else {
+                net.insert(identity, count);
+            }
+        }
+        let mut admitted = Vec::with_capacity(net.len());
+        for ((key, row), delta) in net {
+            let prior = match &key {
+                Some(key) => self.matches(side, key).and_then(|rows| rows.get(&row)),
+                None => self.unkeyed[side.index()].get(&row),
+            };
+            coverage::next_count(prior.copied().unwrap_or_default(), delta)?;
+            admitted.push((key, row, i64::try_from(delta).map_err(|_| Refusal::Overflow)?));
+        }
+        Ok(admitted)
+    }
+
     /// Consolidate both sides of a batch (dropping net-zero terms) and apply left
     /// changes before right changes so the cross term occurs exactly once.
     pub fn apply_batch(
@@ -277,18 +308,12 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         right: impl IntoIterator<Item = (Option<K>, R, i64)>,
         mut emit: impl FnMut(Option<&R>, Option<&R>, i64) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
-        let mut left_consolidated: BTreeMap<(Option<K>, R), i64> = BTreeMap::new();
+        let left = self.admit_side(Side::Left, left)?;
+        let right = self.admit_side(Side::Right, right)?;
         for (key, row, delta) in left {
-            consolidate_entry(&mut left_consolidated, (key, row), delta)?;
-        }
-        let mut right_consolidated: BTreeMap<(Option<K>, R), i64> = BTreeMap::new();
-        for (key, row, delta) in right {
-            consolidate_entry(&mut right_consolidated, (key, row), delta)?;
-        }
-        for ((key, row), delta) in left_consolidated {
             self.change(Side::Left, key, &row, delta, &mut emit)?;
         }
-        for ((key, row), delta) in right_consolidated {
+        for (key, row, delta) in right {
             self.change(Side::Right, key, &row, delta, &mut emit)?;
         }
         Ok(())
@@ -307,18 +332,12 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         if !matches!(self.kind, Join::Inner | Join::Left | Join::Semi | Join::Anti) {
             return Err(Refusal::InvalidPlan);
         }
-        let mut left_consolidated: BTreeMap<(Option<K>, R), i64> = BTreeMap::new();
+        let left = self.admit_side(Side::Left, left)?;
+        let right = self.admit_side(Side::Right, right)?;
         for (key, row, delta) in left {
-            consolidate_entry(&mut left_consolidated, (key, row), delta)?;
-        }
-        let mut right_consolidated: BTreeMap<(Option<K>, R), i64> = BTreeMap::new();
-        for (key, row, delta) in right {
-            consolidate_entry(&mut right_consolidated, (key, row), delta)?;
-        }
-        for ((key, row), delta) in left_consolidated {
             self.change_where(Side::Left, key, &row, delta, &mut matches_pair, &mut emit)?;
         }
-        for ((key, row), delta) in right_consolidated {
+        for (key, row, delta) in right {
             self.change_where(Side::Right, key, &row, delta, &mut matches_pair, &mut emit)?;
         }
         Ok(())
@@ -1864,6 +1883,35 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
 #[cfg(test)]
 mod tests {
     use super::{Cell, DeltaJoin, F64, Groups, Join, Reduction, Refusal, Side};
+
+    #[test]
+    fn both_sides_are_admitted_before_predicates_or_output() {
+        for key in [None, Some(1)] {
+            let mut join = DeltaJoin::new(Join::Left);
+            join.apply_batch([], [(Some(1), 'b', 1)], |_, _, _| Ok(())).unwrap();
+            let left = [(Some(1), 'a', 1)];
+            let right = [(key, 'b', -2)];
+            assert_eq!(join.apply_batch(left, right, |_, _, _| panic!()), Err(Refusal::InvalidMultiplicity));
+            assert_eq!(join.apply_batch_where(left, right, |_, _| panic!(), |_, _, _| panic!()),
+                Err(Refusal::InvalidMultiplicity));
+            assert_eq!(join.key_count(Side::Left), 0);
+            assert_eq!(join.matches(Side::Right, &1).unwrap()[&'b'], 1);
+            assert!(join.unkeyed().iter().all(|rows| rows.is_empty()));
+        }
+    }
+
+    #[test]
+    fn join_consolidates_wide_before_admitting_the_final_count() {
+        for weights in [[i64::MAX, 1, -1], [-1, 1, i64::MAX]] {
+            let mut join = DeltaJoin::new(Join::Inner);
+            let mut out = Vec::new();
+            join.apply_batch(weights.map(|w| (Some(1), 'a', w)), [(Some(1), 'b', 1)],
+                |l, r, w| { out.push((l.copied(), r.copied(), w)); Ok(()) }).unwrap();
+            assert_eq!(out, [(Some('a'), Some('b'), i64::MAX)]);
+            assert_eq!(join.apply_batch([(Some(1), 'a', 1)], [], |_, _, _| panic!()), Err(Refusal::Overflow));
+            assert_eq!(join.matches(Side::Left, &1).unwrap()[&'a'], i64::MAX);
+        }
+    }
 
     #[test]
     fn only_first_and_last_peer_change_left_presence() {

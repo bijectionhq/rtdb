@@ -4,6 +4,16 @@
 
 use std::collections::BTreeMap;
 
+use super::Refusal;
+
+pub(super) fn next_count(prior: i64, delta: i128) -> Result<i64, Refusal> {
+    let next = i128::from(prior).checked_add(delta).ok_or(Refusal::Overflow)?;
+    if next < 0 {
+        return Err(Refusal::InvalidMultiplicity);
+    }
+    i64::try_from(next).map_err(|_| Refusal::Overflow)
+}
+
 /// Publish the new dependencies only when their observation is accepted.
 /// Missing evidence and a certified empty change have different outcomes.
 /// Undo storage is proportional to changed keys, independent of the seed.
@@ -17,9 +27,7 @@ pub fn patch_counts<K: Ord + Clone>(
     for (key, delta) in deltas {
         if delta == 0 { continue; }
         let prior = inputs.get(&key).copied();
-        let next = i128::from(prior.unwrap_or_default()).checked_add(delta)
-            .and_then(|rows| i64::try_from(rows).ok()).filter(|rows| *rows >= 0);
-        let Some(next) = next else {
+        let Ok(next) = next_count(prior.unwrap_or_default(), delta) else {
             restore(inputs, undo);
             return false;
         };

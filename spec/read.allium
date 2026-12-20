@@ -1988,6 +1988,10 @@ entity ReadWithEpoch {
 }
 
 -- A passive maintained read consumes consolidated signed images from one admitted baseline.
+-- Each join batch consolidates signed changes per side, key and row in checked wide arithmetic before narrowing.
+-- Both sides must leave nonnegative representable counts against the same seed before any pair predicate, emission or arrangement mutation.
+-- Only within a complete batch may insertions and retractions commute, including exits and entries induced by a scope change.
+-- Missing images, a missing interval or a replacement outside the admitted scope require a new baseline.
 -- A delta probes the opposite arrangement before updating the next side, counting simultaneous changes once.
 -- Unkeyed (null) rows track multiplicity per side so invalid retractions refuse without emitting output.
 -- Standard join keys never match null or absent components; null-safe keys match present nulls and honor require_present so absent outer-joined partners never fabricate matches when flattened.

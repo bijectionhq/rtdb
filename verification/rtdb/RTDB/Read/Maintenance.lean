@@ -83,6 +83,75 @@ theorem quiet_exact (weight : Row → Key → Int) (group : Key → Group)
       exact hit ⟨k, member, changed⟩
     simp [patch, same]
 
+/-- Collapse adjacent complete intervals, allowing arbitrary interleaving
+of the signed occurrences within the resulting batch.
+The observation can include the next dependency state, not just output. -/
+theorem consolidated_exact (weight : Row → Key → Int) (read : Bag Key → Answer)
+    (a b c : List Row) (first second batch : Delta Row)
+    (ab : Covers a b first) (bc : Covers b c second)
+    (exits : batch.removed.Perm (first.removed ++ second.removed))
+    (entries : batch.added.Perm (first.added ++ second.added)) :
+    read (patch weight (derive weight a) batch) = read (derive weight c) := by
+  rw [← continue_exact weight a b c first second ab bc]
+  apply congrArg read
+  funext k
+  have neg := perm_derive weight k exits
+  have pos := perm_derive weight k entries
+  simp only [patch, derive, List.map_append, List.sum_append] at neg pos ⊢
+  omega
+
+/-- Left changes see old right counts, right changes see new left counts.
+For each admitted pair, including duplicates, this is the full product. -/
+theorem join_pair_exact (left right dl dr : Int) :
+    left * right + dl * right + (left + dl) * dr = (left + dl) * (right + dr) := by
+  rw [Int.mul_add (left + dl), Int.add_mul left dl right]
+
+/-- At one coordinate of either arrangement the signed difference
+always narrows when both endpoint counts fit. No prefix bound follows. -/
+theorem net_fits (prior delta : Int)
+    (old : 0 ≤ prior ∧ prior ≤ 9223372036854775807)
+    (new : 0 ≤ prior + delta ∧ prior + delta ≤ 9223372036854775807) :
+    -9223372036854775808 ≤ delta ∧ delta ≤ 9223372036854775807 := by
+  omega
+
+/-- A distinct or semi-join observer with exact deletion continuations
+must distinguish every two positive copy counts. Deleting the smaller
+number is valid in both histories. -/
+theorem copies_separate {State : Type} (retain : Nat → State)
+    (present : State → Nat → Bool)
+    (exactAfter : ∀ n d, d ≤ n → present (retain n) d = decide (d < n))
+    (m n : Nat) (positive : 0 < m) (lt : m < n) :
+    present (retain m) 0 = present (retain n) 0 ∧ retain m ≠ retain n := by
+  constructor
+  · rw [exactAfter m 0 (by omega), exactAfter n 0 (by omega)]
+    simp [positive, Nat.lt_trans positive lt]
+  · intro same
+    have h := exactAfter m m (by omega)
+    rw [same, exactAfter n m (by omega)] at h
+    simp [lt] at h
+
+/-- All two-row minima with winner zero agree. Removing that same
+winner must expose the particular remaining candidate, or force a read. -/
+theorem losers_separate {State : Type} (retain : Nat → State)
+    (deleteZero : State → Nat) (exactAfter : ∀ n, deleteZero (retain n) = n)
+    (x y : Nat) (different : x ≠ y) :
+    min 0 x = min 0 y ∧ retain x ≠ retain y := by
+  constructor
+  · omega
+  · intro same
+    exact different ((exactAfter x).symm.trans ((congrArg deleteZero same).trans (exactAfter y)))
+
+/-- Same payload, new visibility. An empty physical-write delta cannot
+replace the exit from the old scope and entry to the new one. -/
+theorem scope_move :
+    let weight := fun (row key : Bool) => if row = key then (1 : Int) else 0
+    let seed := derive weight [false]
+    patch weight seed ⟨[false], [true]⟩ true = 1 ∧
+    patch weight seed ⟨[], []⟩ true = 0 ∧
+    patch weight seed ⟨[], [true]⟩ false = 1 ∧
+    derive weight [true] false = 0 := by
+  decide
+
 theorem rollback (weight : Row → Key → Int) (seed : Bag Key) (d : Delta Row) :
     patch weight (patch weight seed d) ⟨d.added, d.removed⟩ = seed := by
   funext k
