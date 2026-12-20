@@ -33,7 +33,10 @@ impl TransactState {
                 if let Ok(changes) = place_changes(view, def, predicate, Version(*since))?
                     && changes.wholesale.is_none()
                     && changes.expiring.is_empty()
-                    && changes.images.iter().all(|(at, row)| at.0 <= through && (at.0 <= *since || !predicate.matches(row)))
+                    && changes.images.iter().all(|(at, row)| {
+                        rtdb_typed::judge::judge_step::image_in_window(*since, through, at.0)
+                            .is_some_and(|in_window| !in_window || !predicate.matches(row))
+                    })
                     // A redacted address in the prefix is never read again once certified: certify no guard over one.
                     && changes.redacted.is_none()
                 {

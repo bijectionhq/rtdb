@@ -326,6 +326,17 @@ pub fn check_unchanged_basis(predecessor: u64, since: u64) -> Result<(), u64> {
     }
 }
 
+/// Only images in (since, through] can be inspected. A future image invalidates the evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out == None) <==> (through < at),
+        (out == Some(true)) <==> (since < at && at <= through),
+        (out == Some(false)) <==> (at <= since && at <= through),
+))]
+pub fn image_in_window(since: u64, through: u64, at: u64) -> Option<bool> {
+    if at > through { None } else { Some(since < at) }
+}
+
 /// Combines one guard conflict `(at, index)` into the earliest conflict seen so far, breaking
 /// ties by lower guard index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -515,6 +526,9 @@ mod tests {
 
     #[test]
     fn guard_basis_and_fold_select_earliest_conflict_or_first_error() {
+        assert_eq!(image_in_window(3, 5, 3), Some(false));
+        assert_eq!(image_in_window(3, 5, 5), Some(true));
+        assert_eq!(image_in_window(3, 5, 6), None);
         assert_eq!(check_unchanged_basis(5, 5), Ok(()));
         assert_eq!(check_unchanged_basis(5, 4), Ok(()));
         assert_eq!(check_unchanged_basis(5, 6), Err(5));

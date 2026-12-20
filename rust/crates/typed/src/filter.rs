@@ -744,7 +744,7 @@ impl Predicate {
 
     /// The selection an erased row's address must fall in to change an `Unchanged` guard over this predicate once
     /// the erase has removed the row's payload.
-    pub fn erased_addresses(&self) -> ErasedAddresses<'_> { ErasedAddresses { predicate: self, pinned: self.pinned_keys() } }
+    pub fn erased_addresses(&self) -> ErasedAddresses<'_> { ErasedAddresses { predicate: self, pinned: self.pinned_ids() } }
 
     pub fn and(&self, conjunct: Filter) -> Self {
         let filter = match &self.filter {
@@ -809,9 +809,15 @@ impl ErasedAddresses<'_> {
     /// `inherited_erase_touches` treats such a key, rather than reading the selection as unchanged. A pinned key is
     /// always well formed, so the pinned set still excludes it.
     pub fn admits(&self, key: &[u8], valid: &ValidTime) -> bool {
-        rtdb_value::place::split_key(key).is_none_or(|(place, _)| self.predicate.admits_place(place))
-            && self.pinned.as_ref().is_none_or(|keys| keys.contains(key))
-            && self.predicate.valid.admits(valid)
+        if !self.predicate.valid.admits(valid) { return false; }
+        match rtdb_value::place::split_key(key) {
+            Some((place, id)) => self.admits_identity(place, id),
+            None => self.pinned.is_none() || self.predicate.closed_places().is_none(),
+        }
+    }
+
+    pub(crate) fn admits_identity(&self, place: &[u8], id: &[u8]) -> bool {
+        self.predicate.admits_place(place) && self.pinned.as_ref().is_none_or(|ids| ids.contains(id))
     }
 }
 
@@ -873,6 +879,13 @@ mod tests {
         predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"a".to_vec()) });
         assert!(!predicate.erased_addresses().admits(&malformed, &ValidTime::ALWAYS), "a pinned key set holds only well-formed keys");
         assert!(predicate.erased_addresses().admits(&row_key(b"p", b"a"), &ValidTime::ALWAYS));
+        predicate.places.clear();
+        predicate.families.insert(b"p".to_vec());
+        let addresses = predicate.erased_addresses();
+        assert!(addresses.admits(&malformed, &ValidTime::ALWAYS));
+        assert!(addresses.admits(&row_key(b"p\0member", b"a"), &ValidTime::ALWAYS));
+        assert!(!addresses.admits(&row_key(b"p\0member", b"b"), &ValidTime::ALWAYS));
+        assert!(!addresses.admits(&row_key(b"q\0member", b"a"), &ValidTime::ALWAYS));
     }
 
     #[test]

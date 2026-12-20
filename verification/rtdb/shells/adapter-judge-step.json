@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed-memory/src/memory/predecessor.rs"
+      ],
+      "require": {
+        "each indexed position needs its retained entry before a quiet window can be returned": "(?s)fn unchanged_changes\\(.*?for &at in &cuts\\[start\\.\\.\\] \\{\\s*let entry = db\\.history\\.get\\(&at\\)\\.ok_or\\(ChangeError::Unavailable\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
@@ -13,7 +21,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis": "(?s)judge_step::check_unchanged_basis\\(predecessor\\.0, since\\.0\\).*?let selection = indexed\\(predicate, Some\\(since\\)\\)\\?;\\s*if selection\\.registry_changed\\.is_some_and\\(\\|at\\| at <= since \\|\\| at > predecessor\\).*?\\(selection\\.data\\.as_ref\\(\\), selection\\.registry_changed\\)\\s*\\} else \\{ \\(Some\\(predicate\\), None\\) \\};\\s*if predicate\\.valid\\.before_present\\(view\\.time\\) \\{ return Ok\\(Some\\(predecessor\\)\\); \\}\\s*let Some\\(read\\) = data else \\{ return Ok\\(registry_changed\\); \\};.*?view\\.view\\.changes\\(read, since\\).*?let selected = view\\.guard_matcher\\(predicate\\);.*?since < \\*at && selected\\(row\\)\\?.*?\\.chain\\(registry_changed\\)"
+        "indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis": "(?s)judge_step::check_unchanged_basis\\(predecessor\\.0, since\\.0\\).*?let selection = indexed\\(predicate, Some\\(since\\)\\)\\?;\\s*if selection\\.registry_changed\\.is_some_and\\(\\|at\\| at <= since \\|\\| at > predecessor\\).*?\\(selection\\.data\\.as_ref\\(\\), selection\\.registry_changed\\)\\s*\\} else \\{ \\(Some\\(predicate\\), None\\) \\};\\s*if predicate\\.valid\\.before_present\\(view\\.time\\) \\{ return Ok\\(Some\\(predecessor\\)\\); \\}\\s*let Some\\(read\\) = data else \\{ return Ok\\(registry_changed\\); \\};.*?view\\.view\\.changes\\(read, since\\).*?let selected = view\\.guard_matcher\\(predicate\\);.*?judge_step::image_in_window\\(since\\.0, predecessor\\.0, at\\.0\\)\\s*\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*if in_window && selected\\(row\\)\\?.*?\\.chain\\(registry_changed\\)"
       }
     },
     {

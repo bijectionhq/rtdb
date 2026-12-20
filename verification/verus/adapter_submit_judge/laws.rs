@@ -6,12 +6,26 @@
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
     GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowViolation,
-    check_unchanged_basis, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
+    check_unchanged_basis, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
 use vstd::prelude::*;
 
 verus! {
+
+// A complete Stage prefix and the later suffix partition the original image window.
+// A future image cannot serve as a negative result at either cut.
+pub fn stage_and_suffix_partition_images(since: u64, stage: u64, head: u64, at: u64)
+    requires since <= stage, stage <= head,
+{
+    let whole = image_in_window(since, head, at);
+    let prefix = image_in_window(since, stage, at);
+    let suffix = image_in_window(stage, head, at);
+    assert((whole == Some(true)) <==> (prefix == Some(true) || suffix == Some(true)));
+    assert(!(prefix == Some(true) && suffix == Some(true)));
+    assert(at > head ==> whole == None && suffix == None);
+    assert(at <= since ==> whole == Some(false));
+}
 
 // The history window, judged on the assigned time before any guard.
 

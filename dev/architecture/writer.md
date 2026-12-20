@@ -27,6 +27,19 @@ These are separate questions even when their answers refer to the same transacti
 A claim can be durable before its outcome reaches the writer, and a control frame can advance the log without a new row decision.
 The writer derives progress from the queues and folded prefix instead of maintaining parallel counters.
 
+### Typed guard evidence
+
+`PredecessorView::unchanged_changes` follows the change positions recorded by `publish` and retained by `reclaim`.
+A referenced missing entry refuses evidence even if the remaining entries are disjoint.
+`check_staged_guards` and `guard_conflict` share `image_in_window` for the open basis and closed predecessor.
+Stage can omit a certified prefix only under the definition, mask and visibility rules in the writer spec.
+A parsed erased address still carries the ID even for a place family, so the matcher stores pinned IDs once without constructing a place by ID product.
+An unresolved residual remains a possible hit.
+`Absent` judges current live rows, whereas a present `Unchanged` includes changed slices through the assigned instant and stored endpoint crossings.
+Recorded ranks use their authenticated scope and replay recipe, including staged replacements, scoring inputs and continuation.
+A change behind the winner may leave all those observations equal or displace it without modifying its row.
+Neither a preparation nor an interrupted validation establishes an applied receipt.
+
 ### Comparing two physical histories
 
 `System.Multi.NativeHistory` places the same six scoped decisions on an imported stream with offset 40.

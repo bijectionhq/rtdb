@@ -163,11 +163,9 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// Place, pinned id and valid time delimit the observation even when a predecessor supplies
     /// a whole place's change history. Only inspect the residual filter after visibility succeeds.
     fn guard_matcher<'a>(&'a self, predicate: &'a Predicate) -> impl Fn(&Row) -> Result<bool, Refusal> + 'a {
-        let ids = predicate.pinned_ids();
+        let addresses = predicate.erased_addresses();
         move |row| {
-            if !predicate.admits_place(&row.place) || !predicate.valid.admits(&row.valid)
-                || ids.as_ref().is_some_and(|ids| !ids.contains(&row.id))
-            {
+            if !addresses.admits_identity(&row.place, &row.id) || !predicate.valid.admits(&row.valid) {
                 return Ok(false);
             }
             self.require_visible(&predicate.table, row)?;
@@ -332,15 +330,16 @@ fn guard_conflict<V: Predecessor>(
             // from the read's present to it, or a stored one that holds at only one of them.
             let predicate = &Predicate { valid: read.valid.through_commit(view.time), ..read.clone() };
             let changes = view.view.changes(read, since).map_err(retired(index))?;
-            if changes.images.iter().any(|(at, _)| *at > predecessor)
-                || changes.wholesale.into_iter().chain(changes.redacted).any(|at| at > predecessor)
+            if changes.wholesale.into_iter().chain(changes.redacted).any(|at| at > predecessor)
             {
                 return Err(Refusal::EvidenceUnavailable);
             }
             let selected = view.guard_matcher(predicate);
             let mut first = None;
             for (at, row) in &changes.images {
-                if since < *at && selected(row)? {
+                let in_window = judge_step::image_in_window(since.0, predecessor.0, at.0)
+                    .ok_or(Refusal::EvidenceUnavailable)?;
+                if in_window && selected(row)? {
                     first = first.into_iter().chain([*at]).min();
                 }
             }

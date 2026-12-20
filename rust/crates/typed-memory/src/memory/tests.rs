@@ -652,6 +652,39 @@ fn filtered_at(place: &[u8], body: &str) -> Predicate {
 }
 
 #[test]
+fn erased_family_member_retains_the_id_even_when_the_payload_is_gone() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![census_put(b"p\0member", 2, b"unit/other")]);
+    let since = db.head;
+    let pinned = |id| Predicate {
+        table: table(), places: BTreeSet::new(), families: [b"p".to_vec()].into(),
+        valid: ValidSelect::All,
+        filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
+    };
+    apply(&mut db, 3, vec![erase_unit(b"unit/other")]);
+    let erased = db.head;
+    assert!(matches!(unchanged_guard(&mut db, 4, &pinned(1), since), Ok(Evidence::Validated { .. })));
+    assert_eq!(unchanged_guard(&mut db, 5, &pinned(2), since),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(erased) }));
+}
+
+#[test]
+fn a_missing_indexed_change_is_not_a_quiet_window() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let since = db.head;
+    apply(&mut db, 2, vec![census_put(b"one", 1, b"unit/subject")]);
+    let interrupted = db.head;
+    apply(&mut db, 3, vec![census_put(b"two", 2, b"unit/other")]);
+    db.history.remove(&interrupted);
+    assert_eq!(unchanged_guard(&mut db, 4, &filtered_at(b"one", "occupied"), since),
+        Err(Refusal::EvidenceUnavailable));
+}
+
+#[test]
 fn an_erase_at_a_disjoint_place_leaves_a_filtered_unchanged_guard_holding() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -3694,6 +3727,41 @@ fn scoped_vector_pages(
             None => return pages,
         }
     }
+}
+
+#[test]
+fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
+    use rtdb_typed::query::Staged;
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed::model::PLACE)]);
+    let point = |id, vector| put_scoped_vector(scoped_vector(b"one", id, vector, "keep", b""));
+    apply(&mut db, 2, vec![point(1, (0.0, 1.0)), point(2, (-1.0, 0.0))]);
+    let mut query = scoped_vector_query(&[b"one"], Staged::new(vec![], vec![]).unwrap());
+    let Shape::Vector { limit, .. } = &mut query.shape else { unreachable!() };
+    *limit = 1;
+    let scope = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
+    let capture = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope,
+        1 << 20, db.cut().system_time, None)).unwrap();
+    let first = capture(&db);
+    let Answer::Nearest { page, .. } = &first.result.answers[0].answer else { unreachable!() };
+    assert_eq!(page.rows[0].0.0.id, vec![1]);
+    let guard = first.recorded_answers[0].clone().unwrap().guard();
+    let check = |db: &mut MemoryDatabase, time: u8, visibility: &DecisionVisibility| db.submit(&Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+        guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
+    }, [4; 32], visibility, Timestamp(i64::from(time)));
+    let visibility = scope.clone().for_decision();
+    assert_eq!(check(&mut db, 3, &DecisionVisibility::unrestricted()), Err(Refusal::InvalidReadWitness));
+    apply(&mut db, 4, vec![point(2, (-1.0, 1.0))]);
+    assert!(matches!(check(&mut db, 5, &visibility), Ok(Evidence::Validated { .. })));
+    apply(&mut db, 6, vec![point(2, (1.0, 0.0))]);
+    let competitor = db.head;
+    assert_eq!(check(&mut db, 7, &visibility), Err(Refusal::AssertFailed { guard: 0, competitor: Some(competitor) }));
+    let fresh = capture(&db);
+    let Answer::Nearest { page, .. } = &fresh.result.answers[0].answer else { unreachable!() };
+    assert_eq!(page.rows[0].0.0.id, vec![2]);
 }
 
 #[test]
@@ -8865,7 +8933,7 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
         };
         matches!(db.submit(&request, [4; 32], &visibility, Timestamp(9)), Ok(Evidence::Applied { .. }))
     };
-    for (start, stands) in [(7, false), (12, true)] {
+    for (start, stands) in [(7, false), (9, false), (10, true), (12, true)] {
         for absent in [true, false] {
             let (mut db, since) = fresh(vec![slice(1, start, None)]);
             let guard = if absent { Guard::Absent { predicate: present.clone() } }

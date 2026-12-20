@@ -500,6 +500,11 @@ entity WriterState {
 rule AdmitGuardedWrite {
     -- Generic guard admission evaluates Unchanged (against read.QueryClaim) and Absent at the exact order point.
     -- Typed Unchanged and witnessed guards separate committed changes from basis images by version, including changes with the basis's system time.
+    -- Stage and ordering examine images strictly after the original basis and through their own predecessor inclusive.
+    -- A missing indexed change or future image cannot certify a quiet window.
+    -- For intact and erased images a decoded place and pinned id restrict even an open family.
+    -- A matching erased address cannot discharge a residual test whose payload was destroyed.
+    -- Absent asks only about live rows at ordering, while Unchanged includes transient matching writes.
     -- A row expiry remains a comparison against the evaluation time.
     -- The sequencer grants the commit instant and judges it against the admitted window once (TimeWindowFilledAtGrant): the decision never picks it.
     -- Only a grant inside the window decides the write; an early or late grant returns its typed window verdict and takes no position.

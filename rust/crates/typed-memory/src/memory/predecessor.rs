@@ -255,25 +255,13 @@ impl<'a> PredecessorView<'a> {
                 (None, None) => true,
                 _ => false,
             };
-        debug_assert!({
-            let expected: Vec<u64> = db.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
-                .filter(|(_, entry)| entry.changes.contains_key(&predicate.table) || entry.erased.of(&predicate.table).next().is_some())
-                .map(|(&at, _)| at)
-                .collect();
-            let actual: Vec<u64> = if table_unchanged {
-                Vec::new()
-            } else {
-                table_cuts.map(|cuts| cuts[cuts.partition_point(|&at| at <= since)..].to_vec()).unwrap_or_default()
-            };
-            actual == expected
-        });
         if !table_unchanged
             && let Some(cuts) = table_cuts
         {
             let erased_addresses = predicate.erased_addresses();
             let start = cuts.partition_point(|&at| at <= since);
             for &at in &cuts[start..] {
-                let Some(entry) = db.history.get(&at) else { continue };
+                let entry = db.history.get(&at).ok_or(ChangeError::Unavailable)?;
                 if let Some(change) = entry.changes.get(&predicate.table) {
                     changes.images.extend(change.images.iter().filter(|(_, row)| predicate.admits_place(&row.place)).cloned());
                     changes.wholesale = changes.wholesale.or(change.wholesale);
@@ -288,6 +276,18 @@ impl<'a> PredecessorView<'a> {
                 }
             }
         }
+        debug_assert!({
+            let expected: Vec<u64> = db.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
+                .filter(|(_, entry)| entry.changes.contains_key(&predicate.table) || entry.erased.of(&predicate.table).next().is_some())
+                .map(|(&at, _)| at)
+                .collect();
+            let actual: Vec<u64> = if table_unchanged {
+                Vec::new()
+            } else {
+                table_cuts.map(|cuts| cuts[cuts.partition_point(|&at| at <= since)..].to_vec()).unwrap_or_default()
+            };
+            actual == expected
+        });
         if let Some(table) = since_table
             && table.def.def.expires
             && let Some(expiries) = since_state.expiries_by_table.get(&predicate.table)
