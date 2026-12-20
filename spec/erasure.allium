@@ -1136,6 +1136,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A declared-loss successor retries its released predecessor before unlinking its own recorded parent.
 -- Active retirement advances the committed prefix in issuer order on witnessed keeper time without consulting member history floors.
 -- It stops at a missing or mismatched archive, or a resolution whose source erase has yet to retire.
+-- Before discarding the selector, retirement derives the distinct router models from the same whole subjects and exact versions as settlement.
+-- A nonempty set requires an IndexRouters deletion line with its exact count, and an empty set requires no such line.
 -- An entry requires a settled archive matching the issuer, position, admission time, legal deadline and exact family mask.
 -- The keeper-witnessed lower bound must strictly exceed the witness window and recorded in-flight deadline and reach the decision lease plus skew.
 -- Retirement records chain the preceding digest with the issuer, exact erase cut, family mask and sorted distinct closed-unit digests.

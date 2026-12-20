@@ -7,6 +7,7 @@ use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_log::Witnessed;
+use rtdb_typed::purge::{StoreSurface, SurfaceState};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, unit_digest::PurgedGenerations};
@@ -244,6 +245,15 @@ fn settled_mask(
     {
         return None;
     }
+    // The mask still names the training units here. Once retired, the
+    // archive alone cannot distinguish an omitted line from zero work.
+    let models = subjects.reach(&rtdb_index::generation::router_models_table());
+    let routers = archive.evidence.surfaces.iter().find(|line| line.surface == StoreSurface::IndexRouters);
+    match (models, routers) {
+        (None, None) => {}
+        (Some(models), Some(line)) if line.state == SurfaceState::Deleted && line.deleted == models.len() as u64 => {}
+        _ => return None,
+    }
     let mask = erase_ledger::family_mask_digest(issuer, &entry.units, subjects);
     (archive.evidence.family_mask_digest == Some(mask)).then_some(mask)
 }
@@ -323,7 +333,7 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
+    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, SurfaceLine};
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 
     const WINDOWS: RetirementWindows = RetirementWindows {
@@ -372,6 +382,28 @@ mod tests {
         archive.evidence.surfaces[0].state = SurfaceState::Punctured;
         archive.evidence.durable_settlement.as_mut().unwrap().key_shredded_positions.clear();
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
+    }
+
+    #[test]
+    fn retirement_preserves_the_mask_until_every_router_is_counted() {
+        let issuer = Uuid::from_u128(1);
+        let (mut entry, mut archive) = archived(issuer, 8);
+        let models = rtdb_index::generation::router_models_table();
+        entry.tables.push((models.clone(), 1));
+        let subjects = ErasedSubjects {
+            t_e: entry.t_e, version: 8, versions: Default::default(),
+            tables: [(models, [(rtdb_value::id::Iid([2; 16]), 0)].into())].into(),
+        };
+        let digest = erase_ledger::family_mask_digest(issuer, &entry.units, &subjects);
+        archive.evidence.family_mask_digest = Some(digest);
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
+        archive.evidence.surfaces.push(SurfaceLine {
+            surface: StoreSurface::IndexRouters, state: SurfaceState::Deleted, deleted: 2, punctured: 0,
+            digest: [3; 32], settled: Some(Timestamp(20)),
+        });
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
+        archive.evidence.surfaces.last_mut().unwrap().deleted = 1;
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), Some(digest));
     }
 
     #[test]

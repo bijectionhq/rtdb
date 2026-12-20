@@ -179,7 +179,10 @@ impl<'a> ErasureRecords<'a> {
         if !evidence.audited_masks.contains(&family_mask_digest) {
             return Ok(Settlement::Pending);
         }
-        let Some(routers) = self.retired_routers(position, entry, &evidence).await? else { return Ok(Settlement::Pending) };
+        let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
+        let Some(routers) = evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys()) else {
+            return Ok(Settlement::Pending);
+        };
         let kept_totals = entry.kept_totals.clone();
         let settlement = durable_settlement(position, &evidence, receipt.as_ref().map(|(receipt, _)| receipt));
         let mut purge = MemberPurge::read(self, position, evidence).await?;
@@ -216,16 +219,6 @@ impl<'a> ErasureRecords<'a> {
                 .filter_map(|at| read.get(at).map(|(_, progress)| (*at, progress.clone()))).collect();
             (receipt, later)
         }))
-    }
-
-    async fn retired_routers(
-        &self, position: u64, entry: &Entry, evidence: &EraseEvidence,
-    ) -> Result<Option<BTreeSet<RouterRetirement>>> {
-        let models = rtdb_index::generation::router_models_table();
-        if !entry.tables.iter().any(|(table, _)| *table == models) { return Ok(Some(Default::default())); }
-        let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
-        let models = subjects.reach(&models).unwrap_or_default();
-        Ok(evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys()))
     }
 }
 
