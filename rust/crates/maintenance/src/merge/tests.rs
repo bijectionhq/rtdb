@@ -1962,6 +1962,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         let merged = outputs.pop().unwrap().finish(&memory, &cancellation)?;
         let normalized = merged.normalize_with_target(&table, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
         assert_eq!(normalized.format, DataFormat::Parquet);
+        assert_eq!(normalized.summary.metadata.as_ref().unwrap().data_format, Some(rtdb_format::trie::proto::trie_metadata::Encoding::Parquet as i32));
         assert!(normalized.run_index.is_none());
         assert_eq!(normalized.zone_maps.pages.len(), 1);
 

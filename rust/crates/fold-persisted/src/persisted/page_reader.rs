@@ -103,6 +103,9 @@ fn event_batch_iids_sorted(events: &EventBatch) -> bool {
 
 /// Immutable decoded trie metadata + page bounds cached inside `DecodedBatchCache`.
 struct ResidentKeyedMetadata {
+    data_format: rtdb_format::DataFormat,
+    data_key: ObjectKey,
+    data_digest: Option<[u8; 32]>,
     file: Arc<MetadataFile>,
     point: Option<Arc<PointDirectory>>,
     pages: Arc<[KeyedPage]>,
@@ -469,6 +472,7 @@ impl PageReader {
 
     pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
         let mut reader = Self::new(storage, trie.data_key());
+        reader.known_format = trie.data_format.or(reader.known_format);
         reader.published_digest = trie.data.expected.as_ref().map(|object| object.sha256);
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
         if reader.known_format.is_none() && (trie.key.level() == 0 || trie.run_index.is_some()) {
@@ -481,6 +485,8 @@ impl PageReader {
     /// Already-opened Arrow directories, L0/warm Arrow tries, and explicit `.arrow`/`.parquet` keys
     /// resolve with zero I/O; content-addressed `~objects/...` cold runs peek the leading 6-byte magic.
     pub async fn detect_format(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_format::DataFormat> {
+        #[cfg(test)]
+        FORMAT_DETECTIONS.with(|calls| calls.set(calls.get() + 1));
         if self.opened.is_some() {
             return Ok(rtdb_format::DataFormat::ArrowIpc);
         }
@@ -1980,12 +1986,18 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
     Ok(pages.into_values().collect())
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static FORMAT_DETECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl KeyedTrie {
     pub(crate) async fn open(
         storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
     ) -> Result<Self> {
         let meta_key = trie.metadata_key();
         let meta_digest = trie.metadata_file.expected.as_ref().map(|expected| expected.sha256);
+        let mut file = PageReader::for_trie(storage, trie)?;
 
         if let (Some(digest), Some(length)) = (meta_digest, trie.metadata_file_size) {
             let fp = metadata_cache_fingerprint(&digest, length);
@@ -1997,6 +2009,9 @@ impl KeyedTrie {
                     cached.lease.admits(storage, &meta_key)
                         && cached.object_digest == digest
                         && cached.length == length
+                        && cached.data_key == file.key
+                        && cached.data_digest == file.published_digest
+                        && file.known_format.is_none_or(|format| format == cached.data_format)
                 },
             ) {
                 storage.record_decoded_hit();
@@ -2011,9 +2026,8 @@ impl KeyedTrie {
                     point: opened_point,
                     _reservation: caller_charge,
                 };
-                let mut file = PageReader::for_trie(storage, trie)?;
-                let require_directory = !file.is_parquet_data(memory).await?;
-                file = file.with_metadata(&metadata, require_directory, memory)?;
+                file.known_format = Some(cached.data_format);
+                file = file.with_metadata(&metadata, cached.data_format == rtdb_format::DataFormat::ArrowIpc, memory)?;
                 let membership = cached.point.as_ref()
                     .and_then(|point| MembershipReader::new(meta_key, cached.length, point, Some(digest)));
                 return Ok(Self { membership, file, pages: Arc::clone(&cached.pages), _metadata: metadata });
@@ -2054,6 +2068,11 @@ impl KeyedTrie {
                     .saturating_add(pages_bytes);
                 let decoded: Vec<_> = decoded.into_iter().flatten().collect();
                 let caller_charge = memory.reserve_with_backing(charge_bytes - decoded_bytes, decoded.into_iter())?;
+                let data_format = match file.known_format {
+                    Some(format) => format,
+                    None => file.detect_format(memory).await?,
+                };
+                file.known_format = Some(data_format);
                 if let Some(decoded_lease) = decoded_lease {
                     let cache_bytes = charge_bytes
                         .max(1)
@@ -2061,6 +2080,9 @@ impl KeyedTrie {
                     if cache_bytes <= cache_limit {
                         decoded_lease.publish(storage, &meta_key, || {
                             let resident = Arc::new(ResidentKeyedMetadata {
+                                data_format,
+                                data_key: file.key.clone(),
+                                data_digest: file.published_digest,
                                 file: Arc::clone(&file_meta),
                                 point: point_dir.as_ref().map(Arc::clone),
                                 pages: Arc::clone(&pages),
@@ -2083,9 +2105,7 @@ impl KeyedTrie {
                     point: opened_point,
                     _reservation: caller_charge,
                 };
-                let mut file = PageReader::for_trie(storage, trie)?;
-                let require_directory = !file.is_parquet_data(memory).await?;
-                file = file.with_metadata(&metadata, require_directory, memory)?;
+                file = file.with_metadata(&metadata, data_format == rtdb_format::DataFormat::ArrowIpc, memory)?;
                 let membership = point_dir.as_ref()
                     .and_then(|point| MembershipReader::new(meta_key, length, point, Some(digest)));
                 return Ok(Self { membership, file, pages, _metadata: metadata });
@@ -2094,7 +2114,6 @@ impl KeyedTrie {
 
         let metadata = read_metadata(storage, meta_key.clone(), Some(trie), memory).await?;
         let pages = extract_keyed_pages(&metadata.file)?;
-        let mut file = PageReader::for_trie(storage, trie)?;
         let require_directory = trie.metadata_file_size.is_some() && !file.is_parquet_data(memory).await?;
         file = file.with_metadata(&metadata, require_directory, memory)?;
         let membership = metadata.point.as_ref()
@@ -3479,11 +3498,9 @@ pub(in crate::persisted) mod audit_sink_tests {
         assert_eq!(after_purge.resident_bytes, 0);
     }
 
-    #[tokio::test]
-    async fn sealed_parquet_cold_run_reads_through_buffer_pool_and_page_reader() {
+    async fn sealed_parquet_fixture() -> (Arc<BufferPool>, Arc<MemoryBudget>, rtdb_catalog::proto::publication::File) {
         use rtdb_catalog::proto::publication;
         use rtdb_format::{
-            DataFormat,
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},
             metadata::MetadataBuilder,
@@ -3551,7 +3568,7 @@ pub(in crate::persisted) mod audit_sink_tests {
         let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_layout::FIXED, meta_bytes.into()).await.unwrap();
 
         let trie_key = TrieKey::new(2, Some(CivilDate::from_epoch_day(10).unwrap()), vec![], Version(5)).unwrap();
-        let trie = CatalogTrie::published(&publication::File {
+        let descriptor = publication::File {
             data: Some(publication::PhysicalObject {
                 name: Some(data_name.history_name().into()),
                 sha256: Some(stored_data.sha256.to_vec()),
@@ -3568,9 +3585,43 @@ pub(in crate::persisted) mod audit_sink_tests {
             }),
             trie_key: Some(trie_key.to_string()),
             ..Default::default()
-        })
-        .unwrap();
+        };
+        (pool, memory, descriptor)
+    }
 
+    #[tokio::test]
+    async fn warm_keyed_open_reuses_tagged_and_detected_parquet_without_reads() {
+        use rtdb_format::DataFormat;
+        let slug = TableSlug::recorded("public$cold").unwrap();
+        for tagged in [true, false] {
+            let (pool, memory, mut descriptor) = sealed_parquet_fixture().await;
+            if tagged {
+                let mut metadata = rtdb_format::trie::proto::TrieMetadata::default();
+                metadata.record_format(DataFormat::Parquet);
+                descriptor.summary.get_or_insert_default().metadata = Some(metadata);
+            }
+            let trie = CatalogTrie::published(&descriptor).unwrap();
+            assert_eq!(trie.data_format, tagged.then_some(DataFormat::Parquet));
+            FORMAT_DETECTIONS.set(0);
+            let first = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
+            assert_eq!(first.file.known_format, Some(DataFormat::Parquet));
+            assert_eq!(FORMAT_DETECTIONS.get(), usize::from(!tagged));
+            let misses = pool.budget().misses();
+            let hits = pool.budget().decoded_cache_stats().hits;
+            FORMAT_DETECTIONS.set(0);
+            let warm = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
+            assert_eq!(warm.file.known_format, Some(DataFormat::Parquet));
+            assert_eq!(FORMAT_DETECTIONS.get(), 0);
+            assert_eq!(pool.budget().misses(), misses);
+            assert_eq!(pool.budget().decoded_cache_stats().hits, hits + 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn sealed_parquet_cold_run_reads_through_buffer_pool_and_page_reader() {
+        use rtdb_format::DataFormat;
+        let (pool, memory, descriptor) = sealed_parquet_fixture().await;
+        let trie = CatalogTrie::published(&descriptor).unwrap();
         let reader = PageReader::for_trie(&pool, &trie).unwrap();
         assert_eq!(reader.detect_format(&memory).await.unwrap(), DataFormat::Parquet);
         let (event_file, _res) = reader.open_event_file(&memory).await.unwrap();

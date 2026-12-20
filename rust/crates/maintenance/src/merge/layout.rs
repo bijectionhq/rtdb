@@ -427,7 +427,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
         pages: output.zone_maps,
     };
     let iids = output.metadata.iid_prefixes();
-    let (metadata, run_index, details) = match format {
+    let (metadata, run_index, mut details) = match format {
         DataFormat::ArrowIpc => {
             let directory_pages = PageDirectory::capture(&mut data.open().map_err(crate::invalid)?, memory)?
                 .with_zone_maps(zone_maps.clone())?;
@@ -449,6 +449,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
             (metadata, None, details)
         }
     };
+    details.record_format(format);
     let summary = rtdb_catalog::proto::publication::Summary {
         metadata: Some(details),
         earliest_retry_horizon: output.earliest_retry_horizon.map(|time| time.0),

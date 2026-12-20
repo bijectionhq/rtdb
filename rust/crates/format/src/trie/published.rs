@@ -1,6 +1,17 @@
 //! A published object's physical identity, as a trie's catalog entry records it.
 
 use super::proto;
+use crate::DataFormat;
+
+impl proto::TrieMetadata {
+    pub fn record_format(&mut self, format: DataFormat) {
+        use proto::trie_metadata::Encoding;
+        self.data_format = Some(match format {
+            DataFormat::ArrowIpc => Encoding::ArrowIpc,
+            DataFormat::Parquet => Encoding::Parquet,
+        } as i32);
+    }
+}
 
 impl From<rtdb_value::position::PhysicalObjectVersion> for proto::PublishedObjectVersion {
     fn from(object: rtdb_value::position::PhysicalObjectVersion) -> Self {

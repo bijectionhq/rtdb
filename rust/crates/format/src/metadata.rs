@@ -553,6 +553,7 @@ impl MetadataBuilder {
             return Err(invalid("Valid-time grain must be positive"));
         }
         let metadata = crate::trie::proto::TrieMetadata {
+            data_format: None,
             temporal_metadata: (self.row_count > 0).then(|| crate::catalog_time::coarsened(self.temporal, valid_time_grain_micros)), row_count: Some(self.row_count),
         };
         let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;

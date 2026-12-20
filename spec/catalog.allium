@@ -1,4 +1,6 @@
 -- allium: 3
+-- Flush and compaction record the data encoding in the published trie summary.
+-- A cold run retaining its publication source retains the same encoding.
 -- A prepared publication binds each derived object to the builder's ledger mark once.
 -- Adding the writer's erase witness preserves that mark.
 -- A publication waiting across a checkpoint may borrow a resident table body only under the current table name, authenticated page, lineage, codec and masks.

@@ -109,6 +109,7 @@ impl ForkCap {
 pub struct CatalogTrie {
     pub key: TrieKey,
     pub data_file_size: i64,
+    pub data_format: Option<rtdb_format::DataFormat>,
     pub metadata: Option<trie_pb::TrieMetadata>,
     pub metadata_file_size: Option<u64>,
     pub run_index: Option<RunIndexRef>,
@@ -268,8 +269,17 @@ impl CatalogTrie {
         let sections = TrieSections::of(descriptor)?;
         let unit_filter = descriptor.unit_filter.as_deref().map(Arc::from);
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
+        let metadata = descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone());
+        let data_format = metadata.as_ref().and_then(|meta| meta.data_format).map(|tag| {
+            use trie_pb::trie_metadata::Encoding;
+            match Encoding::try_from(tag) {
+                Ok(Encoding::ArrowIpc) => Ok(rtdb_format::DataFormat::ArrowIpc),
+                Ok(Encoding::Parquet) => Ok(rtdb_format::DataFormat::Parquet),
+                Err(_) => Err(invalid("Unknown published data format")),
+            }
+        }).transpose()?;
         Ok(Self {
-            key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
+            key, data_file_size, data_format, metadata,
             metadata_file_size, run_index, data, metadata_file, owner_view, derived, sections, unit_filter, unit_set,
             first: None, fork_cap: None, owned: None, iids,
         })
@@ -289,9 +299,12 @@ impl CatalogTrie {
             &entry.data_key,
             entry.trie_key.through().0,
         );
-        let view = match &entry.source {
-            Some(source) => Self::published(&source.file()?)?.data.view,
-            None => None,
+        let (view, data_format) = match &entry.source {
+            Some(source) => {
+                let trie = Self::published(&source.file()?)?;
+                (trie.data.view, trie.data_format)
+            }
+            None => (None, None),
         };
         let (data_key, data_view, data_expected) = match view {
             Some(view) => {
@@ -328,6 +341,7 @@ impl CatalogTrie {
         Ok(Self {
             key: entry.trie_key.clone(),
             data_file_size,
+            data_format,
             metadata: None,
             metadata_file_size: entry.meta_byte_len.filter(|size| *size > 0),
             run_index: None,

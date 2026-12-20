@@ -40,6 +40,11 @@ message TemporalMetadata {
 }
 
 message TrieMetadata {
+    enum Encoding {
+        ARROW_IPC = 0;
+        PARQUET = 1;
+    }
+    optional Encoding data_format = 3;
     optional TemporalMetadata temporal_metadata = 1;
     optional int64 row_count = 2 [default = 0];
     reserved 8;

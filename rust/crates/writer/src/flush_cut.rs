@@ -291,6 +291,7 @@ pub(crate) async fn write_l0(
     let (first_valid_from, last_valid_from) = covered.valid_from_range();
     let (first_valid_to, last_valid_to) = covered.valid_to_range();
     let (first_system_from, last_system_from) = covered.system_from_range();
+    summary.record_format(rtdb_format::DataFormat::ArrowIpc);
     summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(TemporalMetadata {
         min_valid_from: Some(first_valid_from.0),
         max_valid_from: Some(last_valid_from.0),
@@ -579,6 +580,7 @@ mod tests {
             Some(2),
         );
         let summary = record.wire().outputs[0].summary.as_ref().unwrap();
+        assert_eq!(summary.metadata.as_ref().unwrap().data_format, Some(rtdb_format::trie::proto::trie_metadata::Encoding::ArrowIpc as i32));
         assert_eq!(
             summary.positions,
             Some(publication::PositionRange {
