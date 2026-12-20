@@ -1031,7 +1031,12 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Split reservations are forks of the verified source, moves keep the database identity and router detachment never removes a custody edge.
 -- The create-only entry freezes the issuer and recursive custody closure, including a child released before the first observation.
 -- Enumerate each reached parent once, even after manifest disposal, assuming complete listing of immutable keys present when traversal starts.
--- Refuse on unreadable evidence, repeated continuation, more than MAX_CLOSURE_MEMBERS distinct identities or more than twice that many LIST calls.
+-- Keep pending and visited identities disjoint, moving a parent before its first page and ignoring edges into either set.
+-- Spend at most 2 * MAX_CLOSURE_MEMBERS physical LIST calls of at most 128 entries, including empty pages.
+-- Reserve one call per pending parent, refusing before a continuation or a new identity would consume another parent's reservation.
+-- Unreadable evidence, malformed keys, oversized pages, immediate continuation repetition and exhausted reservations refuse the entire walk.
+-- No partial scope can seal an entry or establish absence.
+-- Each new scan starts at the root, including after failure or a change of winner.
 -- Concurrent births can join this scan or a subsequent claim and still inherit the committed family mask.
 -- The worker carries the historical identities separately from readable catalogs.
 -- An absent image alone cannot classify a new claim as retired.
@@ -1173,7 +1178,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The prepared proposal keeps the full issuer-first Log sequence with strictly increasing remaining database IDs.
 -- Only after checking that sequence, the original medium and the independent entry against the winning proposal may publication omit the IDs already named by the discharge map.
 -- Atomically replace that proposal with its discharges, additional reviewed IDs in order and the original lines.
--- On reopen restore the issuer first and sort the union of the other members and additional reviews without suppressing duplicates.
+-- On reopen require the issuer discharge and restore the issuer first, merging the other ordered member keys and additional reviews without suppressing duplicates.
 -- Refuse unordered extras, overlap, duplicates or any disagreement with the original Log line.
 -- This reduction never pays a later cut or removes an edge, including after a changed parent or a delayed link write.
 -- A malformed or duplicate inventory refuses decoding, while pending or undated work cannot settle.

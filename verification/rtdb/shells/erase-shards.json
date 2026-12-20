@@ -1,10 +1,16 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/unit-store/src/unit_store.rs"],
+      "require": {
+        "the store rejects oversized pages and immediate cursor repetition": "(?s)fn list_page[(].*?page[.]entries[.]len[(][)] > limit [|][|] page[.]next[.]as_ref[(][)][.]is_some_and[(][|]next[|] Some[(]next[)] == after[)].*?return Err[(]Error::InvalidInventory"
+      }
+    },
+    {
       "paths": ["rust/crates/lineage/src/lineage.rs"],
       "require": {
         "custody precedes both live indexes": "(?s)fn finish_child_edit[(].*?ChildChange::Link[(]born[)] => .*?child_entry[(]parent, CUSTODY, child[)][?][.]write.*?[.]await[?];.*?loss[.]write.*?entry[.]write",
-        "the historical closure charges LIST and bounds admission before enqueue": "(?s)fn descendants[(].*?2 [*] MAX_CLOSURE_MEMBERS.*?while let Some[(]parent[)] = pending[.]pop[(][)].*?CUSTODY.*?pages[.]checked_sub[(]1[)][.]ok_or_else[(]reach_limit[)][?].*?store[.]list_page.*?seen[.]contains[(]&child[)].*?seen[.]len[(][)] == MAX_CLOSURE_MEMBERS.*?return Err[(]reach_limit[(][)][)].*?seen[.]insert[(]child[)];.*?pending[.]push[(]child[)];"
+        "each queued custody parent reserves one physical LIST": "(?s)fn descendants[(].*?custody_scope[(]store, database, 2 [*] MAX_CLOSURE_MEMBERS[)].*?while let Some[(]parent[)] = pending[.]pop_first[(][)].*?visited[.]insert[(]parent[)];.*?CUSTODY.*?if pages <= pending[.]len[(][)] [{] return Err[(]reach_limit[(][)][)].*?pages -= 1;.*?store[.]list_page.*?visited[.]contains[(]&child[)] [|][|] pending[.]contains[(]&child[)].*?if pending[.]len[(][)] == pages [{] return Err[(]reach_limit[(][)][)].*?pending[.]insert[(]child[)];.*?visited[.]remove[(]&database[)]"
       }
     },
     {

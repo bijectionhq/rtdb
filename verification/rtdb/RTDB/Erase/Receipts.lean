@@ -568,58 +568,219 @@ inductive Descends (history : List CustodyEvent) (issuer : Nat) : Nat → Prop w
   | step {parent child : Nat} : Descends history issuer parent →
       CustodyEvent.registered parent child ∈ history → Descends history issuer child
 
-/-- A completed walk. Each page sequence must include the immutable keys already
-present at the start of the walk. Concurrent births may add names. Failed or
-over-budget reads cannot take the visit transition. The queue retains only new ids. -/
-inductive Walk (history : List CustodyEvent) : List Nat → List Nat → List Nat → Prop where
-  | done (seen : List Nat) : Walk history [] seen seen
-  | visit {parent : Nat} {pending seen listed fresh scope : List Nat}
-      (read : ∀ child, CustodyEvent.registered parent child ∈ history → child ∈ listed)
-      (enqueue : ∀ child ∈ listed, child ∈ seen ∨ child ∈ pending ∨ child ∈ fresh)
-      (rest : Walk history (fresh ++ pending) (parent :: seen) scope) :
-      Walk history (parent :: pending) seen scope
+/-- A page contributes only names outside both sets. Insert also collapses
+repeat observations within the page sequence. -/
+private def additions (known : List Nat) : List Nat → List Nat
+  | [] => []
+  | child :: rest =>
+    if child ∈ known then additions known rest else (additions known rest).insert child
 
-def Scanned (history : List CustodyEvent) (issuer : Nat) (scope : List Nat) : Prop :=
-  Walk history [issuer] [] scope
+private theorem mem_additions (db : Nat) (known listed : List Nat) :
+    db ∈ additions known listed ↔ db ∈ listed ∧ db ∉ known := by
+  induction listed with
+  | nil => simp [additions]
+  | cons child rest ih =>
+    by_cases old : child ∈ known
+    · by_cases same : db = child
+      · subst db
+        simp [additions, old, ih]
+      · simp [additions, old, ih, same]
+    · simp only [additions, if_neg old, List.mem_insert_iff, ih, List.mem_cons]
+      by_cases same : db = child
+      · subst db
+        simp [old]
+      · simp [same]
 
-private theorem walk_closed {history : List CustodyEvent} {pending seen scope : List Nat}
-    (walk : Walk history pending seen scope) :
+/-- LIST must include edges present at start and may see registrations up to
+finish. Permutation abstracts the choice of the next parent, never membership.
+Each completed parent uses a first page and possibly more continuations. -/
+inductive Walk (start finish : List CustodyEvent) : List Nat → List Nat → List Nat → Nat → Prop where
+  | done (seen : List Nat) : Walk start finish [] seen seen 0
+  | visit {parent cost : Nat} {pending seen listed next scope first : List Nat}
+      {more : List (List Nat)}
+      (bounded : ∀ page ∈ first :: more, page.length ≤ 128)
+      (contents : listed = (first :: more).flatten)
+      (read : ∀ child, CustodyEvent.registered parent child ∈ start → child ∈ listed)
+      (sound : ∀ child ∈ listed, CustodyEvent.registered parent child ∈ finish)
+      (order : next.Perm (additions (parent :: (seen ++ pending)) listed ++ pending))
+      (rest : Walk start finish next (parent :: seen) scope cost) :
+      Walk start finish (parent :: pending) seen scope (cost + more.length + 1)
+
+def Scanned (history later : List CustodyEvent) (issuer : Nat) (scope : List Nat) : Prop :=
+  ∃ cost, Walk history (history ++ later) [issuer] [] scope cost ∧ cost ≤ 2 * 262144
+
+/-- Charging a continuation against the reservation of a queued parent
+could never yield a complete scan within budget. -/
+theorem custody_reservation {start finish : List CustodyEvent} {pending seen scope : List Nat}
+    {cost : Nat} (walk : Walk start finish pending seen scope cost) :
+    pending.length ≤ cost ∧ scope.length ≤ seen.length + cost := by
+  induction walk with
+  | done => simp
+  | visit _ _ _ _ order _ ih =>
+    have lengths := order.length_eq
+    simp only [List.length_append, List.length_cons] at lengths ih ⊢
+    omega
+
+private theorem additions_unique (known listed : List Nat) : (additions known listed).Nodup := by
+  induction listed with
+  | nil => exact List.nodup_nil
+  | cons child rest ih =>
+    by_cases old : child ∈ known
+    · simpa only [additions, if_pos old] using ih
+    rw [additions, if_neg old]
+    by_cases repeatName : child ∈ additions known rest
+    · rwa [List.insert_of_mem repeatName]
+    · rw [List.insert_of_not_mem repeatName, List.nodup_cons]
+      exact ⟨repeatName, ih⟩
+
+private theorem walk_unique {start finish : List CustodyEvent} {pending seen scope : List Nat}
+    {cost : Nat} (walk : Walk start finish pending seen scope cost)
+    (queue : pending.Nodup) (visited : seen.Nodup)
+    (apart : ∀ db ∈ pending, db ∉ seen) : scope.Nodup := by
+  induction walk with
+  | done => exact visited
+  | @visit parent cost pending seen listed next scope first more bounded contents read sound order rest ih =>
+    obtain ⟨absent, tail⟩ := List.nodup_cons.mp queue
+    apply ih
+    · apply order.nodup_iff.mpr
+      refine List.pairwise_append.mpr ⟨additions_unique _ _, tail, ?_⟩
+      intro a fresh b waiting eq
+      subst b
+      exact ((mem_additions _ _ _).mp fresh).2
+        (List.mem_cons_of_mem _ (List.mem_append.mpr (.inr waiting)))
+    · exact List.nodup_cons.mpr ⟨apart parent (by simp), visited⟩
+    · intro db h prior
+      rcases List.mem_append.mp (order.mem_iff.mp h) with fresh | waiting
+      · apply ((mem_additions _ _ _).mp fresh).2
+        rcases List.mem_cons.mp prior with same | old
+        · exact List.mem_cons.mpr (.inl same)
+        · exact List.mem_cons_of_mem _ (List.mem_append.mpr (.inl old))
+      · rcases List.mem_cons.mp prior with same | old
+        · exact absent (same ▸ waiting)
+        · exact apart db (List.mem_cons_of_mem _ waiting) old
+
+theorem custody_unique {history later : List CustodyEvent} {issuer : Nat} {scope : List Nat}
+    (scan : Scanned history later issuer scope) : scope.Nodup := by
+  obtain ⟨_, walk, _⟩ := scan
+  exact walk_unique walk (by simp) (by simp) (by simp)
+
+private theorem walk_closed {history finish : List CustodyEvent} {pending seen scope : List Nat}
+    {cost : Nat} (walk : Walk history finish pending seen scope cost) :
     (∀ db ∈ pending, db ∈ scope) ∧ (∀ db ∈ seen, db ∈ scope) ∧
     (∀ parent ∈ scope, parent ∈ seen ∨
       ∀ child, CustodyEvent.registered parent child ∈ history → child ∈ scope) := by
   induction walk with
   | done seen => exact ⟨by simp, fun _ h => h, fun _ h => Or.inl h⟩
-  | @visit parent pending seen listed fresh scope read enqueue rest ih =>
+  | @visit parent cost pending seen listed next scope first more bounded contents read sound order rest ih =>
     obtain ⟨queued, visited, closed⟩ := ih
+    have waiting : ∀ db ∈ pending, db ∈ scope :=
+      fun db h => queued db (order.mem_iff.mpr (List.mem_append.mpr (.inr h)))
     refine ⟨?_, fun db h => visited db (List.mem_cons_of_mem _ h), ?_⟩
     · intro db h
       rcases List.mem_cons.mp h with rfl | tail
       · exact visited _ (by simp)
-      · exact queued db (List.mem_append.mpr (.inr tail))
+      · exact waiting db tail
     · intro db h
       rcases closed db h with prior | complete
-      · rcases List.mem_cons.mp prior with rfl | prior
-        · right
+      · rcases List.mem_cons.mp prior with eq | prior
+        · subst db
+          right
           intro child edge
-          rcases enqueue child (read child edge) with old | waiting | newChild
-          · exact visited child (List.mem_cons_of_mem _ old)
-          · exact queued child (List.mem_append.mpr (.inr waiting))
-          · exact queued child (List.mem_append.mpr (.inl newChild))
+          by_cases known : child ∈ parent :: (seen ++ pending)
+          · simp only [List.mem_cons, List.mem_append] at known
+            rcases known with same | old | queuedAlready
+            · exact visited child (List.mem_cons.mpr (.inl same))
+            · exact visited child (List.mem_cons_of_mem _ old)
+            · exact waiting child queuedAlready
+          · exact queued child (order.mem_iff.mpr (List.mem_append.mpr
+              (.inl ((mem_additions _ _ _).mpr ⟨read child edge, known⟩))))
         · exact Or.inl prior
       · exact Or.inr complete
 
-theorem historical_member_reviewed {history : List CustodyEvent} {issuer child : Nat}
+private theorem walk_sound {start finish : List CustodyEvent} {pending seen scope : List Nat}
+    {issuer cost : Nat} (walk : Walk start finish pending seen scope cost)
+    (reachable : ∀ db ∈ pending, Descends finish issuer db)
+    (prior : ∀ db ∈ seen, Descends finish issuer db) :
+    ∀ db ∈ scope, Descends finish issuer db := by
+  induction walk with
+  | done => exact prior
+  | @visit parent cost pending seen listed next scope first more bounded contents read sound order rest ih =>
+    have here := reachable parent (by simp)
+    apply ih
+    · intro db h
+      rcases List.mem_append.mp (order.mem_iff.mp h) with fresh | waiting
+      · exact Descends.step here (sound db ((mem_additions _ _ _).mp fresh).1)
+      · exact reachable db (List.mem_cons_of_mem _ waiting)
+    · intro db h
+      rcases List.mem_cons.mp h with rfl | old
+      · exact here
+      · exact prior db old
+
+theorem custody_interval {history later : List CustodyEvent} {issuer : Nat} {scope : List Nat}
+    (scan : Scanned history later issuer scope) :
+    (∀ db, Descends history issuer db → db ∈ scope) ∧
+    (∀ db ∈ scope, Descends (history ++ later) issuer db) ∧ scope.length ≤ 524288 := by
+  obtain ⟨cost, walk, budget⟩ := scan
+  obtain ⟨queued, _, closed⟩ := walk_closed walk
+  refine ⟨?_, walk_sound walk ?_ (by simp), ?_⟩
+  · intro db path
+    induction path with
+    | root => exact queued issuer (by simp)
+    | @step parent child _ edge ih =>
+      exact ((closed parent ih).resolve_left (by simp)) child edge
+  · intro db h
+    obtain rfl := List.mem_singleton.mp h
+    exact .root
+  · have size := (custody_reservation walk).2
+    simp only [List.length_nil] at size
+    omega
+
+/-- Detach, release, reordered registrations and repeated late writes with the
+same edge set are indistinguishable to every future descendant query. -/
+theorem custody_extension {left right : List CustodyEvent}
+    (same : ∀ p c, CustodyEvent.registered p c ∈ left ↔ CustodyEvent.registered p c ∈ right)
+    (later : List CustodyEvent) (issuer db : Nat) :
+    Descends (left ++ later) issuer db ↔ Descends (right ++ later) issuer db := by
+  have edges : ∀ p c, CustodyEvent.registered p c ∈ left ++ later ↔
+      CustodyEvent.registered p c ∈ right ++ later := by
+    intro p c
+    simp only [List.mem_append, same]
+  constructor
+  · intro path
+    induction path with
+    | root => exact .root
+    | step _ edge ih => exact .step ih ((edges _ _).mp edge)
+  · intro path
+    induction path with
+    | root => exact .root
+    | step _ edge ih => exact .step ih ((edges _ _).mpr edge)
+
+theorem stable_custody_exact {history : List CustodyEvent} {issuer : Nat} {scope : List Nat}
+    (scan : Scanned history [] issuer scope) (db : Nat) :
+    db ∈ scope ↔ Descends history issuer db := by
+  obtain ⟨complete, sound, _⟩ := custody_interval scan
+  exact ⟨fun h => by simpa using sound db h, complete db⟩
+
+theorem custody_nonempty_control :
+    Scanned [.registered 1 2, .released 2] [] 1 [2, 1] ∧
+    ¬ Scanned [.registered 1 2, .released 2] [] 1 [1] := by
+  constructor
+  · refine ⟨2, ?_, by decide⟩
+    refine Walk.visit (first := [2, 2]) (more := []) (cost := 1) (listed := [2, 2]) (next := [2])
+      (by simp) rfl (by simp) (by simp) (.refl _) ?_
+    exact Walk.visit (first := []) (more := []) (cost := 0) (listed := []) (next := [])
+      (by simp) rfl (by simp) (by simp) (.refl _) (.done _)
+  · intro scan
+    have found := (custody_interval scan).1 2 (.step (parent := 1) .root (by simp))
+    simp at found
+
+theorem historical_member_reviewed {history later : List CustodyEvent} {issuer child : Nat}
     {ledger scope members reviewed : List Nat} {sealedRecovery mounted : Option Nat}
     {replica : Bool} {winner kept : Archive}
-    (path : Descends history issuer child) (scan : Scanned history issuer scope)
+    (path : Descends history issuer child) (scan : Scanned history later issuer scope)
     (removed : retireCovered ledger scope members reviewed sealedRecovery mounted replica winner = some kept) :
     child ∈ members ∧ child ∈ reviewed := by
-  obtain ⟨queued, _, closed⟩ := walk_closed scan
-  apply (retirement_covers_entry removed).1 child
-  induction path with
-  | root => exact queued issuer (by simp)
-  | @step parent child _ edge ih =>
-    exact ((closed parent ih).resolve_left (by simp)) child edge
+  exact (retirement_covers_entry removed).1 child ((custody_interval scan).1 child path)
 
 theorem child_survives_unlink (issuer child restored : Nat) (later : List CustodyEvent) :
     Descends ([.registered issuer child, .registered child restored,
@@ -664,7 +825,7 @@ def extraReviews (keys tail : List Nat) : List Nat :=
   tail.filter fun db => !decide (db ∈ keys)
 
 def reopenReviews (issuer : Nat) (keys extras : List Nat) : List Nat :=
-  issuer :: (keys ++ extras).mergeSort (fun a b => decide (a ≤ b))
+  issuer :: List.merge keys extras (fun a b => decide (a ≤ b))
 
 theorem published_reviews_exact {issuer : Nat} {keys tail : List Nat}
     (mapOrder : keys.Pairwise (· < ·)) (logOrder : tail.Pairwise (· < ·))
@@ -684,14 +845,16 @@ theorem published_reviews_exact {issuer : Nat} {keys tail : List Nat}
   apply congrArg (List.cons issuer)
   exact List.Perm.eq_of_pairwise
     (fun a b _ _ ab ba => Nat.le_antisymm (of_decide_eq_true ab) (of_decide_eq_true ba))
-    (List.pairwise_mergeSort trans total (keys ++ extraReviews keys tail))
+    (List.pairwise_merge trans total _ _
+      (mapOrder.imp (fun h => decide_eq_true (Nat.le_of_lt h)))
+      ((logOrder.filter (fun db => !decide (db ∈ keys))).imp (fun h => decide_eq_true (Nat.le_of_lt h))))
     (logOrder.imp (fun h => decide_eq_true (Nat.le_of_lt h)))
-    ((List.mergeSort_perm _ le).trans partition)
+    ((List.merge_perm_append le).trans partition)
 
-theorem compact_retirement_reviews_history {history : List CustodyEvent} {issuer child : Nat}
+theorem compact_retirement_reviews_history {history later : List CustodyEvent} {issuer child : Nat}
     {ledger scope keys tail : List Nat} {sealedRecovery mounted : Option Nat}
     {replica : Bool} {winner kept : Archive}
-    (path : Descends history issuer child) (scan : Scanned history issuer scope)
+    (path : Descends history issuer child) (scan : Scanned history later issuer scope)
     (mapOrder : keys.Pairwise (· < ·)) (logOrder : tail.Pairwise (· < ·))
     (noIssuer : issuer ∉ keys)
     (removed : retireCovered ledger scope (issuer :: keys) (issuer :: tail)
@@ -719,9 +882,7 @@ theorem late_registration_separates_scopes :
     reopenReviews 1 [2] [] ≠ reopenReviews 1 [2] [4] ∧
     Descends [.registered 1 2, .detached 2, .released 2, .registered 2 3] 1 3 := by
   refine ⟨by simp [retireCovered, publish, retire], by simp [retireCovered], ?_, ?_⟩
-  · intro same
-    have lengths := congrArg List.length same
-    simp [reopenReviews] at lengths
+  · decide
   exact Descends.step (parent := 2) (Descends.step .root (by simp)) (by simp)
 
 theorem interrupted_scope_controls :

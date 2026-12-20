@@ -491,8 +491,8 @@ const CHILD_PAGE_SIZE: usize = 128;
 /// Bound on the evidence retained in-memory by the fast-path reachability pass.
 pub const REACH_ENTRIES: usize = 16_384;
 
-/// Hard fail-closed ceiling on distinct members visited by a streaming large-lineage closure or ancestry walk.
-/// A closure reaching this ceiling refuses rather than silently truncating reachable ancestors or descendants.
+/// Member ceiling for collection and ancestry. Historical custody instead charges
+/// one credit per physical LIST, including at least one per distinct identity.
 pub const MAX_CLOSURE_MEMBERS: usize = 262_144;
 
 pub fn reach_limit() -> Anomaly {
@@ -1037,36 +1037,39 @@ pub async fn exists(store: &UnitStore, database: Uuid) -> Result<bool> {
     Ok(observed.bytes.is_some() && !decode(observed.bytes.as_ref())?.is_placed_tombstone())
 }
 
-/// The writer and the worker follow the same append-only custody edges, even through
-/// a disposed intermediate parent. Charge each LIST, including empty continuations,
-/// and refuse before queuing a member beyond the closure bound.
+/// The writer and worker both need every historical route, even through a removed parent.
 pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> {
-    let mut seen = BTreeSet::from([database]);
-    let mut pending = vec![database];
-    let mut pages = 2 * MAX_CLOSURE_MEMBERS;
-    while let Some(parent) = pending.pop() {
+    custody_scope(store, database, 2 * MAX_CLOSURE_MEMBERS).await
+}
+
+/// A parent occupies exactly one set. Each queued parent needs at least one
+/// remaining LIST, even if it is a leaf. Continuations spend only spare credits.
+async fn custody_scope(store: &UnitStore, database: Uuid, mut pages: usize) -> Result<Vec<Uuid>> {
+    let mut visited = BTreeSet::new();
+    let mut pending = BTreeSet::from([database]);
+    while let Some(parent) = pending.pop_first() {
+        visited.insert(parent);
         let directory = ObjectKey::new(format!("{}/{}/{CUSTODY}", Register::Lineage.root(), parent.simple()))?;
         let mut after = None;
         loop {
-            pages = pages.checked_sub(1).ok_or_else(reach_limit)?;
+            if pages <= pending.len() { return Err(reach_limit()); }
+            pages -= 1;
+            // UnitStore rejects oversized pages and immediately repeated continuations.
             let page = store.list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE).await?;
-            if page.entries.len() > CHILD_PAGE_SIZE { return Err(reach_limit()); }
             for object in &page.entries {
                 let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
                 let child = Uuid::try_parse(name).map_err(|_| malformed())?;
                 if child_entry(parent, CUSTODY, child)?.key() != &object.key { return Err(malformed()); }
-                if seen.contains(&child) { continue; }
-                if seen.len() == MAX_CLOSURE_MEMBERS { return Err(reach_limit()); }
-                seen.insert(child);
-                pending.push(child);
+                if visited.contains(&child) || pending.contains(&child) { continue; }
+                if pending.len() == pages { return Err(reach_limit()); }
+                pending.insert(child);
             }
             let Some(next) = page.next else { break };
-            if Some(&next) == after.as_ref() { return Err(malformed()); }
             after = Some(next);
         }
     }
-    seen.remove(&database);
-    Ok(seen.into_iter().collect())
+    visited.remove(&database);
+    Ok(visited.into_iter().collect())
 }
 
 /// The retained route to the actual catalog source, nearest loss first.
@@ -1424,6 +1427,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn custody_charges_pages_not_duplicate_routes_or_a_second_copy_of_the_frontier() {
+        let store = rtdb_unit_store::memory::units();
+        let [root, a, b, c] = [4, 1, 2, 3].map(Uuid::from_u128);
+        for (parent, child) in [(root, b), (root, a), (a, b), (b, a), (b, root)] {
+            child_entry(parent, CUSTODY, child).unwrap().write(&store, framed(FORMAT, &[])).await.unwrap();
+        }
+        assert!(custody_scope(&store, root, 2).await.is_err());
+        let sealed = custody_scope(&store, root, 3).await.unwrap();
+        assert_eq!(sealed, [a, b]);
+        child_entry(a, CUSTODY, c).unwrap().write(&store, framed(FORMAT, &[])).await.unwrap();
+        assert!(custody_scope(&store, root, 3).await.is_err());
+        assert_eq!(custody_scope(&store, root, 4).await.unwrap(), [a, b, c]);
+        assert_eq!(sealed, [a, b]);
+    }
+
+    #[tokio::test]
+    async fn custody_reserves_a_list_for_every_leaf_across_a_page_boundary() {
+        let store = rtdb_unit_store::memory::units();
+        let root = Uuid::nil();
+        let leaves: Vec<_> = (1..=CHILD_PAGE_SIZE as u128 + 1).map(Uuid::from_u128).collect();
+        for &leaf in &leaves {
+            child_entry(root, CUSTODY, leaf).unwrap().write(&store, framed(FORMAT, &[])).await.unwrap();
+        }
+        assert!(custody_scope(&store, root, leaves.len() + 1).await.is_err());
+        assert_eq!(custody_scope(&store, root, leaves.len() + 2).await.unwrap(), leaves);
+    }
+
+    #[tokio::test]
     async fn first_erase_after_release_reaches_a_restored_grandchild_through_a_removed_parent() {
         let store = rtdb_unit_store::memory::units();
         let [issuer, child, restored] = [1, 2, 3].map(Uuid::from_u128);
@@ -1497,9 +1528,12 @@ mod tests {
             manifest.child_edit = Some(ChildEdit { id: Uuid::from_u128(4), child: first, change: ChildChange::Link(born) });
             Ok(true)
         }).await.unwrap();
+        let before = descendants(&store, parent).await.unwrap();
+        assert!(before.is_empty());
         let (retry, other) = futures::join!(record_child(&store, parent, first, FORK, None), record_child(&store, parent, second, FORK, None));
         retry.unwrap();
         other.unwrap();
+        assert_eq!(descendants(&store, parent).await.unwrap(), [first, second]);
         assert_eq!(children(&store, parent).await.unwrap(), BTreeSet::from([first, second]));
         assert_eq!(lineage(&store, parent).await.unwrap().live_children, 2);
     }

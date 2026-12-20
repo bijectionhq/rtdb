@@ -72,13 +72,27 @@ A losing publisher reopens the winner and compares the entry again.
 The member map already supplies every discharged ID, but two receipts with identical discharges can differ by a loss predecessor requiring only log review.
 Retain precisely those extra IDs and the original Log line, whose count and digest are checked against the reconstructed order.
 For R reviewed databases and D member discharges, the published list shrinks from R to R−D identities.
-Publication and reopening use O(R log(R+1)) time and O(R) temporary space including receipt validation.
+Reopening merges the ordered extra reviews and map keys backwards in the expanded vector, skipping the issuer key and reserving slot zero for it.
+The gap between unread extras and unwritten output is one plus the number of unmerged nonissuer keys.
+Equal keys are emitted twice so receipt validation still rejects overlap.
+Expansion costs O(R) time with constant scratch beyond the resized vector.
+Including receipt validation, publication and reopening still use O(R log(R+1)) time and O(R) temporary space.
 The archive still needs O(R) identity and discharge state, plus the other receipt evidence.
 Ordered removal still requires current review, including later sources and reader deadlines.
 
-For a closure bound M the walk queues at most M distinct UUIDs and spends at most 2M LIST calls of at most 128 entries, including empty continuations.
-A stable tree with N nodes has N parent scans and N−1 edges, so even one entry per nonempty page plus one final page per parent fits that budget.
-A failed or over-budget walk supplies no partial authority.
+The historical walk stores each discovered UUID once across two disjoint ordered sets, pending and visited.
+Moving a parent before LIST absorbs self-links, cycles and aliases to either set.
+The sorted result excludes the root, which the writer prepends and the loss-aware worker appends.
+For M = 262144, retain the original 2M LIST budget of pages with at most 128 entries, including empty continuations.
+Every visited parent spends at least one call and every pending parent needs at least one more, so refusing to steal a reservation cannot exclude a scan that would fit.
+For example, 262144 leaves with 128 entries per root page need 2048 root calls and 262144 leaf calls, even though the root makes 262145 identities.
+At the frontier this uses 262145 UUIDs instead of a seen set plus 262144 duplicate worklist slots.
+Allocator overhead and downstream receipt size remain separate costs.
+For N distinct names and E returned entries, the walk uses O(N) space and O((N + E) log(N + 1)) local work, with N ≤ 2M and E ≤ 128 × 2M.
+UnitStore rejects oversized pages and immediate cursor repetition, while longer cursor loops exhaust the call budget.
+An interrupted walk has no durable cursor or partial authority and starts over from the root.
+A completed stable scan covers exactly the reachable set assuming authentic, complete listing.
+During concurrent registration it includes the start closure and stays inside the end closure, without promising an atomic snapshot.
 The durable cost is one edge per historical parent-child pair, one binding per founder, one UUID per scoped member per ledger entry and the existing signed discharges plus the medium per archive.
 No finite progress bound follows for a permanently oversized family, unavailable storage or a fork that never publishes or settles disposal.
 A backup count comes from the captured head's pre-erase pins and never substitutes for the dated image review.

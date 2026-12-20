@@ -138,9 +138,25 @@ impl<'a> PurgeArchive<'a> {
         if !evidence.databases.is_sorted() {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "Unordered additional log reviews"));
         }
-        evidence.databases.extend(settlement.members.keys().copied().filter(|db| *db != database));
-        evidence.databases.sort_unstable();
-        evidence.databases.insert(0, database);
+        // Merge backwards into the expanded delta. Leave one slot for the issuer
+        // and never overwrite an unread extra, even on equal keys.
+        if !settlement.members.contains_key(&database) { return Err(missing_settlement()); }
+        let reviews = &mut evidence.databases;
+        let mut extras = reviews.len();
+        reviews.resize(extras + settlement.members.len(), database);
+        let mut end = reviews.len();
+        for &member in settlement.members.keys().rev() {
+            if member == database { continue; }
+            while extras > 0 && reviews[extras - 1] > member {
+                extras -= 1;
+                end -= 1;
+                reviews[end] = reviews[extras];
+            }
+            end -= 1;
+            reviews[end] = member;
+        }
+        reviews.copy_within(..extras, 1);
+        reviews[0] = database;
         // Overlap and duplicate extras remain duplicates and fail the whole receipt check.
         self.check(&receipt, issuer, position)?;
         Ok(receipt)
@@ -300,6 +316,11 @@ mod tests {
         assert!(archive.prepare(issuer, 8, &scoped, partial).await.is_err());
         archive.prepare(issuer, 8, &scoped, original.clone()).await.unwrap();
         let changed = Entry { scope: vec![issuer.into_bytes(), lost.0], ..scoped.clone() };
+        let mut challenger = original.clone();
+        let claims = &mut challenger.evidence.durable_settlement.as_mut().unwrap().members;
+        claims.remove(&child);
+        claims.insert(lost, MemberDischarge::Disposed { at: 8, end: 13 });
+        archive.prepare(issuer, 8, &changed, challenger).await.unwrap();
         assert!(archive.publish(issuer, 8, &changed).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         assert_eq!(archive.publish(issuer, 8, &scoped).await.unwrap(), original);
@@ -314,6 +335,28 @@ mod tests {
         }
         assert!(archive.publish(issuer, 8, &changed).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), Some(original));
+    }
+
+    #[test]
+    fn reopening_interleaves_reviews_on_both_sides_of_the_issuer_without_deduplication() {
+        let registers = Registers::in_memory();
+        let archive = PurgeArchive::new(registers.objects(), "domain", None);
+        let issuer = Uuid::from_u128(4);
+        let mut original = receipt(issuer, 8);
+        let evidence = &mut original.evidence;
+        for id in [1, 2, 3, 5, 6, 7] {
+            let db = DatabaseId::from_uuid(Uuid::from_u128(id));
+            evidence.databases.push(db);
+            if id == 2 || id == 6 {
+                evidence.durable_settlement.as_mut().unwrap().members.insert(db, MemberDischarge::CoveredThrough(8));
+            }
+        }
+        let line = evidence.surfaces.iter_mut().find(|line| line.surface == StoreSurface::Log).unwrap();
+        *line = destroyed_log_line(original.erased, evidence.audit, evidence.key_posture, &evidence.databases, Timestamp(80));
+        let Receipt::PublishedDelta(mut delta) = Receipt::compact(original.clone()).unwrap() else { unreachable!() };
+        assert_eq!(archive.reopen(delta.clone(), issuer, 8).unwrap(), original);
+        delta.evidence.durable_settlement.as_mut().unwrap().members.remove(&DatabaseId::from_uuid(issuer));
+        assert!(archive.reopen(delta, issuer, 8).is_err());
     }
 
     #[tokio::test]
