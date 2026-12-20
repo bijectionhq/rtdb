@@ -721,6 +721,17 @@ pub struct TableDef {
 impl TableDef {
     pub fn valid_time(&self) -> bool { self.valid_mode != ValidMode::None }
 
+    /// System time columns survive projection even when no declared field does.
+    pub fn check_row_times(&self, valid: ValidTime, expires: Option<i64>) -> Result<(), String> {
+        if !self.valid_time() && valid != ValidTime::ALWAYS {
+            return Err(format!("Table {} has no valid time", self.table));
+        }
+        if !self.expires && expires.is_some() {
+            return Err(format!("Table {} has no lifetime", self.table));
+        }
+        Ok(())
+    }
+
     pub fn instant_series(&self) -> bool { self.valid_mode == ValidMode::Instant }
 
     /// The definition this one makes of `current`, the defined table of the same name, keeping every row version: each
@@ -1005,12 +1016,7 @@ impl Row {
         {
             return Err(format!("A row of {} has an invalid id, place or unit", def.table));
         }
-        if !def.valid_time() && self.valid != ValidTime::ALWAYS {
-            return Err(format!("Table {} has no valid time", def.table));
-        }
-        if !def.expires && self.expires.is_some() {
-            return Err(format!("Table {} has no lifetime", def.table));
-        }
+        def.check_row_times(self.valid, self.expires)?;
         if let Some(name) = self.columns.keys().find(|name| name.as_str() != WRITTEN_COLUMN && def.column(name).is_none()) {
             return Err(format!("Table {} has no column {name}", def.table));
         }
