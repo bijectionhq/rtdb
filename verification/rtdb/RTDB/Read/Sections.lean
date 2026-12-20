@@ -372,6 +372,16 @@ theorem output_delta (w : α → Int) (before touched after edges : List α) :
   have := signed_splice w before touched after edges
   omega
 
+/-- Unfolding one replay step exposes the exact writing event and its
+two signed runs. Even an unowned step supplies the next before-image. -/
+theorem output_splice {ε : Type} (advance : List α → ε → List α) (owns : ε → Bool)
+    (w : α → Int) (before touched after edges : List α) (e : ε) (rest : List ε)
+    (splice : advance (before ++ touched ++ after) e = before ++ edges ++ after) :
+    outputSigns advance owns w (before ++ touched ++ after) (e :: rest) =
+      (owns e, weight w edges - weight w touched) ::
+        outputSigns advance owns w (before ++ edges ++ after) rest := by
+  simp only [outputSigns, splice, output_delta]
+
 theorem output_net {ε : Type} (advance : List α → ε → List α) (owns : ε → Bool)
     (w : α → Int) (held : List α) (events : List ε) :
     weight Prod.snd (outputSigns advance owns w held events) =
@@ -392,7 +402,7 @@ theorem output_candidates {ε : Type} (advance : List α → ε → List α)
       weight Prod.snd (signs.filter (fun x => !x.1)) =
       Int.ofNat (((events.foldl advance []).filter eligible).length) := by
   dsimp only
-  rw [repair_partition, output_net, piece_weight, weight, sub_zero]
+  rw [repair_partition, output_net, piece_weight] <;> simp [weight]
 
 /-- The selected posting nominates all admitted pieces of its version.
 Use the same staged mask on both signs before applying the residual.
