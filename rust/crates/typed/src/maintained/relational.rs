@@ -368,6 +368,35 @@ fn checked_relation_value_bytes(value: &RelationValue) -> Result<u64, Refusal> {
     u64::try_from(value.held_bytes()).map_err(|_| Refusal::Overflow)
 }
 
+// A side changes membership only under its own input keys. Right-side
+// edits can change left match counts, but cannot resize those fixed i64s.
+fn changed_join_bytes(
+    join: &DeltaJoin<JoinKey, ComposedTuple>,
+    touched: &[BTreeSet<Option<JoinKey>>; 2],
+) -> Result<u64, Refusal> {
+    let mut bytes = 0;
+    for (side, keys) in touched.iter().enumerate() {
+        for key in keys {
+            let Some(key) = key else {
+                for row in join.unkeyed()[side].keys() {
+                    bytes = checked_add_u64(bytes, checked_add_u64(72, checked_composed_tuple_bytes(row)?)?)?;
+                }
+                continue;
+            };
+            let matches = (side == Side::Left.index()).then_some(&join.left_matched);
+            for index in std::iter::once(join.indexes()[side]).chain(matches) {
+                if let Some((stored, rows)) = index.get_key_value(key) {
+                    bytes = checked_add_u64(bytes, checked_add_u64(64, checked_join_key_bytes(stored)?)?)?;
+                    for row in rows.keys() {
+                        bytes = checked_add_u64(bytes, checked_add_u64(72, checked_composed_tuple_bytes(row)?)?)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(bytes)
+}
+
 fn delta_join_kind(mode: Mode) -> Join {
     match mode {
         Mode::Inner => Join::Inner,
@@ -482,6 +511,7 @@ pub struct MaintainedRelation {
     joins: Vec<DeltaJoin<JoinKey, ComposedTuple>>,
     partner_scopes: Vec<PartnerScope>,
     groups: Groups<GroupKey, RelationValue>,
+    retained: u64,
     poisoned: bool,
 }
 
@@ -557,7 +587,9 @@ impl MaintainedRelation {
         if spec.group_by.is_empty() && spec.empty_global {
             groups.finish(Some(GroupKey::empty()), |_, _, _| {})?;
         }
-        Ok(Self { spec, stages, joins, partner_scopes, groups, poisoned: false })
+        let mut relation = Self { spec, stages, joins, partner_scopes, groups, retained: 0, poisoned: false };
+        relation.retained = relation.measure_retained_bytes()?;
+        Ok(relation)
     }
 
     /// Declare the seeded partner scope (`Complete` or `ProbedKeys`) for join `step`.
@@ -571,7 +603,14 @@ impl MaintainedRelation {
             return Err(Refusal::InvalidPlan);
         }
         let slot = self.partner_scopes.get_mut(step).ok_or(Refusal::InvalidPlan)?;
-        *slot = scope;
+        let previous = std::mem::replace(slot, scope);
+        match self.measure_retained_bytes() {
+            Ok(bytes) => self.retained = bytes,
+            Err(error) => {
+                self.partner_scopes[step] = previous;
+                return Err(error);
+            }
+        }
         Ok(())
     }
 
@@ -629,6 +668,7 @@ impl MaintainedRelation {
     /// Total retained state bytes across all join indexes, tracked partner
     /// scopes, and group accumulators.
     pub fn retained_bytes(&self) -> u64 {
+        if !self.poisoned { return self.retained; }
         let mut bytes = std::mem::size_of_val(self) as u64;
         for join in &self.joins {
             bytes = bytes.saturating_add(join.retained_bytes(
@@ -653,6 +693,10 @@ impl MaintainedRelation {
     /// Checked total retained state bytes across all join indexes, partner
     /// scopes, and group accumulators.
     pub fn checked_retained_bytes(&self) -> Result<u64, Refusal> {
+        if self.poisoned { self.measure_retained_bytes() } else { Ok(self.retained) }
+    }
+
+    fn measure_retained_bytes(&self) -> Result<u64, Refusal> {
         let mut bytes = u64::try_from(std::mem::size_of_val(self)).map_err(|_| Refusal::Overflow)?;
         for join in &self.joins {
             bytes = checked_add_u64(
@@ -832,6 +876,19 @@ impl MaintainedRelation {
                 right_items.push((key, ComposedTuple::base(row), weight));
             }
 
+            let mut touched = [BTreeSet::new(), BTreeSet::new()];
+            for (keys, items) in touched.iter_mut().zip([&left_items, &right_items]) {
+                for (key, _, _) in items {
+                    if !keys.contains(key) {
+                        let bytes = key.as_ref().map(checked_join_key_bytes).transpose()?.unwrap_or(0);
+                        fanout_remaining = fanout_remaining.checked_sub(checked_add_u64(64, bytes)?)
+                            .ok_or(Refusal::MemoryBound)?;
+                        keys.insert(key.clone());
+                    }
+                }
+            }
+            let unchanged = retained.checked_sub(changed_join_bytes(&self.joins[s], &touched)?)
+                .ok_or(Refusal::MemoryBound)?;
             let mut next_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
             let mut emit_joined = |left: Option<&ComposedTuple>, right: Option<&ComposedTuple>, weight: i64| -> Result<(), Refusal> {
                 let left_tuple = left.expect("Every emitted join tuple has a left prefix");
@@ -873,6 +930,7 @@ impl MaintainedRelation {
             } else {
                 self.joins[s].apply_batch(left_items, right_items, &mut emit_joined)?;
             }
+            self.retained = checked_add_u64(unchanged, changed_join_bytes(&self.joins[s], &touched)?)?;
             if defer_post_filter {
                 let mut filtered_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
                 for (tuple, weight) in next_delta {
@@ -951,13 +1009,15 @@ impl MaintainedRelation {
             },
         ) {
             Ok(()) => {
-                if self.checked_retained_bytes()? > self.spec.max_bytes {
+                self.retained = used_bytes;
+                if used_bytes > self.spec.max_bytes {
                     return Err(Refusal::MemoryBound);
                 }
                 Ok(BatchOutcome::Applied(group_deltas))
             },
             Err(Refusal::Overflow) if allow_publish_overflow => {
-                if self.checked_retained_bytes()? > self.spec.max_bytes {
+                self.retained = used_bytes;
+                if used_bytes > self.spec.max_bytes {
                     return Err(Refusal::MemoryBound);
                 }
                 Ok(BatchOutcome::PublishOverflow)
@@ -1807,6 +1867,7 @@ mod tests {
             regions[1] = new_r2;
 
             let deltas = maintained.apply_batch(b2).unwrap();
+            assert_eq!(maintained.checked_retained_bytes(), maintained.measure_retained_bytes());
             assert!(!deltas.is_empty());
             assert_eq!(
                 maintained.page(&order, None, 1024).unwrap().groups,
@@ -1818,6 +1879,7 @@ mod tests {
             let k3 = customers.remove(1);
             b3.delete(1, [k3.clone()]).unwrap();
             maintained.apply_batch(b3).unwrap();
+            assert_eq!(maintained.checked_retained_bytes(), maintained.measure_retained_bytes());
             assert_eq!(
                 maintained.page(&order, None, 1024).unwrap().groups,
                 snapshot_chain(&orders, &customers, &regions, c_mode, r_mode, matching.clone(), &order),
@@ -1827,6 +1889,7 @@ mod tests {
             b4.change(1, k3.clone(), 1).unwrap();
             customers.push(k3);
             maintained.apply_batch(b4).unwrap();
+            assert_eq!(maintained.checked_retained_bytes(), maintained.measure_retained_bytes());
             assert_eq!(
                 maintained.page(&order, None, 1024).unwrap().groups,
                 snapshot_chain(&orders, &customers, &regions, c_mode, r_mode, matching.clone(), &order),
@@ -2407,6 +2470,7 @@ mod tests {
                 assert_eq!(got.key, want.key);
                 assert_eq!(&got.measures[..4], want.measures.as_slice());
             }
+            assert_eq!(rel.checked_retained_bytes(), rel.measure_retained_bytes());
             let expected_bytes: u64 = live.iter().map(|g| checked_group_bytes(g).unwrap()).sum();
             assert_eq!(rel.snapshot_groups_bytes().unwrap(), expected_bytes);
         };

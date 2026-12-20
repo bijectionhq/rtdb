@@ -53,4 +53,19 @@ theorem compare_runs (w : Row → Key → Int) (group : Key → Group)
   · simp [run, member, agree k member]
   · simp [run, member]
 
+/-- A stored posting is charged once regardless of multiplicity. -/
+def charge (bytes count : Nat) := if count = 0 then 0 else bytes
+
+theorem duplicate_charge (bytes copies : Nat) :
+    charge bytes (copies + 1) = bytes ∧ charge bytes 0 = 0 := by
+  simp [charge]
+
+/-- Checked replacement of the touched footprint preserves the full cost.
+The unchanged partition includes opposite-side counters whose width is fixed. -/
+theorem replace_cost (limit retained untouched old fresh : Nat)
+    (seed : retained = untouched + old) :
+    retained - old + fresh = untouched + fresh ∧
+    (retained - old + fresh ≤ limit ↔ untouched + fresh ≤ limit) := by
+  omega
+
 end RTDB.Read.Contributors

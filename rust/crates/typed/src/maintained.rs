@@ -1160,6 +1160,21 @@ impl<V: Ord + Clone> Accumulator<V> {
         }
     }
 
+    // A single cell mutation can affect only its own posting. Measure the
+    // stored representative, which may differ from an equal incoming value.
+    fn changed_heap_bytes(
+        &self, cell: &Cell<V>, value_bytes: &impl Fn(&V) -> Result<u64, Refusal>,
+    ) -> Result<u64, Refusal> {
+        match self {
+            Self::Distinct(values) | Self::Extreme(values) => {
+                let Cell::Ordered(value) = cell else { return Ok(0); };
+                let Some((stored, _)) = values.get_key_value(value) else { return Ok(0); };
+                checked_add_u64(72, value_bytes(stored)?)
+            }
+            _ => self.checked_heap_bytes(value_bytes),
+        }
+    }
+
     fn checked_heap_bytes(&self, value_bytes: &impl Fn(&V) -> Result<u64, Refusal>) -> Result<u64, Refusal> {
         match self {
             Self::Count(_)
@@ -1565,8 +1580,8 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         let before_measure_bytes = if let Some((_, _, _, ref vb)) = budget {
             if let Some(group) = self.groups.get(&key) {
                 let mut total = 0u64;
-                for m in &group.measures {
-                    total = checked_add_u64(total, m.checked_heap_bytes(vb)?)?;
+                for (m, cell) in group.measures.iter().zip(values) {
+                    total = checked_add_u64(total, m.changed_heap_bytes(cell, vb)?)?;
                 }
                 total
             } else {
@@ -1600,8 +1615,8 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         if let Some((used, _, ref kb, ref vb)) = budget {
             let mut after_measure_bytes = 0u64;
             let group = self.groups.get(&key).expect("Touched group exists");
-            for m in &group.measures {
-                after_measure_bytes = checked_add_u64(after_measure_bytes, m.checked_heap_bytes(vb)?)?;
+            for (m, cell) in group.measures.iter().zip(values) {
+                after_measure_bytes = checked_add_u64(after_measure_bytes, m.changed_heap_bytes(cell, vb)?)?;
             }
             if group_was_absent {
                 let acc_size = u64::try_from(std::mem::size_of::<Accumulator<V>>()).map_err(|_| Refusal::Overflow)?;
@@ -2129,6 +2144,27 @@ mod tests {
             groups.finish(None, |_, cells, w| restored.push((cells.to_vec(), w))).unwrap();
             assert!(restored.is_empty());
             assert_eq!(groups.live_groups().next().unwrap().1, &[Cell::Float(F64(1.0))]);
+        }
+    }
+
+    #[test]
+    fn posting_budget_visits_only_the_changed_distinct_and_extreme_values() {
+        let mut groups = Groups::<u8, i32>::new(vec![Reduction::Min, Reduction::Max, Reduction::CountDistinct]);
+        for n in 0..1024 {
+            groups.change(1, &vec![Cell::Ordered(n); 3], 1).unwrap();
+        }
+        let full = |g: &Groups<u8, i32>| g.checked_retained_bytes(|_| Ok(1), |_| Ok(4)).unwrap();
+        let mut used = full(&groups);
+        for (n, delta) in [(0, -1), (1023, -1), (512, 1), (512, -1), (2000, 1)] {
+            let visits = std::cell::Cell::new(0);
+            groups.change_with_budget(1, &vec![Cell::Ordered(n); 3], delta, &mut used, u64::MAX,
+                |_| Ok(1), |value| {
+                    assert_eq!(*value, n);
+                    visits.set(visits.get() + 1);
+                    Ok(4)
+                }).unwrap();
+            assert!(visits.get() <= 6);
+            assert_eq!(used, full(&groups));
         }
     }
 
