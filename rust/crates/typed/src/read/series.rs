@@ -25,16 +25,15 @@ pub enum Purpose {
 /// A passive cursor lends one candidate until the next seek.
 /// The account reserves the largest decoded block once across the walk.
 pub trait Seek {
-    fn seek(&mut self, lo: i64, hi: i64, reverse: bool, scratch: &mut u64, budget: &mut impl Admission)
-        -> Result<Option<(Version, &Sample)>>;
+    fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool, scratch: &mut u64, budget: &mut impl Admission)
+        -> Result<Option<(Version, &'a Sample)>>;
 }
 
 impl Seek for &Timeline {
-    fn seek(&mut self, lo: i64, hi: i64, reverse: bool, _: &mut u64, _: &mut impl Admission)
-        -> Result<Option<(Version, &Sample)>>
+    fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool, _: &mut u64, _: &mut impl Admission)
+        -> Result<Option<(Version, &'a Sample)>>
     {
-        let mut range = self.range(lo..=hi);
-        Ok(if reverse { range.next_back() } else { range.next() }.map(|(_, (v, s))| (*v, s)))
+        Ok(overlay.unmasked(*self, lo, hi, reverse).next().map(|(_, (v, s))| (*v, s)))
     }
 }
 
@@ -70,7 +69,7 @@ fn candidate<'a, S: Seek>(
         None => Some((lo, hi)),
     };
     if let (Some(source), Some((start, end))) = (source, gap) && start <= end {
-        return Ok(source.seek(start, end, reverse, scratch, budget)?.or(staged));
+        return Ok(source.seek(overlay, start, end, reverse, scratch, budget)?.or(staged));
     }
     Ok(staged)
 }
@@ -159,7 +158,7 @@ pub fn select<S: Seek>(
                 let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
                 let at = sample.at_micros;
                 let label = visibility.map(|column| if column == PLACE { place.as_slice() } else { sample.label.as_slice() });
-                let visible = (version.0 == 0 || !overlay.masks(at)) && access.admits(label)
+                let visible = access.admits(label)
                     && !sample.is_erased(&closed) && sample.expires_micros.is_none_or(|end| time.0 < end)
                     && sample.expires_after_micros.is_none_or(|offset| offset > 0);
                 if visible {

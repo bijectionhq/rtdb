@@ -162,6 +162,27 @@ impl Reduction {
         self.removed.range(..=at).next_back().is_some_and(|(_, end)| at <= *end)
     }
 
+    /// Skip a whole covered interval before touching committed payloads.
+    /// Staged survivors are merged separately, including puts inside a coalesced interval.
+    pub fn unmasked<'a, T>(&'a self, starts: &'a BTreeMap<i64, T>, mut lo: i64, mut hi: i64, reverse: bool)
+        -> impl Iterator<Item = (i64, &'a T)> + 'a
+    {
+        let mut range = starts.range(lo..=hi);
+        std::iter::from_fn(move || loop {
+            let (&at, value) = if reverse { range.next_back() } else { range.next() }?;
+            let Some((&first, &last)) = self.removed.range(..=at).next_back().filter(|(_, last)| at <= **last)
+                else { return Some((at, value)); };
+            if reverse {
+                if first <= lo { return None; }
+                hi = first - 1;
+            } else {
+                if last >= hi { return None; }
+                lo = last + 1;
+            }
+            range = starts.range(lo..=hi);
+        })
+    }
+
     pub fn overlay<T>(&self, live: &mut BTreeMap<i64, T>, mut staged: impl FnMut(&Sample) -> T) {
         live.retain(|at, _| !self.masks(*at));
         live.extend(self.append.iter().map(|(at, row)| (*at, staged(row))));

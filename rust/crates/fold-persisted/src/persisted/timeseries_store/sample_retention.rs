@@ -22,16 +22,16 @@ impl<'a> Cursor<'a> {
 }
 
 impl rtdb_typed::read::series::Seek for Cursor<'_> {
-    fn seek(&mut self, lo: i64, hi: i64, reverse: bool, scratch: &mut u64, budget: &mut impl rtdb_typed::read::Admission)
-        -> Result<Option<(Version, &Sample)>>
+    fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed::instant::Reduction, lo: i64, hi: i64, reverse: bool,
+        scratch: &mut u64, budget: &mut impl rtdb_typed::read::Admission)
+        -> Result<Option<(Version, &'a Sample)>>
     {
         self.sample = None;
         let blocks = self.store.blocks();
         if blocks.first().is_some_and(|b| matches!(&b.source, super::BlockSource::Object(_))) {
             return Err(invalid("Expected a transaction block"));
         }
-        let mut range = self.store.slots.range(lo..=hi);
-        while let Some((&instant, chain)) = if reverse { range.next_back() } else { range.next() } {
+        for (instant, chain) in overlay.unmasked(&self.store.slots, lo, hi, reverse) {
             let end = chain.partition_point(|(index, _)| blocks[*index].created_at <= self.cut);
             let Some(&(index, slot)) = chain[..end].last() else { continue };
             let block = &blocks[index];
@@ -350,13 +350,14 @@ mod tests {
             for cut in [Version(1), Version(2)] {
                 let live = manifest.live_samples(&key, cut, |_| false)?;
                 let mut cursor = super::Cursor::new(&manifest.series[&key], cut);
+                let overlay = rtdb_typed::instant::Reduction::default();
                 let mut scratch = 0;
                 let mut budget = Workspace::default();
                 for probe in [i64::MIN, 4, 5, 10, 15, 19, 20, i64::MAX] {
-                    let before = cursor.seek(i64::MIN, probe, true, &mut scratch, &mut budget)?;
+                    let before = cursor.seek(&overlay, i64::MIN, probe, true, &mut scratch, &mut budget)?;
                     assert_eq!(before, live.range(..=probe).next_back().map(|(_, (v, s))| (*v, s)));
                     if let Some(lo) = probe.checked_add(1) {
-                        let after = cursor.seek(lo, i64::MAX, false, &mut scratch, &mut budget)?;
+                        let after = cursor.seek(&overlay, lo, i64::MAX, false, &mut scratch, &mut budget)?;
                         assert_eq!(after, live.range(lo..).next().map(|(_, (v, s))| (*v, s)));
                     }
                 }
@@ -386,6 +387,13 @@ mod tests {
             |_| false, &mut Workspace::new(8192), purpose);
         assert!(read(Purpose::Page)?.digest.is_none());
         assert!(read(Purpose::Record).is_err());
+        let mut masked = query.clone();
+        let mut removal = put(100, 1);
+        removal.op = Op::Span { from: 21, to: None };
+        masked.staged.instant_series.push(removal);
+        let selected = history.select_samples(&masked, Version(3), Timestamp(1), RowAccess::All, None,
+            |_| false, &mut Workspace::new(8192), Purpose::Record)?;
+        assert!(selected.digest.is_some());
         Ok(())
     }
 }
