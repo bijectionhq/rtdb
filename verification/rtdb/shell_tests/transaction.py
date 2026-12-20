@@ -234,8 +234,8 @@ class TransactionShellTests(ShellCase):
         shell = "scoped-erase"
         for law, original, mutants in (
             ('a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)',
-             'Ok(matches!(self.settlement(position, committed.entry()).await?, Settlement::Purged(_)))',
-             ('Ok(true)', 'Ok(matches!(self.settlement(position, committed.entry()).await?, Settlement::Pending))')),
+             'Ok(matches!(state, ErasureState::Purged { .. }))',
+             ('Ok(true)', 'Ok(matches!(state, ErasureState::Pending { .. }))')),
             ('the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)',
              'match self.settlement(position, entry).await? {\n            Settlement::Purged(settled) => settled,',
              ('match Settlement::Pending {\n            Settlement::Purged(settled) => settled,',)),
@@ -1658,7 +1658,7 @@ class TransactionShellTests(ShellCase):
     def test_the_family_purge_receipt_covers_each_members_work_and_counts_each_log_once(self):
         shell = "erased-units"
         work = "the family receipt includes the evidence of every position it settled from, and the work attributed to the erase (SHARD-v2 R53)"
-        logs = "the family receipt counts a log once after every job's punctures are accounted for"
+        logs = "the family receipt settles a log only after every job accounted for its punctures"
         for law, original, replacement in (
             (work, "purge.include(MemberPurge::read(self, at, evidence).await?)?;", "let _ = (at, evidence);"),
             (work, "purge.attribute(receipt.work);", ""),
@@ -1667,10 +1667,9 @@ class TransactionShellTests(ShellCase):
             (work, "self.progress.audited.extend(member.progress.audited);", ""),
             (work, "self.landings_judged &= member.landings_judged;", "self.landings_judged |= member.landings_judged;"),
             (work, "self.progress.settled.zip(member.progress.settled).map(|(left, right)| left.max(right))", "self.progress.settled.max(member.progress.settled)"),
-            (logs, "unlogged_punctures(records.store, records.domain, records.issuer, database).await?",
-             "unlogged_punctures(records.store, records.domain, records.issuer, records.issuer).await?"),
-            (logs, ".and_modify(|settled| *settled &= logged).or_insert(logged)", ".or_insert(logged)"),
-            (logs, "purge.logs.values().filter(|logged| **logged).count()", "purge.logs.len()"),
+            (logs, "records.issuer, position, database, progress.punctured,", "records.issuer, position, records.issuer, progress.punctured,"),
+            (logs, "held.logged &= log.logged;", "held.logged |= log.logged;"),
+            (logs, "held.frames_destroyed.zip(log.frames_destroyed)", "held.frames_destroyed.or(log.frames_destroyed)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

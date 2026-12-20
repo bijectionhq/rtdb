@@ -366,13 +366,13 @@ class ReclamationShellTests(ShellCase):
             (attributed, "**at == erase ||", ("",)),
             ("a disposal must contribute the source position before regional settlement",
              "receipt.positions.insert(*at);", ("", "receipt.positions.insert(erase);")),
-            (retired, "let end = disposed(database).ok_or(Owed::Disposal { database: *database })?;", ("let end = disposed(database).unwrap_or(0);",)),
+            (retired, "let discharge = disposed(database).ok_or(Owed::Disposal { database: *database })?;", ("let discharge = Discharge::Disposed { at: erase, end: 0 };",)),
             (named, "let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.get(*pass).is_some_and(|work| !work.lost)", ("let completed = |pass: &&[u8; 16]| true",)),
             ("a claim that found a database's staging holding the erase's units never discharges it (SHARD-v2 R53, R37)",
              "\n        && evidence.rewrite_staged.get(*pass).is_none_or(|staged| !staged.contains(database));", (";",)),
             (named, "if let Some(database) = rewrite_owed { return Err(Owed::Rewrite { database }); }", ("let _ = rewrite_owed;",)),
-            (named, ".or_else(|| disposed(database).map(|end| Discharge::Disposed { end })) else {",
-             (".or(Some(Discharge::Disposed { end: 0 })) else {",)),
+            (named, ".or_else(|| disposed(database)) else {",
+             (".or(Some(Discharge::Disposed { at: erase, end: 0 })) else {",)),
             (window, ".filter(|database| !retired.contains(*database)).copied().collect();", (".filter(|_| false).copied().collect();",)),
             (window, "window.rewrite_claims.values().chain(window.rewrite_clear.values())", ("window.rewrite_claims.values().take(1).chain(window.rewrite_clear.values())",)),
             (shredded, "if !positions[at].evidence.recovery_settled() { return Err(Owed::Shredding { position: *at }); }", ("if false { return Err(Owed::Shredding { position: *at }); }",)),
@@ -383,7 +383,7 @@ class ReclamationShellTests(ShellCase):
             (settles, "match self.family_receipt(position, entry, &evidence).await? {", ("match Ok(Default::default()) {",)),
             (settles, "let receipt = if !units.is_empty() && entry.resolves.is_empty() {", ("let receipt = if false {",)),
             (reads, "if !units.is_subset(&closes) { continue; }", ("if !closes.is_subset(&units) { continue; }",)),
-            (reads, "Ok(settle(position, &positions).map(|receipt| {", ("Ok(settle(position, &BTreeMap::new()).map(|receipt| {",)),
+            (reads, "match settle(position, &positions) {", ("match settle(position, &BTreeMap::new()) {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         never = "a receipt never reads a wake or a peer reply (SHARD-v2 R53)"
@@ -397,7 +397,7 @@ class ReclamationShellTests(ShellCase):
 
     def test_the_purge_receipt_signature_rejects_an_omitted_durable_position(self):
         law = "the signed receipt binds every durable settlement position (SHARD-v2 R53)"
-        for field in ("member.erase_position", "end", "through", "position"):
+        for field in ("member.erase_position", "disposal.at", "disposal.end", "through", "position"):
             self.check_rejected_replacements(
                 "purge-receipt", law, f"hash.update({field}.to_be_bytes());", (f"let _ = {field};",),
             )

@@ -12,6 +12,7 @@ impl Reclamation<'_> {
         let objects = self.storage.object_retirement();
         let mut result = Collected::default();
         let Some(enabled) = self.storage.retirement_windows() else { return Ok(result) };
+        let records = crate::settlement::ErasureRecords::new(store, domain, issuer, self.storage.masking_marks());
         let mut previous = retirement::frontier(store, domain, issuer).await?;
         if let Some(record) = previous {
             for position in erase_ledger::stored_positions(store, domain, issuer).await?.into_iter().take_while(|at| *at <= record.through) {
@@ -29,6 +30,10 @@ impl Reclamation<'_> {
                 break;
             }
             let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
+            if entry.recovery_history && !store.has_recovery_history() {
+                result.pending += 1;
+                break;
+            }
             for &(ancestor, erase) in &entry.resolves {
                 if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
                     result.pending += 1;
@@ -36,6 +41,10 @@ impl Reclamation<'_> {
                 }
             }
             let now = self.time.witness_scope().await?;
+            if let Some(receipt) = &archived && !records.later_sources_current(receipt, now.lower().0).await? {
+                result.pending += 1;
+                break;
+            }
             let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now, previous) else {
                 result.pending += 1;
                 break;

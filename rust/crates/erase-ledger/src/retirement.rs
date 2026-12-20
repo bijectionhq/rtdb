@@ -241,13 +241,10 @@ fn settled_mask(
     issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge,
 ) -> Option<[u8; 32]> {
     if archive.erased.basis.database_id() != *issuer.as_bytes() || archive.erased.basis.position() != position
-        || archive.erase_ordinals != entry.erase_ordinals
-        || archive.erased.system_time != entry.t_e || archive.erase_by != entry.erase_by || !archive.is_settled()
+        || !archive.is_settled() || !archive.covers(entry)
     {
         return None;
     }
-    let family: BTreeSet<_> = archive.evidence.databases.iter().map(|db| db.0).collect();
-    if entry.scope.iter().any(|db| !family.contains(db)) { return None; }
     // The mask still names the training units here. Once retired, the
     // archive alone cannot distinguish an omitted line from zero work.
     let models = subjects.reach(&rtdb_index::generation::router_models_table());
@@ -350,7 +347,7 @@ mod tests {
     fn archived(issuer: Uuid, position: u64) -> (Entry, ArchivedPurge) {
         let database = DatabaseId::from_uuid(issuer);
         let entry = Entry {
-            erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0],
+            erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0], recovery_history: false,
             inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
             purged_generations: Default::default(), kept_totals: BTreeSet::new(),
             custody_edep: None,
@@ -363,7 +360,10 @@ mod tests {
                 surfaces: StoreSurface::BASE.into_iter().map(|surface| if surface == StoreSurface::Log {
                     destroyed_log_line(erased, [5; 32], [4; 32], &[database], Timestamp(20))
                 } else { SurfaceLine {
-                    surface, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
+                    surface, state: match surface {
+                        StoreSurface::Objects | StoreSurface::Backups | StoreSurface::Replica => SurfaceState::Punctured,
+                        _ => SurfaceState::Deleted,
+                    }, deleted: 0, punctured: u64::from(surface == StoreSurface::Objects || surface == StoreSurface::Replica),
                     digest: [3; 32], settled: Some(Timestamp(20)),
                 } }).collect(),
                 key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
@@ -392,7 +392,7 @@ mod tests {
         archive.erase_ordinals = entry.erase_ordinals.clone();
         archive.evidence.surfaces[0].state = SurfaceState::Pending;
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
-        archive.evidence.surfaces[0].state = SurfaceState::Punctured;
+        archive.evidence.surfaces[0].state = SurfaceState::Deleted;
         archive.evidence.durable_settlement.as_mut().unwrap().key_shredded_positions.clear();
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
     }

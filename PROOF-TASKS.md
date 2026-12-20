@@ -331,6 +331,9 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
 - status: written 235f19a931
 - claimed: codex-rtdb 2026-12-04T17:04:00+01:00
 - proof: `0322bfd981` covers page successors and stale derived files.
+- Source only. `Inventory.retirement_covers_entry` projects the ledger scope through discharges and log reviews, with recovery attachment required across publication.
+  `Residual.equal_member_ends_need_distinct_sources` separates the signed issuer position from the member end.
+  Exact correspondence to physical listing, attachment identity and the deployed signer remains unverified.
 - Source only. `MaskingMarks::purge_positions` samples the mark and a frontier-stable storage listing.
   `PassState` tracks one slot per retained committed position, including unread work, until the pass finishes that position without a blocker.
   `DerivedCoverage.outstanding_exact` relates the slot projection to storage keys, the retirement frontier and the sampled mark.

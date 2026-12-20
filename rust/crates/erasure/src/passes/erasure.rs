@@ -1102,13 +1102,14 @@ impl Collector {
         let marks = self.storage.masking_marks().ok_or_else(|| {
             Anomaly::from_code(crate::errors::ERASE_PROGRESS, "An archive invitation requires the issuer's masking marks")
         })?;
-        match marks.committed_entry(store, issuer, position).await {
+        let entry = match marks.committed_entry(store, issuer, position).await {
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(ArchiveVisit::Done),
             Err(error) => return Err(error),
             Ok(None) => return Ok(ArchiveVisit::Pending),
-            Ok(Some(_)) => {}
-        }
-        let receipt = marks.purge_archive(store).publish(issuer, position).await?;
+            Ok(Some(entry)) => entry,
+        };
+        if entry.recovery_history && !store.has_recovery_history() { return Ok(ArchiveVisit::Pending); }
+        let receipt = marks.purge_archive(store).publish(issuer, position, &entry).await?;
         Ok(if self.settle_archived(&receipt, turn).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })
     }
 

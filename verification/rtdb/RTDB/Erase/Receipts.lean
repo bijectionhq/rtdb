@@ -529,6 +529,59 @@ theorem interrupted_archive_retry (ids : List Nat) (ordinal : Nat) :
   simp only [List.mem_cons, List.not_mem_nil, or_false] at possible
   rcases possible with rfl | rfl <;> simp [publish, retire, retiredStatus]
 
+/-- The sealed entry and current mount precede inspection of the winning proposal.
+    Loss predecessors can need a log review without being in the writer's descendant scan. -/
+def retireCovered (ledger scope members reviewed : List Nat)
+    (sealedRecovery mounted replica : Bool) (winner : Archive) : Option Archive :=
+  if (scope.all fun db => decide (db ∈ members)) &&
+      (members.all fun db => decide (db ∈ reviewed)) &&
+      (!sealedRecovery || mounted) && (!mounted || replica)
+  then retire ledger winner else none
+
+theorem retirement_covers_entry {ledger scope members reviewed : List Nat}
+    {sealedRecovery mounted replica : Bool} {winner kept : Archive}
+    (removed : retireCovered ledger scope members reviewed sealedRecovery mounted replica winner = some kept) :
+    (∀ db ∈ scope, db ∈ members ∧ db ∈ reviewed) ∧
+    (sealedRecovery = true → mounted = true ∧ replica = true) ∧
+    (∀ ordinal, retiredStatus ordinal kept = decide (ordinal ∈ ledger)) := by
+  unfold retireCovered at removed
+  split at removed
+  · rename_i admitted
+    simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at admitted
+    obtain ⟨⟨⟨claimed, logged⟩, attached⟩, copied⟩ := admitted
+    refine ⟨fun db named => ⟨claimed db named, logged db (claimed db named)⟩, ?_,
+      retirement_preserves_queries removed⟩
+    intro required
+    have present : mounted = true := by simpa [required] using attached
+    exact ⟨present, by simpa [present] using copied⟩
+  · contradiction
+
+/-- A handoff between the two edge reads keeps the child in at least one observation.
+    Release before both reads is excluded, as it requires an older entry or claim. -/
+theorem child_survives_unlink {live disposing members reviewed ledger : List Nat}
+    {child hold unlink release first second : Nat}
+    {sealedRecovery mounted replica : Bool} {winner kept : Archive}
+    (handoff : hold ≤ unlink) (reads : first ≤ second) (retained : second < release)
+    (liveRead : first < unlink → child ∈ live)
+    (holdRead : hold ≤ second → second < release → child ∈ disposing)
+    (removed : retireCovered ledger (live ++ disposing) members reviewed
+      sealedRecovery mounted replica winner = some kept) :
+    child ∈ members ∧ child ∈ reviewed := by
+  apply (retirement_covers_entry removed).1 child
+  apply List.mem_append.mpr
+  rcases Nat.lt_or_ge first unlink with linked | unlinked
+  · exact Or.inl (liveRead linked)
+  · exact Or.inr (holdRead (Nat.le_trans handoff (Nat.le_trans unlinked reads)) retained)
+
+theorem interrupted_scope_controls :
+    let winner := publish (.prepared [7])
+    retireCovered [7] [1] [1] [1, 2] false false false winner = some (.published [7]) ∧
+    retireCovered [7] [1, 2] [1] [1, 2] false false false winner = none ∧
+    retireCovered [7] [1] [1] [1, 2] true false false winner = none ∧
+    retireCovered [7] [1] [1] [1, 2] true true false winner = none ∧
+    retireCovered [7] [1] [1] [1, 2] true true true winner = some (.published [7]) := by
+  simp [retireCovered, publish, retire]
+
 end Inventory
 
 end RTDB.Erase.Receipts

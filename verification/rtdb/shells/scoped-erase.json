@@ -39,7 +39,7 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)": "Ok\\(matches!\\(self\\.settlement\\(position,\\s*committed\\.entry\\(\\)\\)\\.await\\?,\\s*Settlement::Purged\\(_\\)\\)\\)"
+        "a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)": "match self\\.state\\(erased, &committed, None, [|]_[|] 0\\)\\.await \\{\\s*Ok\\(state\\) => Ok\\(matches!\\(state, ErasureState::Purged \\{ [.]\\. \\}\\)\\)"
       }
     },
     {

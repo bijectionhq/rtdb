@@ -162,7 +162,7 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
     }).collect::<Result<_, Status>>()?;
     let durable_settlement = receipt.durable_settlement.as_ref()
         .map(|wire| settlement_from_wire(wire, erased.position, database, &databases)).transpose()?;
-    Ok(PurgeOutcome {
+    let outcome = PurgeOutcome {
         erasure,
         erased: TimedCut { basis: Cut::new(database.0, erased.position), system_time: Timestamp(time) },
         observed: Timestamp(receipt.purged_micros),
@@ -189,7 +189,13 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
                 None => None,
             },
         },
-    })
+    };
+    if !outcome.evidence.well_formed() || outcome.observed < outcome.erased.system_time
+        || outcome.evidence.surfaces.iter().any(|line| line.settled.is_some_and(|at| at > outcome.observed))
+    {
+        return Err(invalid());
+    }
+    Ok(outcome)
 }
 
 fn settlement_from_wire(
@@ -388,7 +394,7 @@ mod tests {
                 line(StoreSurface::Log, SurfaceState::Punctured, 0, 2),
                 line(StoreSurface::Objects, SurfaceState::Pending, 0, 4),
                 line(StoreSurface::Backups, SurfaceState::Pending, 2, 0),
-                line(StoreSurface::Replica, SurfaceState::Punctured, 0, 7),
+                line(StoreSurface::Replica, SurfaceState::Pending, 0, 4),
                 line(StoreSurface::Derived, SurfaceState::Deleted, 1, 0),
                 line(StoreSurface::IndexSections, SurfaceState::Deleted, 2, 0),
                 line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0),
@@ -423,6 +429,16 @@ mod tests {
         };
         let receipt = to_wire(&outcome);
         assert_eq!(from_wire(&receipt).unwrap(), outcome);
+        assert_eq!(outcome.evidence.record_at(), None);
+        let mut stripped = receipt.clone();
+        stripped.durable_settlement = None;
+        assert!(from_wire(&stripped).is_err());
+        let mut omitted = receipt.clone();
+        omitted.surfaces.remove(3);
+        assert!(from_wire(&omitted).is_err());
+        let mut malformed = receipt.clone();
+        malformed.surfaces[3].settled_micros = Some(650);
+        assert!(from_wire(&malformed).is_err());
         let mut at_floor = receipt.clone();
         at_floor.retired.as_mut().unwrap().floor = 10;
         assert!(from_wire(&at_floor).is_err());
@@ -442,7 +458,7 @@ mod tests {
             proto::PurgeSurface::IndexHead, proto::PurgeSurface::IndexRouters].map(|surface| surface as i32));
         assert!(receipt.surfaces.iter().all(|line| line.digest.len() == 32));
         let settled: Vec<_> = receipt.surfaces.iter().map(|line| line.settled_micros).collect();
-        assert_eq!(settled, [Some(650), Some(650), None, None, Some(650), Some(650), Some(650), Some(650), Some(650)], "a pending surface has not settled");
+        assert_eq!(settled, [Some(650), Some(650), None, None, None, Some(650), Some(650), Some(650), Some(650)], "a pending surface has not settled");
         assert_eq!(receipt.surfaces[3].deleted_count, 2, "the backups line counts the pins the erase reached");
         assert!(matches!(receipt.surfaces[0].status, Some(proto::surface_purge::Status::Deleted(_))));
         assert!(matches!(receipt.surfaces[1].status, Some(proto::surface_purge::Status::Punctured(_))));

@@ -36,6 +36,17 @@ A later disposal pays from its own issuer job even when its member log ended bef
 The seal binds both coordinates, so archive and adapter can reconstruct exactly the same regional obligations from the discharges.
 The ordered issuer positions still name which progress records to include once across repeated uses.
 
+The writer seals the issuer and descendants with the recovery attachment it used.
+At each parent the writer reads live edges before retention edges, matching the order in which disposal publishes its hold and then unlinks.
+An already released child absent from every prior claim and the entry cannot be reconstructed from a parent's disposal.
+A detached reader cannot turn a required replica into a local-only erase.
+The attached medium must be the same history throughout its lifetime, and the installation must account for copies created outside the sealing and observation cuts.
+The signed receipt attests the resulting lines, without independently exposing that mount history to a detached verifier.
+A backup count comes from the captured head's pre-erase pins and never substitutes for the dated image review.
+A positive sweep or puncture base needs the exact logged sibling even when a listing loses the base.
+Loss links add reviewed logs independently of the member discharges.
+Ordered retirement reopens later contributing jobs for current regional deadlines and complete reviews without arming additional work in the exact invitation.
+
 Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.
 The archive requires the committed family-mask digest, the issuer's durable settlement and every surface settled.
 The first complete proposal reserves the evidence and its original observation time across repeated requests.

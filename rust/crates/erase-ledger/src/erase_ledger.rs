@@ -76,6 +76,8 @@ pub struct Entry {
     pub t_e: Timestamp,
     pub erase_by: Timestamp,
     pub scope: Vec<[u8; 16]>,
+    /// A later opener without the original recovery mount cannot certify this erase.
+    pub recovery_history: bool,
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
     pub inflight_micros: u64,
@@ -135,6 +137,18 @@ impl Entry {
         }
         for (family, at) in &self.resolves { erased.resolve(*family, *at, Version(position)); }
         Ok(())
+    }
+
+    /// A descendant in an originating unit erase needs its family claim or disposal.
+    /// Coverage alone does not establish that the member's staging was clear.
+    pub fn discharged_by(&self, issuer: [u8; 16], settlement: &rtdb_typed::purge::DurableSettlement) -> bool {
+        use rtdb_typed::purge::MemberDischarge;
+        let family = !self.units.is_empty() && self.resolves.is_empty();
+        self.scope.iter().all(|db| match settlement.members.get(&rtdb_value::coord::DatabaseId(*db)) {
+            None => false,
+            Some(MemberDischarge::CoveredThrough(_)) => !family || *db == issuer,
+            Some(MemberDischarge::RewrittenAt(_) | MemberDischarge::ClearAt(_) | MemberDischarge::Disposed { .. }) => true,
+        })
     }
 
     pub fn scope(&self) -> Vec<Uuid> {
@@ -291,6 +305,24 @@ pub async fn record_punctured(store: &UnitStore, domain: &str, issuer: Uuid, pos
 /// Records that `database`'s log carries a `Punctured` for `issuer`'s erase at `position`; create-only.
 pub async fn record_logged_puncture(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: Uuid) -> Result<()> {
     put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.simple()))?).await
+}
+
+/// A swept puncture independently establishes the obligation even if its base is absent.
+/// The base also catches interruption after recording the puncture but before recording work.
+pub async fn puncture_logged(
+    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, swept: u64,
+) -> Result<bool> {
+    async fn present(store: &UnitStore, key: ObjectKey) -> Result<bool> {
+        match store.read_object(&key, ObjectRead::Fresh).await {
+            Ok(bytes) if bytes.is_empty() => Ok(true),
+            Ok(_) => Err(corrupt(format!("Puncture marker {} carries unexpected body bytes", key.as_str()))),
+            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+    let base = format!("{}/{position:016x}", punctured_prefix(domain, issuer));
+    if !present(store, ObjectKey::new(base.clone())?).await? && swept == 0 { return Ok(true); }
+    present(store, ObjectKey::new(format!("{base}/{}", database.simple()))?).await
 }
 
 /// The positions an issuer's erase pass punctured that the asking database's log does not yet carry,
@@ -661,7 +693,7 @@ async fn write_entry(
     let units = units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let resolves = resolves.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     ciborium::into_writer(&Entry {
-        tables, t_e, erase_by, scope, inflight_micros, units, resolves, erase_ordinals,
+        tables, t_e, erase_by, scope, recovery_history: sealing.has_recovery_history(), inflight_micros, units, resolves, erase_ordinals,
         kept_totals, purged_generations, custody_edep,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
@@ -1239,7 +1271,7 @@ mod tests {
         ciborium::into_writer(&Unordered { iids: vec![[1; 16]] }, &mut page).unwrap();
         put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
-            erase_ordinals: BTreeSet::new(), tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()],
+            erase_ordinals: BTreeSet::new(), tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()], recovery_history: false,
             inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
             kept_totals: BTreeSet::new(), purged_generations: Default::default(),
             custody_edep: None,
@@ -1362,7 +1394,7 @@ mod tests {
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, None);
         let base = Entry {
-            erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()],
+            erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_history: false,
             inflight_micros: 3_600_000_000, units: vec![[9; 32]], purged_generations: Default::default(),
             custody_edep: None, resolves: Vec::new(), kept_totals: BTreeSet::new(),
         };
@@ -1436,7 +1468,14 @@ mod tests {
         keys.publish().await.unwrap();
 
         let base = ObjectKey::new(format!("{}/{:016x}", punctured_prefix("test", issuer), 15u64)).unwrap();
+        assert!(!puncture_logged(&units, "test", issuer, 15, asking, 0).await.unwrap());
         raw.remove(&base).await;
+        assert!(!puncture_logged(&units, "test", issuer, 15, asking, 1).await.unwrap());
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        record_logged_puncture(&sealing, "test", issuer, 15, asking).await.unwrap();
+        keys.publish().await.unwrap();
+        assert!(puncture_logged(&units, "test", issuer, 15, asking, 1).await.unwrap());
+        assert!(!puncture_logged(&units, "test", issuer, 15, issuer, 1).await.unwrap());
 
         let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap();
         assert!(unlogged.is_empty());

@@ -109,6 +109,15 @@ pub enum MemberDischarge {
     CoveredThrough(u64),
 }
 
+impl MemberDischarge {
+    pub fn source(self, erased: u64) -> u64 {
+        match self {
+            Self::CoveredThrough(_) => erased,
+            Self::RewrittenAt(at) | Self::ClearAt(at) | Self::Disposed { at, .. } => at,
+        }
+    }
+}
+
 /// Durable evidence for the issuer's erase and the databases it reached.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DurableSettlement {
@@ -123,11 +132,7 @@ impl DurableSettlement {
     pub fn settles(&self, issuer: DatabaseId, position: u64) -> bool {
         let mut sources = BTreeSet::from([position]);
         for discharge in self.members.values() {
-            let at = match *discharge {
-                MemberDischarge::CoveredThrough(_) => continue,
-                MemberDischarge::RewrittenAt(at) | MemberDischarge::ClearAt(at)
-                | MemberDischarge::Disposed { at, .. } => at,
-            };
+            let at = discharge.source(position);
             if at < position { return false; }
             sources.insert(at);
         }
@@ -230,18 +235,43 @@ pub struct PurgeEvidence {
 }
 
 impl PurgeEvidence {
+    /// Shape is independent of completion. A dated pending line is malformed, while an
+    /// absent witness for completed work still leaves the record open.
+    pub fn well_formed(&self) -> bool {
+        let named: BTreeMap<_, _> = self.surfaces.iter().map(|line| (line.surface, line)).collect();
+        let databases: BTreeSet<_> = self.databases.iter().copied().collect();
+        if databases.is_empty() || databases.len() != self.databases.len()
+            || named.len() != self.surfaces.len() || !StoreSurface::BASE.iter().all(|surface| named.contains_key(surface))
+            || self.surfaces.iter().any(|line| line.state == SurfaceState::Pending && line.settled.is_some())
+        {
+            return false;
+        }
+        let Some(settlement) = &self.durable_settlement else {
+            return self.family_mask_digest.is_none() && self.retired.is_none() && !named.contains_key(&StoreSurface::Replica)
+                && self.surfaces.iter().all(|line| line.state != SurfaceState::Punctured);
+        };
+        let objects = named[&StoreSurface::Objects];
+        let backups = named[&StoreSurface::Backups];
+        self.family_mask_digest.is_some() && settlement.members.contains_key(&self.databases[0])
+            && settlement.members.keys().all(|db| databases.contains(db))
+            && (backups.state, backups.settled) == (objects.state, objects.settled)
+            && backups.punctured == 0
+            && self.surfaces.iter().all(|line| {
+                if line.state == SurfaceState::Pending { return true; }
+                match line.surface {
+                    StoreSurface::Log | StoreSurface::Objects | StoreSurface::Backups => line.state == SurfaceState::Punctured,
+                    StoreSurface::Replica => line.state == SurfaceState::Punctured && objects.state == line.state
+                        && line.settled == objects.settled && line.punctured == objects.punctured,
+                    StoreSurface::Pages | StoreSurface::Derived | StoreSurface::IndexSections
+                    | StoreSurface::IndexHead | StoreSurface::IndexRouters => line.state == SurfaceState::Deleted,
+                }
+            })
+    }
+
     /// When the purge settled: [`record_at`] over its surface lines, `None` while any is owed. A pending line carries no
     /// settlement, and neither does a settled one whose evidence recorded no time.
     pub fn record_at(&self) -> Option<Timestamp> {
-        let named: BTreeSet<_> = self.surfaces.iter().map(|line| line.surface).collect();
-        let databases: BTreeSet<_> = self.databases.iter().copied().collect();
-        if databases.is_empty() || databases.len() != self.databases.len()
-            || self.durable_settlement.as_ref().is_some_and(|settlement| settlement.members.keys().any(|db| !databases.contains(db)))
-            || !self.log_holds.is_empty() || named.len() != self.surfaces.len()
-            || !StoreSurface::BASE.iter().all(|surface| named.contains(surface))
-        {
-            return None;
-        }
+        if !self.log_holds.is_empty() || !self.well_formed() { return None; }
         record_at(self.surfaces.iter().map(|line| line.settled.filter(|_| line.state != SurfaceState::Pending)))
     }
 }
@@ -487,7 +517,10 @@ mod tests {
                 })).collect(),
                 log_holds: Vec::new(), punctured: 1, landed: none, judged: none, keyrings: [0; 32],
                 landings_judged: true, recovery_history: true,
-                settlement: DurableSettlement { members: Default::default(), key_shredded_positions: [7].into() },
+                settlement: DurableSettlement {
+                    members: [(DatabaseId([1; 16]), MemberDischarge::CoveredThrough(7))].into(),
+                    key_shredded_positions: [7].into(),
+                },
             }),
             family_mask_digest: Some([2; 32]),
         }

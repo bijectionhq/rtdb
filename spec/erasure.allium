@@ -1006,6 +1006,15 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A router due wakes a cold writer, and a repeated due accepts the existing witness.
 -- A missing witness leaves the due eligible, and settlement requires the issuer's confirmed retirement after the erase cut for every named model.
 
+-- The create-only entry freezes the writer's issuer and descendant scan and whether recovery history was mounted at sealing.
+-- At each parent scan live children before disposing children and deduplicate their union before descending.
+-- A recorded member survives subsequent edge release through the entry and claims.
+-- An already released child absent from both before observation has no retrospective lease proof from this scan.
+-- Every scoped or claimed member needs its own discharge and every discharge a log review.
+-- Audited coverage alone cannot discharge a scoped descendant of an originating unit erase.
+-- Additional loss predecessors and later job logs need reviews without inventing member discharges.
+-- A later discharge uses coverage from its own job and cannot borrow that member's review from an unrelated job.
+-- A swept puncture or an opened base marker requires the exact opened logged sibling, except for independently resolved lost logs.
 -- The base surfaces are Pages, Log, Objects, Backups, Derived, IndexSections and IndexHead.
 -- The receipt adds Replica when recovery history is configured and IndexRouters when router retirements were confirmed.
 -- Each line reports pending, deleted or punctured, with its counts and 32-byte evidence digest.
@@ -1129,7 +1138,14 @@ rule FamilyEraseCompletesInTwoPhases {
 ---- Archive, eligibility and retirement journal
 
 -- Preparation, publication after interruption and every reopen require each base line exactly once, no duplicate optional line, no outstanding log hold and a settlement time for every line no later than observation.
--- Each archive access derives the Replica obligation from the attached recovery history, including when another writer prepared the winning proposal.
+-- An attached recovery history requires Replica on every archive access.
+-- Missing the mount recorded at sealing keeps live settlement, publication and ordered retirement outstanding.
+-- Preparation and publication compare the entry with the candidate and installed winner respectively, including scopes, ordinals, carries and optional surfaces.
+-- Ordered retirement reopens each later discharge source under its current reader deadline and requires its own member coverage, dated reviews and judged landings.
+-- The immutable winner preserves the historical lines after retirement.
+-- A malformed or duplicate inventory refuses decoding, while pending or undated work cannot settle.
+-- Durable Backups carries the pin count even at zero and shares the Objects verdict and time.
+-- A completed Replica shares the object settlement and puncture count.
 -- Observation cannot precede the erase, and omission of a zero-work line is incomplete evidence.
 -- A hosted purge archive is create-only at the issuer and exact erase cut.
 -- Admission requires an authenticated family-mask digest, durable issuer settlement and every applicable surface settled.

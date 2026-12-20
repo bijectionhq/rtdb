@@ -1032,15 +1032,18 @@ pub async fn exists(store: &UnitStore, database: Uuid) -> Result<bool> {
     Ok(observed.bytes.is_some() && !decode(observed.bytes.as_ref())?.is_placed_tombstone())
 }
 
+/// The writer's erase scope. Read live edges before retention edges because
+/// disposal publishes the hold before unlinking. An overlap is one obligation.
 pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> {
-    let (mut seen, mut found) = (BTreeSet::from([database]), Vec::new());
-    let mut next: Vec<_> = children(store, database).await?.into_iter().collect();
-    while let Some(member) = next.pop() {
-        if !seen.insert(member) { continue; }
-        next.extend(children(store, member).await?);
-        found.push(member);
+    let mut seen = BTreeSet::from([database]);
+    let mut next = vec![database];
+    while let Some(parent) = next.pop() {
+        let live = children(store, parent).await?;
+        let disposing = disposing_children(store, parent).await?;
+        next.extend(live.into_iter().chain(disposing).filter(|child| seen.insert(*child)));
     }
-    Ok(found)
+    seen.remove(&database);
+    Ok(seen.into_iter().collect())
 }
 
 /// The retained route to the actual catalog source, nearest loss first.
