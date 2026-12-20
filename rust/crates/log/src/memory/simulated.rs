@@ -5,7 +5,7 @@
 //! `Instant::now()` calls. This file owns only the leaf: the disks, the clocks, the identities and the port.
 
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     io,
     sync::{Arc, OnceLock},
 };
@@ -140,7 +140,7 @@ pub(super) struct SimulatedKeepers {
     /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
     /// (STORE-INCARNATION) and replaces its entry, as on the disk backend.
     members: RwLock<Vec<Member>>,
-    signers: HashMap<KeeperId, Arc<KeeperSigningKey>>,
+    signers: BTreeMap<KeeperId, Arc<KeeperSigningKey>>,
     writer_authority: Signer,
     verifier: Arc<dyn IdentityVerifier>,
     monotonic: Arc<dyn Monotonic>,
@@ -150,7 +150,7 @@ pub(super) struct SimulatedKeepers {
     schedule: Mutex<Schedule>,
     isolated: Mutex<Option<(SegmentId, KeeperId)>>,
     default_disk_faults: Mutex<SimDiskFaults>,
-    slots: HashMap<KeeperId, Mutex<KeeperSlot>>,
+    slots: BTreeMap<KeeperId, Mutex<KeeperSlot>>,
 }
 
 impl SimulatedKeepers {
@@ -183,7 +183,7 @@ impl SimulatedKeepers {
                 store: StoreIncarnation::volatile(keeper),
             });
         }
-        let signers: HashMap<_, _> = members
+        let signers: BTreeMap<_, _> = members
             .iter()
             .map(|member| {
                 let keeper = member.keeper;
@@ -213,7 +213,7 @@ impl SimulatedKeepers {
             writer_authority: writer_authority.public_key(),
         });
 
-        let mut slots = HashMap::with_capacity(keeper_count);
+        let mut slots = BTreeMap::new();
         for (idx, member) in members.iter().enumerate() {
             let identity = KeeperIdentity::signed(
                 member.zone.clone(),
@@ -338,8 +338,17 @@ impl SimulatedKeepers {
 
     pub(super) fn set_disk_faults_enabled(&self, enabled: bool) {
         self.default_disk_faults.lock().enabled = enabled;
-        for slot in self.slots.values() {
-            slot.lock().disk.set_faults_enabled(enabled);
+        for (&keeper, slot) in &self.slots {
+            let mut guard = slot.lock();
+            guard.disk.set_faults_enabled(enabled);
+            if !enabled
+                && guard.running.is_none()
+                && let Some(skew) = guard.crashed_skew
+            {
+                if let Err(err) = self.run(keeper, &mut guard, skew) {
+                    tracing::error!(keeper = keeper.0, %err, "Failed to reopen crashed simulated keeper after disabling disk faults");
+                }
+            }
         }
     }
 
@@ -441,10 +450,13 @@ impl SimulatedKeepers {
         let slot = self.slots.get(&keeper).ok_or(PortError::Unreachable)?;
         let mut guard = slot.lock();
         if guard.running.is_none() {
-            let Some(skew) = guard.crashed_skew.take() else {
+            let Some(skew) = guard.crashed_skew else {
                 return Err(PortError::Unreachable);
             };
-            self.run(keeper, &mut guard, skew).map_err(|_| PortError::Unreachable)?;
+            if let Err(err) = self.run(keeper, &mut guard, skew) {
+                tracing::error!(keeper = keeper.0, %err, "Failed to reopen crashed simulated keeper");
+                return Err(PortError::Unreachable);
+            }
         }
         guard
             .running
@@ -476,9 +488,7 @@ impl SimulatedKeepers {
             max_error_us: 0,
         };
         let crash_on_disk_fault = |guard: &mut KeeperSlot| {
-            if self.default_disk_faults.lock().enabled
-                && let Some(failed) = guard.running.take()
-            {
+            if let Some(failed) = guard.running.take() {
                 let skew = failed.clock.skew();
                 guard.disk.crash();
                 guard.crashed_skew = Some(skew);
