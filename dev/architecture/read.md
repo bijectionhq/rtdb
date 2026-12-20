@@ -354,6 +354,12 @@ Ordered redemption authenticates the handle and recipe and checks the held cut b
 A reader, including a follower, refuses a retired placed manifest as `InvalidReadWitness`.
 A missing held body, a retired cut or an intersecting erase is refused as `InvalidReadWitness`.
 The single-log floor and restore retire expired records.
+The passive witness batch holds one slot per distinct checked ordinary or fused address.
+A reserved slot spends its conditional tag before the send.
+Only a successful replacement or exact fresh readback marks the slot held.
+Confirmation requires every slot held and rechecks the shared generation and minimum cut.
+An interrupted purge may leave a body or an authorized delayed send until a successor completes the sweep.
+Redemption checks the bytes again across two fence observations and still requires current mask and recipe checks.
 The R53 family purge retires single-log holds whose unit digests or version identities intersect that erase before recording settlement.
 Live subscription summary inputs may contain grouped values and are kept on the live witness path.
 The adapter advertises the handle as `typed.held-answer`.

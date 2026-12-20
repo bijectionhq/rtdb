@@ -2152,6 +2152,10 @@ entity ReadWithEpoch {
 -- During a purge a later admission must open masks including the purge closure, even when its address falls behind the listing cursor.
 -- The generation preflight rejects an already stale attempt before it creates a reservation.
 -- Only the handles of whole answers and fused components checked under those masks may be sealed with that admission.
+-- Recording pairs every query with its answer and every separately recorded fused input with its component before projection.
+-- Refuse a truncated pairing or an unconsumed fused group.
+-- Each distinct reserved address requires a successful conditional fill or a fresh exact comparison before confirmation.
+-- Repeating one address cannot discharge another, even if a concurrent reader filled the latter.
 -- A fill acknowledgement or identical retry body still requires the original generation and a live floor at answer time.
 -- Redemption samples the generation before fetching the body and refuses if it changed before the final floor read.
 -- A pending marker carries no answer bytes and can be resumed only after fresh validation.

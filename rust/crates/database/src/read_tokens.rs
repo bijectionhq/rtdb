@@ -203,7 +203,7 @@ impl ReadTokens {
     }
 
     pub(crate) async fn seal_answer(
-        &self, admission: &rtdb_unit_store::ephemeral::WitnessBatch, evidence: &RecordedAnswer,
+        &self, admission: &mut rtdb_unit_store::ephemeral::WitnessBatch, evidence: &RecordedAnswer,
     ) -> Result<AnswerObservation> {
         if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(AnswerReadToken::invalid());

@@ -428,7 +428,12 @@ entity PublicationReceipt {
 -- The generation preflight and final acknowledgement each check the durable fence once for the entire batch.
 -- A fill reads no register, and redemption checks the current durable fence even if it advanced after reservation.
 -- Only a conditional replacement of the observed marker may publish the body.
+-- Each batch spends its observed marker tag before sending, including sends whose replies are lost.
+-- Only fresh exact readback can complete that slot after an unanswered send.
+-- All mounts order a conditional fill against revocation of its exact marker occurrence.
+-- Settlement excludes every version through revocation, including hidden versions that a fresh head alone cannot rule out.
 -- An occupied whole record succeeds only on exact equality.
+-- The reservation encoding is excluded from fill, equal-winner acceptance and redemption even at its own content address.
 -- A delayed conditional send cannot match a recreated reservation, even on a content-tagged provider.
 -- Filesystem lease traversal serializes each directory enumeration with conditional replacements.
 -- The filesystem writes payload bytes only after replacing the marker with its final inode, so an interrupted fill leaves no unlisted payload in staging.

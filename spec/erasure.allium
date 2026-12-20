@@ -813,6 +813,9 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
 -- Retire the expired prefix and every matching whole body, pending reservation, torn record and unrecognized fragment, including orphan parts and manifests, independently in each member prefix.
 -- No hosted path publishes or adopts split records.
 -- A held key, missing traversal evidence, unknown erase outcome or surviving replacement prevents settlement.
+-- Reject empty or repeated continuation tokens and restart interrupted walks from the beginning.
+-- The provider must enumerate every continuously present key across pages, including a marker replaced in place by a body.
+-- An omitted earlier reservation needs independent irreversible retirement covering its tag and all earlier versions.
 -- Tombstoning first raises the floor to its terminal value, which survives disposal to prevent generation reuse.
 
 -- A failed or partially applied swap closes each discardable physical name before retiring or puncturing any upload keyring.

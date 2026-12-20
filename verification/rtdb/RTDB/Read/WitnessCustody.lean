@@ -8,13 +8,78 @@ a new attempt. A hit on an already filled address acquires no write right.
 -/
 namespace RTDB.Read.WitnessCustody
 
-structure Attempt where
+structure Reservation where
   sample : Nat
   marker : Nat
-  validate : Nat
   cut : Nat
-  tag : Nat
+  pending : Option Nat
   touches : Prop
+
+structure Attempt extends Reservation where
+  key : Nat
+  tag : Nat
+  validate : Nat
+
+/-- Ordinary and separately recorded fused slots. Equal addresses share one
+reservation observation. A missing slot contributes no send authority. -/
+def requested (ordinary : List (Option Nat)) (fused : List (List (Option Nat))) : List Nat :=
+  (ordinary ++ fused.flatten).filterMap id
+
+def lastMarker (reserve : Nat → Reservation) : List Nat → Nat
+  | [] => 0
+  | key :: rest => max (reserve key).marker (lastMarker reserve rest)
+
+theorem marker_le_last (reserve : Nat → Reservation) (keys : List Nat)
+    (key : Nat) (member : key ∈ keys) : (reserve key).marker ≤ lastMarker reserve keys := by
+  induction keys with
+  | nil => simp at member
+  | cons head rest ih =>
+    rw [lastMarker]
+    rcases List.mem_cons.mp member with rfl | tail
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_trans (ih tail) (Nat.le_max_right _ _)
+
+/-- The shared post-loop validation event occurs after the final marker
+observation. Delay counts intervening provider events, including other mounts. -/
+def issued (keys : List Nat) (reserve : Nat → Reservation) (delay : Nat) (a : Attempt) : Prop :=
+  ∃ key ∈ keys, ∃ tag, (reserve key).pending = some tag ∧
+    a = ⟨reserve key, key, tag, lastMarker reserve keys + delay + 1⟩
+
+theorem issued_before_validation {keys : List Nat} {reserve : Nat → Reservation} {delay : Nat}
+    {a : Attempt} (seen : issued keys reserve delay a) : a.marker < a.validate := by
+  obtain ⟨key, member, tag, _, rfl⟩ := seen
+  have bound := marker_le_last reserve keys key member
+  exact Nat.lt_succ_of_le (Nat.le_trans bound (Nat.le_add_right _ _))
+
+/-- Only the successful publication and exact readback branches contribute
+completion. The map records the last outcome at each slot, including lost replies. -/
+inductive Outcome where
+  | reserved | unanswered | replaced | compared (equal : Bool)
+
+def held : Outcome → Bool
+  | .replaced => true
+  | .compared equal => equal
+  | .reserved | .unanswered => false
+
+theorem confirmed_slots (ordinary : List (Option Nat)) (fused : List (List (Option Nat)))
+    (state : Nat → Outcome)
+    (confirmed : (requested ordinary fused).all (fun k => held (state k)) = true)
+    (key : Nat) (slot : some key ∈ ordinary ∨ ∃ group ∈ fused, some key ∈ group) :
+    state key = .replaced ∨ state key = .compared true := by
+  have member : key ∈ requested ordinary fused := by
+    unfold requested
+    refine List.mem_filterMap.mpr ⟨some key, List.mem_append.mpr ?_, rfl⟩
+    rcases slot with plain | component
+    · exact Or.inl plain
+    · exact Or.inr (List.mem_flatten.mpr component)
+  have ok : held (state key) = true := List.all_eq_true.mp confirmed key member
+  cases h : state key with
+  | compared equal => cases equal <;> simp [h, held] at ok ⊢
+  | _ => simp [h, held] at ok ⊢
+
+theorem partial_fused_refuses :
+    (requested [some 1, some 1] [[none, some 2]]).all
+      (fun k => held (if k = 1 then .replaced else .unanswered)) = false := by decide
 
 /-- The gate after reserve or observing an interrupted reservation. -/
 def Authorized (generation floor : Nat → Nat) (a : Attempt) : Prop :=
@@ -45,19 +110,26 @@ theorem generation_separates {g : Nat → Nat} {sample advance reply : Nat}
   omega
 
 theorem no_surviving_fill
-    (actual : Attempt → Prop) (generation floor : Nat → Nat) (advance scan done : Nat)
+    (ordinary : List (Option Nat)) (fused : List (List (Option Nat)))
+    (reserve : Nat → Reservation) (delay : Nat) (pages : List (List Nat))
+    (generation floor : Nat → Nat) (advance scan done : Nat)
     (current : Attempt → Nat → Option Nat) (survives : Attempt → Nat → Prop)
     (ordered : advance ≤ scan)
     (monotoneFloor : ∀ t, advance ≤ t → floor advance ≤ floor t)
     (generationOrder : ∀ i j, i ≤ j → generation i ≤ generation j)
-    (rotation : ∀ a : Attempt, actual a → a.touches → generation advance = generation (advance - 1) + 1)
-    (freshMask : ∀ a : Attempt, actual a → advance ≤ a.sample → ¬ a.touches)
-    (announced : ∀ a, actual a → Authorized generation floor a → a.marker ≤ a.validate)
-    (inventory : ∀ a, actual a → a.marker < scan → Reached floor advance a →
+    (rotation : ∀ a, issued (requested ordinary fused) reserve delay a → a.touches →
+      generation advance = generation (advance - 1) + 1)
+    (freshMask : ∀ a, issued (requested ordinary fused) reserve delay a → advance ≤ a.sample → ¬ a.touches)
+    (continuous : ∀ a, issued (requested ordinary fused) reserve delay a → a.marker < scan →
+      a.key ∈ pages.flatten ∨ Nonempty (Removal a done (current a) (survives a)))
+    (retired : ∀ a, issued (requested ordinary fused) reserve delay a → a.marker < scan →
+      ∀ page ∈ pages, a.key ∈ page → Reached floor advance a →
       Nonempty (Removal a done (current a) (survives a)))
-    (a : Attempt) (observed : actual a) (allowed : Authorized generation floor a) (hit : Reached floor advance a)
+    (a : Attempt) (observed : issued (requested ordinary fused) reserve delay a)
+    (allowed : Authorized generation floor a) (hit : Reached floor advance a)
     (land : Nat) (cas : current a land = some a.tag) :
     a.validate < advance ∧ land < done ∧ ¬ survives a land := by
+  let actual := issued (requested ordinary fused) reserve delay
   let conflict := fun i => actual i ∧ Authorized generation floor i ∧ Reached floor advance i
   let settled := fun (i : Attempt) => ∀ t, current i t = some i.tag → t < done ∧ ¬ survives i t
   have exclude : ∀ i : Attempt, advance ≤ i.validate → ¬ conflict i := by
@@ -68,8 +140,13 @@ theorem no_surviving_fill
     · exact Nat.not_lt_of_ge (Nat.le_trans (monotoneFloor _ late) retained) expired
   have drain : ∀ i : Attempt, i.validate < advance → conflict i → settled i := by
     intro i early live t sent
-    have listed := Nat.lt_of_le_of_lt (announced i live.1 live.2.1) (Nat.lt_of_lt_of_le early ordered)
-    obtain ⟨receipt⟩ := inventory i live.1 listed live.2.2
+    have before := Nat.lt_trans (issued_before_validation live.1) (Nat.lt_of_lt_of_le early ordered)
+    have removed : Nonempty (Removal i done (current i) (survives i)) := by
+      rcases continuous i live.1 before with listed | prior
+      · obtain ⟨page, visited, key⟩ := List.mem_flatten.mp listed
+        exact retired i live.1 before page visited key live.2.2
+      · exact prior
+    obtain ⟨receipt⟩ := removed
     have prior : t < receipt.removed := Nat.lt_of_not_ge (fun h => receipt.revoked t h sent)
     exact ⟨Nat.lt_of_lt_of_le prior receipt.finished, receipt.erased t prior⟩
   have result := Logkeeper.Admission.retired (admit := Attempt.validate)

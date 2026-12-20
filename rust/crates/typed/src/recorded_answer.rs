@@ -194,12 +194,15 @@ impl crate::read::ReadResult {
     ) -> Result<PageRecords<T>> {
         let mut records = PageRecords { answers: Vec::new(), components: BTreeMap::new() };
         if !record_answers { return Ok(records); }
+        if queries.len() != self.answers.len() { return Err(AnswerReadToken::invalid()); }
         records.answers.reserve(queries.len());
         for (index, (query, answer)) in queries.iter().zip(&self.answers).enumerate() {
             let recorded = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, query, answer).await?;
-            if recorded.is_none() && let Some(inputs) = self.fuse_inputs.get(&index) {
+            if recorded.is_none() && let Some(queries) = query.fuse_queries() {
+                let inputs = self.fuse_inputs.get(&index).ok_or_else(AnswerReadToken::invalid)?;
+                if queries.len() != inputs.len() { return Err(AnswerReadToken::invalid()); }
                 let mut components = Vec::with_capacity(inputs.len());
-                for (component, input) in query.fuse_queries().expect("fusion inputs have queries").zip(inputs) {
+                for (component, input) in queries.zip(inputs) {
                     let record = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, &component, input).await?;
                     components.push(record.map(&mut retain).transpose()?);
                 }

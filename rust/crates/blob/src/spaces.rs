@@ -576,19 +576,28 @@ impl LeaseSpace {
         self.0.prefix()
     }
 
+    const MARKER: &'static [u8] = b"rtdb.pending-witness\0";
+
+    pub fn is_pending(bytes: &[u8]) -> bool {
+        bytes.strip_prefix(Self::MARKER).is_some_and(|nonce| nonce.len() == 32)
+    }
+
     /// One conditional create, never retried with the same nonce on a content-tagged store.
     pub async fn reserve(&self, key: &ObjectKey, nonce: [u8; 32]) -> Result<CreateOutcome> {
-        let marker = [b"rtdb.pending-witness\0".as_slice(), &nonce].concat();
+        let marker = [Self::MARKER, &nonce].concat();
         self.0.create(key, marker.into()).await
     }
 
     /// A retry may resume an interrupted reservation, never overwrite a completed or torn record.
     pub async fn pending(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<Tag>> {
         let Some((bytes, tag)) = self.0.get_tagged(key, ctx).await? else { return Ok(None) };
-        Ok(bytes.strip_prefix(b"rtdb.pending-witness\0").filter(|nonce| nonce.len() == 32).map(|_| tag))
+        Ok(Self::is_pending(&bytes).then_some(tag))
     }
 
-    /// The only payload write. Deleting the reservation revokes this exact send.
+    /// The provider orders replacement against retirement across all mounts of the key.
+    /// A tag must identify this marker occurrence even after crash and recreation.
+    /// Content tags therefore require fresh marker nonces and collision resistance.
+    /// An unanswered send can still land before revocation.
     pub async fn fill(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
         self.0.store.replace(&self.0.qualify(key)?, tag, bytes).await
     }
@@ -776,8 +785,9 @@ impl RetirementHandle {
         self.namespace() == leases.namespace() && &self.leases_prefix == leases.prefix()
     }
 
-    /// Exact all-versions erasure of an ephemeral record under `leases/`. The erase itself is durable: a removed lease
-    /// never reappears, though its write carried no barrier.
+    /// Settlement must irreversibly remove all versions through revocation, including
+    /// fills racing the erase. No successor mount may restore a removed marker tag.
+    /// A fresh head can detect a surviving current body, never certify hidden versions.
     pub async fn erase_lease(&self, key: &ObjectKey) -> Result<EraseOutcome> {
         let full = self.leases_prefix.join(key)?;
         self.retirement.erase(&full).await

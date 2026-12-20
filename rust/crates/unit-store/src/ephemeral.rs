@@ -120,7 +120,14 @@ pub struct WitnessAdmission {
 #[derive(Debug)]
 pub struct WitnessBatch {
     admission: WitnessAdmission,
-    tags: BTreeMap<AnswerHandle, Option<rtdb_blob::Tag>>,
+    slots: BTreeMap<AnswerHandle, WitnessSlot>,
+}
+
+#[derive(Debug)]
+enum WitnessSlot {
+    Reserved(rtdb_blob::Tag),
+    Compare,
+    Held,
 }
 
 impl WitnessBatch {
@@ -186,20 +193,21 @@ impl EphemeralCustody {
         }
         let minimum = handles.iter().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
         self.check_fence(&admission, minimum).await?;
-        let mut tags = BTreeMap::new();
+        let mut slots = BTreeMap::new();
         for handle in handles {
             let key = witness_key(admission.database, handle)?;
             let mut nonce = [0; 32];
             nonce[..8].copy_from_slice(&admission.fence.generation.to_be_bytes());
             self.entropy.fill_bytes(&mut nonce[8..]).map_err(rtdb_effects::entropy_failed)?;
             let reserved = match self.inner.leases.reserve(&key, nonce).await? {
-                CreateOutcome::Created(tag) => Some(tag),
-                CreateOutcome::Occupied => self.inner.leases.pending(&key, &self.read_ctx.current()).await?,
+                CreateOutcome::Created(tag) => WitnessSlot::Reserved(tag),
+                CreateOutcome::Occupied => self.inner.leases.pending(&key, &self.read_ctx.current()).await?
+                    .map_or(WitnessSlot::Compare, WitnessSlot::Reserved),
             };
-            tags.insert(handle, reserved);
+            slots.insert(handle, reserved);
         }
         let fence = self.check_fence(&admission, minimum).await?;
-        Ok(WitnessBatch { admission: WitnessAdmission { fence, ..admission }, tags })
+        Ok(WitnessBatch { admission: WitnessAdmission { fence, ..admission }, slots })
     }
 
     /// Acknowledge the complete batch only while all of its leases are live.
@@ -207,28 +215,40 @@ impl EphemeralCustody {
         if batch.admission.database != database || !batch.admission.provider.ptr_eq(&Arc::downgrade(&self.inner)) {
             return Err(AnswerReadToken::invalid());
         }
-        let minimum = batch.tags.keys().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
+        if !batch.slots.values().all(|slot| matches!(slot, WitnessSlot::Held)) {
+            return Err(AnswerReadToken::invalid());
+        }
+        let minimum = batch.slots.keys().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
         self.check_fence(&batch.admission, minimum).await.map(drop)
     }
 
     pub async fn hold(
-        &self, batch: &WitnessBatch, database: Uuid, handle: AnswerHandle, bytes: Bytes,
+        &self, batch: &mut WitnessBatch, database: Uuid, handle: AnswerHandle, bytes: Bytes,
     ) -> rtdb_value::error::Result<()> {
         if batch.admission.database != database || !batch.admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
+            || rtdb_blob::spaces::LeaseSpace::is_pending(&bytes)
             || AnswerHandle::from_body(handle.position, &bytes) != handle
         {
             return Err(AnswerReadToken::invalid());
         }
         let key = witness_key(database, handle)?;
-        if let Some(tag) = batch.tags.get(&handle).ok_or_else(AnswerReadToken::invalid)? {
-            match self.inner.leases.fill(&key, tag, bytes.clone()).await? {
-                rtdb_blob::ReplaceOutcome::Replaced(_) => return Ok(()),
-                rtdb_blob::ReplaceOutcome::Conflict => {}
+        let slot = batch.slots.get_mut(&handle).ok_or_else(AnswerReadToken::invalid)?;
+        // Spend the tag before sending. Cancellation or an unknown outcome leaves
+        // only exact readback, never a second conditional send from this slot.
+        if let WitnessSlot::Reserved(tag) = std::mem::replace(slot, WitnessSlot::Compare) {
+            match self.inner.leases.fill(&key, &tag, bytes.clone()).await? {
+                ReplaceOutcome::Replaced(_) => {
+                    *slot = WitnessSlot::Held;
+                    return Ok(());
+                }
+                ReplaceOutcome::Conflict => {}
             }
         }
-        // A concurrent winner is a completed retry only on exact equality. Never resend after conflict.
         match self.read_exact(&key, bytes.len()).await {
-            Ok(found) if found == bytes => Ok(()),
+            Ok(found) if found == bytes => {
+                *slot = WitnessSlot::Held;
+                Ok(())
+            }
             Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => Err(AnswerReadToken::invalid()),
             Err(error) => Err(error.into()),
         }
@@ -285,17 +305,17 @@ mod tests {
         let bytes = Bytes::from_static(b"witness");
         let before = REGISTER_READS.get();
         let other = AnswerHandle::from_body(2, b"witness");
-        let admission = custody.reserve(admission, db, BTreeSet::from([lease, other])).await.unwrap();
+        let mut admission = custody.reserve(admission, db, BTreeSet::from([lease, other])).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 2);
-        custody.hold(&admission, db, other, bytes.clone()).await.unwrap();
-        custody.hold(&admission, db, lease, bytes.clone()).await.unwrap();
-        custody.hold(&admission, db, lease, bytes.clone()).await.unwrap();
+        custody.hold(&mut admission, db, other, bytes.clone()).await.unwrap();
+        custody.hold(&mut admission, db, lease, bytes.clone()).await.unwrap();
+        custody.hold(&mut admission, db, lease, bytes.clone()).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 2);
         custody.confirm(&admission, db).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 3);
         assert_eq!(custody.read_exact(&key, 7).await.unwrap(), bytes);
-        assert!(custody.hold(&admission, Uuid::from_u128(1), lease, bytes.clone()).await.is_err());
-        assert!(crate::memory::units().ephemeral_custody().hold(&admission, db, lease, bytes.clone()).await.is_err());
+        assert!(custody.hold(&mut admission, Uuid::from_u128(1), lease, bytes.clone()).await.is_err());
+        assert!(crate::memory::units().ephemeral_custody().hold(&mut admission, db, lease, bytes.clone()).await.is_err());
         assert!(matches!(store.put(&key, bytes).await, Err(Error::InvalidKey(_))));
         assert!(matches!(custody.read_register(&key).await, Err(Error::InvalidKey(_))));
     }
@@ -316,8 +336,9 @@ mod tests {
         let stale = custody.admit(db).await.unwrap();
         let old = custody.admit(db).await.unwrap();
         let key = witness_key(db, handle).unwrap();
-        let old = custody.reserve(old, db, BTreeSet::from([handle])).await.unwrap();
-        let old_tag = old.tags[&handle].clone().unwrap();
+        let mut old = custody.reserve(old, db, BTreeSet::from([handle])).await.unwrap();
+        let WitnessSlot::Reserved(old_tag) = &old.slots[&handle] else { panic!() };
+        let old_tag = old_tag.clone();
         store.change_witness_fence(db, WitnessChange::Raise(7)).await.unwrap();
         store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
         assert!(custody.reserve(stale, db, BTreeSet::from([handle])).await.is_err());
@@ -325,12 +346,12 @@ mod tests {
 
         let reopened = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).ephemeral_custody();
         let fresh = reopened.admit(db).await.unwrap();
-        let fresh = reopened.reserve(fresh, db, BTreeSet::from([handle])).await.unwrap();
-        let new_tag = fresh.tags[&handle].clone();
-        assert_ne!(new_tag.as_ref(), Some(&old_tag));
+        let mut fresh = reopened.reserve(fresh, db, BTreeSet::from([handle])).await.unwrap();
+        let WitnessSlot::Reserved(new_tag) = &fresh.slots[&handle] else { panic!() };
+        assert_ne!(new_tag, &old_tag);
         assert_eq!(custody.inner.leases.fill(&key, &old_tag, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
-        assert!(custody.hold(&old, db, handle, bytes.clone()).await.is_err());
-        reopened.hold(&fresh, db, handle, bytes.clone()).await.unwrap();
+        assert!(custody.hold(&mut old, db, handle, bytes.clone()).await.is_err());
+        reopened.hold(&mut fresh, db, handle, bytes.clone()).await.unwrap();
         assert_eq!(reopened.read_exact(&key, bytes.len()).await.unwrap(), bytes);
     }
 
@@ -350,10 +371,10 @@ mod tests {
         let admission = custody.admit(db).await.unwrap();
         let key = witness_key(db, handle).unwrap();
         let admission = custody.reserve(admission, db, BTreeSet::from([handle])).await.unwrap();
-        let tag = admission.tags[&handle].clone();
+        let WitnessSlot::Reserved(tag) = &admission.slots[&handle] else { panic!() };
         store.change_witness_fence(db, WitnessChange::Raise(8)).await.unwrap();
         retirement.retire_lease(&custody, &key).await.unwrap();
-        assert_eq!(custody.inner.leases.fill(&key, &tag.unwrap(), bytes).await.unwrap(), ReplaceOutcome::Conflict);
+        assert_eq!(custody.inner.leases.fill(&key, tag, bytes).await.unwrap(), ReplaceOutcome::Conflict);
         assert!(matches!(custody.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
 }

@@ -135,10 +135,10 @@ impl AdapterRows {
     }
 
     pub async fn hold_answer(
-        &self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed::recorded_answer::RecordedAnswer,
+        &mut self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed::recorded_answer::RecordedAnswer,
     ) -> Result<rtdb_typed::recorded_answer::AnswerObservation> {
         use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-        let admission = self.custody.as_ref().ok_or_else(AnswerReadToken::invalid)?;
+        let admission = self.custody.as_mut().ok_or_else(AnswerReadToken::invalid)?;
         tokens.seal_answer(admission, answer).await
     }
 
@@ -9219,11 +9219,13 @@ mod covering_scan_tests {
         ).await.unwrap();
         assert_eq!(recorded_io.transfers(), 0);
         assert_eq!(recorded.columnar_answers[&0], warm.columnar_answers[&0]);
-        let recorded_answer = recorded.recorded_answers[0].as_ref().unwrap();
-        assert!(recorded.hold_answer(&tokens, recorded_answer).await.is_err());
+        let answers = std::mem::take(&mut recorded.recorded_answers);
+        assert!(recorded.hold_answer(&tokens, answers[0].as_ref().unwrap()).await.is_err());
+        recorded.recorded_answers = answers;
         recorded.bind_answers(&tokens, admission, &head).await.unwrap();
-        let recorded_answer = recorded.recorded_answers[0].as_ref().expect("record_answers=true records answer");
-        let sealed = recorded.hold_answer(&tokens, recorded_answer).await.unwrap();
+        assert!(recorded.confirm_answers(&tokens).await.is_err());
+        let recorded_answer = recorded.recorded_answers[0].take().unwrap();
+        let sealed = recorded.hold_answer(&tokens, &recorded_answer).await.unwrap();
         recorded.confirm_answers(&tokens).await.unwrap();
         assert!(!sealed.sealed.is_empty());
         assert!(!sealed.recipe.is_empty());

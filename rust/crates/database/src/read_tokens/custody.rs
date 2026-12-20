@@ -33,7 +33,7 @@ mod tests {
         let home = HeldAnswers::new(rtdb_unit_store::memory::units().ephemeral_custody(), database);
         let body = b"rtdb.held-set/manifest\x02".to_vec();
         let handle = AnswerHandle::from_body(4, &body);
-        home.hold(&home.reserve(home.admit().await.unwrap(), [handle].into()).await.unwrap(), handle, body).await.unwrap();
+        home.hold(&mut home.reserve(home.admit().await.unwrap(), [handle].into()).await.unwrap(), handle, body).await.unwrap();
 
         let custody = AnswerCustody { home };
         assert_eq!(custody.redeem(handle).await.unwrap_err().code, AnswerReadToken::invalid().code);

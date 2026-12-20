@@ -860,11 +860,19 @@ impl ReadCall {
             }
             let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
             if speculative.is_none() {
+                let mut fuse_records = std::mem::take(&mut read.fuse_records);
+                let records = std::mem::take(&mut read.recorded_answers);
+                if !records.is_empty() && records.len() != page.answers.len() {
+                    return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                }
                 for (index, wire) in page.answers.iter_mut().enumerate() {
                     let Some(queries) = fuse_queries.get(&index) else { continue };
                     let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else { unreachable!() };
-                    if let Some(records) = read.fuse_records.get(&index) {
-                        for ((component, record), query) in fused.components.iter_mut().zip(records).zip(queries) {
+                    if let Some(records) = fuse_records.remove(&index) {
+                        if records.len() != queries.len() || fused.components.len() != queries.len() {
+                            return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        }
+                        for ((component, record), query) in fused.components.iter_mut().zip(&records).zip(queries) {
                             if let Some(record) = record {
                                 let observation = read.hold_answer(&tokens, record).await.map_err(|error| refusal_of(&error))?;
                                 component.recorded_answer = observation.sealed.into();
@@ -877,7 +885,8 @@ impl ReadCall {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                 }
-                for (recorded, wire) in read.recorded_answers.iter().zip(&mut page.answers) {
+                if !fuse_records.is_empty() { return Err(Reason::InvalidReadWitness(proto::Empty {})); }
+                for (recorded, wire) in records.iter().zip(&mut page.answers) {
                     if let Some(recorded) = recorded {
                         let observation = read.hold_answer(&tokens, recorded).await.map_err(|error| refusal_of(&error))?;
                         wire.recorded_answer = observation.sealed.into();
