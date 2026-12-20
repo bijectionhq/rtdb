@@ -2,6 +2,7 @@
 //! Apply consolidated changes under exclusive access. Discard the whole
 //! circuit on error, including any output already produced in this step.
 
+pub mod coverage;
 pub mod fused_top_k;
 pub mod ranked_state;
 pub mod relational;

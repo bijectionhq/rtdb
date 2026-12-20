@@ -1,6 +1,6 @@
 //! The typed aggregate inputs observed by a signed-section witness.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{section::{ContributorDigest, SignedEntry, WideSummary}, total::Overflow};
 use rtdb_index_witness::{footprint::Effect, witness::{SummaryMatch, TotalWitness}};
@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     filter::Filter,
+    maintained::coverage::patch_counts,
     model::Value,
-    query::{AggregateFold, LiveRows, Measure},
+    query::{AggregateFold, LiveRows, Measure, tuple_expr::GroupKey},
     workspace::Workspace,
     seek::AggregateFields,
 };
@@ -99,6 +100,32 @@ impl SummaryWitness {
     }
 }
 
+type GroupDelta = BTreeMap<BTreeMap<String, Value>, i128>;
+
+fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], deltas: Option<GroupDelta>) -> bool {
+    let group = |fields: &BTreeMap<String, Value>| GroupKey::from_values(
+        keys.iter().map(|name| fields.get(name).cloned().unwrap_or(Value::Null)).collect(),
+    );
+    let affected: BTreeSet<_> = deltas.iter().flat_map(|changes| changes.iter())
+        .filter(|(_, rows)| **rows != 0).map(|(fields, _)| group(fields)).collect();
+    if affected.is_empty() { return patch_counts(inputs, deltas, |_| true); }
+
+    // Include every surviving input of an affected group, including the
+    // runner-up exposed by a minimum retraction. Other groups are unchanged.
+    let answer = |inputs: &GroupInputs| {
+        let mut state = Workspace::unlimited();
+        let mut aggregate = AggregateFold::new(keys, measures);
+        for (fields, rows) in inputs {
+            if affected.contains(&group(fields)) {
+                aggregate.push_repeated(fields, LiveRows::new(*rows)?, &mut state).ok()?;
+            }
+        }
+        Some(aggregate.finish())
+    };
+    let Some(before) = answer(inputs) else { return false; };
+    patch_counts(inputs, deltas, |next| answer(next).is_some_and(|after| after == before))
+}
+
 impl SummaryMatch for SummaryWitness {
     fn receives_kept_counts(&self) -> bool { matches!(self, Self::Total(_)) }
 
@@ -118,38 +145,19 @@ impl SummaryMatch for SummaryWitness {
                 (i128::from(*count) + delta, after) != (i128::from(*count), *contributors)
             }
             Self::Groups { covered, keys, measures, inputs, contributors } => {
-                let mut deltas = BTreeMap::<_, i128>::new();
                 let mut after = *contributors;
-                for entry in entries {
-                    let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
-                    if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
-                    *deltas.entry(prefix.fields).or_default() += entry.signed_summary().rows;
-                    after = after.combine(ContributorDigest::signed(entry));
-                }
-                // A different contributor set already requires a fresh read,
-                // even when its signed changes cancel in every group.
-                if after != *contributors { return Effect::Recheck; }
-                deltas.retain(|_, rows| *rows != 0);
-                if deltas.is_empty() {
-                    return Effect::Stable;
-                }
-                let answer = |inputs: &GroupInputs| {
-                    let mut state = Workspace::unlimited();
-                    let mut aggregate = AggregateFold::new(keys, measures);
-                    for (fields, rows) in inputs {
-                        if let Some(rows) = LiveRows::new(*rows) { aggregate.push_repeated(fields, rows, &mut state).ok()?; }
+                let mut entries = entries;
+                let deltas = entries.try_fold(GroupDelta::new(), |mut deltas, entry| {
+                    let prefix = covered.fields.prefix(&entry.key)?;
+                    if covered.residual.as_ref().is_none_or(|filter| prefix.matches(filter)) {
+                        let rows = deltas.entry(prefix.fields).or_insert(0i128);
+                        *rows = rows.checked_add(entry.signed_summary().rows)?;
+                        after = after.combine(ContributorDigest::signed(entry));
                     }
-                    Some(aggregate.finish())
-                };
-                let Some(before) = answer(inputs) else { return Effect::Recheck; };
-                for (fields, delta) in deltas {
-                    let rows = inputs.entry(fields).or_default();
-                    let Ok(next) = i64::try_from(i128::from(*rows) + delta) else { return Effect::Recheck; };
-                    if next < 0 { return Effect::Recheck; }
-                    *rows = next;
-                }
-                inputs.retain(|_, rows| *rows > 0);
-                answer(inputs).is_none_or(|after| after != before)
+                    Some(deltas)
+                });
+                if after != *contributors { return Effect::Recheck; }
+                !maintain_groups(inputs, keys, measures, deltas)
             }
             Self::Total(total) => return total.commit(entries, kept_rows),
             Self::Minimum(minimum) => minimum.changed(entries),
@@ -164,6 +172,31 @@ mod tests {
     use super::*;
     use bincode::Options;
     use rtdb_index_witness::witness::witness_encoding;
+
+    #[test]
+    fn quiet_replacement_changes_which_minimum_a_later_retraction_exposes() {
+        let fields = |n| BTreeMap::from([("n".into(), Value::Int64(n))]);
+        let mut inputs = GroupInputs::from([(fields(1), 1), (fields(2), 1)]);
+        let measures = [Measure::Min("n".into())];
+        assert!(!maintain_groups(&mut inputs, &[], &measures, None));
+        assert!(maintain_groups(&mut inputs, &[], &measures, Some(GroupDelta::new())));
+        let replacement = [(fields(2), -1), (fields(3), 1)].into();
+        assert!(maintain_groups(&mut inputs, &[], &measures, Some(replacement)));
+        let replaced = GroupInputs::from([(fields(1), 1), (fields(3), 1)]);
+        assert_eq!(inputs, replaced);
+        assert!(!maintain_groups(&mut inputs, &[], &measures, Some([(fields(1), -1)].into())));
+        assert_eq!(inputs, replaced);
+    }
+
+    #[test]
+    fn moving_a_last_member_rechecks_even_when_the_global_count_is_constant() {
+        let fields = |n| BTreeMap::from([("group".into(), Value::Int64(n))]);
+        let mut inputs = GroupInputs::from([(fields(1), 1), (fields(2), 1)]);
+        let before = inputs.clone();
+        let delta = [(fields(1), -1), (fields(2), 1)].into();
+        assert!(!maintain_groups(&mut inputs, &["group".into()], &[Measure::Count], Some(delta)));
+        assert_eq!(inputs, before);
+    }
 
     #[test]
     fn total_witness_preserves_the_positional_encoding() {

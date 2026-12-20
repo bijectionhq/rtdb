@@ -490,6 +490,11 @@ entity TypedRead {
     -- The shared live matcher may invalidate the witness after a complete signed commit or when a matching row expires.
     -- Complete section-served counts, groups and totals seal their summary dependency for registration on Changes.
     -- For each complete admitted signed commit, the live matcher combines every selected sign before comparing the summary dependency.
+    -- A grouped witness maintains the multiplicity of each admitted field tuple, removing zero counts.
+    -- A complete empty delta preserves the witness, while an unavailable interval or undecodable input requires a fresh read.
+    -- Recompute every affected group from all its surviving inputs, including previously losing extrema.
+    -- A quiet comparison installs the changed dependencies even if the answer stayed equal.
+    -- An invalid count, failed comparison or changed answer leaves the prior grouped inputs intact and requires rechecking.
     -- A complete signed count binds the cardinality and a fixed-width contributor digest under its derived seal.
     -- A complete Count request combines the signed count and contributor digest of the entire committed selection under one cut, even when ordinary Count would have returned multiple section fragments.
     -- A complete Count starts at the beginning of the selection and carries no staged edits.
