@@ -522,7 +522,7 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("page-successors", law, original, (changed,))
 
     def test_puncture_judgement_uses_both_keeper_bounds(self):
-        witness = "let witness = witnessed.as_ref().ok().map(|now| Witness { lower: now.lower(), upper: now.upper() });"
+        witness = "let witness = sample.map(|now| Witness { lower: now.lower(), upper: now.upper() });"
         self.check_rejected_replacements(
             "page-successors", "puncture judgement classifies the keeper interval in the reclaim kernel",
             witness, (witness.replace("lower: now.lower()", "lower: now.upper()"),),
@@ -691,6 +691,25 @@ class ReclamationShellTests(ShellCase):
                 "page-successors", "recovery fences all attempts before the regional walk and samples the reader deadline afterwards",
                 original, replacements,
             )
+
+    def test_cross_ring_publication_precedes_retirement_and_audit(self):
+        for law, original, changed in (
+            ("metadata dependency names come from a digest matched published descriptor",
+             "rtdb_store::sha256(&bytes) != digest", "false"),
+            ("a merged link publishes before its deferred puncture and consumes its record once",
+             "written.remove(&key)", "written.get(&key)"),
+            ("a merged link publishes before its deferred puncture and consumes its record once",
+             "puncture.take()", "puncture.clone()"),
+            ("readback precedes registration and a serving only publisher must follow before retirement",
+             "self.require_ring_settled(*ring, true).await", "Ok(())"),
+            ("unknown sends retain even shared dependencies and stop the ordered walk",
+             "landed_objects.difference(ambiguous_objects)", "landed_objects.iter()"),
+            ("incomplete recovery withholds audit and settlement",
+             "outcomes.insert(position, outcome);\n                continue;", "state.finish();"),
+            ("recovery fences all attempts before the regional walk and samples the reader deadline afterwards",
+             "current.keyrings_digest() == evidence.keyrings_digest()", "true"),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, (changed,))
 
     def test_a_lost_compare_cannot_restore_an_old_erase_generation(self):
         law = "each new base checks the fixed generation and submits only a guarded swap"

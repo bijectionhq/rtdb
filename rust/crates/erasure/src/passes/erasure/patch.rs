@@ -104,6 +104,18 @@ pub(super) async fn read_metadata_patch(store: &UnitStore, successor: &Successor
     Replacement::decode(&key, bytes.as_ref())
 }
 
+/// Bind the exact encoded descriptor (including sections, seals and roles) before
+/// reducing it to names for claim retention. The publication keys must be live.
+pub(super) async fn published_dependencies(
+    store: &UnitStore, key: &ObjectKey, digest: [u8; 32],
+) -> Result<BTreeSet<ObjectKey>> {
+    let bytes = store.read_object(key, ObjectRead::Whole).await?;
+    if rtdb_store::sha256(&bytes) != digest {
+        return Err(corrupt(format!("Published metadata differs from the written patch {key}")));
+    }
+    Replacement::decode(key, &bytes)?.file.physical_keys().collect()
+}
+
 /// Writes, through `sealing`, a metadata patch at `key` replacing a file's metadata with `file`'s.
 #[cfg(any(test, feature = "test-support"))]
 pub async fn put_metadata_patch(
@@ -162,7 +174,7 @@ pub(super) struct WrittenPatch {
     /// The metadata object the metadata patch `record` replaces, and the successors its first page held when read.
     pub(super) metadata: (ObjectKey, UnitSeal, BTreeSet<Successor>),
     pub(super) record: ObjectKey,
-    pub(super) dependencies: BTreeSet<ObjectKey>,
+    pub(super) record_digest: [u8; 32],
     /// The file's derived files, built over the rows its patches erase, and each index section it rewrote.
     pub(super) derived: Vec<(ObjectKey, UnitSeal)>,
     /// How many of the file's index sections it rewrote without the erased versions' entries.
@@ -346,8 +358,8 @@ impl<'a> Patcher<'a> {
             sections,
             ..publication::File::default()
         };
-        let dependencies = replacement.physical_keys().collect::<Result<_>>()?;
         let record = Replacement { file: replacement }.encode()?;
+        let record_digest = rtdb_store::sha256(&record);
         let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
         erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
         let rewritten = replaced_sections.len();
@@ -356,7 +368,7 @@ impl<'a> Patcher<'a> {
         let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
             .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
         let over = successors_over(self.storage.units(), site.metadata, metadata_seal, 0, site.follows).await?;
-        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, dependencies, derived, sections: rewritten })
+        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, record_digest, derived, sections: rewritten })
     }
 }
 

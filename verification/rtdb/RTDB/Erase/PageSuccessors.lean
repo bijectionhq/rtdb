@@ -113,6 +113,113 @@ theorem a_competing_visible_link_invalidates_an_older_edit
     simp [different]
   exact (a_fresh_over_has_no_link_the_view_would_follow recorded).2 racing listed visible
 
+/-- Project the final edits to metadata links in send order, including links
+without punctures. A record denotes the exact encoded descriptor under the
+immutable-name and digest premises. A readback is indexed by its patch. -/
+structure Publisher where
+  ring : Nat
+  current : LeafState
+  over : List Link
+  addition : Link
+  outside : Bool
+  record : Nat
+
+/-- Only InStep or a serving commit followed in recovery contributes a reply.
+An unknown write, a failed follow or an interruption ends the available prefix.
+Repeated ring identities do not identify two different sends. -/
+def retirementReady (readback : Leaf → Option Nat) :
+    List Publisher → List (Nat × LeafState) → Bool
+  | [], [] => true
+  | p :: ps, (ring, next) :: rest =>
+      decide (readback p.addition.patch = some p.record) &&
+      decide (ring = p.ring) &&
+      decide (swap p.current p.over p.addition p.outside = some next) &&
+      retirementReady readback ps rest
+  | _, _ => false
+
+theorem retirement_requires_every_publication {readback : Leaf → Option Nat}
+    {publishers : List Publisher} {replies : List (Nat × LeafState)}
+    (ready : retirementReady readback publishers replies = true) :
+    replies.length = publishers.length ∧
+    ∀ p ∈ publishers, readback p.addition.patch = some p.record ∧
+      ∃ next, (p.ring, next) ∈ replies ∧ p.addition ∈ next.links ∧
+        next.punctured = (p.current.punctured || !p.outside) := by
+  induction publishers generalizing replies with
+  | nil =>
+    cases replies <;> simp_all [retirementReady]
+  | cons head tail ih =>
+    cases replies with
+    | nil => simp [retirementReady] at ready
+    | cons reply rest =>
+      obtain ⟨ring, next⟩ := reply
+      simp only [retirementReady, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at ready
+      obtain ⟨observed, same, landed, more⟩ := ready
+      subst ring
+      obtain ⟨size, later⟩ := ih more
+      refine ⟨by simp [size], ?_⟩
+      intro p member
+      rcases List.mem_cons.mp member with rfl | inTail
+      · exact ⟨observed, next, List.mem_cons_self ..,
+          a_landed_edit_inserts_the_successor_and_punctures_only_with_no_outside_reach landed⟩
+      · obtain ⟨read, after, seen, link⟩ := later p inTail
+        exact ⟨read, after, List.mem_cons_of_mem _ seen, link⟩
+
+theorem interrupted_cross_ring_prefix {readback : Leaf → Option Nat}
+    {publishers : List Publisher} {replies : List (Nat × LeafState)}
+    (short : replies.length < publishers.length) :
+    retirementReady readback publishers replies ≠ true := by
+  intro ready
+  exact (Nat.ne_of_lt short) (retirement_requires_every_publication ready).1
+
+/-- The order here is the caller's order, not provider delivery order.
+A Behind response has an exact primary read but needs the subsequent follow.
+Neither stop nor unknown contributes a send to the confirmed prefix. -/
+inductive SwapReply where
+  | inStep (ring : Nat) (next : LeafState)
+  | behind (ring : Nat) (next : LeafState) (followedInRecovery : Bool)
+  | unknown
+  | refused
+
+def confirmedPrefix : List SwapReply → List (Nat × LeafState)
+  | [] => []
+  | .inStep ring next :: rest | .behind ring next true :: rest =>
+    (ring, next) :: confirmedPrefix rest
+  | .behind _ _ false :: _ | .unknown :: _ | .refused :: _ => []
+
+theorem timeout_cannot_gain_credit_from_later_replies
+    (readback : Leaf → Option Nat) (p : Publisher) (ps : List Publisher)
+    (earlier later : List SwapReply) (owed : earlier.length < (p :: ps).length) :
+    retirementReady readback (p :: ps) (confirmedPrefix (earlier ++ (.unknown :: later))) ≠ true := by
+  apply interrupted_cross_ring_prefix
+  refine Nat.lt_of_le_of_lt ?_ owed
+  clear owed
+  induction earlier with
+  | nil => simp [confirmedPrefix]
+  | cons reply tail ih =>
+    cases reply with
+    | behind ring next followedInRecovery =>
+      cases followedInRecovery <;> simp [confirmedPrefix, ih]
+    | inStep => simp [confirmedPrefix, ih]
+    | unknown | refused => simp [confirmedPrefix]
+
+private def peer (ring : Nat) : Publisher :=
+  ⟨ring, ⟨[], false⟩, [], ⟨1, ⟨ring, 0⟩⟩, true, ring⟩
+
+private def followed (ring : Nat) : Nat × LeafState :=
+  (ring, ⟨[(peer ring).addition], false⟩)
+
+example : retirementReady (fun leaf => some leaf.object) [peer 1, peer 2]
+    [followed 1, followed 2] = true := by decide
+
+example : retirementReady (fun leaf => some leaf.object) [peer 1, peer 2]
+    [followed 2, followed 1] = false := by decide
+
+example : retirementReady (fun leaf => some leaf.object) [peer 1, peer 2]
+    [followed 1, followed 1] = false := by decide
+
+example : retirementReady (fun _ => some 1) [peer 1, peer 2]
+    [followed 1, followed 2] = false := by decide
+
 def lost (reached overlay punctured hasSuccessor : Bool) : Bool :=
   reached && !overlay && punctured && !hasSuccessor
 

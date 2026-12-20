@@ -300,7 +300,16 @@ Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage
 - Disposal retries are idempotent and monotone: `write_disposal_ready` CAS-merges `lease_deadline` monotonically instead of conflicting when `RetiredKeyLeases` changes between retries; `DeclaredLoss` prepares `DisposalReady` -> `DisposalSettled` once its lost log settles; and parent collection prunes settled `disposing-children` holds left by a crash between tombstone deletion and parent release.
 - An ancestor's erase job claims its patches of a fork's files under the ancestor, so the review reads those claims and ancestor unbounded retired-key leases too.
 - Every upload of an erase job is claimed before it is written, its patch files under `data/<domain>/patches/` included, with a keeper-witnessed attempt lease (`ERASE_ATTEMPT_LEASE`, checked with `SWAP_LEASE_MARGIN` before each swap).
-- Multi-ring swaps track landed, ambiguous, and unsent/moved target rings independently: landed rings release their claims (preserving live patches), ambiguous rings are probed via fresh keyring reads and otherwise keep their bounded-lease claims, and uploads belonging solely to moved or unsent rings are lease-recorded, punctured/retired and regionally settled, lease-refreshed, deleted, and released.
+- After key publication, `published_dependencies` checks each immutable metadata record against the digest of its encoding before decoding the names for cleanup.
+  A union of names cannot detect two exchanged records.
+  `RingSwap::ordered` consumes each record once, refuses retained names selected for destruction and keeps merged links ahead of deferred removals.
+  Both sides of a cycle publish before either deferred puncture.
+  A serving-only publisher needs regional follow before crossing that boundary.
+- Each send contributes its own dependencies to landed or uncertain names.
+  An uncertain reference wins over a landed one when releasing claims.
+  Interruption leaves the durable intent and claims for closure and fresh reach, while a later pass reconstructs dropped sections by comparing adjacent descriptors in `ErasureAudit::replaced_by`.
+  Even a previously confirmed digest is reread before audit.
+  A mismatch or incomplete follow leaves coverage and settlement pending.
 - Once a keeper witness passes an interrupted erase attempt's lease (`lapsed`), collection reads the published swap intents, fences all expired generations at their keyrings, and only then checks fresh family and erase reachability.
   Live patches that landed keep their bytes and release their claims, while unlanded uploads are punctured, lease-recorded, deleted, and released, breaking mutual ancestor/fork wait deadlocks without manual intervention (F13-6).
 - An erase's own stopped unaudited upload (`at == position`) never counts as clean; only a strictly later erase's upload (`at > position`) of the same issuer does, and only when no audit of the erase in question ever failed (`AuditFailed`, durable and never withdrawn).

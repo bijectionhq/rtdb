@@ -270,12 +270,12 @@ class LogShellTests(ShellCase):
 
     def test_a_swap_cannot_omit_a_target_or_reissue_a_generation(self):
         law = "all target rings are registered before admission and the same generation reaches every swap"
-        record = "intent.record(generation, by_ring.keys().copied().collect()).await?;"
+        record = "intent.record(generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;"
         self.check_rejected_replacements("terminal-disposal", law, record, (
-            "", record.replace(".await?;", ";"), record.replace(".keys()", ".keys().take(1)"),
+            "", record.replace(".await?;", ";"), record.replace(".iter()", ".iter().take(1)"),
         ))
-        self.check_rejected_replacements("terminal-disposal", law, "erase(*ring, generation, edits)", (
-            "erase(*ring, generation.saturating_add(1), edits)",
+        self.check_rejected_replacements("terminal-disposal", law, "erase(*ring, generation, &swap.edits)", (
+            "erase(*ring, generation.saturating_add(1), &swap.edits)",
         ))
 
     def test_loss_witness_refuses_every_head_but_a_checked_loss_as_a_caller_error(self):

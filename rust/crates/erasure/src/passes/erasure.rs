@@ -878,12 +878,6 @@ impl Collector {
             }
             content.checkpoint().await?;
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
-            if !self.settle_recovery(issuer, position).await? {
-                tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
-                    "A send remains outstanding or recovery has not confirmed the puncture");
-                *state = PassState::Blocked(entry.erase_by);
-                behind.push(position);
-            }
             for (object, pages) in &outcome.lost {
                 let incident = ErasureIncident::LostPage { issuer, position, object: object.clone(), pages: pages.clone(), erase_by: entry.erase_by };
                 incident.raise(self.storage.incidents());
@@ -893,6 +887,16 @@ impl Collector {
                 let incident = ErasureIncident::PunctureLate { issuer, position, erase_by: entry.erase_by, landed };
                 incident.raise(self.storage.incidents());
                 incidents.push(incident);
+            }
+            if !self.settle_recovery(issuer, position).await? {
+                tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
+                    "A send remains outstanding or recovery has not confirmed the puncture");
+                *state = PassState::Blocked(entry.erase_by);
+                behind.push(position);
+                // Preserve deadline observations, but leave audit, purge and coverage owed.
+                marks.publish().await?;
+                outcomes.insert(position, outcome);
+                continue;
             }
             if !outcome.reached.is_empty() {
                 content.after_swap(&self.storage);
@@ -1209,14 +1213,14 @@ impl Collector {
         if !evidence.settle_keyrings(self.storage.units(), turn).await? {
             return Ok(false);
         }
-        if evidence.recovery_settled() {
-            return Ok(true);
-        }
         let domain = self.storage.domain_name();
-        self.record(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
-            keyrings: evidence.keyrings_digest(),
-            lease_until: rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?.as_micros(),
-        }).await?;
+        if !evidence.recovery_settled() {
+            self.record(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
+                keyrings: evidence.keyrings_digest(),
+                lease_until: rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?.as_micros(),
+            }).await?;
+        }
+        // A new attempt on an existing ring also invalidates a reused confirmation.
         let current = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain)
             .evidence(issuer, position).await?;
         Ok(current.keyrings_digest() == evidence.keyrings_digest() && current.recovery_settled())

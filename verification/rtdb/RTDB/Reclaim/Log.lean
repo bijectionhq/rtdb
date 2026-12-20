@@ -986,9 +986,9 @@ theorem registered_covered {target : Target} {targets : List Target}
 registration came too late for that listing, even its first admission
 sample would be too late. No bound on a subsequent delivery is used. -/
 theorem expired_claim_registered {target : Target} {targets : List Target}
-    {registered sampled upper lower listed margin : Nat}
+    {registered sampled upper lower listed margin deadline : Nat}
     (published : registered ≤ sampled) (sample : sampled ≤ upper)
-    (admission : upper + margin < target.generation)
+    (admission : upper + margin < deadline) (retention : deadline ≤ target.generation)
     (expired : target.generation ≤ lower) (witness : lower ≤ listed)
     (inventory : registered ≤ listed → target ∈ targets) :
     target.generation ≤ floorFor target.ring targets := by
@@ -1019,6 +1019,27 @@ theorem send_before_confirmation {runs : Address → Run} {home : Nat} {targets 
   intro late
   exact (runs ⟨home, t.ring⟩).excludes receipt.result.closed (registered_covered member)
     (Nat.le_trans receipt.followed.ordered (Nat.le_trans before late)) base sent
+
+/-- Project both phases into the one registration. Multiplicity is immaterial
+to floorFor. A successor-only ring is present even with no retirement.
+The keeper deadline admits sends, while the raised floor only extends custody. -/
+def swapTargets (pass attempt deadline aboveClosed : Nat) (publish retire : List Nat) : List Target :=
+  (publish ++ retire).map fun ring => ⟨pass, attempt, ring, max deadline aboveClosed⟩
+
+theorem ordered_send_before_confirmation {runs : Address → Run} {home : Nat}
+    {pass attempt deadline aboveClosed ring barrier observed landed : Nat}
+    {publish retire : List Nat} {base : Slot} {attempts : List (List Target)}
+    (selected : ring ∈ publish ∨ ring ∈ retire)
+    (listed : swapTargets pass attempt deadline aboveClosed publish retire ∈ attempts)
+    (confirmed : Confirmed runs home attempts.flatten barrier observed)
+    (sent : CanLand (max deadline aboveClosed) base ((runs ⟨home, ring⟩).h landed).primary) :
+    landed < barrier := by
+  have member : (⟨pass, attempt, ring, max deadline aboveClosed⟩ : Target) ∈ attempts.flatten := by
+    refine List.mem_flatten.mpr ⟨_, listed, ?_⟩
+    exact List.mem_map.mpr ⟨ring, List.mem_append.mpr selected, rfl⟩
+  exact send_before_confirmation confirmed member sent
+
+example : 8 + 5 < max 12 30 ∧ ¬ 8 + 5 < (12 : Nat) := by decide
 
 /-- A successful absence read follows publication and precedes the
 create-only archive. Collection inventories after reading that archive.

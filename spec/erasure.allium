@@ -946,7 +946,8 @@ rule PunctureReachesEveryRegion {
     -- A later live revision retains every earlier puncture.
     -- A settled retired keyring has a tombstone in both regions.
     -- In-flight retirement leaves recovery fallback potentially readable.
-    -- The pass samples a reader deadline after confirmation and rereads the digest after recording.
+    -- The pass samples a reader deadline after confirmation and rereads the digest after recording or reusing a confirmation.
+    -- A failed follow or changed digest leaves audit, held-answer purge, Settled and coverage owed even if all serving edits landed.
     -- A new attempt, completed puncturing pass or additional ring invalidates the old reader and recovery evidence.
     -- A lagging recovery copy, an unreachable serving copy or a missing serving record leaves the purge pending and the pass retryable.
     -- Key-home drift cannot establish destruction.
@@ -1380,19 +1381,23 @@ rule FamilyEraseCompletesInTwoPhases {
 
 
 -- Cold Parquet rewrites preserve row addresses, slot erased versions and rebuild changed metadata leaves.
--- The data puncture and metadata successor share a conditional keyring edit, subject to outside-subtree reach.
+-- The data puncture shares the metadata compare when colocated and otherwise follows regional publication, subject to outside-subtree reach.
 -- A root or manifest alone never authorizes destruction.
 -- Regional settlement, durable lease accounting and the later witnessed expiry remain separate from the logical successor.
 -- Even an empty held-answer purge requires the retirement handle of the same lease mount before rotating the fence.
 -- Separate matching successor reads and a live ring cannot promote an uncertain swap to a confirmed landing.
--- Each metadata write derives its physical dependencies from the descriptor it encodes.
--- The final merged edits select each ring's page and metadata dependencies before intent publication.
--- Same-ring replacements and their punctures share a compare.
+-- Each metadata write binds the encoded descriptor by digest.
+-- After publishing the upload keys and before registration, read each record, compare its digest and decode its physical names.
+-- Consume each metadata record exactly once across the final merged edits.
+-- Missing, duplicate, extra, unreadable or mismatched records and a puncture of a retained dependency refuse the attempt before any swap.
+-- Same-ring replacements and their punctures share a compare unless a second publisher requires deferral.
+-- A merged successor still publishes in the first phase with its cross-ring puncture removed to the second phase.
 -- A cross-ring derived puncture waits for the replacement metadata in both regions, even when rings hold each other's sections.
 -- After interruption the audit follows each metadata link and recovers only sections dropped by that link for this issuer.
 -- Confirmed swaps release only claims named by their selected dependencies.
--- Partial swap cleanup resolves every landed or ambiguous metadata patch to all replacement objects before releasing claims or destroying unrelated uploads.
--- An unreadable replacement or a difference from the written dependency set holds the entire cleanup attempt.
+-- Each response contributes only that send's dependencies, even when two sends address the same ring.
+-- A shared name under any unknown or recovery-lagged reply keeps its claim until closure and fresh reach.
+-- Only names outside both landed and ambiguous sets enter partial discard.
 -- Each ring requires a fresh keeper upper bound plus the strict send margin below the attempt's original witnessed deadline.
 -- A higher generation required by a peer's closure extends upload custody only.
 -- An absent witness, a deadline reached or straddled by the interval, or timestamp overflow stops the attempt.
