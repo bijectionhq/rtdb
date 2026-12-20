@@ -486,6 +486,6 @@ theorem positioned_retry_refused (page rest : List (Positioned Key Value))
   rw [positioned_stream_order, List.pairwise_append]
   intro ordered
   have impossible := ordered.2.2 p first p again
-  simp [Positioned.before, Std.LawfulEqOrd.compare_eq_iff_eq.mpr (rfl : p.iid = p.iid)] at impossible
+  simp [Positioned.before] at impossible
 
 end RTDB.Core.Temporal

@@ -182,14 +182,14 @@ theorem filter_exact_iff {α : Type} (rows : List α) (keep nominate : α → Bo
 theorem covers_intersection {α : Type} {rows : List α} {keep left right : α → Bool}
     (l : Covers rows keep left) (r : Covers rows keep right) :
     Covers rows keep (fun x => left x && right x) :=
-  fun x hx pass => Bool.and_eq_true.mpr ⟨l x hx pass, r x hx pass⟩
+  fun x hx pass => Bool.and_eq_true_iff.mpr ⟨l x hx pass, r x hx pass⟩
 
 /-- An OR may use a union only when each arm accounts for its own successes. -/
 theorem covers_union {α : Type} {rows : List α} {p q left right : α → Bool}
     (l : Covers rows p left) (r : Covers rows q right) :
     Covers rows (fun x => p x || q x) (fun x => left x || right x) := by
   intro x hx pass
-  exact Bool.or_eq_true.mpr ((Bool.or_eq_true.mp pass).imp (l x hx) (r x hx))
+  exact Bool.or_eq_true_iff.mpr ((Bool.or_eq_true_iff.mp pass).imp (l x hx) (r x hx))
 
 /-- Strict pruning on the upper timestamp keeps every possible tie.
     The summary obligation concerns stored headers, before any residual. -/
@@ -216,8 +216,8 @@ theorem filtered_fold_exact_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key
   rw [fold_eq_rows basis window (ordered.filter (fun e => candidate e.iid)), scopedAnswer basis window candidate ordered]
   cases ready with
   | error failure => simp [completeRead, Except.map]
-  | ok unit =>
-    cases unit
+  | ok doneValue =>
+    cases doneValue
     simp only [completeRead, Except.mapError, Except.map, Except.ok.injEq, filter_exact_iff]
     exact ⟨fun covered => ⟨trivial, covered⟩, fun h => h.2⟩
 
@@ -298,14 +298,15 @@ theorem pushed_conjunct (rows : List (Row Key Value)) (p q : Row Key Value → T
       rows.filter (fun r => accepts (conjunction (p r) (q r))) := by
   apply (filter_exact_iff _ _ _).mpr
   intro row _ pass
+  dsimp only at pass
   rw [accepts_conjunction] at pass
-  exact (Bool.and_eq_true.mp pass).1
+  exact (Bool.and_eq_true_iff.mp pass).1
 
 theorem scope_covers_selected (rows : List (Row Key Value)) (scope : Key → Bool)
     (visible : Row Key Value → Bool) (predicate : Row Key Value → Truth) :
     Covers rows (selected scope visible predicate) (fun r => scope r.iid) := by
   intro row _ accepted
-  exact (Bool.and_eq_true.mp (Bool.and_eq_true.mp accepted).1).1
+  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp accepted).1).1
 
 /-- Retaining in-scope points cannot repair a missing offer or require an out-of-scope hit. -/
 theorem intersect_scope_iff (rows : List (Row Key Value)) (scope offer : Key → Bool)
@@ -313,7 +314,7 @@ theorem intersect_scope_iff (rows : List (Row Key Value)) (scope offer : Key →
     Covers rows (selected scope visible predicate) (fun r => scope r.iid && offer r.iid) ↔
       Covers rows (selected scope visible predicate) (fun r => offer r.iid) := by
   constructor
-  · exact fun both r hr pass => (Bool.and_eq_true.mp (both r hr pass)).2
+  · exact fun both r hr pass => (Bool.and_eq_true_iff.mp (both r hr pass)).2
   · exact covers_intersection (scope_covers_selected rows scope visible predicate)
 
 /-- Required slots come from the plan, independently of the returned page stream.
@@ -336,7 +337,7 @@ theorem slotsReady_iff (load : Nat → Option (Except ReadFailure Unit)) (slots 
     | some result =>
       cases result with
       | error failure => simp [slotsReady, h]
-      | ok unit => cases unit; simp [slotsReady, h, ih]
+      | ok doneValue => cases doneValue; simp [slotsReady, h, ih]
 
 theorem projected_fold_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
     {events : List (Event Key Value)} (basis : Basis) (window : Window)
@@ -373,7 +374,7 @@ theorem identity_fold [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.Ori
     visible predicate count load ordered).trans ?_
   refine ⟨fun h => h.1, fun ready => ⟨ready, ?_⟩⟩
   intro r member pass
-  have found := guarded r member (Bool.and_eq_true.mp pass).2
+  have found := guarded r member (Bool.and_eq_true_iff.mp pass).2
   exact decide_eq_true (List.mem_map.mpr ⟨identity r, found, keyed r member⟩)
 
 theorem interrupted_slots :
