@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, InterruptedKind, Kind, OutcomeEffect, Result, Retry},
+        error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, Kind, OutcomeEffect, Result, Retry},
         id::Place,
         labels::DecisionVisibility,
         position::{TransactionKey, TxId},
@@ -181,11 +181,11 @@ async fn submit(
 ) -> Result<Option<OrderedReceipt>> {
     loop {
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
-        match submitting.send(cancellation, writer.transact(request.clone(), cancellation)).await? {
+        match submitting.send(cancellation, || writer.transact(request.clone(), cancellation)).await? {
             Ok(receipt) => return Ok(Some(receipt)),
             Err(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
             Err(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
-            Err(error) if is_in_doubt(&error, cancellation) => {
+            Err(error) if is_in_doubt(&error) => {
                 submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
             }
             Err(error) if matches!(error.retry(), Retry::Later | Retry::Now) => {
@@ -198,9 +198,10 @@ async fn submit(
 
 /// Whether the writer may have decided the request that drew `error`: an interrupted send, or a retryable reply whose own
 /// effect is `MAY_HAVE_APPLIED` (a peer or log failure, an outcome the replying owner could not establish).
-fn is_in_doubt(error: &Anomaly, cancellation: &CancellationToken) -> bool {
-    matches!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown))
-        || (error.category() == AnomalyCategory::Interrupted && !cancellation.is_cancelled())
+fn is_in_doubt(error: &Anomaly) -> bool {
+    // The writer's cancellation can win inside its own poll. The token
+    // cannot tell us whether that poll already handed the request off.
+    error.category() == AnomalyCategory::Interrupted
         || (error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.kind.retry(), Retry::Now | Retry::Later))
 }
 
@@ -243,7 +244,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::time::Duration;
-    use rtdb_value::{error::Code, timestamp::Timestamp};
+    use rtdb_value::{error::{Code, InterruptedKind}, timestamp::Timestamp};
     use crate::txn::{ClientKey, SubmissionKey};
 
     const ALICE: [u8; 32] = [0xA1; 32];
@@ -289,6 +290,7 @@ mod tests {
         namespaces: Vec<[u8; 32]>,
         /// Holds the next request undelivered and answers its send with an unknown outcome.
         hold_next: bool,
+        cancel_after_handoff: bool,
         /// Requests held undelivered, which the test may deliver late.
         held: Vec<OrderedTransaction>,
         /// Replies that decide nothing, answered in order before any lookup, then `repeat` while it is set.
@@ -310,8 +312,13 @@ mod tests {
 
     #[async_trait]
     impl Writer for FakeWriter {
-        async fn transact(&self, request: OrderedTransaction, _: &CancellationToken) -> Result<OrderedReceipt> {
+        async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
             let mut writer = self.0.lock().unwrap();
+            if std::mem::take(&mut writer.cancel_after_handoff) {
+                writer.held.push(request);
+                cancellation.cancel();
+                return Err(Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "writer stopped"));
+            }
             if writer.hold_next {
                 writer.hold_next = false;
                 writer.held.push(request);
@@ -635,6 +642,22 @@ mod tests {
         assert_eq!(resolutions.0, 2, "the conflict re-resolved the unread transaction under the same key");
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
         assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied, "the held first send may still be decided");
+    }
+
+    #[tokio::test]
+    async fn cancellation_reported_by_the_writer_cannot_prove_no_handoff() {
+        let writer = FakeWriter::default();
+        {
+            let mut state = writer.0.lock().unwrap();
+            state.cancel_after_handoff = true;
+            state.decisions.push_back(Outcome::Then);
+        }
+        let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        let held = writer.0.lock().unwrap().held.pop().unwrap();
+        let late = writer.transact(held, &CancellationToken::new()).await.unwrap();
+        assert_eq!(late.key, client_key().ledger_key());
+        assert_eq!(late.outcome, Outcome::Then);
     }
 
     #[tokio::test]

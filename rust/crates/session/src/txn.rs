@@ -454,12 +454,24 @@ impl Submitting {
         self.machine.standing = Standing::InDoubt;
     }
 
-    /// Awaits one send; a cancellation while it is outstanding leaves its fate unknown.
-    pub async fn send<T>(&mut self, cancellation: &CancellationToken, send: impl Future<Output = T>) -> Result<T> {
-        tokio::select! {
+    /// Construct the writer future only after the cancellation branch
+    /// yields. Before then this turn cannot have handed off the request.
+    pub async fn send<T, F: Future<Output = T>>(
+        &mut self, cancellation: &CancellationToken, start: impl FnOnce() -> F,
+    ) -> Result<T> {
+        let mut started = false;
+        let reply = tokio::select! {
             biased;
-            _ = cancellation.cancelled() => Err(self.machine.on_send_cancelled()),
-            reply = send => Ok(reply),
+            _ = cancellation.cancelled() => None,
+            reply = async {
+                started = true;
+                start().await
+            } => Some(reply),
+        };
+        match reply {
+            Some(reply) => Ok(reply),
+            None if started => Err(self.machine.on_send_cancelled()),
+            None => Err(self.machine.finish_cancelled()),
         }
     }
 
@@ -760,6 +772,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancellation_between_admission_and_first_poll_preserves_prior_standing() {
+        let clock = SteppingClock::new(0);
+        let key = SubmissionKey::Session(client_key(&[3; 16], Timestamp(1_000_000)));
+        let mut sub = Submitting::new(key, Timestamp(0), None, Monotonic::now(&clock));
+        let cancel = CancellationToken::new();
+        sub.admit(&clock, &clock, &cancel).unwrap();
+        cancel.cancel();
+        let never = || -> std::future::Ready<()> { panic!("cancelled before writer handoff") };
+        let clean = sub.send(&cancel, never).await.unwrap_err();
+        assert_eq!(clean.kind, Kind::Interrupted(InterruptedKind::Cancelled));
+        assert_eq!(sub.standing(), Standing::Clean);
+        sub.observe_occupied();
+        let prior = sub.send(&cancel, never).await.unwrap_err();
+        assert_eq!(prior.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+    }
+
+    #[tokio::test]
     async fn a_cancel_while_a_send_is_outstanding_is_completion_unknown() {
         let key = SubmissionKey::Session(client_key(&[2; 16], Timestamp(1_000_000)));
         let mut sub = Submitting::new(key, Timestamp(0), None, Tick::from_std(tokio::time::Instant::now().into_std()));
@@ -768,7 +797,7 @@ mod tests {
             cancel.cancel();
             std::future::pending::<()>().await
         };
-        let ended = sub.send(&cancel, outstanding).await.unwrap_err();
+        let ended = sub.send(&cancel, || outstanding).await.unwrap_err();
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
         assert_eq!(sub.standing(), Standing::InDoubt);
     }
