@@ -547,23 +547,10 @@ impl ReplicaSettlement {
             return Ok(Self::Pending);
         }
         let mut attempts = BTreeMap::new();
-        let mut buckets = BTreeMap::new();
+        // The physical registration key is derived from the locator alone.
+        // Compare both media before trusting either body's family fields.
         for region in [&family.serving, &family.recovery] {
             for (locator, body) in region.registered_shipments().await? {
-                let bucket = &body.bucket;
-                if bucket.domain != head.family().domain.as_str() || bucket.founder != head.family().founder {
-                    continue;
-                }
-                bucket.checked_generations()?;
-                if !bucket.regional_keys.iter().all(|key| {
-                    key.region == family.serving.region() || key.region == family.recovery.region()
-                }) {
-                    return Err(fault("A shipment registration is outside its regional pair"));
-                }
-                let id = (bucket.database, bucket.epoch);
-                if buckets.insert(id, bucket.clone()).is_some_and(|prior| prior != *bucket) {
-                    return Err(fault("Shipment registrations disagree on a physical recovery bucket"));
-                }
                 if let Some(prior) = attempts.get(&locator) {
                     if prior != &body {
                         return Err(fault("Regional shipment registrations disagree on the certificate"));
@@ -571,6 +558,23 @@ impl ReplicaSettlement {
                 } else {
                     attempts.insert(locator, body);
                 }
+            }
+        }
+        let mut buckets = BTreeMap::new();
+        for body in attempts.into_values() {
+            let bucket = body.bucket;
+            if bucket.domain != head.family().domain.as_str() || bucket.founder != head.family().founder {
+                continue;
+            }
+            bucket.checked_generations()?;
+            if !bucket.regional_keys.iter().all(|key| {
+                key.region == family.serving.region() || key.region == family.recovery.region()
+            }) {
+                return Err(fault("A shipment registration is outside its regional pair"));
+            }
+            let id = (bucket.database, bucket.epoch);
+            if buckets.insert(id, bucket.clone()).is_some_and(|prior| prior != bucket) {
+                return Err(fault("Shipment registrations disagree on a physical recovery bucket"));
             }
         }
         let mut settlements = Vec::with_capacity(buckets.len());

@@ -1216,6 +1216,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Before the first base or suffix create, both family media must open the immutable registration for the certificate locator and exact body.
 -- Publication keeps the same custody and recovery reopens the surviving registration against the signed body before reconstructing the image.
 -- The Replica owner unions both regional registration namespaces, including interrupted registrations and unpublished attempts.
+-- Compare both bodies at a shared locator before filtering by family because its storage key omits the family.
 -- Independent captures survive replacement of the selected manifest.
 -- Shared destinations require one settlement per exact bucket and conflicting bodies at one certificate locator refuse.
 -- A changed head restarts the review.

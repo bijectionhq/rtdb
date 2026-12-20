@@ -378,6 +378,7 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
         erase: ErasureAddress,
         frozen: bool,
         settled: BucketSettlement,
+        second: Option<Bucket>,
     }
 
     #[async_trait]
@@ -387,8 +388,12 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
             Ok(erase == self.erase && self.frozen)
         }
 
-        async fn bucket_settlement(&self, _: &Bucket) -> Result<BucketSettlement> {
-            Ok(self.settled.clone())
+        async fn bucket_settlement(&self, bucket: &Bucket) -> Result<BucketSettlement> {
+            let mut answer = self.settled.clone();
+            if self.second.as_ref() == Some(bucket) {
+                answer.bucket = bucket.clone();
+            }
+            Ok(answer)
         }
     }
 
@@ -398,6 +403,8 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     let east = medium("east");
     let west = medium("west");
     let custody = RegionalCustody::new(east.clone(), west.clone()).unwrap();
+    let east_only = RegionalCustody::new(east.clone(), medium("west")).unwrap();
+    let west_only = RegionalCustody::new(medium("east"), west.clone()).unwrap();
     let heads = FamilyHeads::new(journal.clone(), Arc::new(RegionalFamilyMaterial::new(east)),
         Arc::new(RegionalFamilyMaterial::new(west))).unwrap();
     let (home, start) = heads.founded(&journal.family).await.unwrap();
@@ -412,7 +419,7 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
         escrow: Generation { database, number: 3 },
     };
     let mut shipments = Shipments {
-        head: start.identity(), erase, frozen: false,
+        head: start.identity(), erase, frozen: false, second: None,
         settled: BucketSettlement {
             bucket: bucket.clone(), regional: [RegionalSettlement::TombstoneAndIssuedMaterialSettled; 2],
             escrow_irreversibly_expired: true, other_issued_material_settled: true,
@@ -429,6 +436,11 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
         base: Object::describe("p/base".into(), 7, 7, b"old snapshot").unwrap(), base_marks: vec![],
         suffix: vec![], certified: start.identity(),
     };
+    // One retained registration in the actual pair, with no certificate.
+    east_only.register_shipment(&body, "p/partial").await.unwrap();
+    shipments.settled.regional[0] = RegionalSettlement::Pending;
+    assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Pending);
+    shipments.settled.regional[0] = RegionalSettlement::TombstoneAndIssuedMaterialSettled;
     custody.register_shipment(&body, "p/certificate").await.unwrap();
     custody.register_shipment(&body, "p/another-root").await.unwrap();
     shipments.settled.regional[1] = RegionalSettlement::Pending;
@@ -443,6 +455,14 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     body.bucket.regional_keys[1].generation.number = 5;
     body.bucket.escrow.number = 6;
     custody.register_shipment(&body, "p/independent-snapshot").await.unwrap();
+    assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
+    shipments.second = Some(body.bucket.clone());
+    assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Settled);
+    // Even when all buckets report settlement, a conflicting partner
+    // cannot disappear by claiming a different family at the same address.
+    let mut foreign = body.clone();
+    foreign.bucket.domain = "foreign".into();
+    west_only.register_shipment(&foreign, "p/partial").await.unwrap();
     assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
     journal.unavailable.store(true, SeqCst);
     assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
