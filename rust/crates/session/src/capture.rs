@@ -3,10 +3,10 @@ use std::sync::{Arc, Weak};
 use rtdb_database::read_files::DatabaseFiles;
 use rtdb_database::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
-use rtdb_query::{DatabaseSnapshot, OverlaidCapture};
+use rtdb_query::DatabaseSnapshot;
 use rtdb_value::labels::ReaderScope;
-use rtdb_database::read_capture::ReadCut;
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_database::read_capture::{DatabaseCapture, ReadCut};
+use rtdb_value::error::Result;
 
 /// A session's read of one database held across its statements: the cell's admitted read, from which each statement
 /// opens the stored tables it scans (Pass J §3.1).
@@ -50,12 +50,8 @@ pub fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Result<Data
 /// overlaid capture of its one database (Pass J §3.1).
 pub struct TransactionCapture<A> {
     pub(crate) attachment: Weak<A>,
-    pub(crate) capture: OverlaidCapture,
-    /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
-    pub(crate) inflight: rtdb_database::read_progress::InflightBasis,
+    pub(crate) capture: DatabaseCapture,
     pub(crate) claim_reads: Arc<rtdb_domain::claim::ClaimReads>,
-    /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
-    pub(crate) current_time: Timestamp,
 }
 
 impl<A> std::fmt::Debug for TransactionCapture<A> {

@@ -134,16 +134,6 @@ impl OverlaidCapture {
         self.capture.storage()
     }
 
-    /// The transaction clock caps a populated overlay. An empty fold has no time to cap.
-    pub fn at_transaction_time(&self, time: Timestamp) -> Result<DatabaseCapture> {
-        let captured = self.capture.clone();
-        if captured.read().snapshot().tx_basis().is_some() {
-            captured.with_system_time_cap(Some(time))
-        } else {
-            Ok(captured)
-        }
-    }
-
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
         self.capture.system_limit(extra_cap)
     }
@@ -315,7 +305,7 @@ mod tests {
         assert!(overlaid.as_committed().is_none());
         assert!(overlaid.as_overlaid().is_some());
         assert_eq!(overlaid.database_names(), vec!["xtdb"]);
-        let empty = overlaid.as_overlaid().unwrap().at_transaction_time(Timestamp(42)).unwrap();
+        let empty = overlaid.as_overlaid().unwrap().capture();
         assert_eq!(empty.cut(), committed.cut("xtdb").unwrap());
         assert_eq!(empty.cap(), None);
         assert_eq!(empty.basis().cut(), None);

@@ -427,16 +427,20 @@ impl Snapshot {
             .or_else(|| self.visible.label_columns.get(table).map(String::as_str))
     }
 
-    /// Keeps this generation's catalog and live buffers; `None` leaves system time uncapped.
-    /// A supplied cap beyond the captured transaction head returns an error, and one below the read's history floor
-    /// refuses `rtdb/history-window`.
-    pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
+    /// Validate a proposed or already installed cap against this generation.
+    pub fn check_system_time_cap(&self, cap: Option<Timestamp>) -> Result<()> {
         if let Some(cap) = cap && cap < self.visible.read_floor {
             return Err(super::history_window(self.visible.read_floor));
         }
         if cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time)) {
             return Err(Anomaly::from_code(crate::errors::FUTURE_READ_BASIS, "Query basis exceeds the captured partition head"));
         }
+        Ok(())
+    }
+
+    /// Keeps this generation's catalog and live buffers. `None` leaves system time uncapped.
+    pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
+        self.check_system_time_cap(cap)?;
         if self.visible.system_time_cap != cap {
             self.mutate_visible(|visible| { visible.system_time_cap = cap; Ok(()) })?;
         }

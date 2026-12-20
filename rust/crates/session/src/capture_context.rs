@@ -26,10 +26,10 @@ where
         Some(QueryCapture::Log(capture)) => capture.as_ref(),
         Some(QueryCapture::Transaction(transaction)) => {
             if !std::ptr::eq(transaction.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
-            let overlaid = transaction.capture.at_transaction_time(transaction.current_time)?;
-            // Reads include the transaction's writes above its captured snapshot.
-            let guard = delivery(transaction.inflight.clone());
-            return build(DatabaseSnapshot::from_capture(overlaid, rtdb_query::open_source), None, guard);
+            let overlaid = &transaction.capture;
+            overlaid.read().snapshot().check_system_time_cap(overlaid.cap())?;
+            let guard = delivery(InflightBasis::of(overlaid.read()));
+            return build(DatabaseSnapshot::from_capture(overlaid.clone(), rtdb_query::open_source), None, guard);
         }
         None => {
             fresh = open().await?;

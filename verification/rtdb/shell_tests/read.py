@@ -254,14 +254,20 @@ class ReadShellTests(ShellCase):
 
     def test_an_admitted_read_cannot_leave_its_head_cut_or_tables(self):
         for law, original, replacement in (
+            ("private segments layer over the observed base",
+             "buffer.snapshot_over(base.snapshot())", "buffer.snapshot()"),
+            ("even an empty segment map installs the transaction key and cap",
+             "visible.system_time_cap = Some(tx_key.system_time);", "visible.system_time_cap = None;"),
+            ("the live batch supplies private writes and finishes against its durable claim",
+             "basis: base.cut().basis,", "basis: latest.cut().basis,"),
             ("one staged batch supplies the overlay, base observation, clock and claim recorder",
-             "inflight: InflightBasis::of(batch.base())", "inflight: InflightBasis::of(&batch.read()?)"),
+             "let key = read.snapshot().tx_basis()", "let key = other.snapshot().tx_basis()"),
             ("one staged batch supplies the overlay, base observation, clock and claim recorder",
              "claim_reads: Arc::clone(batch.claim_reads())", "claim_reads: Arc::default()"),
             ("one producer supplies the delivery name, attachment and tenure",
              "token: Arc::clone(producer.attachment_generation())", "token: current_generation"),
             ("replay binds the actual log producer and the transaction guard keeps its base",
-             "delivery(transaction.inflight.clone())", "delivery(InflightBasis::of(overlaid.read()))"),
+             "delivery(InflightBasis::of(overlaid.read()))", "delivery(InflightBasis::of(current.read()))"),
             ("replay binds the actual log producer and the transaction guard keeps its base",
              "if !std::ptr::eq(log_capture.attachment.as_ptr(), Arc::as_ptr(held))", "if false"),
             ("the guard is built from the attachment admitted for this replay",

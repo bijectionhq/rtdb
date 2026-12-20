@@ -160,10 +160,8 @@ impl ReturnedRows {
 pub trait ResolutionBatch: Send + Sync {
     async fn apply(&mut self, operation: TxOp) -> Result<()>;
     async fn apply_returning(&mut self, sql: &str, arguments: Option<&SqlArguments>) -> Result<ReturnedRows>;
-    /// The read the batch resolves against.
-    fn base(&self) -> &Read;
+    /// The base fold and masks with the transaction key and private segments installed.
     fn read(&self) -> Result<Read>;
-    fn system_time(&self) -> Result<Timestamp>;
     fn claim_reads(&self) -> &Arc<ClaimReads>;
     /// Finishes a batch with the resolved effects and the evidence its statements observed.
     async fn finish(self: Box<Self>) -> Result<ResolvedWrite>;

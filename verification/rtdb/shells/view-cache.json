@@ -2,10 +2,34 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/resolve/src/resolver/writer_batch.rs"
+      ],
+      "require": {
+        "the live batch supplies private writes and finishes against its durable claim": "(?s)fn read\\(&self\\) -> Result<Read> \\{\\s*rtdb_fold_persisted::read::with_own_writes\\(&self\\.base, self\\.buffer\\.as_ref\\(\\)\\.ok_or_else\\(failed\\)\\?\\).*?let base = self\\.base;\\s*let reads = self\\.reads;.*?basis: base\\.cut\\(\\)\\.basis,\\s*footprint: reads\\.footprint\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
+      "require": {
+        "even an empty segment map installs the transaction key and cap": "(?s)pub fn with_transaction_segments\\(.*?visible\\.basis = Some\\(tx_key\\);\\s*visible\\.system_time_cap = Some\\(tx_key\\.system_time\\);\\s*Ok\\(\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read.rs"
+      ],
+      "require": {
+        "private segments layer over the observed base": "let snapshot = buffer\\.snapshot_over\\(base\\.snapshot\\(\\)\\)\\?;\\s*Ok\\(Read \\{ head: base\\.head\\.clone\\(\\)\\.with_snapshot\\(snapshot\\), cut: base\\.cut \\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/connection/placed_write.rs"
       ],
       "require": {
-        "one staged batch supplies the overlay, base observation, clock and claim recorder": "(?s)let database = self\\.attachment\\.upgrade\\(\\).*?let batch = self\\.staged\\.batch\\.as_ref\\(\\);\\s*let capture = TransactionCapture \\{\\s*attachment: self\\.attachment\\.clone\\(\\),\\s*capture: OverlaidCapture::single\\(database\\.name\\(\\), batch\\.read\\(\\)\\?, Arc::clone\\(database\\.storage\\(\\)\\.engine_files\\(\\)\\)\\)\\?,\\s*inflight: InflightBasis::of\\(batch\\.base\\(\\)\\),\\s*current_time: batch\\.system_time\\(\\)\\?,\\s*claim_reads: Arc::clone\\(batch\\.claim_reads\\(\\)\\),"
+        "one staged batch supplies the overlay, base observation, clock and claim recorder": "(?s)let database = self\\.attachment\\.upgrade\\(\\).*?let batch = self\\.staged\\.batch\\.as_ref\\(\\);\\s*let read = batch\\.read\\(\\)\\?;\\s*let key = read\\.snapshot\\(\\)\\.tx_basis\\(\\)\\.ok_or_else\\(.*?TRANSACTION_STATE,.*?\\)\\)\\?;\\s*let capture = TransactionCapture \\{\\s*attachment: self\\.attachment\\.clone\\(\\),\\s*capture: DatabaseCapture::from_read\\(read, Arc::clone\\(database\\.storage\\(\\)\\.engine_files\\(\\)\\)\\)\\?,\\s*claim_reads: Arc::clone\\(batch\\.claim_reads\\(\\)\\),\\s*\\};\\s*Ok\\(QueryBasis \\{.*?current_time: key\\.system_time\\.into\\(\\),"
       }
     },
     {
@@ -21,7 +45,7 @@
         "rust/crates/session/src/capture_context.rs"
       ],
       "require": {
-        "replay binds the actual log producer and the transaction guard keeps its base": "(?s)if !std::ptr::eq\\(transaction\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}.*?let guard = delivery\\(transaction\\.inflight\\.clone\\(\\)\\);.*?if !std::ptr::eq\\(log_capture\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}\\s*let guard = delivery\\(InflightBasis::of\\(&log_capture\\.read\\)\\);"
+        "replay binds the actual log producer and the transaction guard keeps its base": "(?s)if !std::ptr::eq\\(transaction\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}\\s*let overlaid = &transaction\\.capture;\\s*overlaid\\.read\\(\\)\\.snapshot\\(\\)\\.check_system_time_cap\\(overlaid\\.cap\\(\\)\\)\\?;\\s*let guard = delivery\\(InflightBasis::of\\(overlaid\\.read\\(\\)\\)\\);\\s*return build\\(DatabaseSnapshot::from_capture\\(overlaid\\.clone\\(\\),.*?if !std::ptr::eq\\(log_capture\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}\\s*let guard = delivery\\(InflightBasis::of\\(&log_capture\\.read\\)\\);"
       }
     },
     {

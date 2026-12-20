@@ -98,12 +98,17 @@ A later applied control record does not advance this boundary.
 An earlier cut selects `RowPrefix::Capped`, which always bounds row visibility by version and bounds it by system time when History supplied one.
 Snapshot still checks a supplied time cap against its history floor and transaction head.
 SQL and typed index declarations, generations and router projections use that version when reading a pinned owner.
-A statement reads a `rtdb-query::capture::ReadCapture`: `Committed`, a default database present by construction beside any others, or `Overlaid`, exactly one database read with a writer suffix or a transaction's own writes (a session's read-write transaction holds one as its `TransactionCapture`).
+A statement reads a `rtdb-query::capture::ReadCapture`: `Committed`, a default database present by construction beside any others, or `Overlaid`, exactly one database read with a writer suffix or a transaction's own writes.
 The admitted selection retains the database and version alongside one checked temporal basis.
 Its cut time can be absent while the observed horizon already includes erasures.
 Two versions at the same time can select different declarations, and control records can advance the log without changing the last data time.
 A Home `DatabaseCapture` takes its coordinate from its filtered `Read`.
-A private transaction can read its own later writes while replay and delivery still refer to the committed base.
+A session's `TransactionCapture` holds the single `DatabaseCapture`, weak attachment and shared claim recorder.
+`WriterBatch::read` layers the buffer over its base snapshot, preserving the fold metadata and mask identity.
+`with_transaction_segments` installs the key and cap even for an empty segment map, where inspecting the newest row would give the wrong clock.
+`PlacedWrite::capture` takes the statement clock from that key.
+Replay validates the installed cap and derives the guard from the same read before handing a whole partition to Query.
+The private transaction ID cannot replace the observed fold position for invalidation, and a fresh recorder would omit the previous statements' predicates.
 Query moves the Home read into one whole partition and retains shares and owner pins at the scan boundary.
 An unopened catalog consults its admission for the basis, whereas an opened or narrowed snapshot retains the basis without reopening authority.
 The statement cap can fall independently of that basis.

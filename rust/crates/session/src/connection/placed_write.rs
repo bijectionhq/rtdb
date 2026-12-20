@@ -3,9 +3,8 @@
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_database::read_progress::InflightBasis;
+use rtdb_database::read_capture::DatabaseCapture;
 use rtdb_database::transaction::ResolvedEffects;
-use rtdb_query::OverlaidCapture;
 use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
@@ -74,15 +73,17 @@ impl PlacedWrite {
     pub(crate) fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<Database>>> {
         let database = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
         let batch = self.staged.batch.as_ref();
+        let read = batch.read()?;
+        let key = read.snapshot().tx_basis().ok_or_else(|| Anomaly::from_code(
+            crate::errors::TRANSACTION_STATE, "The transaction read has no staged transaction key",
+        ))?;
         let capture = TransactionCapture {
             attachment: self.attachment.clone(),
-            capture: OverlaidCapture::single(database.name(), batch.read()?, Arc::clone(database.storage().engine_files()))?,
-            inflight: InflightBasis::of(batch.base()),
-            current_time: batch.system_time()?,
+            capture: DatabaseCapture::from_read(read, Arc::clone(database.storage().engine_files()))?,
             claim_reads: Arc::clone(batch.claim_reads()),
         };
         Ok(QueryBasis {
-            snapshot: rtdb_value::position::TimeBasis::default(), current_time: capture.current_time.into(),
+            snapshot: rtdb_value::position::TimeBasis::default(), current_time: key.system_time.into(),
             capture: Some(QueryCapture::Transaction(Arc::new(capture))),
             resume_token: None, await_floor: None, snapshot_time: None, timezone,
         })

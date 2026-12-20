@@ -59,20 +59,11 @@ impl Resolver for SqlResolve {
 
 #[async_trait::async_trait]
 impl ResolutionBatch for WriterBatch {
-    /// The read the batch resolves against.
-    fn base(&self) -> &Read { &self.base }
-
     fn claim_reads(&self) -> &Arc<ClaimReads> { &self.reads }
 
     /// The read with the batch's writes so far: what its next operation reads.
     fn read(&self) -> Result<Read> {
         rtdb_fold_persisted::read::with_own_writes(&self.base, self.buffer.as_ref().ok_or_else(failed)?)
-    }
-
-
-    /// The system time standing in for the writer's, which its reads take as their clock.
-    fn system_time(&self) -> Result<Timestamp> {
-        self.buffer.as_ref().map(|buffer| buffer.tx_key().system_time).ok_or_else(failed)
     }
 
     async fn apply(&mut self, operation: TxOp) -> Result<()> {
@@ -97,8 +88,8 @@ impl ResolutionBatch for WriterBatch {
 
     /// The staged operations and the read evidence their writer must check.
     async fn finish(self: Box<Self>) -> Result<ResolvedWrite> {
-        let base = self.base().clone();
-        let reads = Arc::clone(self.claim_reads());
+        let base = self.base;
+        let reads = self.reads;
         let staged = self.buffer.ok_or_else(failed)?.stage()?;
         let storage = &self.resolve.context.storage;
         let memory = &self.resolve.context.memory;

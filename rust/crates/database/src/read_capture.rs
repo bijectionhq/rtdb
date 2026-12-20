@@ -3,9 +3,9 @@ use rtdb_typed::filter::WitnessSelection;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_core::erasure::{EraseBasis, EraseHead};
-use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, Read};
-pub use rtdb_fold_persisted::read::ReadCut;
+use rtdb_fold_core::erasure::EraseBasis;
+use rtdb_fold_persisted::read::{AdmittedCut, Read};
+pub use rtdb_fold_persisted::read::{DatabaseCapture, ReadCut};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};

@@ -166,8 +166,8 @@ pub async fn open(head: &HeadState, cut: TimedCut, tables: &[TableRef]) -> Resul
 /// `base` with the writes `buffer` holds over it, for the transaction buffering them to read its own writes.
 /// `buffer` must have been opened on `base`'s snapshot, so that every filter `base` applied still applies.
 pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer<Snapshot>) -> Result<Read> {
-    let snapshot = buffer.snapshot()?;
-    Ok(Read { head: HeadState::new(snapshot, Arc::clone(base.head.catalog()), Arc::clone(&base.head.meta)), cut: base.cut })
+    let snapshot = buffer.snapshot_over(base.snapshot())?;
+    Ok(Read { head: base.head.clone().with_snapshot(snapshot), cut: base.cut })
 }
 
 /// The lineage erasure masks a read of `root` applies at any cut, for a path that reads events from `root` without a [`Read`].
@@ -366,6 +366,34 @@ mod tests {
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    #[test]
+    fn empty_and_populated_transaction_reads_preserve_the_base_observation() -> Result<()> {
+        use rtdb_fold_core::erasure::EraseBasis;
+        use rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, value::Value};
+
+        let mut masks = LineageErasures::default();
+        masks.close_units([[1; 32]], Timestamp(99));
+        let root = head().with_lineage_erasures(Arc::new(masks));
+        let base = read(&root, None, root.cut())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(20) };
+        let mut writes = TransactionBuffer::new(base.snapshot().clone(), key, rtdb_budget::memory::MemoryBudget::new(1 << 20))?;
+        let empty = with_own_writes(&base, &writes)?;
+        writes.put(docs(), StructFields::from([("_id".into(), Value::I64(7))]), Interval::ALL)?;
+        let populated = with_own_writes(&base, &writes)?;
+        assert!(!empty.snapshot().has_overlays());
+        assert!(populated.snapshot().has_overlays());
+        for private in [empty, populated] {
+            assert_eq!(private.cut(), base.cut());
+            assert_eq!(private.erase_position(), base.erase_position());
+            assert!(Arc::ptr_eq(&private.erase_masks(), &base.erase_masks()));
+            assert!(private.erase_masks().closes(&[1; 32]));
+            assert_eq!(private.snapshot().tx_basis(), Some(key));
+            assert_eq!(private.snapshot().system_time_cap(), Some(key.system_time));
+            assert!(private.snapshot().check_system_time_cap(Some(Timestamp(21))).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_cut_below_the_floor_is_refused_history_window() {
