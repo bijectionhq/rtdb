@@ -326,14 +326,130 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     let mut family = super::Reachability::of(&reclamation, DATABASE).await.unwrap();
-    assert!(reclamation.puncture_then_delete(&mut family, DATABASE, &object, Some(seal)).await.is_err());
+    let scopes = [super::LeaseScope::Unbounded];
+    let mut interrupted = super::RetirementBatch::new(DATABASE);
+    assert!(reclamation.puncture_then_delete(&mut family, &mut interrupted, &object, Some(seal), &scopes).await.is_err());
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let before = records.retired_key_leases(DATABASE).await.unwrap();
+    assert_eq!(before.entries.len(), 1);
+    assert_eq!(before.entries[0].scope, scopes[0]);
     assert!(cell.raw.holds(&object).await);
 
     recovery.refuse_writes.store(false, Ordering::SeqCst);
     let mut restarted = super::Reachability::of(&reclamation, DATABASE).await.unwrap();
-    assert_eq!(reclamation.puncture_then_delete(&mut restarted, DATABASE, &object, Some(seal)).await.unwrap(), Some(seal));
+    let mut retry = super::RetirementBatch::new(DATABASE);
+    reclamation.puncture_then_delete(&mut restarted, &mut retry, &object, Some(seal), &scopes).await.unwrap();
+    cell.world.lock().unwrap().set_time(1_000_000);
+    reclamation.puncture_retired(retry).await.unwrap();
+    let after = records.retired_key_leases(DATABASE).await.unwrap();
+    assert_eq!(after.entries.len(), 1);
+    assert!(after.entries[0].lease_deadline > before.entries[0].lease_deadline);
     assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Retired);
     assert!(!cell.raw.holds(&object).await);
+}
+
+#[tokio::test]
+async fn an_absent_ring_stays_creatable_while_another_claim_holds_it() {
+    use rtdb_keys::{keyrings::KeyringRegions, names::{KeyringId, LineageId}};
+    use super::{Claimant, Release, RetirementBatch, claim_lease_scopes};
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let owner = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    let records = CollectionRecords::new(store.as_ref());
+    let ring = KeyringId { lineage: LineageId(DATABASE.into_bytes()), keyring: [7; 16] };
+    let missing = ObjectKey::new(format!("~objects/{}/missing", DATABASE.simple())).unwrap();
+    let writing = ObjectKey::new(format!("~objects/{}/writing", DATABASE.simple())).unwrap();
+    records.claim(DATABASE, Claimant::Rewrite(CHILD), Some(ring), missing.clone()).await.unwrap();
+    let active = records.claim(DATABASE, Claimant::Rewrite(DATABASE), Some(ring), writing).await.unwrap();
+    let claims = records.claims(DATABASE).await.unwrap().remove(&missing).unwrap();
+    let mut batch = RetirementBatch::new(DATABASE);
+    batch.orphan(Release::Missing(&claims), &claim_lease_scopes(&claims));
+    assert!(owner.puncture_retired(batch).await.unwrap().is_empty());
+    assert_eq!(store.keys().settle(ring).await.unwrap(), KeyringRegions::Absent);
+    assert!(records.retired_key_leases(DATABASE).await.unwrap().entries.is_empty());
+    assert!(records.claims(DATABASE).await.unwrap().contains_key(&missing));
+
+    records.release_claim_key(active.claim_key()).await.unwrap();
+    let mut retry = RetirementBatch::new(DATABASE);
+    retry.orphan(Release::Missing(&claims), &claim_lease_scopes(&claims));
+    assert!(owner.puncture_retired(retry).await.unwrap().contains(&ring));
+    assert_eq!(store.keys().settle(ring).await.unwrap(), KeyringRegions::Retired);
+    assert!(records.claims(DATABASE).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn missing_upload_waits_for_both_rings_and_replays_each_scope_once() {
+    use rtdb_keys::{keyrings::PublicationKeys, names::LineageId};
+    use super::{Claimant, LeaseScope, Release, RetirementBatch, claim_lease_scopes};
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let owner = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    let missing = ObjectKey::new(format!("~objects/{}/missing", DATABASE.simple())).unwrap();
+    let live = ObjectKey::new(format!("~objects/{}/other", DATABASE.simple())).unwrap();
+    cell.raw.plant(&live, Bytes::from_static(b"still reachable")).await;
+    let lineage = LineageId(DATABASE.into_bytes());
+    let first = PublicationKeys::new(Arc::clone(store.keys()), lineage);
+    let second = PublicationKeys::new(Arc::clone(store.keys()), lineage);
+    let a = first.assign(&missing).await.unwrap().seal.ring();
+    let b = second.assign(&missing).await.unwrap().seal.ring();
+    second.assign(&live).await.unwrap();
+    first.publish().await.unwrap();
+    second.publish().await.unwrap();
+    for (epoch, projected, ring) in [(1, 3, a), (2, 5, b), (3, 3, a)] {
+        let claimant = Claimant::WriterEpoch { epoch, projected, expires: 1 };
+        records.claim(DATABASE, claimant, Some(ring), missing.clone()).await.unwrap();
+    }
+    let claims = records.claims(DATABASE).await.unwrap().remove(&missing).unwrap();
+    let scopes = claim_lease_scopes(&claims);
+    let mut partial = RetirementBatch::new(DATABASE);
+    partial.orphan(Release::Missing(&claims), &scopes);
+    let retired = owner.puncture_retired(partial).await.unwrap();
+    assert!(retired.contains(&a));
+    assert!(!retired.contains(&b));
+    assert_eq!(records.claims(DATABASE).await.unwrap()[&missing].len(), 3);
+    let before = records.retired_key_leases(DATABASE).await.unwrap();
+    assert_eq!(before.entries.len(), 2);
+
+    cell.erasure.object_retirement().retire(store.as_ref(), &live).await.unwrap();
+    cell.world.lock().unwrap().set_time(1_000_000);
+    let mut retry = RetirementBatch::new(DATABASE);
+    retry.orphan(Release::Missing(&claims), &scopes);
+    owner.puncture_retired(retry).await.unwrap();
+    assert!(!records.claims(DATABASE).await.unwrap().contains_key(&missing));
+    let after = records.retired_key_leases(DATABASE).await.unwrap();
+    assert_eq!(after.entries.iter().map(|e| e.scope).collect::<Vec<_>>(), [
+        LeaseScope::OrphanProjected { projected: 3 }, LeaseScope::OrphanProjected { projected: 5 },
+    ]);
+    assert!(after.max_deadline() > before.max_deadline());
+}
+
+#[tokio::test]
+async fn failed_refresh_cannot_release_a_pending_claim_or_mark_a_failed_prepare_recorded() {
+    use rtdb_reclaim_ledger::collection::CollectionKey;
+    use super::{Claimant, LeaseScope, Release, RetirementBatch};
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let owner = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    let records = CollectionRecords::new(store.as_ref());
+    let key = ObjectKey::new(format!("~objects/{}/pending", DATABASE.simple())).unwrap();
+    records.claim(DATABASE, Claimant::Rewrite(CHILD), None, key.clone()).await.unwrap();
+    let claims = records.claims(DATABASE).await.unwrap().remove(&key).unwrap();
+    let mut batch = RetirementBatch::new(DATABASE);
+    let scope = LeaseScope::Unbounded;
+    batch.leases.prepare(&owner, &[scope, scope]).await.unwrap();
+    batch.releases.push(Release::Deleted(&claims));
+    let row = CollectionKey::RetiredKeyLeases { database: DATABASE }.encode().unwrap();
+    let (_, tag) = store.get_tagged(&row).await.unwrap().unwrap();
+    let _ = store.replace(&row, &tag, Bytes::from_static(b"unreadable")).await.unwrap();
+    assert!(owner.puncture_retired(batch).await.is_err());
+    assert!(records.claims(DATABASE).await.unwrap().contains_key(&key));
+    let mut retry = RetirementBatch::new(DATABASE);
+    assert!(retry.leases.prepare(&owner, &[scope]).await.is_err());
+    assert!(retry.leases.recorded.is_empty());
 }
 
 #[tokio::test]
@@ -367,10 +483,11 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
     assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec![unit.to_string()]));
     assert!(!collection.claims(DATABASE).await.unwrap().contains_key(&unit));
 
-    let retired = reclamation
-        .puncture_retired(DATABASE, &[], std::collections::BTreeSet::from([seal.ring()]), &std::collections::BTreeSet::new())
-        .await.unwrap();
-    assert!(!retired.retired.contains(&seal.ring()), "the sealing keyring names a stored unit a root reaches");
+    let mut batch = super::RetirementBatch::new(DATABASE);
+    batch.ring(seal.ring(), &[super::LeaseScope::Unbounded]);
+    let retired = reclamation.puncture_retired(batch).await.unwrap();
+    assert!(collection.retired_key_leases(DATABASE).await.unwrap().entries.is_empty());
+    assert!(!retired.contains(&seal.ring()), "the sealing keyring names a stored unit a root reaches");
     assert!(store.read_for_recovery(&UnitName::new(unit.clone()).unwrap()).await.is_ok(), "the adopted unit still opens");
 }
 

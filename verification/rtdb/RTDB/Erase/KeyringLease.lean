@@ -174,3 +174,129 @@ example : openWindow 30 5 4 4 30 ⟨0, 1⟩ [6] = none := by decide
 example : openWindow 30 5 35 36 37 ⟨0, 1⟩ [36] = none := by decide
 
 end RTDB.Erase.KeyringLease
+
+namespace RTDB.Erase.KeyringLease.Retirement
+
+/- One projection of the durable ledger onto a scope. A successful write is a
+   witnessed arm and a successful CAS. A failed round, overflow or failed CAS
+   supplies no evidence. Times below are logical ticks in a common unit.
+   The physical premises are that a post-settlement ceiling bounds the last
+   revocation and its rate-adjusted wait covers the reader's lease. -/
+def write (old : Nat) (sample : Option Nat) (wait : Nat) : Option Nat :=
+  sample.map fun t => max old (t + wait)
+
+-- The in-pass set contains this scope exactly when prepare succeeded.
+def prepare (old : Nat) (prepared sample : Option Nat) (wait : Nat) : Option Nat :=
+  match prepared with
+  | none => write old sample wait
+  | some d => some d
+
+def finish (old : Nat) (first last : Option Nat) (wait : Nat) : Option Nat := do
+  let before ← prepare old none first wait
+  write before last wait
+
+inductive Claim where
+  | deleted
+  | missing (rings : List Nat)
+  deriving DecidableEq
+
+def releasable (claim : Claim) (retired : List Nat) : Bool :=
+  match claim with
+  | .deleted => true
+  | .missing rings => !rings.isEmpty && rings.all (fun r => retired.contains r)
+
+-- A work-free pass can release an ordinary unsealed deletion without a
+-- sample. This transition concerns a scope under which a key was retired.
+def release (old : Nat) (first last : Option Nat) (wait : Nat)
+    (claim : Claim) (retired : List Nat) : Option Nat := do
+  let d ← finish old first last wait
+  if releasable claim retired then some d else none
+
+theorem duplicate_prepare (old d wait : Nat) (sample : Option Nat) :
+    prepare old (some d) sample wait = some d := rfl
+
+theorem replay_same_evidence (old a b wait : Nat) :
+    finish (max (max old (a + wait)) (b + wait)) (some a) (some b) wait =
+      finish old (some a) (some b) wait := by
+  change some (max (max (max (max old (a + wait)) (b + wait)) (a + wait)) (b + wait)) =
+    some (max (max old (a + wait)) (b + wait))
+  congr 1
+  omega
+
+theorem release_evidence {old wait deadline : Nat} {first last : Option Nat}
+    {claim : Claim} {retired : List Nat}
+    (ok : release old first last wait claim retired = some deadline) :
+    ∃ a b, first = some a ∧ last = some b ∧ old ≤ deadline ∧
+      a + wait ≤ deadline ∧ b + wait ≤ deadline ∧ releasable claim retired = true := by
+  cases first with
+  | none => simp [release, finish, prepare, write] at ok
+  | some a =>
+    cases last with
+    | none => simp [release, finish, prepare, write] at ok
+    | some b =>
+      cases ready : releasable claim retired with
+      | false => simp [release, finish, prepare, write, ready] at ok
+      | true =>
+        have eq : max (max old (a + wait)) (b + wait) = deadline := by
+          simpa [release, finish, prepare, write, ready] using ok
+        exact ⟨a, b, rfl, rfl, by omega, by omega, by omega, ready⟩
+
+theorem missing_needs_every_ring {rings retired : List Nat}
+    (ok : releasable (.missing rings) retired = true) :
+    rings ≠ [] ∧ ∀ r ∈ rings, r ∈ retired := by
+  cases rings with
+  | nil => simp [releasable] at ok
+  | cons r rs => simpa [releasable, List.all_eq_true] using ok
+
+theorem released_deadline_covers_chunk
+    {old wait deadline revoked started observed now lKey ceiling : Nat}
+    {first : Option Nat} {claim : Claim} {retired : List Nat} {lease : Lease}
+    (ok : release old first (some ceiling) wait claim retired = some deadline)
+    (settled : revoked ≤ ceiling) (rate : lKey ≤ wait)
+    (opened : readHome revoked started observed = some lease) (allowed : lease.holds lKey now) :
+    now < deadline := by
+  obtain ⟨_, b, _, eq, _, _, bound, _⟩ := release_evidence ok
+  have same := Option.some.inj eq
+  have live := read_before_revocation_bounds_each_chunk opened allowed
+  omega
+
+-- Projecting two overlapping retirement records onto the same scope
+-- leaves the same maximum in either successful CAS order.
+theorem overlapping_writes_commute (old a b wait : Nat) :
+    (write old (some a) wait).bind (fun d => write d (some b) wait) =
+    (write old (some b) wait).bind (fun d => write d (some a) wait) := by
+  change some (max (max old (a + wait)) (b + wait)) =
+    some (max (max old (b + wait)) (a + wait))
+  congr 1
+  omega
+
+def held (deadline : Nat) (floor : Option Nat) : Bool :=
+  match floor with
+  | none => true
+  | some t => decide (t < deadline)
+
+theorem expiry_after_quiescence (old a b wait floor : Nat)
+    (pastOld : old ≤ floor) (pastFirst : a + wait ≤ floor) (pastLast : b + wait ≤ floor) :
+    (finish old (some a) (some b) wait).map (fun d => held d (some floor)) = some false := by
+  change some (decide (floor < max (max old (a + wait)) (b + wait))) = some false
+  have past : ¬ floor < max (max old (a + wait)) (b + wait) := by omega
+  simp [past]
+
+theorem silence_keeps_the_lease (deadline : Nat) : held deadline none = true := rfl
+
+-- Lost receipt after the first write. The retry retains the old maximum.
+example : finish 110 (some 20) (some 30) 10 = some 110 := by decide
+example : release 0 none (some 30) 10 .deleted [] = none := by decide
+example : release 0 (some 1) none 10 .deleted [] = none := by decide
+example : release 0 (some 1) (some 30) 10 (.missing []) [] = none := by decide
+example : release 0 (some 1) (some 30) 10 (.missing [1, 2]) [1] = none := by decide
+example : release 0 (some 1) (some 30) 10 (.missing [1, 2]) [2, 1] = some 40 := by decide
+-- Releasing on prepare alone loses a reader that opened during the pass.
+example : prepare 0 none (some 1) 10 = some 11 ∧
+    readHome 30 28 29 = some ⟨28, 29⟩ ∧ Lease.holds ⟨28, 29⟩ 10 35 ∧
+    11 ≤ 35 ∧ release 0 (some 1) (some 30) 10 .deleted [] = some 40 := by decide
+-- Replacing the CAS maximum by the last arriving deadline shortens a
+-- concurrent retirement at 100 to the replay's 40.
+example : write 110 (some 30) 10 = some 110 ∧ 30 + 10 < 100 := by decide
+
+end RTDB.Erase.KeyringLease.Retirement

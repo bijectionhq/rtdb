@@ -83,15 +83,80 @@ enum KeyringCollection {
     PuncturedObjects,
 }
 
-#[derive(Default)]
-struct RetiredRings {
-    any_punctured: bool,
-    retired: BTreeSet<KeyringId>,
+/// One pass over one database. A scope joins the set only after its witnessed
+/// CAS succeeds. Consuming the set samples again after the last retirement.
+struct RetirementLeases {
+    db: Uuid,
+    recorded: BTreeSet<LeaseScope>,
 }
 
-impl RetiredRings {
-    fn any_key_retired(&self) -> bool {
-        self.any_punctured || !self.retired.is_empty()
+impl RetirementLeases {
+    fn new(db: Uuid) -> Self {
+        Self { db, recorded: BTreeSet::new() }
+    }
+
+    async fn prepare(&mut self, owner: &Reclamation<'_>, scopes: &[LeaseScope]) -> Result<()> {
+        let scopes = if scopes.is_empty() { &[LeaseScope::Unbounded][..] } else { scopes };
+        let missing: BTreeSet<_> = scopes.iter().copied().filter(|s| !self.recorded.contains(s)).collect();
+        Self::write(owner, self.db, &missing).await?;
+        self.recorded.extend(missing);
+        Ok(())
+    }
+
+    async fn finish(self, owner: &Reclamation<'_>) -> Result<()> {
+        Self::write(owner, self.db, &self.recorded).await
+    }
+
+    async fn write(owner: &Reclamation<'_>, db: Uuid, scopes: &BTreeSet<LeaseScope>) -> Result<()> {
+        if scopes.is_empty() {
+            return Ok(());
+        }
+        let now = owner.time.witness_scope().await?;
+        let lease_deadline = WitnessedDeadline::after_key_lease(now)?;
+        let leases: Vec<_> = scopes.iter().copied().map(|scope| RetiredKeyLease { scope, lease_deadline }).collect();
+        CollectionRecords::new(owner.storage.store().as_ref()).record_retired_key_leases(db, &leases, Some(now)).await
+    }
+}
+
+enum Puncture {
+    Recorded(UnitSeal),
+    Settled,
+}
+
+#[derive(Default)]
+struct RingWork {
+    scopes: BTreeSet<LeaseScope>,
+    objects: BTreeMap<ObjectKey, Puncture>,
+}
+
+enum Release<'a> {
+    Deleted(&'a [Claim]),
+    Missing(&'a [Claim]),
+}
+
+struct RetirementBatch<'a> {
+    leases: RetirementLeases,
+    rings: BTreeMap<KeyringId, RingWork>,
+    releases: Vec<Release<'a>>,
+}
+
+impl<'a> RetirementBatch<'a> {
+    fn new(db: Uuid) -> Self {
+        Self { leases: RetirementLeases::new(db), rings: BTreeMap::new(), releases: Vec::new() }
+    }
+
+    fn ring(&mut self, ring: KeyringId, scopes: &[LeaseScope]) -> &mut RingWork {
+        let work = self.rings.entry(ring).or_default();
+        work.scopes.extend(scopes.iter().copied());
+        work
+    }
+
+    fn orphan(&mut self, release: Release<'a>, scopes: &[LeaseScope]) {
+        let claims = match release { Release::Deleted(c) | Release::Missing(c) => c };
+        for ring in claims.iter().filter_map(|claim| claim.ring) {
+            self.ring(ring, scopes);
+        }
+        self.releases.push(release);
     }
 }
 
@@ -1192,14 +1257,12 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
         let retiring_staged = collection.is_disposed(db_id).await?
             && !collection.staged_payload_page(db_id, None).await?.0.is_empty();
+        let mut leases = RetirementLeases::new(db_id);
         if retiring_staged {
-            self.record_retired_key_leases(db_id, &[LeaseScope::Unbounded]).await?;
+            leases.prepare(self, &[LeaseScope::Unbounded]).await?;
         }
         collection.delete_root_register(db_id).await?;
-        if retiring_staged {
-            self.record_retired_key_leases(db_id, &[LeaseScope::Unbounded]).await?;
-        }
-        Ok(())
+        leases.finish(self).await
     }
 
     async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication) -> Result<Collected> {
@@ -1250,6 +1313,7 @@ impl Reclamation<'_> {
         let mut after = None;
         let mut lineage = None;
         let mut retired = 0usize;
+        let mut leases = RetirementLeases::new(db);
         loop {
             let (page, next) = collection.staged_payload_page(db, after.as_ref()).await?;
             for payload in page {
@@ -1272,36 +1336,15 @@ impl Reclamation<'_> {
                         "The lost database holds staged custody of a foreign lineage",
                     ));
                 }
-                if retired == 0 {
-                    // F13-Q13: record the L_KEY lease window before retiring the first staged payload key so a crash
-                    // mid-retirement cannot hide the retired key from review_images on retry.
-                    self.record_retired_key_leases(db, &[LeaseScope::Unbounded]).await?;
-                }
+                leases.prepare(self, &[LeaseScope::Unbounded]).await?;
                 collection.retire_staged_payload(db, payload).await?;
                 retired += 1;
             }
             let Some(cursor) = next else { break };
             after = Some(cursor);
         }
-        if retired > 0 {
-            // Monotone post-retirement refresh so L_KEY covers the last retired staged payload key.
-            self.record_retired_key_leases(db, &[LeaseScope::Unbounded]).await?;
-        }
+        leases.finish(self).await?;
         Ok(retired)
-    }
-
-    async fn record_retired_key_leases(&self, db: Uuid, scopes: &[LeaseScope]) -> Result<()> {
-        if scopes.is_empty() {
-            return Ok(());
-        }
-        let now = self.time.witness_scope().await?;
-        let lease_deadline = WitnessedDeadline::after_key_lease(now)?;
-        let leases: Vec<RetiredKeyLease> = scopes.iter().copied()
-            .map(|scope| RetiredKeyLease { scope, lease_deadline })
-            .collect();
-        CollectionRecords::new(self.storage.store().as_ref())
-            .record_retired_key_leases(db, &leases, Some(now))
-            .await
     }
 
     /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:
@@ -1433,17 +1476,14 @@ impl Reclamation<'_> {
             }
         }
         let store = self.storage.store().as_ref();
-        let collection = CollectionRecords::new(store);
         let seals_by_key: BTreeMap<ObjectKey, UnitSeal> = seals.iter().cloned().collect();
         let lease_scope = match at {
             Some(at) => LeaseScope::RetirementAt { at },
             None => LeaseScope::Unbounded,
         };
-        let mut pre_recorded_lease = false;
+        let mut batch = RetirementBatch::new(db);
         let mut left = false;
         let mut deleted = BTreeSet::new();
-        let mut pending_claim_releases: Vec<&[Claim]> = Vec::new();
-        let mut releasing_claim_keys = BTreeSet::new();
         // Ordinary settlement leaves outstanding uploads to collect_orphans,
         // which checks replay coverage, writer epochs and active erase jobs.
         let no_claims = Claims::default();
@@ -1468,43 +1508,33 @@ impl Reclamation<'_> {
                     continue;
                 }
             }
-            if !pre_recorded_lease && seals_by_key.contains_key(&key) {
-                // F13-Q13: record the L_KEY lease window before puncturing or deleting the first sealed object
-                // so a crash mid-settlement cannot hide retired keys from review_images on retry.
-                self.record_retired_key_leases(db, &[lease_scope]).await?;
-                pre_recorded_lease = true;
-            }
+            let seal = seals_by_key.get(&key).copied();
             if at.is_none() {
-                // FinalRetirement persists no sidecar retirement_seals; puncture and settle recovery BEFORE
-                // deleting the object so its seal is never lost across a crash.
-                self.puncture_then_delete(family, db, &key, seals_by_key.get(&key).copied()).await?;
+                // Final retirement has no sidecar. Settle before losing the stored header.
+                self.puncture_then_delete(family, &mut batch, &key, seal, &[lease_scope]).await?;
             } else {
+                if seal.is_some() {
+                    batch.leases.prepare(self, &[lease_scope]).await?;
+                }
                 self.storage.object_retirement().retire(store, &key).await?;
             }
             if let Some(claims_of_key) = claims.get(&key) {
-                releasing_claim_keys.extend(claims_of_key.iter().map(|claim| claim.key.clone()));
-                pending_claim_releases.push(claims_of_key.as_slice());
+                batch.releases.push(Release::Deleted(claims_of_key));
             }
             deleted.insert(key);
         }
-        // Settling punctures every object the record retires, not only this pass's deletions: an earlier pass may
-        // have deleted some and failed before puncturing them.
-        let punctured: Vec<(ObjectKey, Option<UnitSeal>)> = seals.into_iter()
-            .filter(|(key, _)| !added.contains(key) && (!left || deleted.contains(key)))
-            .map(|(key, seal)| (key, Some(seal))).collect();
-        let punctured = self.unshared(family, db, punctured).await?;
-        if !pre_recorded_lease && !punctured.is_empty() {
-            // F13-Q13: a retry pass whose objects were deleted earlier still records the lease before puncturing.
-            self.record_retired_key_leases(db, &[lease_scope]).await?;
-            pre_recorded_lease = true;
+        // A replay can have only the sidecar left. It still owes every unshared puncture.
+        if at.is_some() {
+            let pending = seals.into_iter()
+                .filter(|(key, _)| !added.contains(key) && (!left || deleted.contains(key)))
+                .map(|(key, seal)| (key, Some(seal))).collect();
+            for (key, seal) in self.unshared(family, db, pending).await? {
+                if let Some(seal) = seal {
+                    batch.ring(seal.ring(), &[lease_scope]).objects.insert(key, Puncture::Recorded(seal));
+                }
+            }
         }
-        let retired_rings = self.puncture_retired(db, &punctured, BTreeSet::new(), &releasing_claim_keys).await?;
-        if retired_rings.any_key_retired() || pre_recorded_lease {
-            self.record_retired_key_leases(db, &[lease_scope]).await?;
-        }
-        for claims_of_key in pending_claim_releases {
-            collection.release_claims(claims_of_key).await?;
-        }
+        self.puncture_retired(batch).await?;
         Ok((deleted.len(), left))
     }
 
@@ -1575,12 +1605,6 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    /// The keyring step of IDEAL §5 GC: punctures, in its keyring, every page of each object this pass deleted, so that
-    /// no copy of it opens once the keyring's leases end; then retires each keyring those objects, or the tags in
-    /// `tagged`, name once nothing it covers is left.
-    /// A published keyring names its objects, and is retired once none of them is stored. One that names none is
-    /// retired once no tag of `db` names it, since no root reaches its objects and only `db`'s writers tag with it.
-    /// A keyring the key home no longer holds, or never held, is passed over.
     /// `deleted`, less each object whose keyring entry the keyring records under another name that a current root of
     /// the lineage reaches: puncturing that entry would make the reachable object unreadable. Each ordinal of a
     /// publication keyring is assigned to one name and every in-store copy re-seals, so only a verbatim byte copy under
@@ -1613,54 +1637,53 @@ impl Reclamation<'_> {
         Ok(kept)
     }
 
-    async fn puncture_retired(
-        &self,
-        db: Uuid,
-        deleted: &[(ObjectKey, Option<UnitSeal>)],
-        tagged: BTreeSet<KeyringId>,
-        releasing_claims: &BTreeSet<ObjectKey>,
-    ) -> Result<RetiredRings> {
+    /// The only exit to destructive claim release. A live tag alone cannot keep renewing a lease.
+    async fn puncture_retired(&self, batch: RetirementBatch<'_>) -> Result<BTreeSet<KeyringId>> {
+        let RetirementBatch { mut leases, rings, releases } = batch;
+        let db = leases.db;
         let keys = self.storage.units().keys();
-        let mut rings: BTreeMap<KeyringId, Vec<(&ObjectKey, UnitSeal)>> = tagged.into_iter().map(|ring| (ring, Vec::new())).collect();
-        for (key, seal) in deleted {
-            if let Some(seal) = seal {
-                rings.entry(seal.ring()).or_default().push((key, *seal));
-            }
-        }
-        let mut outcome = RetiredRings::default();
-        if rings.is_empty() {
-            return Ok(outcome);
-        }
-        let mut remaining_tags = None;
-        for (ring, objects) in rings {
+        let releasing_claims: BTreeSet<_> = releases.iter().flat_map(|release| match release {
+            Release::Deleted(c) | Release::Missing(c) => c.iter().map(|claim| claim.key.clone()),
+        }).collect();
+        let mut retired = BTreeSet::new();
+        let store = self.storage.store().as_ref();
+        let collection = CollectionRecords::new(store);
+        // Read claims before names: a rooted uploader covers its units before releasing
+        // its claim. Reading in reverse order can miss both halves of that handover.
+        let other_rings: BTreeSet<_> = if rings.is_empty() {
+            BTreeSet::new()
+        } else {
+            collection.claims(db).await?.into_values().flatten()
+                .filter(|claim| !releasing_claims.contains(&claim.key))
+                .filter_map(|claim| claim.ring).collect()
+        };
+        for (ring, RingWork { scopes, objects }) in rings {
+            let has_other_claims = other_rings.contains(&ring);
+            let scopes: Vec<_> = scopes.into_iter().collect();
             let Some(named) = keys.recorded_objects(ring).await? else {
+                if objects.is_empty() && has_other_claims {
+                    continue;
+                }
+                leases.prepare(self, &scopes).await?;
                 if objects.is_empty() {
                     // X08-3: a fenced writer writes its claim before creating its keyring. Tombstone the absent
                     // keyring in both buckets so a late create cannot seal and upload rows after review_images settles.
                     keys.retire(ring).await?;
                     require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
-                    outcome.retired.insert(ring);
                 } else {
                     require_regional_collection(ring, KeyringCollection::RecordedRetirement, keys.settle(ring).await?)?;
-                    // F13-Q13: a prior pass may have retired this keyring and crashed before recording RetiredKeyLease;
-                    // mark it retired so callers still record the L_KEY lease window before deleting the retirement record.
-                    outcome.retired.insert(ring);
                 }
+                retired.insert(ring);
                 continue;
             };
-            for (key, seal) in objects {
-                match self.storage.units().puncture_object(key, seal).await {
-                    Ok(()) | Err(StorageError::KeyPunctured { .. }) => {
-                        outcome.any_punctured = true;
-                    }
+            for (key, puncture) in objects {
+                let Puncture::Recorded(seal) = puncture else { continue };
+                leases.prepare(self, &scopes).await?;
+                match self.storage.units().puncture_object(&key, seal).await {
+                    Ok(()) | Err(StorageError::KeyPunctured { .. }) => {}
                     Err(error) => return Err(error.into()),
                 }
             }
-            if remaining_tags.is_none() {
-                remaining_tags = Some(CollectionRecords::new(self.storage.store().as_ref()).claims(db).await?);
-            }
-            let has_other_claims = remaining_tags.iter().flat_map(|claims| claims.values()).flatten()
-                .any(|claim| !releasing_claims.contains(&claim.key) && claim.ring == Some(ring));
             let emptied = if has_other_claims {
                 false
             } else if named.is_empty() {
@@ -1677,15 +1700,34 @@ impl Reclamation<'_> {
                 emptied
             };
             if emptied {
+                leases.prepare(self, &scopes).await?;
                 keys.retire(ring).await?;
                 require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
-                outcome.retired.insert(ring);
+                retired.insert(ring);
             } else {
                 // A retried puncture can be a no-op on the primary after its earlier secondary follow failed.
                 require_regional_collection(ring, KeyringCollection::PuncturedObjects, keys.settle(ring).await?)?;
             }
         }
-        Ok(outcome)
+        leases.finish(self).await?;
+        for release in releases {
+            let claims = match release {
+                Release::Deleted(claims) => claims,
+                Release::Missing(claims) => {
+                    // X08-3: without positive evidence for every ring a late upload may still land.
+                    let mut tagged = claims.iter().filter_map(|claim| claim.ring).peekable();
+                    if tagged.peek().is_none() || !tagged.all(|ring| retired.contains(&ring)) {
+                        continue;
+                    }
+                    if let Some(first) = claims.first() {
+                        self.storage.object_retirement().retire(store, &first.object).await?;
+                    }
+                    claims
+                }
+            };
+            collection.release_claims(claims).await?;
+        }
+        Ok(retired)
     }
 
     /// Deletes what `db` uploaded under a writer epoch that has ended, and what its erase job uploaded and named, that no
@@ -1776,11 +1818,8 @@ impl Reclamation<'_> {
             .collect();
         let keys: Vec<ObjectKey> = candidates.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&keys).await?.into_iter().collect();
-        let (mut deleted, mut rings) = (Vec::new(), BTreeSet::new());
-        let mut pending_release: Vec<(&[Claim], Option<UnitSeal>)> = Vec::new();
-        let mut pending_missing_release: Vec<&[Claim]> = Vec::new();
-        let mut releasing_claim_keys = BTreeSet::new();
-        let mut pre_recorded_scopes: BTreeSet<LeaseScope> = BTreeSet::new();
+        let mut deleted = Vec::new();
+        let mut batch = RetirementBatch::new(db);
         let mut first_error = None;
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = Claims::default();
@@ -1838,87 +1877,18 @@ impl Reclamation<'_> {
             let missing_sealed = rtdb_unit_store::unit_name::is_unit(key)
                 && !seals.contains_key(key)
                 && claims_of_key.iter().any(|claim| claim.ring.is_some());
+            let scopes = claim_lease_scopes(claims_of_key);
             if missing_sealed {
-                rings.extend(claims_of_key.iter().filter_map(|claim| claim.ring));
-                releasing_claim_keys.extend(claims_of_key.iter().map(|claim| claim.key.clone()));
-                pending_missing_release.push(claims_of_key);
+                batch.orphan(Release::Missing(claims_of_key), &scopes);
                 continue;
             }
-            if seals.contains_key(key) {
-                // F13-Q13: record the L_KEY lease scopes before puncturing/deleting the first sealed object
-                // so a crash between deletion and claim release cannot drop key-lease protection.
-                let scopes = scopes_or_unbounded(claims_of_key);
-                let missing: Vec<LeaseScope> = scopes.into_iter()
-                    .filter(|scope| !pre_recorded_scopes.contains(scope))
-                    .collect();
-                if !missing.is_empty() {
-                    self.record_retired_key_leases(db, &missing).await?;
-                    pre_recorded_scopes.extend(missing);
-                }
-            }
-            let punctured = self.puncture_then_delete(family, db, key, seals.get(key).copied()).await?;
-            rings.extend(claims_of_key.iter().filter_map(|claim| claim.ring));
-            releasing_claim_keys.extend(claims_of_key.iter().map(|claim| claim.key.clone()));
-            pending_release.push((claims_of_key, punctured));
-            deleted.push((key.clone(), punctured));
+            self.puncture_then_delete(family, &mut batch, key, seals.get(key).copied(), &scopes).await?;
+            batch.orphan(Release::Deleted(claims_of_key), &scopes);
+            deleted.push(key.clone());
         }
         let count = deleted.len();
-        if !rings.is_empty() && !pending_missing_release.is_empty() {
-            let mut missing = Vec::new();
-            for claims_of_key in &pending_missing_release {
-                for scope in scopes_or_unbounded(claims_of_key) {
-                    if !pre_recorded_scopes.contains(&scope) && !missing.contains(&scope) {
-                        missing.push(scope);
-                    }
-                }
-            }
-            if !missing.is_empty() {
-                self.record_retired_key_leases(db, &missing).await?;
-                pre_recorded_scopes.extend(missing);
-            }
-        }
-        let retired_rings = self.puncture_retired(db, &deleted, rings, &releasing_claim_keys).await?;
-        let mut lease_scopes = Vec::new();
-        let mut releasable_missing = Vec::new();
-        for (claims_of_key, punctured) in &pending_release {
-            let key_retired = punctured.is_some()
-                || claims_of_key.iter().filter_map(|claim| claim.ring).any(|ring| retired_rings.retired.contains(&ring));
-            if key_retired {
-                for scope in scopes_or_unbounded(claims_of_key) {
-                    if !lease_scopes.contains(&scope) {
-                        lease_scopes.push(scope);
-                    }
-                }
-            }
-        }
-        for claims_of_key in pending_missing_release {
-            let all_rings_retired = claims_of_key.iter()
-                .filter_map(|claim| claim.ring)
-                .all(|ring| retired_rings.retired.contains(&ring));
-            if all_rings_retired {
-                for scope in scopes_or_unbounded(claims_of_key) {
-                    if !lease_scopes.contains(&scope) {
-                        lease_scopes.push(scope);
-                    }
-                }
-                releasable_missing.push(claims_of_key);
-            }
-        }
-        // Record witnessed L_KEY deadlines BEFORE releasing claims so review_images never observes a gap (X08-3).
-        if !lease_scopes.is_empty() {
-            self.record_retired_key_leases(db, &lease_scopes).await?;
-        }
-        for (claims_of_key, _) in pending_release {
-            collection.release_claims(claims_of_key).await?;
-        }
-        for claims_of_key in releasable_missing {
-            // Best-effort deletion if a late-completing upload landed between `seals_of` and `keys.retire`.
-            if let Some(first) = claims_of_key.first() {
-                self.storage.object_retirement().retire(store, &first.object).await?;
-            }
-            collection.release_claims(claims_of_key).await?;
-        }
-        let retired = deleted.iter().map(|(key, _)| key).filter(|key| expired.contains(*key)).collect();
+        self.puncture_retired(batch).await?;
+        let retired = deleted.iter().filter(|key| expired.contains(*key)).collect();
         archive.forget_deleted(&retired).await?;
         if let Some(error) = first_error {
             return Err(error);
@@ -1996,7 +1966,7 @@ impl Reclamation<'_> {
             return Ok(0);
         }
         let mut deleted = 0usize;
-        let mut lease_recorded = false;
+        let mut leases = RetirementLeases::new(db);
         let no_claims = Claims::default();
         for key in candidates {
             let Some(seal) = self.seal_of(&key).await? else { continue };
@@ -2013,10 +1983,8 @@ impl Reclamation<'_> {
                     continue;
                 }
             }
-            if !lease_recorded {
-                self.record_retired_key_leases(db, &[LeaseScope::Unbounded]).await?;
-                lease_recorded = true;
-            }
+            // These keyrings were already settled in both regions. Only the page is deleted.
+            leases.prepare(self, &[LeaseScope::Unbounded]).await?;
             self.storage.object_retirement().retire(store, &key).await?;
             deleted += 1;
         }
@@ -2025,16 +1993,17 @@ impl Reclamation<'_> {
 
     /// Deletes `key`, which no current root of the lineage reaches, after puncturing it under `seal` (IDEAL §5, GC
     /// step 4). The stored header remains available for a retry until the recovery region settles the puncture.
-    /// Answers the seal it punctured, `None`
-    /// where the keyring entry is shared with an object a current root reaches ([`Self::unshared`]).
     async fn puncture_then_delete(
-        &self, family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey, seal: Option<UnitSeal>,
-    ) -> Result<Option<UnitSeal>> {
+        &self, family: &mut Reachability<'_>, batch: &mut RetirementBatch<'_>, key: &ObjectKey,
+        seal: Option<UnitSeal>, scopes: &[LeaseScope],
+    ) -> Result<()> {
+        let db = batch.leases.db;
         let punctured = match seal {
             Some(seal) => self.unshared(family, db, vec![(key.clone(), Some(seal))]).await?.into_iter().next().and(Some(seal)),
             None => None,
         };
         if let Some(seal) = punctured {
+            batch.leases.prepare(self, scopes).await?;
             let collection = match self.storage.units().puncture_object(key, seal).await {
                 Ok(()) => KeyringCollection::PuncturedObjects,
                 Err(StorageError::KeyPunctured { .. } | StorageError::UnitKeyMissing { .. }) => KeyringCollection::RecordedRetirement,
@@ -2043,9 +2012,9 @@ impl Reclamation<'_> {
             let ring = seal.ring();
             let regions = self.storage.units().keys().settle(ring).await?;
             require_regional_collection(ring, collection, regions)?;
+            batch.ring(ring, scopes).objects.insert(key.clone(), Puncture::Settled);
         }
-        self.storage.object_retirement().retire(self.storage.store().as_ref(), key).await?;
-        Ok(punctured)
+        self.storage.object_retirement().retire(self.storage.store().as_ref(), key).await
     }
 
     /// Whether `key` is the object of a root of `db` that is current: one root retirement, not its tag, governs.
@@ -2400,8 +2369,8 @@ impl Reclamation<'_> {
             if !ledger_kept { listed.extend(inventory.progress); }
         }
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&listed).await?.into_iter().collect();
-        let (mut deleted, mut kept) = (Vec::new(), ledger_kept);
-        let mut pre_recorded_lease = false;
+        let (mut count, mut kept) = (0, ledger_kept);
+        let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
         let no_claims = Claims::default();
         for key in listed {
@@ -2430,20 +2399,10 @@ impl Reclamation<'_> {
             if !collection.is_disposed(db_id).await? {
                 return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST, "A disposed database id is no longer marked disposed"));
             }
-            if !pre_recorded_lease && seals.contains_key(&key) {
-                // F13-Q13: record the L_KEY lease window before puncturing/deleting the first sealed object
-                // so a crash during sweep_disposed cannot lose key-lease protection on retry.
-                self.record_retired_key_leases(db_id, &[LeaseScope::Unbounded]).await?;
-                pre_recorded_lease = true;
-            }
-            let punctured = self.puncture_then_delete(family, db_id, &key, seals.get(&key).copied()).await?;
-            deleted.push((key, punctured));
+            self.puncture_then_delete(family, &mut batch, &key, seals.get(&key).copied(), &[LeaseScope::Unbounded]).await?;
+            count += 1;
         }
-        let count = deleted.len();
-        let retired_rings = self.puncture_retired(db_id, &deleted, BTreeSet::new(), &BTreeSet::new()).await?;
-        if retired_rings.any_key_retired() || pre_recorded_lease || deleted.iter().any(|(_, seal)| seal.is_some()) {
-            self.record_retired_key_leases(db_id, &[LeaseScope::Unbounded]).await?;
-        }
+        self.puncture_retired(batch).await?;
         let gone = !kept && collection.read_root_register(db_id).await?.is_none();
         let (condemned, incidents) = self.condemned_kept(family, db_id, reached).await?;
         Ok(Swept { deleted: count, gone, condemned, incidents })
@@ -2794,15 +2753,6 @@ fn claim_lease_scopes(claims: &[Claim]) -> Vec<LeaseScope> {
         }
     }
     scopes
-}
-
-fn scopes_or_unbounded(claims: &[Claim]) -> Vec<LeaseScope> {
-    let scopes = claim_lease_scopes(claims);
-    if scopes.is_empty() {
-        vec![LeaseScope::Unbounded]
-    } else {
-        scopes
-    }
 }
 
 /// The `~objects/<allocation>` prefix `key` lies under, if it is a published object.

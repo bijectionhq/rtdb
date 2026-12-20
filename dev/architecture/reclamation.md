@@ -11,6 +11,18 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 `rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts (only its `Gone` verdict authorizes key-series destruction); `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
+Collection groups recorded seals, settled punctures and upload claims by keyring in a passive `RetirementBatch`.
+Its `RetirementLeases` remembers only successful witnessed writes for this database and this pass.
+The durable CAS ledger merges overlapping deadlines by maximum and collapses excess scopes to the unbounded maximum.
+A pre-write covers interruption during mutation.
+The collector samples again after regional settlement because a reader may open during a long pass.
+Only successful refresh permits destructive claim release.
+A missing upload waits for every tagged ring, even if a different ring already retired.
+A rooted upload instead transfers custody to the sealing keyring's recorded names before releasing the claim.
+Reading claims before names observes at least one side of that transfer under the listing and freshness premises below.
+A blocked ring with no destructive work does not advance the deadline.
+Once work and retries cease, a witnessed floor reaching the final deadline ends lease protection.
+
 A raised history floor moves the annex's restorable floor, the catalog's read floor and the next root's reader lease and writer history floors together.
 Compaction prunes the complete catalogs and covered log segments drop.
 Once a pruned root is the checked recovery basis and the floor's original seal is archived, collection can release the prior recovery and restore bases.

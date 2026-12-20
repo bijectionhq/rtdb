@@ -676,12 +676,12 @@ class ReclamationShellTests(ShellCase):
 
     def test_a_keyring_retired_only_in_the_serving_region_fails_the_collection_pass(self):
         for original, replacements in (
-            ("require_regional_collection(ring, collection, keys.settle(ring).await?)?;",
-             ("require_regional_collection(ring, collection, KeyringRegions::Retired)?;",)),
+            ("require_regional_collection(ring, KeyringCollection::RecordedRetirement, keys.settle(ring).await?)?;",
+             ("require_regional_collection(ring, KeyringCollection::RecordedRetirement, KeyringRegions::Retired)?;",)),
             ("(_, KeyringRegions::Behind) => Err(StorageError::Remote {",
              ("(_, KeyringRegions::Behind) => Ok(()), _ if false => Err(StorageError::Remote {",)),
-            ("(KeyringCollection::UploadClaim, KeyringRegions::Absent)",
-             ("(_, KeyringRegions::Absent)",)),
+            ("(_, KeyringRegions::Absent) => Err(StorageError::UnitKeyMissing",
+             ("(_, KeyringRegions::Absent) => Ok(()), _ if false => Err(StorageError::UnitKeyMissing",)),
             ("require_regional_collection(ring, KeyringCollection::PuncturedObjects, keys.settle(ring).await?)?;",
              ("require_regional_collection(ring, KeyringCollection::PuncturedObjects, KeyringRegions::Live)?;",)),
         ):
@@ -689,10 +689,56 @@ class ReclamationShellTests(ShellCase):
                 "reverse-birth", "a keyring the serving region holds retired is destroying until settle finds its tombstone in both regions",
                 original, replacements,
             )
+        law = "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring"
+        for original, mutant in (
+            ("if objects.is_empty() && has_other_claims {", "if false {"),
+            ("collection.claims(db).await?.into_values().flatten()", "collection.claims(db).await.unwrap_or_default().into_values().flatten()"),
+            ("let Some(named) = keys.recorded_objects(ring).await? else {", "let Some(named) = None else {"),
+            ("let Puncture::Recorded(seal) = puncture else { continue };", "continue;"),
+        ):
+            self.check_rejected_replacements("reverse-birth", law, original, (mutant,))
+        ordering = (
+            "let other_rings: BTreeSet<_> = if rings.is_empty() {\n"
+            "            BTreeSet::new()\n"
+            "        } else {\n"
+            "            collection.claims(db).await?.into_values().flatten()\n"
+            "                .filter(|claim| !releasing_claims.contains(&claim.key))\n"
+            "                .filter_map(|claim| claim.ring).collect()\n"
+            "        };\n"
+            "        for (ring, RingWork { scopes, objects }) in rings {\n"
+            "            let has_other_claims = other_rings.contains(&ring);\n"
+            "            let scopes: Vec<_> = scopes.into_iter().collect();\n"
+            "            let Some(named) = keys.recorded_objects(ring).await? else {"
+        )
+        reversed_reads = (
+            "for (ring, RingWork { scopes, objects }) in rings {\n"
+            "            let names = keys.recorded_objects(ring).await?;\n"
+            "            let has_other_claims = collection.claims(db).await?.into_values().flatten()\n"
+            "                .any(|c| !releasing_claims.contains(&c.key) && c.ring == Some(ring));\n"
+            "            let scopes: Vec<_> = scopes.into_iter().collect();\n"
+            "            let Some(named) = names else {"
+        )
+        self.check_rejected_replacements("reverse-birth", law, ordering, (reversed_reads,))
+
+    def test_retirement_evidence_precedes_mutation_and_claim_release(self):
+        for law, original, mutant in (
+            ("retirement remembers only successful witnessed scope writes",
+             "Self::write(owner, self.db, &missing).await?;", "let _ = Self::write(owner, self.db, &missing).await;"),
+            ("retirement remembers only successful witnessed scope writes",
+             "Self::write(owner, self.db, &self.recorded).await", "Ok(())"),
+            ("claim release follows refresh and requires all missing upload rings",
+             "leases.finish(self).await?;\n        for release in releases", "for release in releases"),
+            ("claim release follows refresh and requires all missing upload rings",
+             "tagged.peek().is_none() || !tagged.all", "!tagged.any"),
+            ("retirement settlement prepares before deleting a sealed object",
+             "batch.leases.prepare(self, &[lease_scope]).await?;", ""),
+            ("orphan collection hands every claim to the retirement batch",
+             "batch.orphan(Release::Missing(claims_of_key), &scopes);", ""),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
         self.check_rejected_replacements(
-            "reverse-birth", "puncture_retired aborts on unreadable keyring or head evidence before retiring a keyring",
-            "require_regional_collection(ring, collection, keys.settle(ring).await?)?;",
-            ("require_regional_collection(ring, collection, KeyringRegions::Retired)?;",),
+            "reverse-birth", "retirement punctures only after the keyring reach check returns",
+            "self.unshared(family, db, pending).await?", ("pending",),
         )
 
     def test_the_keyring_cannot_ignore_nearest_scope_order_on_a_page(self):
@@ -907,7 +953,7 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "reverse-birth",
-            "puncture_retired aborts on unreadable keyring or head evidence before retiring a keyring",
+            "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring",
             head_match,
             (head_match.replace("Err(error) => return Err(error.into()),", "Err(_) => {}"),),
         )
@@ -935,8 +981,8 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "orphan and disposal puncture wait for the checked keyring alias decision",
-            "if let Some(seal) = punctured {\n            let collection = match self.storage.units().puncture_object",
-            ("if let Some(seal) = seal {\n            let collection = match self.storage.units().puncture_object",),
+            "if let Some(seal) = punctured {\n            batch.leases.prepare(self, scopes).await?;\n            let collection = match self.storage.units().puncture_object",
+            ("if let Some(seal) = seal {\n            batch.leases.prepare(self, scopes).await?;\n            let collection = match self.storage.units().puncture_object",),
         )
 
         current_root_match = (
