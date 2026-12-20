@@ -59,7 +59,8 @@ pub enum Op {
 }
 
 impl Op {
-    fn extent(&self) -> Option<(i64, i64)> {
+    /// Inclusive signed bounds for seeking the starts displaced by this edit.
+    pub fn extent(&self) -> Option<(i64, i64)> {
         match self {
             Self::Put(sample) => Some((sample.at_micros, sample.at_micros)),
             Self::Point(t) => Some((*t, *t)),

@@ -332,8 +332,9 @@ impl Predecessor for PredecessorView<'_> {
         &self, edit: &rtdb_typed::instant::Edit, admits: &dyn Fn(&rtdb_typed::instant::Sample) -> bool,
     ) -> Result<(), Refusal> {
         let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
-        if let Some(rows) = self.db.state.instant_series.get(&key)
-            && rows.values().any(|(_, row)| edit.op.covers(row.at_micros) && !admits(row))
+        if let Some((first, last)) = edit.op.extent()
+            && let Some(rows) = self.db.state.instant_series.get(&key)
+            && rows.range(first..=last).any(|(_, (_, row))| !admits(row))
         {
             return Err(Refusal::ProtectedRowUnreadable);
         }

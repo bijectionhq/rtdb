@@ -594,12 +594,14 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let Some(store) = self.view.meta().instant_series().series_store(&key) else { return Ok(()); };
+        let Some((first, last)) = edit.op.extent() else { return Ok(()); };
         let cut = self.head.cut.through;
         for block in store.blocks().iter().filter(|block| block.created_at <= cut) {
-            for (i, sample) in block.samples().map_err(|_| Refusal::EvidenceUnavailable)?.iter().enumerate() {
-                if edit.op.covers(sample.at_micros) && !block.retractions.is_retracted_at(i as u32, cut)
-                    && !admits(sample)
-                {
+            let samples = block.samples().map_err(|_| Refusal::EvidenceUnavailable)?;
+            let start = samples.partition_point(|sample| sample.at_micros < first);
+            let end = samples.partition_point(|sample| sample.at_micros <= last);
+            for (i, sample) in samples[..end].iter().enumerate().skip(start) {
+                if !block.retractions.is_retracted_at(i as u32, cut) && !admits(sample) {
                     return Err(Refusal::ProtectedRowUnreadable);
                 }
             }

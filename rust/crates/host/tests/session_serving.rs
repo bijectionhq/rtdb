@@ -5052,10 +5052,10 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         table: notes(), place: b"new".to_vec(), series_id: b"tick".to_vec(), key_payload: b"tick".to_vec(),
         label: b"new".to_vec(), op: Op::Span { from: 0, to: Some(11) },
     });
-    let (removed, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 6, vec![gap]),
+    let (removed, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 4, vec![gap.clone()]),
         SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(removed.adapter, Some(Evidence::Applied { .. })));
-    let (vacant, _) = check(7, true).await.unwrap();
+    let (vacant, _) = check(5, true).await.unwrap();
     assert!(matches!(vacant.adapter, Some(Evidence::Validated { .. })));
     let put = Mutation::InstantSeries(Edit {
         table: notes(), place: b"new".to_vec(), series_id: b"tick".to_vec(), key_payload: b"tick".to_vec(),
@@ -5064,11 +5064,16 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
             expires_micros: None, accepted_micros: None, expires_after_micros: None,
         }),
     });
-    let (written, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 4, vec![put]),
+    let (written, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 6, vec![put]),
         SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
-    let (changed, _) = check(5, true).await.unwrap();
+    let (changed, _) = check(7, true).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))));
+    let (restored, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 8, vec![gap]),
+        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    assert!(matches!(restored.adapter, Some(Evidence::Applied { .. })));
+    let (transient, _) = check(9, true).await.unwrap();
+    assert!(matches!(transient.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))));
 }
 
 #[test]

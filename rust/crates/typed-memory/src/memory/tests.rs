@@ -8911,7 +8911,7 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
         at_micros: at, value: vec![label], label: vec![label], units: Default::default(),
         expires_micros: None, accepted_micros: None, expires_after_micros: None,
     }));
-    assert!(matches!(apply(&mut db, 1, vec![governed("label"), put(1, 2)]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 1, vec![governed("label"), put(1, 2), put(2, 3)]), Evidence::Applied { .. }));
     let refuse = |db: &mut MemoryDatabase, time, ops| {
         let request = Submit {
             fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
@@ -8932,7 +8932,7 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
     assert!(matches!(refuse(&mut db, 5, vec![governed("_place")]).site_and_cause().1, Refusal::IncompatibleDefinition { .. }));
 
     let before = db.cut().basis.version();
-    assert!(matches!(apply(&mut db, 6, vec![edit(1, Op::Point(2)), put(2, 2)]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 6, vec![edit(1, Op::Span { from: 2, to: Some(3) }), put(2, 2)]), Evidence::Applied { .. }));
     let selection = Selection { table: table(), places: text().predicate.places, families: Default::default(),
         filter: None, projection: ChangeProjection::Full };
     for label in [1, 2] {
@@ -8943,6 +8943,6 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
         assert_eq!(groups[0].events.len(), 1);
         let ChangeAction::InstantSeries(seen) = &groups[0].events[0].change.action else { panic!() };
         assert_eq!(seen.label, [label]);
-        assert!(matches!((label, &seen.op), (1, Op::Point(2)) | (2, Op::Put(Sample { at_micros: 2, .. }))));
+        assert!(matches!((label, &seen.op), (1, Op::Span { from: 2, to: Some(3) }) | (2, Op::Put(Sample { at_micros: 2, .. }))));
     }
 }
