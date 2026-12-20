@@ -427,6 +427,9 @@ entity PublicationReceipt {
 -- A stale floor or generation observed before reservation refuses without creating a marker.
 -- This preflight confers no right to fill and a concurrent rotation can still leave a payload-free marker.
 -- A single-send create reserves the exact witness key with generation and fresh nonce before the writer rechecks this fence.
+-- An occupied marker supplies its tag only within the sampled generation.
+-- A reader encountering an older marker must replace it conditionally with its own generation and nonce before using the fresh tag.
+-- A newer marker, absent marker or replacement conflict grants no send, and an unknown outcome grants no completion.
 -- Reservation, fill and confirmation require the issuing database and provider even when two databases share one mount.
 -- A read reserves all distinct answer keys before one shared fence check, caching the observed floor and exact tags for this batch.
 -- The generation preflight and final acknowledgement each check the durable fence once for the entire batch.

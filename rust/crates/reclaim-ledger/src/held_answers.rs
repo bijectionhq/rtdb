@@ -118,15 +118,16 @@ impl HeldAnswers {
     }
 
     pub async fn collect_retired(&self, retirement: &ObjectRetirement) -> Result<usize> {
+        if !retirement.covers_custody(&self.custody) { return Err(AnswerReadToken::invalid()); }
         let floor = self.floor().await?;
         if floor == 0 { return Ok(0); }
-        self.retire(retirement, floor, None::<fn(&[u8]) -> Result<bool>>).await
+        self.retire(retirement, floor, None::<fn(AnswerHandle, &[u8]) -> Result<bool>>).await
     }
 
     /// Advance before the first page. Every earlier validated writer already has a listed
     /// reservation or a body. Deleting the former also revokes a delayed conditional fill.
     pub async fn purge_matching(
-        &self, store: &UnitStore, retirement: &ObjectRetirement, matches: impl Fn(&[u8]) -> Result<bool>,
+        &self, store: &UnitStore, retirement: &ObjectRetirement, matches: impl Fn(AnswerHandle, &[u8]) -> Result<bool>,
     ) -> Result<()> {
         if !self.custody.same_provider(&store.ephemeral_custody()) || !retirement.covers_custody(&self.custody) {
             return Err(AnswerReadToken::invalid());
@@ -136,38 +137,24 @@ impl HeldAnswers {
         self.retire(retirement, floor, Some(matches)).await.map(drop)
     }
 
-    async fn remove(&self, key: &ObjectKey, size: u64, matches: &impl Fn(&[u8]) -> Result<bool>) -> Result<bool> {
+    async fn remove(&self, key: &ObjectKey, position: u64, size: u64, matches: &impl Fn(AnswerHandle, &[u8]) -> Result<bool>) -> Result<bool> {
         let Some(size) = usize::try_from(size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES) else { return Ok(true) };
         let body = match self.custody.read_exact(key, size).await {
             Ok(body) => body,
             Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => return Ok(true),
             Err(error) => return Err(error.into()),
         };
-        let address = self.handle_at(key)?;
-        // Includes unfilled reservations and torn records. Never interpret unauthenticated bytes.
-        if LeaseSpace::is_pending(&body) || AnswerHandle::from_body(address.position, &body) != address { return Ok(true); }
-        matches(&body)
-    }
-
-    /// The handle a stored key names: its cut and digest.
-    fn handle_at(&self, key: &ObjectKey) -> Result<AnswerHandle> {
-        let directory = self.directory()?;
-        let (position, digest) = key.strip_prefix(&directory).and_then(|suffix| {
-            let (position, digest) = suffix.as_str().split_once('/')?;
-            Some((u64::from_str_radix(position, 16).ok()?, digest.to_owned()))
-        }).ok_or_else(AnswerReadToken::invalid)?;
-        let mut bytes = [0u8; 32];
-        if digest.len() != 2 * bytes.len() { return Err(AnswerReadToken::invalid()); }
-        for (byte, pair) in bytes.iter_mut().zip(digest.as_bytes().chunks(2)) {
-            let pair = std::str::from_utf8(pair).map_err(|_| AnswerReadToken::invalid())?;
-            *byte = u8::from_str_radix(pair, 16).map_err(|_| AnswerReadToken::invalid())?;
-        }
-        Ok(AnswerHandle { position, digest: bytes })
+        // A digest is only meaningful at the exact name the issuer constructs.
+        // Never interpret fragments, aliases, torn bytes or pending markers.
+        if LeaseSpace::is_pending(&body) { return Ok(true); }
+        let address = AnswerHandle::from_body(position, &body);
+        if &self.key(address)? != key { return Ok(true); }
+        matches(address, &body)
     }
 
     async fn retire(
         &self, retirement: &ObjectRetirement, floor: u64,
-        matches: Option<impl Fn(&[u8]) -> Result<bool>>,
+        matches: Option<impl Fn(AnswerHandle, &[u8]) -> Result<bool>>,
     ) -> Result<usize> {
         let directory = self.directory()?;
         let mut after = None;
@@ -178,12 +165,19 @@ impl HeldAnswers {
             cursors.observe(page.next.as_ref(), Some(&directory))?;
             for object in page.entries {
                 let key = object.key;
-                let position = key.strip_prefix(&directory)
-                    .and_then(|suffix| suffix.as_str().split_once('/').and_then(|(position, _)| u64::from_str_radix(position, 16).ok()))
-                    .ok_or_else(AnswerReadToken::invalid)?;
-                if position >= floor {
-                    let Some(matches) = &matches else { continue };
-                    if !self.remove(&key, object.size, matches).await? { continue; }
+                let suffix = key.strip_prefix(&directory).ok_or_else(AnswerReadToken::invalid)?;
+                let position = suffix.as_str().split_once('/')
+                    .and_then(|(cut, _)| u64::from_str_radix(cut, 16).ok());
+                match position {
+                    Some(cut) if cut >= floor => {
+                        let Some(matches) = &matches else { continue };
+                        if !self.remove(&key, cut, object.size, matches).await? { continue; }
+                    }
+                    Some(_) => {}
+                    // No usable lease maps to a fragment. A floor pass cannot
+                    // infer its cut, but a full purge retires it unconditionally.
+                    None if matches.is_none() => return Err(AnswerReadToken::invalid()),
+                    None => {}
                 }
                 retirement.retire_lease(&self.custody, &key).await?;
                 deleted += 1;
@@ -248,7 +242,7 @@ mod tests {
         home.hold(&mut batch, last, b"two".to_vec()).await.unwrap();
         assert!(other.confirm(&batch).await.is_err());
         home.confirm(&batch).await.unwrap();
-        home.purge_matching(&store, &retirement, |body| Ok(body == b"one")).await.unwrap();
+        home.purge_matching(&store, &retirement, |_, body| Ok(body == b"one")).await.unwrap();
         assert!(home.confirm(&batch).await.is_err());
         assert!(home.get(first).await.is_err());
         assert_eq!(home.get(last).await.unwrap().as_ref(), b"two");
@@ -287,17 +281,43 @@ mod tests {
         let (_, wrong) = leaf.open_with_retirement(&StorageRoot::prefixed(ObjectKey::new("other").unwrap())).unwrap();
         let wrong = ObjectRetirement::new(Arc::new(wrong));
         let holds = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
-        assert!(holds.purge_matching(&store, &wrong, |_| Ok(true)).await.is_err());
+        assert!(holds.collect_retired(&wrong).await.is_err());
+        assert!(holds.purge_matching(&store, &wrong, |_, _| Ok(true)).await.is_err());
         assert_eq!(holds.custody.fence(Uuid::nil()).await.unwrap().generation, 0);
         let handle = AnswerHandle::from_body(1, b"intact");
         let key = holds.key(handle).unwrap();
         leaf.create(&stored_key(&key).unwrap(), bytes::Bytes::from_static(b"torn")).await.unwrap();
         assert!(holds.get(handle).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
         assert!(holds.hold(&mut holds.reserve(holds.admit().await.unwrap(), [handle].into()).await.unwrap(), handle, b"intact".to_vec()).await.is_err());
-        assert!(holds.purge_matching(&store, &wrong, |_| panic!("judged torn bytes")).await.is_err());
+        assert!(holds.purge_matching(&store, &wrong, |_, _| panic!("judged torn bytes")).await.is_err());
         assert!(store.head_fresh(&key).await.is_ok());
-        holds.purge_matching(&store, &retirement, |_| panic!("judged torn bytes")).await.unwrap();
+        holds.purge_matching(&store, &retirement, |_, _| panic!("judged torn bytes")).await.unwrap();
         assert!(matches!(store.head_fresh(&key).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn a_noncanonical_alias_cannot_inherit_the_clean_address_decision() {
+        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_store::unit_name::stored_key;
+
+        let leaf = MemoryBlobStore::new("held-alias");
+        let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        let holds = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
+        let handle = AnswerHandle::from_body(7, b"clean");
+        let key = holds.key(handle).unwrap();
+        let alias = ObjectKey::new(key.as_str().replace("/0000000000000007/", "/7/")).unwrap();
+        for path in [&key, &alias] {
+            leaf.create(&stored_key(path).unwrap(), bytes::Bytes::from_static(b"clean")).await.unwrap();
+        }
+        holds.purge_matching(&store, &retirement, |address, body| {
+            assert_eq!(address, handle);
+            assert_eq!(body, b"clean");
+            Ok(false)
+        }).await.unwrap();
+        assert_eq!(holds.get(handle).await.unwrap().as_ref(), b"clean");
+        assert!(matches!(holds.custody.head_fresh(&alias).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]
@@ -308,13 +328,13 @@ mod tests {
         let address = AnswerHandle::from_body(1, b"matching");
         let mut batch = holds.reserve(old.clone(), [address].into()).await.unwrap();
         holds.hold(&mut batch, address, b"matching".to_vec()).await.unwrap();
-        holds.purge_matching(&objects, &retirement, |body| Ok(body == b"matching")).await.unwrap();
+        holds.purge_matching(&objects, &retirement, |_, body| Ok(body == b"matching")).await.unwrap();
         assert!(holds.hold(&mut batch, address, b"matching".to_vec()).await.is_err());
         assert!(holds.reserve(old, [address].into()).await.is_err());
         assert!(holds.get(address).await.is_err());
         assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
         let reopened = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
-        reopened.purge_matching(&objects, &retirement, |_| panic!("judged a reservation")).await.unwrap();
+        reopened.purge_matching(&objects, &retirement, |_, _| panic!("judged a reservation")).await.unwrap();
         assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
     }
 
@@ -343,7 +363,7 @@ mod tests {
         let current = HeldAnswers::new(successor.ephemeral_custody(), db);
         assert!(current.get(pending).await.is_err());
         assert_eq!(current.get(late).await.unwrap().as_ref(), b"late");
-        current.purge_matching(&successor, &retirement, |body| Ok(body == b"late")).await.unwrap();
+        current.purge_matching(&successor, &retirement, |_, body| Ok(body == b"late")).await.unwrap();
         assert!(old.hold(&mut batch, pending, b"pending".to_vec()).await.is_err());
         assert!(current.get(late).await.is_err());
         assert!(current.get(first).await.is_err());
@@ -362,11 +382,12 @@ mod tests {
         assert!(holds.confirm(&batch).await.is_err());
         assert!(holds.reserve(old, [reached].into()).await.is_err());
         let late = holds.admit().await.unwrap();
-        let clean = AnswerHandle::from_body(8, b"clean");
+        let clean = AnswerHandle::from_body(reached.position, b"clean");
         let mut batch = holds.reserve(late.clone(), [clean].into()).await.unwrap();
         holds.hold(&mut batch, clean, b"clean".to_vec()).await.unwrap();
+        holds.confirm(&batch).await.unwrap();
         let retry = HeldAnswers::new(store.ephemeral_custody(), db);
-        retry.purge_matching(&store, &retirement, |body| Ok(body == b"reached")).await.unwrap();
+        retry.purge_matching(&store, &retirement, |_, body| Ok(body == b"reached")).await.unwrap();
         assert!(retry.get(reached).await.is_err());
         assert_eq!(retry.get(clean).await.unwrap().as_ref(), b"clean");
         assert!(retry.confirm(&batch).await.is_err());
@@ -412,7 +433,7 @@ mod tests {
         assert_eq!(reopened.collect_retired(&retirement).await.unwrap(), 1);
         assert!(matches!(objects.head_fresh(&before_key).await, Err(Error::MissingObject(_))));
         assert_eq!(reopened.get(retained).await.unwrap().as_ref(), b"range-b");
-        reopened.purge_matching(&objects, &retirement, |_| Ok(true)).await.unwrap();
+        reopened.purge_matching(&objects, &retirement, |_, _| Ok(true)).await.unwrap();
         assert!(reopened.get(retained).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
         assert_eq!(other.get(before).await.unwrap().as_ref(), b"range-a");
     }
@@ -427,7 +448,7 @@ mod tests {
             holds.hold(&mut before, AnswerHandle::from_body(position, b"unrelated"), b"unrelated".to_vec()).await.unwrap();
         }
         CollectionRecords::new(&store).raise_held_answer_floor(db, 5).await.unwrap();
-        holds.purge_matching(&store, &retirement, |_| Ok(false)).await.unwrap();
+        holds.purge_matching(&store, &retirement, |_, _| Ok(false)).await.unwrap();
         let expired = holds.key(AnswerHandle::from_body(4, b"unrelated")).unwrap();
         assert!(matches!(store.head_fresh(&expired).await, Err(Error::MissingObject(_))));
         assert!(holds.get(AnswerHandle::from_body(5, b"unrelated")).await.is_ok());
@@ -446,7 +467,7 @@ mod tests {
                 let mut admission = holds.reserve(holds.admit().await.unwrap(), [handle].into()).await.unwrap();
                 holds.hold(&mut admission, handle, body.to_vec()).await.unwrap();
             }
-            holds.purge_matching(&objects, &retirement, |body| Ok(body != b"keep")).await.unwrap();
+            holds.purge_matching(&objects, &retirement, |_, body| Ok(body != b"keep")).await.unwrap();
             let remaining = objects.list(Some(&holds.directory().unwrap())).await.unwrap();
             assert_eq!(remaining.len(), 1);
             assert_eq!(remaining[0].key, holds.key(AnswerHandle::from_body(129, b"keep")).unwrap());

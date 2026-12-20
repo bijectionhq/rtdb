@@ -809,6 +809,10 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
 -- The held body authenticates its source cut, and purge compares its exact version dependencies only within the prefix shared with the issuer.
 -- Hosted followers refuse retired placed held-answer manifests before opening their bodies.
 -- Held answers are in ephemeral custody, written without a barrier, and every erasure obligation still reaches them: the floor advance, the family purge and the disposal sweep all retire them through the same retirement authority, whose erase is durable.
+-- A full sweep reconstructs the issuer address from the listed cut and fresh bytes before interpreting any selector.
+-- An alias or fragment retires independently even if its bytes match a clean address.
+-- A recognized current body with a different embedded position aborts settlement.
+-- Even an empty floor collection requires a retirement authority for the same lease mount.
 -- Before listing any member prefix, purge advances that member's durable generation after the erasure mask is visible.
 -- A fresh opening checks the current mask, and an older opening cannot authorize a fill after the advance.
 -- Every fill already authorized has a reservation or its replacement under the exact key that the sweep covers.

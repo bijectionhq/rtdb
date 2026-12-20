@@ -861,10 +861,14 @@ impl Collector {
                     for database in answer_databases {
                         use rtdb_typed::recorded_answer::RecordedAnswer;
                         rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.storage.store().ephemeral_custody(), database)
-                            .purge_matching(self.storage.store(), self.storage.object_retirement(), |body| {
+                            .purge_matching(self.storage.store(), self.storage.object_retirement(), |address, body| {
                                 // Retire unrecognised bytes, including orphan parts and manifests.
                                 if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }
                                 let Some((cut, erasure)) = RecordedAnswer::recorded_erasure_for_purge(body)? else { return Ok(true); };
+                                if cut.basis.position() != address.position {
+                                    use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+                                    return Err(AnswerReadToken::invalid());
+                                }
                                 let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
                                 let subjects = source.subjects(&subjects);
                                 Ok(erasure.intersects(

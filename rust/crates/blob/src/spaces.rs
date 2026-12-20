@@ -578,8 +578,12 @@ impl LeaseSpace {
 
     const MARKER: &'static [u8] = b"rtdb.pending-witness\0";
 
+    fn marker_nonce(bytes: &[u8]) -> Option<&[u8; 32]> {
+        bytes.strip_prefix(Self::MARKER)?.try_into().ok()
+    }
+
     pub fn is_pending(bytes: &[u8]) -> bool {
-        bytes.strip_prefix(Self::MARKER).is_some_and(|nonce| nonce.len() == 32)
+        Self::marker_nonce(bytes).is_some()
     }
 
     /// One conditional create, never retried with the same nonce on a content-tagged store.
@@ -588,10 +592,24 @@ impl LeaseSpace {
         self.0.create(key, marker.into()).await
     }
 
-    /// A retry may resume an interrupted reservation, never overwrite a completed or torn record.
-    pub async fn pending(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<Tag>> {
+    /// Resume only within one generation. A fresh reader can encounter a stale
+    /// preflight's late marker even after a complete sweep. Replace that marker
+    /// conditionally before granting a send, revoking the old tag in the same step.
+    pub async fn resume(&self, key: &ObjectKey, nonce: [u8; 32], ctx: &ReadContext) -> Result<Option<Tag>> {
         let Some((bytes, tag)) = self.0.get_tagged(key, ctx).await? else { return Ok(None) };
-        Ok(Self::is_pending(&bytes).then_some(tag))
+        let Some(old) = Self::marker_nonce(&bytes) else { return Ok(None) };
+        // Big-endian purge generations, followed by independent random bytes.
+        match old[..8].cmp(&nonce[..8]) {
+            std::cmp::Ordering::Equal => Ok(Some(tag)),
+            std::cmp::Ordering::Greater => Ok(None),
+            std::cmp::Ordering::Less => {
+                let marker = [Self::MARKER, &nonce].concat();
+                match self.0.store.replace(&self.0.qualify(key)?, &tag, marker.into()).await? {
+                    ReplaceOutcome::Replaced(fresh) => Ok(Some(fresh)),
+                    ReplaceOutcome::Conflict => Ok(None),
+                }
+            }
+        }
     }
 
     /// The provider orders replacement against retirement across all mounts of the key.

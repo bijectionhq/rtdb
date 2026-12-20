@@ -8,11 +8,33 @@ a new attempt. A hit on an already filled address acquires no write right.
 -/
 namespace RTDB.Read.WitnessCustody
 
+/-- The nonce prefix orders marker generations. A lost comparison or a
+newer owner gives no send authority. A fresh replacement spends a new tag. -/
+def resume (sample marker old : Nat) (replacement : Option Nat) : Option Nat :=
+  if marker = sample then some old else if marker < sample then replacement else none
+
+theorem resume_after_rotation (sample marker old : Nat) (replacement : Option Nat)
+    (changed : marker ≠ sample) (fresh : replacement ≠ some old) :
+    resume sample marker old replacement ≠ some old := by
+  unfold resume
+  rw [if_neg changed]
+  split <;> simp [fresh]
+
+inductive MarkerRead where
+  | created (tag : Nat)
+  | pending (generation tag : Nat) (replacement : Option Nat)
+  | absentOrBody
+
+def MarkerRead.authority (generation : Nat) : MarkerRead → Option Nat
+  | .created tag => some tag
+  | .pending seen tag reply => resume generation seen tag reply
+  | .absentOrBody => none
+
 structure Reservation where
   sample : Nat
   marker : Nat
   cut : Nat
-  pending : Option Nat
+  observation : MarkerRead
   touches : Prop
 
 structure Attempt extends Reservation where
@@ -41,12 +63,12 @@ theorem marker_le_last (reserve : Nat → Reservation) (keys : List Nat)
 
 /-- The shared post-loop validation event occurs after the final marker
 observation. Delay counts intervening provider events, including other mounts. -/
-def issued (keys : List Nat) (reserve : Nat → Reservation) (delay : Nat) (a : Attempt) : Prop :=
-  ∃ key ∈ keys, ∃ tag, (reserve key).pending = some tag ∧
+def issued (generation : Nat → Nat) (keys : List Nat) (reserve : Nat → Reservation) (delay : Nat) (a : Attempt) : Prop :=
+  ∃ key ∈ keys, ∃ tag, MarkerRead.authority (generation (reserve key).sample) (reserve key).observation = some tag ∧
     a = ⟨reserve key, key, tag, lastMarker reserve keys + delay + 1⟩
 
-theorem issued_before_validation {keys : List Nat} {reserve : Nat → Reservation} {delay : Nat}
-    {a : Attempt} (seen : issued keys reserve delay a) : a.marker < a.validate := by
+theorem issued_before_validation {generation : Nat → Nat} {keys : List Nat} {reserve : Nat → Reservation} {delay : Nat}
+    {a : Attempt} (seen : issued generation keys reserve delay a) : a.marker < a.validate := by
   obtain ⟨key, member, tag, _, rfl⟩ := seen
   have bound := marker_le_last reserve keys key member
   exact Nat.lt_succ_of_le (Nat.le_trans bound (Nat.le_add_right _ _))
@@ -89,15 +111,60 @@ def Authorized (generation floor : Nat → Nat) (a : Attempt) : Prop :=
 def Reached (floor : Nat → Nat) (advance : Nat) (a : Attempt) : Prop :=
   a.touches ∨ a.cut < floor advance
 
-/-- Last observation of this reservation, including revocation by a concurrent pass.
-A conditional send can land only against its tag. All versions before the
-confirmed removal are erased. No later recreation can supply the old tag. -/
-structure Removal (a : Attempt) (done : Nat) (current : Nat → Option Nat)
-    (survives : Nat → Prop) where
-  removed : Nat
-  finished : removed ≤ done
-  erased : ∀ t, t < removed → ¬ survives t
-  revoked : ∀ t, removed ≤ t → current t ≠ some a.tag
+/-- A listed address can be skipped only with a clean authenticated body
+(or outside the expired prefix in a floor-only pass). Missing bytes, torn
+records and pending markers receive no such exemption. An unanswered erase
+does not contribute a retirement event. -/
+structure Visit where
+  key : Nat
+  observation : Option Bool
+  removed : Option Nat
+
+/-- Only an explicit negative selector result permits retention. A prefix-only
+pass has the empty selector. Unknown provider errors abort before completion. -/
+def Visit.clean (v : Visit) : Bool := v.observation == some false
+
+def sweep (floor : Nat) (cutOf : Nat → Nat) : List Visit → Option (List (Nat × Nat))
+  | [] => some []
+  | v :: vs =>
+    if floor ≤ cutOf v.key ∧ v.clean = true then
+      sweep floor cutOf vs
+    else
+      v.removed.bind fun t => (sweep floor cutOf vs).map fun rest => (v.key, t) :: rest
+
+theorem swept_address (floor : Nat) (cutOf : Nat → Nat) (vs : List Visit)
+    (receipts : List (Nat × Nat)) (complete : sweep floor cutOf vs = some receipts)
+    (v : Visit) (listed : v ∈ vs) (required : cutOf v.key < floor ∨ v.clean = false) :
+    ∃ atTime, (v.key, atTime) ∈ receipts := by
+  induction vs generalizing receipts with
+  | nil => simp at listed
+  | cons w rest ih =>
+    by_cases keep : floor ≤ cutOf w.key ∧ w.clean = true
+    · rw [sweep, if_pos keep] at complete
+      rcases List.mem_cons.mp listed with rfl | tail
+      · rcases required with expired | dirty
+        · exact False.elim (Nat.not_lt_of_ge keep.1 expired)
+        · simp [dirty] at keep
+      · exact ih receipts complete tail
+    · rw [sweep, if_neg keep] at complete
+      cases h : w.removed with
+      | none => simp [h] at complete
+      | some atTime =>
+        cases hs : sweep floor cutOf rest with
+        | none => simp [h, hs] at complete
+        | some tail =>
+          have eq : (w.key, atTime) :: tail = receipts := by
+            simpa [h, hs] using complete
+          rw [← eq]
+          rcases List.mem_cons.mp listed with rfl | member
+          · exact ⟨atTime, List.mem_cons_self⟩
+          · obtain ⟨t, seen⟩ := ih tail hs member
+            exact ⟨t, List.mem_cons_of_mem _ seen⟩
+
+theorem interrupted_sweep :
+    sweep 7 id [⟨7, some false, none⟩, ⟨8, none, none⟩] = none ∧
+    sweep 7 id [⟨7, some false, none⟩, ⟨8, some true, some 12⟩] = some [(8, 12)] ∧
+    sweep 8 id [⟨7, some false, none⟩] = none := by decide
 
 /-- A successful purge CAS increments the generation once. Floor raises
 and refused writes preserve it. This also covers a delayed fill response. -/
@@ -109,27 +176,63 @@ theorem generation_separates {g : Nat → Nat} {sample advance reply : Nat}
   have after := monotone advance reply late
   omega
 
+/-- After a lost fill reply the retained bytes, if any, must open under the
+original address. No receipt is reconstructed from the reservation tag. -/
+def redeem {Body : Type} [DecidableEq Body] (expected : Body)
+    (before after floor cut : Nat) (loaded : Option Body) : Option Body :=
+  if before = after ∧ floor ≤ cut ∧ loaded = some expected then loaded else none
+
+theorem redeem_exact {Body : Type} [DecidableEq Body] (expected : Body)
+    (before after floor cut : Nat) (loaded : Option Body) :
+    redeem expected before after floor cut loaded = some expected ↔
+      before = after ∧ floor ≤ cut ∧ loaded = some expected := by
+  unfold redeem
+  split
+  next valid => exact ⟨fun _ => valid, fun _ => valid.2.2⟩
+  next invalid => simp [invalid]
+
+/-- Specialize to the occurrence supplying the fresh read, not an arbitrary
+earlier fill of equal bytes. A successful read must still have that occurrence.
+A later independent clean capture is judged on its own send. -/
+theorem retired_redeem {Body : Type} [DecidableEq Body] (expected : Body)
+    (before after floor cut : Nat) (loaded : Option Body)
+    (a : Attempt) (advance done land : Nat) (survives : Attempt → Nat → Prop)
+    (settled : a.validate < advance ∧ land < done ∧ ¬ survives a land)
+    (fresh : loaded = some expected → survives a land) :
+    redeem expected before after floor cut loaded = none := by
+  have missing : loaded ≠ some expected := fun h => settled.2.2 (fresh h)
+  simp [redeem, missing]
+
 theorem no_surviving_fill
     (ordinary : List (Option Nat)) (fused : List (List (Option Nat)))
-    (reserve : Nat → Reservation) (delay : Nat) (pages : List (List Nat))
+    (reserve : Nat → Reservation) (delay : Nat) (pages : List (List Visit))
     (generation floor : Nat → Nat) (advance scan done : Nat)
     (current : Attempt → Nat → Option Nat) (survives : Attempt → Nat → Prop)
     (ordered : advance ≤ scan)
     (monotoneFloor : ∀ t, advance ≤ t → floor advance ≤ floor t)
     (generationOrder : ∀ i j, i ≤ j → generation i ≤ generation j)
-    (rotation : ∀ a, issued (requested ordinary fused) reserve delay a → a.touches →
+    (rotation : ∀ a, issued generation (requested ordinary fused) reserve delay a → a.touches →
       generation advance = generation (advance - 1) + 1)
-    (freshMask : ∀ a, issued (requested ordinary fused) reserve delay a → advance ≤ a.sample → ¬ a.touches)
-    (continuous : ∀ a, issued (requested ordinary fused) reserve delay a → a.marker < scan →
-      a.key ∈ pages.flatten ∨ Nonempty (Removal a done (current a) (survives a)))
-    (retired : ∀ a, issued (requested ordinary fused) reserve delay a → a.marker < scan →
-      ∀ page ∈ pages, a.key ∈ page → Reached floor advance a →
-      Nonempty (Removal a done (current a) (survives a)))
-    (a : Attempt) (observed : issued (requested ordinary fused) reserve delay a)
+    (freshMask : ∀ a, issued generation (requested ordinary fused) reserve delay a → advance ≤ a.sample → ¬ a.touches)
+    (cutOf : Nat → Nat) (receipts : List (Nat × Nat)) (removed : Nat → Nat → Prop)
+    (complete : sweep (floor advance) cutOf pages.flatten = some receipts)
+    (address : ∀ a, issued generation (requested ordinary fused) reserve delay a → cutOf a.key = a.cut)
+    (authenticated : ∀ a, issued generation (requested ordinary fused) reserve delay a →
+      ∀ v ∈ pages.flatten, v.key = a.key → v.clean = true → ¬ a.touches)
+    (continuous : ∀ a, issued generation (requested ordinary fused) reserve delay a → a.marker < scan →
+      (∃ v ∈ pages.flatten, v.key = a.key) ∨
+      ∃ t, a.marker < t ∧ t ≤ done ∧ removed a.key t)
+    (provider : ∀ k t, (k, t) ∈ receipts → scan ≤ t ∧ t ≤ done ∧ removed k t)
+    (erased : ∀ (i : Attempt) r, removed i.key r → ∀ t, t < r → ¬ survives i t)
+    (revoked : ∀ (i : Attempt) r, issued generation (requested ordinary fused) reserve delay i → removed i.key r → i.marker < r → ∀ t, r ≤ t → current i t ≠ some i.tag)
+    (a : Attempt) (observed : issued generation (requested ordinary fused) reserve delay a)
     (allowed : Authorized generation floor a) (hit : Reached floor advance a)
     (land : Nat) (cas : current a land = some a.tag) :
-    a.validate < advance ∧ land < done ∧ ¬ survives a land := by
-  let actual := issued (requested ordinary fused) reserve delay
+    (a.validate < advance ∧ land < done ∧ ¬ survives a land) ∧
+    ∀ (Body : Type) [DecidableEq Body] (expected : Body) (before after : Nat) (loaded : Option Body),
+      (loaded = some expected → survives a land) →
+      redeem expected (generation before) (generation after) (floor after) a.cut loaded = none := by
+  let actual := issued generation (requested ordinary fused) reserve delay
   let conflict := fun i => actual i ∧ Authorized generation floor i ∧ Reached floor advance i
   let settled := fun (i : Attempt) => ∀ t, current i t = some i.tag → t < done ∧ ¬ survives i t
   have exclude : ∀ i : Attempt, advance ≤ i.validate → ¬ conflict i := by
@@ -141,17 +244,28 @@ theorem no_surviving_fill
   have drain : ∀ i : Attempt, i.validate < advance → conflict i → settled i := by
     intro i early live t sent
     have before := Nat.lt_trans (issued_before_validation live.1) (Nat.lt_of_lt_of_le early ordered)
-    have removed : Nonempty (Removal i done (current i) (survives i)) := by
-      rcases continuous i live.1 before with listed | prior
-      · obtain ⟨page, visited, key⟩ := List.mem_flatten.mp listed
-        exact retired i live.1 before page visited key live.2.2
+    have event : ∃ r, i.marker < r ∧ r ≤ done ∧ removed i.key r := by
+      rcases continuous i live.1 before with ⟨v, listed, same⟩ | prior
+      · have need : cutOf v.key < floor advance ∨ v.clean = false := by
+          rcases live.2.2 with hit | expired
+          · exact Or.inr (Bool.eq_false_iff.mpr (fun clean => authenticated i live.1 v listed same clean hit))
+          · rw [same, address i live.1]
+            exact Or.inl expired
+        obtain ⟨r, receipt⟩ := swept_address _ _ _ _ complete v listed need
+        rw [same] at receipt
+        obtain ⟨afterScan, finished, physical⟩ := provider _ _ receipt
+        exact ⟨r, Nat.lt_of_lt_of_le before afterScan, finished, physical⟩
       · exact prior
-    obtain ⟨receipt⟩ := removed
-    have prior : t < receipt.removed := Nat.lt_of_not_ge (fun h => receipt.revoked t h sent)
-    exact ⟨Nat.lt_of_lt_of_le prior receipt.finished, receipt.erased t prior⟩
+    obtain ⟨r, afterMarker, finished, physical⟩ := event
+    have prior : t < r := Nat.lt_of_not_ge (fun h => revoked i r live.1 physical afterMarker t h sent)
+    exact ⟨Nat.lt_of_lt_of_le prior finished, erased i r physical t prior⟩
   have result := Logkeeper.Admission.retired (admit := Attempt.validate)
     (conflicts := conflict) (settled := settled) (fence := advance) exclude drain a ⟨observed, allowed, hit⟩
-  exact ⟨result.1, result.2 land cas⟩
+  have settledFill : a.validate < advance ∧ land < done ∧ ¬ survives a land :=
+    ⟨result.1, result.2 land cas⟩
+  refine ⟨settledFill, ?_⟩
+  intro Body inst expected before after loaded fresh
+  exact retired_redeem expected _ _ _ _ loaded a advance done land survives settledFill fresh
 
 /-- Validation before announcement lets the scan miss a later payload. -/
 theorem precheck_misses : ∃ validate advance scan marker land : Nat,
@@ -208,21 +322,6 @@ theorem batch_authorized (generation floor : Nat → Nat) (sample validate first
   unfold Authorized
   rw [issued, checked]
   exact ⟨same, (batch_floor _ _ _).mp kept a.cut bound⟩
-
-/-- After a lost fill reply the retained bytes, if any, must open under the
-original address. No receipt is reconstructed from the reservation tag. -/
-def redeem {Body : Type} [DecidableEq Body] (expected : Body)
-    (before after floor cut : Nat) (loaded : Option Body) : Option Body :=
-  if before = after ∧ floor ≤ cut ∧ loaded = some expected then loaded else none
-
-theorem redeem_exact {Body : Type} [DecidableEq Body] (expected : Body)
-    (before after floor cut : Nat) (loaded : Option Body) :
-    redeem expected before after floor cut loaded = some expected ↔
-      before = after ∧ floor ≤ cut ∧ loaded = some expected := by
-  unfold redeem
-  split
-  next valid => exact ⟨fun _ => valid, fun _ => valid.2.2⟩
-  next invalid => simp [invalid]
 
 theorem lost_reply_distinguishes_reloads (body : Nat) :
     redeem body 3 3 7 7 none = none ∧

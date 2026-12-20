@@ -2178,6 +2178,8 @@ entity ReadWithEpoch {
 -- An ended witness is never usable, so its redemption is refused `InvalidReadWitness` and the transaction is retried from a fresh read.
 -- Before opening the read masks, a recording read captures the database and provider scoped purge generation.
 -- During a purge a later admission must open masks including the purge closure, even when its address falls behind the listing cursor.
+-- A new capture at the same cut can outlive an unrelated purge only under its own checked dependencies.
+-- It may resume a pending marker within one generation but cannot adopt a pre-rotation tag.
 -- The generation preflight rejects an already stale attempt before it creates a reservation.
 -- Only the handles of whole answers and fused components checked under those masks may be sealed with that admission.
 -- Recording pairs every query with its answer and every separately recorded fused input with its component before projection.

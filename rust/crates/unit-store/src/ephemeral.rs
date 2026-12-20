@@ -201,7 +201,7 @@ impl EphemeralCustody {
             self.entropy.fill_bytes(&mut nonce[8..]).map_err(rtdb_effects::entropy_failed)?;
             let reserved = match self.inner.leases.reserve(&key, nonce).await? {
                 CreateOutcome::Created(tag) => WitnessSlot::Reserved(tag),
-                CreateOutcome::Occupied => self.inner.leases.pending(&key, &self.read_ctx.current()).await?
+                CreateOutcome::Occupied => self.inner.leases.resume(&key, nonce, &self.read_ctx.current()).await?
                     .map_or(WitnessSlot::Compare, WitnessSlot::Reserved),
             };
             slots.insert(handle, reserved);
@@ -353,6 +353,31 @@ mod tests {
         assert!(custody.hold(&mut old, db, handle, bytes.clone()).await.is_err());
         reopened.hold(&mut fresh, db, handle, bytes.clone()).await.unwrap();
         assert_eq!(reopened.read_exact(&key, bytes.len()).await.unwrap(), bytes);
+    }
+
+    #[tokio::test]
+    async fn replacement_revokes_a_pending_send_before_reusing_the_same_cut_and_digest() {
+        let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("interrupted-rotation");
+        let mount = || crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let store = mount();
+        let db = Uuid::nil();
+        let old = store.ephemeral_custody();
+        let bytes = Bytes::from_static(b"unaffected");
+        let handle = AnswerHandle::from_body(7, &bytes);
+        let key = witness_key(db, handle).unwrap();
+        let batch = old.reserve(old.admit(db).await.unwrap(), db, [handle].into()).await.unwrap();
+        let WitnessSlot::Reserved(tag) = &batch.slots[&handle] else { panic!() };
+        store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
+
+        let current = mount().ephemeral_custody();
+        let mut fresh = current.reserve(current.admit(db).await.unwrap(), db, [handle].into()).await.unwrap();
+        let WitnessSlot::Reserved(next) = &fresh.slots[&handle] else { panic!() };
+        assert_ne!(tag, next);
+        assert!(old.inner.leases.resume(&key, [0; 32], &old.read_ctx.current()).await.unwrap().is_none());
+        assert_eq!(old.inner.leases.fill(&key, tag, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
+        current.hold(&mut fresh, db, handle, bytes).await.unwrap();
+        current.confirm(&fresh, db).await.unwrap();
+        assert!(old.confirm(&batch, db).await.is_err());
     }
 
     #[tokio::test]
