@@ -107,7 +107,9 @@ def restartLog : List Entry := throughCut 13 live.base.rs live.log
 def claimed : W := Schedule.step fixed old (.claim opening 0)
 
 private theorem submitted :
-    Schedule.submitLog claimed restartLog = some (restartLog.foldl advance claimed) := rfl
+    Schedule.submitLog claimed restartLog = some (restartLog.foldl advance claimed) :=
+  Schedule.reconstruct_submits (after := 3) (offset := 40)
+    (rows := (NativeHistory.frames.drop 3).take 10) (decode := some) rfl
 
 private theorem decoded {R : Type} (row : Nat → R) (frame : R → Option Frame)
     (codec : ∀ p, frame (row p) = NativeHistory.atLsn p) :
@@ -161,7 +163,9 @@ def restartLog : List Entry := throughCut 17 live.base.rs live.log
 def claimed : W := Schedule.step fixed lost (.claim taken 0)
 
 private theorem submitted :
-    Schedule.submitLog claimed restartLog = some (restartLog.foldl advance claimed) := rfl
+    Schedule.submitLog claimed restartLog = some (restartLog.foldl advance claimed) :=
+  Schedule.reconstruct_submits (after := 11) (offset := 40)
+    (rows := (NativeHistory.alternate.drop 11).take 6) (decode := some) rfl
 
 private theorem decoded {R : Type} (row : Nat → R) (frame : R → Option Frame)
     (codec : ∀ p, frame (row p) = NativeHistory.alternateAt p) :
@@ -1632,63 +1636,81 @@ theorem publishing_park_misplaced :
 
 end Alternate
 
-/-! ## Every ideal run whose decoded log the writer's guard admits drives the writer (history 5)
+/-! ## A verified suffix drives the writer
 
-A Logkeeper ideal run carries records, not writer events. The writer view (`Logkeeper.Ideal.WriterView`, a
-`Catalog.CutView` instance, owner decision 2) reads the entries an annotation `a` decodes from the run's history, each
-at its position, through a cut. Read through `driven` (the machine of `Schedule.advance`), it is a `Schedule` run:
-when the writer's own guard admits the decoded log (`Schedule.Appends`), the run's log is that log and its record is
-the recorder Fold of it (`ideal_drives`, from `Schedule.refines` and `Schedule.replayed`). By the view's run law
-(`WriterView.read_steps`), every later state of the ideal run drives the same writer, unless the segment that committed
-the cut is declared lost (`ideal_run_drives`). The guard is needed: replay acceptance alone admits logs no writer
-appends (`Schedule.Control.replay_not_writer`). The chosen histories above are two such runs, with every frame
-placed (`Primary.embedding`, `Alternate.embedding`).
--/
+A missing record must refuse reconstruction. Filtering a partial annotation
+would move later entries into the gap. A frame need not identify a unique
+writer event, so the expansion remains a candidate checked by the writer.
+Packet and genesis annotations consume no physical position. -/
 
-open Schedule (advance Appends Recorder)
+open Schedule (advance)
+open _root_.Logkeeper.Ideal (Sys ChainInjective LostRec)
 
-/-- The writer driven by placed entries: the machine of `Schedule.advance`, each entry read at its position. -/
-def driven : _root_.Logkeeper.Fold.Fold (Nat × Entry) (W → W) :=
-  _root_.Logkeeper.Fold.machine (fun w (pe : Nat × Entry) => advance w pe.2)
+/-- The verified page determines the entire local interval, including
+control records. No caller-supplied list of authenticated rows is needed. -/
+theorem page_suffix {Wk R D X : Type} {H : D → R → D} {d0 : D}
+    {s : Sys Nat Wk R X} (inj : ChainInjective H)
+    (reached : _root_.Logkeeper.Ideal.Reachable H d0 s)
+    (page : Log.Logkeeper.VerifiedPage H d0 s) :
+    surviving s page.after (page.after + page.records.length) = page.records := by
+  rw [surviving_eq]
+  apply List.ext_getElem
+  · simp
+  · intro k _ inside
+    rw [List.getElem_map, List.getElem_drop, List.getElem_range]
+    exact (Log.Logkeeper.page_record_committed inj reached page k inside).1
 
-/-- The entries an annotation decodes from an ideal state's history through position `c`. -/
-def idealLog {K Wk R X : Type} [DecidableEq K] (a : R → Option Entry) (s : _root_.Logkeeper.Ideal.Sys K Wk R X)
-    (c : Nat) : List Entry :=
-  (_root_.Logkeeper.Ideal.WriterView.events a (_root_.Logkeeper.Ideal.history s) c).map Prod.snd
+/-- At every later observation either the original effective end was
+lost or every covering suffix ending there drives the same checked
+submission from the opening. The successful branch derives reachability,
+the exact writer log, frame projection and replica replay. No successful
+read, codec, opening or reply is manufactured after process loss. -/
+theorem ideal_run_drives {Wk R D X : Type} {H : D → R → D} {d0 : D}
+    {key : Wk → Nat} {states : Nat → Sys Nat Wk R X}
+    (line : Log.Logkeeper.Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    {owner epoch p : Nat}
+    (effective : ((line.prefixAt i).terminal inj segOf guardAt).effective owner epoch p) :
+    ∃ S, (line.prefixAt i).tenure.ownerOf S = owner ∧
+      (line.prefixAt i).tenure.epochOf S = epoch ∧
+      ((∃ L : LostRec Nat R, (states j).lost S = some L ∧ L.through < p ∧
+        (states j).frontier = L.through ∧
+        ∀ z, ¬ ((line.prefixAt j).terminal inj segOf guardAt).ended z) ∨
+       ∀ (page : Log.Logkeeper.VerifiedPage H d0 (states j)),
+        page.after < p → page.after + page.records.length = p →
+        ∀ (start result : W) (offset : Nat) (decode : R → Option Frame) (entries : List Entry),
+        Schedule.Reachable fixed start →
+        Schedule.reconstruct start page.after offset page.records decode entries = some result →
+        ((states i).log S p, p) ∈ page.records.zipIdx (page.after + 1) ∧
+        Schedule.Reachable fixed result ∧ result.log = entries ∧ result.base = start.base ∧
+        replay verify start.base.rs entries = some result.rs ∧
+        (surviving (states j) start.base.rs.lsn p).mapM decode =
+          some ((result.frames.drop start.base.frames.length).map (Frame.shift offset))) := by
+  obtain ⟨S, own, ep, outcome⟩ :=
+    line.effective_survives_to_replay_page inj le segOf guardAt effective
+  refine ⟨S, own, ep, ?_⟩
+  rcases outcome with ⟨_, member⟩ | loss
+  · right
+    intro page lo last start result offset decode entries seated ok
+    obtain ⟨reached, log, base, replica, origin, decoded, _⟩ :=
+      Schedule.reconstructed seated ok
+    refine ⟨member page lo (Nat.le_of_eq last.symm), reached, log, base, replica, ?_⟩
+    rw [origin, ← last, page_suffix inj (line.prefixAt j).rooted.syncTrace.reachable page]
+    exact decoded
+  · exact Or.inl loss
 
-/-- **An ideal state drives the writer**: the writer view of an ideal state at an admitted cut, read through `driven`
-    from the writer's birth, is a reachable `Schedule` writer whose log is the decoded history through the cut and
-    whose record is the recorder Fold of that log, whenever the writer's own guard admits it. -/
-theorem ideal_drives {K Wk R X : Type} [DecidableEq K] (a : R → Option Entry)
-    (s : _root_.Logkeeper.Ideal.Sys K Wk R X) (v : _root_.Logkeeper.Catalog.CutView.View)
-    (h1 : v.floor ≤ v.cut) (h2 : v.cut ≤ v.head)
-    (g : _root_.Logkeeper.Fold.guarded Appends advance init (idealLog a s v.cut)) :
-    ∃ w, (_root_.Logkeeper.Ideal.WriterView.read a driven s v).map (fun f => f init) = some w ∧
-      Schedule.Reachable fixed w ∧ w.log = idealLog a s v.cut ∧
-      w.recorder = w.log.foldl Recorder.record init.base := by
-  have r := Schedule.refines (w := init) ⟨[], rfl⟩ (idealLog a s v.cut) g
-  refine ⟨(idealLog a s v.cut).foldl advance init, ?_, r.1, r.2.1, ?_⟩
-  · rw [_root_.Logkeeper.Ideal.WriterView.read_admitted a driven s v h1 h2]
-    show some (driven.run (_root_.Logkeeper.Ideal.WriterView.events a (_root_.Logkeeper.Ideal.history s) v.cut) init) =
-      some ((idealLog a s v.cut).foldl advance init)
-    rw [driven, _root_.Logkeeper.Fold.machine_run, idealLog, List.foldl_map]
-  · rw [r.2.1]
-    exact r.2.2.2
-
-/-- **The ideal run drives the writer**: every later state of the run reads the same writer view through a cut the
-    current segment committed (`WriterView.read_steps`), so it drives the writer `ideal_drives` gives, unless that
-    segment is declared lost. -/
-theorem ideal_run_drives {K Wk R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
-    (hinj : _root_.Logkeeper.Ideal.ChainInjective H) {s t : _root_.Logkeeper.Ideal.Sys K Wk R X}
-    (reach : _root_.Logkeeper.Ideal.Reachable H d0 s) {S time : Nat} (hot : s.head = .hot S)
-    (installed : s.installed S = some time) (a : R → Option Entry) (v : _root_.Logkeeper.Catalog.CutView.View)
-    (committed : _root_.Logkeeper.Ideal.Committed s S v.cut) (run : _root_.Logkeeper.Ideal.Steps H d0 s t)
-    (unlost : t.lost S = none) (h1 : v.floor ≤ v.cut) (h2 : v.cut ≤ v.head)
-    (g : _root_.Logkeeper.Fold.guarded Appends advance init (idealLog a s v.cut)) :
-    ∃ w, (_root_.Logkeeper.Ideal.WriterView.read a driven t v).map (fun f => f init) = some w ∧
-      Schedule.Reachable fixed w ∧ w.log = idealLog a s v.cut ∧
-      w.recorder = w.log.foldl Recorder.record init.base := by
-  rw [_root_.Logkeeper.Ideal.WriterView.read_steps hinj reach hot installed a driven v committed run unlost h1 h2]
-  exact ideal_drives a s v h1 h2 g
+/-- The same candidate succeeds on the original incarnation. Omitting
+the publication, duplicating its successor or ending inside the packet
+cannot be repaired by compacting the record list. -/
+theorem noncontiguous_survivors :
+    let rows := (NativeHistory.frames.drop 3).take 10
+    let read := fun xs => Schedule.reconstruct Primary.claimed 3 40 xs some Primary.restartLog
+    read rows = some (Primary.restartLog.foldl advance Primary.claimed) ∧
+    read (rows.take 7 ++ rows.drop 8) = none ∧
+    read (rows.take 7 ++ rows.drop 8 ++ rows.drop 9) = none ∧
+    Schedule.reconstruct Primary.claimed 3 40 (rows.take 9) some
+      (throughCut 12 Primary.claimed.base.rs Primary.restartLog) = none := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 end RTDB.System.Multi.Chosen

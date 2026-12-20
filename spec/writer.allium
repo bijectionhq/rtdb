@@ -263,6 +263,10 @@ rule ReleaseAbandonedPublication {
 -- Coalescing speculative layers preserves each ordered write, its timestamp and its individual receipt.
 -- Acknowledgement and withdrawal discard cached prefixes before another decision reads the suffix.
 -- A write refused before sending a frame abandons its speculative tail, discards carrying marks above the acknowledged head, and can resume from its acknowledged cut while its seat remains held and has no unknown outcome.
+-- Reconstruction from a verified page starts at the writer opening and consumes every physical slot in order.
+-- The writer model checks a candidate expansion because packet headers and rolls have no physical record of their own.
+-- A missing decode, changed frame, unfinished packet or refused emission yields no reconstructed writer.
+-- A historical reconstruction supplies no new authority to append and does not settle an unknown reply by itself.
 -- Authoritative fenced recovery settles pending witnesses only against positions independently confirmed folded in committed entries between the prior acknowledged head and the recovered head, preserving unconfirmed pending witnesses for subsequent retries.
 -- Lapse alone leaves the part and its stock held in the Home directory.
 -- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.

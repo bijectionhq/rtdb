@@ -2431,6 +2431,82 @@ theorem refines {w : W} (h : Reachable fixed w) (L : List Entry)
   rw [← run.1, ← run.2]
   exact (replayed (fx := fixed) rfl reach).symm
 
+/-- A successful submission determines the reached writer. The caller
+does not supply the fold result or a separate proof of its guards. -/
+theorem submission_result {start result : W} {entries : List Entry}
+    (sent : submitLog start entries = some result) :
+    entries.foldl advance start = result := by
+  induction entries generalizing start with
+  | nil => exact Option.some.inj sent
+  | cons e es ih =>
+    change (_root_.Logkeeper.Fold.guardStep Appends advance start e).bind
+      (fun w => submitLog w es) = some result at sent
+    by_cases ok : Appends start e
+    · simp only [_root_.Logkeeper.Fold.guardStep, if_pos ok, Option.bind_some] at sent
+      exact ih sent
+    · simp [_root_.Logkeeper.Fold.guardStep, ok] at sent
+
+/-- Packet headers and rolls have no physical slot. Require the candidate
+to finish on a physical record or be empty, so an invisible final header
+cannot create a different writer at the same end. -/
+def closedEntries (entries : List Entry) : Bool :=
+  match entries.getLast? with
+  | some .genesis | some (.packet _) => false
+  | _ => true
+
+/-- Reconstruct one incarnation from a proposed expansion of the decoded
+records. The candidate supplies packet and roll annotations. Validate all
+physical fields, the complete interval and packet ends before submission. -/
+def reconstruct {R : Type} (start : W) (after offset : Nat) (rows : List R)
+    (decode : R → Option Frame) (entries : List Entry) : Option W :=
+  let frames := ((entries.foldl Recorder.record start.base).frames.drop start.base.frames.length).map
+    (Frame.shift offset)
+  if start.log = [] ∧ start.base.rs.lsn = after ∧ closedEntries entries = true ∧
+      rows.mapM decode = some frames ∧
+      frames.map Frame.lsn = (List.range rows.length).map (fun i => after + i + 1) ∧
+      frames.all (fun f => decide (f.packetEnd ≤ after + rows.length)) = true then
+    submitLog start entries
+  else none
+
+theorem reconstruct_submits {R : Type} {start result : W} {after offset : Nat}
+    {rows : List R} {decode : R → Option Frame} {entries : List Entry}
+    (ok : reconstruct start after offset rows decode entries = some result) :
+    submitLog start entries = some result := by
+  simp only [reconstruct] at ok
+  split at ok
+  · exact ok
+  · contradiction
+
+theorem reconstructed {R : Type} {start result : W} {after offset : Nat}
+    {rows : List R} {decode : R → Option Frame} {entries : List Entry}
+    (seated : Reachable fixed start)
+    (ok : reconstruct start after offset rows decode entries = some result) :
+    Reachable fixed result ∧ result.log = entries ∧ result.base = start.base ∧
+    replay verify start.base.rs entries = some result.rs ∧
+    start.base.rs.lsn = after ∧
+    rows.mapM decode = some ((result.frames.drop start.base.frames.length).map (Frame.shift offset)) ∧
+    (result.frames.drop start.base.frames.length).map Frame.lsn =
+      (List.range rows.length).map (fun i => after + i + 1) := by
+  simp only [reconstruct] at ok
+  split at ok
+  · rename_i checks
+    obtain ⟨empty, origin, _, decoded, positions, _⟩ := checks
+    have same := submission_result ok
+    subst result
+    obtain ⟨reached, log, base, recEq⟩ := refines seated entries (submitted ok)
+    rw [empty, List.nil_append] at log recEq
+    have replica := replay_total reached
+    rw [base, log] at replica
+    have emitted := congrArg Recorder.frames recEq
+    change (entries.foldl advance start).frames = _ at emitted
+    refine ⟨reached, log, base, replica, origin, ?_, ?_⟩
+    · rw [emitted]
+      exact decoded
+    · rw [emitted]
+      rw [List.map_map] at positions
+      exact positions
+  · contradiction
+
 /-! ## Negative controls
 
 Each schedule is run by the revision named; `decide` evaluates it. -/
