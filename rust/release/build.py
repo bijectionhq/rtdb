@@ -93,15 +93,52 @@ def retain_tzdb(context, override=None):
     return {"sha256": digest(selected), "bytes": len(data), "selection": "override" if override is not None else "bundled"}
 
 
-def locked_logkeeper_revision(lockfile):
+LOGKEEPER_GIT = "https://github.com/bijectionhq/logkeeper.git"
+LOGKEEPER_CORE = frozenset({"logkeeper", "logkeeper-contract"})
+
+
+def keeper_package(name):
+    return name in {"keyhome", "logkeeper"} or name.startswith("logkeeper-")
+
+
+def declared_logkeeper_source(repository):
+    dependencies = tomllib.loads((repository / "Cargo.toml").read_text())["workspace"]["dependencies"]
+    names = set()
+    revisions = set()
+    for alias, dependency in dependencies.items():
+        spec = dependency if isinstance(dependency, dict) else {}
+        name = spec.get("package", alias)
+        if not (keeper_package(alias) or keeper_package(name) or spec.get("git") == LOGKEEPER_GIT):
+            continue
+        if spec.get("git") != LOGKEEPER_GIT or (keeper_package(alias) and alias != name):
+            raise ValueError(f"Cargo.toml: {alias} must select its Logkeeper package at {LOGKEEPER_GIT}")
+        revision = spec.get("rev")
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision) or revision == "0" * 40:
+            raise ValueError(f"Cargo.toml: {alias} must pin an exact Logkeeper commit")
+        names.add(name)
+        revisions.add(revision)
+    if not LOGKEEPER_CORE <= names or len(revisions) != 1:
+        raise ValueError("Cargo.toml: every Logkeeper workspace dependency must name one rev including logkeeper and logkeeper-contract")
+    return revisions.pop(), names
+
+
+def selected_logkeeper_revision(repository):
+    """Bind the product lock to the workspace declarations in the same source snapshot."""
+    revision, names = declared_logkeeper_source(repository)
+    if locked_logkeeper_revision(repository / "Cargo.lock", names) != revision:
+        raise ValueError("Cargo.lock: product Logkeeper resolution differs from Cargo.toml")
+    return revision
+
+
+def locked_logkeeper_revision(lockfile, required=LOGKEEPER_CORE):
     packages = tomllib.loads(lockfile.read_text())["package"]
-    repository = "git+https://github.com/bijectionhq/logkeeper.git"
+    repository = "git+" + LOGKEEPER_GIT
     names = set()
     revisions = set()
     for package in packages:
         name = package["name"]
         source = package.get("source", "")
-        if name not in {"keyhome", "logkeeper"} and not name.startswith("logkeeper-") and not source.startswith(repository):
+        if not keeper_package(name) and not source.startswith(repository):
             continue
         if name in names:
             raise ValueError(f"release Cargo.lock must select exactly one {name} package")
@@ -110,8 +147,8 @@ def locked_logkeeper_revision(lockfile):
             raise ValueError(f"release Cargo.lock must pin {name} to its exact Logkeeper commit")
         names.add(name)
         revisions.add(match[1])
-    if not {"logkeeper", "logkeeper-contract"} <= names:
-        raise ValueError("release Cargo.lock must select logkeeper and logkeeper-contract")
+    if not required <= names:
+        raise ValueError(f"release Cargo.lock lacks Logkeeper packages {sorted(required - names)}")
     if len(revisions) != 1:
         raise ValueError("release Cargo.lock must use one revision for all Logkeeper packages")
     return revisions.pop()
@@ -245,7 +282,7 @@ def build(args):
                         "builder_image": args.builder_image, "runtime_image": args.runtime_image,
                         "debian_snapshot": args.debian_snapshot, "source_date_epoch": int(epoch), "test_hooks": False,
                         "tzdb": retain_tzdb(source_directory, args.tzdb),
-                        "logkeeper_revision": locked_logkeeper_revision(source_directory / "Cargo.lock"),
+                        "logkeeper_revision": selected_logkeeper_revision(source_directory),
                         "capabilities": declared_capabilities(source_directory / "rust/release/capabilities.json")}
             write_json(source_directory / "release-input.json", metadata)
             commands.run("docker-version", ["docker", "version"])

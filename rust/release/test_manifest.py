@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import manifest as release
+from build import locked_logkeeper_revision, selected_logkeeper_revision
 from manifest import CAPABILITIES_LABEL, LOGKEEPER_LABEL, REVISION_LABEL, canonical, check, manifest_digest
 
 REVISION = "a" * 40
@@ -147,9 +148,9 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 
     def test_the_cell_module_observer_and_proofs_share_the_product_logkeeper_revision(self):
-        revision = release.locked_logkeeper_revision(release.REPOSITORY / "Cargo.lock")
+        revision = selected_logkeeper_revision(release.REPOSITORY)
         self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY), revision)
-        self.assertEqual(release.locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock"), revision)
+        self.assertEqual(locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock"), revision)
         self.assertEqual(release.proof_logkeeper_ref(release.REPOSITORY), revision)
 
     def test_the_proof_pin_checks_both_the_declaration_and_lock(self):

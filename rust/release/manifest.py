@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from build import declared_capabilities, locked_logkeeper_revision
+from build import declared_capabilities, selected_logkeeper_revision
 from release_support import REPOSITORY, digest, git
 
 SCHEMA = HERE / "release-manifest.schema.json"
@@ -204,7 +204,7 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
     if git(repository, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("a release manifest requires a clean source checkout")
     revision = git(repository, "rev-parse", "HEAD")
-    logkeeper = locked_logkeeper_revision(repository / "Cargo.lock")
+    logkeeper = selected_logkeeper_revision(repository)
     if composed_logkeeper_ref(repository) != logkeeper:
         raise ValueError("the keeper fleet is based on another Logkeeper revision than Cargo.lock pins")
     if proof_logkeeper_ref(repository) != logkeeper:

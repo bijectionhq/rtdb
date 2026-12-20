@@ -101,7 +101,9 @@ Use the manifest's `logkeeper.revision` to select the keeper contract for the ce
 
 `manifest.py` assembles the manifest from a clean checkout and checks the node image's revision and capabilities labels, the issuer's version and digest, and the keeper fleet's upstream ref and image revision against `Cargo.lock`.
 The effective issuer-backed keeper fleet is part of the recorded cell module tree.
-It also requires the RTDB proof manifest to import Logkeeper at the revision in `Cargo.lock`.
+The node image label and release manifest both require one workspace Logkeeper revision and a matching product lock entry for each declared package.
+The observer lock covers its own dependency subset at the same revision.
+The release manifest also requires the RTDB proof manifest to import Logkeeper at the revision in `Cargo.lock`.
 It writes `rtdb-release-manifest-<hex>.json` and prints the digest; assembling it publishes nothing.
 
 [source,shell]
@@ -150,7 +152,7 @@ Each variable is optional, and a flag given on the command line overrides the on
 The image entry point supplies `--trust` from `RTDB_TRUST` for ingress, which holds no private key and splices client TLS unchanged.
 A node presents its own identity to clients, following its renewals: a data pool's certificate also names `<pool>.<client domain>` when the issuance function runs with `RTDB_ISSUER_CLIENT_DOMAIN`, and a fixed certificate must name it itself; there is no separate client certificate or key.
 Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
-The pinned Logkeeper contract 0.24.0 uses log format 29 (`LOG_FORMAT`, segment id domain `logkeeper/segment/v29`), segment wire version `0xD4`, keeper store version 10 (`STORE_VERSION`), and hint bucket format `logkeeper/hint-bucket/v2`.
+The link:../../tools/crate-graph/logkeeper-persisted.json[persisted-name declaration] records the selected Logkeeper revision and its log, segment, keeper store and hint bucket formats.
 Every keeper store file starts with its seven-byte kind (the owner WAL's is `LKAOWL:`) followed by the store version byte.
 The pinned keeper requires those wire and file identities, and decodes no earlier one.
 

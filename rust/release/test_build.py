@@ -87,6 +87,42 @@ class ReleaseSelectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Cargo.lock"):
                     release.locked_logkeeper_revision(lockfile)
 
+    def test_product_label_requires_the_declared_packages_in_the_same_snapshot(self):
+        revision = "a" * 40
+        git = "https://github.com/bijectionhq/logkeeper.git"
+        packages = ("logkeeper", "logkeeper-contract", "keyhome")
+        declarations = [
+            f'{name} = {{ git = "{git}", rev = "{revision}" }}\n' for name in packages
+        ]
+        locked = [
+            f'[[package]]\nname = "{name}"\nsource = "git+{git}?rev={revision}#{revision}"\n'
+            for name in packages
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "Cargo.toml"
+            lock = root / "Cargo.lock"
+            header = "[workspace.dependencies]\n"
+            source = header + "".join(declarations)
+            manifest.write_text(source)
+            lock.write_text("".join(reversed(locked)))
+            self.assertEqual(release.selected_logkeeper_revision(root), revision)
+            for invalid in (
+                header,
+                source.replace(declarations[1], ""),
+                source.replace(git, "https://example.invalid/other.git", 1),
+                source.replace(revision, "b" * 40, 1),
+                source.replace(revision, "b" * 40),
+                source.replace(declarations[2], 'keyhome = "1"\n'),
+            ):
+                manifest.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    release.selected_logkeeper_revision(root)
+            manifest.write_text(source)
+            lock.write_text("".join(locked[:2]))
+            with self.assertRaisesRegex(ValueError, "keyhome"):
+                release.selected_logkeeper_revision(root)
+
     def test_native_git_fetch_reuses_exact_commits_without_history(self):
         with tempfile.TemporaryDirectory() as directory:
             source, cache = (Path(directory) / name for name in ("source", "cache"))

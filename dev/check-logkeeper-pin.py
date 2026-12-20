@@ -8,27 +8,17 @@ upstream module, the Lean proof dependency (declaration and manifest), and the p
 import json
 from pathlib import Path
 import sys
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "rust/release"))
-from build import locked_logkeeper_revision
+from build import declared_logkeeper_source, locked_logkeeper_revision
 from manifest import composed_logkeeper_ref, proof_logkeeper_ref
 
-REPOSITORY = "https://github.com/bijectionhq/logkeeper.git"
 PERSISTED = "tools/crate-graph/logkeeper-persisted.json"
 
 
-def manifest_pin(root):
-    dependencies = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["dependencies"]
-    revisions = {spec.get("rev") for spec in dependencies.values() if isinstance(spec, dict) and spec.get("git") == REPOSITORY}
-    if len(revisions) != 1 or None in revisions:
-        raise ValueError(f"Cargo.toml: every Logkeeper workspace dependency must name one rev, found {sorted(map(str, revisions))}")
-    return revisions.pop()
-
-
-def pin_sites(root):
-    yield "Cargo.lock", lambda: locked_logkeeper_revision(root / "Cargo.lock")
+def pin_sites(root, names):
+    yield "Cargo.lock", lambda: locked_logkeeper_revision(root / "Cargo.lock", names)
     yield "bench/Cargo.lock", lambda: locked_logkeeper_revision(root / "bench/Cargo.lock")
     yield "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM", lambda: composed_logkeeper_ref(root)
     yield "verification/rtdb/lakefile.lean and lake-manifest.json", lambda: proof_logkeeper_ref(root)
@@ -37,11 +27,11 @@ def pin_sites(root):
 
 def failures(root):
     try:
-        pin = manifest_pin(root)
+        pin, names = declared_logkeeper_source(root)
     except (OSError, KeyError, ValueError) as error:
         yield f"logkeeper-pin: {error}"
         return
-    for site, revision in pin_sites(root):
+    for site, revision in pin_sites(root, names):
         try:
             named = revision()
         except (OSError, KeyError, ValueError) as error:
