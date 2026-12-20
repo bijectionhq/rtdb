@@ -194,6 +194,49 @@ example : projectHistory (fun label => label == 1) ([[.put 2 7]] : List (List (W
 
 example : ([[.put 2 7]] : List (List (Winner Nat Nat))).length ≠ 0 := by decide
 
+/-- For resolved winners, an advisory page test may have false positives.
+Coverage must include every allowed label under the same declaration and salt.
+This does not license dropping shadowing events before winner resolution. -/
+theorem mask_preserves_order (allows : Label → Bool) (candidate : Winner Label Version → Bool)
+    (rows : List (Winner Label Version))
+    (covers : ∀ l v, Winner.put l v ∈ rows → allows l = true → candidate (.put l v) = true) :
+    projectState allows (rows.filter candidate) = projectState allows rows := by
+  induction rows with
+  | nil => rfl
+  | cons row rest ih =>
+    have tail := ih (fun l v mem => covers l v (List.mem_cons_of_mem _ mem))
+    unfold projectState at tail ⊢
+    cases row with
+    | absent => cases h : candidate .absent <;> simp [h, projectWinner, tail]
+    | put l v =>
+      cases h : allows l with
+      | false => cases k : candidate (.put l v) <;> simp [k, projectWinner, project, h, tail]
+      | true =>
+        have keep := covers l v (by simp) h
+        simp [keep, tail]
+
+/-- The suffix (including any lookahead) and page are the same in order. -/
+theorem mask_preserves_page (allows : Label → Bool) (candidate : Winner Label Version → Bool)
+    (rows : List (Winner Label Version)) (offset limit : Nat)
+    (covers : ∀ l v, Winner.put l v ∈ rows → allows l = true → candidate (.put l v) = true) :
+    let visible := (projectState allows (rows.filter candidate)).drop offset
+    let full := (projectState allows rows).drop offset
+    (visible.take limit, visible.drop limit) = (full.take limit, full.drop limit) := by
+  rw [mask_preserves_order allows candidate rows covers]
+
+theorem incomplete_mask_loses_winner :
+    let rows : List (Winner Nat Nat) := [.put 1 7, .put 1 8]
+    projectState (· == 1) (rows.filter (fun row => decide (row = .put 1 8))) ≠ projectState (· == 1) rows := by decide
+
+theorem matching_mask_cannot_grant :
+    let rows : List (Winner Nat Nat) := [.put 2 7]
+    projectState (· == 1) (rows.filter (fun _ => true)) ≠ [7] := by decide
+
+#print axioms mask_preserves_order
+#print axioms mask_preserves_page
+#print axioms incomplete_mask_loses_winner
+#print axioms matching_mask_cannot_grant
+
 #print axioms hidden_winner_projects_to_absence
 #print axioms hidden_payload_noninterference
 #print axioms transitions_ignore_stutter

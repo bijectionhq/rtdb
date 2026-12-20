@@ -881,7 +881,18 @@ impl CompiledLabelLattice {
         Ok(())
     }
 
-    pub(crate) fn decode(rest: &mut &[u8], count: usize) -> Result<Self> {
+    pub(crate) fn decode(rest: &mut &[u8], summaries: &[PageZoneMap]) -> Result<Self> {
+        // Agreement catches missing or misplaced slots. It cannot authenticate
+        // coverage: distinct full tags can still share a Bloom bit.
+        fn check(summary: &PageZoneMap, bloom: u64) -> Result<()> {
+            if !summary.is_empty() && summary.flags & FLAG_HAS_UNLABELED_OR_CONTROL == 0
+                && (bloom == 0 || bloom != summary.label_bloom_or_bitset)
+            {
+                return Err(invalid("Label lattice disagrees with page summary"));
+            }
+            Ok(())
+        }
+        let count = summaries.len();
         fn take<'a>(rest: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
             let (bytes, tail) = rest.split_at_checked(n).ok_or_else(|| invalid("Truncated label lattice"))?;
             *rest = tail;
@@ -900,20 +911,30 @@ impl CompiledLabelLattice {
             0..=128 => {
                 let stems = tags(rest, usize::from(width))?;
                 let mut pages = Vec::with_capacity(count);
-                for _ in 0..count {
+                for summary in summaries {
                     let bits = u128::from_le_bytes(take(rest, 16)?.try_into().expect("mask width"));
                     if bits.checked_shr(u32::from(width)).unwrap_or(0) != 0 {
                         return Err(invalid("Unknown label slot"));
                     }
+                    let mut slots = bits;
+                    let mut bloom = 0;
+                    while slots != 0 {
+                        let tag = stems[slots.trailing_zeros() as usize];
+                        bloom |= 1u64 << (tag[0] & 63);
+                        slots &= slots - 1;
+                    }
+                    check(summary, bloom)?;
                     pages.push(bits);
                 }
                 Ok(Self::Compact { stems: stems.into(), pages })
             }
             129 => {
                 let mut pages = Vec::with_capacity(count);
-                for _ in 0..count {
+                for summary in summaries {
                     let n = u32::from_le_bytes(take(rest, 4)?.try_into().expect("count width"));
-                    pages.push(tags(rest, n as usize)?);
+                    let labels = tags(rest, n as usize)?;
+                    check(summary, labels.iter().fold(0, |bits, tag| bits | (1u64 << (tag[0] & 63))))?;
+                    pages.push(labels);
                 }
                 Ok(Self::Overflow(pages))
             }
@@ -968,8 +989,7 @@ pub struct PageZoneMapBuilder {
     max_valid_to: i64,
     has_unlabeled_or_control: bool,
     all_rows_unit_bound: bool,
-    saw_place_label: bool,
-    saw_column_label: bool,
+    label_column: Option<String>,
     common_units: Option<BTreeSet<[u8; 32]>>,
 }
 
@@ -985,19 +1005,22 @@ impl PageZoneMapBuilder {
             max_valid_to: i64::MIN,
             has_unlabeled_or_control: false,
             all_rows_unit_bound: true,
-            saw_place_label: false,
-            saw_column_label: false,
+            label_column: None,
             common_units: None,
         }
     }
 
-    pub fn observe_event(&mut self, event: &StoredEvent, label_column: Option<&str>) {
-        self.row_count += 1;
-        if label_column.is_some() {
-            self.saw_column_label = true;
-        } else {
-            self.saw_place_label = true;
+    fn begin_row(&mut self, label_column: Option<&str>) {
+        if self.row_count == 0 {
+            self.label_column = label_column.map(str::to_owned);
+        } else if self.label_column.as_deref() != label_column {
+            self.has_unlabeled_or_control = true;
         }
+        self.row_count += 1;
+    }
+
+    pub fn observe_event(&mut self, event: &StoredEvent, label_column: Option<&str>) {
+        self.begin_row(label_column);
         if matches!(event.operation, StoredOperation::Erase) {
             self.min_valid_from = i64::MIN;
             self.max_valid_to = i64::MAX;
@@ -1073,12 +1096,7 @@ impl PageZoneMapBuilder {
         label_column: Option<&str>,
         units: &[UnitDigest],
     ) {
-        self.row_count += 1;
-        if label_column.is_some() {
-            self.saw_column_label = true;
-        } else {
-            self.saw_place_label = true;
-        }
+        self.begin_row(label_column);
         let header = event.header();
         if header.op == EventOp::Erase {
             self.min_valid_from = i64::MIN;
@@ -1166,7 +1184,7 @@ impl PageZoneMapBuilder {
         if self.all_rows_unit_bound {
             flags |= FLAG_ALL_ROWS_UNIT_BOUND;
         }
-        if self.saw_place_label && !self.saw_column_label {
+        if self.label_column.is_none() {
             flags |= FLAG_PLACE_LABELS;
         }
         let single_unit_salted_tag = self
@@ -1285,9 +1303,9 @@ mod tests {
             indexed.lattice.encode(&mut bytes).unwrap();
             assert_eq!(indexed.lattice.encoded_len(), Some(bytes.len()));
             let mut input = bytes.as_slice();
-            assert_eq!(CompiledLabelLattice::decode(&mut input, pages.len()).unwrap(), indexed.lattice);
+            assert_eq!(CompiledLabelLattice::decode(&mut input, &indexed.maps.pages).unwrap(), indexed.lattice);
             assert!(input.is_empty());
-            assert!(CompiledLabelLattice::decode(&mut &bytes[..bytes.len()-1], pages.len()).is_err());
+            assert!(CompiledLabelLattice::decode(&mut &bytes[..bytes.len()-1], &indexed.maps.pages).is_err());
             for _ in 0..24 {
                 let clauses: Vec<Vec<_>> = (0..3).map(|_| labels.iter().filter(|_| next() >> 61 == 0).cloned().collect()).collect();
                 let queries: Vec<_> = clauses.iter().map(|clause| {
@@ -1300,6 +1318,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn incomplete_dictionary_masks_and_overflow_lists_cannot_exclude_a_page() {
+        let salt = [7; 32];
+        let mut builder = PageZoneMapBuilder::new(&salt);
+        builder.observe_event(&put_event(1, (0, 10), Some(b"a"), &[]), Some("label"));
+        let summary = builder.finish();
+        for incomplete in [CompiledLabelLattice::new(vec![vec![]]), CompiledLabelLattice::Overflow(vec![vec![]])] {
+            let mut bytes = Vec::new();
+            incomplete.encode(&mut bytes).unwrap();
+            assert!(CompiledLabelLattice::decode(&mut bytes.as_slice(), &[summary.clone()]).is_err());
+        }
+    }
+
+    #[test]
+    fn mixed_label_columns_never_supply_negative_evidence() {
+        let salt = [7; 32];
+        let event = put_event(1, (0, 10), Some(b"a"), &[]);
+        let mut builder = PageZoneMapBuilder::new(&salt);
+        builder.observe_event(&event, Some("label"));
+        builder.observe_event(&event, Some("_id"));
+        let index = IndexedZoneMaps::from_indexed(salt, vec![builder.finish_indexed()]).unwrap();
+        let query = index.compile(&ZoneMapQuery::unrestricted().with_visibility_labels([]));
+        assert!(!query.covers_labels(&index.maps.pages[0]));
+        assert!(index.evaluate(0, &query).may_match());
     }
 
     #[test]

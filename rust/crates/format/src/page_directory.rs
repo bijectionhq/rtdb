@@ -706,7 +706,7 @@ impl PageDirectory {
                 zm_bytes = after_entry;
                 pages.push(PageZoneMap::decode(entry_bytes)?);
             }
-            let lattice = CompiledLabelLattice::decode(&mut rest, pages.len())?;
+            let lattice = CompiledLabelLattice::decode(&mut rest, &pages)?;
             Some(IndexedZoneMaps { maps: PageDirectoryZoneMaps { zone_map_salt: *zone_map_salt, pages }, lattice })
         } else {
             None
