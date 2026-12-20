@@ -1,4 +1,10 @@
 {
+  "logkeeper-count-admits-one": {
+    "model": "rust/crates/value/src/budget.rs",
+    "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/budget.rs",
+    "contract": "count_admits_one(held, limit) iff held + 1 <= limit in mathematical integers on supported usize targets. The caller supplies the charged count from the register.",
+    "conformance": "Logkeeper verification/verus/budget counts_decide_as_slots, count_admits_one postcondition and undercount control. RTDB Link count_admits_one_spec targets Budget.slots_admit_one. The two harnesses do not share a proof environment."
+  },
   "logkeeper-witness-passed": {
     "model": "rust/crates/reclaim/src/kernel_step.rs",
     "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/witnessed_time.rs",
