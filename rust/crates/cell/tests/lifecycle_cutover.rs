@@ -388,7 +388,7 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
     let dispatcher = Arc::new(DirectDispatcher { acts: acts.clone(), dispatches: Mutex::new(Vec::new()) });
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let desk = LifecycleDesk::new(
-        rtdb_effects::system::monotonic(),
+        &rtdb_effects::system::effects(),
         Cell::new("c1"),
         records.clone(),
         policy,

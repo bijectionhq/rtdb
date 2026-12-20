@@ -80,7 +80,7 @@ impl LifecycleDesk {
             NamedMove::Open(source) => (source, ReceiptKey {
                 issued_at_millis: now_millis,
                 principal: caller.principal().to_owned(),
-                key: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string(),
+                key: crate::fresh_uuid(self.entropy())?.to_string(),
             }),
             NamedMove::Selected { source, receipt } => (source, receipt),
         };

@@ -257,7 +257,7 @@ impl ControlPlane {
         }
         Ok(Some(BalanceWork::Move(BalanceMove {
             db: route.database, name, from: route.pool, to, generation: route.generation,
-            order: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
+            order: crate::fresh_uuid(self.desk.entropy())?,
         })))
     }
 

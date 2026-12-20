@@ -174,7 +174,7 @@ async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let desk = LifecycleDesk::new(
-        rtdb_effects::system::monotonic(),
+        &rtdb_effects::system::effects(),
         cell,
         records.clone(),
         HistoryPolicy::default(),

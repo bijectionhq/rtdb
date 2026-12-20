@@ -56,6 +56,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let membership_client = MembershipClient::new(network, cell.as_str(), identity.trust().clone(), &peer_wall)?;
     let node_id = identity.node().to_string();
     let member_agent = Arc::new(MembershipAgent::new(
+        effects.entropy().as_ref(),
         Arc::clone(&peer_wall),
         Pool::new(rtdb_identity::CONTROL_POOL),
         NodeId::new(node_id.clone()),
@@ -67,7 +68,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         Arc::new(StatelessDrain),
     )?);
     let (plane, appender) = ControlPlane::new(
-        store, heads, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall), legal_erasure_bound, clock_bounds,
+        store, heads, cell, dialer, member_agent.instance(), &effects, legal_erasure_bound, clock_bounds,
     );
     let active = match plane.open_authority_epoch().await? {
         rtdb_cell_records::records::AuthorityEpoch::Active(incarnation) => {
@@ -132,11 +133,11 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     }
     let handle_membership = Arc::clone(&membership);
     {
+        let reader_entropy = effects.entropy().clone();
         let refresh_wall = Arc::clone(&peer_wall);
         let cancellation = cancellation.clone();
         driver.spawn(async move {
-            rtdb_cell_membership::membership::run_cell(&membership, &registers, &membership_client, refresh_wall.as_ref(), cancellation).await;
-            Ok(())
+            rtdb_cell_membership::membership::run_cell(&membership, &registers, &membership_client, refresh_wall.as_ref(), reader_entropy.as_ref(), cancellation).await
         });
     }
     // A partner Cell's operator recovery: Control's own view, loss fence and birth records, and the designated

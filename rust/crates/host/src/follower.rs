@@ -141,7 +141,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
-    let registers = DueStore::new(store.clone());
+    let registers = DueStore::on(rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone());
     let records = registers.control_records();
     records.require_versioned_terminal_evidence(&cell).await?;
     let runtime = database_runtime::install();
@@ -247,6 +247,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     driver.spawn(server_driver.run());
     let member = Arc::new(MembershipAgent::new(
+        effects.entropy().as_ref(),
         Arc::clone(effects.wall()),
         pool.clone(),
         node.clone(),
@@ -344,6 +345,7 @@ mod tests {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let (pool, node) = (Pool::new("app"), NodeId::new("follower-1"));
         let member = MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),

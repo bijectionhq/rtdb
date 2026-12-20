@@ -1414,7 +1414,7 @@ mod pool_desk {
         let access = Arc::new(RecordedAccess::default());
         let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default(), installations_at_control: Mutex::default() });
         let desk = Arc::new(LifecycleDesk::new(
-            rtdb_effects::system::monotonic(),
+            &rtdb_effects::system::effects(),
             Cell::new("c"), records, HistoryPolicy::default(), 60_000, access.clone(), pool.clone(),
             rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         ));
@@ -1751,6 +1751,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     };
     use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
     let control_member = MembershipAgent::new(
+        effects.entropy().as_ref(),
         Arc::clone(wall), Pool::new(control_scope.pool()), NodeId::new(control.node().to_string()),
         "zone-a".into(), MemberRole::Control { addr: control_listener.local_addr().to_string() },
         rtdb_identity::PoolRole::Member,
@@ -1758,7 +1759,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         records.clone(), Arc::new(StatelessDrain),
     ).unwrap();
     assert!(matches!(control_member.renew_once().await, PresenceState::Active { .. }));
-    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), Arc::clone(wall), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, logkeeper_contract::ClockBounds::DEFAULT);
+    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), &effects, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, logkeeper_contract::ClockBounds::DEFAULT);
     let node_member = write_member(&node, MemberRole::Node {
         writer_key: node.key_digest(), addr: "[::1]:1".into(), client: None, serves_cache: false,
         cache: None, schemas: Default::default(), draining: false,

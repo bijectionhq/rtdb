@@ -347,14 +347,14 @@ impl LifecycleRequest {
         }
     }
 
-    fn plan_receipt(&self) -> Option<Db> {
-        match self {
+    fn plan_receipt(&self, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Option<Db>> {
+        Ok(match self {
             Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
             Self::PrepareFork { child, .. } | Self::Attach { child, .. } => Some(*child),
-            Self::Restore { keep_as: Some(_), .. } => Some(Db(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))),
+            Self::Restore { keep_as: Some(_), .. } => Some(Db(crate::fresh_uuid(entropy)?)),
             Self::DeclareLost { successor: (_, successor), .. } => Some(*successor),
             _ => None,
-        }
+        })
     }
 
     /// Deterministic SHA-256 fingerprint of the typed request for receipt idempotence.
@@ -804,6 +804,7 @@ pub trait ActDispatcher: Send + Sync {
 /// Never reads or seals a head.
 pub struct LifecycleDesk {
     monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     cell: Cell,
     records: ControlRecords,
     policy: HistoryPolicy,
@@ -834,7 +835,7 @@ impl LifecycleDesk {
     }
 
     pub fn new(
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        effects: &rtdb_effects::Effects,
         cell: Cell,
         records: ControlRecords,
         policy: HistoryPolicy,
@@ -843,7 +844,10 @@ impl LifecycleDesk {
         dispatcher: Arc<dyn ActDispatcher>,
         legal_erasure_bound: Duration,
     ) -> Self {
-        Self { monotonic, cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound }
+        Self {
+            monotonic: effects.monotonic().clone(), entropy: effects.entropy().clone(),
+            cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound,
+        }
     }
 
     /// The record of a drop this desk admits now, its deadline `fork_time_lo_micros` plus the configured legal erasure
@@ -851,6 +855,8 @@ impl LifecycleDesk {
     pub fn drop_record(&self, fork_time_lo_micros: i64, origin: rtdb_cell_records::records::DropOrigin) -> rtdb_cell_records::records::DropRecord {
         rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin)
     }
+
+    pub(crate) fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.entropy.as_ref() }
 
     pub fn cell(&self) -> &Cell { &self.cell }
     pub fn records(&self) -> &ControlRecords { &self.records }

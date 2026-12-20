@@ -56,6 +56,10 @@ use rtdb_log::PoolLog;
 use rtdb_store::register::Pool;
 use rtdb_value::error::Result;
 
+fn fresh_uuid(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<uuid::Uuid> {
+    rtdb_effects::entropy::uuid_from(entropy).map(uuid::Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
+}
+
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
 #[async_trait::async_trait]

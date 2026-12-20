@@ -1295,8 +1295,11 @@ pub async fn run_pool(membership: &Membership, registers: &Registers, client: &M
     }).await;
 }
 
-pub async fn run_cell(membership: &Membership, registers: &Registers, client: &MembershipClient, wall: &dyn WallClock, cancellation: CancellationToken) {
-    let reader = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
+pub async fn run_cell(
+    membership: &Membership, registers: &Registers, client: &MembershipClient, wall: &dyn WallClock,
+    entropy: &dyn logkeeper_contract::effects::Entropy, cancellation: CancellationToken,
+) -> Result<()> {
+    let reader = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?).to_string();
     let mut pools = BTreeSet::new();
     let mut ticks = interval(POLL_EVERY);
     let mut discovery = interval(DISCOVER_EVERY);
@@ -1351,6 +1354,7 @@ pub async fn run_cell(membership: &Membership, registers: &Registers, client: &M
             }
         }
     }).await;
+    Ok(())
 }
 
 pub fn interval(every: Duration) -> tokio::time::Interval {

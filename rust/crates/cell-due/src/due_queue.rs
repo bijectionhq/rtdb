@@ -666,6 +666,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
 }
 
 pub struct DueRegisters<'a> {
+    pub(super) entropy: &'a dyn logkeeper_contract::effects::Entropy,
     pub(super) store: &'a RegisterStore,
     pub(super) maps: &'a DueBucketMaps,
     pub(super) notices: &'a LocalTimerNotices,
@@ -705,6 +706,10 @@ pub(crate) struct DueRepairPage {
 }
 
 impl DueRegisters<'_> {
+    fn next_generation(&self) -> Result<uuid::Uuid> {
+        rtdb_effects::entropy::uuid_from(self.entropy).map(uuid::Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
+    }
+
     pub async fn arm(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
         self.arm_named(marker, armed_by, None).await
     }
@@ -773,7 +778,7 @@ impl DueRegisters<'_> {
             }
             let topology = self.bucket_map(&marker.pool).await?;
             let shard = topology.as_ref().map_or_else(|| marker.prefix(), |map| map.value.route(marker));
-            let entry = IndexedMarker { generation: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), shard, body: body.clone() };
+            let entry = IndexedMarker { generation: self.next_generation()?, shard, body: body.clone() };
             let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
             index.insert(item.clone(), entry.clone());
             if let CasOutcome::Applied(_) = cas_env(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
@@ -1396,7 +1401,7 @@ impl DueRegisters<'_> {
 
     async fn replace_occurrence(&self, key: &str, mut index: Tagged<MarkerIndex>, work: &DueWork, at: Millis, body: MarkerBody) -> Result<Option<DueWork>> {
         let pool = &work.marker.pool;
-        let generation = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
+        let generation = self.next_generation()?;
         let later = work.marker.retimed(at, generation);
         let topology = self.bucket_map(pool).await?;
         let shard = topology.as_ref().map_or_else(|| later.prefix(), |map| map.value.route(&later));
@@ -1735,7 +1740,8 @@ mod tests {
         let store = RegisterStore::in_memory();
         let maps = DueBucketMaps::default();
         let notices = LocalTimerNotices::default();
-        let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
+        let entropy = rtdb_effects::system::entropy();
+        let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
         timers.arm(&marker, "n").await.unwrap();
@@ -1785,7 +1791,8 @@ mod tests {
         let store = RegisterStore::in_memory();
         let maps = DueBucketMaps::default();
         let notices = LocalTimerNotices::default();
-        let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
+        let entropy = rtdb_effects::system::entropy();
+        let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
         store.create(&bucket_map_key(&pool).unwrap(), encode_envelope(1, &serde_json::json!({"splits": []})).unwrap()).await.unwrap();
         assert_eq!(timers.buckets(&pool).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
@@ -1890,6 +1897,34 @@ mod tests {
         let restored = timers.due(&pool, &shard, 20, 1).await.unwrap().pop().unwrap();
         assert_eq!(restored.key(), key);
         assert!(timers.current(&restored).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn arm_and_retime_draw_distinct_generations_from_the_store_port() {
+        use logkeeper_contract::effects::{Entropy, EntropyFailed};
+        struct Sequence(std::sync::atomic::AtomicU8);
+        impl Entropy for Sequence {
+            fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), EntropyFailed> {
+                let next = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if next > 2 { return Err(EntropyFailed); }
+                dest.fill(next);
+                Ok(())
+            }
+        }
+        let registers = DueStore::on(rtdb_cell_records::registers::Registers::in_memory(),
+            std::sync::Arc::new(Sequence(1.into())));
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Erasure, db(1));
+        timers.arm(&marker, "n").await.unwrap();
+        timers.arm(&marker, "n").await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
+        assert_eq!(work.generation.as_bytes()[0], 1);
+        let next = timers.retime(&work, 30, Attempt::Retry).await.unwrap().unwrap().work;
+        assert_eq!(next.generation.as_bytes()[0], 2);
+        let error = timers.retime(&next, 40, Attempt::Retry).await.err().unwrap();
+        assert_eq!(error.code, rtdb_effects::errors::ENTROPY);
+        assert!(timers.current(&next).await.unwrap());
     }
 
     #[tokio::test]

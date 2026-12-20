@@ -75,11 +75,11 @@ impl AdminCall {
         Self { permit, caller }
     }
 
-    fn receipt_key(&self, now: WallTime) -> Result<(i64, ReceiptKey)> {
+    fn receipt_key(&self, now: WallTime, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<(i64, ReceiptKey)> {
         self.permit.require_live(now)?;
         let now = now.as_millis();
         Ok((now, ReceiptKey {
-            issued_at_millis: now, principal: self.caller.principal().to_owned(), key: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string(),
+            issued_at_millis: now, principal: self.caller.principal().to_owned(), key: crate::fresh_uuid(entropy)?.to_string(),
         }))
     }
 
@@ -401,10 +401,11 @@ impl ControlPlane {
         cell: Cell,
         dialer: Dialer,
         instance: Uuid,
-        wall: Arc<dyn WallClock>,
+        effects: &rtdb_effects::Effects,
         legal_erasure_bound: Duration,
         clock_bounds: logkeeper_contract::ClockBounds,
     ) -> (Arc<Self>, RouteAppender) {
+        let wall = effects.wall().clone();
         let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)
             .expect("ControlPlane requires valid X-7 ClockBounds");
         let grant_roots = rtdb_cell_records::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
@@ -415,7 +416,7 @@ impl ControlPlane {
                 records: registers.control_records(), dialer: dialer.clone(), instance, wall: Arc::clone(&wall),
             }),
         );
-        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)));
+        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
         let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let dispatcher: Arc<dyn ActDispatcher> = Arc::new(ControlDispatcher {
@@ -423,7 +424,7 @@ impl ControlPlane {
             heads: Arc::clone(&heads),
         });
         let desk = LifecycleDesk::new(
-            dialer.monotonic().clone(),
+            effects,
             cell.clone(),
             registers.control_records(),
             HistoryPolicy::default(),
@@ -459,11 +460,12 @@ impl ControlPlane {
         cell: Cell,
         dialer: Dialer,
         instance: Uuid,
-        wall: Arc<dyn WallClock>,
+        effects: &rtdb_effects::Effects,
         legal_erasure_bound: Duration,
         clock_bounds: logkeeper_contract::ClockBounds,
         dispatcher: Arc<dyn ActDispatcher>,
     ) -> (Arc<Self>, RouteAppender) {
+        let wall = effects.wall().clone();
         let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)
             .expect("ControlPlane requires valid X-7 ClockBounds");
         let grant_roots = rtdb_cell_records::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
@@ -474,11 +476,11 @@ impl ControlPlane {
                 records: registers.control_records(), dialer: dialer.clone(), instance, wall: Arc::clone(&wall),
             }),
         );
-        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)));
+        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
         let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let desk = LifecycleDesk::new(
-            dialer.monotonic().clone(),
+            effects,
             cell.clone(),
             registers.control_records(),
             HistoryPolicy::default(),
@@ -745,7 +747,7 @@ impl ControlPlane {
 
     async fn receipt_key(&self, operator: &AdminCall) -> Result<(i64, ReceiptKey)> {
         self.require_operator(operator).await?;
-        operator.receipt_key(self.wall.now())
+        operator.receipt_key(self.wall.now(), self.desk.entropy())
     }
 
     async fn execute_admin(&self, operator: &AdminCall, request: Request, budget: &DispatchBudget) -> Result<Reply> {
@@ -799,7 +801,7 @@ impl ControlPlane {
                             name: db_name,
                             pool,
                             history_window: window_secs.map(Duration::from_secs),
-                            planned: Db(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
+                            planned: Db(crate::fresh_uuid(self.desk.entropy())?),
                             class: DatabaseClass::Data,
                             census: CensusRegister::ungrouped(),
                             audience,
@@ -910,7 +912,7 @@ impl ControlPlane {
                             child: child_name,
                             pool,
                             history_window: window_secs.map(Duration::from_secs),
-                            planned: Db(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
+                            planned: Db(crate::fresh_uuid(self.desk.entropy())?),
                         },
                         budget,
                     )
@@ -1008,7 +1010,7 @@ impl ControlPlane {
                             name: db_name.clone(),
                             pool: pool.clone(),
                             db,
-                            successor: (db_name.clone(), Db(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))),
+                            successor: (db_name.clone(), Db(crate::fresh_uuid(self.desk.entropy())?)),
                             custody_edep,
                             history_window: None,
                             evidence,
@@ -1455,7 +1457,13 @@ mod tests {
 
         let now = WallTime::from_micros(1_000_000);
         let (operator, other) = (admitted(0x81, 0x51), admitted(0x82, 0x51));
-        let (_, receipt) = operator.receipt_key(now).unwrap();
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let runtime = || DeterministicEffects::new(Seed(33), FaultPlan::empty()).unwrap();
+        let ports = runtime().effects();
+        let (_, receipt) = operator.receipt_key(now, ports.entropy().as_ref()).unwrap();
+        let (_, replay) = operator.receipt_key(now, runtime().effects().entropy().as_ref()).unwrap();
+        assert_eq!(receipt.key, replay.key);
+        assert_ne!(receipt.key, operator.receipt_key(now, ports.entropy().as_ref()).unwrap().1.key);
         assert_eq!(receipt.principal, operator.caller.principal());
         assert_ne!(receipt.principal, other.caller.principal());
         rtdb_store::register::check_component(&receipt.principal).unwrap();
@@ -1464,7 +1472,7 @@ mod tests {
         assert!(audience.admits(&cell, TenantMember::CapabilityKey { cell: &cell, key_digest: [0x51; 32] }));
         assert!(!audience.admits(&cell, TenantMember::Local { subject: "operator", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }));
         assert_eq!(admitted(0x81, 0x52).caller, operator.caller);
-        assert!(operator.receipt_key(WallTime::from_micros(2_000_000)).is_err());
+        assert!(operator.receipt_key(WallTime::from_micros(2_000_000), ports.entropy().as_ref()).is_err());
     }
 
     #[test]

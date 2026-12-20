@@ -108,7 +108,8 @@ impl SourceRecoveryPorts {
     /// This node's [`HeldImages`] over its own writer tenures, pool log, databases and Control records: it captures from
     /// its own seats' durable state and signs only under the tenures those seats hold.
     pub fn held_images(
-        &self, tenures: Arc<dyn WriterTenures>, cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>,
+        &self, entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+        tenures: Arc<dyn WriterTenures>, cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>,
         records: ControlRecords,
     ) -> Result<HeldImages> {
         let binding = WitnessCaptureBinding::new(
@@ -117,6 +118,7 @@ impl SourceRecoveryPorts {
         let source = WriterImageSource::new(cell.clone(), logs, databases, records, binding);
         let park_prefix = rtdb_keys::family_head::recovery::cell::park_prefix(&self.placement.cell_prefix(&cell));
         HeldImages::new(self.active.clone(), cell.as_str().to_owned(), self.designated.clone(), park_prefix, self.shipper_period, HeldImagePorts {
+            entropy,
             journal: self.witness.clone(),
             source,
             keeper: self.keeper.clone(),

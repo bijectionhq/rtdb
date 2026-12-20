@@ -97,6 +97,7 @@ pub(super) struct NodePresence {
 
 impl NodePresence {
     pub(super) fn new(
+        entropy: &dyn logkeeper_contract::effects::Entropy,
         wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
         registers: DueStore, domain: Domain, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
         options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
@@ -118,6 +119,7 @@ impl NodePresence {
         let draining = Arc::new(AtomicBool::new(false));
         let drain = Arc::new(NodeDisplacedDrain::new(Arc::clone(&draining)));
         let agent = Arc::new(MembershipAgent::new(
+            entropy,
             Arc::clone(&wall),
             pool.clone(),
             node.clone(),
@@ -369,6 +371,7 @@ impl Agent {
         let log = logs.pools.of(&pool).await?;
         let domain = Domain::new(databases.opener().domain_name());
         let presence = Arc::new(NodePresence::new(
+            databases.opener().store().keys().entropy().as_ref(),
             Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, identity.role(), addr, &options,
             log.append_capacity().cloned(), read_placement, databases.opener().read_schemas()?.advertised(),
         )?);
@@ -561,7 +564,7 @@ mod tests {
         options.cache = Some("cache-life".into());
         let registers = DueStore::in_memory();
         let presence = NodePresence::new(
-            rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
             [1; 32], rtdb_identity::PoolRole::Member, "localhost:1".into(), &options, None, None, Default::default(),
         ).unwrap();

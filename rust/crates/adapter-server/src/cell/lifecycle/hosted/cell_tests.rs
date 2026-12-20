@@ -98,7 +98,7 @@ fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords
     let records = ControlRecords::on(RegisterStore::in_memory());
     let dispatcher = Arc::new(RecordingDispatcher::default());
     let desk = Arc::new(LifecycleDesk::new(
-        rtdb_effects::system::monotonic(),
+        &rtdb_effects::system::effects(),
         Cell::new("cell-1"),
         records.clone(),
         HistoryPolicy::default(),

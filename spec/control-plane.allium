@@ -1,4 +1,8 @@
 -- allium: 3
+-- The process entropy port supplies membership instances, reader identities, administrative receipts, planned databases, balance orders and recovery shipment identities.
+-- A newly indexed due occurrence and its retimed successor each consume a fresh generation from the store's entropy port.
+-- Re-arming an existing occurrence keeps its generation.
+-- A failed draw publishes no new identity or timer generation.
 -- A dispatch budget carries the issuing monotonic clock and an absolute cutoff across lookup, retry, fencing and peer exchange.
 -- An exact member read shortens that budget to its settlement interval and samples lease time separately at issue.
 -- Completion at the cutoff is unknown, even when a result becomes ready on the same turn.

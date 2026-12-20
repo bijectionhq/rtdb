@@ -680,7 +680,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         local_compaction, drain_within, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
     let configuration = configuration.with_cloudwatch(cloudwatch);
-    let registers = DueStore::new(store.clone());
+    let registers = DueStore::on(rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone());
     let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let records = registers.control_records();
@@ -791,7 +791,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     );
     let lifecycle_acts = Arc::new(PoolActs::new(settings.network.clone(), &settings.identity, Arc::clone(effects.wall()))?);
     let desk = Arc::new(LifecycleDesk::new(
-        effects.monotonic().clone(),
+        &effects,
         rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
         settings.registers.control_records(),
         settings.history_policy,
@@ -1035,7 +1035,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             let cell = rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string());
             let tenures = Arc::new(ResidentTenures::new(Arc::clone(&source.keeper), Arc::clone(agent.residency().table())));
             let images = Arc::new(source.held_images(
-                tenures, cell.clone(), settings.own_log.clone(), Arc::clone(&databases), registers.control_records(),
+                effects.entropy().clone(), tenures, cell.clone(), settings.own_log.clone(), Arc::clone(&databases), registers.control_records(),
             )?);
             agent.seats().install_park_recovery(images.clone());
             let partner = match role {
@@ -1494,6 +1494,7 @@ async fn stateless_analytical_node(
         }
     }
     let member = Arc::new(rtdb_cell_membership::membership::agent::MembershipAgent::new(
+        effects.entropy().as_ref(),
         Arc::clone(effects.wall()),
         pool.clone(),
         node_id,
@@ -1555,6 +1556,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let router = Arc::new(CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall)));
     let membership = Arc::clone(router.membership());
     let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity, options.node_within, wall.clone())?;
+    let reader_entropy = effects.entropy().clone();
     let ingress = rtdb_adapter_server::ingress::RoutedIngress::new(router.clone(), dialer, clients, effects, options.k);
     let splice = Splice::new(network.clone(), router, options)?;
     let listener = network.bind(listen.into()).await?;
@@ -1566,8 +1568,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
-            rtdb_cell_membership::membership::run_cell(&membership, &registers, &membership_client, wall.as_ref(), cancellation).await;
-            Ok(())
+            rtdb_cell_membership::membership::run_cell(&membership, &registers, &membership_client, wall.as_ref(), reader_entropy.as_ref(), cancellation).await
         });
     }
     driver.ready_with(Box::pin(async move {

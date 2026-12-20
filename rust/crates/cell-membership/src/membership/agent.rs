@@ -136,6 +136,7 @@ pub struct MembershipAgent {
 
 impl MembershipAgent {
     pub fn new(
+        entropy: &dyn logkeeper_contract::effects::Entropy,
         wall: Arc<dyn WallClock>,
         pool: Pool,
         node: NodeId,
@@ -158,7 +159,7 @@ impl MembershipAgent {
             wall,
             pool,
             node,
-            instance: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
+            instance: uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?),
             zone,
             role: Mutex::new(role),
             utilization: Mutex::new(0.0),
@@ -439,6 +440,7 @@ mod tests {
             draining: false,
         };
         let agent = Arc::new(MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),
@@ -468,12 +470,33 @@ mod tests {
     }
 
     #[test]
+    fn membership_instance_replays_from_the_injected_port_outside_the_executor() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let instances = |seed| {
+            let runtime = DeterministicEffects::new(Seed(seed), FaultPlan::empty()).unwrap();
+            let ports = runtime.effects();
+            [(); 2].map(|_| MembershipAgent::new(
+                ports.entropy().as_ref(), ports.wall().clone(),
+                Pool::new(rtdb_identity::CONTROL_POOL), NodeId::new("n"), "zone-a".into(),
+                MemberRole::Control { addr: "[::1]:9000".into() }, rtdb_identity::PoolRole::Member,
+                MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
+                ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), Arc::new(StatelessDrain),
+            ).unwrap().instance())
+        };
+        let pair = instances(31);
+        assert_ne!(pair[0], pair[1]);
+        assert_eq!(pair, instances(31));
+        assert_ne!(pair, instances(32));
+    }
+
+    #[test]
     fn an_advertisement_must_match_the_certificate_role() {
         let reader = MemberRole::AnalyticalReader {
             addr: "[fd00::4]:1".into(), cache: None, schemas: Default::default(), draining: false,
         };
         let follower = MemberRole::Follower { addr: "[fd00::5]:1".into(), cache: None, schemas: Default::default(), draining: false };
         let advertise = |role: &MemberRole, certified| MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(),
             Pool::new("p1"),
             NodeId::new("n"),
@@ -503,6 +526,7 @@ mod tests {
         let stale_node = NodeId::new("dead-node");
         let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
         let agent = MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(),
             pool.clone(),
             NodeId::new("live-node"),
@@ -566,6 +590,7 @@ mod tests {
             draining: false,
         };
         let agent = Arc::new(MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),
@@ -706,6 +731,7 @@ mod tests {
             draining: false,
         };
         let agent = Arc::new(MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),

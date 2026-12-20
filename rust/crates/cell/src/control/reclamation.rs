@@ -526,7 +526,7 @@ mod tests {
         writes: Arc<AtomicUsize>,
         block_watermark: Arc<AtomicBool>,
         cell: Cell,
-        wall: Arc<dyn WallClock>,
+        effects: rtdb_effects::Effects,
         authority: Arc<LocalAuthority>,
         control_id: NodeIdentity,
         network: Arc<dyn rtdb_net::Network>,
@@ -546,7 +546,8 @@ mod tests {
                 })
                 .unwrap();
             let cell = Cell::new("cell-reclaim");
-            let wall: Arc<dyn WallClock> = rtdb_effects::system::wall();
+            let effects = rtdb_effects::system::effects();
+            let wall = effects.wall().clone();
             let authority = LocalAuthority::new(
                 Arc::clone(&wall),
                 Duration::from_secs(180),
@@ -566,7 +567,7 @@ mod tests {
             .await
             .unwrap();
             let network: Arc<dyn rtdb_net::Network> =
-                Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
+                Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone()));
             let records = ControlRecords::new(decorated.registers.clone());
             let AuthorityEpoch::Active(_) = records.open_authority_epoch(&cell).await.unwrap() else {
                 panic!("fresh test cell activates authority epoch");
@@ -576,7 +577,7 @@ mod tests {
                 writes,
                 block_watermark,
                 cell,
-                wall,
+                effects,
                 authority,
                 control_id,
                 network,
@@ -607,7 +608,8 @@ mod tests {
             let _ = &self.authority;
             let records = self.records();
             let member_agent = MembershipAgent::new(
-                Arc::clone(&self.wall),
+                self.effects.entropy().as_ref(),
+                self.effects.wall().clone(),
                 Pool::new(rtdb_identity::CONTROL_POOL),
                 NodeId::new(self.control_id.node().to_string()),
                 "zone-a".into(),
@@ -623,7 +625,7 @@ mod tests {
                 Arc::clone(&self.network),
                 self.control_id.clone(),
                 Duration::from_secs(5),
-                Arc::clone(&self.wall),
+                self.effects.wall().clone(),
             )
             .unwrap();
             let (plane, _appender) = ControlPlane::with_dispatcher(
@@ -632,18 +634,18 @@ mod tests {
                 self.cell.clone(),
                 dialer,
                 member_agent.instance(),
-                Arc::clone(&self.wall),
+                &self.effects,
                 Duration::from_secs(60),
                 clock_bounds,
                 Arc::clone(&self.dispatcher) as Arc<dyn ActDispatcher>,
             );
             let bounds = plane.acquire_clock_policy().await.unwrap();
-            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            let now = rtdb_cell_records::timing::wall_millis(self.effects.wall().as_ref());
             for pool in live_pools {
                 self.records().acquire_pool_policy(&self.cell, pool, bounds).await.unwrap();
                 let member = MemberRecord {
                     node: NodeId::new(format!("node-{}", pool.as_str())),
-                    instance: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
+                    instance: crate::fresh_uuid(self.effects.entropy().as_ref()).unwrap(),
                     zone: "zone-a".into(),
                     role: MemberRole::Node {
                         writer_key: [1; 32],

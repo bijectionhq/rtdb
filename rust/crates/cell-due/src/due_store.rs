@@ -14,17 +14,18 @@ use rtdb_cell_records::registers::Registers;
 #[derive(Clone)]
 pub struct DueStore {
     directory: Registers,
+    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     timer_maps: Arc<DueBucketMaps>,
     timer_notices: Arc<LocalTimerNotices>,
 }
 
 impl DueStore {
-    pub fn new(space: RegisterSpace) -> Self { Self::on(Registers::new(space)) }
+    pub fn new(space: RegisterSpace) -> Self { Self::on(Registers::new(space), rtdb_effects::system::entropy()) }
 
-    pub fn in_memory() -> Self { Self::on(Registers::in_memory()) }
+    pub fn in_memory() -> Self { Self::on(Registers::in_memory(), rtdb_effects::system::entropy()) }
 
-    pub fn on(directory: Registers) -> Self {
-        Self { directory, timer_maps: Arc::default(), timer_notices: Arc::default() }
+    pub fn on(directory: Registers, entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
+        Self { directory, entropy, timer_maps: Arc::default(), timer_notices: Arc::default() }
     }
 
     pub fn directory(&self) -> &Registers { &self.directory }
@@ -32,7 +33,7 @@ impl DueStore {
     pub fn control_records(&self) -> ControlRecords { self.directory.control_records() }
 
     pub fn timers(&self) -> DueRegisters<'_> {
-        DueRegisters { store: self.directory.shared().objects(), maps: &self.timer_maps, notices: &self.timer_notices }
+        DueRegisters { entropy: self.entropy.as_ref(), store: self.directory.shared().objects(), maps: &self.timer_maps, notices: &self.timer_notices }
     }
 
     /// The pool's index of fired, unclaimed row deadlines.

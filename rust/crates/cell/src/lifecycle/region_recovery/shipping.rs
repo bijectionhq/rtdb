@@ -106,6 +106,7 @@ pub trait ImageHolders: Send + Sync {
 
 /// What every serving node of a source Cell ships its held databases through.
 pub struct HeldImagePorts {
+    pub entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     /// The witness barriers each shipment must name.
     pub journal: Arc<RecoveryWitness>,
     pub source: WriterImageSource,
@@ -162,7 +163,7 @@ impl HeldImages {
         let SourceCapture { family, writer, image } = capture;
         check_cadence(self.period, authority.as_ref(), &image).await?;
         let shipment = prepare_image_shipment(
-            &self.active, &family, image, prefix, Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), writer.as_ref(), custody.as_ref(),
+            &self.active, &family, image, prefix, crate::fresh_uuid(self.ports.entropy.as_ref())?, writer.as_ref(), custody.as_ref(),
             authority.as_ref(),
         ).await?;
         shipment.publish(&self.active, authority.as_ref()).await

@@ -176,7 +176,7 @@ impl Seats {
         let bound_micros = i64::try_from(FORK_EDGE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let expires_at = hi.saturating_add(bound_micros);
         let entropy = self.databases.opener().store().keys().entropy().as_ref();
-        let attempt = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?);
+        let attempt = crate::fresh_uuid(entropy)?;
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
         let mut marker = DueMarker::of_db(
             self.pool.clone(),
@@ -758,7 +758,7 @@ impl Seats {
         &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
     ) -> Result<T> {
         let entropy = self.databases.opener().store().keys().entropy().as_ref();
-        let attempt = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?);
+        let attempt = crate::fresh_uuid(entropy)?;
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
         let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();

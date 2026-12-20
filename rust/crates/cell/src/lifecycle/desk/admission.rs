@@ -136,7 +136,7 @@ impl LifecycleDesk {
             self.records.require_rebuildable(&self.cell, rebuilt).await?;
         }
 
-        let planned = request.plan_receipt();
+        let planned = request.plan_receipt(self.entropy())?;
         let pool_ref = &pool;
         if let LifecycleRequest::PrepareFork {
             parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, ..

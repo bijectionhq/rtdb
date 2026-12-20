@@ -533,7 +533,7 @@ impl Cell {
         let caller = CallerScope::Pool { principal: principal.clone(), pool: pool.clone() };
         let audience = rtdb_domain::tenant::TenantSelectors::for_local(rtdb_domain::names::CellName::try_from(CELL.to_owned())?, &principal, rtdb_domain::tenant::AccountIncarnation::ROOT, None)?;
         let desk = LifecycleDesk::new(
-            rtdb_effects::system::monotonic(),
+            &rtdb_effects::system::effects(),
             rtdb_store::register::Cell::new(CELL), records, Default::default(),
             60_000, Arc::new(AllowAuthorized), Arc::new(acts), Duration::from_secs(60),
         );

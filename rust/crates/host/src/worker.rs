@@ -72,7 +72,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     })?;
     let node_id = identity.node().to_string();
     let node = NodeId::new(node_id.clone());
-    let registers = DueStore::new(store.clone());
+    let registers = DueStore::on(rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone());
     let disk = match &configuration.disk_cache {
         Some(settings) => Some(DiskCache::open(
             &settings.path,
@@ -152,6 +152,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         }
     }
     let agent = Arc::new(MembershipAgent::new(
+        effects.entropy().as_ref(),
         Arc::clone(effects.wall()),
         pool,
         node,
