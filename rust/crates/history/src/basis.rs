@@ -4,6 +4,7 @@ use std::future::Future;
 
 use rtdb_value::{
     coord::{Cut, Version},
+    cut_selection::{CutSelection, select_cut},
     error::{Anomaly, BusyKind, CUT_RETIRED, Code, HISTORY_WINDOW, IncorrectKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -98,17 +99,14 @@ impl History {
                 cut.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
             ));
         }
-        if rtdb_value::cut_selection::cut_retired(self.version_floor.0, version.0) {
-            return Err(Anomaly::from_code(
+        match select_cut(self.version_floor.0, self.head.version().0, version.0) {
+            CutSelection::Retired => Err(Anomaly::from_code(
                 Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired)),
                 "The read cut is below the floor in force",
-            ).with_context("position", version.0.into()).with_context("floor", self.version_floor.0.into()));
+            ).with_context("position", version.0.into()).with_context("floor", self.version_floor.0.into())),
+            CutSelection::Ahead => Err(basis_ahead()),
+            CutSelection::Admitted => Ok(cut),
         }
-        if rtdb_value::cut_selection::cut_ahead(self.head.version().0, version.0) {
-            return Err(basis_ahead());
-        }
-
-        Ok(cut)
     }
 
     fn check_time_floor(&self, time: Option<Timestamp>) -> Result<()> {
@@ -297,6 +295,25 @@ mod tests {
         }
         assert_eq!(open(9).unwrap_err().code.name, CUT_RETIRED);
         assert_eq!(open(22).unwrap_err().kind, Kind::Busy(BusyKind::BasisAhead));
+    }
+
+    #[test]
+    fn equal_bounds_and_equal_hole_sizes_do_not_select_the_same_cuts() {
+        let open = |floor, cap, version| {
+            let history = History::new(Cut::new([2; 16], 6), Version(floor), None);
+            let link = RestoreLink {
+                cap: Version(cap), cap_time: Some(Timestamp(10)),
+                marker: Version(cap + 2), marker_commit: Some(Timestamp(20)),
+            };
+            history.open_basis(BasisSelector::Exact(Version(version)), [link], |cut| Ok((None, cut)))
+        };
+        assert_eq!(open(1, 1, 6).unwrap().cut(), open(1, 3, 6).unwrap().cut());
+        assert_eq!(open(1, 1, 2).unwrap_err().kind, Kind::Conflict(ConflictKind::CutUndone));
+        assert_eq!(open(1, 3, 2).unwrap().cut().version(), Version(2));
+        assert_eq!(open(1, 1, 4).unwrap().cut().version(), Version(4));
+        assert_eq!(open(1, 3, 4).unwrap_err().kind, Kind::Conflict(ConflictKind::CutUndone));
+        assert_eq!(open(3, 1, 2).unwrap_err().kind, Kind::Conflict(ConflictKind::CutUndone));
+        assert_eq!(open(3, 3, 2).unwrap_err().code.name, CUT_RETIRED);
     }
 
     #[test]

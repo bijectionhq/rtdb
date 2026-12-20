@@ -1,3 +1,5 @@
+import Logkeeper.Catalog
+
 set_option autoImplicit false
 
 /-!
@@ -158,6 +160,25 @@ theorem fork_survival (floor head position cap marker : Nat) :
       floor ≤ position ∧ position ≤ head ∧ (position ≤ cap ∨ marker ≤ position) := by
   rw [select_admitted_iff]
   omega
+
+/-- Exact selection on a fixed database and fixed bounds.
+An undo witness contains the first matching marker, cap and normalized
+cap time. Otherwise the interval decides. All exact requests are in
+domain, including refused ones. This concerns version selection before
+opening time or page evidence. -/
+theorem undo_reply_exact {W : Type} (floor head : Nat) (left right : Nat → Option W) :
+    Logkeeper.Catalog.Factors.Equivalent
+      (fun (undo : Nat → Option W) (p : Nat) =>
+        some ((undo p).elim (Sum.inr (select floor head p)) Sum.inl : Sum W Selection))
+      left right ↔ left = right := by
+  constructor
+  · intro same
+    funext p
+    have answer := Option.some.inj (same p)
+    have recovered := congrArg (Sum.elim some (fun _ : Selection => (none : Option W))) answer
+    cases hl : left p <;> cases hr : right p <;> simpa [hl, hr, Option.elim] using recovered
+  · rintro rfl p
+    rfl
 
 namespace Controls
 
