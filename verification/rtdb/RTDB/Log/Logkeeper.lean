@@ -675,6 +675,7 @@ variable {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
   {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
   {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
 
+open _root_.Logkeeper.Keeper.DoubleBuffer in
 /-- Export the advance at the sending prefix, before any observer polls
 the result. Neither a replacement epoch nor an independently chosen voter
 predicate is supplied. The original sync tickets imply installation. A future declared loss
@@ -686,7 +687,17 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (v : VerifiedBatch H d0 plainHash sealPayload authentic a.gen a.log expected inputs batch links acks)
     (mono : ∀ i j, i ≤ j → clock i ≤ clock j)
     (ordered : a.wcommit expected.segment ≤ expected.lastPos)
-    (released : ∀ x ∈ acks, ∃ t, prior.sync ⟨expected.segment, x.accepted, x.chain⟩ x.keeper = some t) :
+    (queues : Nat → Queue) (index : Nat → Nat) (delivered : Nat → Bool)
+    (encode : Nat → SignedAcceptance D → List UInt8)
+    (pushed : ∀ x ∈ acks, Receipt.Ordered expected.segment (encode expected.segment x)
+      (index x.keeper) (queues x.keeper))
+    (learnedVote : ∀ x ∈ acks, learned (queues x.keeper) (index x.keeper + 1)
+      (delivered x.keeper) = some (index x.keeper + 1))
+    (physical : ∀ x ∈ acks, ∀ start cut group,
+      (start, cut, group) ∈ (queues x.keeper).receipts →
+      group.origin = (queues x.keeper).origin → Barriers group →
+      ∀ i, start ≤ i → i < cut → group.visible[i - start]? = some (encode expected.segment x) →
+        ∃ time, prior.sync ⟨expected.segment, x.accepted, x.chain⟩ x.keeper = some time) :
     ∃ next : Prefix H d0 key (recordBatch a expected acks),
       prior.Extends next ∧
       next.tenure.epochOf expected.segment = prior.tenure.epochOf expected.segment ∧
@@ -700,9 +711,12 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
             ∀ loss, b.lost expected.segment = some loss → p ≤ loss.through) ∨
           ∃ loss, b.lost expected.segment = some loss ∧ loss.through < p ∧
             b.head = .done ∧ b.frontier = loss.through := by
-  obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit (s := a) v inj prior.tenure
-    prior.rooted.syncTrace mono ordered released
-  obtain ⟨_, installed⟩ := VerifiedBatch.installed (s := a) v inj prior.rooted.syncTrace released
+  obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit_from_wal (s := a) v inj prior.tenure
+    prior.rooted.syncTrace mono ordered queues index delivered encode pushed learnedVote physical
+  have nonempty := ev.nonempty
+  have last := ev.lastEq
+  obtain ⟨ti, origin⟩ := (ev.toOperationAckBinding expected.lastPos (by omega) (Nat.le_refl _)).installed inj
+  have installed : a.installed expected.segment = some ti := origin
   have run := (HistoryRunSteps.refl prior.tenure prior.sync).tail step
   refine ⟨⟨wf, prior.sync, prior.rooted.extend run⟩, run,
     step.tenureExtends.keepsEpoch _ _ installed, ⟨ev⟩, ?_⟩
@@ -716,6 +730,25 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     ⟨kept, bound⟩ | lost
   · exact .inl ⟨kept.trans bytes, bound⟩
   · exact .inr lost
+
+/-- The suffix of the sent packet is strictly shorter than that packet.
+The endpoint and the suffix count determine the slot. The unique packet
+at that slot follows from the actual writer partition, even if an earlier
+vote already covered the endpoint. -/
+theorem packetMember {log : Nat → R} {after tip p remaining : Nat}
+    {packets : List (BatchSeal D)}
+    (run : _root_.Logkeeper.Ideal.Export.PacketRun H d0 log after tip packets)
+    (member : batch ∈ packets) (endAt : p + remaining = batch.last)
+    (short : remaining < batch.last - batch.previousLast) :
+    after < p ∧ _root_.Logkeeper.Ideal.Export.PacketRun.Holds packets p batch ∧
+      ∀ other, _root_.Logkeeper.Ideal.Export.PacketRun.Holds packets p other → other = batch := by
+  obtain ⟨accepted, bound, _⟩ := run.bounds.2 batch member
+  have base := accepted.1.1
+  have lo : after < p := by omega
+  have held : _root_.Logkeeper.Ideal.Export.PacketRun.Holds packets p batch :=
+    ⟨member, by omega, by omega⟩
+  obtain ⟨_, _, unique⟩ := run.cover lo (by omega)
+  exact ⟨lo, held, fun other h => (unique other h).symm.trans (unique batch held)⟩
 
 /-- Endpoints belong to the signed group, not the submitting call. The
     physical offset is relative to the group, not relative to genesis. -/

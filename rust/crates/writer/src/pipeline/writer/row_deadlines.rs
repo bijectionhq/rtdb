@@ -699,7 +699,7 @@ impl DeadlineWriter {
             };
             match outcome {
                 Ok(observation) => {
-                    if prior.last().is_some_and(|last| !observation.follows(last)) {
+                    if !observation.follows(prior) {
                         stand.mark_unknown();
                         return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
                     }

@@ -266,7 +266,7 @@ impl SeatedLog {
     pub fn require_settlement(&self, packets: &[PacketSettlement]) -> SegmentLogResult<()> {
         self.require_current()?;
         let current = self.stand();
-        if packets.is_empty() || packets.windows(2).any(|pair| !pair[1].follows(&pair[0]))
+        if PacketSettlement::remaining(packets).is_none()
             || packets.iter().any(|packet| {
                 packet.authority == ObservedAuthority::HistoricalOnly
                     || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
@@ -1583,6 +1583,9 @@ pub struct PacketSettlement {
     witnessed: std::sync::Weak<crate::WitnessedTime>,
     stand: Arc<crate::seat::Stand>,
     receipt: logkeeper_contract::VerifiedPacket,
+    // A prior vote may name a seal beyond the next reply. Keep the
+    // outstanding signed path until the whole submission settles.
+    links: Vec<BatchSeal>,
     authority: ObservedAuthority,
 }
 
@@ -1592,13 +1595,46 @@ fn continuous_opening(before: &crate::seat::Stand, after: &crate::seat::Stand) -
     before.segment.id != after.segment.id || before.same_opening(after)
 }
 
+// Both paths have already passed Appended::verify. Compare their common
+// packets, allowing commit re-signing. Keep the longer suffix, including
+// when the next reply itself carries no covering votes.
+fn advance_cover<'a>(
+    outstanding: &'a [BatchSeal], claim: AppendExpectation, links: &'a [BatchSeal],
+) -> Option<&'a [BatchSeal]> {
+    let Some((first, rest)) = outstanding.split_first() else { return Some(links) };
+    let expected = AppendExpectation::sealed(
+        claim.segment(), Lsn(first.previous_last.0.checked_add(1)?), first.last,
+        first.plain_root, first.previous, first.chain, claim.max_wall_us(),
+    )?;
+    if claim != expected || rest.iter().zip(links).any(|(held, next)| !next.reseals(held)) {
+        return None;
+    }
+    Some(if rest.len() > links.len() { rest } else { links })
+}
+
 impl PacketSettlement {
+    fn remaining(packets: &[Self]) -> Option<&[BatchSeal]> {
+        let mut outstanding = packets.first()?.links.as_slice();
+        for pair in packets.windows(2) {
+            let (before, next) = (&pair[0], &pair[1]);
+            if !next.adjacent(before) { return None; }
+            if before.stand.segment.id != next.stand.segment.id { outstanding = &[]; }
+            outstanding = advance_cover(outstanding, next.receipt.expectation(), &next.links)?;
+        }
+        Some(outstanding)
+    }
+
     pub fn end(&self) -> Lsn { self.receipt.expectation().last() }
 
     #[cfg(test)]
     pub(crate) fn authority(&self) -> ObservedAuthority { self.authority }
 
     pub fn follows(&self, before: &Self) -> bool {
+        self.adjacent(before) && (self.stand.segment.id != before.stand.segment.id
+            || advance_cover(&before.links, self.receipt.expectation(), &self.links).is_some())
+    }
+
+    fn adjacent(&self, before: &Self) -> bool {
         self.writer.ptr_eq(&before.writer) && self.witnessed.ptr_eq(&before.witnessed)
             && continuous_opening(&before.stand, &self.stand)
             && self.receipt.follows(before.receipt, &self.stand.segment)
@@ -1608,7 +1644,7 @@ impl PacketSettlement {
     /// The final end alone cannot distinguish a missing interior reply.
     pub fn covers(packets: &[Self], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>) -> bool {
         let Ok(groups) = append_group_ranges(records) else { return false };
-        if packets.len() != groups.len() || packets.windows(2).any(|pair| !pair[1].follows(&pair[0])) {
+        if packets.len() != groups.len() || Self::remaining(packets).is_none() {
             return false;
         }
         packets.iter().zip(groups).all(|(packet, range)| {
@@ -1626,7 +1662,7 @@ impl PartialEq for PacketSettlement {
     fn eq(&self, other: &Self) -> bool {
         self.writer.ptr_eq(&other.writer) && self.witnessed.ptr_eq(&other.witnessed)
             && self.stand.same_opening(&other.stand)
-            && self.receipt == other.receipt && self.authority == other.authority
+            && self.receipt == other.receipt && self.links == other.links && self.authority == other.authority
     }
 }
 
@@ -1717,11 +1753,15 @@ impl VerifiedGroupObservation {
     }
 
     /// Check the reserved prefix before publishing this group's witness.
-    pub fn follows(&self, before: &PacketSettlement) -> bool {
+    pub fn follows(&self, prior: &[PacketSettlement]) -> bool {
+        let Some(before) = prior.last() else { return true };
+        let Some(outstanding) = PacketSettlement::remaining(prior) else { return false };
         before.writer.ptr_eq(&Arc::downgrade(&self.origin.writer))
             && before.witnessed.ptr_eq(&Arc::downgrade(&self.origin.witnessed))
             && continuous_opening(&before.stand, &self.origin.sent_stand)
             && self.reply().packet().follows(before.receipt, &self.origin.sent_stand.segment)
+            && (before.stand.segment.id != self.segment()
+                || advance_cover(outstanding, self.reply().packet().expectation(), self.reply().links()).is_some())
     }
 
     fn bind(
@@ -1767,6 +1807,7 @@ impl VerifiedGroupObservation {
         }
         let bounds = self.origin.log.policy_floor();
         let receipt = verified.packet();
+        let links = verified.links().to_vec();
         self.origin.witnessed.committed(at, end);
         let stamps = self.origin.witnessed.observe_verified(verified, bounds);
         self.origin.sent_stand.observed_reply(receipt.expectation());
@@ -1775,6 +1816,7 @@ impl VerifiedGroupObservation {
             witnessed: Arc::downgrade(&self.origin.witnessed),
             stand: Arc::clone(&self.origin.sent_stand),
             receipt,
+            links,
             authority,
         };
         ObservedGroup { packet, stamps }
@@ -1881,6 +1923,8 @@ impl Drop for CompletedAppend {
 struct VerifiedPrefix {
     prefix: Vec<VerifiedGroupObservation>,
     last: Option<VerifiedGroupObservation>,
+    // Index of the reply whose validated links reach furthest in this segment.
+    covering: usize,
 }
 
 impl VerifiedPrefix {
@@ -1888,12 +1932,22 @@ impl VerifiedPrefix {
 
     fn push(&mut self, observation: VerifiedGroupObservation) -> std::result::Result<(), ()> {
         if let Some(previous) = &self.last {
+            let source = self.prefix.get(self.covering).unwrap_or(previous);
+            let remaining = if previous.segment() == observation.segment() {
+                &source.reply().links()[(self.prefix.len() - self.covering)..]
+            } else {
+                &[]
+            };
             if !previous.origin.same_seat(&observation.origin)
                 || !continuous_opening(&previous.origin.sent_stand, &observation.origin.sent_stand)
                 || !observation.reply().packet().follows(previous.reply().packet(), &observation.origin.sent_stand.segment)
+                || advance_cover(remaining, observation.reply().packet().expectation(), observation.reply().links()).is_none()
             {
                 observation.origin.sent_stand.mark_unknown();
                 return Err(());
+            }
+            if remaining.len().saturating_sub(1) <= observation.reply().links().len() {
+                self.covering = self.prefix.len() + 1;
             }
         }
         if let Some(previous) = self.last.replace(observation) {
@@ -2898,9 +2952,9 @@ mod tests {
         ).unwrap();
         let first = group(1).observe().packet;
         let mut next = group(2);
-        assert!(next.follows(&first));
+        assert!(next.follows(std::slice::from_ref(&first)));
         next.origin.sent_stand = other.stand();
-        assert!(!next.follows(&first));
+        assert!(!next.follows(std::slice::from_ref(&first)));
         assert!(!next.observe().packet.follows(&first));
         let mut prefix = VerifiedPrefix::default();
         prefix.push(group(1)).unwrap();
@@ -2926,6 +2980,45 @@ mod tests {
         assert!(prefix.push(second).is_err());
         assert!(f.stand.unknown_seen());
         assert_eq!(f.witnessed.latest(), None);
+    }
+
+    #[test]
+    fn a_shorter_reply_cannot_hide_a_conflicting_covering_seal() {
+        use logkeeper_contract::Appended;
+        let f = VerifiedFixture::new();
+        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let group = |n| f.verify_observation(Lsn(n), Lsn(n), &[10, 20], bounds, None).unwrap();
+        let first = |conflict: bool| {
+            let (records, Appended::Committed { seal, .. }) =
+                f.build_appended(Lsn(1), Lsn(1), &[10, 20], bounds) else { unreachable!() };
+            let (_, Appended::Committed { seal: second, .. }) =
+                f.build_appended(Lsn(2), Lsn(2), &[10, 20], bounds) else { unreachable!() };
+            let (_, Appended::Committed { seal: third, stamps, .. }) =
+                f.build_appended(Lsn(3), Lsn(3), &[10, 20], bounds) else { unreachable!() };
+            let link = BatchSeal::sign_batch(&f.signer, f.segment.id, third.last, third.previous_last,
+                third.previous, third.chain, if conflict { [99; 32] } else { third.plain_root }, Lsn(1));
+            let reply = Appended::Committed { seal, stamps, links: vec![second, link] };
+            let expected = AppendExpectation::for_records(f.segment.id, Lsn(1), &records, None).unwrap();
+            let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
+            VerifiedGroupObservation::bind(f.origin(), Lsn(1), Lsn(1), verified).unwrap()
+        };
+        let mut prefix = VerifiedPrefix::default();
+        prefix.push(first(false)).unwrap();
+        prefix.push(group(2)).unwrap();
+        prefix.push(group(3)).unwrap();
+        let good = prefix.observe_all().unwrap();
+        assert_eq!(good.head, Lsn(3));
+        assert!(PacketSettlement::remaining(&good.packets).is_some());
+
+        let mut bad = VerifiedPrefix::default();
+        bad.push(first(true)).unwrap();
+        bad.push(group(2)).unwrap();
+        assert!(bad.push(group(3)).is_err());
+        assert!(f.stand.unknown_seen());
+        let prior = [first(true).observe().packet, group(2).observe().packet];
+        assert!(!group(3).follows(&prior));
+        let packets = [prior[0].clone(), prior[1].clone(), good.packets[2].clone()];
+        assert!(PacketSettlement::remaining(&packets).is_none());
     }
 
     #[test]
