@@ -152,7 +152,8 @@ impl EphemeralCustody {
         }
     }
 
-    /// Announce before validation. A retry must observe the reservation before validating again.
+    /// Reject known stale requests before creating an orphan. Only the
+    /// second validation, after announcement, can authorize the send.
     /// A random suffix distinguishes recreations on stores whose tags depend on content.
     async fn authorize(
         &self, admission: &WitnessAdmission, database: Uuid, handle: AnswerHandle, bytes: &[u8],
@@ -162,6 +163,7 @@ impl EphemeralCustody {
         {
             return Err(AnswerReadToken::invalid());
         }
+        self.validate(admission, database, handle).await?;
         let key = witness_key(database, handle)?;
         let mut nonce = [0; 32];
         nonce[..8].copy_from_slice(&admission.generation.to_be_bytes());

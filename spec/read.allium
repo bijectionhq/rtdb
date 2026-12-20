@@ -2116,6 +2116,8 @@ entity ReadWithEpoch {
 -- The witness is a Lease fenced just past its cut: the held-answer floor ends it once it passes the cut, and so does its loss (a crash that drops or tears its unsynced body, or a purge that retired it).
 -- An ended witness is never usable, so its redemption is refused `InvalidReadWitness` and the transaction is retried from a fresh read.
 -- Before opening the read masks, a recording read captures the database and provider scoped purge generation.
+-- During a purge a later admission must open masks including the purge closure, even when its address falls behind the listing cursor.
+-- The generation preflight rejects an already stale attempt before it creates a reservation.
 -- Only the handles of whole answers and fused components checked under those masks may be sealed with that admission.
 -- A fill acknowledgement or identical retry body still requires the original generation and a live floor at answer time.
 -- Redemption samples the generation before fetching the body and refuses if it changed before the final floor read.

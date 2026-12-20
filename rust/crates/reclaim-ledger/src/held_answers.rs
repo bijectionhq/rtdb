@@ -73,7 +73,7 @@ impl HeldAnswers {
     }
 
     pub async fn hold(&self, admission: &WitnessAdmission, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
-        if body.len() > MAX_HELD_ANSWER_BYTES || !witness_usable(handle.position, self.floor().await?, true) {
+        if body.len() > MAX_HELD_ANSWER_BYTES {
             return Err(AnswerReadToken::invalid());
         }
         self.custody.hold(admission, self.database, handle, body.into()).await
@@ -233,9 +233,30 @@ mod tests {
         holds.purge_matching(&objects, &retirement, |body| Ok(body == b"matching")).await.unwrap();
         assert!(holds.hold(&old, address, b"matching".to_vec()).await.is_err());
         assert!(holds.get(address).await.is_err());
+        assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
         let reopened = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
         reopened.purge_matching(&objects, &retirement, |_| panic!("judged a reservation")).await.unwrap();
         assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn rotation_before_a_cancelled_walk_excludes_old_holds_and_preserves_a_late_clean_answer() {
+        let (store, retirement) = answer_store();
+        let db = Uuid::from_u128(17);
+        let holds = HeldAnswers::new(store.ephemeral_custody(), db);
+        let old = holds.admit().await.unwrap();
+        let reached = AnswerHandle::from_body(7, b"reached");
+        holds.hold(&old, reached, b"reached".to_vec()).await.unwrap();
+        CollectionRecords::new(&store).fence_purge(db).await.unwrap();
+        assert!(holds.hold(&old, reached, b"reached".to_vec()).await.is_err());
+        let late = holds.admit().await.unwrap();
+        let clean = AnswerHandle::from_body(8, b"clean");
+        holds.hold(&late, clean, b"clean".to_vec()).await.unwrap();
+        let retry = HeldAnswers::new(store.ephemeral_custody(), db);
+        retry.purge_matching(&store, &retirement, |body| Ok(body == b"reached")).await.unwrap();
+        assert!(retry.get(reached).await.is_err());
+        assert_eq!(retry.get(clean).await.unwrap().as_ref(), b"clean");
+        assert!(retry.hold(&late, clean, b"clean".to_vec()).await.is_err());
     }
 
     /// The witness lease (`Lease::pending_at` past its cut): usable at and above the floor while held, ended by the floor

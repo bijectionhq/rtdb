@@ -86,4 +86,29 @@ theorem recreated_tag : ∃ old replacement : Nat, (some replacement = some old)
     (∀ fresh : Nat, fresh ≠ old → some fresh ≠ some old) := by
   exact ⟨7, 7, rfl, fun _ different equal => different (Option.some.inj equal)⟩
 
+/-- A request already stale at preflight cannot announce a new marker.
+    The second check in Authorized is still needed for a rotation in between. -/
+theorem stale_preflight_excludes_reservation {g : Nat → Nat} {sample advance preflight : Nat}
+    (monotone : ∀ i j, i ≤ j → g i ≤ g j)
+    (rotate : g advance = g (advance - 1) + 1)
+    (old : sample < advance) (late : advance ≤ preflight)
+    (reserved : Prop) (gate : reserved → g sample = g preflight) : ¬ reserved :=
+  fun h => generation_separates monotone rotate old late (gate h)
+
+/-- The late reader's captured dependencies are checked against the masks
+    it opened after sampling. This is the freshMask obligation above. -/
+theorem late_mask_excludes_hit {Key : Type} (closed captured dependencies : Key → Prop)
+    (visible : ∀ key, closed key → captured key)
+    (checked : ∀ key, dependencies key → ¬ captured key) :
+    ¬ ∃ key, dependencies key ∧ closed key := by
+  rintro ⟨key, used, erased⟩
+  exact checked key used (visible key erased)
+
+/-- A reader already holding a body has a separate service deadline.
+    Purge completion alone says nothing about that deadline. -/
+theorem drain_requires_deadline :
+    ∃ opened purged handed deadline : Nat,
+      opened < purged ∧ purged < handed ∧ handed < deadline :=
+  ⟨0, 1, 2, 3, by decide⟩
+
 end RTDB.Read.WitnessCustody
