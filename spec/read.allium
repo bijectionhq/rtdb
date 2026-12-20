@@ -23,6 +23,15 @@
 -- Semi and anti select one left occurrence on visible existence or nonexistence respectively.
 -- Within-window offsets count emitted pairs across strategies and require authentication against both inputs by the caller.
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.
+-- Instant series reads select explicit places and either an exact id set or a byte prefix at one retained cut.
+-- Apply ordered staged edits, then exclude closed, expired and label-inaccessible samples before seeking.
+-- At selects the greatest remaining start at or before the probe per series, including a non-equal predecessor.
+-- Present also selects the least strictly later start, even when no predecessor exists.
+-- Overlaps selects sample starts inside its half-open interval.
+-- Order by place, series id and signed instant, resuming exclusively under the same cut, scope, overlay and selection.
+-- Every recorded page, including an empty page, binds all selected rows with their commit origins before pagination.
+-- Ordering repeats the selection against the predecessor and rejects changed origins, vacancy or horizons.
+-- A recorded series answer cannot be downgraded to an ordinary live row witness.
 -- Native `RTDBTS02` instant-series point reads, range scans, and projected Arrow `RecordBatch` range conversions evaluate visibility at an explicit MVCC `Version` cut, skipping blocks whose `created_at` exceeds the cut and excluding rows whose index appears in `VersionedRetractions` at or below the cut without allocating a merged bitmap on point probes.
 -- A range [from, to) is cut into at most 8192 consecutive half-open panes, either of one width from an origin or between explicit edges; an edge sample is in the later pane.
 -- A window is a fixed number of consecutive panes, and it is answered only when all of them lie in the range, so a later range that starts at any pane edge continues the answer.

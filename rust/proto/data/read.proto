@@ -129,6 +129,15 @@ message SectionCursor {
 message Describe { Table table = 1; }
 
 message Query {
+  // Exactly one of a nonempty id set and a present byte prefix.
+  // Resume at the original cut and scope with the same predicate and staged edits.
+  // Present returns the predecessor and the first strictly later visible sample.
+  message InstantSeries {
+    repeated bytes ids = 1;
+    optional bytes prefix = 2;
+    uint32 limit = 3;
+    Keyset after = 4;
+  }
   message Rows {
     Projection project = 1;
     repeated OrderKey order = 2;
@@ -437,6 +446,7 @@ message Query {
     FamilySubjects family_subjects = 32;
     SpatialJoin spatial_join = 33;
     NearestJoin nearest_join = 34;
+    InstantSeries instant_series = 35;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;

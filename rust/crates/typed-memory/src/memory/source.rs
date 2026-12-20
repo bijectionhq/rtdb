@@ -105,7 +105,28 @@ impl OwnerSectionSource for MemorySections<'_> {
     }
 }
 
+pub(super) fn select_samples(
+    state: &State, query: &rtdb_typed::query::Query, time: Timestamp, access: rtdb_value::labels::RowAccess<'_>,
+    label: Option<&str>, erased: &BTreeSet<UnitDigest>, budget: &mut impl Admission,
+) -> Result<rtdb_typed::read::series::Selection> {
+    use rtdb_typed::read::series;
+    let mut selected = series::Series::new();
+    for place in &query.predicate.places {
+        let start = (query.predicate.table.clone(), place.clone(), Vec::new());
+        for ((table, key_place, id), live) in state.instant_series.range(start..) {
+            if table != &query.predicate.table || key_place != place { break; }
+            if series::selects(query, place, id) { selected.insert((place.clone(), id.clone()), live.clone()); }
+        }
+    }
+    series::select(query, selected, time, access, label, |unit| erased.contains(unit), budget)
+}
+
 impl SectionSource for MemorySections<'_> {
+    fn instant_selection(&self, query: &rtdb_typed::query::Query, budget: &mut Budget) -> Result<rtdb_typed::read::series::Selection> {
+        let label = self.visibility_column(&query.predicate.table.table_ref());
+        select_samples(self.state, query, self.cut.system_time, self.scope.for_table(label.is_some()), label, self.erased, budget)
+    }
+
     type RankedSections = LocalRankedSections<HeldSections>;
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }

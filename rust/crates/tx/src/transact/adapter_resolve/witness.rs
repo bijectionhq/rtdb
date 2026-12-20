@@ -213,6 +213,18 @@ pub(super) fn answer_changed(
     let table = &query.predicate.table;
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.for_table(label.is_some());
+    if matches!(query.shape, rtdb_typed::query::Shape::InstantSeries { .. }) {
+        let Some(defined) = definitions.get(table) else { return Ok(WitnessCheck::Invalid); };
+        if query.check(&defined.def).is_err() || first.is_some() {
+            return Ok(WitnessCheck::Checked { first: Some(view.cut.basis.version()), expiry: None });
+        }
+        let masks = view.head.snapshot().lineage_erasures();
+        let selected = view.meta().instant_series().select_samples(query, view.cut.basis.version(), time,
+            access, label, |unit| masks.closes(&unit.0), &mut rtdb_typed::workspace::Workspace::default())?;
+        return Ok(WitnessCheck::Checked {
+            first: (!answer.agrees_series(&selected)).then(|| view.cut.basis.version()), expiry: None,
+        });
+    }
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
         return Ok(WitnessCheck::Checked { first: None, expiry: None });
     }

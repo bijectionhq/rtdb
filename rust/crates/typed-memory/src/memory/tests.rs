@@ -4139,7 +4139,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
     });
     let Mutation::Define(def) = definition() else { unreachable!() };
     let answer = read::TypedAnswer {
-        def: def.into(), visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, row_erasure: None, count_contributors: None,
+        def: def.into(), visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None,
     };
     let db = MemoryDatabase::create([1; 16], [9; 32]);
     let scope = ReaderScope::Unrestricted;

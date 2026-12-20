@@ -65,6 +65,7 @@ mod held;
 mod minimum;
 mod page_cuts;
 mod primary;
+pub mod series;
 mod work;
 
 use held::{Held, HeldRanked, Reads};
@@ -227,6 +228,8 @@ pub type AdapterRow = (Row, AdapterOrigin);
 /// One query's answer, with the definition of the table it read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedAnswer {
+    /// Digest of all selected sample versions before pagination.
+    pub series_digest: Option<[u8; 32]>,
     pub def: Arc<TableDef>,
     pub visibility_column: Option<String>,
     pub uncovered_fields: BTreeSet<String>,
@@ -283,6 +286,7 @@ pub trait OwnerSectionSource: Sync {
 
 /// Resources and views are held by the caller at one admitted cut.
 pub trait SectionSource: OwnerSectionSource {
+    fn instant_selection(&self, query: &Query, budget: &mut Self::Budget) -> Result<series::Selection>;
     type RankedSections: RankedSectionViews;
 
     fn generation(&self, table: &TableRef) -> u64;
@@ -931,7 +935,7 @@ async fn evaluate_pages<S: SectionSource>(
         let fused = TypedAnswer {
             def: Arc::clone(&first.def), visibility_column: first.visibility_column.clone(),
             uncovered_fields: first.uncovered_fields.clone(), answer,
-            section_footprint: first.section_footprint.clone(), row_erasure: first.row_erasure.clone(),
+            section_footprint: first.section_footprint.clone(), series_digest: None, row_erasure: first.row_erasure.clone(),
             count_contributors: None,
         };
         if let Some(telemetry) = merged_work.get_mut(number) { telemetry.returned(&fused.answer); }
@@ -1270,12 +1274,24 @@ async fn answer_at<S: SectionSource>(
     let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut section_answers = BTreeMap::new();
     let mut row_erasures = BTreeMap::new();
+    let mut series_digests = BTreeMap::new();
     let mut unit_expiries = BTreeMap::new();
     for name in &names {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let table = name.table_ref();
         let access = scope.for_table(captured.visibility_column(&table).is_some());
         let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
+        if defined.def.instant_series {
+            for &(number, query) in &selected {
+                let selection = captured.instant_selection(query, admission)?;
+                series_digests.insert(number, selection.digest);
+                let (answer, erasure) = selection.page(query, &page_cut)?;
+                check_materialized_answer_bytes(&answer, max_page_bytes)?;
+                row_erasures.insert(number, erasure);
+                section_answers.insert(number, (answer, Some(ReadFootprint::from(&query.predicate))));
+            }
+            continue;
+        }
         if access == RowAccess::Hidden {
             for &(number, query) in &selected {
                 if let Some(telemetry) = work.get_mut(number) {
@@ -1791,7 +1807,7 @@ async fn answer_at<S: SectionSource>(
                 Arc::clone(entry.insert(Arc::new(def.clone())))
             }
         };
-        let mut answer = TypedAnswer { def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None };
+        let mut answer = TypedAnswer { series_digest: series_digests.remove(&number), def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None };
         if let Some((places, dependencies)) = membership {
             let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
@@ -1870,6 +1886,7 @@ impl<'a> PageOperator<'a> {
         }
         match query.shape {
             Shape::Describe => Self::Describe,
+            Shape::InstantSeries { .. } => Self::Section,
             Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::PrimaryRows,
             Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
                 | Shape::Spatial { .. } | Shape::EmptyRange { .. } => Self::Section,
@@ -3840,7 +3857,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
         }).min()),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
-        | Shape::EmptyRange { .. } | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
+        | Shape::InstantSeries { .. } | Shape::EmptyRange { .. } | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
             unreachable!(),
     })
 }

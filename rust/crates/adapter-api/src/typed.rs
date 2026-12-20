@@ -687,7 +687,7 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
         };
         query.staged.iter().chain(joined).chain(components.iter().filter_map(|component| component.staged.as_ref()))
     }).fold((0usize, 0usize), |(edits, bytes), staged| {
-        (edits.saturating_add(staged.additions.len()).saturating_add(staged.retractions.len()), bytes.saturating_add(staged.encoded_len()))
+        (edits.saturating_add(staged.instant_series.len()).saturating_add(staged.additions.len()).saturating_add(staged.retractions.len()), bytes.saturating_add(staged.encoded_len()))
     });
     if legacy_edits > MAX_STAGED_EDITS || bytes > MAX_STAGED_BYTES {
         return Err(invalid("staged overlays exceed the read's edit or byte limit"));
@@ -743,6 +743,14 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
 }
 
 fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
+    if !staged.instant_series.is_empty() {
+        if !staged.arrow_ipc.is_empty() || !staged.additions.is_empty() || !staged.retractions.is_empty() {
+            return Err(invalid("series edits cannot be mixed with row replacements"));
+        }
+        let mut overlay = Staged::default();
+        overlay.instant_series = staged.instant_series.iter().map(instant_edit).collect::<Result<_, _>>()?;
+        return Ok(overlay);
+    }
     if !staged.arrow_ipc.is_empty() {
         if !staged.additions.is_empty() || !staged.retractions.is_empty() {
             return Err(invalid("staged overlay cannot carry both protobuf rows and arrow_ipc"));
@@ -801,6 +809,12 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         },
         Wire::UnitRows(rows) => Shape::UnitRows {
             project: projection(rows.project.as_ref()),
+            limit: rows.limit,
+            after: rows.after.as_ref().map(keyset).transpose()?,
+        },
+        Wire::InstantSeries(rows) => Shape::InstantSeries {
+            ids: rows.ids.iter().map(|id| id.to_vec()).collect(),
+            prefix: rows.prefix.as_ref().map(|p| p.to_vec()),
             limit: rows.limit,
             after: rows.after.as_ref().map(keyset).transpose()?,
         },
@@ -1137,7 +1151,7 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
             Some(Shape::SpatialJoin(_) | Shape::NearestJoin(_)) => None,
-            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
+            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::InstantSeries(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let joined = match &query.shape {
             Some(Shape::SpatialJoin(join)) => join.after.as_ref(),

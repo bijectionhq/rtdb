@@ -93,7 +93,7 @@ impl AnswerErasure {
         self.add_unit_refs(&row.units, budget)
     }
 
-    fn add_unit_refs(&mut self, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
+    pub(crate) fn add_unit_refs(&mut self, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
         for unit in units {
             if self.units.insert(UnitDigest::of(unit)) {
                 budget.charge(std::mem::size_of::<UnitDigest>() as u64)?;
@@ -209,7 +209,7 @@ impl RecordedAnswer {
     fn can_record_selection(query: &Query, indexed: bool) -> bool {
         !query.predicate.every_place() && query.admits_section()
             && match &query.shape {
-                Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
+                Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
                 | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => true,
                 Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => query.staged.is_empty(),
                 Shape::Count | Shape::Aggregate { .. } =>
@@ -279,7 +279,12 @@ impl RecordedAnswer {
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
         if aggregate_page && (!Self::admits_aggregate_page(query, indexed) || footprint.is_place_selection()) { return Ok(None); }
-        let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
+        let digest = if matches!(query.shape, Shape::InstantSeries { .. }) {
+            answer.series_digest.ok_or_else(AnswerReadToken::invalid)?
+        } else {
+            let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
+            digest
+        };
         let live_summary = if matches!(answer.answer, Answer::Groups(_) | Answer::Total { .. }) {
             footprint.live_summary().map(|(section, summary)| (section.clone(), summary.clone()))
         } else {
@@ -294,7 +299,7 @@ impl RecordedAnswer {
         if let Shape::Fuse { components, .. } = &mut query.shape {
             for component in components { component.predicate = query.predicate.clone(); }
         }
-        let erasure = if matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
+        let erasure = if matches!(query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
             let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };
             erasure
         } else {
@@ -318,7 +323,7 @@ impl RecordedAnswer {
         let table = predicate.table.table_ref();
         let visibility = source.visibility_column(&table);
         let access = scope.for_table(visibility.is_some());
-        if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
+        if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
             let defined = &definitions[&predicate.table];
             let rows = self.admitted_data_rows(source, defined, budget).await?;
             for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
@@ -422,6 +427,10 @@ impl RecordedAnswer {
     }
 
     pub fn is_aggregate_page(&self) -> bool { self.aggregate_page }
+
+    pub fn agrees_series(&self, selected: &crate::read::series::Selection) -> bool {
+        matches!(self.query.shape, Shape::InstantSeries { .. }) && selected.digest == self.digest
+    }
 
     pub fn requires_local_signed_replay(&self) -> bool {
         self.aggregate_page || self.signed_vector || matches!(self.query.shape, Shape::Text { .. } | Shape::Fuse { .. })
@@ -709,7 +718,7 @@ impl RecordedAnswer {
         mut self, check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<crate::filter::Filter>)> {
         check_erasure(&self.erasure)?;
-        if !self.query.staged.is_empty() {
+        if !self.query.staged.is_empty() || matches!(self.query.shape, Shape::InstantSeries { .. }) {
             return Err(AnswerReadToken::invalid());
         }
         if let Some((section, summary)) = self.live_summary {

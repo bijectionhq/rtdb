@@ -138,6 +138,7 @@ pub enum Measure {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shape {
+    InstantSeries { ids: BTreeSet<Vec<u8>>, prefix: Option<Vec<u8>>, limit: u32, after: Option<Keyset> },
     Rows { project: Projection, order: Vec<OrderKey>, limit: u32, after: Option<Keyset> },
     Count,
     Aggregate { group_by: Vec<String>, measures: Vec<Measure> },
@@ -335,6 +336,9 @@ impl Query {
         if !self.admits_section() {
             return Err("A section position must continue the same committed read operator".into());
         }
+        if !self.is_describe() && def.instant_series != matches!(self.shape, Shape::InstantSeries { .. }) {
+            return Err("Instant series require the native series operator".into());
+        }
         self.predicate.check_read(def)?;
         if self.predicate.has_membership() && !self.staged.is_empty() {
             return Err("An indexed place set requires a committed read".into());
@@ -360,6 +364,17 @@ impl Query {
             None => Err(format!("Table {} has no index {name}", def.table)),
         };
         match &self.shape {
+            Shape::InstantSeries { ids, prefix, limit, .. } => {
+                if ids.is_empty() != prefix.is_some() || *limit > MAX_ANSWER_ROWS
+                    || ids.iter().any(|id| id.is_empty() || id.len() > crate::model::MAX_KEY_BYTES)
+                    || prefix.as_ref().is_some_and(|p| p.len() > crate::model::MAX_KEY_BYTES)
+                    || self.predicate.filter.is_some() || self.predicate.places.is_empty()
+                    || !self.predicate.families.is_empty() || self.staged.changes().next().is_some()
+                {
+                    return Err("Select explicit places and exactly one series id set or prefix within the page limit".into());
+                }
+                Ok(())
+            }
             Shape::Describe if self.predicate.every_place() && self.predicate.filter.is_none()
                 && self.predicate.valid == ValidSelect::All && self.staged.is_empty() && self.section_after.is_none() => Ok(()),
             Shape::Describe => Err("Describe selects only a table".into()),

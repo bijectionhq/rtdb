@@ -720,7 +720,7 @@ async fn read_typed_at_mode_inner(
                         uncovered_fields: defined.uncovered_fields.clone(),
                         answer: rtdb_typed::query::Answer::Rows { rows: answer_rows, resume },
                         section_footprint: None,
-                        row_erasure: erasure,
+                        series_digest: None, row_erasure: erasure,
                         count_contributors: None,
                     };
                     columnar_answers.insert(index, columnar);
@@ -1328,6 +1328,16 @@ impl OwnerSectionSource for DurableSections<'_> {
 }
 
 impl SectionSource for DurableSections<'_> {
+    fn instant_selection(&self, query: &Query, budget: &mut ReadBudget) -> Result<read::series::Selection> {
+        let version = self.cut.basis.version();
+        let head = self.head.fold();
+        head.meta.check_retained_version(version)?;
+        let label = self.visibility_column(&query.predicate.table.table_ref());
+        let masks = head.snapshot().lineage_erasures();
+        head.meta.instant_series().select_samples(query, version, self.cut.system_time,
+            self.scope.for_table(label.is_some()), label, |unit| masks.closes(&unit.0), budget)
+    }
+
     type RankedSections = LocalRankedSections<IndexSections>;
 
     fn text_statistics(
@@ -4239,7 +4249,7 @@ async fn eval_index_only_count(
         uncovered_fields: defined.uncovered_fields.clone(),
         answer: Answer::Count(count),
         section_footprint: Some(footprint),
-        row_erasure,
+        series_digest: None, row_erasure,
         count_contributors: None,
     };
     Ok((answer, query_work))
@@ -4750,7 +4760,7 @@ async fn eval_late_materialize_count(
         uncovered_fields: defined.uncovered_fields.clone(),
         answer: Answer::Count(count),
         section_footprint: Some(footprint),
-        row_erasure: None,
+        series_digest: None, row_erasure: None,
         count_contributors: None,
     };
     Ok((answer, query_work))
@@ -4901,7 +4911,7 @@ async fn eval_index_only_rows(
                 uncovered_fields: defined.uncovered_fields.clone(),
                 answer: Answer::Rows { rows: Vec::new(), resume: None },
                 section_footprint: Some(footprint),
-                row_erasure: Some(rtdb_typed::recorded_answer::AnswerErasure::default()),
+                series_digest: None, row_erasure: Some(rtdb_typed::recorded_answer::AnswerErasure::default()),
                 count_contributors: None,
             },
             col,
@@ -5173,7 +5183,7 @@ async fn eval_index_only_rows(
             uncovered_fields: defined.uncovered_fields.clone(),
             answer,
             section_footprint: Some(footprint),
-            row_erasure: Some(erasure),
+            series_digest: None, row_erasure: Some(erasure),
             count_contributors: None,
         },
         columnar,
@@ -5275,7 +5285,7 @@ async fn eval_late_materialize_rows(
                 uncovered_fields: defined.uncovered_fields.clone(),
                 answer: Answer::Rows { rows: Vec::new(), resume: None },
                 section_footprint: Some(footprint),
-                row_erasure: Some(rtdb_typed::recorded_answer::AnswerErasure::default()),
+                series_digest: None, row_erasure: Some(rtdb_typed::recorded_answer::AnswerErasure::default()),
                 count_contributors: None,
             },
             col,
@@ -5754,7 +5764,7 @@ async fn eval_late_materialize_rows(
             uncovered_fields: defined.uncovered_fields.clone(),
             answer,
             section_footprint: Some(footprint),
-            row_erasure: Some(erasure),
+            series_digest: None, row_erasure: Some(erasure),
             count_contributors: None,
         },
         columnar,

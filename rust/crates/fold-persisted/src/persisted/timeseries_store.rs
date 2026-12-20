@@ -812,6 +812,25 @@ pub struct InstantSeriesManifest {
 }
 
 impl InstantSeriesManifest {
+    pub fn select_samples(
+        &self, query: &rtdb_typed::query::Query, at: Version, time: rtdb_value::timestamp::Timestamp,
+        access: rtdb_value::labels::RowAccess<'_>, visibility: Option<&str>,
+        closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool, budget: &mut impl rtdb_typed::read::Admission,
+    ) -> Result<rtdb_typed::read::series::Selection> {
+        use rtdb_typed::read::series;
+        let mut selected = series::Series::new();
+        let table = query.predicate.table.table_ref();
+        for place in &query.predicate.places {
+            let start = InstantSeriesKey::new(table.clone(), place.clone(), Vec::new());
+            for (key, _) in self.series.range(start..).take_while(|(key, _)| key.table == table && key.place == *place) {
+                if !series::selects(query, place, &key.series_id) { continue; }
+                let live = self.live_samples(key, at, &closed)?;
+                selected.insert((place.clone(), key.series_id.clone()), live);
+            }
+        }
+        series::select(query, selected, time, access, visibility, closed, budget)
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

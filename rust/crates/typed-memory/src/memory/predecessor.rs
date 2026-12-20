@@ -511,6 +511,14 @@ impl Predecessor for PredecessorView<'_> {
         let Some(table) = table else { return Ok(conflict()); };
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
+        if matches!(query.shape, Shape::InstantSeries { .. }) {
+            if query.check(&table.def.def).is_err() || before.tables.get(name).is_none_or(|old| old.generation != table.generation) {
+                return Ok(conflict());
+            }
+            let selected = super::source::select_samples(&self.db.state, query, time, access, label, self.erased,
+                &mut rtdb_typed::workspace::Workspace::default()).map_err(invalid)?;
+            return Ok(if answer.agrees_series(&selected) { None } else { conflict() });
+        }
         let is_total = matches!(query.shape, Shape::Total { .. });
         let ordered = answer.reads_ordered_candidates(&table.def.def, access, label);
         let corpus = matches!(query.shape, Shape::Text { .. } | Shape::Fuse { .. });

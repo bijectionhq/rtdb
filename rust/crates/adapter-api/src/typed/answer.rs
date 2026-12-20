@@ -951,7 +951,7 @@ mod tests {
                 },
             },
             section_footprint: None,
-            row_erasure: None, count_contributors: None,
+            series_digest: None, row_erasure: None, count_contributors: None,
         };
         let Some(proto::answer::Answer::Nearest(wire)) =
             sealed_answer_to_wire(&answer, None, None).unwrap().answer
@@ -1064,7 +1064,7 @@ mod tests {
             uncovered_fields: BTreeSet::new(),
             answer: Answer::Rows { rows: vec![(row.clone(), origin)], resume: resume.clone() },
             section_footprint: None,
-            row_erasure: None,
+            series_digest: None, row_erasure: None,
             count_contributors: None,
         };
         let empty_holder = TypedAnswer {

@@ -255,10 +255,20 @@ fn staged_to_wire(staged: &Staged) -> Result<Option<proto::query::Staged>, Statu
     if staged.is_empty() {
         return Ok(None);
     }
+    if !staged.instant_series.is_empty() {
+        if staged.changes().next().is_some() {
+            return Err(Status::invalid_argument("series edits cannot be mixed with row replacements"));
+        }
+        return Ok(Some(proto::query::Staged {
+            instant_series: staged.instant_series.iter().map(super::instant_edit_to_wire).collect(),
+            ..Default::default()
+        }));
+    }
     let arrow_ipc = super::wire_ipc::encode_staged(staged)?;
     Ok(Some(proto::query::Staged {
         additions: Vec::new(),
         retractions: Vec::new(),
+        instant_series: Vec::new(),
         arrow_ipc,
     }))
 }
@@ -322,6 +332,12 @@ pub fn query_to_wire(
         }),
         Shape::UnitRows { project, limit, after } => q::Shape::UnitRows(q::UnitRows {
             project: projected(project),
+            limit: *limit,
+            after: after.as_ref().map(keyset_to_wire),
+        }),
+        Shape::InstantSeries { ids, prefix, limit, after } => q::Shape::InstantSeries(q::InstantSeries {
+            ids: ids.iter().cloned().map(Into::into).collect(),
+            prefix: prefix.clone().map(Into::into),
             limit: *limit,
             after: after.as_ref().map(keyset_to_wire),
         }),
