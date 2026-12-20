@@ -8726,3 +8726,57 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
     assert_eq!(db.state.instant_series, before.instant_series);
     assert_eq!(db.state.tables[&table()].rows.len(), before.tables[&table()].rows.len());
 }
+
+#[test]
+fn series_empty_and_partial_answer_guards_cover_transient_phantoms_and_the_next_page() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.instant_series = true;
+    def.valid_time = true;
+    def.indexes.clear();
+    def.columns = ["value", "label"].map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).into();
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let edit = |op| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: vec![7], key_payload: vec![7], label: b"one".to_vec(), op,
+    });
+    let put = |at| edit(Op::Put(Sample {
+        at_micros: at, value: vec![1], label: b"one".to_vec(), units: Default::default(),
+        expires_micros: None, accepted_micros: None, expires_after_micros: None,
+    }));
+    let mut query = text();
+    query.shape = Shape::InstantSeries { ids: Default::default(), prefix: Some(vec![7]), limit: 1, after: None };
+    query.predicate.valid = ValidSelect::Present(10);
+    let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
+        &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    let check = |db: &mut MemoryDatabase, time, held: AnswerObservation| {
+        let request = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    let empty = read(&db);
+    assert!(matches!(&empty.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
+    let empty = empty.recorded_answers[0].clone().unwrap();
+    apply(&mut db, 2, vec![put(5)]);
+    apply(&mut db, 3, vec![edit(Op::Point(5))]);
+    assert!(matches!(check(&mut db, 4, empty), Err(Refusal::AssertFailed { guard: 0, .. })));
+    apply(&mut db, 5, vec![put(5), put(20)]);
+    let page = read(&db);
+    assert!(matches!(&page.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) } if rows[0].0.valid.from == 5));
+    let held = page.recorded_answers[0].clone().unwrap();
+    apply(&mut db, 6, vec![put(21)]);
+    assert!(matches!(check(&mut db, 7, held.clone()), Ok(Evidence::Validated { .. })));
+    let before = db.cut().basis.version();
+    apply(&mut db, 8, vec![edit(Op::Span { from: 15, to: Some(21) })]);
+    assert!(matches!(check(&mut db, 9, held), Err(Refusal::AssertFailed { guard: 0, .. })));
+    let selection = Selection { table: table(), places: query.predicate.places.clone(), families: Default::default(),
+        filter: None, projection: ChangeProjection::Full };
+    let Changes::Page { groups, .. } = db.changes(ChangeCursor::Commit(before), None,
+        ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap() else { panic!() };
+    assert!(matches!(&groups[0].events[0].change.action,
+        ChangeAction::InstantSeries(Edit { op: Op::Span { from: 15, to: Some(21) }, .. })));
+}

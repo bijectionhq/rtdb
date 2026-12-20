@@ -808,10 +808,24 @@ impl Schema for InstantSeriesDelta {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InstantSeriesManifest {
     pub registered_tables: BTreeMap<TableRef, Version>,
+    /// Ordered transaction edits above the feed floor. Purging never renumbers a surviving event.
+    pub events: BTreeMap<Version, Vec<(u64, rtdb_typed::instant::Edit)>>,
     pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
 }
 
 impl InstantSeriesManifest {
+    pub fn record_edits(&mut self, version: Version, edits: &[rtdb_typed::instant::Edit]) {
+        if edits.is_empty() { return; }
+        self.events.insert(version, edits.iter().cloned().enumerate().map(|(i, edit)| (i as u64, edit)).collect());
+    }
+
+    pub fn purge_events(&mut self, closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool) {
+        self.events.retain(|_, events| {
+            events.retain(|(_, edit)| !matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if sample.is_erased(&closed)));
+            !events.is_empty()
+        });
+    }
+
     pub fn select_samples(
         &self, query: &rtdb_typed::query::Query, at: Version, time: rtdb_value::timestamp::Timestamp,
         access: rtdb_value::labels::RowAccess<'_>, visibility: Option<&str>,
@@ -820,13 +834,18 @@ impl InstantSeriesManifest {
         use rtdb_typed::read::series;
         let mut selected = series::Series::new();
         let table = query.predicate.table.table_ref();
-        for place in &query.predicate.places {
-            let start = InstantSeriesKey::new(table.clone(), place.clone(), Vec::new());
-            for (key, _) in self.series.range(start..).take_while(|(key, _)| key.table == table && key.place == *place) {
-                if !series::selects(query, place, &key.series_id) { continue; }
-                let live = self.live_samples(key, at, &closed)?;
-                selected.insert((place.clone(), key.series_id.clone()), live);
+        let start = InstantSeriesKey::new(table.clone(), Vec::new(), Vec::new());
+        for (key, store) in self.series.range(start..).take_while(|(key, _)| key.table == table) {
+            let place = &key.place;
+            if !series::selects(query, place, &key.series_id) { continue; }
+            budget.charge((128 + place.len() + key.series_id.len()) as u64)?;
+            for block in store.blocks().iter().filter(|block| block.created_at <= at) {
+                let decoded = block.encoded_bytes.saturating_mul(3)
+                    .saturating_add((block.row_count as u64).saturating_mul(256));
+                budget.charge(decoded)?;
             }
+            let live = self.live_samples(key, at, &closed)?;
+            selected.insert((place.clone(), key.series_id.clone()), live);
         }
         series::select(query, selected, time, access, visibility, closed, budget)
     }
@@ -836,7 +855,7 @@ impl InstantSeriesManifest {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.registered_tables.is_empty() && self.series.is_empty()
+        self.events.is_empty() && self.registered_tables.is_empty() && self.series.is_empty()
     }
 
     pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
@@ -940,6 +959,7 @@ impl InstantSeriesManifest {
             .collect();
         Self {
             registered_tables: self.registered_tables.iter().filter(|(_, at)| **at <= cut).map(|(key, at)| (key.clone(), *at)).collect(),
+            events: self.events.range(..=cut).map(|(&at, events)| (at, events.clone())).collect(),
             series,
         }
     }
@@ -947,6 +967,7 @@ impl InstantSeriesManifest {
     /// Rewinds this manifest in place to `cut` (used on in-place restore).
     pub fn rewind(&mut self, cut: Version) {
         self.registered_tables.retain(|_, at| *at <= cut);
+        self.events.retain(|at, _| *at <= cut);
         self.series.retain(|_, store| {
             store.rewind(cut);
             !store.is_empty()
@@ -955,6 +976,7 @@ impl InstantSeriesManifest {
 
     /// Compacts all blocks' retraction deltas at or below `floor` into their base roaring bitmaps.
     pub fn compact_through(&mut self, floor: Version) {
+        self.events.retain(|at, _| *at > floor);
         for store in self.series.values_mut() {
             store.compact_through(floor);
         }
@@ -1534,7 +1556,10 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
             blocks,
         });
     }
-    Ok(proto::InstantSeriesManifest { registered_tables, series })
+    let events = manifest.events.iter().flat_map(|(at, edits)| edits.iter().map(move |(ordinal, edit)| {
+        manifest_wire::FeedEdit { version: at.0, ordinal: *ordinal, edit: Some(encode_edit(edit)) }
+    })).collect();
+    Ok(proto::InstantSeriesManifest { registered_tables, series, events })
 }
 
 fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSeriesManifest> {
@@ -1557,7 +1582,16 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
             return Err(invalid("InstantSeriesManifest repeats a series key"));
         }
     }
-    Ok(InstantSeriesManifest { registered_tables, series })
+    let mut manifest = InstantSeriesManifest { registered_tables, series, events: BTreeMap::new() };
+    for event in msg.events {
+        let edit = decode_edit(event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?)?;
+        let entries = manifest.events.entry(Version(event.version)).or_default();
+        if event.version == 0 || entries.last().is_some_and(|(ordinal, _)| *ordinal >= event.ordinal) {
+            return Err(invalid("Invalid instant series feed position"));
+        }
+        entries.push((event.ordinal, edit));
+    }
+    Ok(manifest)
 }
 
 fn encode_block_entry(block: &PersistedTimeSeriesBlock) -> Result<manifest_wire::BlockEntry> {

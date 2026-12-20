@@ -317,6 +317,8 @@ message RowEvent {
     // An event position whose images were erased. Its address is the table
     // and writer receipt alone: place, id and before are empty.
     Empty erased_address = 14;
+    // All-time full interests receive every ordered point, span or put, including vacant spans.
+    InstantSeriesEdit instant_series = 16;
   }
 }
 

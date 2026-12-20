@@ -161,6 +161,13 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
                             }
                             Event::ErasedAddress(proto::Empty {})
                         }
+                        ChangeAction::InstantSeries(edit) => {
+                            if demand != &ChangeProjection::Full || !before.is_empty() || edit.table != *table
+                                || edit.place != *place || edit.series_id != *id
+                                || matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if !sample.units.is_empty())
+                            { return Err(invalid()); }
+                            Event::InstantSeries(super::instant_edit_to_wire(edit))
+                        }
                         ChangeAction::Schema => Event::Schema(proto::Empty {}),
                     };
                     (table, place.as_slice(), id.as_slice(), before, event)
@@ -352,6 +359,14 @@ fn decode_group<'p>(
             Event::Touched(_) => return Err(invalid()),
             Event::Delete(_) => ChangeAction::Delete,
             Event::Erased(_) => ChangeAction::Erased,
+            Event::InstantSeries(wire) => {
+                let edit = super::instant_edit(wire)?;
+                if demand != &ChangeProjection::Full || !event.before.is_empty() || edit.table != table
+                    || edit.place.as_slice() != event.place.as_ref() || edit.series_id.as_slice() != event.id.as_ref()
+                    || matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if !sample.units.is_empty())
+                { return Err(invalid()); }
+                ChangeAction::InstantSeries(edit)
+            }
             Event::Schema(_) => ChangeAction::Schema,
             Event::ErasedAddress(_) => {
                 if event.writer_receipt.is_none() || !event.place.is_empty() || !event.id.is_empty() || !event.before.is_empty() {
@@ -422,6 +437,31 @@ mod tests {
         let Value::Utf8(notes) = &last.columns["notes"] else { unreachable!() };
         assert_eq!(notes.as_ptr(), original);
         assert!(slot.take(&selected, b"p", b"k").is_err());
+    }
+
+    #[test]
+    fn vacant_series_span_keeps_its_half_open_extent_and_bound_address() {
+        use rtdb_typed::instant::{Edit, Op};
+        let table = TableName::new("app", "ticks").unwrap();
+        let edit = Edit { table: table.clone(), place: vec![1], series_id: vec![2], key_payload: vec![3],
+            label: vec![1], op: Op::Span { from: -10, to: Some(11) } };
+        let event: InterestChange = InterestChange {
+            interest: 7, transition: None, writer_receipt: Some(proto::ChangeWriterReceipt {
+                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
+                event_key: Bytes::from(vec![1; 32]), write_admission: None,
+            }),
+            change: HostedChange::Row(RowChange {
+                table, place: vec![1], id: vec![2], before: Vec::new(), action: ChangeAction::InstantSeries(edit),
+            }),
+        };
+        let group = ChangeGroup { at: Version(9), events: vec![event] };
+        let tables = BTreeMap::new();
+        let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &tables, |_| Some(&ChangeProjection::Full)).unwrap();
+        let mut wire = proto::RowChangePage { groups, rows, ..Default::default() };
+        assert_eq!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
+        assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Ids)).is_err());
+        wire.groups[0].events[0].id = Bytes::from_static(&[3]);
+        assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).is_err());
     }
 
     #[test]

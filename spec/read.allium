@@ -23,7 +23,7 @@
 -- Semi and anti select one left occurrence on visible existence or nonexistence respectively.
 -- Within-window offsets count emitted pairs across strategies and require authentication against both inputs by the caller.
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.
--- Instant series reads select explicit places and either an exact id set or a byte prefix at one retained cut.
+-- Instant series reads use the authorized places, families or whole table and either an exact id set or a byte prefix at one retained cut.
 -- Apply ordered staged edits, then exclude closed, expired and label-inaccessible samples before seeking.
 -- At selects the greatest remaining start at or before the probe per series, including a non-equal predecessor.
 -- Present also selects the least strictly later start, even when no predecessor exists.

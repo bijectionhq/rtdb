@@ -111,12 +111,17 @@ pub(super) fn select_samples(
 ) -> Result<rtdb_typed::read::series::Selection> {
     use rtdb_typed::read::series;
     let mut selected = series::Series::new();
-    for place in &query.predicate.places {
-        let start = (query.predicate.table.clone(), place.clone(), Vec::new());
-        for ((table, key_place, id), live) in state.instant_series.range(start..) {
-            if table != &query.predicate.table || key_place != place { break; }
-            if series::selects(query, place, id) { selected.insert((place.clone(), id.clone()), live.clone()); }
+    let start = (query.predicate.table.clone(), Vec::new(), Vec::new());
+    for ((table, key_place, id), live) in state.instant_series.range(start..) {
+        if table != &query.predicate.table { break; }
+        let place = key_place;
+        if !series::selects(query, place, id) { continue; }
+        budget.charge((128 + place.len() + id.len()) as u64)?;
+        for (_, sample) in live.values() {
+            let units = sample.units.iter().map(|unit| unit.len() + 32).sum::<usize>();
+            budget.charge((256 + units + sample.value.len() + sample.label.len()) as u64)?;
         }
+        selected.insert((place.clone(), id.clone()), live.clone());
     }
     series::select(query, selected, time, access, label, |unit| erased.contains(unit), budget)
 }

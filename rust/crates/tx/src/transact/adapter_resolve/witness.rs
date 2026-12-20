@@ -221,6 +221,16 @@ pub(super) fn answer_changed(
         let masks = view.head.snapshot().lineage_erasures();
         let selected = view.meta().instant_series().select_samples(query, view.cut.basis.version(), time,
             access, label, |unit| masks.closes(&unit.0), &mut rtdb_typed::workspace::Workspace::default())?;
+        let since = answer.witness().cut().basis.version();
+        let edits = view.meta().instant_series().events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded));
+        let visibility = view.meta().visibility(&table.table_ref());
+        for (&version, events) in edits {
+            if events.iter().any(|(_, edit)| selected.intersects(query, edit)
+                && rtdb_typed::changes::admits_series_event(edit, scope, visibility, |unit| masks.closes(&unit.0)))
+            {
+                return Ok(WitnessCheck::Checked { first: Some(version), expiry: None });
+            }
+        }
         return Ok(WitnessCheck::Checked {
             first: (!answer.agrees_series(&selected)).then(|| view.cut.basis.version()), expiry: None,
         });

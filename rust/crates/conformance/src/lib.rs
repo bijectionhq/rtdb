@@ -416,6 +416,7 @@ pub struct InterestEvents {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EventKind {
+    InstantSeries,
     Put,
     Touched,
     Delete,
@@ -432,6 +433,7 @@ impl EventKind {
             ChangeAction::Delete => Self::Delete,
             ChangeAction::Erased => Self::Erased,
             ChangeAction::ErasedAddress => Self::ErasedAddress,
+            ChangeAction::InstantSeries(_) => Self::InstantSeries,
             ChangeAction::Schema => Self::Schema,
         }
     }

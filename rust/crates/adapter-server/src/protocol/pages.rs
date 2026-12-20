@@ -135,6 +135,7 @@ async fn project_change_window<A>(
             }
         };
         let columns = if let Some((_, interest)) = keyed {
+            if tables[name].def.instant_series { return Err(Reason::InvalidRequest(proto::Empty {})); }
             let selection = &interest.rows.selection;
             selection.check_projection(&tables[name].def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             let mut columns = Some(std::collections::BTreeSet::new());
@@ -219,6 +220,7 @@ async fn project_change_window<A>(
             };
             let change = match &touch.change {
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::InstantSeries(edit) => row_change(ChangeAction::InstantSeries(edit.clone()), &mut defaults)?,
                 AdapterChange::ErasedDelete => row_change(ChangeAction::ErasedAddress, &mut defaults)?,
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }

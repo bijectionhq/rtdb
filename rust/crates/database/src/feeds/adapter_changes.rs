@@ -32,6 +32,7 @@ use {
 /// What a key's touch did at its position.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterChange {
+    InstantSeries(rtdb_typed::instant::Edit),
     /// A put of the row version stored with these cells over `valid`.
     Put { cells: StructFields<Value>, valid: Interval },
     Delete,
@@ -581,6 +582,18 @@ fn local_slot_frontier(
 ) -> Option<EventPosition> {
     let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
     if first > through { return None; }
+    let manifest = index.instant_series();
+    if manifest.is_instant_series_table(&request.table) {
+        let mut positions = manifest.events.range(Version(first)..=Version(through))
+            .flat_map(|(&at, edits)| edits.iter().filter_map(move |(ordinal, edit)| {
+                if edit.table.table_ref() != request.table { return None; }
+                let address = rtdb_value::place::row_key(&edit.place, &edit.series_id);
+                let key = change_event_key(&request.table, ChangeEventOrder::Writer(*ordinal), &[b"instant", &address]);
+                request.retains_event(at.0, key).then_some(EventPosition { at, key })
+            }));
+        let last = positions.nth(requested.max(1))?;
+        return positions.next().map(|_| last);
+    }
     let mut positions = index.row_addresses(Version(first)..=Version(through)).flat_map(|commit| {
         let at = commit.version();
         let slots = commit.local_writer_slots().unwrap_or_default();
@@ -713,6 +726,36 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head.check_erasure_pending(from, &[table.clone()]).await?;
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
+    let manifest = head.fold().meta.instant_series();
+    if manifest.is_instant_series_table(table) {
+        if cells.is_some() || request.columns.as_ref().is_some_and(|columns| !columns.is_empty()) {
+            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
+        }
+        let mut touches = Vec::new();
+        let masks = head.fold().snapshot().lineage_erasures();
+        for (&version, edits) in manifest.events.range(Version(after)..=Version(through)) {
+            if !includes(version.0) { continue; }
+            let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(current.basis.database_id(), version.0));
+            for (ordinal, edit) in edits {
+                if edit.table.table_ref() != *table
+                    || !rtdb_typed::changes::admits_series_event(edit, scope, visibility, |unit| masks.closes(&unit.0))
+                { continue; }
+                let key = rtdb_value::place::row_key(&edit.place, &edit.series_id);
+                if !ranges.iter().any(|(lo, hi)| lo <= &key && hi.as_ref().is_none_or(|end| end.is_empty() || &key < end)) {
+                    continue;
+                }
+                let event_key = change_event_key(table, ChangeEventOrder::Writer(*ordinal), &[b"instant", &key]);
+                if !request.retains_event(version.0, event_key) || !within_frontier(version.0, event_key) { continue; }
+                charge_touch(budget, &key, rtdb_typed::changes::series_event_bytes(edit))?;
+                touches.push(AdapterTouch {
+                    at: version.0, event_key, key, change: AdapterChange::InstantSeries(edit.clone()),
+                    admission: None, before: Vec::new(), masked_before: false, transition_cut: None,
+                    visible: true, withheld: false, latest_erasure: None,
+                });
+            }
+        }
+        return Ok(touches);
+    }
     let mut pending = PendingTouches::new(budget, &request.scope);
     let budget = &mut *pending.budget;
     let mut scratch = budget.projection()?;
@@ -938,6 +981,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let mut visible = match &change {
             AdapterChange::Put { .. } => readable(head, table, event, scope),
             AdapterChange::ErasedImage | AdapterChange::ErasedDelete => admits_marker(),
+            AdapterChange::InstantSeries(_) => unreachable!("ordinary row history"),
             AdapterChange::ErasedRemoval => true,
             AdapterChange::Delete => readable_address(head, table, key, event.system_from, recorded_position(event), scope),
             AdapterChange::Erase { .. } => {

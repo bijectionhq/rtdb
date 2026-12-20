@@ -21,6 +21,14 @@
 -- A fence claim requires the current open's enrollment and a folded tag naming the exact lineage of its key.
 -- Fence refusals retain their typed identity across wire hops.
 -- Missing enrollment, a rebuilt or temporarily behind lineage register, and an unavailable fence register can be retried.
+-- An instant-series recorded answer binds the full visible selection at the read cut before pagination.
+-- Re-evaluate the ordered overlay and visibility at the transaction predecessor and compare sample versions as well as payloads.
+-- Even if the final answer agrees, a visible intervening extent intersecting the dependency rejects the guard.
+-- At covers the predecessor through the probe, starting at negative infinity on vacancy.
+-- Present extends that interval through the first later visible sample or to positive infinity on vacancy.
+-- Ordered change delivery retains point and half-open span edits even on empty input, with stable commit-local ordinals through purge.
+-- Full interests receive the admitted edit without unit identities and id-only interests receive a touch.
+-- Refuse keyed lanes, filters and column projections on native series.
 -- A sealed EmptyRange witness authenticates a retained absence interval on one owner.
 -- An ordered Witnessed guard judges the exact signed index range from the answering cut through the predecessor.
 -- A later matching occurrence invalidates the guard even if another commit has removed it.

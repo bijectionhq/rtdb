@@ -40,6 +40,12 @@ message InstantSeriesManifest {
   }
   repeated TableName registered_tables = 1;
   repeated SeriesEntry series = 2;
+  message FeedEdit {
+    uint64 version = 1;
+    uint64 ordinal = 2;
+    InstantSeriesEdit edit = 3;
+  }
+  repeated FeedEdit events = 9;
 }
 
 // Durable WAL / log-fold delta for MVCC instant-series catalog mutations.

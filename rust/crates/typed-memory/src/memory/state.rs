@@ -248,6 +248,18 @@ impl State {
                 }
             }
         }
+        for write in writes {
+            if let Write::InstantSeries(edit) = write {
+                let table = self.tables.get(&edit.table).ok_or(Refusal::EvidenceUnavailable)?;
+                feed.push(StoredChange {
+                    removal: Default::default(), visibility: table.visibility.clone(), column_coordinates: Default::default(),
+                    change: RowChange {
+                        table: edit.table.clone(), place: edit.place.clone(), id: edit.series_id.clone(),
+                        before: Vec::new(), action: ChangeAction::InstantSeries(edit.clone()),
+                    },
+                });
+            }
+        }
         for (key, entries) in delta.iter() {
             self.sections.entry(key.clone()).or_default().apply(entries);
         }

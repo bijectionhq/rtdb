@@ -17,7 +17,7 @@ pub type Series = BTreeMap<(Vec<u8>, Vec<u8>), Timeline>;
 
 pub fn selects(query: &Query, place: &[u8], id: &[u8]) -> bool {
     let Shape::InstantSeries { ids, prefix, .. } = &query.shape else { return false };
-    query.predicate.places.contains(place) && prefix.as_ref().map_or_else(|| ids.contains(id), |p| id.starts_with(p))
+    query.predicate.admits_place(place) && prefix.as_ref().map_or_else(|| ids.contains(id), |p| id.starts_with(p))
 }
 
 pub struct Selection {
@@ -46,6 +46,10 @@ pub fn select(
     let mut overlays = BTreeMap::<_, Reduction>::new();
     let mut erasure = AnswerErasure::default();
     for edit in &query.staged.instant_series {
+        if edit.table != query.predicate.table || !query.predicate.admits_place(&edit.place) {
+            return Err(invalid_predicate("Series edits must belong to the selected table and places"));
+        }
+        budget.charge((crate::changes::series_event_bytes(edit) as u64).saturating_mul(2))?;
         if let crate::instant::Op::Put(sample) = &edit.op {
             if sample.is_erased(&closed) { return Err(invalid_predicate("A staged series unit is closed")); }
             erasure.add_unit_refs(&sample.units, budget)?;
@@ -87,6 +91,34 @@ pub fn select(
 }
 
 impl Selection {
+    /// Compare the retained edit interval too. Inserting a nearer predecessor and
+    /// retracting it again must not pass merely because the final digest agrees.
+    pub fn intersects(&self, query: &Query, edit: &crate::instant::Edit) -> bool {
+        use crate::instant::Op;
+        if edit.table != query.predicate.table || !selects(query, &edit.place, &edit.series_id) { return false; }
+        let (lo, hi) = match &edit.op {
+            Op::Put(sample) => (sample.at_micros, sample.at_micros.checked_add(1)),
+            Op::Point(t) => (*t, t.checked_add(1)),
+            Op::Span { from, to } => (*from, *to),
+        };
+        let (from, to) = match query.predicate.valid {
+            ValidSelect::All => return true,
+            ValidSelect::Overlaps(window) => (window.from, window.to),
+            ValidSelect::At(t) | ValidSelect::Present(t) => {
+                let key = (&edit.place, &edit.series_id);
+                let start = self.rows.partition_point(|(row, _)| (&row.place, &row.id) < key);
+                let mut from = i64::MIN;
+                let mut to = if matches!(query.predicate.valid, ValidSelect::At(_)) { t.checked_add(1) } else { None };
+                for (row, _) in self.rows[start..].iter().take_while(|(row, _)| (&row.place, &row.id) == key) {
+                    if row.valid.from <= t { from = row.valid.from; }
+                    else { to = row.valid.from.checked_add(1); }
+                }
+                (from, to)
+            }
+        };
+        hi.is_none_or(|end| from < end) && to.is_none_or(|end| lo < end)
+    }
+
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {
         let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { unreachable!() };
         let binding = (&query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),

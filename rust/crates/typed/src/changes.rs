@@ -241,6 +241,7 @@ pub struct RowChange<Image = Row> {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ChangeAction<Image = Row> {
+    InstantSeries(crate::instant::Edit),
     Put(Image),
     Touched,
     Delete,
@@ -250,6 +251,24 @@ pub enum ChangeAction<Image = Row> {
     Schema,
 }
 
+pub fn series_event_bytes(edit: &crate::instant::Edit) -> usize {
+    let payload = match &edit.op {
+        crate::instant::Op::Put(sample) => sample.value.len() + sample.label.len()
+            + sample.units.iter().map(|unit| unit.len() + 32).sum::<usize>(),
+        crate::instant::Op::Point(_) | crate::instant::Op::Span { .. } => 0,
+    };
+    128 + edit.table.schema.len() + edit.table.name.len() + edit.place.len() + edit.series_id.len()
+        + edit.key_payload.len() + edit.label.len() + payload
+}
+
+pub fn admits_series_event(edit: &crate::instant::Edit, scope: &rtdb_value::labels::ReaderScope,
+    visibility: Option<&rtdb_value::labels::Visibility>, closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool,
+) -> bool {
+    let label = visibility.map(|v| if v.column == crate::model::PLACE { edit.place.as_slice() } else { edit.label.as_slice() });
+    scope.for_table(visibility.is_some()).admits(label)
+        && !matches!(&edit.op, crate::instant::Op::Put(sample) if sample.is_erased(closed))
+}
+
 impl<Image> RowChange<Image> {
     /// Point changes can be applied as a whole-row replacement or removal.
     pub fn coalescing_key(&mut self) -> Option<Vec<u8>> {
@@ -257,7 +276,7 @@ impl<Image> RowChange<Image> {
         match self.action {
             ChangeAction::Put(_) | ChangeAction::Touched | ChangeAction::Delete | ChangeAction::Erased =>
                 Some(rtdb_value::place::row_key(&self.place, &self.id)),
-            ChangeAction::ErasedAddress | ChangeAction::Schema => None,
+            ChangeAction::InstantSeries(_) | ChangeAction::ErasedAddress | ChangeAction::Schema => None,
         }
     }
 
@@ -312,6 +331,7 @@ impl<Image> RowChange<Image> {
             table: self.table.clone(), place: self.place.clone(), id: self.id.clone(),
             before: self.before.iter().collect(),
             action: match &self.action {
+                ChangeAction::InstantSeries(edit) => ChangeAction::InstantSeries(edit.clone()),
                 ChangeAction::Put(row) => ChangeAction::Put(row),
                 ChangeAction::Touched => ChangeAction::Touched,
                 ChangeAction::Delete => ChangeAction::Delete,
@@ -341,6 +361,11 @@ impl<Image: Borrow<Row>> RowChange<Image> {
     ) -> Result<Option<RowChange<Output>>> {
         let incomplete = || Anomaly::from_code(Kind::NotFound(NotFoundKind::IncompleteHistory).code(),
             "A projected change lacks required image evidence");
+        if matches!(self.action, ChangeAction::InstantSeries(_)) && (valid != ValidSelect::All
+            || selection.filter.is_some() || matches!(selection.projection, ChangeProjection::Columns(_)))
+        {
+            return Err(incomplete());
+        }
         if masked_before && matches!(selection.projection, ChangeProjection::Columns(_))
             && selection.table == self.table && selection.admits_place(&self.place)
         {
@@ -380,6 +405,11 @@ impl<Image: Borrow<Row>> RowChange<Image> {
             table: change.table, place: change.place, id: change.id,
             before: change.before.into_iter().map(&mut project).collect::<Result<_>>()?,
             action: match change.action {
+                ChangeAction::InstantSeries(_) if selection.projection == ChangeProjection::Ids => ChangeAction::Touched,
+                ChangeAction::InstantSeries(mut edit) => {
+                    if let crate::instant::Op::Put(sample) = &mut edit.op { sample.units.clear(); }
+                    ChangeAction::InstantSeries(edit)
+                }
                 ChangeAction::Put(row) => ChangeAction::Put(project(row)?),
                 ChangeAction::Touched => ChangeAction::Touched,
                 ChangeAction::Delete => ChangeAction::Delete,

@@ -368,10 +368,10 @@ impl Query {
                 if ids.is_empty() != prefix.is_some() || *limit > MAX_ANSWER_ROWS
                     || ids.iter().any(|id| id.is_empty() || id.len() > crate::model::MAX_KEY_BYTES)
                     || prefix.as_ref().is_some_and(|p| p.len() > crate::model::MAX_KEY_BYTES)
-                    || self.predicate.filter.is_some() || self.predicate.places.is_empty()
-                    || !self.predicate.families.is_empty() || self.staged.changes().next().is_some()
+                    || self.predicate.filter.is_some() || self.staged.changes().next().is_some()
+                    || matches!(self.predicate.valid, ValidSelect::Overlaps(window) if window.to.is_some_and(|to| to <= window.from))
                 {
-                    return Err("Select explicit places and exactly one series id set or prefix within the page limit".into());
+                    return Err("Select exactly one series id set or prefix within the page limit".into());
                 }
                 Ok(())
             }

@@ -187,6 +187,9 @@ impl IndexedChangeWindow {
 
 impl Selection {
     pub fn check_projection(&self, def: &TableDef) -> Result<()> {
+        if def.instant_series && (self.filter.is_some() || matches!(self.projection, ChangeProjection::Columns(_))) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Series changes require an unfiltered full or ids selection"));
+        }
         self.projection.check(def)?;
         if matches!(self.projection, ChangeProjection::Columns(_)) && let Some(filter) = &self.filter {
             filter.check(def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;

@@ -961,7 +961,10 @@ impl MemoryDatabase {
                 }))),
         };
         let def = self.state.tables.get(&rows.table).map(|table| &table.def.def);
-        if matches!(rows.projection, ChangeProjection::Columns(_)) {
+        if def.is_some_and(|def| def.instant_series) && (valid != ValidSelect::All || matches!(selection, FeedSelection::Keyed(..))) {
+            return Err(invalid());
+        }
+        if def.is_some_and(|def| def.instant_series) || matches!(rows.projection, ChangeProjection::Columns(_)) {
             rows.check_projection(def.ok_or_else(|| read::unknown_table(&rows.table))?)?;
         }
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
@@ -1368,6 +1371,9 @@ fn change_bytes(change: &RowChange) -> usize {
     let mut bytes = change.before.iter().fold(envelope.saturating_add(address), |bytes, row| {
         bytes.saturating_add(row.charged_bytes())
     });
+    if let ChangeAction::InstantSeries(edit) = &change.action {
+        bytes = bytes.saturating_add(rtdb_typed::changes::series_event_bytes(edit));
+    }
     if let ChangeAction::Put(after) = &change.action {
         bytes = bytes.saturating_add(after.charged_bytes());
     }
@@ -1390,6 +1396,7 @@ impl StoredChange {
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
         let (mut change, ended) = self.masked(erased, admitted);
         let visible = match &change.action {
+            ChangeAction::InstantSeries(edit) => rtdb_typed::changes::admits_series_event(edit, scope, visibility, |unit| erased.contains(unit)),
             ChangeAction::Put(row) => admitted(row),
             ChangeAction::Delete | ChangeAction::Erased => ended || access == RowAccess::All
                 || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place)))
@@ -1433,6 +1440,13 @@ impl StoredChange {
     /// Drops what the closed units mask from the retained change and keeps how it is shown.
     fn purge(&mut self, erased: &BTreeSet<UnitDigest>) {
         match &self.change.action {
+            ChangeAction::InstantSeries(edit) if matches!(&edit.op, rtdb_typed::instant::Op::Put(sample)
+                if sample.is_erased(|unit| erased.contains(unit))) => {
+                self.change.action = ChangeAction::ErasedAddress;
+                self.change.before.clear();
+                self.change.id.clear();
+                self.change.place.clear();
+            }
             ChangeAction::Put(row) if row_erased(row, erased) => {
                 self.change.action = ChangeAction::Erased;
                 self.change.before.clear();
