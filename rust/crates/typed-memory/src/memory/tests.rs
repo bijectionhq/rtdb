@@ -5788,11 +5788,11 @@ fn a_cursor_enrollment_is_charged_to_its_account_and_refused_by_its_quota_before
     let after = ChangeCursor::Commit(Version(1));
     let census = rtdb_history::history_pin::PinAccount::of(b"census", 1);
     db.enroll_cursor(after, 1, b"reader", Timestamp(3), Some(census)).unwrap();
-    let refused = db.enroll_cursor(after, 2, b"reader", Timestamp(3), Some(census))
+    let refused = db.enroll_cursor(after, 2, b"reader", Timestamp(4), Some(census))
         .err().expect("The second cursor exceeds the census quota");
     assert_eq!(rtdb_history::history_pin::refused_account(&refused), Some(census.id), "the account's quota refuses, naming the account");
     assert_eq!(rtdb_history::history_pin::refused_class(&refused), None, "the read class is not what refused");
-    db.enroll_cursor(after, 3, b"reader", Timestamp(3), Some(rtdb_history::history_pin::PinAccount::of(b"query", 1))).unwrap();
+    db.enroll_cursor(after, 3, b"reader", Timestamp(5), Some(rtdb_history::history_pin::PinAccount::of(b"query", 1))).unwrap();
 }
 
 #[test]
@@ -8443,8 +8443,8 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     }), account: Some(account) };
     let id = db.id;
     let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable };
-    db.pin_feed(hold(1), b"holder", armed(2), Timestamp(1)).unwrap();
-    db.pin_feed(hold(2), b"holder", PinTerms { account: None, ..armed(3) }, Timestamp(1)).unwrap();
+    db.pin_feed(hold(1), b"holder", armed(2), Timestamp(2)).unwrap();
+    db.pin_feed(hold(2), b"holder", PinTerms { account: None, ..armed(3) }, Timestamp(3)).unwrap();
 
     let unbounded = Submit {
         fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
@@ -8453,21 +8453,21 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     let bounded = Submit { within: Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(50))), ..unbounded.clone() };
     assert!(db.within_arm_fence(&[4; 32], &perpetual_key(2), Some(Timestamp(50))));
     assert!(!db.within_arm_fence(&[4; 32], &perpetual_key(2), None), "an armed key is ordered only within its arm's fence");
-    db.submit(&bounded, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2)).unwrap();
+    db.submit(&bounded, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)).unwrap();
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_none()),
         "the application records its placement");
 
     let mut release = armed(4);
     release.settling.as_mut().unwrap().on = SettlesOn::Commit;
-    assert!(db.pin_feed(hold(9), b"holder", release, Timestamp(2)).is_err());
-    db.pin_feed(hold(1), b"holder", release, Timestamp(2)).unwrap();
+    assert!(db.pin_feed(hold(9), b"holder", release, Timestamp(5)).is_err());
+    db.pin_feed(hold(1), b"holder", release, Timestamp(6)).unwrap();
     let mut competing = release;
     competing.settling.as_mut().unwrap().fence = Timestamp(49);
-    assert!(db.pin_feed(hold(1), b"holder", competing, Timestamp(2)).is_err());
+    assert!(db.pin_feed(hold(1), b"holder", competing, Timestamp(7)).is_err());
     competing.settling.as_mut().unwrap().request = settling_key(b"other");
-    assert!(db.pin_feed(hold(1), b"holder", competing, Timestamp(2)).is_err());
-    db.pin_feed(hold(1), b"holder", release, Timestamp(2)).unwrap();
-    db.pin_feed(hold(3), b"holder", armed(4), Timestamp(2)).unwrap();
+    assert!(db.pin_feed(hold(1), b"holder", competing, Timestamp(8)).is_err());
+    db.pin_feed(hold(1), b"holder", release, Timestamp(9)).unwrap();
+    db.pin_feed(hold(3), b"holder", armed(4), Timestamp(10)).unwrap();
     let absent = Guard::Absent { predicate: Predicate {
         table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
     } };
@@ -8479,17 +8479,17 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
         }),
         ..bounded
     };
-    assert!(matches!(db.submit(&conditional, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
+    assert!(matches!(db.submit(&conditional, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(11)),
         Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_none()),
         "the fallback keeps the predecessor");
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 3)).is_none(), "the fallback frees the primary placement");
 
     assert_eq!(charged(&db), 1);
-    assert!(matches!(db.submit(&conditional, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)),
+    assert!(matches!(db.submit(&conditional, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(12)),
         Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
     let ordinary = PinTerms { account: Some(account), settling: None };
-    assert_eq!(refused_account(&db.pin_feed(hold(8), b"holder", ordinary, Timestamp(4)).unwrap_err()), Some(account.id));
+    assert_eq!(refused_account(&db.pin_feed(hold(8), b"holder", ordinary, Timestamp(13)).unwrap_err()), Some(account.id));
 
     db.refuse_pin_request(&[4; 32], &perpetual_key(3));
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 2)).is_none(), "a definite refusal frees its placement");
@@ -8497,7 +8497,7 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
         fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(2, "bob", b"unit/bob")],
     };
-    assert_eq!(db.submit(&retry, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)), Err(Refusal::KeyConflict),
+    assert_eq!(db.submit(&retry, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(14)), Err(Refusal::KeyConflict),
         "no later attempt under the fenced key applies");
     db.witness_time(Timestamp(50));
     assert!(db.pin_feed(hold(1), b"holder", armed(2), Timestamp(51)).is_err(),
