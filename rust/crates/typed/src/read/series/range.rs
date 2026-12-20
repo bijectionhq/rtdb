@@ -311,6 +311,32 @@ mod tests {
     }
 
     #[test]
+    fn shared_units_are_checked_once_and_staged_origins_survive_composition() {
+        let mut index = Index::default();
+        for at in 0..256 { index.put(Version(7), &sample(at)); }
+        let visits = std::cell::Cell::new(0);
+        let mut budget = Workspace::unlimited();
+        let held = index.cover(0, 255, Timestamp(5), RowAccess::All, None, &[], |_| {
+            visits.set(visits.get() + 1);
+            false
+        }, &mut AnswerErasure::default(), &mut budget).unwrap().unwrap();
+        assert_eq!(visits.get(), 1);
+        assert_eq!(budget.charged(), std::mem::size_of::<UnitDigest>() as u64);
+
+        let mut staged = Stream::default();
+        for at in 0..256 {
+            staged.push(if at == 255 { Version(0) } else { Version(7) }, &sample(at));
+        }
+        let staged = digest(staged);
+        assert_ne!(digest(held), staged);
+        let mut overlay = index.clone();
+        overlay.apply(Version(0), &Op::Point(255));
+        overlay.apply(Version(0), &Op::Put(sample(255)));
+        assert_eq!(digest(cover(&overlay, 0, 255)), staged);
+        assert_eq!(digest(cover(&index, 0, 254)), digest(cover(&overlay, 0, 254)));
+    }
+
+    #[test]
     fn unseen_closure_expiry_and_labels_require_fallback_before_custody() {
         let mut index = Index::default();
         index.put(Version(1), &sample(0));
