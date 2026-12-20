@@ -225,6 +225,9 @@ impl PageTest {
     /// `columns` is a page's column metadata; an empty summary conservatively matches, while a summarized page
     /// missing the tested root column satisfies no test.
     pub fn matches(&self, columns: &LeafStatistics<'_>) -> Result<bool> {
+        if rtdb_effects::buggify!("query_scan.page_metadata.bypass_leaf_prune", 100_000) {
+            return Ok(true);
+        }
         Ok(match self {
             Self::Always => true,
             Self::Never => false,
@@ -302,6 +305,9 @@ impl PageTest {
     /// conservatively returns `true` whenever the zone map does not summarize the tested column.
     pub fn matches_zone_map(&self, zm: &PageZoneMap, salt: &[u8; 32]) -> bool {
         if zm.is_empty() { return false; }
+        if rtdb_effects::buggify!("query_scan.page_metadata.bypass_zone_map_prune", 100_000) {
+            return true;
+        }
         match self {
             Self::Always | Self::Bound { .. } | Self::ByteRange { .. } | Self::Presence { .. } => true,
             Self::Never => false,
@@ -371,6 +377,9 @@ pub fn summarize_headers(headers: impl IntoIterator<Item = EventHeader>) -> Opti
     result
 }
 pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafStatistics<'_>) -> bool {
+    if rtdb_effects::buggify!("query_scan.page_metadata.bypass_not_null_prune", 120_000) {
+        return true;
+    }
     let [Expr::Unary { op: UnaryOp::IsNotNull, expr }] = scan.predicates.as_slice() else {
         return true;
     };

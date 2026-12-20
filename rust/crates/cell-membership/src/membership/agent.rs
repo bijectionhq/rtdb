@@ -113,7 +113,12 @@ impl MembershipConfig {
     }
 
     pub fn heartbeat_interval(self) -> Duration {
-        (self.ttl / 3).max(Duration::from_millis(100))
+        let divisor = if rtdb_effects::buggify!("cell_membership.agent.early_heartbeat_renew", 120_000) {
+            6
+        } else {
+            3
+        };
+        (self.ttl / divisor).max(Duration::from_millis(100))
     }
 }
 
@@ -250,6 +255,9 @@ impl MembershipAgent {
     /// - A transport error leaves renewal retrying and enters [`PresenceState::Lapsed`] once
     ///   `expires_at_millis` passes.
     pub async fn renew_once(&self) -> PresenceState {
+        if rtdb_effects::buggify!("cell_membership.agent.yield_before_renew", 100_000) {
+            rtdb_effects::yield_now().await;
+        }
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let current = RenewState::from(self.state());
         let Some((last_tag, prior_expiry)) = plan_renew(&current) else {

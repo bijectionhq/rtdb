@@ -75,6 +75,7 @@ pub(crate) fn control_expression(
     options: &PrepareOptions,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Expr> {
+    let _recheck = rtdb_effects::buggify!("sql.bind.recheck_control_expression", 100_000);
     struct ScalarCatalog;
     impl Catalog for ScalarCatalog {
         fn default_database(&self) -> &str {

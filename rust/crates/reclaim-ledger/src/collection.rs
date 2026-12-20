@@ -1243,6 +1243,9 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
+            if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_cas", 100_000) {
+                rtdb_effects::yield_now().await;
+            }
             let observed = self.store.get_tagged(&key).await?;
             let current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
             let (next, answer) = edit(&current);
@@ -1309,6 +1312,9 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
+            if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_cas", 100_000) {
+                rtdb_effects::yield_now().await;
+            }
             let observed = self.store.get_tagged(&key).await?;
             let mut current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
             let held = (current.epoch == epoch).then_some(current.first_split_scan).flatten();
@@ -1537,6 +1543,9 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
+            if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_cas", 100_000) {
+                rtdb_effects::yield_now().await;
+            }
             let observed = self.store.get_tagged(&key).await?;
             let current = observed.as_ref().map(|(bytes, _)| SegmentDropSenders::decode(bytes)).transpose()?;
             let first = match (current, request) {
@@ -1544,7 +1553,7 @@ impl<'a> CollectionRecords<'a> {
                 (Some(SegmentDropSenders::Refused), SegmentDropRequest::Retry) => return Ok(SegmentDropSend::Refused),
                 (None, SegmentDropRequest::Fresh)
                 | (Some(SegmentDropSenders::Refused), SegmentDropRequest::Fresh | SegmentDropRequest::Admitted) => {
-                    Some(Uuid::new_v4())
+                    Some(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))
                 }
                 _ => None,
             };
@@ -2467,10 +2476,16 @@ impl<'a> CollectionRecords<'a> {
     // --- Tombstone (create-only, one disposal-started fact) ---
 
     pub async fn write_tombstone(&self, database: Uuid, parent: Option<Uuid>, ending: DisposalEnd) -> Result<()> {
+        if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_tombstone", 120_000) {
+            rtdb_effects::yield_now().await;
+        }
         self.raise_held_answer_floor(database, u64::MAX).await?;
         let bytes = serde_json::to_vec(&DisposalAdmission { parent, ending }).map(Bytes::from)
             .map_err(|_| malformed_disposal())?;
-        let key = CollectionKey::Tombstone { database, version: Uuid::new_v4() }.encode()?;
+        let key = CollectionKey::Tombstone {
+            database,
+            version: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
+        }.encode()?;
         match self.store.create(&key, bytes).await? {
             CreateOutcome::Created(_) => Ok(()),
             CreateOutcome::Occupied => Err(StorageError::ConflictingObject(key.to_string()).into()),
@@ -2479,6 +2494,9 @@ impl<'a> CollectionRecords<'a> {
 
     /// Reads all tombstones for `database`. Refuses any unknown or malformed key under its tombstone prefix.
     pub async fn tombstones(&self, database: Uuid) -> Result<Vec<Tombstone>> {
+        if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_tombstones_read", 120_000) {
+            rtdb_effects::yield_now().await;
+        }
         let prefix = ObjectKey::new(Self::tombstone_prefix(database))?;
         let mut observed = Vec::new();
         for listed in self.store.list(Some(&prefix)).await? {
@@ -2554,6 +2572,9 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
+            if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_cas", 100_000) {
+                rtdb_effects::yield_now().await;
+            }
             let observed = self.store.get_tagged(&key).await?;
             match &observed {
                 None => {

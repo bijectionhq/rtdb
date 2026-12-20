@@ -99,7 +99,15 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> SubmitOrder {
-        let turn = match self.retry_route(principal, &request.retry_key, None) {
+        if self.check_fault("submit").is_err() {
+            return SubmitOrder::Refused(Refusal::EvidenceUnavailable);
+        }
+        let route = self.retry_route(principal, &request.retry_key, None);
+        if rtdb_effects::buggify!("typed_memory.submissions.recheck_retry_route", 150_000) {
+            let recheck = self.retry_route(principal, &request.retry_key, None);
+            debug_assert_eq!(route, recheck);
+        }
+        let turn = match route {
             RetryRoute::Expired => return SubmitOrder::Refused(Refusal::KeyExpired),
             RetryRoute::Retained => return self.replay_ordered(request, principal, visibility, cover),
             RetryRoute::Fresh => match self.reservations.admit(self.id, principal, order.attempt, time) {
@@ -228,7 +236,11 @@ impl MemoryDatabase {
             self.binding_proposal_window.map(|(window, skew)| (time, window, skew)),
         );
         let erased = family.closed_units(id);
-        let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let reflected = if rtdb_effects::buggify!("typed_memory.submissions.force_reflect_carries", 150_000) {
+            Cow::Owned(family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?.into_owned())
+        } else {
+            family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?
+        };
         let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time, principal, time)?;
         let resolution = loop {
             let verdict = SubmitJudge::judge_at_with_fences(

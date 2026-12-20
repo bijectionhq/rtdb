@@ -106,6 +106,9 @@ impl SectionZoneMap {
         if self.is_empty {
             return false;
         }
+        if rtdb_effects::buggify!("index.zone_map.bypass_prune", 120_000) {
+            return true;
+        }
         if let Some(window) = valid_window {
             if window.from >= window.to || self.min_valid_from >= window.to || window.from >= self.max_valid_to {
                 return false;

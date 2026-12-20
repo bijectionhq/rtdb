@@ -217,6 +217,9 @@ impl MaskingMarks {
 
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
     pub async fn leased(&self, db: Uuid) -> Result<MaskingMark> {
+        if rtdb_effects::buggify!("erase_ledger.mask.bypass_lease_cache", 120_000) {
+            return self.fresh(db).await;
+        }
         let held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&db).copied();
         match held.filter(|(_, until)| self.clock.now() < *until) {
             Some((mark, _)) => Ok(mark),
@@ -250,6 +253,9 @@ impl MaskingMarks {
     /// The positions a purge may act on and whether a prepared suffix still needs publication.
     /// Take the mark before listing, so a concurrent preparation cannot become a purge target.
     pub async fn purge_positions(&self, store: &UnitStore, issuer: Uuid) -> Result<(Vec<u64>, bool)> {
+        if rtdb_effects::buggify!("erase_ledger.purge.yield_before_scan", 120_000) {
+            rtdb_effects::yield_now().await;
+        }
         let mark = self.read(issuer).await?;
         let (retired, positions) = retained_positions(store, &self.domain, issuer).await?;
         let count = positions.len();

@@ -112,6 +112,9 @@ impl RoutedIngress {
         remote: Option<SocketAddr>, fence: Arc<StreamEgress>,
     ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
+            if rtdb_effects::buggify!("adapter_server.ingress.yield_before_forward", 100_000) {
+                rtdb_effects::yield_now().await;
+            }
             let now = self.effects.wall().now().to_system_time().ok_or_else(|| unavailable_status("The cell clock is outside the certificate time range", RefusalEffect::NotApplied))?;
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;

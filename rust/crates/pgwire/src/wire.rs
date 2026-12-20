@@ -55,6 +55,9 @@ impl<R: AsyncRead + Unpin> Reader<R> {
     }
     pub async fn startup(&mut self, extra: usize) -> Result<Frame> { self.body(0, STARTUP_LIMIT + extra).await }
     async fn body(&mut self, tag: u8, limit: usize) -> Result<Frame> {
+        if rtdb_effects::buggify!("pgwire.wire.yield_before_read", 100_000) {
+            rtdb_effects::yield_now().await;
+        }
         let length = self.input.read_i32().await.map_err(network)?;
         let length = usize::try_from(length).ok().and_then(|n| n.checked_sub(4)).filter(|n| *n <= limit).ok_or_else(|| protocol("Invalid message length"))?;
         // The frame charges its body; a decoder charges whatever it builds from it.
@@ -95,7 +98,11 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     pub async fn send(&mut self, tag: u8, body: &[u8]) -> Step<()> {
         self.send_header(tag, body.len()).await?;
-        self.output.write_all(body).await.map_err(delivery)
+        self.output.write_all(body).await.map_err(delivery)?;
+        if rtdb_effects::buggify!("pgwire.wire.flush_after_frame", 120_000) {
+            self.flush().await?;
+        }
+        Ok(())
     }
     pub async fn copy_data_parts<'a>(&mut self, body_len: usize, parts: impl Iterator<Item = &'a [u8]> + Send) -> Step<()> {
         self.send_header(b'd', body_len).await?;

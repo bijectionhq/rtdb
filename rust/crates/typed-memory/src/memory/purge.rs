@@ -222,7 +222,11 @@ impl Family {
     }
 
     pub(super) fn reflect<'s>(&self, id: DatabaseId, state: &'s State) -> Result<Cow<'s, CarryBook>> {
-        if state.carries.reflected_erases == self.erases.len() || self.members[&id].parent.is_none() {
+        if self.members[&id].parent.is_none() {
+            return Ok(Cow::Borrowed(&state.carries));
+        }
+        let force_reflect = rtdb_effects::buggify!("typed_memory.purge.force_reflect_lineage", 150_000);
+        if !force_reflect && state.carries.reflected_erases == self.erases.len() {
             return Ok(Cow::Borrowed(&state.carries));
         }
         let lineage: BTreeSet<_> = self.lineage(id).map(|(member, _)| member).collect();

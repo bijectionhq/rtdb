@@ -376,6 +376,9 @@ impl CopyInput {
     }
 
     async fn submit(operation: PutDocuments, session: &mut Session, host: &SessionHost, cancellation: &CancellationToken) -> Result<()> {
+        if rtdb_effects::buggify!("pgwire.copy.yield_before_submit", 120_000) {
+            rtdb_effects::yield_now().await;
+        }
         let owns_transaction = session.state().status() == TransactionStatus::Idle;
         if owns_transaction { session.state_mut().begin_with(TransactionSettings { access: Some(AccessSettings::ReadWrite(Default::default())), ..Default::default() })?; }
         let work = async {

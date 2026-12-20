@@ -115,7 +115,12 @@ impl MemoryDatabase {
             let scan = SubjectScan::for_table(
                 name, routes.places.clone(), routes.families.clone(), subject, Version(ceiling),
             ).ok_or_else(invalid)?;
-            let query = scan.page(limit, keyset.clone());
+            let page_limit = if rtdb_effects::buggify!("typed_memory.reads.tight_subject_page", 120_000) {
+                limit.min(2).max(1)
+            } else {
+                limit
+            };
+            let query = scan.page(page_limit, keyset.clone());
             parts.push(self.read_subject_rows(query, member, ceiling, scope, budget, report).await?);
         }
         let family = self.erasures.lock().expect("memory erase ledger");
@@ -137,6 +142,9 @@ impl MemoryDatabase {
             rtdb_typed::errors::INVALID_PREDICATE, "The binding section did not return an ordered page",
         );
         loop {
+            if rtdb_effects::buggify!("typed_memory.reads.yield_subject_page", 100_000) {
+                rtdb_effects::yield_now().await;
+            }
             let mut read = self.read_at(
                 std::slice::from_ref(&query), Some(ceiling), scope, budget, ReadOptions::default(), now, None, report,
             ).await?;
@@ -184,6 +192,7 @@ impl MemoryDatabase {
     ) -> Result<MemoryRead> {
         use rtdb_typed::count_contributors;
 
+        self.check_fault("read")?;
         let held = count_contributors::redemption(queries, at.is_some())?;
         let at = at.unwrap_or(self.head);
         let basis = self.open_retained(BasisSelector::Exact(Version(at))).map_err(|error| {
@@ -215,12 +224,18 @@ impl MemoryDatabase {
             None
         };
         let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
+        if rtdb_effects::buggify!("typed_memory.reads.yield_before_eval", 80_000) {
+            rtdb_effects::yield_now().await;
+        }
         let mut result = read::TypedPages::plan(queries)
             .with_max_page_bytes(options.max_page_bytes)
             .evaluate(
                 &mut source, &mut budget, definitions, cut, scope,
                 erasures, self.state.incarnation, clock, report,
             ).await?;
+        if rtdb_effects::buggify!("typed_memory.reads.yield_after_eval", 80_000) {
+            rtdb_effects::yield_now().await;
+        }
         if let Some(([query], observation, request)) = &redemption {
             let defined = &definitions[&query.predicate.table];
             let answer = &mut result.answers[0];

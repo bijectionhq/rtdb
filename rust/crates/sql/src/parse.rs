@@ -98,6 +98,7 @@ impl<'input> StatementSyntaxBatch<'input> {
     }
 
     pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
+        let _recheck = rtdb_effects::buggify!("sql.parse.recheck_syntax_budget", 100_000);
         require_syntax_budget(&self.memory, memory)?;
         self.resolve()
     }

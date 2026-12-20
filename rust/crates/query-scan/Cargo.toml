@@ -10,6 +10,7 @@ publish.workspace = true
 rtdb-domain.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-data.workspace = true
 tokio-util.workspace = true
@@ -31,7 +32,6 @@ rtdb-fold-persisted.workspace = true
 rtdb-text.workspace = true
 
 [dev-dependencies]
-rtdb-effects.workspace = true
 rtdb-keys.workspace = true
 tokio.workspace = true
 

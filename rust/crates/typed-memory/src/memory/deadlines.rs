@@ -41,8 +41,16 @@ impl DeadlineSlots {
     fn reaction_debt(&self, place: &ReactionDebtSelection) -> ReactionDebt {
         let counts = self.counts.get(place).copied().unwrap_or_default();
         let earliest = if counts.has_armed() {
-            self.armed.range((place.clone(), i64::MIN, ReactionDebtAddress::Ordinary)..)
-                .next().filter(|(selected, _, _)| selected == place).map(|(_, at, _)| *at)
+            let found = self.armed.range((place.clone(), i64::MIN, ReactionDebtAddress::Ordinary)..)
+                .next().filter(|(selected, _, _)| selected == place).map(|(_, at, _)| *at);
+            if rtdb_effects::buggify!("typed_memory.deadlines.reverify_debt_index", 150_000) {
+                let scanned = self.armed.iter()
+                    .filter(|(selected, _, _)| selected == place)
+                    .map(|(_, at, _)| *at)
+                    .min();
+                debug_assert_eq!(found, scanned);
+            }
+            found
         } else {
             None
         };

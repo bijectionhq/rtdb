@@ -134,6 +134,9 @@ impl RouterCalibration {
     /// The smallest list count meeting the target on every measured trial.
     pub fn cells(&self, limit: usize, recall: f64, leaves: usize) -> usize {
         if limit == 0 || !recall.is_finite() || !(0.0 < recall && recall <= 1.0) { return leaves; }
+        if rtdb_effects::buggify!("index.router.probe_all_leaves", 120_000) {
+            return leaves;
+        }
         self.trials.iter().map(|trial| {
             let mut cells = trial[..limit.min(trial.len())].to_vec();
             let required = (cells.len() as f64 * recall).ceil() as usize;

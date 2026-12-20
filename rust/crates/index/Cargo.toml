@@ -12,6 +12,7 @@ token-sealing = ["dep:rtdb-seal", "dep:zeroize"]
 [dependencies]
 arrow-buffer.workspace = true
 imbl.workspace = true
+rtdb-effects.workspace = true
 rtdb-geometry.workspace = true
 rtdb-seal = { workspace = true, optional = true }
 rtdb-text.workspace = true

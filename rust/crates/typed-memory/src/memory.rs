@@ -163,6 +163,8 @@ pub struct MemoryDatabase {
     masked_armings: BTreeSet<uuid::Uuid>,
     answers: Mutex<BTreeMap<AnswerHandle, HeldAnswer>>,
     member: Option<Arc<purge::MemberHistory>>,
+    #[cfg(any(test, feature = "test-support"))]
+    fault_hook: Option<Arc<dyn Fn(&str) -> Result<()> + Send + Sync>>,
 }
 
 /// A retained receipt with the erasure units it depends on: the units of every row its decision wrote or read, as the
@@ -683,7 +685,30 @@ impl MemoryDatabase {
             named_global_history: BTreeMap::new(),
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
             restores: Vec::new(), masked_armings: BTreeSet::new(), answers: Mutex::default(), member: Some(member),
+            #[cfg(any(test, feature = "test-support"))]
+            fault_hook: None,
         }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    /// Installs an optional deterministic fault-injection hook evaluated at read, change-feed, and
+    /// submission boundaries in tests and simulations (`test-support` only).
+    pub fn set_fault_hook(&mut self, hook: Option<Arc<dyn Fn(&str) -> Result<()> + Send + Sync>>) {
+        self.fault_hook = hook;
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn check_fault(&self, op: &str) -> Result<()> {
+        if let Some(hook) = &self.fault_hook {
+            hook(op)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(not(any(test, feature = "test-support")))]
+    #[inline]
+    pub(super) fn check_fault(&self, _op: &str) -> Result<()> {
+        Ok(())
     }
 
     pub fn cut(&self) -> TimedCut { self.timed_cut(self.head, &self.state) }
@@ -808,6 +833,10 @@ impl MemoryDatabase {
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
         child.reservation_limits = self.reservation_limits;
         child.binding_proposal_window = self.binding_proposal_window;
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            child.fault_hook = self.fault_hook.clone();
+        }
         let erased = family.closed_units(DatabaseId(id));
         if !erased.is_empty() { child.purge_payloads(&erased); }
         self.retention.fork(at, &mut child.retention);
@@ -852,6 +881,9 @@ impl MemoryDatabase {
         self.answers.get_mut().expect("memory answer holds").clear();
         self.reservations.clear();
         self.undo_receipts(cap);
+        if rtdb_effects::buggify!("typed_memory.restore.eager_receipt_reclaim", 150_000) {
+            let _ = self.reclaim_expired_receipts();
+        }
         self.publish(marker, state, Effects { changes, ..Effects::default() });
         Ok(self.cut())
     }
@@ -976,6 +1008,7 @@ impl MemoryDatabase {
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ReaderScope,
     ) -> Result<Changes> {
+        self.check_fault("changes")?;
         self.require_live()?;
         let after = cursor.version().0;
         if after < self.retention.floor || after > self.head {

@@ -166,7 +166,14 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     let tombstone_present = matches!(observed.admission, DisposalAdmission::Tombstoned(_));
     let held = match observed.admission {
         DisposalAdmission::Pending(ending) => {
-            retention_hold_active(&ending, tombstone_present, observed.lineage_destroyed, observed.witness)
+            let active = retention_hold_active(&ending, tombstone_present, observed.lineage_destroyed, observed.witness);
+            if rtdb_effects::buggify!("reclaim.disposal.recheck_retention_hold", 150_000) {
+                debug_assert_eq!(
+                    active,
+                    retention_hold_active(&ending, tombstone_present, observed.lineage_destroyed, observed.witness)
+                );
+            }
+            active
         }
         DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_) => None,
     };

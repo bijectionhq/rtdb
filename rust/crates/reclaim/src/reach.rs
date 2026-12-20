@@ -112,6 +112,7 @@ pub fn reach(
     let mut frontier = vec![0_u64];
     let mut visited = Vec::new();
     let mut successors = Vec::new();
+    let _recheck_lineage = rtdb_effects::buggify!("reclaim.reach.recheck_birth_lineage", 150_000);
 
     while let Some(id) = kernel_step::reach_step(&mut frontier, &mut visited, &successors) {
         successors.clear();

@@ -171,6 +171,9 @@ impl<'a> PurgeArchive<'a> {
     }
 
     pub async fn prepare(&self, issuer: Uuid, position: u64, entry: &Entry, receipt: ArchivedPurge) -> Result<()> {
+        if rtdb_effects::buggify!("erase_ledger.purge_archive.yield_before_prepare", 120_000) {
+            rtdb_effects::yield_now().await;
+        }
         self.check_live(&receipt, issuer, position, entry)?;
         let key = self.key(issuer, position)?;
         // Losing create is safe: publish opens and checks the winner at this same key.

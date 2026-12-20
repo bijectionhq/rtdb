@@ -15,6 +15,7 @@ bytes.workspace = true
 futures.workspace = true
 logkeeper-contract.workspace = true
 rtdb-blob.workspace = true
+rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-keys.workspace = true

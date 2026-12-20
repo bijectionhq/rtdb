@@ -88,8 +88,13 @@ impl CellRouter {
     }
 
     async fn routed_name(&self, name: &str) -> Result<RouteRecord> {
+        if rtdb_effects::buggify!("cell_membership.routing.yield_before_resolve", 100_000) {
+            rtdb_effects::yield_now().await;
+        }
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        if let Some(route) = self.fresh(self.routes.lock().get_mut(name), now) {
+        if !rtdb_effects::buggify!("cell_membership.routing.bypass_route_cache", 120_000)
+            && let Some(route) = self.fresh(self.routes.lock().get_mut(name), now)
+        {
             return Ok(route);
         }
         let Some(route) = self.registers.control_records().read_named_route(&self.cell, name).await? else {

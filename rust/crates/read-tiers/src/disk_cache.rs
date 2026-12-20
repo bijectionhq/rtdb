@@ -665,10 +665,16 @@ impl DiskCache {
     }
 
     pub async fn cached_object_within(&self, key: &ObjectKey, maximum_bytes: u64) -> Option<Bytes> {
+        if rtdb_effects::buggify!("cache.disk.bypass_bounded_read", 120_000) {
+            return None;
+        }
         self.read_cached(key, None, maximum_bytes, None).await
     }
 
     pub async fn cached(&self, key: &ObjectKey, range: Range<u64>) -> Option<Bytes> {
+        if rtdb_effects::buggify!("cache.disk.bypass_range_read", 120_000) {
+            return None;
+        }
         self.read_cached(key, Some(range), u64::MAX, None).await
     }
 

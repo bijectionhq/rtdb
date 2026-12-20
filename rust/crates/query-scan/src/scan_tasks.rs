@@ -47,6 +47,9 @@ impl ScanTaskPlan {
 
     pub fn look_ahead(&mut self, offset: usize) -> Option<&ScanTask> {
         if offset >= SCAN_LOOK_AHEAD_TASKS { return None; }
+        if rtdb_effects::buggify!("query_scan.scan_tasks.disable_lookahead", 120_000) {
+            return None;
+        }
         if offset == self.ready.as_ref().map_or(0, |ready| ready.tasks.len()) {
             let new_ready = if self.ready.is_none() {
                 let reservation = self.memory.reserve(READY_TASK_BYTES).ok()?;
