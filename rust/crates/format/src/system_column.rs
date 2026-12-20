@@ -194,6 +194,11 @@ impl SystemColumn {
         }
     }
 
+    /// Event metadata cannot bound a resolved cell that clipping or a newer event can change.
+    pub const fn requires_resolution(self) -> bool {
+        matches!(self, Self::ValidFrom | Self::ValidTo | Self::SystemTo | Self::RangeEventPosition)
+    }
+
     /// Owning temporal period, derived exhaustively from [`SystemColumn::class`].
     pub const fn period(self) -> Option<Period> {
         match self.class() {

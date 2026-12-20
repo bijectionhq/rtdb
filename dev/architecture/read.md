@@ -11,6 +11,30 @@ An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## SQL scan filtering
+
+`ScanCursor::open` intersects a partition share with the requested IID range.
+An exact index can nominate a superset of matching keys, with one membership decision per IID even when several postings nominate it.
+Without a reader the primary scan remains available, while a stale declaration or failed reader can refuse the scan.
+`select_pages_impl` keeps temporal dependencies of possible matches, including newer pages that fail the content test.
+A stored valid interval can split or be clipped, and a later page can supply the system end.
+`SystemColumn::requires_resolution` excludes these comparisons from leaf and join Bloom pruning.
+Rounded extrema tied with a strict limit require evaluation on the original cell.
+
+`PartitionScan::resolve_task` resolves before winner visibility and appends each admitted fragment to its source group.
+`FilteredScan::next_batch` evaluates the bound program on referenced columns and retains handles in sequence before gathering payloads.
+`BatchFilter::next_batch` applies the stages after gathering, including the coordinator residual for delegated scans.
+False and unknown both drop the occurrence, leaving its effect on older versions intact.
+A mixed fragment predicate stays at the coordinator so a later portable conjunct cannot move ahead of an earlier guard.
+An observed cancellation aborts the pull, including at a queued morsel or exhaustion.
+
+`RTDB.Query.SearchVisibility.filtered_fold_exact_iff` characterizes complete selection over ordered history.
+`grouped_filter` accounts for source grouping by active page index.
+Ranges follow the scan plan, but pages holding A,C and B can deliver A,C,B within a range.
+A global sort requires an ordering operator or an ordered access contract.
+Filtering costs one evaluation per reached occurrence per stage and linear selection space per batch, in addition to retained task pages and queued batches.
+Tied bounds or omitted pushdown can require all pages and the full projected fragment.
+
 ## Historical partition ownership
 
 The [transaction boundary](transaction.md) retires the split interpreter.

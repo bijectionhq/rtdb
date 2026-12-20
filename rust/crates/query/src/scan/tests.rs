@@ -398,6 +398,36 @@ async fn a_range_predicate_selects_resolved_rows_before_copying_wide_payloads() 
 }
 
 #[tokio::test]
+async fn resolved_system_end_selects_a_persisted_put_closed_by_a_live_correction() {
+    let (state, table, events, store, _) = persisted_pages(false).await;
+    let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(101) };
+    let mut write = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 20)).unwrap();
+    write.append(table.clone(), StoredEvent {
+        system_from: key.system_time,
+        operation: StoredOperation::Put(StructFields::from([
+            ("_id".into(), Value::I64(1)), ("v".into(), Value::I64(99)),
+        ])),
+        ..events[0].clone()
+    }).unwrap();
+    state.apply(&write.stage().unwrap()).unwrap();
+
+    let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
+    let end = rtdb_format::SystemColumn::SystemTo;
+    scan.columns.push(Field { id: ColumnId(1), name: end.name().into(), data_type: end.logical_type().unwrap(),
+        ..scan.columns[0].clone() });
+    scan.predicates.push(Expr::binary(BinaryOp::Eq, scan.columns[1].expression(),
+        Expr::Literal(Value::Timestamp { value: 101, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })));
+    let relation = Arc::new(rtdb_plan::Relation::scan(scan).unwrap());
+    let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
+    let page = cursor.next_batch().await.unwrap().unwrap();
+    assert_eq!(page.len, 1);
+    assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(1));
+    assert!(cursor.next_batch().await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn late_half_float_comparison_filters_the_visible_version() {
     let one = Value::F16(0x3c00);
     let (state, table, events) = live_table_with_values([one.clone(), one.clone(), Value::Null]);
@@ -419,23 +449,36 @@ async fn late_half_float_comparison_filters_the_visible_version() {
     let schema = Schema::new(scan.columns.clone()).unwrap();
     let predicate = Expr::binary(BinaryOp::Eq, scan.columns[0].expression(), Expr::Literal(one.clone()));
     assert!(ScanFilter::new(&schema, &predicate, false, &memory).unwrap().is_some());
-    let predicates = Predicates::new(Arc::new(schema), vec![predicate].into()).unwrap();
+    let schema = Arc::new(schema);
+    let predicates = Predicates::new(Arc::clone(&schema), vec![predicate].into()).unwrap();
+    let reject = Predicates::new(schema, vec![Expr::Literal(Value::Bool(false))].into()).unwrap();
     for (at, expected) in [(100, vec![1, 2]), (101, vec![2])] {
         scan.system_time = TemporalFilter::At(Expr::Literal(Value::Timestamp {
             value: at, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
         }));
-        let input = ScanCursor::open(scan.clone(), execution.clone(), None).await.unwrap();
-        let mut cursor = input.filtered(&predicates, execution.clone()).unwrap();
-        let mut ids = Vec::new();
-        while let Some(page) = cursor.next_batch().await.unwrap() {
-            for row in 0..page.len {
-                assert_eq!(page.columns[0].value(row).unwrap(), one);
-                let Value::I64(id) = page.columns[1].value(row).unwrap() else { panic!("Expected a visible ID"); };
-                ids.push(id);
+        let open = || ScanCursor::open(scan.clone(), execution.clone(), None);
+        let mut rejected = open().await.unwrap().filtered(&reject, execution.clone()).unwrap();
+        assert!(rejected.next_batch().await.unwrap().is_none());
+
+        let early = open().await.unwrap().filtered(&predicates, execution.clone()).unwrap();
+        let late: BoxBatchCursor = Box::new(BatchFilter::admitted(
+            Box::new(open().await.unwrap()), &predicates, execution.expressions(),
+        ));
+        let mut first = None;
+        for mut cursor in [early, late] {
+            let mut ids = Vec::new();
+            while let Some(page) = cursor.next_batch().await.unwrap() {
+                for row in 0..page.len {
+                    assert_eq!(page.columns[0].value(row).unwrap(), one);
+                    let Value::I64(id) = page.columns[1].value(row).unwrap() else { panic!("Expected a visible ID"); };
+                    ids.push(id);
+                }
             }
+            if let Some(previous) = &first { assert_eq!(previous, &ids); }
+            first = Some(ids.clone());
+            ids.sort_unstable();
+            assert_eq!(ids, expected);
         }
-        ids.sort_unstable();
-        assert_eq!(ids, expected);
     }
 }
 

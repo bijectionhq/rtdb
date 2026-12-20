@@ -1,3 +1,5 @@
+import RTDB.Core.Temporal.FoldRows
+import RTDB.Query.OuterJoin
 import RTDB.Repr.Temporal.Rectangles
 
 namespace RTDB.Query.SearchVisibility
@@ -69,5 +71,236 @@ theorem merge_result_preserves_window_visibility (window : Window) (left right :
 #print axioms merge_result_preserves_window_visibility
 #print axioms erasure_masks_closed_rectangles
 #print axioms ordinary_event_needs_overlap
+
+open RTDB.Query.OuterJoin (Truth accepts conjunction accepts_conjunction)
+
+variable {Key Value : Type}
+
+/-- Admitting a key retains its entire erase history, including markers above the query cut. -/
+private theorem scopedLive [DecidableEq Key] (events : List (Event Key Value))
+    (basis : Basis) (candidate : Key → Bool) :
+    liveAdmitted (events.filter fun e => candidate e.iid) basis =
+      (liveAdmitted events basis).filter (fun e => candidate e.iid) := by
+  let keep := fun e : Event Key Value => candidate e.iid
+  let observed := events.filter (atAdmission basis)
+  have commute (xs : List (Event Key Value)) (p : Event Key Value → Bool) :
+      (xs.filter keep).filter p = (xs.filter p).filter keep := by
+    simp [List.filter_filter, Bool.and_comm]
+  unfold liveAdmitted
+  rw [commute events (atAdmission basis), ← commute observed (liveIn observed basis)]
+  apply List.filter_congr
+  intro event member
+  have kept : candidate event.iid = true := (List.mem_filter.mp member).2
+  have same : (observed.filter keep).any (erases · event) = observed.any (erases · event) := by
+    rw [List.any_filter]
+    congr 1
+    funext marker
+    by_cases eq : marker.iid = event.iid <;> simp [keep, erases, eq, kept]
+  change liveIn (observed.filter keep) basis event = liveIn observed basis event
+  simp only [liveIn, same]
+
+private theorem scopedProjection (rows : List (Row Key Value)) (window : Window)
+    (candidate : Key → Bool) :
+    (rows.filter fun r => candidate r.iid).filterMap (project window) =
+      (rows.filterMap (project window)).filter (fun r => candidate r.iid) := by
+  induction rows with
+  | nil => rfl
+  | cons row rest ih =>
+    cases h : project window row with
+    | none => cases kept : candidate row.iid <;> simp [kept, h, ih]
+    | some out =>
+      have same := (Row.ordinal_sound h).2.1
+      cases kept : candidate row.iid <;> simp [kept, h, same, ih]
+
+/-- Whole-IID restriction commutes with the ordered reference, including clipping and splitting. -/
+theorem scopedAnswer [DecidableEq Key] [Ord Key] {events : List (Event Key Value)}
+    (basis : Basis) (window : Window) (candidate : Key → Bool)
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
+    capturedAnswer (events.filter fun e => candidate e.iid) basis window =
+      (capturedAnswer events basis window).filter (fun r => candidate r.iid) := by
+  unfold capturedAnswer
+  rw [← scopedProjection]
+  congr 1
+  let keep := fun e : Event Key Value => candidate e.iid
+  let live := liveAdmitted events basis
+  let render := fun (xs : List (Event Key Value)) (event : Event Key Value) =>
+    rowsFor event (xs.filter fun later => later.iid == event.iid && event.earlier later)
+  unfold admittedRows
+  rw [liveOrder basis (ordered.filter keep), liveOrder basis ordered, scopedLive, List.filter_flatMap]
+  change (live.filter keep).flatMap (render (live.filter keep)) =
+    live.flatMap (fun e => (render live e).filter fun r => candidate r.iid)
+  suffices ∀ xs : List (Event Key Value), (xs.filter keep).flatMap (render (live.filter keep)) =
+      xs.flatMap (fun e => (render live e).filter fun r => candidate r.iid) from this live
+  intro xs
+  induction xs with
+  | nil => rfl
+  | cons event rest ih =>
+    have identity : ∀ r ∈ render live event, r.iid = event.iid := fun _ h => rowsFor_iid h
+    cases chosen : keep event with
+    | false =>
+      have drop : (render live event).filter (fun r => candidate r.iid) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro r hr
+        simp [identity r hr, show candidate event.iid = false from chosen]
+      simp [chosen, drop, ih]
+    | true =>
+      have retain : (render live event).filter (fun r => candidate r.iid) = render live event := by
+        apply List.filter_eq_self.mpr
+        intro r hr
+        simp [identity r hr, show candidate event.iid = true from chosen]
+      have same : render (live.filter keep) event = render live event := by
+        unfold render
+        congr 1
+        rw [List.filter_filter]
+        apply List.filter_congr
+        intro later _
+        by_cases eq : later.iid = event.iid <;>
+          simp [keep, eq, show candidate event.iid = true from chosen]
+      simp [chosen, retain, same, ih]
+
+/-- A successful SQL evaluation keeps only true, after winner visibility and key confinement. -/
+def selected (scope : Key → Bool) (visible : Row Key Value → Bool)
+    (predicate : Row Key Value → Truth) (row : Row Key Value) : Bool :=
+  (scope row.iid && visible row) && accepts (predicate row)
+
+/-- Coverage is necessary as well as sufficient. A missing qualifying key cannot certify empty. -/
+theorem filtered_fold_exact_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
+    {events : List (Event Key Value)} (basis : Basis) (window : Window)
+    (candidate scope : Key → Bool) (visible : Row Key Value → Bool)
+    (predicate : Row Key Value → Truth) (ready : Except ReadFailure Unit)
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
+    let keep := selected scope visible predicate
+    let expected := (capturedAnswer events basis window).filter keep
+    (completeRead ready (fold (events.filter fun e => candidate e.iid) basis window)).map
+      (fun rows => rows.filter keep) = .ok expected ↔
+      ready = .ok () ∧ ∀ row ∈ expected, candidate row.iid = true := by
+  dsimp only
+  rw [fold_eq_rows basis window (ordered.filter (fun e => candidate e.iid)), scopedAnswer basis window candidate ordered]
+  cases ready with
+  | error failure => simp [completeRead, Except.map]
+  | ok unit =>
+    cases unit
+    have commute (rows : List (Row Key Value)) (keep : Row Key Value → Bool) :
+        (rows.filter fun r => candidate r.iid).filter keep =
+          (rows.filter keep).filter (fun r => candidate r.iid) := by
+      simp [List.filter_filter, Bool.and_comm]
+    simp only [completeRead, Except.mapError, Except.map, Except.ok.injEq,
+      commute _ (selected scope visible predicate)]
+    constructor
+    · intro same
+      exact ⟨rfl, List.filter_eq_self.mp same⟩
+    · intro h
+      exact List.filter_eq_self.mpr h.2
+
+/-- FilteredScan retains handles before gathering the payload. BatchFilter retains gathered rows. -/
+theorem before_gather (handles : List Handle) (gather : Handle → Row Key Value)
+    (columns : Handle → Input) (projectInputs : Row Key Value → Input) (evaluate : Input → Truth)
+    (binds : ∀ h ∈ handles, columns h = projectInputs (gather h)) :
+    (handles.filter fun h => accepts (evaluate (columns h))).map gather =
+      (handles.map gather).filter (fun r => accepts (evaluate (projectInputs r))) := by
+  induction handles with
+  | nil => rfl
+  | cons h rest ih =>
+    have head := binds h (by simp)
+    have tail := ih (fun x hx => binds x (by simp [hx]))
+    cases pass : accepts (evaluate (projectInputs (gather h))) <;> simp [head, pass, tail]
+
+/-- Each resolved handle is appended to the one group indexed by its active page. -/
+def byPage (source : Handle → Nat) (pages : List Nat) (rows : List Handle) :=
+  pages.flatMap fun page => rows.filter fun row => source row == page
+
+private theorem groupAbsent (source : Handle → Nat) (pages : List Nat) (row : Handle) (rest : List Handle)
+    (absent : source row ∉ pages) :
+    byPage source pages (row :: rest) = byPage source pages rest := by
+  induction pages with
+  | nil => rfl
+  | cons page pages ih =>
+    have different : source row ≠ page := fun eq => absent (List.mem_cons.mpr (Or.inl eq))
+    have missing : source row ∉ pages := fun h => absent (List.mem_cons_of_mem _ h)
+    have tail := ih missing
+    simp only [byPage, List.flatMap_cons] at tail ⊢
+    rw [tail]
+    simp [different]
+
+private theorem groupCons (source : Handle → Nat) (pages : List Nat) (row : Handle) (rest : List Handle)
+    (unique : pages.Nodup) (present : source row ∈ pages) :
+    (byPage source pages (row :: rest)).Perm (row :: byPage source pages rest) := by
+  induction pages with
+  | nil => simp at present
+  | cons page pages ih =>
+    obtain ⟨absent, distinct⟩ := List.nodup_cons.mp unique
+    by_cases same : source row = page
+    · have unchanged := groupAbsent source pages row rest (by rw [same]; exact absent)
+      simp only [byPage, List.flatMap_cons] at unchanged ⊢
+      rw [unchanged]
+      simp [same]
+    · have later : source row ∈ pages := (List.mem_cons.mp present).resolve_left same
+      have move := (ih distinct later).append_left (rest.filter fun r => source r == page)
+      simpa [byPage, same] using move.trans List.perm_middle
+
+theorem grouped_filter (source : Handle → Nat) (pages : List Nat) (resolved : List Handle)
+    (unique : pages.Nodup) (covered : ∀ row ∈ resolved, source row ∈ pages)
+    (keep : Handle → Bool) :
+    (byPage source pages resolved).filter keep = byPage source pages (resolved.filter keep) ∧
+      ((byPage source pages resolved).filter keep).Perm (resolved.filter keep) := by
+  constructor
+  · simp [byPage, List.filter_flatMap, List.filter_filter, Bool.and_comm]
+  · suffices (byPage source pages resolved).Perm resolved from this.filter keep
+    induction resolved with
+    | nil =>
+      clear unique covered
+      induction pages with
+      | nil => exact List.Perm.refl _
+      | cons page pages ih => simpa [byPage] using ih
+    | cons row rest ih =>
+      exact (groupCons source pages row rest unique (covered row (by simp))).trans
+        ((ih (fun r hr => covered r (by simp [hr]))).cons row)
+
+theorem pushed_conjunct (rows : List (Row Key Value)) (p q : Row Key Value → Truth) :
+    ((rows.filter fun r => accepts (p r)).filter fun r => accepts (conjunction (p r) (q r))) =
+      rows.filter (fun r => accepts (conjunction (p r) (q r))) := by
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro row _
+  cases hp : accepts (p row) <;> simp [accepts_conjunction, hp]
+
+theorem scope_covers_selected (rows : List (Row Key Value)) (scope : Key → Bool)
+    (visible : Row Key Value → Bool) (predicate : Row Key Value → Truth) :
+    ∀ row ∈ rows.filter (selected scope visible predicate), scope row.iid = true := by
+  intro row member
+  have accepted := (List.mem_filter.mp member).2
+  simp only [selected, Bool.and_eq_true] at accepted
+  exact accepted.1.1
+
+theorem confined_filtered_fold [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
+    {events : List (Event Key Value)} (basis : Basis) (window : Window)
+    (scope : Key → Bool) (visible : Row Key Value → Bool) (predicate : Row Key Value → Truth)
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
+    (completeRead (.ok ()) (fold (events.filter fun e => scope e.iid) basis window)).map
+      (fun rows => rows.filter (selected scope visible predicate)) =
+        .ok ((capturedAnswer events basis window).filter (selected scope visible predicate)) :=
+  (filtered_fold_exact_iff basis window scope scope visible predicate (.ok ()) ordered).mpr
+    ⟨rfl, scope_covers_selected _ scope visible predicate⟩
+
+theorem superseding_nonmatch_masks_the_old_match :
+    let old : Event Nat Nat := ⟨1, ⟨1, 0⟩, .put 7 ⟨0, 5⟩⟩
+    let newer : Event Nat Nat := ⟨1, ⟨2, 0⟩, .put 8 ⟨0, 5⟩⟩
+    let read := fun events => capturedAnswer (Key := Nat) (Value := Nat) events
+      ⟨2, 2, 3⟩ ⟨⟨1, 2⟩, ⟨2, 3⟩, false⟩
+    let matchSeven := fun r : Row Nat Nat => r.value == 7
+    ((read [old]).filter matchSeven).length = 1 ∧
+      (read [old]).filter (fun _ => false) = [] ∧
+      ((read [newer, old]).filter matchSeven) = [] ∧
+      (read [newer, old]).map Row.value = [8] := by
+  decide
+
+#print axioms superseding_nonmatch_masks_the_old_match
+#print axioms confined_filtered_fold
+#print axioms scope_covers_selected
+#print axioms scopedAnswer
+#print axioms filtered_fold_exact_iff
+#print axioms before_gather
+#print axioms grouped_filter
+#print axioms pushed_conjunct
 
 end RTDB.Query.SearchVisibility

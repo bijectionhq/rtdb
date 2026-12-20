@@ -312,6 +312,7 @@ impl<F: PartitionFilter> FilteredScan<F> {
                 drop(selection);
                 let output = scan.gather_group(&rows, &task.batches, true,
                     predicate_page.as_ref().map(|input| (filter.schema(), input))).await?;
+                scan.read.evaluator.check_cancelled()?;
                 self.pending = Some((task, group));
                 return Ok(Some(output));
             }

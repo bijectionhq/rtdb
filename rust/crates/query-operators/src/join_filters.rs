@@ -281,9 +281,13 @@ impl Pushdowns {
     }
     /// `seed` is the stats seed of the database the page belongs to.
     pub fn page_matches(&self, schema: &[Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, seed: StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool> {
+        if columns.is_empty() { return Ok(true); }
         for field in schema {
             let Some((_, filter)) = self.columns.iter().find(|(id, _)| *id == field.id) else { continue; };
             let Some(bloom) = filter.bloom.as_ref().filter(|bloom| bloom.seed == seed) else { continue; };
+            if rtdb_format::SystemColumn::from_name(&field.name).is_some_and(rtdb_format::SystemColumn::requires_resolution) {
+                continue;
+            }
             let Some(column) = columns.root_column(&field.name) else { return Ok(false); };
             // A mixed column's persisted byte Bloom does not cover its Date64 leg.
             if rtdb_columnar::may_have_date64(&field.data_type) { continue; }
@@ -777,6 +781,25 @@ mod tests {
     }
 
     #[test]
+    fn join_bloom_cannot_exclude_a_system_end_supplied_by_a_later_page() {
+        let memory = MemoryBudget::new(2 << 20);
+        let filters = Pushdowns {
+            columns: vec![(ColumnId(0), Arc::new(ColumnFilter {
+                bloom: Some(seeded()), iids: None, _reservation: memory.reserve(1024).unwrap(),
+            }))],
+            _reservation: memory.reserve(1024).unwrap(),
+        };
+        let column = rtdb_format::SystemColumn::SystemTo;
+        let field = Field { id: ColumnId(0), name: column.name().into(), qualifier: None, qualified_only: false,
+            unnamed: false, data_type: column.logical_type().unwrap() };
+        let page = LeafColumns::new(vec![Value::Struct(StructFields::from([
+            ("col-name".into(), Value::Utf8("_system_from".into())),
+            ("root-col?".into(), Value::Bool(true)),
+        ]))]);
+        assert!(filters.page_matches(&[field], &page.statistics().unwrap(), seed(), &memory).unwrap());
+    }
+
+    #[test]
     fn byte_bloom_does_not_hide_a_date64_value_in_a_mixed_column() {
         let memory = MemoryBudget::new(2 << 20);
         let mut bloom = BloomFilter::default();
@@ -834,6 +857,7 @@ mod tests {
         let matches = |columns: LeafColumns, seed| {
             filters.page_matches(std::slice::from_ref(&field), &columns.statistics().unwrap(), seed, &memory).unwrap()
         };
+        assert!(matches(LeafColumns::new(vec![]), one));
         assert!(matches(page(one, "kept"), one), "a value written under the same lineage is found");
         assert!(!matches(page(one, "other"), one), "a page of the same lineage without the value is pruned");
         assert!(matches(page(two, "other"), two), "a page of another lineage is not tested against this bloom");

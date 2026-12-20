@@ -1027,6 +1027,16 @@ entity SealedSnapshotRead {
 -- Scan pushdowns apply to every candidate range before it is assigned to a worker.
 -- If concurrent range resolution exhausts memory, the admitted ranges are retried sequentially before any result from that window is delivered.
 -- A scan delivers resolved ranges in its plan's IID order and drops outstanding range work when either cancellation scope closes.
+-- An exact scan nominates whole IIDs covering every in-scope, visible, true resolved occurrence.
+-- A missing candidate source requires a complete fallback or refusal, while a complete source can nominate zero keys.
+-- Content pruning retains newer dependencies that can erase, shadow or split any possible match.
+-- Leaf extrema rounded to doubles admit equality even for strict comparisons.
+-- Neither leaf tests nor join Blooms compare stored bounds against resolved valid edges or system ends.
+-- Delegation carries the full portable conjunction or leaves the entire predicate at the coordinator.
+-- Filtering retains precisely the true occurrences in each delivered group, including repetitions, in input order.
+-- A false or unknown winner still displaces its predecessor.
+-- Group order within a range does not imply a global IID sort.
+-- Cancellation observed before filtered delivery or exhaustion refuses the pull even with queued output.
 -- A zero-copy parameter view keeps its original buffer owners only for covered ranges of their backing, including validity and child buffers.
 -- Query execution can retain a funded first-row view or copy the first row when that view would hold disproportionately large backing from later rows.
 -- A view of computed buffers outside the admitted parameters is copied into storage with its own charge.

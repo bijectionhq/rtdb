@@ -46,6 +46,24 @@ fn invalid_pattern() -> Expr {
 }
 
 #[tokio::test]
+async fn cancelled_filter_cannot_report_exhaustion_or_deliver_a_queued_morsel() {
+    for queued in [false, true] {
+        let execution = execution();
+        let memory = execution.context.memory();
+        let input = Input { rows: None, memory: Arc::clone(memory) };
+        let schema = Schema::new(vec![field(0, LogicalType::Scalar(ScalarType::I64))]).unwrap();
+        let mut filter = BatchFilter::new(Box::new(input), schema, Expr::Literal(Value::Bool(true)), execution.clone()).unwrap();
+        if queued {
+            filter.pending.push_back(ColumnBatch::from_rows(&[vec![Value::I64(1)]], memory).unwrap());
+            execution.context.owner_cancellation().cancel();
+        } else {
+            execution.context.cancellation().cancel();
+        }
+        assert!(filter.next_batch().await.is_err());
+    }
+}
+
+#[tokio::test]
 async fn utf8_concat_writes_join_selections_within_the_output_page_budget() {
     use arrow_array::{Array, RecordBatch, StringArray};
     use {rtdb_columnar::Column, crate::single_batch};

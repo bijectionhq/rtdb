@@ -82,7 +82,7 @@ pub struct FragmentOrigin {
 }
 
 /// One slice of a scan, as a node other than the coordinator evaluates it: the table's rows under `prefix`, resolved within
-/// `bounds` over the snapshot whose latest transaction is `basis`, projected to the scan's columns and filtered by those of its predicates any node evaluates alike.
+/// `bounds` over the snapshot whose latest transaction is `basis`, projected to the scan's columns and filtered only when every conjunct evaluates alike on any node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScanFragment {
     pub scan: Scan,
@@ -109,12 +109,13 @@ impl ScanFragment {
     pub fn database(&self) -> &str { &self.scan.table.name.database }
     pub fn table(&self) -> &TableRef { &self.scan.table.name.table }
 
-    /// The fragment of `scan` under `prefix`: its predicates and temporal filters stay with the coordinator, which filters
-    /// the rows that come back, so the fragment carries only the projection and the bounds already evaluated.
+    /// Keep a mixed conjunction intact at the coordinator. Moving a later comparison ahead
+    /// of a parameter, volatile call or fallible guard changes which rows reach that guard.
     pub fn of(scan: &Scan, prefix: TriePrefix, basis: TransactionKey, origin: Option<FragmentOrigin>, mut bounds: TemporalBounds, timezone: &str) -> Self {
-        // The reader filters by the predicates it would evaluate as the coordinator does; the coordinator filters its rows by all of them again.
-        let predicates = scan.predicates.iter().filter(|predicate| portable(predicate)).cloned().collect();
-        let mut scan = Scan { predicates, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, ..scan.clone() };
+        let mut scan = Scan { valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, ..scan.clone() };
+        if !scan.predicates.iter().all(portable) {
+            scan.predicates.clear();
+        }
         scan.access.clear_points();
         // The wire bounds are limited by the coordinator's admitted transaction head.
         let t_cut = basis.system_time;
@@ -276,6 +277,18 @@ mod tests {
         assert_eq!(decoded.scan.predicates[6], original.scan.predicates[6]);
         drop(bytes);
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn fragment_does_not_move_a_conjunct_across_a_parameter_guard() {
+        use rtdb_plan::Expr;
+        let guard = Expr::Parameter {
+            index: 0,
+            data_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool),
+        };
+        let later = Expr::Literal(Value::Bool(false));
+        assert!(fragment(vec![guard, later.clone()]).scan.predicates.is_empty());
+        assert_eq!(fragment(vec![later.clone()]).scan.predicates, vec![later]);
     }
 
     #[test]

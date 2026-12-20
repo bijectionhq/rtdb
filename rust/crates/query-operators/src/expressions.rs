@@ -143,6 +143,7 @@ impl BatchFilter {
 impl BatchCursor for BatchFilter {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         if let Some(batch) = self.pending.pop_front() {
+            self.execution.context.check_cancelled()?;
             if self.pending.is_empty() {
                 self.pending_reservation = None;
             }
@@ -150,9 +151,11 @@ impl BatchCursor for BatchFilter {
         }
         let stages = self.stages.len();
         'batches: loop {
+            self.execution.context.check_cancelled()?;
             let started = self.stage_analysis.as_ref().map(|analysis| analysis.monotonic.now());
             let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
                 self.observe_stages(0, stages, started, None)?;
+                self.execution.context.check_cancelled()?;
                 return Ok(None);
             };
             if let Some((out_batches, stage_rows)) = crate::vectorized_filter::try_filter_batch_parallel(
@@ -181,6 +184,7 @@ impl BatchCursor for BatchFilter {
                     self.pending_reservation = Some(self.execution.context.memory().reserve(bytes)?);
                     self.pending.extend(rest);
                 }
+                self.execution.context.check_cancelled()?;
                 return Ok(Some(first));
             }
             for index in 0..stages {
@@ -196,6 +200,7 @@ impl BatchCursor for BatchFilter {
                 batch = batch.select_predicate(&selection, self.execution.context.memory())?;
                 self.observe_stages(index, index + 1, started, Some(batch.len))?;
             }
+            self.execution.context.check_cancelled()?;
             return Ok(Some(batch));
         }
     }
