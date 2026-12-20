@@ -850,9 +850,12 @@ class ReadShellTests(ShellCase):
             ("the database publishes the held ranges and seals only their authenticated address",
              "seal_read_token::<AnswerReadToken>(&handle.to_bytes())", ("seal_read_token::<AnswerReadToken>(&body)",)),
             ("an absent held address lapses as an invalid read witness",
-             "self.find(handle).await?.ok_or_else(AnswerReadToken::invalid)", ("Ok(self.find(handle).await?.unwrap_or_default())",)),
+             "Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),",
+             ("Err(Error::MissingObject(_)) => return Ok(bytes::Bytes::new()),",)),
+            ("an absent held address lapses as an invalid read witness",
+             "if handle.position < before.floor {", ("if handle.position <= before.floor {",)),
             ("history collection preserves only held addresses in retained cuts",
-             "if position >= floor {", ("if position > floor {",)),
+             "Some(cut) if cut >= floor => {", ("Some(cut) if cut > floor => {",)),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("answer-guard", law, original, mutants)

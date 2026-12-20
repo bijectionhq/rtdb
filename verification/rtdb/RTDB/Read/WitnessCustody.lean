@@ -191,6 +191,25 @@ theorem redeem_exact {Body : Type} [DecidableEq Body] (expected : Body)
   next valid => exact ⟨fun _ => valid, fun _ => valid.2.2⟩
   next invalid => simp [invalid]
 
+/-- The first fence can only refuse. A still-open cut needs a fresh
+post-read fence even if a later capture restored the identical bytes. -/
+theorem expired_before_fetch {Body : Type} [DecidableEq Body] (expected : Body)
+    (before after first last cut : Nat) (loaded : Option Body)
+    (monotone : first ≤ last) (ended : cut < first) :
+    redeem expected before after last cut loaded = none := by
+  have expired : ¬ last ≤ cut := by omega
+  simp [redeem, expired]
+
+theorem same_cut_refill {Body : Type} [DecidableEq Body] (expected : Body)
+    {g : Nat → Nat} {sample advance reply : Nat}
+    (monotone : ∀ i j, i ≤ j → g i ≤ g j)
+    (rotate : g advance = g (advance - 1) + 1)
+    (old : sample < advance) (late : advance ≤ reply) (floor cut : Nat) (kept : floor ≤ cut) :
+    redeem expected (g sample) (g reply) floor cut (some expected) = none ∧
+    redeem expected (g reply) (g reply) floor cut (some expected) = some expected := by
+  have changed := generation_separates monotone rotate old late
+  exact ⟨by simp [redeem, changed], (redeem_exact _ _ _ _ _ _).mpr ⟨rfl, kept, rfl⟩⟩
+
 /-- Specialize to the occurrence supplying the fresh read, not an arbitrary
 earlier fill of equal bytes. A successful read must still have that occurrence.
 A later independent clean capture is judged on its own send. -/

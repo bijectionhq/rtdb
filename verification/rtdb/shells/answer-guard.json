@@ -223,8 +223,8 @@
         "rust/crates/reclaim-ledger/src/held_answers.rs"
       ],
       "require": {
-        "an absent held address lapses as an invalid read witness": "(?s)pub async fn get\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*self\\.find\\(handle\\)\\.await\\?\\.ok_or_else\\(AnswerReadToken::invalid\\)\\s*\\}.*?Err\\(Error::MissingObject\\(_\\)\\) => return Ok\\(None\\),",
-        "history collection preserves only held addresses in retained cuts": "(?s)self\\.retire\\(retirement, floor, None::<fn\\(&\\[u8\\]\\) -> Result<bool>>\\)\\.await.*?if position >= floor \\{\\s*let Some\\(matches\\) = &matches else \\{ continue \\};.*?retirement\\.retire_lease\\(&self\\.custody, &key\\)\\.await\\?;"
+        "an absent held address lapses as an invalid read witness": "(?s)pub async fn get\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*let before = self\\.custody\\.fence\\(self\\.database\\)\\.await\\?;\\s*self\\.redeem_since\\(handle, before\\)\\.await\\s*\\}.*?async fn redeem_since.*?if handle\\.position < before\\.floor \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}.*?self\\.custody\\.head_fresh\\(&key\\)\\.await.*?Err\\(Error::MissingObject\\(_\\)\\) => return Err\\(AnswerReadToken::invalid\\(\\)\\),",
+        "history collection preserves only held addresses in retained cuts": "(?s)self\\.retire\\(retirement, floor, None::<fn\\(AnswerHandle, &\\[u8\\]\\) -> Result<bool>>\\)\\.await.*?Some\\(cut\\) if cut >= floor => \\{\\s*let Some\\(matches\\) = &matches else \\{ continue \\};.*?retirement\\.retire_lease\\(&self\\.custody, &key\\)\\.await\\?;"
       }
     },
     {
@@ -497,7 +497,7 @@
         "rust/crates/reclaim-ledger/src/held_answers.rs"
       ],
       "require": {
-        "Held body authentication checks the addressed digest after a fresh read": "async fn find\\(&self, handle: AnswerHandle\\)[\\s\\S]*?let generation = self\\.custody\\.fence\\(self\\.database\\)\\.await\\?\\.generation;[\\s\\S]*?let body = match self\\.custody\\.read_exact\\(&key, size\\)\\.await \\{\\s*Ok\\(body\\) if !LeaseSpace::is_pending\\(&body\\) && AnswerHandle::from_body\\(handle\\.position, &body\\) == handle => Some\\(body\\),\\s*Ok\\(_\\) \\| Err\\(Error::MissingObject\\(_\\) \\| Error::CorruptUnit \\{ \\.\\. \\}\\) => None,\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),\\s*\\};\\s*let fence = self\\.custody\\.fence\\(self\\.database\\)\\.await\\?;\\s*let usable = generation == fence\\.generation && witness_usable\\(handle\\.position, fence\\.floor, body\\.is_some\\(\\)\\);\\s*Ok\\(body\\.filter\\(\\|_\\| usable\\)\\)"
+        "Held body authentication checks the addressed digest after a fresh read": "(?s)let before = self\\.custody\\.fence\\(self\\.database\\)\\.await\\?;\\s*self\\.redeem_since\\(handle, before\\)\\.await.*?async fn redeem_since.*?let body = match self\\.custody\\.read_exact\\(&key, size\\)\\.await \\{\\s*Ok\\(body\\) if !LeaseSpace::is_pending\\(&body\\) && AnswerHandle::from_body\\(handle\\.position, &body\\) == handle => Some\\(body\\),\\s*Ok\\(_\\) \\| Err\\(Error::MissingObject\\(_\\) \\| Error::CorruptUnit \\{ \\.\\. \\}\\) => None,\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),\\s*\\};\\s*let fence = self\\.custody\\.fence\\(self\\.database\\)\\.await\\?;\\s*let usable = before\\.generation == fence\\.generation && witness_usable\\(handle\\.position, fence\\.floor, body\\.is_some\\(\\)\\);\\s*body\\.filter\\(\\|_\\| usable\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)"
       }
     },
     {

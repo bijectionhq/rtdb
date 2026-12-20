@@ -4477,13 +4477,14 @@ class ControlPlaneShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
-            "Ok(body) if AnswerHandle::from_body(handle.position, &body) == handle => Some(body),",
+            "Ok(body) if !LeaseSpace::is_pending(&body) && AnswerHandle::from_body(handle.position, &body) == handle => Some(body),",
             ("Ok(body) => Some(body),",),
         )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
-            "let usable = witness_usable(handle.position, self.floor().await?, body.is_some());",
-            ("let usable = true;",),
+            "let usable = before.generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());",
+            ("let usable = witness_usable(handle.position, fence.floor, body.is_some());",
+             "let usable = before.generation == fence.generation;"),
         )
         self.check_rejected_replacements(
             "answer-guard", "The writer binds the same custody used to return followed answers",

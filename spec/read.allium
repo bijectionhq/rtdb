@@ -2221,7 +2221,10 @@ entity ReadWithEpoch {
 -- Each distinct reserved address requires a successful conditional fill or a fresh exact comparison before confirmation.
 -- Repeating one address cannot discharge another, even if a concurrent reader filled the latter.
 -- A fill acknowledgement or identical retry body still requires the original generation and a live floor at answer time.
+-- Redemption refuses a cut below the initially observed monotone floor without fetching the body.
 -- Redemption samples the generation before fetching the body and refuses if it changed before the final floor read.
+-- A fresh identical body at the same address cannot complete the old redemption across a generation change.
+-- A lookup begun after fresh capture judges the content address under its own pair of fence observations.
 -- A pending marker carries no answer bytes and can be resumed only after fresh validation.
 -- A conflicting or torn body refuses publication and redemption as InvalidReadWitness.
 -- Embedded publication checks the captured dependencies under the shared family ledger through insertion.

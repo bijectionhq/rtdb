@@ -90,17 +90,21 @@ impl HeldAnswers {
     }
 
     pub async fn get(&self, handle: AnswerHandle) -> Result<bytes::Bytes> {
-        self.find(handle).await?.ok_or_else(AnswerReadToken::invalid)
+        let before = self.custody.fence(self.database).await?;
+        self.redeem_since(handle, before).await
     }
 
-    /// The body `handle` names while its lease is usable, or `None` once the floor or its loss ended it.
-    async fn find(&self, handle: AnswerHandle) -> Result<Option<bytes::Bytes>> {
-        let generation = self.custody.fence(self.database).await?.generation;
+    /// The first fence can rule out a cut without opening any body. Only a
+    /// second fence after the read can authorize returning the observed bytes.
+    async fn redeem_since(
+        &self, handle: AnswerHandle, before: rtdb_unit_store::ephemeral::WitnessFence,
+    ) -> Result<bytes::Bytes> {
+        if handle.position < before.floor { return Err(AnswerReadToken::invalid()); }
         let key = self.key(handle)?;
         let size = match self.custody.head_fresh(&key).await {
             Ok(head) => usize::try_from(head.size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES)
                 .ok_or_else(AnswerReadToken::invalid)?,
-            Err(Error::MissingObject(_)) => return Ok(None),
+            Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),
             Err(error) => return Err(error.into()),
         };
         let body = match self.custody.read_exact(&key, size).await {
@@ -109,8 +113,8 @@ impl HeldAnswers {
             Err(error) => return Err(error.into()),
         };
         let fence = self.custody.fence(self.database).await?;
-        let usable = generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());
-        Ok(body.filter(|_| usable))
+        let usable = before.generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());
+        body.filter(|_| usable).ok_or_else(AnswerReadToken::invalid)
     }
 
     async fn floor(&self) -> Result<u64> {
@@ -336,6 +340,34 @@ mod tests {
         let reopened = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
         reopened.purge_matching(&objects, &retirement, |_, _| panic!("judged a reservation")).await.unwrap();
         assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn identical_refill_at_the_floor_cannot_finish_a_pre_purge_redemption() {
+        let (store, retirement) = answer_store();
+        let db = Uuid::from_u128(14);
+        let answers = HeldAnswers::new(store.ephemeral_custody(), db);
+        let handle = AnswerHandle::from_body(7, b"unchanged");
+        CollectionRecords::new(&store).raise_held_answer_floor(db, handle.position).await.unwrap();
+        let mut old = answers.reserve(answers.admit().await.unwrap(), [handle].into()).await.unwrap();
+        answers.hold(&mut old, handle, b"unchanged".to_vec()).await.unwrap();
+        answers.confirm(&old).await.unwrap();
+        let before = answers.custody.fence(db).await.unwrap();
+        answers.purge_matching(&store, &retirement, |_, _| Ok(true)).await.unwrap();
+        assert_eq!(answers.get(handle).await.unwrap_err().code, AnswerReadToken::invalid().code);
+        let fresh = HeldAnswers::new(store.ephemeral_custody(), db);
+        let mut new = fresh.reserve(fresh.admit().await.unwrap(), [handle].into()).await.unwrap();
+        fresh.hold(&mut new, handle, b"unchanged".to_vec()).await.unwrap();
+        fresh.confirm(&new).await.unwrap();
+        let after = fresh.custody.fence(db).await.unwrap();
+        assert_eq!(after.floor, handle.position);
+        assert_eq!(after.generation, before.generation + 1);
+        assert!(answers.confirm(&old).await.is_err());
+        assert_eq!(answers.redeem_since(handle, before).await.unwrap_err().code, AnswerReadToken::invalid().code);
+        assert_eq!(fresh.get(handle).await.unwrap().as_ref(), b"unchanged");
+        CollectionRecords::new(&store).raise_held_answer_floor(db, handle.position + 1).await.unwrap();
+        assert!(fresh.redeem_since(handle, after).await.is_err());
+        assert!(fresh.get(handle).await.is_err());
     }
 
     #[tokio::test]
