@@ -208,6 +208,33 @@ theorem resumedA (row : Nat → B) {u : Nat} (later : 15 ≤ u) :
         · exact page.proofAt 2 (by change 2 < 3; decide) }
   exact .more (j := u) (rest := [row 5, row 6]) first later (Nat.zero_lt_succ _) (.last rest)
 
+/-- The other reader also has a genuine split delivery. Its middle
+body cannot be spliced into this history, even with the right count,
+endpoints and an identical projection onto the repeated body. -/
+theorem resumed_sources :
+    let row := fun p : Nat => if p = 5 then 8 else 7
+    let other := fun p : Nat => if p = 5 then 9 else 7
+    ReadPages HistoryA.hash [] (HistoryA.states row) 15 22 3 [7, 8, 7] 6 ∧
+    ReadPages HistoryA.hash [] (HistoryA.states other) 15 22 3 [7, 9, 7] 6 ∧
+    historySlots (HistoryA.states row 22) 3 6 = [(7, 4), (8, 5), (7, 6)] ∧
+    ¬ ∃ i j limit, j ≤ 22 ∧
+      ReadPages HistoryA.hash [] (HistoryA.states row) i j 3 [7, 9, 7] limit := by
+  intro row other
+  have split := resumedA row (u := 22) (by decide)
+  have keep : ∀ S L, (HistoryA.states row 22).lost S = some L → 6 ≤ L.through := by
+    intro S L lost
+    cases lost
+  have slots := split.occurrences (HistoryA.line row) HistoryA.inj
+    (t := 22) (target := 6) (Nat.le_refl _) rfl keep
+  refine ⟨split, resumedA other (u := 22) (by decide), slots.symm, ?_⟩
+  rintro ⟨i, j, limit, le, pages⟩
+  have swapped := pages.occurrences (HistoryA.line row) HistoryA.inj
+    (t := 22) (target := 6) le rfl keep
+  have bad : ([(7, 4), (8, 5), (7, 6)] : List (Nat × Nat)) =
+      [(7, 4), (9, 5), (7, 6)] := slots.trans swapped.symm
+  exact (by decide : ([(7, 4), (8, 5), (7, 6)] : List (Nat × Nat)) ≠
+    [(7, 4), (9, 5), (7, 6)]) bad
+
 /-- Each slot is backed by its own proof walk. Opening the ordered interval
 can still fail, including when a single middle record has no opening. -/
 theorem covered_frames (line : Log.Logkeeper.Timeline H d0 key states)
@@ -2010,6 +2037,7 @@ end Witnesses
 #print axioms recoverA
 #print axioms interrupted_suffix
 #print axioms ReadPages.occurrences
+#print axioms resumed_sources
 #print axioms Surviving.covered
 #print axioms Surviving.live
 #print axioms RecoveredA.recovered
