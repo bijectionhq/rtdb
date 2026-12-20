@@ -592,7 +592,12 @@ impl WriterGeneration {
 
     fn select_fence(&self, loss: &RegionLoss) -> Result<WriterFence> {
         match self {
-            Self::Retired(fence) if fence.loss == *loss => Ok(fence.clone()),
+            Self::Retired(fence) if fence.loss == *loss => {
+                if loss.expected_writer_generation.checked_add(1) != Some(fence.generation) {
+                    return Err(fault("The retired generation does not succeed the selected loss").with_prior_use_unknown());
+                }
+                Ok(fence.clone())
+            }
             Self::Serving { generation, admitted_loss: Some(admitted) }
                 if *generation == loss.expected_writer_generation && admitted.loss == *loss =>
             {
@@ -649,7 +654,7 @@ impl WriterAuthority for JournalWriterAuthority {
             let admission = self.journal.admit_loss(admitted).await;
             current = self.journal.read_generation(&loss.source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
             if unrecorded(&current) {
-                admission?;
+                admission.map_err(Anomaly::with_prior_use_unknown)?;
                 return Err(fault("The Cell writer journal did not record its admitted loss").with_prior_use_unknown());
             }
         }
@@ -668,7 +673,7 @@ impl WriterAuthority for JournalWriterAuthority {
         {
             return Ok(receipt);
         }
-        compare?;
+        compare.map_err(Anomaly::with_prior_use_unknown)?;
         Err(fault("The Cell writer journal did not return its committed fence").with_prior_use_unknown())
     }
 }
@@ -865,6 +870,10 @@ mod tests {
         assert_eq!(authority.fence(&admitted).await.unwrap(), fence);
         let longer = AdmittedLoss { reader_expires_at: Timestamp(61), ..admitted.clone() };
         assert!(authority.fence(&longer).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+        let mut third = fence.clone();
+        third.generation = NonZeroU64::new(6).unwrap();
+        *journal.0.lock() = WriterGeneration::Retired(third);
+        assert!(authority.fence(&admitted).await.unwrap_err().prior_use_unknown());
         let rebound = AdmittedLoss { loss: RegionLoss { replacement_cell: "elsewhere".into(), ..loss }, ..admitted };
         assert!(authority.fence(&rebound).await.is_err());
     }

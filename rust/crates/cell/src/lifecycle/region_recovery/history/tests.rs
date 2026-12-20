@@ -137,14 +137,18 @@ struct Staged {
 struct StagedNode {
     plane: ReplacementPlane,
     staged: Mutex<Option<Staged>>,
+    opened_pool: Mutex<Pool>,
 }
 
 #[async_trait]
 impl PartnerNode for StagedNode {
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<()> {
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<rtdb_cell_records::records::ServingScope> {
         assert_eq!(source, TimedCut { basis: Cut::new(SOURCE.into_bytes(), 10), system_time: Timestamp(13) });
         assert_eq!(root, <[u8; 32]>::from(Sha256::digest(replacement.as_bytes())));
-        Ok(())
+        Ok(rtdb_cell_records::records::ServingScope {
+            r#ref: rtdb_cell_records::records::ScopeRef { database_id: Db(replacement), writer_epoch: 1 },
+            cell: Cell::new("partner"), pool: self.opened_pool.lock().clone(),
+        })
     }
 
     async fn read_certificate(
@@ -189,7 +193,7 @@ async fn fixture() -> Fixture {
     let plane = ReplacementPlane::new(
         realm("partner"), Arc::clone(&units), families.clone(), Arc::clone(&root) as Arc<dyn ReplacementRoot>,
     );
-    let node = Arc::new(StagedNode { plane, staged: Mutex::new(None) });
+    let node = Arc::new(StagedNode { plane, staged: Mutex::new(None), opened_pool: Mutex::new(Pool::new("partner")) });
     let founders = FounderCommission { control: partner_control().await, pool: Pool::new("partner") };
     let history = ImportedHistory::new(
         RegisterStore::in_memory(), Cell::new("partner"), records.clone(), founders, Arc::clone(&node) as Arc<dyn PartnerNode>,
@@ -430,4 +434,40 @@ async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_da
     assert!(matches!(binding.access, rtdb_database::serving::AttachmentAccess::Closed));
     assert_eq!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap().value.pool, Pool::new("partner"));
     assert!(binding.birth.inherits_founder(), "the replacement inherits the source's family founder");
+}
+
+#[tokio::test]
+async fn a_failed_handoff_leaves_the_reservation_for_an_exact_retry() {
+    let fixture = fixture().await;
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
+    let cell = Cell::new("partner");
+    let db = Db(REPLACEMENT);
+    *fixture.node.opened_pool.lock() = Pool::new("other");
+    assert!(fixture.history.admit(point(&image).cut, &proof(digest)).await.is_err());
+    assert!(fixture.records.named(&cell, db).await.unwrap().is_some());
+    assert!(fixture.records.read_route(&cell, db).await.unwrap().is_none());
+    *fixture.node.opened_pool.lock() = Pool::new("partner");
+    fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
+    let route = fixture.records.read_route(&cell, db).await.unwrap().unwrap().value;
+    fixture.records.forget_route(&cell, &route.pool, db, route.stamp()).await.unwrap();
+    let later = fixture.records.reserve_import(&cell, &route.pool, db).await.unwrap();
+    assert_ne!(later.incarnation(), route.incarnation);
+    assert!(fixture.history.admit(point(&image).cut, &proof(digest)).await.is_err());
+    assert!(fixture.records.read_route(&cell, db).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn another_named_birth_with_the_same_source_and_access_cannot_publish() {
+    let fixture = fixture().await;
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
+    let cell = Cell::new("partner");
+    let db = Db(REPLACEMENT);
+    let other = NamedRecord {
+        birth_access: Some(TenantAccess::Open), succeeds: Some(Db(SOURCE)), ..NamedRecord::new("other")
+    };
+    fixture.records.create_named(&cell, db, &other).await.unwrap();
+    assert!(fixture.history.admit(point(&image).cut, &proof(digest)).await.is_err());
+    assert!(fixture.records.read_route(&cell, db).await.unwrap().is_none());
 }

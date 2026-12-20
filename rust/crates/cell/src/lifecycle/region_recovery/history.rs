@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, NamedRecord, Pool};
+use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, NamedRecord, Pool, PoolReference};
 use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
 use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}};
@@ -54,6 +54,8 @@ pub trait ReplacementRoot: Send + Sync {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BornReplacement {
+    /// The original reserved pool reference, retained across interrupted admission.
+    pub enrollment: PoolReference,
     pub source: Uuid,
     pub version: u64,
     pub time: Timestamp,
@@ -62,6 +64,20 @@ pub struct BornReplacement {
     pub binding: [u8; 32],
     /// The source's tenant access as this Cell names it; `None` when the source served no tenant.
     pub access: Option<TenantAccess>,
+}
+
+impl BornReplacement {
+    pub(super) fn named(&self, replacement: Uuid) -> NamedRecord {
+        NamedRecord {
+            feed_key: replacement.as_bytes().to_vec(),
+            class: DatabaseClass::Data, birth_access: self.access.clone(), succeeds: Some(Db(self.source)),
+            ..NamedRecord::at_birth(None)
+        }
+    }
+
+    pub(super) fn key(births: &Register<Self>, cell: &str, replacement: Uuid) -> Result<RegisterKey> {
+        births.key(cell, &["birth", &replacement.simple().to_string()])
+    }
 }
 
 /// Passive Object over this Cell's `region-import` registers, its Control birth records and founder entries, and its
@@ -89,8 +105,7 @@ impl ImportedHistory {
     }
 
     fn birth_key(&self, replacement: Uuid) -> Result<RegisterKey> {
-        let replacement = replacement.simple().to_string();
-        self.births.key(self.cell.as_str(), &["birth", replacement.as_str()])
+        BornReplacement::key(&self.births, self.cell.as_str(), replacement)
     }
 
     /// Re-establish the inherited family founder's stale-work authority under this Cell's founder trust at the bound
@@ -110,8 +125,7 @@ impl ImportedHistory {
 #[async_trait]
 impl ReplacementHistory for ImportedHistory {
     async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]> {
-        let pool = self.records.reserve_birth_pool(&self.cell, &self.founders.pool, Db(intent.replacement)).await?;
-        if pool != self.founders.pool { return Err(another_birth()); }
+        let enrollment = self.records.reserve_import(&self.cell, &self.founders.pool, Db(intent.replacement)).await?;
         let request = PartnerBirthRequest { fence: intent.fence.clone(), source: intent.source, replacement: intent.replacement };
         let born: PartnerBirth = self.partner.bear(&request).await?;
         if born.source != intent.source || born.replacement != intent.replacement
@@ -121,6 +135,7 @@ impl ReplacementHistory for ImportedHistory {
             return Err(fault("The recovery node bore a replacement for another import"));
         }
         let record = BornReplacement {
+            enrollment,
             source: born.source, version: born.version, time: born.time,
             committed_birth_digest: born.committed_birth_digest, binding: born.binding, access: born.access,
         };
@@ -148,21 +163,23 @@ impl ReplacementHistory for ImportedHistory {
             return Err(another_birth());
         }
         let db = Db(replacement);
-        if self.records.birth_pool(&self.cell, db).await?.as_ref() != Some(&self.founders.pool) {
+        if born.enrollment.pool() != &self.founders.pool || !self.records.import_enrolled(&self.cell, db, &born.enrollment).await? {
             return Err(another_birth());
         }
         // The replacement succeeds its source and inherits the source's family founder, as an in-Cell loss successor does.
-        let named = NamedRecord {
-            class: DatabaseClass::Data, birth_access: born.access, succeeds: Some(Db(born.source)), ..NamedRecord::at_birth(None)
-        };
-        if let CasOutcome::Conflict = self.records.create_named(&self.cell, Db(replacement), &named).await? {
-            let held = self.records.named(&self.cell, Db(replacement)).await?.ok_or_else(unsettled)?;
-            if held.value.birth_access != named.birth_access || held.value.class != named.class || held.value.succeeds != named.succeeds {
-                return Err(another_birth());
-            }
+        let named = born.named(replacement);
+        if let CasOutcome::Conflict = self.records.create_named(&self.cell, db, &named).await?
+            && self.records.named(&self.cell, db).await?.ok_or_else(unsettled)?.value != named
+        {
+            return Err(another_birth());
         }
-        self.partner.open_writer(replacement, source, born.committed_birth_digest).await?;
-        self.records.publish_unnamed_route(&self.cell, &self.founders.pool, db).await
+        let opened = self.partner.open_writer(replacement, source, born.committed_birth_digest).await?;
+        if opened.cell != self.cell || &opened.pool != born.enrollment.pool() || opened.r#ref.database_id != db
+            || self.records.named(&self.cell, db).await?.ok_or_else(unsettled)?.value != named
+        {
+            return Err(another_birth());
+        }
+        self.records.publish_import(&self.cell, db, &born.enrollment).await
     }
 }
 

@@ -55,13 +55,13 @@ impl PartnerNode for PeerPartnerNode {
             PartnerAnswer::Certificate(report) => Ok(report),
             PartnerAnswer::CertificateRefused { integrity: true, refusal } => Err(CertificateReadRefusal::Integrity(refusal)),
             PartnerAnswer::CertificateRefused { integrity: false, refusal } => Err(CertificateReadRefusal::Unavailable(refusal)),
-            PartnerAnswer::Born(_) | PartnerAnswer::Opened => Err(CertificateReadRefusal::Unavailable(another_answer())),
+            PartnerAnswer::Born(_) | PartnerAnswer::Opened(_) => Err(CertificateReadRefusal::Unavailable(another_answer())),
         }
     }
 
-    async fn open_writer(&self, replacement: uuid::Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<()> {
+    async fn open_writer(&self, replacement: uuid::Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<rtdb_cell_records::records::ServingScope> {
         match self.ask(PartnerRequest::OpenWriter { replacement, source, root }).await? {
-            PartnerAnswer::Opened => Ok(()),
+            PartnerAnswer::Opened(scope) => Ok(scope),
             PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } => Err(another_answer()),
         }
     }
@@ -69,7 +69,7 @@ impl PartnerNode for PeerPartnerNode {
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         match self.ask(PartnerRequest::Bear(request.clone())).await.map_err(Anomaly::with_prior_use_unknown)? {
             PartnerAnswer::Born(born) => Ok(born),
-            PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } | PartnerAnswer::Opened => Err(another_answer().with_prior_use_unknown()),
+            PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } | PartnerAnswer::Opened(_) => Err(another_answer().with_prior_use_unknown()),
         }
     }
 }

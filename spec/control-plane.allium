@@ -259,7 +259,8 @@
 -- With recovery activation closed, Control returns typed unavailability for those routes.
 -- The fence first records Control's admitted loss decision and its partner reader expiry against exactly the expected generation; another reader expiry for the same loss is fenced.
 -- An independent authority compares the admitted loss and generation and permanently retires the source Cell's writer authority for all databases.
--- A matching fence retry returns the committed receipt, and an operation with changed coordinates cannot reuse it.
+-- A matching fence retry returns the committed receipt only at the exact successor generation, and an operation with changed coordinates cannot reuse it.
+-- An attempted admission or retirement without confirmed settlement retains uncertainty.
 -- Every enrolled writer checks its fixed Cell generation before sending and before acknowledging a batch.
 -- A lost or ambiguous authority check after sending leaves the outcome indeterminate.
 -- A revoked generation refuses sends and cannot obtain a new seat by reviving its local directory or keepers.
@@ -281,11 +282,22 @@
 -- Settlement alone cannot make a replacement reachable.
 -- On first admission and retry, Control reopens the independent Cell view after settlement, requires the same head, latest manifest and retired writer, checks live coverage again and verifies the exact signed binding before creating the named record.
 -- The installed record retains only the signed binding and the replacement claim selects it during restore.
--- Control reserves the designated birth pool and compares the independent database birth before waking its writer.
+-- The birth records the designated pool and its reservation nonce.
+-- A lost settlement reply or stale CAS can recover only the exact installed binding, never another root under the same intent.
+-- Before wake, Control compares the complete normalized named birth and the original reservation or its first published incarnation.
+-- A later reservation in the same pool cannot take over that admission.
 -- An interrupted root publication can be retried from the same immutable object and exact parked head.
 -- After settlement a wake may finish the initial Empty segment at base one without a published singleton.
 -- Only after observing the signed singleton in the designated pool for the reopened root, replacement, source, logical version and recorded time may Control publish the unnamed route.
--- Imported Restore evidence requires the replacement claim and installed receipt even when the singleton survives independently.
+-- The designated node requires its enrolled Cell generation before and after wake.
+-- The held attachment must still admit ordinary work at the accepted epoch and own the exact observed Hot segment.
+-- A surviving singleton on a different writer cannot confirm an earlier wake.
+-- The route journal publishes only from the same reservation or recognizes that exact initial publication on replay.
+-- A missing route after disposal never authorizes a fresh claim by admission.
+-- Control reopens the loss witness after publication before acknowledging the import.
+-- Failure here can leave a published route and an unknown outcome.
+-- Imported Restore evidence requires the replacement claim, installed receipt, recorded timed cut, normalized name binding and original route incarnation even when the singleton survives independently.
+-- A move may change the serving pool while the genesis continues to identify its recorded birth pool.
 -- An installation read returns the commissioned Control key on the authenticated operator route and the independently opened root digest.
 -- The capability head response binds the complete observation under the enrolled pool key, distinct from Control.
 -- A changed pool without authenticated birth enrollment, missing singleton or changed commitment refuses regional correspondence.

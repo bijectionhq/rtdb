@@ -362,7 +362,13 @@ impl RegionalRecovery for RecoveryLifecycle {
             let root = reopened.checked_root.ok_or_else(|| recovery_unavailable("The replacement root was not reopened"))?;
             require_same_loss_view(&view, &current)?;
             let fresh = verify_cell_cut(&certificate, &intent.fence.loss.source_cell, &current)?;
-            self.installer.admit(&intent, &fresh, &current, root, proof).await
+            let proof = self.installer.admit(&intent, &fresh, &current, root, proof).await?;
+            // Publication can outlive its reply. Confirm the source again before acknowledging it.
+            let after = self.view.read_index(&certificate.manifest).await?;
+            require_same_loss_view(&current, &after)?;
+            let final_cut = verify_cell_cut(&certificate, &intent.fence.loss.source_cell, &after)?;
+            intent.fence.verify(&final_cut, &after)?;
+            Ok(proof)
         };
         admission.await.map_err(Anomaly::with_prior_use_unknown)
     }

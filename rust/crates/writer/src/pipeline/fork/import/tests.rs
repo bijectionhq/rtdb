@@ -1008,3 +1008,20 @@ async fn a_replacement_restores_to_its_certified_cut_and_replays_it() {
     let reopened = cell.writer(REPLACEMENT, 1).await;
     assert_eq!(rows_at(&reopened, docs(), reopened.head().cut()).await, born);
 }
+
+#[tokio::test]
+async fn the_imported_restore_floor_needs_the_committed_birth_object() {
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let writer = cell.writer(REPLACEMENT, 1).await;
+    let log = cell.logs.observer(REPLACEMENT);
+    let observed = log.observe_head().await.unwrap();
+    let (floor, _) = writer.fork_history().restore_floor(&log, &observed).await.unwrap();
+    assert_eq!(floor.position, image.cut().1.basis.version().0);
+    let path = rtdb_fold_persisted::durable_roots::birth_object_path(REPLACEMENT).unwrap();
+    cell.lose(path.key()).await;
+    let error = writer.fork_history().restore_floor(&log, &observed).await.unwrap_err();
+    assert_eq!(error.code.name, crate::BIRTH_EVIDENCE_MISSING);
+}

@@ -132,11 +132,35 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
         filter: None,
     };
     let genesis = |root| rtdb_history::lineage::ForkedBirth::imported(REPLACEMENT.into(), SOURCE.into(), point, root).unwrap();
-    let opened = installer.imports.restore_birth(genesis(first.binding.replacement_birth_digest)).await.unwrap();
+    let records = &installer.imports.records;
+    let cell = Cell::new("partner");
+    let db = Db(REPLACEMENT);
+    let pool = rtdb_cell_records::records::Pool::new("recovery");
+    let born = BornReplacement {
+        enrollment: records.reserve_import(&cell, &pool, db).await.unwrap(),
+        source: SOURCE, version: 11, time: Timestamp(14), committed_birth_digest: first.binding.replacement_birth_digest,
+        binding: [9; 32], access: None,
+    };
+    let births = Register::new(records.store().clone(), ControlFamily::RegionImport.declaration());
+    let key = BornReplacement::key(&births, "partner", REPLACEMENT).unwrap();
+    births.create(&key, &born).await.unwrap();
+    let selected = genesis(first.binding.replacement_birth_digest);
+    assert!(installer.imports.restore_birth(selected, "recovery").await.unwrap_err().prior_use_unknown());
+    records.create_named(&cell, db, &born.named(REPLACEMENT)).await.unwrap();
+    assert!(installer.imports.restore_birth(selected, "recovery").await.is_err());
+    records.publish_import(&cell, db, &born.enrollment).await.unwrap();
+    assert!(installer.imports.restore_birth(selected, "other").await.is_err());
+    let mut later = point;
+    later.cut.system_time = Timestamp(15);
+    let altered = rtdb_history::lineage::ForkedBirth::imported(
+        REPLACEMENT.into(), SOURCE.into(), later, first.binding.replacement_birth_digest,
+    ).unwrap();
+    assert!(installer.imports.restore_birth(altered, "recovery").await.is_err());
+    let opened = installer.imports.restore_birth(selected, "recovery").await.unwrap();
     assert_eq!(opened, first);
     let absent = RegionImports::new(RegisterStore::in_memory(), "partner".into());
-    assert!(absent.restore_birth(genesis(first.binding.replacement_birth_digest)).await.is_err());
-    assert!(installer.imports.restore_birth(genesis([8; 32])).await.is_err());
+    assert!(absent.restore_birth(selected, "recovery").await.is_err());
+    assert!(installer.imports.restore_birth(genesis([8; 32]), "recovery").await.is_err());
     assert_eq!(first.binding.fence.generation.get(), 5, "bound to the lost writer generation plus one");
     assert!(history.admitted.lock().is_empty());
 
@@ -217,4 +241,20 @@ async fn settled_birth_requires_the_same_history_and_fence_before_admission() {
     assert!(verify_cell_cut(&certificate, "source", &view).is_err());
     assert!(history.admitted.lock().is_empty());
     assert_eq!(installer.installed(&intent).await.unwrap(), Some(proof));
+}
+
+#[tokio::test]
+async fn stale_settler_can_recover_only_the_exact_installed_root() {
+    let certificate = certificate();
+    let view = view(&certificate);
+    let cut = verify_cell_cut(&certificate, "source", &view).unwrap();
+    let installer = installer(Arc::new(History::default()));
+    let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
+    let prior = installer.imports.claim(&intent).await.unwrap();
+    let winner = installer.install(&intent, &cut).await.unwrap();
+    let replay = installer.imports.settle(&intent, &prior.tag, winner.clone()).await.unwrap();
+    assert_eq!(replay, winner);
+    let competing = intent.bind_birth([8; 32]).sign(&cut, installer.signer.as_ref()).unwrap();
+    assert!(installer.imports.settle(&intent, &prior.tag, competing).await.is_err());
+    assert_eq!(installer.installed(&intent).await.unwrap(), Some(winner));
 }

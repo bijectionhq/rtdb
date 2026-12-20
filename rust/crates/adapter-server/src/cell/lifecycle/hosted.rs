@@ -504,7 +504,7 @@ impl LifecycleApi {
                                 }),
                                 source_through: cut.source_through.0,
                                 source_root: Bytes::copy_from_slice(&cut.source_root),
-                                proof: Some(self.restore_cut_proof(receipt, &cut.proof).await?),
+                                proof: Some(self.restore_cut_proof(receipt, &cut.proof).await.map_err(Anomaly::with_prior_use_unknown)?),
                                 exact_frame: match &cut.proof {
                                     rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
                                         let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
@@ -588,7 +588,19 @@ impl LifecycleApi {
             let imports = rtdb_cell::lifecycle::region_recovery::installer::RegionImports::new(
                 self.desk.records().store().clone(), self.desk.cell().as_str().to_owned(),
             );
-            let proof = imports.restore_birth(fork).await?;
+            let genesis = &birth.witness.genesis;
+            if fork.child().uuid() != receipt.successor.r#ref.database_id.0
+                || genesis.db.cell.as_str() != self.desk.cell().as_str()
+                || !receipt.restored.as_ref().is_some_and(|cut| fork.point().is_some_and(|point| {
+                    point.cut.basis.version() == cut.mark.cap && point.time_micros() == cut.mark.cap_time_micros
+                }))
+                || !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+                || !fork.opens_import(genesis.base.0, birth.frame.opening.header.coordinates()?)
+            {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER,
+                    "The imported opening does not belong to this restore").with_prior_use_unknown());
+            }
+            let proof = imports.restore_birth(fork, genesis.db.pool.name.as_str()).await?;
             return Ok(Proof::DeclaredLossBirth(rtdb_adapter_api::evidence::recovery_certificate::encode_birth(&proof)));
         }
         Ok(Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&birth)?))

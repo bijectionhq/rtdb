@@ -114,21 +114,58 @@ end Alternate
 
 end Writes
 
-def produce (image : HistoryA.ImportedRoot) (birth : Option HistoryA.Birth)
+def produce (attempt : HistoryA.Transfer) (image : HistoryA.ImportedRoot) (birth : Option HistoryA.Birth)
     (base : Nat) (dropSketches : Bool) : Option (List Frame) := do
-  let stream ← birth.bind (HistoryA.importBasis HistoryA.source image 1 0 40 0)
+  let stream ← attempt.opening HistoryA.source image 1 birth
   guard (base = Writes.Primary.old.rs.lsn + 1)
   return (Writes.Primary.run dropSketches).frames.map (Frame.shift stream.offset)
 
+/-- The non-retiring import slot uses the first-winner projection of Register.add.
+Only the winner is observed. A missing write changes nothing, and a lost reply
+to an applied write is represented by its durable value, independent of delivery. -/
+private def importWrite (slot : RecoveredImage.Register (Nat × Nat × HistoryA.ImportedRoot))
+    (write : Option (Nat × Nat × HistoryA.ImportedRoot)) :=
+  match write with
+  | none => slot
+  | some value => slot.add value true
+
+theorem settled_transfer {a b : HistoryA.Transfer} {x y r s m n u v f g}
+    (first : a.opening x r m u = some f) (second : b.opening y s n v = some g)
+    (slot : RecoveredImage.Register (Nat × Nat × HistoryA.ImportedRoot))
+    (writes : List (Option (Nat × Nat × HistoryA.ImportedRoot)))
+    (start : slot.winner = a.receipt) (finish : (writes.foldl importWrite slot).winner = b.receipt) :
+    m = n ∧ r = s ∧ x = y := by
+  have won := (HistoryA.transfer_opening first).1.2.1
+  have keep : ∀ (xs : List (Option (Nat × Nat × HistoryA.ImportedRoot)))
+      (reg : RecoveredImage.Register (Nat × Nat × HistoryA.ImportedRoot)),
+      reg.winner = a.receipt → (xs.foldl importWrite reg).winner = a.receipt := by
+    intro xs
+    induction xs with
+    | nil => exact fun _ h => h
+    | cons w tail ih =>
+      intro reg h
+      rw [List.foldl_cons]
+      apply ih
+      cases w <;> simp [importWrite, RecoveredImage.Register.add, h, won]
+  exact HistoryA.competing_imports first second ((keep writes slot start).symm.trans finish)
+
 def frames : List Frame :=
-  (produce HistoryA.installed (HistoryA.birthAt (HistoryA.digest 1)) 4 false).get (by exact rfl)
+  (produce HistoryA.admittedTransfer HistoryA.installed (HistoryA.birthAt (HistoryA.digest 1)) 4 false).get (by exact rfl)
+
+theorem interrupted_start :
+    let a := HistoryA.admittedTransfer
+    let replay := fun t => produce t HistoryA.installed (HistoryA.birthAt (HistoryA.digest 1)) 4 false
+    replay { a with published := none } = none ∧
+    replay { a with hot := some (3, 2, 3) } = none ∧
+    replay { a with held := none } = none ∧ replay a = some frames :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 def atLsn (p : Nat) : Option Frame :=
   if p = 0 then none else frames[p - 1]?
 
 def alternate : List Frame :=
   let birth := HistoryA.birthAt (HistoryA.digest 1)
-  let stream := birth.bind (HistoryA.importBasis HistoryA.source HistoryA.installed 1 0 40 0)
+  let stream := HistoryA.admittedTransfer.opening HistoryA.source HistoryA.installed 1 birth
   (stream.bind fun s => Writes.Alternate.remaining.map fun _ =>
     Writes.Alternate.live.frames.map (Frame.shift s.offset)).get (by exact rfl)
 
@@ -182,13 +219,13 @@ theorem frozen_image :
 
 theorem altered_start :
     let birth := HistoryA.birthAt (HistoryA.digest 1)
-    produce HistoryA.installed birth 4 false = some frames ∧
-    produce HistoryA.installed birth 5 false = none ∧
-    produce HistoryA.installed (some (.created 1)) 4 false = none ∧
-    produce { HistoryA.installed with image := { HistoryA.source with version := 41 } } birth 4 false = none ∧
-    produce { HistoryA.installed with image := { HistoryA.source with recorded := 1 } } birth 4 false = none ∧
-    produce { HistoryA.installed with image := { HistoryA.source with base := HistoryA.digest 22 } } birth 4 false = none ∧
-    (produce HistoryA.installed birth 4 true).map (fun xs => (xs.map Frame.kind)[11]?) =
+    produce HistoryA.admittedTransfer HistoryA.installed birth 4 false = some frames ∧
+    produce HistoryA.admittedTransfer HistoryA.installed birth 5 false = none ∧
+    produce HistoryA.admittedTransfer HistoryA.installed (some (.created 1)) 4 false = none ∧
+    produce HistoryA.admittedTransfer { HistoryA.installed with image := { HistoryA.source with version := 41 } } birth 4 false = none ∧
+    produce HistoryA.admittedTransfer { HistoryA.installed with image := { HistoryA.source with recorded := 1 } } birth 4 false = none ∧
+    produce HistoryA.admittedTransfer { HistoryA.installed with image := { HistoryA.source with base := HistoryA.digest 22 } } birth 4 false = none ∧
+    (produce HistoryA.admittedTransfer HistoryA.installed birth 4 true).map (fun xs => (xs.map Frame.kind)[11]?) =
       some (some (.rootPublish 3 43)) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 

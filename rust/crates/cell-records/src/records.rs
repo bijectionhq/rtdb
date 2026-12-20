@@ -73,7 +73,7 @@ mod terminal_evidence_cutover;
 pub use names::{Departure, RouteClaim};
 pub use routes::{
     ClosedRoutePool, MoveAuthority, MoveGuard, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RouteMoveAdmission, RoutePosition,
-    RouteSlot, RouteSnapshot,
+    PoolReference, RouteSlot, RouteSnapshot,
 };
 pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAppendAuthority, RouteAppender, RouteAppends};
 pub use names::RoutePublication;

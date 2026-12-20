@@ -656,3 +656,26 @@ async fn retry_helps_a_move_after_either_partitions_cas_without_another_admissio
         assert!(restarted.publish_route_move(&cell, &from, db(1), &Relocation::Lifecycle(retry.clone())).await.unwrap().is_none());
     }
 }
+
+#[tokio::test]
+async fn regional_publication_cannot_reclaim_a_vacancy_or_adopt_a_second_enrollment() {
+    let (records, cell) = records();
+    let pool = Pool::new("recovery");
+    let database = db(601);
+    let first = records.reserve_import(&cell, &pool, database).await.unwrap();
+    assert_eq!(records.reserve_import(&cell, &pool, database).await.unwrap(), first);
+    assert!(records.reserve_import(&cell, &Pool::new("other"), database).await.is_err());
+    records.publish_import(&cell, database, &first).await.unwrap();
+    records.publish_import(&cell, database, &first).await.unwrap();
+    let route = records.read_route(&cell, database).await.unwrap().unwrap().value;
+    assert_eq!(route.incarnation, first.incarnation());
+    records.forget_route(&cell, &pool, database, route.stamp()).await.unwrap();
+    assert!(records.publish_import(&cell, database, &first).await.is_err());
+    let second = records.reserve_import(&cell, &pool, database).await.unwrap();
+    assert_ne!(second, first);
+    assert!(!records.import_enrolled(&cell, database, &first).await.unwrap());
+    assert!(records.publish_import(&cell, database, &first).await.is_err());
+    assert!(records.read_route(&cell, database).await.unwrap().is_none());
+    records.publish_unnamed_route(&cell, &pool, db(602)).await.unwrap();
+    assert!(records.reserve_import(&cell, &pool, db(602)).await.is_err());
+}

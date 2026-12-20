@@ -247,6 +247,129 @@ def birthAt (d : Core.Digest) : Option Birth :=
       (some (.succeedsLoss 2 ⟨⟨1, 2, 40, some 0⟩, none⟩ installed))
   else none
 
+/-- Observations for one regional admission, including exact retries.
+The receipt opening authenticates (retired generation, replacement, root).
+A reference pairs the pool with its original journal nonce.
+The held and observed segments are independent of the historical singleton.
+The indices order observations on this attempt, not clocks on different machines. -/
+structure Transfer where
+  expected : Nat
+  retired : Option Nat
+  receipt : Option (Nat × Nat × ImportedRoot)
+  born : Option (Nat × ImportedRoot × (Nat × Nat))
+  enrollment : Nat × Nat
+  published : Option (Nat × Nat)
+  destination : Nat
+  beforeWake : Option Nat
+  afterWake : Option Nat
+  epoch : Nat
+  segment : Nat
+  held : Option (Nat × Nat × Nat)
+  hot : Option (Nat × Nat × Nat)
+  settledAt : Nat
+  namedAt : Nat
+  openedAt : Nat
+  routedAt : Nat
+  predecessor : Option _root_.Logkeeper.SealPlan.Predecessor
+  position : Nat
+  header : Option FrameCoordinates
+
+/-- Missing, stale or competing observations cannot be replaced by an older
+successful attempt. The caller supplies no readiness flag. -/
+def Transfer.authorized (a : Transfer) (owner : Nat) (root : ImportedRoot) : Prop :=
+  a.retired = some (a.expected + 1) ∧ a.receipt = some (a.expected + 1, owner, root) ∧
+  a.born = some (owner, root, a.enrollment) ∧ a.published = some a.enrollment ∧
+  a.beforeWake = some a.destination ∧ a.afterWake = some a.destination ∧
+  a.held = some (a.enrollment.1, a.epoch, a.segment) ∧ a.hot = a.held ∧
+  a.settledAt < a.namedAt ∧ a.namedAt < a.openedAt ∧ a.openedAt < a.routedAt
+
+instance (a : Transfer) (owner : Nat) (root : ImportedRoot) : Decidable (a.authorized owner root) := by
+  unfold Transfer.authorized
+  infer_instance
+
+def Transfer.opening (a : Transfer) (image : ImageBinding) (root : ImportedRoot)
+    (owner : Nat) (signed : Option Birth) : Option StreamBasis :=
+  if a.authorized owner root then
+    (openSingleton a.predecessor a.position a.header image.version signed).bind
+      (importBasis image root owner 0 image.version image.recorded)
+  else none
+
+theorem transfer_opening {a : Transfer} {image root owner signed stream}
+    (hit : a.opening image root owner signed = some stream) :
+    a.authorized owner root ∧ root.image = image ∧ a.predecessor = some .empty ∧
+    a.position = 1 ∧ signed = some (.succeedsLoss image.source
+      ⟨⟨owner, image.source, image.version, some image.recorded⟩, none⟩ root) := by
+  unfold Transfer.opening at hit
+  split at hit
+  · rename_i authority
+    obtain ⟨same, _, _, _, opened⟩ := imported_identity hit
+    obtain ⟨pred, pos, _, _, birth⟩ := opened_predecessor opened
+    exact ⟨authority, same, pred, pos, birth⟩
+  · contradiction
+
+/-- The first committed slot of the old Hot survives an arbitrary interval
+ending at a different Hot. Its bytes supply the same birth on replay.
+This supplies no opening for a missing object and no authority for the old seat. -/
+theorem transfer_successors {W B D X : Type} {H : D → B → D} {d0 : D}
+    {key : W → Nat} {states : Nat → Sys Nat W B X}
+    (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
+    {i j old next : Nat} (later : i ≤ j) (before : (states i).head = .hot old)
+    (after : (states j).head = .hot next) (changed : old ≠ next)
+    (committed : Committed (states i) old 1) (decode : B → Option Birth)
+    {a : Transfer} {image root owner stream}
+    (hit : a.opening image root owner (decode ((states i).log old 1)) = some stream) :
+    1 ≤ (states j).frontier ∧ (states i).installed next = none ∧
+    decode (history (states j) 1) = some (.succeedsLoss image.source
+      ⟨⟨owner, image.source, image.version, some image.recorded⟩, none⟩ root) := by
+  have run := line.interval later
+  have reached := (line.prefixAt i).rooted.syncTrace.reachable
+  obtain ⟨bound, same⟩ := run.hot_committed inj reached before after changed committed (by decide)
+  refine ⟨bound, run.hot_fresh inj reached before after changed, ?_⟩
+  rw [same]
+  exact (transfer_opening hit).2.2.2.2
+
+theorem competing_imports {a b : Transfer} {x y r s m n u v f g}
+    (first : a.opening x r m u = some f) (second : b.opening y s n v = some g)
+    (settlement : a.receipt = b.receipt) : m = n ∧ r = s ∧ x = y := by
+  obtain ⟨left, hx, _⟩ := transfer_opening first
+  obtain ⟨right, hy, _⟩ := transfer_opening second
+  have same := Option.some.inj (left.2.1.symm.trans (settlement.trans right.2.1))
+  have pair := congrArg Prod.snd same
+  have roots : r = s := congrArg Prod.snd pair
+  exact ⟨congrArg Prod.fst pair, roots, hx.symm.trans ((congrArg ImportedRoot.image roots).trans hy)⟩
+
+def admittedTransfer : Transfer where
+  expected := 4
+  retired := some 5
+  receipt := some (5, 1, installed)
+  born := some (1, installed, (3, 9))
+  enrollment := (3, 9)
+  published := some (3, 9)
+  destination := 6
+  beforeWake := some 6
+  afterWake := some 6
+  epoch := 2
+  segment := 1
+  held := some (3, 2, 1)
+  hot := some (3, 2, 1)
+  settledAt := 4
+  namedAt := 5
+  openedAt := 6
+  routedAt := 7
+  predecessor := some .empty
+  position := (batch1 Record.ExampleA.row).last
+  header := coordinates (digest 1)
+
+theorem interrupted_transfers :
+    let a := admittedTransfer
+    let read := fun (t : Transfer) => t.opening source installed 1 (birthAt (digest 1))
+    read a = some basis ∧ read { a with retired := none } = none ∧
+    read { a with receipt := none } = none ∧ read { a with born := none } = none ∧
+    read { a with published := none } = none ∧ read { a with published := some (3, 10) } = none ∧
+    read { a with afterWake := some 7 } = none ∧ read { a with held := none } = none ∧
+    read { a with hot := some (3, 2, 3) } = none ∧ read { a with routedAt := 5 } = none :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 theorem interrupted_import :
     let signed := birthAt (digest 1)
     openSingleton none 1 (coordinates (digest 1)) 40 signed = none ∧

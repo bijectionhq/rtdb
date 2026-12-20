@@ -160,13 +160,56 @@ impl<'a> MoveGuard<'a> {
 /// A reference key is unique to one admission, including returning to a pool a route already left.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct PoolReference {
+pub struct PoolReference {
     pool: Pool,
     admitted: Uuid,
 }
 
+impl RouteState {
+    /// PublishBirth carries the reservation into the first route incarnation.
+    /// A plain Claim or a move back to the same pool has a different admission.
+    fn import_reference(&self) -> Option<PoolReference> {
+        match self {
+            Self::BirthReserved(reference) => Some(reference.clone()),
+            Self::Routed(placed) if placed.route.generation == RouteGeneration::FIRST
+                && placed.route.incarnation == placed.admitted => Some(placed.reference()),
+            _ => None,
+        }
+    }
+}
+
+impl ControlRecords {
+    pub async fn reserve_import(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<PoolReference> {
+        self.transit_route(cell, db, None, |state| {
+            if matches!(state, RouteState::Vacant) {
+                return Ok(RouteStep::ReserveBirth { pool: pool.clone() });
+            }
+            state.import_reference().filter(|held| held.pool() == pool).map(RouteStep::Done).ok_or_else(|| conflict(db))
+        }).await
+    }
+
+    pub async fn import_enrolled(&self, cell: &Cell, db: Db, enrolled: &PoolReference) -> Result<bool> {
+        let slot = self.routes().read(&self.route_key(cell, db)?).await?;
+        Ok(slot.and_then(|slot| slot.value.state().import_reference()).as_ref() == Some(enrolled))
+    }
+
+    /// Re-evaluate the exact enrollment inside every journal retry, including after helping another intent.
+    pub async fn publish_import(&self, cell: &Cell, db: Db, enrolled: &PoolReference) -> Result<()> {
+        self.transit_route(cell, db, Some(enrolled.pool()), |state| {
+            if state.import_reference().as_ref() != Some(enrolled) { return Err(conflict(db)); }
+            Ok(match state {
+                RouteState::BirthReserved(_) => RouteStep::PublishBirth,
+                RouteState::Routed(_) => RouteStep::Done(()),
+                _ => return Err(conflict(db)),
+            })
+        }).await
+    }
+}
+
 impl PoolReference {
-    pub(super) fn pool(&self) -> &Pool { &self.pool }
+    pub fn pool(&self) -> &Pool { &self.pool }
+
+    pub fn incarnation(&self) -> Uuid { self.admitted }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -52,7 +52,7 @@ pub trait PartnerNode: Send + Sync {
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
 
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<()>;
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<rtdb_cell_records::records::ServingScope>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -143,7 +143,7 @@ pub enum PartnerAnswer {
     /// The certificate read was refused: unavailable, or with `integrity`, the evidence failed to check.
     CertificateRefused { integrity: bool, refusal: Anomaly },
     Born(PartnerBirth),
-    Opened,
+    Opened(rtdb_cell_records::records::ServingScope),
 }
 
 /// The storage plane of this Cell: wraps the inherited family key under this Cell's key home, roots the family at the
@@ -276,6 +276,9 @@ impl PartnerRecovery {
                     replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root,
                 )?;
                 let log = node.seats().pool_log().database(replacement);
+                let generation = log.cell_write_fence()
+                    .ok_or_else(|| recovery_unavailable("The recovery pool has no Cell writer enrollment"))?;
+                generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
                 let current = log.observe_head().await.map_err(rtdb_log::log_error)?;
                 if let Some(birth) = current.birth(&log.db).map_err(rtdb_log::log_error)? {
                     require_genesis(&birth, &log.db, expected)?;
@@ -292,15 +295,17 @@ impl PartnerRecovery {
                         _ => return Err(fault("The replacement has no matching parked root or initial segment")),
                     }
                 }
-                let (verdict, _hold) = node.wake(replacement.into(), crate::agent::residency::WakeKind::Demand).await?;
-                if !matches!(verdict, crate::peer::Verdict::Accept { .. }) {
+                let (verdict, hold) = node.wake(replacement.into(), crate::agent::residency::WakeKind::Demand).await?;
+                let (crate::peer::Verdict::Accept { scope }, Some(hold)) = (verdict, hold) else {
                     return Err(recovery_unavailable("The replacement writer did not open"));
-                }
+                };
                 let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
                 let birth = observed.birth(&log.db).map_err(rtdb_log::log_error)?
                     .ok_or_else(|| recovery_unavailable("The replacement has no committed genesis"))?;
                 require_genesis(&birth, &log.db, expected)?;
-                Ok(PartnerAnswer::Opened)
+                generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
+                hold.require_active_writer(&scope, &observed).await?;
+                Ok(PartnerAnswer::Opened(scope))
             }
         }
     }

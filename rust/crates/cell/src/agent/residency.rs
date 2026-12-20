@@ -58,6 +58,32 @@ impl Drop for Parking {
 /// Keeps a database in use until an admitted operation releases it.
 pub struct InUse { residency: Weak<NodeServing>, db_id: DatabaseId, attachment: Weak<Seat> }
 
+impl InUse {
+    /// A birth singleton survives handoff. Confirm the writer which answered this wake
+    /// against the very observation from which the singleton was opened.
+    pub(crate) async fn require_active_writer(
+        &self, scope: &rtdb_cell_records::records::ServingScope, observed: &rtdb_log::scoped_head::HeadObservation,
+    ) -> Result<()> {
+        let node = self.residency.upgrade().ok_or_else(not_held)?;
+        let seat = self.attachment.upgrade().ok_or_else(not_held)?;
+        let epoch = scope.r#ref.writer_epoch;
+        seat.writer().require_scope_in_pool(epoch, Some(scope.pool.as_str())).await?;
+        if scope.r#ref.database_id != Db(self.db_id.uuid())
+            || &scope.pool != node.seats.pool() || &scope.cell != node.seats.cell()
+            || !node.standing.borrow().may_hold() || node.presence.is_draining()
+            || !node.seats.matches_active_tenure(observed, &seat, epoch)
+            || !occupancy(&seat).holds(epoch)
+            || !node.residency.holdings.lock().get(&self.db_id).is_some_and(|(current, attachment)| {
+                Arc::ptr_eq(&current.seat, &seat) && current.writer_epoch == epoch
+                    && attachment.erase_only.is_none() && matches!(attachment.usage, Usage::Serving(n) if n > 0)
+            })
+        {
+            return Err(not_held());
+        }
+        Ok(())
+    }
+}
+
 impl Drop for InUse {
     fn drop(&mut self) {
         let Some(residency) = self.residency.upgrade() else { return };

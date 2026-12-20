@@ -349,6 +349,20 @@ A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool
 A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
 The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
 
+### Regional import admission
+
+Control stores the original route reservation in `BornReplacement`.
+`PublishBirth` uses that nonce as the route incarnation, whereas a fresh claim or a second reservation in the same pool has a different identity.
+The designated peer checks its Cell generation on both sides of wake and returns the held scope only after the ordered writer grant and the observed Hot segment agree.
+Control compares the scope to the birth and publishes through the route journal under that reservation.
+A failed final source observation can withhold the reply even after publication.
+An exact retry reopens the durable evidence.
+The request does not keep a writer lease through route publication or give a later caller permission to skip normal scope admission.
+
+Restore compares the signed opening with the original pool and the recorded source time.
+The route incarnation survives a legitimate move, while a forgotten and reclaimed route cannot stand for this birth.
+The writer independently opens the committed birth object before selecting the imported restore floor.
+
 ### The route journal and feed
 
 The adapter passes typed database identities to the directory for Route, ServingScope and ConfirmScopes.
