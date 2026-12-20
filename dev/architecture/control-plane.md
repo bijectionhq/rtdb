@@ -850,7 +850,9 @@ Each worker has a 256-entry notice channel at most, a 64-item batch, 128-entry p
 The number of runner objects and callers waiting to enter remains external.
 One inherited stall allows a finite ready suffix given polling, timer service, continued rank, returning shard I/O and finite predecessors.
 Two stuck fires, a blocked scanner, infinite insertions ahead or repeated loss before dispatch defeat that conclusion.
-All 64 slots held without return can prevent even the first offer on an independent shard.
+A single nonreturn in each of 64 standbys can prevent admission of shard 65 while all 64 foregrounds keep completing.
+Continuously extending all 64 initial scans without an end or error has the same effect even with no fires.
+Global progress needs a worker to reach an empty standby after scan completion or failure, finish its sweep with an empty standby and actually return its permit, or otherwise release a slot.
 
 A maintenance permit wait yields at the escalation ceiling and loses its place, so repeated saturation need not admit the writer.
 Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.

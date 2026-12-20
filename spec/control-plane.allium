@@ -2179,7 +2179,9 @@ entity DueShardTenure {
     -- Restart listing from page one and require the current generation claim regardless of those positions.
     -- A stalled page, merge, split or continuously occupied standby can prevent rotation.
     -- Pending prefixes need continued polling and enough permit returns ahead of them, including across directors.
-    -- Losing every worker to stalls or losing every directory slot to stalled reads admits no general progress guarantee.
+    -- One permanent standby in each of 64 workers can block a 65th prefix even while every foreground progresses.
+    -- The same starvation occurs if all 64 first scans extend forever without end or error.
+    -- Losing every directory slot to stalled reads also admits no general discovery guarantee.
     -- A rank or split change revokes admission and replaces only the latest permission.
     -- Reacquisition reconciles afresh on that same worker while an old fire drains.
     -- The worker has one foreground and one standby across all such tenures.
