@@ -2907,7 +2907,7 @@ impl Writes<'_> {
 
     fn published_witnessed_lo(&self) -> Result<Option<Timestamp>> {
         if self.database.withheld_root().is_some() { return Ok(None); }
-        let Some(catalog) = self.database.state().root_catalog.as_ref() else {
+        let Some(catalog) = self.database.state().delta_base() else {
             return Ok(None);
         };
         let head_codec = self.database.options.head_extension;

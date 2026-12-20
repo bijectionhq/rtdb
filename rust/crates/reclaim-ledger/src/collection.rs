@@ -5,7 +5,7 @@
 //!
 //! - [`RootRegister`] (`collection/roots/<db>`): positioned coverage checkpoint and physical holds, writer-epoch
 //!   fenced (stale writes refused `rtdb/writer-fenced`).
-//! - [`Retirement`] (`collection/retired/<db>/<at:020>-<root8>`): unfenced candidate list written by the
+//! - [`Retirement`] (`collection/retired/<db>/<at:020>-<root>`): unfenced candidate list written by the
 //!   writer before `RootPublish`, naming objects through typed [`RetiredObject`], merged monotonically if the same
 //!   `(at, root)` is republished before collection deletes the prior record.
 //! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): exact drop bookkeeping and regional settlement.
@@ -92,7 +92,7 @@ pub fn malformed_retirement() -> Anomaly {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CollectionKey {
     RootRegister { database: Uuid },
-    Retirement { database: Uuid, at: u64, root_prefix: [u8; 8] },
+    Retirement { database: Uuid, identity: RegisteredRoot },
     SegmentRetirement { database: Uuid, segment: Uuid },
     SegmentDropSenders { database: Uuid, segment: Uuid },
     LogKeysRetired { database: Uuid },
@@ -130,8 +130,8 @@ impl CollectionKey {
     pub fn encode(&self) -> Result<ObjectKey> {
         let suffix = match self {
             Self::RootRegister { database } => format!("roots/{}", database.simple()),
-            Self::Retirement { database, at, root_prefix } => {
-                format!("retired/{}/{at:020}-{}", database.simple(), hex(root_prefix))
+            Self::Retirement { database, identity: (at, root) } => {
+                format!("retired/{}/{at:020}-{}", database.simple(), hex(root))
             }
             Self::SegmentRetirement { database, segment } => format!("segment-drops/{}/{}", database.simple(), segment.simple()),
             Self::SegmentDropSenders { database, segment } => format!("segment-drop-senders/{}/{}", database.simple(), segment.simple()),
@@ -170,13 +170,13 @@ impl CollectionKey {
                     return Err(bad_key(key, "extra path segment in retirement key"));
                 }
                 let database = parse_simple_uuid(db_seg).ok_or_else(|| bad_key(key, "invalid retirement database"))?;
-                let (at_seg, root_seg) = name_seg.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root prefix"))?;
+                let (at_seg, root_seg) = name_seg.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
                 let at = parse_u64_dec20(at_seg).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
                 if root_seg.bytes().any(|b| b.is_ascii_uppercase()) {
-                    return Err(bad_key(key, "uppercase hex in retirement root prefix"));
+                    return Err(bad_key(key, "uppercase hex in retirement root digest"));
                 }
-                let root_prefix = unhex::<8>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root prefix"))?;
-                Self::Retirement { database, at, root_prefix }
+                let root = unhex::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
+                Self::Retirement { database, identity: (at, root) }
             }
             "segment-drops" | "segment-drop-senders" => {
                 let (db, id) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing segment id"))?;
@@ -385,10 +385,9 @@ impl RootRegister {
             first_split_scan: same_epoch.then_some(self.first_split_scan).flatten(),
             ..Self::default()
         };
-        // A writerless recovery can complete after replay, at this same epoch.
-        // Re-read that sealed observation on CAS conflict. Log evidence comes
-        // exclusively from the replay fold (including its restored prefix).
-        let retained = self.covered.iter().filter(|record| matches!(record.evidence, Coverage::Seal { .. }))
+        // A delayed projection cannot undo coverage observed in this epoch.
+        // On takeover only installed seals survive independently of replay.
+        let retained = self.covered.iter().filter(|record| same_epoch || matches!(record.evidence, Coverage::Seal { .. }))
             .chain(&history.covered);
         let mut bases = required.clone();
         bases.extend(newest.into_iter().chain(staging).map(|root| root.0));
@@ -535,6 +534,8 @@ pub struct RetirementWrite {
 }
 
 impl RetirementWrite {
+    pub fn identity(&self) -> RegisteredRoot { self.retirement.identity() }
+
     /// A concurrent collector may have completed and removed the entire old
     /// register before this write. A fresh register cannot resurrect erased
     /// objects. Check after the join so a still-pending reservation also wins.
@@ -547,7 +548,7 @@ impl RetirementWrite {
         Ok(retires)
     }
 
-    /// Records this retirement under `collection/retired/<db>/<at>-<root8>`.
+    /// Records this retirement under `collection/retired/<db>/<at>-<root>`.
     ///
     /// A root `(at, root)` can be republished before collection removes its prior retirement
     /// record (for example, replacing a withheld pending root or re-cutting an idle parked head).
@@ -582,12 +583,14 @@ impl RetirementWrite {
 impl Retirement {
     pub fn prepare(&self, database: Uuid) -> Result<Option<RetirementWrite>> {
         if self.is_empty() { return Ok(None); }
-        let root_prefix = self.root[..8].try_into().expect("32-byte digest has 8-byte prefix");
-        let key = CollectionKey::Retirement { database, at: self.at, root_prefix }.encode()?;
+        let key = CollectionKey::Retirement { database, identity: self.identity() }.encode()?;
         Ok(Some(RetirementWrite { key, retirement: self.clone(), bytes: self.encode()? }))
     }
 
-    pub fn new(at: u64, root: [u8; 32], retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
+    fn identity(&self) -> RegisteredRoot { (self.at, self.root) }
+
+    pub fn new(at: u64, root: [u8; 32], mut retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
+        retired.retain(|object| !added.contains(object));
         Self { format: COLLECTION_FORMAT, at, root, retired, added, seals: BTreeSet::new(), reserved: BTreeSet::new() }
     }
 
@@ -601,9 +604,7 @@ impl Retirement {
         added: impl IntoIterator<Item = ObjectKey>,
     ) -> Result<Self> {
         let added = added.into_iter().map(RetiredObject::from_key).collect::<Result<BTreeSet<_>>>()?;
-        let retired = retired.into_iter().map(RetiredObject::from_key)
-            .filter(|object| !object.as_ref().is_ok_and(|object| added.contains(object)))
-            .collect::<Result<BTreeSet<_>>>()?;
+        let retired = retired.into_iter().map(RetiredObject::from_key).collect::<Result<BTreeSet<_>>>()?;
         Ok(Self::new(at, root, retired, added))
     }
 
@@ -617,9 +618,9 @@ impl Retirement {
     /// `Logkeeper.Settlement.Verdict.join_{idem,comm,assoc}` and `Writer.step_absorbed` as the root record
     /// (`RTDB.Writer.RootLife`) reads them; a root's retirement itself is the CutView floor passing it (`RootLife.retired`).
     pub fn join(&self, other: &Retirement) -> Option<Retirement> {
-        if (self.at, self.root) != (other.at, other.root) { return None; }
+        if self.identity() != other.identity() { return None; }
         let added: BTreeSet<_> = self.added.union(&other.added).cloned().collect();
-        let retired = self.retired.union(&other.retired).filter(|object| !added.contains(*object)).cloned().collect();
+        let retired = self.retired.union(&other.retired).cloned().collect();
         let mut merged = Retirement::new(self.at, self.root, retired, added);
         merged.seals = self.seals.union(&other.seals).cloned().collect();
         merged.reserved = self.reserved.union(&other.reserved).cloned().collect();
@@ -1374,7 +1375,7 @@ impl<'a> CollectionRecords<'a> {
 
     // --- Retirement (monotone, unfenced) ---
 
-    /// Joins `retirement` under `collection/retired/<db>/<at>-<root8>`.
+    /// Joins `retirement` under `collection/retired/<db>/<at>-<root>`.
     pub async fn write_retirement(&self, database: Uuid, retirement: &Retirement) -> Result<()> {
         if let Some(write) = retirement.prepare(database)? {
             write.record(self.store).await?;
@@ -1395,7 +1396,7 @@ impl<'a> CollectionRecords<'a> {
         let store = self.store;
         Ok(futures::stream::try_unfold(keys.into_iter(), move |mut keys| async move {
             for key in keys.by_ref() {
-                let CollectionKey::Retirement { at, root_prefix, .. } = CollectionKey::parse(&key, database)? else {
+                let CollectionKey::Retirement { identity, .. } = CollectionKey::parse(&key, database)? else {
                     return Err(bad_key(&key, "unexpected key under retired prefix"));
                 };
                 let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
@@ -1404,7 +1405,7 @@ impl<'a> CollectionRecords<'a> {
                     Err(error) => return Err(error.into()),
                 };
                 let record = Retirement::decode(&bytes)?;
-                if record.at != at || !record.root.starts_with(&root_prefix) {
+                if record.identity() != identity {
                     return Err(bad_key(&key, "retirement identity disagrees with its key"));
                 }
                 return Ok(Some(((key, record), keys)));
@@ -2902,7 +2903,7 @@ mod tests {
             CollectionKey::LogKeysRetired { database: db },
             CollectionKey::KeySweepCursor { database: db },
             CollectionKey::RetiredKeyLeases { database: db },
-            CollectionKey::Retirement { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
+            CollectionKey::Retirement { database: db, identity: (42, [3; 32]) },
             CollectionKey::FinalRetirement { database: db },
             CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12, expires: 99 }, ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::LogTail { position: 9, projected: 12 }, ring: None, object: obj.clone() },
@@ -3223,6 +3224,17 @@ mod tests {
             assert_eq!(cold.protected().copied().collect::<Vec<_>>(), [parked]);
             assert!(cold.pending.is_empty());
         }
+    }
+
+    #[test]
+    fn a_delayed_stage_cannot_demote_the_covered_identity() {
+        let root = (7, [1; 32]);
+        let required = BTreeSet::from([7]);
+        let old = RootHistory::default();
+        let (staged, _) = RootRegister::default().for_writer(2, &old, None, Some(root), &required);
+        let (covered, _) = staged.for_writer(2, &logged(root), Some(root), None, &required);
+        assert!(covered.pending().is_empty());
+        assert_eq!(covered.for_writer(2, &old, Some(root), Some(root), &required), (covered, Some(root)));
     }
 
     #[test]
@@ -4029,7 +4041,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retirement_republish_at_same_root_merges_monotonically_and_rejects_digest_collision() {
+    async fn retirement_republish_joins_by_full_identity_and_preserves_the_tag_on_retry() {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(914);
@@ -4057,11 +4069,18 @@ mod tests {
         assert_eq!(stored[0].1.retired_keys(), vec![old_page, extra_retired]);
         assert_eq!(stored[0].1.added_keys(), vec![cur_page.clone()]);
 
-        // A different full 32-byte digest with the same 8-byte key prefix must fail closed.
-        let mut colliding = digest;
-        colliding[31] ^= 0xFF;
-        let bad = Retirement::from_keys(60, colliding, [], [cur_page]).unwrap();
-        let err = bad.prepare(db).unwrap().unwrap().record(&store).await.unwrap_err();
-        assert_eq!(err.code.name, "rtdb.storage/immutable-object-conflict");
+        let key = &stored[0].0;
+        let before = store.get_tagged(key).await.unwrap();
+        assert!(republish.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+        assert_eq!(store.get_tagged(key).await.unwrap(), before);
+
+        let mut sibling = digest;
+        sibling[31] ^= 0xFF;
+        let other = Retirement::from_keys(60, sibling, [], [cur_page]).unwrap();
+        assert!(!other.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+        let all = records.retirements(db).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all.contains(&stored[0]));
+        assert!(all.iter().any(|(_, record)| *record == other));
     }
 }

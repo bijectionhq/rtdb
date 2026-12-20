@@ -55,6 +55,55 @@ fn test_catalogs() -> roots::Catalogs {
 }
 
 #[tokio::test]
+async fn fresh_boundary_validates_the_frozen_time_and_keeps_later_metadata() {
+    let database = Uuid::from_u128(80);
+    let catalogs = test_catalogs();
+    let empty = roots::empty(database, &catalogs);
+    let through = RootLsn(7);
+    let system_time = Timestamp(1_766_000_000_000_000);
+    let meta = empty.meta.advance(TimedCut {
+        basis: Cut::new(database.into_bytes(), through.0), system_time,
+    }).unwrap();
+    let window = meta.readable_window();
+    let head = empty.with_meta(Arc::new(meta));
+    let image = catalogs.checkpoint(head.catalog(), &head.meta).unwrap();
+    let publish = RootPublish {
+        frontier: Version(7), through, root: image.top_digest(through).unwrap(), codec: 1,
+        chain: [1; 32], fold: image.fold_digest(through).unwrap(), t_through: system_time,
+        reader_lease_floor: Timestamp(system_time.0 - i64::try_from(window.as_micros()).unwrap()),
+        writer_history_floor: 0,
+    };
+    let mut state = Committed::over(head, &catalogs, window, Lsn(8), None).await.unwrap();
+    let beacon = |sections| Entry {
+        epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates: FrameCoordinates::default(),
+        record: Record::Beacon, sections,
+    };
+    let boundary = FlushCut::Boundary { end: through, through_tx: None };
+    state.apply(Lsn(8), beacon(rtdb_history::Entry::single(&boundary).unwrap()), 0).await.unwrap();
+    let later = Timestamp(system_time.0 + 1_000);
+    let edit = StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY).at_stage_decision(later, None).unwrap();
+    state.apply(Lsn(9), beacon(rtdb_history::Entry::single(&edit).unwrap()), 0).await.unwrap();
+    let frame = |publish| beacon(rtdb_history::Entry::single(&RootPublishSection(publish)).unwrap());
+    for wrong in [
+        RootPublish { t_through: later, ..publish.clone() },
+        RootPublish { through: RootLsn(9), frontier: Version(9), ..publish.clone() },
+    ] {
+        assert_eq!(state.apply(Lsn(10), frame(wrong), 0).await.unwrap_err().code, rtdb_tx::errors::MULTI_REPLAY);
+        assert!(state.cut.is_some());
+        assert_eq!(state.head, Lsn(9));
+    }
+    state.apply(Lsn(10), frame(publish.clone()), 0).await.unwrap();
+    assert!(state.cut.is_none());
+    assert!(!state.names_newest_root());
+    let head = state.transactions.head();
+    assert_eq!(head.meta.publication_order_time(), later);
+    assert!(Arc::ptr_eq(head.catalog(), state.delta_base().unwrap()));
+    assert_eq!(head.catalog().top_digest(through).unwrap(), publish.root);
+    assert_eq!(head.catalog().fold_digest(through).unwrap(), publish.fold);
+    assert_eq!(head.catalog().fold().read_floor(), publish.reader_lease_floor);
+}
+
+#[tokio::test]
 async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_or_mutated_roots() {
     let database = Uuid::from_u128(77);
     let catalogs = test_catalogs();
@@ -135,6 +184,7 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
         .await
         .unwrap();
     assert!(state.cut.is_none());
+    assert!(!state.names_newest_root());
     assert_eq!(state.newest_root().unwrap().at, Lsn(10));
 
     // Stale cutless re-publication at through != lsn - 1 is refused.
@@ -152,8 +202,10 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
         Some("The publication names a position other than the one its root covers"),
     );
 
-    // Re-publication changing t_through, reader_lease_floor, or writer_history_floor is refused.
     let mutations = [
+        RootPublish { chain: [0; 32], ..publish.clone() },
+        RootPublish { codec: 2, ..publish.clone() },
+        RootPublish { fold: [0; 32], ..publish.clone() },
         RootPublish { t_through: Timestamp(101), ..publish.clone() },
         RootPublish { reader_lease_floor: Timestamp(1), ..publish.clone() },
         RootPublish { writer_history_floor: 1, ..publish.clone() },
@@ -181,7 +233,7 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
         assert_eq!(err.code, rtdb_tx::errors::MULTI_REPLAY);
         assert_eq!(
             err.message.as_deref(),
-            Some("The re-publication changes its root’s system time or reader lease floor"),
+            Some("The publication changes the facts of an existing root"),
         );
     }
 
@@ -280,7 +332,11 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     let mut state = Committed::from_root_object(database, &catalogs, window, publish.clone())
         .await
         .unwrap();
-    let advanced_floor = state.transactions.head().catalog().fold().readable_from;
+    let opened = state.transactions.head().catalog();
+    assert!(Arc::ptr_eq(opened, state.delta_base().unwrap()));
+    assert_eq!(opened.top_digest(root_lsn).unwrap(), publish.root);
+    assert_eq!(opened.fold_digest(root_lsn).unwrap(), publish.fold);
+    let advanced_floor = opened.fold().read_floor();
     assert_eq!(state.transactions.head().catalog().fold().read_floor(), unpinned_floor);
     assert!(
         state.transactions.head().catalog().fold().read_floor() > image.fold().read_floor(),
@@ -313,8 +369,10 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
         .await
         .unwrap();
     assert!(state.cut.is_none());
+    assert!(!state.names_newest_root());
     assert_eq!(state.newest_root().unwrap().at, Lsn(10));
-    assert_eq!(state.transactions.head().catalog().fold().readable_from, advanced_floor);
+    assert!(state.root_publishes.as_ref().unwrap().0.is_none());
+    assert_eq!(state.transactions.head().catalog().fold().read_floor(), advanced_floor);
 
     let identity = (root_lsn.0, publish.root);
     let coverage = |publication, root| beacon(rtdb_history::Entry::single(
@@ -361,13 +419,9 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     .unwrap();
     assert!(Arc::ptr_eq(&before, idle.transactions.head().catalog()));
     assert!(idle.names_newest_root());
-    assert_eq!(idle.transactions.head().catalog().fold().readable_from, advanced_floor);
+    assert_eq!(idle.transactions.head().catalog().fold().read_floor(), advanced_floor);
 }
 
-/// The floor a republished root's own publication folds prunes the definitions ended below it, so the applied catalog
-/// differs from the root's stored image by more than `readable_from`. Re-publishing that root, and naming it as newest
-/// afterwards, is an observation of its one record (`RTDB.Writer.RootLife.republish_absorbed`), never a comparison of
-/// images under two floors, so it cannot fail replay with `rtdb/multi-replay`.
 #[tokio::test]
 async fn republished_root_accepts_definitions_its_own_publication_pruned() {
     let database = Uuid::from_u128(79);
@@ -434,6 +488,8 @@ async fn republished_root_accepts_definitions_its_own_publication_pruned() {
             "opening R folds its publication, pruning the definition ended below the raised floor",
         );
         assert!(opened.table_catalog().definition_ordinal(&key(3)).is_some());
+        assert_eq!(opened.top_digest(root_lsn).unwrap(), publish.root);
+        assert_eq!(opened.fold_digest(root_lsn).unwrap(), publish.fold);
         assert!(state.names_newest_root(), "the opened head still names R: its own publication moved only the floor");
         state
             .apply(
@@ -462,7 +518,7 @@ async fn republished_root_accepts_definitions_its_own_publication_pruned() {
         assert!(state.cut.is_none());
         assert_eq!(state.newest_root().unwrap().at, Lsn(at));
         let head = state.transactions.head().catalog();
-        assert_eq!(head.fold().readable_from, opened.fold().readable_from, "the live floor is kept, not lowered to R's");
+        assert_eq!(head.fold().read_floor(), opened.fold().read_floor(), "the live floor is kept, not lowered to R's");
         assert!(head.table_catalog().definition_ordinal(&key(1)).is_none(), "the pruned definition stays pruned");
         if !advance {
             assert!(state.names_newest_root(), "an idle head still names R, so no root is due");

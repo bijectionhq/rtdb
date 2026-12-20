@@ -357,8 +357,13 @@ impl Forks<'_> {
             // A definition or control record since the newest root is in no root until one is cut through it.
             self.database.flush_writer().publish_catalog(writer_epoch).await?;
         }
-        let (_, publish) = self.database.fork_history().newest_retained(at.map(|lsn| lsn.0)).ok_or_else(basis_retired)?;
-        let registered = self.registered_root(publish.through, publish.root).await?;
+        let state = self.database.state();
+        let (through, root) = state.root_history.newest_covered(at.map(|lsn| lsn.0)).ok_or_else(basis_retired)?;
+        let registered = self.registered_root(RootLsn(through), root).await?;
+        let publish = match state.newest_root().map(|entry| &entry.root_publish) {
+            Some(publish) if (publish.through.0, publish.root) == (through, root) => publish.clone(),
+            _ => registered.image(self.database.store.as_ref()).await?.1.root_publish,
+        };
         Ok((registered, publish))
     }
 
@@ -374,8 +379,10 @@ impl Forks<'_> {
         let mut flush = self.database.flush_writer();
         let at = flush.publish_current_root(writer_epoch).await?;
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
-        let (_, publish) = self.database.fork_history().newest_retained(None)
-            .filter(|(record, publish)| *record == at && publish.covers_version(frontier))
+        let state = self.database.state();
+        let publish = state.newest_root().filter(|record| record.at == at)
+            .map(|record| record.root_publish.clone())
+            .filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)))
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The registered root does not cover the observed frontier"))?;
         let registered = self.registered_root(publish.through, publish.root).await?;
         Ok((registered, publish))
@@ -450,8 +457,8 @@ impl Forks<'_> {
                 let (at, root) = self.registered_root(pin.at, pin.root).await?.identity();
                 return Ok((at.0, root));
             }
-            let (through, root) = match self.database.fork_history().newest_retained_publish(Some(at)) {
-                Some((_, through, root)) if through == at => (through, root),
+            let (through, root) = match self.database.state().root_history.newest_covered(Some(at)) {
+                Some((through, root)) if through == at => (through, root),
                 _ => return Err(basis_retired()),
             };
             let registered = self.registered_root(rtdb_value::coord::Lsn(through), root).await?;
@@ -501,34 +508,6 @@ impl Forks<'_> {
 }
 
 impl<'a> ForkHistory<'a> {
-    pub(super) fn newest_retained_publish(&self, at: Option<u64>) -> Option<(Lsn, u64, [u8; 32])> {
-        self.newest_retained(at).map(|(lsn, root_publish)| (lsn, root_publish.through.0, root_publish.root))
-    }
-
-    /// The newest retained `RootPublish` at or before `at`, and where it is in the log. The root this writer opened with
-    /// is passed over while no record shows it published ([`super::WriterCore::is_withheld`]).
-    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, RootPublish)> {
-        let state = self.database.state();
-        let fits = |through: u64| at.is_none_or(|at| through <= at);
-        let retained = state.entry_sections.iter().enumerate().filter_map(|(offset, sections)| {
-            sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>().ok().flatten()
-                .map(|root_publish| (Lsn(state.floor.0 + offset as u64), root_publish.0))
-        });
-        let recovery = state.root_publishes.iter()
-            .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
-            .map(|root_published| (root_published.at, root_published.root_publish.clone()));
-        // The root this state was opened from stays a candidate below the log floor: a writer reopened from a parked
-        // head stands on it although its RootPublish lies in a dropped segment, and the root register, which
-        // `registered_root` consults, decides whether it is still retained.
-        let opened = state.root.iter().map(|root| (root.at, root.root_publish.clone()));
-        retained.chain(recovery)
-            .filter(|(lsn, _)| *lsn >= state.log_floor)
-            .chain(opened)
-            .filter(|(_, root_publish)| fits(root_publish.through.0)
-                && !self.database.is_withheld((root_publish.through.0, root_publish.root)))
-            .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
-    }
-
     /// The system times a fork or restore of this database may be taken at, through its head, from its
     /// history floor: a fork earlier than it would claim history its files no longer hold.
     /// Reads the folded head and its batch times, with no flush and no hold.
@@ -680,10 +659,10 @@ impl Forks<'_> {
             let depth = child_depth(&self.database.state().transactions.head().meta)?;
             let state = self.database.state();
             let frontier = state.stream.version(state.head)?;
-            let reaching = self.database.fork_history().newest_retained(None)
-                .filter(|(_, root_publish)| root_publish.covers_version(frontier));
+            let reaching = state.newest_root().map(|record| &record.root_publish)
+                .filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)));
             let registered = match reaching {
-                Some((_, publish)) => self.registered_root(publish.through, publish.root).await?,
+                Some(publish) => self.registered_root(publish.through, publish.root).await?,
                 None => self.local_retained_root_covering(frontier).await?.0,
             };
             let (at, root) = registered.identity();

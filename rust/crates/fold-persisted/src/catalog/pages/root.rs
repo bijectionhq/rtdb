@@ -173,10 +173,9 @@ impl RootImage {
         let named = Entry::new(named)?.encode()?;
         if *self.schema_page.registers != named {
             self.schema_page.registers = Arc::new(named);
-            self.rename_schema(schema);
-        } else if self.schema_page.page.is_none() {
-            self.rename_schema(schema);
         }
+        // Publication can prune the live registry even when the head registers are unchanged.
+        self.rename_schema(schema);
         let bytes = Entry::new(valueless)?.encode()?;
         self.census = self.census.clone().revised(head.census_fold().rows(), self)?;
         if *self.head.bytes == bytes { return Ok(()); }
@@ -496,35 +495,18 @@ impl BoundedCatalog {
         Ok(next)
     }
 
-    /// The catalog after the `RootPublish` of a root through `t_through` is folded under the history window `window` and
-    /// the oldest pin `pin`.
-    /// This catalog folding a `RootPublish`: the history floor raised, and the definitions ended strictly below the floor
-    /// pruned from the registry and its schema page.
+    /// Advance the live read view. Only a subsequent checkpoint names new schema bytes.
     pub fn with_published(&self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) -> Self {
-        let mut fold = self.root.fold.clone();
-        fold.fold_publish(t_through, window, pin);
-        let mut next = self.with_fold(fold);
-        if let Some(schema) = next.schema.without_definitions_ended_before(next.root.fold.read_floor()) {
-            next.schema = Arc::new(schema);
-            next.root.rename_schema(&next.schema);
-        }
+        let mut next = self.clone();
+        next.root.fold.fold_publish(t_through, window, pin);
+        next.schema = next.pruned(Arc::clone(&next.schema));
         next
     }
 
-    /// This catalog folding a `HistoryFloorRaised` whose batch's system time is `time`: the history floor raised to it
-    /// ([`FoldImage::fold_raise`]) and the definitions ended at or below the floor pruned, as a publish prunes them.
-    /// Unchanged where the floor already lies at or above `time`.
     pub fn with_floor_raised(&self, time: Timestamp) -> Self {
-        if self.root.fold.read_floor() >= time {
-            return self.clone();
-        }
-        let mut fold = self.root.fold.clone();
-        fold.fold_raise(time);
-        let mut next = self.with_fold(fold);
-        if let Some(schema) = next.schema.without_definitions_ended_before(next.root.fold.read_floor()) {
-            next.schema = Arc::new(schema);
-            next.root.rename_schema(&next.schema);
-        }
+        let mut next = self.clone();
+        next.root.fold.fold_raise(time);
+        next.schema = next.pruned(Arc::clone(&next.schema));
         next
     }
 
@@ -540,6 +522,7 @@ impl BoundedCatalog {
         &self, head: &DbHead, extension: &'static dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Self> {
         let mut next = self.clone();
+        next.root.fold.checkpoint_floor();
         let head = head.compact_expiry_carries(next.root.fold.read_floor());
         next.store.codec = extension;
         head.admitted_schemas().require_readable_by(inventory)?;

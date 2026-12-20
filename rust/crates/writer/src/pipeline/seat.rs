@@ -527,15 +527,26 @@ impl WriterCore {
     }
 }
 
+/// A continuing segment owes its boundary immediately. A cold segment may wait for
+/// a client record, but needs a Beacon if the first operation cuts the current head.
+pub(super) enum SegmentOpening {
+    Written,
+    Boundary(Lsn),
+    Beacon,
+}
+
 impl WriterCore {
-    /// The boundary the seat's segment owes its boundary cut at: the end of the sealed segment it continues, while
-    /// nothing is written on it yet. A segment that continues no sealed one, or that holds records already (a writer
-    /// reopened on its own segment), owes none.
-    pub(super) fn owed_boundary(&self) -> Option<Lsn> {
-        let segment = self.db_log.seat()?.segment();
-        let continues = matches!(segment.genesis.predecessor, Predecessor::Segment { .. });
-        let end = segment.genesis.predecessor_end();
-        (continues && self.seat.phase.prefix()?.head == end).then_some(end)
+    pub(super) fn segment_opening(&self) -> Result<SegmentOpening> {
+        let segment = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.segment();
+        let head = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?.head;
+        if head >= segment.genesis.base { return Ok(SegmentOpening::Written); }
+        if head != segment.genesis.predecessor_end() {
+            return Err(Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "The applied prefix does not reach the segment"));
+        }
+        Ok(match segment.genesis.predecessor {
+            Predecessor::Segment { .. } => SegmentOpening::Boundary(head),
+            Predecessor::Checkpoint(_) | Predecessor::Root { .. } | Predecessor::Empty => SegmentOpening::Beacon,
+        })
     }
 
     /// Owes the chain's erase jobs over files the replayed log published and no root names. The writer that published them
@@ -580,11 +591,7 @@ impl WriterCore {
     pub(super) fn withheld_root(&self) -> Option<rtdb_reclaim_ledger::collection::RegisteredRoot> {
         let newest = self.seat.phase.prefix()?.newest_root()?;
         let root = (newest.root_publish.through.0, newest.root_publish.root);
-        self.is_withheld(root).then_some(root)
-    }
-
-    pub(super) fn is_withheld(&self, root: rtdb_reclaim_ledger::collection::RegisteredRoot) -> bool {
-        !self.state().root_history.covers(root)
+        (!self.state().root_history.covers(root)).then_some(root)
     }
 }
 
@@ -1086,7 +1093,10 @@ impl SeatLifecycle<'_> {
         // continue; any other claim of a segment that continues a sealed one opens it with the boundary cut.
         let first = match self.database.prepare_birth_append(&cold, unwritten).await? {
             Some(genesis) => Some(FirstRecord::Genesis(genesis)),
-            None => self.database.owed_boundary().map(|end| FirstRecord::Boundary { end }),
+            None => match self.database.segment_opening()? {
+                SegmentOpening::Boundary(end) => Some(FirstRecord::Boundary { end }),
+                SegmentOpening::Written | SegmentOpening::Beacon => None,
+            },
         };
         let claimed = matches!(first, Some(FirstRecord::Boundary { .. }));
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;

@@ -774,6 +774,8 @@ rule FlushOnBytesOrAge {
     -- A completed cut phase closes fresh submission intake until the actor takes its result.
     -- The last retention search in the bounded retry sequence also closes fresh intake while it runs.
     -- Withdrawal stays available and the last attempt requires all the same floor and hold checks.
+    -- Preparation keeps the original cut metadata throughout retention planning and commit.
+    -- If the cut already names the unchanged catalog, both publication paths use its immutable image and original publication facts.
     -- The actor registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
     -- After erase work has run or been armed the actor orders RootCovered and projects the retained inventory from replay.
     -- After projection a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
@@ -797,7 +799,10 @@ rule FlushOnBytesOrAge {
 }
 
 -- A claim opens its writer in this order: catch up to the boundary its segment continues, install the writer, append the boundary cut as the segment's first record, then open fence enrollment and admit writes.
--- A writer reopened on a segment that already holds records owes no boundary cut.
+-- A segment with an applied record owes no opening.
+-- After birth handling, an empty segment continuing a sealed segment owes its boundary cut before service.
+-- Any other empty segment may take its first ordinary write or must order one bare Beacon before a direct, background or parking checkpoint.
+-- No current-head checkpoint bypasses an owed or pending cut.
 -- A self-roll in place appends its boundary cut before any other record on the fresh segment; a boundary cut that does not land withdraws the writer.
 -- On every schedule, with any event between the fresh segment's install and its boundary cut, the writer's first append on it is that cut and a free writer owes none (RTDB.System.Multi.Schedule.opens_with_boundary, serving_not_owed; Schedule.Control.roll_strands, dff60dfc7d).
 

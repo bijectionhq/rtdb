@@ -346,6 +346,11 @@ rule CollectUnreachableObjects {
     -- A covered claim remains recorded until collection verifies protected reachability or removes its object, so a failed pass can retry.
     -- Ordinary and final retirement share the exact object order, with sealed successors visited before recorded objects.
     -- A catalog retirement records its page delta independently of the checkpoint objects certifying that catalog.
+    -- The retirement key and record bind the physical through position and all 32 bytes of the catalog digest.
+    -- The initial write and every join exclude added keys from retired candidates.
+    -- A repeated contribution leaves the tagged revision unchanged.
+    -- Staging protects that exact identity and coverage promotes it once, retaining competing pending identities while their boundary is required.
+    -- A delayed same-epoch projection cannot demote a retained winner.
     -- The delta identifies work, and cannot grant reachability, authorize claim release or declare a catalog published.
     -- Only a covered catalog walk can transfer writer claims on its units even when the candidate delta has already drained.
     -- Each ordinary erase first reserves its key on that exact tagged retirement. A prior competing addition defeats the reservation.

@@ -119,11 +119,7 @@ impl SeatLifecycle<'_> {
             }
             self.database.flush_writer().cover_before_park(writer_epoch).await?;
             self.drop_rolled_for_park(writer_epoch).await?;
-            // An idle writer opened from the root at this position holds an empty segment, whose fence Logkeeper does not
-            // take as a parked basis: order a beacon, so the park's root lies in the segment it seals.
-            if self.database.state().head == opened {
-                self.database.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await?;
-            }
+            self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
             let end = self.database.state().head;
             let through = self.database.state().stream.version(end)?;
             let chain = self.database.flush_read().chain_at(through).await?;

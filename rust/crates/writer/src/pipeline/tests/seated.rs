@@ -713,8 +713,11 @@ async fn cold_woken_empty_segment_publishes_current_root_via_beacon() {
     let base = woken.db_log.seat().unwrap().segment().genesis.base;
     assert!(woken.state().head < base, "woken segment must be empty before publish_current_root");
 
+    let (checkpoint, _) = woken.flush_writer().prepare_cut(epoch, &flush::RootCut::Head).await.unwrap();
+    assert_eq!(woken.state().head, base);
+    checkpoint.prepare().await.unwrap();
     let published = woken.flush_writer().publish_current_root(epoch).await.unwrap();
-    assert!(published > base, "Beacon at base followed by RootPublish must advance past base");
+    assert_eq!(published.0, base.0 + 1);
     let (_, newest) = woken.state().root_publishes.as_ref().expect("published root present");
     assert_eq!(newest.at, published);
     assert_eq!(newest.root_publish.through.0, base.0);
@@ -4570,12 +4573,14 @@ async fn takeover_replays_coverage_after_the_reply_and_projection_are_lost() {
     writer.writes().append_section_group(epoch, vec![rtdb_history::Entry::single(&cover).unwrap()]).await.unwrap();
     assert!(writer.withheld_root().is_none());
     assert_eq!(registered_at(&cell, Lsn(through)).await.0, Vec::<[u8; 32]>::new());
+    writer.apply_transaction(&put(3, 3, "keep the claim's boundary pending")).await.unwrap();
     drop(writer);
     let (second, _) = fail_over(&cell, &log, [2; 32]).await;
+    assert!(second.state().cut.is_some());
     assert!(second.state().root_history.covers((through, root)));
     assert!(second.state().root_history.covers((first.through.0, first.root)));
     assert_eq!(registered_at(&cell, Lsn(through)).await.0, [root]);
-    assert_eq!(super::visible_docs(&second).await, 2);
+    assert_eq!(super::visible_docs(&second).await, 3);
 }
 
 #[tokio::test]
@@ -4652,21 +4657,22 @@ async fn consecutive_withheld_roots_skip_every_unpublished_root_in_newest_retain
     let r2 = current(&writer);
     writer.apply_transaction(&put(3, 3, "r3")).await.unwrap();
     publish_without_coverage(&mut writer).await;
-    assert!(writer.is_withheld(r2));
-    assert!(writer.is_withheld(current(&writer)));
+    assert!(!writer.state().root_history.covers(r2));
+    assert!(!writer.state().root_history.covers(current(&writer)));
 
-    let selected = writer.fork_history().newest_retained_publish(None).map(|(_, through, digest)| (through, digest));
-    assert_eq!(selected, Some(r1), "newest_retained must skip every withheld root, not only the newest");
+    let r3 = current(&writer);
+    assert_eq!(writer.forks().retained_root(Some(r3.0)).await.unwrap(), r1);
 
-    // Reopening on a fresh writer when the register publishes only r1 must withhold both r2 and r3.
+    writer.apply_transaction(&put(4, 4, "keep the claim's boundary pending")).await.unwrap();
     let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!(
-        second.fork_history().newest_retained_publish(None).map(|(_, through, digest)| (through, digest)),
-        Some(r1),
-        "replay must withhold every uncovered publication"
-    );
+    assert!(second.state().cut.is_some());
+    assert!(!second.state().root_history.covers(r2));
+    assert!(!second.state().root_history.covers(r3));
+    assert_eq!(second.forks().retained_root(Some(r3.0)).await.unwrap(), r1);
     let (through, digest) = second.forks().retained_root(None).await.unwrap();
-    assert!(through >= r1.0 && digest != r2.1);
+    assert!(through > r3.0);
+    assert!(second.state().root_history.covers((through, digest)));
+    assert!(second.state().cut.is_none());
 }
 
 /// Erases the row [`super::put_subject`] writes.
@@ -5275,6 +5281,10 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     second.flush_cut.upload_gate = Some(gate);
     second.seat_lifecycle().open_writer(won).await.expect("the claim serves though its boundary root did not publish");
     assert!(second.state().cut.is_some(), "the boundary cut landed and its root did not");
+    let epoch = second.authority().unwrap();
+    let before = second.state().head;
+    assert_eq!(second.flush_writer().publish_current_root(epoch).await.unwrap_err().code, crate::errors::CUT_IN_PROGRESS);
+    assert_eq!(second.state().head, before);
     assert!(cell.incidents.count(crate::incidents::BOUNDARY_ROOT_PENDING_TOTAL) >= 1, "the pending boundary root pages");
     assert!(log.holds_key(s1.id));
     second.apply_transaction(&put(2, 2, "served meanwhile")).await.unwrap();

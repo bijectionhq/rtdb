@@ -14,7 +14,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "timed fork and awake restore check the registered publication frontier": "let frontier = state\\.stream\\.version\\(state\\.head\\)\\?;\\s*let reaching = self\\.database\\.fork_history\\(\\)\\.newest_retained\\(None\\)\\s*\\.filter\\(\\|\\(_, root_publish\\)\\| root_publish\\.covers_version\\(frontier\\)\\);[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, Some\\(frontier\\)\\)\\.await\\?"
+        "timed fork and awake restore check the registered publication frontier": "let frontier = state\\.stream\\.version\\(state\\.head\\)\\?;\\s*let reaching = state\\.newest_root\\(\\)\\.map\\(\\|record\\| &record\\.root_publish\\)\\s*\\.filter\\(\\|publish\\| publish\\.covers_version\\(frontier\\) && state\\.root_history\\.covers\\(\\(publish\\.through\\.0, publish\\.root\\)\\)\\);[\\s\\S]*?self\\.registered_root\\(publish\\.through, publish\\.root\\)\\.await\\?[\\s\\S]*?self\\.local_retained_root_covering\\(frontier\\)\\.await\\?\\.0[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, Some\\(frontier\\)\\)\\.await\\?"
       }
     },
     {

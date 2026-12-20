@@ -13,8 +13,9 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
+        "the applied prefix selects the segment opening": "(?s)if head >= segment.genesis.base \\{ return Ok\\(SegmentOpening::Written\\); \\}.*?Predecessor::Segment \\{ \\.\\. \\} => SegmentOpening::Boundary\\(head\\),.*?Predecessor::Checkpoint\\(_\\) \\| Predecessor::Root \\{ \\.\\. \\} \\| Predecessor::Empty => SegmentOpening::Beacon",
         "the claim cuts its boundary before fence enrollment opens": "self\\.database\\.start_writer\\(writer_epoch, first, birth_at\\)\\.await\\?;\\s*if claimed \\{\\s*self\\.database\\.flush_writer\\(\\)\\.complete_empty_boundary\\(writer_epoch\\)\\.await;\\s*\\}\\s*self\\.database\\.start_fence_open\\(\\);",
-        "a roll in place opens its fresh segment with the boundary cut": "Ok\\(Some\\(end\\)\\) => \\{[\\s\\S]*?self\\.database\\.writes\\(\\)\\.recover_writer\\(\\)\\.await\\?;\\s*self\\.database\\.flush_writer\\(\\)\\.cut_owed_boundary\\(\\)\\.await[\\s\\S]*?self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*return Err\\(error\\);\\s*\\}\\s*Ok\\(Roll::InPlace\\(end\\)\\)",
+        "a roll in place opens its fresh segment with the boundary cut": "Ok\\(Some\\(rtdb_log::seat::Recovered::Rolled \\{ end \\}\\)\\) => \\{[\\s\\S]*?self\\.database\\.writes\\(\\)\\.recover_writer\\(\\)\\.await\\?;\\s*self\\.database\\.flush_writer\\(\\)\\.cut_owed_boundary\\(\\)\\.await[\\s\\S]*?self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*return Err\\(error\\);\\s*\\}\\s*Ok\\(Roll::InPlace\\(end\\)\\)",
         "only an age-due roll waits for an unpublished cut": "pub\\(super\\) fn roll_waits\\(cut_pending: bool, forced: bool\\) -> bool \\{\\s*cut_pending && !forced\\s*\\}"
       }
     },
@@ -23,6 +24,9 @@
         "rust/crates/writer/src/pipeline/flush.rs",
         "rust/crates/writer/src/pipeline/park.rs"
       ],
+      "require": {
+        "every head checkpoint opens before selecting its cut": "(?s)async fn checkpoint\\(.*?if matches!\\(cut, RootCut::Head\\) \\{ self.open_for_checkpoint\\(writer_epoch\\).await\\?; \\}.*?async fn open_for_checkpoint.*?SegmentOpening::Boundary\\(_\\) => Err\\(cut_in_progress\\(\\)\\),.*?SegmentOpening::Beacon => self.database.writes\\(\\).*?append_control\\(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon\\).await"
+      },
       "forbid": {
         "no flush, cover or park path rolls the seat": "seat_lifecycle\\(\\)\\.roll|roll_in_place\\(|roll_at_root_cut|align_rolled_tail|retirement_aligned"
       }
@@ -32,6 +36,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
+        "the cut binds both digests even when its publication repeats": "(?s)fn apply_publication.*?let meta = cut.map_or\\(head.meta.as_ref\\(\\), .*?cut.meta.as_ref\\(\\)\\);.*?previous != &publish.*?publish.t_through != meta.head\\(\\).system_time.*?image.top_digest\\(publish.through\\).ok\\(\\) != Some\\(publish.root\\).*?image.fold_digest\\(publish.through\\).ok\\(\\) != Some\\(publish.fold\\)",
         "a segment that continues a sealed one opens with its boundary cut unless it holds a birth": "if let FrameSegment::First \\{ boundary: Some\\(end\\) \\} = segment\\s*&& lsn != Lsn\\(1\\) && entry\\.fork\\.is_none\\(\\)\\s*&& !matches!\\(entry\\.sections\\.decode_section::<rtdb_fold_persisted::sections::FlushCut>\\(\\)\\?,\\s*Some\\(rtdb_fold_persisted::sections::FlushCut::Boundary \\{ end: named, \\.\\. \\}\\) if named\\.0 == end\\.0\\)",
         "a boundary cut is the record after its boundary and its segment's first": "if next\\(Lsn\\(end\\.0\\)\\)\\? != lsn \\{[\\s\\S]*?if !matches!\\(segment, FrameSegment::Unknown \\| FrameSegment::First \\{ boundary: Some\\(_\\) \\}\\) \\{",
         "a writer's own cut never opens its segment": "rtdb_fold_persisted::sections::FlushCut::Own \\{ \\.\\. \\} if matches!\\(segment, FrameSegment::First \\{ \\.\\. \\}\\) => \\{",

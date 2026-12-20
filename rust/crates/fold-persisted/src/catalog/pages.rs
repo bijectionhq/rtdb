@@ -233,7 +233,10 @@ pub struct FoldImage {
     /// The history floor folded from the roots published before this image, in microseconds; `None` before any.
     /// See [`FoldImage::read_floor`].
     #[serde(default)]
-    pub readable_from: Option<i64>,
+    readable_from: Option<i64>,
+    /// Advances between checkpoints without changing the bytes of the installed image.
+    #[serde(skip)]
+    live_floor: Option<i64>,
     /// The version the image covers, where it differs from the log position its root covers: only a split stream's
     /// can (SHARD-v1 §8). `None` reads as that position, see [`FoldImage::frontier`]. The top page carries it after
     /// its positional fields, so it is skipped here.
@@ -257,7 +260,15 @@ impl FoldImage {
     /// places it moves.
     /// It is a function of `RootPublish`, `HistoryWindow` and `HistoryFloorRaised` records alone, never of a clock or a
     /// replica's retained log, so writer, followers and roots agree on it. Compaction's drop test is to read it too.
-    pub fn read_floor(&self) -> Timestamp { self.readable_from.map_or(Timestamp::MIN, Timestamp) }
+    pub fn read_floor(&self) -> Timestamp { self.live_floor.or(self.readable_from).map_or(Timestamp::MIN, Timestamp) }
+
+    fn advance_floor(&mut self, time: i64) {
+        if time > self.read_floor().0 { self.live_floor = Some(time); }
+    }
+
+    fn checkpoint_floor(&mut self) {
+        self.readable_from = self.live_floor.take().or(self.readable_from);
+    }
 
     /// Folds the `RootPublish` of a root through `t_through` under the history window `window` and the oldest pin `pin`
     /// then in force: the floor rises to `t_through - window`, or to the pin when that is lower, and never falls, so
@@ -266,14 +277,14 @@ impl FoldImage {
     pub fn fold_publish(&mut self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) {
         let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
         let floor = t_through.0.saturating_sub(window).min(pin.map_or(i64::MAX, |pin| pin.0));
-        self.readable_from = Some(self.readable_from.map_or(floor, |previous| previous.max(floor)));
+        self.advance_floor(floor);
     }
 
     /// Folds a `HistoryFloorRaised` whose batch's system time is `time`: the floor rises to `time` and never falls, so
     /// from the record on no read below it is served, and the next root that publishes it lets collection go below it.
     /// The writer clamped the raise below every live pin before it logged it, so no pin is consulted here.
     pub fn fold_raise(&mut self, time: Timestamp) {
-        self.readable_from = Some(self.readable_from.map_or(time.0, |previous| previous.max(time.0)));
+        self.advance_floor(time.0);
     }
 
     /// The database log intake watermark at `(t_through, intake_hw)`.

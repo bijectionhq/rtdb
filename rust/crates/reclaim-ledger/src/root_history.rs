@@ -140,6 +140,13 @@ impl RootHistory {
         self.covered.push(CoveredRoot { root, evidence: Coverage::Seal { object } });
     }
 
+    /// Includes checkpointed winners whose publication frames are below the replay opening.
+    pub fn newest_covered(&self, through: Option<u64>) -> Option<RegisteredRoot> {
+        self.covered.iter().map(|record| record.root)
+            .filter(|root| through.is_none_or(|limit| root.0 <= limit))
+            .max_by_key(|root| root.0)
+    }
+
     pub fn covers(&self, root: RegisteredRoot) -> bool {
         self.covered.iter().any(|record| record.root == root)
     }
@@ -212,6 +219,8 @@ mod tests {
         let checkpoint = history.checkpoint(12, &required);
         assert!(checkpoint.resume(10).is_err());
         let mut restarted = checkpoint.resume(12).unwrap();
+        assert_eq!(restarted.newest_covered(None), Some((7, [7; 32])));
+        assert_eq!(restarted.newest_covered(Some(6)), Some((1, [1; 32])));
         assert!(restarted.covers((1, [1; 32])));
         assert!(!restarted.covers((4, [4; 32])));
         assert!(restarted.covers((7, [7; 32])));

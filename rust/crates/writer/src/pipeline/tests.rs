@@ -2095,7 +2095,7 @@ async fn a_write_between_a_flush_cut_and_its_publish_is_read_by_a_fork_capped_ab
     parent.apply_transaction(&put(2, 2, "between the cut and its publish")).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
     parent.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut publishes");
-    let (_, at, root) = parent.fork_history().newest_retained_publish(None).unwrap();
+    let (at, root) = parent.state().root_history.newest_covered(None).unwrap();
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut at_cut = cell.writer(CHILD, 1).await;
@@ -4483,7 +4483,7 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.apply_transaction(&put(1, 1, "under the newest root")).await.unwrap();
     parent.flush_writer().flush().await.unwrap();
-    let (at, root) = parent.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
+    let (at, root) = parent.state().root_history.newest_covered(None).unwrap();
     rtdb_lineage::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE, &cell.keeper_time(DATABASE)).await.unwrap();
     collect_all(&cell).await;

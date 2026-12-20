@@ -33,9 +33,14 @@
 -- A boundary cut supersedes any unpublished cut and freezes every row not yet in files through E; its through_tx is absent exactly when it freezes none.
 -- Replay carries the superseded cut’s checkpoint page allocations into the boundary cut without treating the superseded root as published.
 -- Opened from a root object at E, a boundary cut that froze rows is that root's own cut; one that froze nothing folds as a fresh cut, whose root is still owed.
--- Replay decides a new root once, against the applied catalog and the fold metadata at its cut point (the pending cut's frozen metadata when completing a cut, otherwise the head metadata at its immediate predecessor).
--- A re-publication of the newest root is an observation of that root's one record (RTDB.Writer.RootLife.republish_absorbed): it is accepted when it names the same through and digest with the same fold digest, system time and floors, and no catalog event, census edit, restore or lineage mask was applied since the root; no image is recomputed and the head is not rebased.
--- The live readable_from floor is a fold of the log's witnessed record times (RootPublish t_through under its window, HistoryFloorRaised), never a wall reading, and it is never part of a root's identity (RootLife.image_floor_free, floor_checkpoint), so a floor the root's own publication or a raise moved, at any wall clock, cannot refuse its re-publication.
+-- Every publication names the immediately preceding position or the tip of the pending cut.
+-- Check the frontier, covered rows, system time, top digest, fold digest and reader ceiling against that cut, using its frozen metadata even if later transactions have committed.
+-- An unchanged catalog at an already imaged cut supplies its stored bytes and the complete original RootPublish, including codec, chain and both floors (RTDB.Writer.RootLife.republish_absorbed).
+-- A catalog event, census edit, restore or lineage mask supersedes that image.
+-- Repeating an identity keeps one recovery slot and leaves the later live head intact.
+-- RootPublish and HistoryFloorRaised advance the live readable floor monotonically and immediately prune the visible registry.
+-- The live floor and pruning allocate no pages and change neither digest of the installed root (RootLife.image_floor_free).
+-- The next fresh checkpoint records the floor and pruned schema together.
 -- Whether the head still names its newest root is a fold of the records applied since it (Committed::names_newest_root): every unrooted record moves it but a re-publication, RootCovered, a puncture log and a floor raise.
 -- On every schedule of transactions, flushes, publication faults and lost replies, catalog roots, promotions, rolls, boundary cuts that land or fail, interrupted appends, retries, withdrawals, parks, wakes and claims at any wall clock, what the writer appended since its opening replays from that opening (RTDB.System.Multi.Schedule.replay_total), and both roots the writer may name for a pending cut, the re-named newest root and a fresh image, pass replay (republish_accepted).
 -- Replay's earlier judgments of a re-published root each refuse a log the writer produces: the live head metadata (Schedule.Control.live_head, 2412bb4e28), the live floor (live_floor, 83995cab00) and the live floor without its pruning (floor_prune, c6204b4056).
@@ -50,6 +55,8 @@
 -- The certified root checkpoints the latest and still required covered identities plus the last publication through the image cut.
 -- Replay all records above through, including writes before p, even when the image already incorporates later file publications.
 -- An unacknowledged coverage that landed therefore survives a crash before any register edit.
+-- Fork selection takes the newest covered identity within its physical bound, including checkpointed observations whose publication frames precede the replay opening.
+-- It verifies that exact identity against the retained register or live lineage edge before use.
 -- An uncovered opening stays withheld and owes erase work from the start of every ledger over its replacement, even on an idle writer.
 -- An authenticated imported birth supplies its own observation at zero.
 -- A Cold head, a matching wake genesis or a covered writerless predecessor binds a sealed observation to its checkpoint object digest.
@@ -57,7 +64,8 @@
 -- The epoch-fenced register projects the replay fold at the newest covered position and retained physical boundaries.
 -- Frozen checkpoints and hot projections use the same latest-or-required selection with the installed seal first at a contested position.
 -- The hot required set also includes newest and staging positions, without converting those holds into observations.
--- A replacement takes log observations only from replay and reconciles sealed observations on its actual tagged predecessor.
+-- Within an epoch a projection retains already observed coverage at retained positions even on a delayed retry.
+-- A takeover takes log observations only from replay and reconciles sealed observations on its actual tagged predecessor.
 -- A simultaneous writerless recovery may publish under the same epoch.
 -- A sealed winner survives a racing hot attempt at its cut and the other image stays withheld.
 -- A matching wake genesis restores its installed seal even when catch-up has already folded a racing hot answer. The register resumes installed seals by the same replacement.
@@ -68,7 +76,8 @@
 -- A parked head replaces the hot inventory with its own single sealed observation after its root object is stored.
 -- Rebuild the projection before serving both after takeover and on same-seat recovery.
 -- On every schedule, a basis candidate (the opened root or one whose RootPublish landed) that is not withheld is registered published (Schedule.basis_published), and an idle writer whose newest root is the unregistered opened root has a catalog root due (cold_replacement_due); e5513a6add withheld only the newest root (Schedule.Control.newest_only) and left a cold root idle (cold_idle).
--- Publishing a current root on an idle writer whose active segment holds no record yet and continues a Cold checkpoint or cold root rather than a sealed predecessor segment orders a bare Beacon first so Logkeeper certifies the new root on the active segment.
+-- Every head checkpoint requires an applied record on its active segment.
+-- An idle cold wake orders a bare Beacon before its first head checkpoint, including a background checkpoint or park.
 -- The model counts a root a wake opens, or a retained segment's genesis names, as registered, and withholds every other unpublished candidate.
 -- A writer whose replayed log published files that neither the opened root nor a later RootPublish names owes the chain's erase jobs from the start of every ledger to its next root (WriterCore::owe_erases_over_replayed_files): the mark those files were masked under was lost with the writer that published them, and a job that ran before passed them over.
 -- A boundary cut that froze nothing publishes its root before the claim returns; a failure leaves it pending for the flush loop and the claim still serves.

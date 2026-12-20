@@ -1669,7 +1669,10 @@ async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_
     assert_eq!(writer.table_catalog().definition_ordinal(&key(1)), None, "the floor passed the version's end");
     assert_eq!(writer.table_catalog().definition_of(first), None);
     assert!(writer.table_catalog().definition_ordinal(&key(2)).is_some());
-    assert_ne!(writer.root.schema_page.page, held.root.schema_page.page, "the pruned schema page is renamed");
+    assert_eq!(writer.root.schema_page.page, held.root.schema_page.page);
+    assert_eq!(writer.top_digest(Lsn(2)).unwrap(), held.top_digest(Lsn(2)).unwrap());
+    assert_eq!(writer.fold_digest(Lsn(2)).unwrap(), held.fold_digest(Lsn(2)).unwrap());
+    assert_eq!(writer.fold().read_floor(), Timestamp(21));
     assert_eq!(follower.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), writer.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), "a follower folding the same publish folds the same image");
 
     let stale = follower.with_allocations_of(&staged).unwrap();
@@ -1677,8 +1680,12 @@ async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_
         "a head's registry from before the floor does not bring the pruned version back");
     assert_eq!(follower.with_table_catalog(Arc::new(staged.clone())).table_catalog().definition_ordinal(&key(1)), None);
 
-    let root = written(&writer.step(Version(3), &CatalogEvent::Advance).unwrap(), &empty, &store).await;
+    let meta = crate::history::DbHead::genesis([7; 16]);
+    let checkpoint = writer.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
+    assert_ne!(checkpoint.root.schema_page.page, held.root.schema_page.page);
+    let root = written(&checkpoint, &empty, &store).await;
     let installed = installed(root, &store).await;
+    assert_eq!(installed.fold().read_floor(), Timestamp(21));
     assert_eq!(installed.table_catalog().definition_ordinal(&key(1)), None, "a fresh install holds no pruned version");
     let later = installed.with_allocations_of(&installed.table_catalog().with_definition_events(&[put(3, 30)]).unwrap()).unwrap();
     assert!(later.table_catalog().definition_ordinal(&key(3)).unwrap() > first, "no ordinal is given again");
