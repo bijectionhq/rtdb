@@ -113,6 +113,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection,
         Default::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
         Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
+        rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT),
     ));
     let buffers = storage.buffers();
     let store = Arc::clone(storage.store());

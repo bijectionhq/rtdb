@@ -1966,7 +1966,7 @@ mod tests {
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
         let mut side = SideRefresh::default();
-        stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut barrier, &controls, first, 4, &mut side).await;
+        stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut barrier, &controls, Box::new(first), 4, &mut side).await;
         assert_eq!(staged.len(), 1);
         assert_eq!(side.blocked_keys.len(), 1);
         assert_eq!(side.blocked_keys.values().next().unwrap().len(), 1);
@@ -2215,7 +2215,7 @@ mod tests {
         input.try_send(Submission::Write(third)).unwrap();
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
-        let admitted = stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut None, &controls, first, 2, &mut SideRefresh::default()).await;
+        let admitted = stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut None, &controls, Box::new(first), 2, &mut SideRefresh::default()).await;
         assert_eq!(admitted, 2);
         assert!(staged.is_empty());
         assert_eq!(receive.len(), 1);
