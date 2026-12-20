@@ -134,6 +134,7 @@ theorem earlier_sync_before_cutoff
     (computed : roundLatestBegin? answers f policy = some hi)
     (prior : Option Int) (early : Window.assign prior hi < cutoff) :
     ∃ t, t < cutoff ∧ DurableAt storage synced q t := by
+  rw [no_late_replies before after, List.append_nil] at answered
   have registration := (answer_after_call before after send complete answered).1
   have causal := ordered call sent (Nat.le_of_lt registration)
   have bound := (roundLatestBegin_sound sel round computed).2.1

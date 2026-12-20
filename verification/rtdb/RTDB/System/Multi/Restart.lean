@@ -4,8 +4,8 @@ import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.NativeHistory
 import RTDB.System.Multi.RetirementA
 import RTDB.Writer.Schedule
-import Logkeeper.Ideal.WriterView
-import Logkeeper.Ideal.WalRestart
+import Logkeeper.WriterView
+import Logkeeper.WalRestart
 import Logkeeper.Ideal.SealedRead
 
 set_option autoImplicit false

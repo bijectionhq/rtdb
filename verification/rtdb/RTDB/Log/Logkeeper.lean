@@ -848,8 +848,8 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
   have start := Nat.le_trans first last
   have cut (own : Bool) : _root_.Logkeeper.Settlement.Append.CutEnd.read
       claim.cover expected.atPos expected.lastPos own = .covers own := by
-    rw [_root_.Logkeeper.Settlement.Append.CutEnd.read, if_neg (Nat.not_lt_of_ge start),
-      if_neg (Nat.not_lt_of_ge last)]
+    rw [_root_.Logkeeper.Settlement.Append.CutEnd.read, ite_eq_right (Nat.not_lt_of_ge start),
+      ite_eq_right (Nat.not_lt_of_ge last)]
   dsimp only
   rw [cut true, cut false]
   exact ⟨ev.factCovers, bound, rfl, decide_eq_true last, rfl, rfl, rfl⟩
@@ -893,7 +893,7 @@ theorem Timeline.replacement_claim (line : Timeline H d0 key states)
       (line.prefixAt j).tenure sent fresh starts
     rw [epoch, (line.interval le).tenureExtends.keepsEpoch _ _ sent] at later
     obtain ⟨packet, cover, _⟩ := line.packet_settlement inj le ev segOf guardAt won later
-    refine .inr ⟨later, packet.trans cover, ?_⟩
+    refine .inr ⟨later, Nat.le_trans packet cover, ?_⟩
     cases ok : Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
         claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none with
     | false => rfl
@@ -915,14 +915,24 @@ theorem interval_open {State : Type} (cut : Nat) (images : List Nat)
   cases h : WalNamespace.openInterval cut images (files ++ [f]) with
   | none => rfl
   | some notes =>
-    obtain ⟨prior, active, lastScan, eq, generation, read, _⟩ := WalNamespace.interval_repair h
-    have last : f = active := by
-      simpa [List.reverse_append] using congrArg
-        (fun xs : List (WalNamespace.Segment State) => xs.reverse.head?) eq
-    subst active
-    have count : files.length = prior.length := by simpa using congrArg List.length eq
-    have finalScan : WalNamespace.recover (cut + 1 + files.length) [f] = some lastScan.notes := by
-      simp [WalNamespace.recover, WalNamespace.seal, generation, count, read]
+    have tail (prior : List (WalNamespace.Segment State)) (start : Nat) {opened : List Nat}
+        (ok : WalNamespace.recover start (prior ++ [f]) = some opened) :
+        ∃ ns, WalNamespace.recover (start + prior.length) [f] = some ns := by
+      induction prior generalizing start opened with
+      | nil => exact ⟨opened, ok⟩
+      | cons g rest ih =>
+        rw [List.cons_append, WalNamespace.recover] at ok
+        split at ok
+        · cases scan : physical g.codec (WalNamespace.successorEnd (rest ++ [f])) g.machine g.disk with
+          | none => simp [scan] at ok
+          | some read =>
+            have nonempty : (rest ++ [f]).isEmpty = false := by simp
+            simp only [scan, Option.bind_some, nonempty, Bool.false_eq_true, ite_false] at ok
+            obtain ⟨ns, found, _⟩ := Option.map_eq_some_iff.mp ok
+            rw [List.length_cons, ← Nat.add_assoc, Nat.add_right_comm]
+            exact ih (start + 1) found
+        · contradiction
+    obtain ⟨_, finalScan⟩ := tail files (cut + 1) (WalNamespace.interval_scan h)
     simp [Receipt.reopen_active, finalScan]
 
 /-- The claimant supplies the original Accepted event through the decoder.
@@ -1053,7 +1063,7 @@ theorem append_floor_reload (r : IdleAppendRound) (through : Nat)
       ((reloadFloor wire).map (fun x => decide (deadline ≤ future.foldl max x.2))) =
         some (decide (deadline ≤ future.foldl max lo.atUs)) := by
   have sound := (deriveAppendLower_sound sel round derived).1
-  simp [reloadFloor, sound]
+  simp [reloadFloor, sound, Int.le_max_right]
 
 /-- Same signed times, different assumed fault budgets. With one fast
 member a deadline at 11 must not be discharged from the high reading. -/
