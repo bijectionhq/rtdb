@@ -772,7 +772,7 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
 
 #[tokio::test]
 async fn a_v1_occupancy_file_requires_backfill_before_serving_a_census() {
-    use crate::flush_cut::{FreshNames, write_sections};
+    use crate::flush_cut::write_sections;
     use rtdb_fold_persisted::index::occupancy_sections_at;
     use rtdb_index::{occupancy, section::{Section, SectionKey}};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
@@ -804,7 +804,7 @@ async fn a_v1_occupancy_file_requires_backfill_before_serving_a_census() {
     let upload = writer.flush_writer().begin_cut(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
     let mut uploaded = upload.upload().await.unwrap();
     let publication = writer.flush_read().publications().unwrap().publication();
-    let mut legacy = write_sections(vec![(old, Section::new(entries))], &publication.store, &mut FreshNames::new()).await.unwrap();
+    let mut legacy = write_sections(vec![(old, Section::new(entries))], &publication.store, &publication.store.object_allocator().unwrap()).await.unwrap();
     uploaded.keys.push(publication.keys);
     for record in &mut uploaded.publications {
         let mut wire = record.wire().clone();

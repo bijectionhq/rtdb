@@ -28,7 +28,8 @@ use rtdb_fold_persisted::index::{FileSection, Repair, derive_section_runs, file_
 use rtdb_fold_persisted::persisted::cold_run_trie;
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
-use crate::{allocation::FreshNames, key_tables::put_section_object};
+use rtdb_unit_store::allocation::ObjectAllocator;
+use crate::key_tables::put_section_object;
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_keys::StorageDomain;
@@ -171,7 +172,7 @@ fn section_failure_is_permanent(cancelled: bool, category: AnomalyCategory) -> b
 #[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the run and key, and the output store")]
 async fn section_outcome(
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>,
-    input: &rtdb_catalog::CatalogTrie, key: &SectionKey, store: &Arc<UnitStore>, names: &mut FreshNames,
+    input: &rtdb_catalog::CatalogTrie, key: &SectionKey, store: &Arc<UnitStore>, names: &ObjectAllocator,
     cancellation: &CancellationToken,
 ) -> Result<Option<publication::index_backfill::Outcome>> {
     use publication::index_backfill::Outcome;
@@ -620,8 +621,8 @@ impl DomainJobs {
             return Ok(None);
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let mut names = FreshNames::new();
-        let manifest_name = names.next();
+        let names = store.object_allocator()?;
+        let manifest_name = names.allocate()?;
         let manifest_key = rtdb_blob::key::ObjectKey::new(manifest_name.to_string()).map_err(crate::invalid)?;
 
         let outcome = publish_cold_manifest_offload(
@@ -701,8 +702,8 @@ impl DomainJobs {
                 format!("Live trie {trie} of {} has no file in the catalog", key.table)))?;
         if file.tainted { return Ok(None); }
         let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
-        let mut names = FreshNames::new();
-        let Some(outcome) = section_outcome(snapshot, &storage, repair, input, key, store, &mut names, cancellation).await?
+        let names = store.object_allocator()?;
+        let Some(outcome) = section_outcome(snapshot, &storage, repair, input, key, store, &names, cancellation).await?
             else { return Ok(None) };
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
         rtdb_catalog::index_backfill(oid, catalog.at(), file.meta.object.name, key.identity, key.generation, outcome).map(Some)
@@ -737,12 +738,12 @@ impl DomainJobs {
         let planned = publication::PlannedMark {
             ledgers: ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect(),
         };
-        let mut names = FreshNames::new();
+        let names = store.object_allocator()?;
         let mut runs = Vec::new();
         for run in &loaded.entries {
             let trie = cold_run_trie(snapshot, &key.table, run).await?;
             if !matches!(file_section(&trie, key), FileSection::Missing) { continue; }
-            let Some(outcome) = section_outcome(snapshot, &storage, repair, &trie, key, store, &mut names, cancellation).await?
+            let Some(outcome) = section_outcome(snapshot, &storage, repair, &trie, key, store, &names, cancellation).await?
                 else { continue };
             runs.push((run.trie_key.clone(), publication::IndexBackfill {
                 identity: Some(key.identity.to_vec()), generation: Some(key.generation), outcome: Some(outcome),
@@ -750,7 +751,7 @@ impl DomainJobs {
             }, trie.metadata_key()));
         }
         if runs.is_empty() { return Ok(None); }
-        let successor_key = rtdb_blob::key::ObjectKey::new(names.next().to_string()).map_err(crate::invalid)?;
+        let successor_key = rtdb_blob::key::ObjectKey::new(names.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
         let record = PublishRecord::cold_sections_of(
             oid, catalog.at(), *db_id.as_bytes(), &key.table, root.digest, root.through, root.frontier(),
@@ -1571,8 +1572,8 @@ mod tests {
         assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(reopened.snapshot(), &reached), 1);
 
         // The successor records the key's section on the run's descriptor where it lies; no run returns to the hot catalog.
-        let mut names = FreshNames::new();
-        let section = put_section_object(&store, &mut names, &Section::default()).await?;
+        let names = store.object_allocator()?;
+        let section = put_section_object(&store, &names, &Section::default()).await?;
         let planned_mark = publication::PlannedMark { ledgers: offloads[0].ledger.0.iter().map(|(issuer, newest)|
             publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect() };
         let backfill = publication::IndexBackfill {
@@ -1580,7 +1581,7 @@ mod tests {
             outcome: Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects: vec![section] })),
             planned: Some(planned_mark),
         };
-        let successor_key = ObjectKey::new(names.next().to_string())?;
+        let successor_key = ObjectKey::new(names.allocate()?.to_string())?;
         let sectioned = PublishRecord::cold_sections_of(
             oid, Version(4), *database.as_bytes(), &archive_table, top.digest, 4, root4.frontier(), &cold.summary.manifest_key,
             &manifest, &successor_key,

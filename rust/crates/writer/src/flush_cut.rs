@@ -1,5 +1,5 @@
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{allocation::ObjectAllocator, unit_store::UnitStore};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -129,13 +129,13 @@ pub async fn flush_cut(
         let flushed = catalog.flushed(table).unwrap_or_default();
         if flushed == through { continue; }
         pending.push_back(async move {
-            let mut names = FreshNames::new();
             let table_oid = catalog.table_catalog().require_entry(table)?.oid;
             let store = stores.publication(table);
-            let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, &mut names).await?;
+            let names = store.object_allocator()?;
+            let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, &names).await?;
             // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
             let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
-            file.sections = write_sections(sections, &store, &mut names).await?;
+            file.sections = write_sections(sections, &store, &names).await?;
             let publication = Publication {
                 table_oid,
                 // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
@@ -220,7 +220,7 @@ pub(crate) async fn write_l0(
     store: &Arc<UnitStore>,
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
-    names: &mut FreshNames,
+    names: &ObjectAllocator,
 ) -> Result<publication::File> {
     let cancellation = CancellationToken::new();
     let trie = TrieKey::l0_in(part, through)?;
@@ -270,7 +270,7 @@ pub(crate) async fn write_l0(
     #[cfg(not(target_vendor = "apple"))]
     file.sync_all().map_err(io_error)?;
     drop(file);
-    let data_name = names.next();
+    let data_name = names.allocate()?;
     let data = store
         .put_unit_file(&UnitName::new(ObjectKey::new(data_name.to_string())?)?, &ARROW_FILE, temporary.path())
         .await?;
@@ -279,7 +279,7 @@ pub(crate) async fn write_l0(
     let iids = metadata.iid_prefixes();
     let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
-    let metadata_name = names.next();
+    let metadata_name = names.allocate()?;
     let metadata = store
         .put_unit(
             &UnitName::new(ObjectKey::new(metadata_name.to_string())?)?,
@@ -300,7 +300,7 @@ pub(crate) async fn write_l0(
         max_system_from: Some(last_system_from.0),
     }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     let evidence = units.finish()?;
-    let unit_set = rtdb_catalog::put_unit_set(store, names.next(), &evidence.set).await?;
+    let unit_set = rtdb_catalog::put_unit_set(store, names.allocate()?, &evidence.set).await?;
     Ok(publication::File {
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),
@@ -361,11 +361,11 @@ fn observe_receipt_horizons(
 /// object each, named under the cut's fresh names and recorded in the file's descriptor under its projection identity
 /// and table generation. A section with no entry is written too: the file then provably holds none of the index's.
 pub(crate) async fn write_sections(
-    sections: Vec<(SectionKey, Section)>, store: &Arc<UnitStore>, names: &mut FreshNames,
+    sections: Vec<(SectionKey, Section)>, store: &Arc<UnitStore>, names: &ObjectAllocator,
 ) -> Result<Vec<publication::IndexSection>> {
     let mut written = Vec::new();
     for (key, section) in sections {
-        let name = names.next();
+        let name = names.allocate()?;
         let stored = store
             .put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(section.encode()))
             .await?;
@@ -374,30 +374,6 @@ pub(crate) async fn write_sections(
         });
     }
     Ok(written)
-}
-
-/// Names under a producer database id drawn for this cut alone, so no two cuts, nor a retried cut, reuse a name.
-pub(crate) struct FreshNames {
-    database_id: uuid::Uuid,
-    sequence: u64,
-}
-
-impl FreshNames {
-    pub(crate) fn new() -> Self {
-        Self {
-            database_id: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
-            sequence: 0,
-        }
-    }
-
-    fn next(&mut self) -> PhysicalObjectName {
-        let name = PhysicalObjectName {
-            database_id: self.database_id,
-            sequence: self.sequence,
-        };
-        self.sequence += 1;
-        name
-    }
 }
 
 fn physical(name: PhysicalObjectName, stored: StoredUnit) -> publication::PhysicalObject {
@@ -701,9 +677,9 @@ mod tests {
 
     #[test]
     fn a_fresh_name_resolves_to_the_key_it_was_written_under() {
-        let mut names = FreshNames::new();
-        let first = names.next();
-        let second = names.next();
+        let names = rtdb_unit_store::memory::writer().object_allocator().unwrap();
+        let first = names.allocate().unwrap();
+        let second = names.allocate().unwrap();
         assert_ne!(first, second);
         let kernel = first.history_name();
         assert_eq!(object_key(kernel).unwrap().as_str(), first.to_string());

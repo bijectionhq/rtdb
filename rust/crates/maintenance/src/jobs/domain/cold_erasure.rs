@@ -22,7 +22,6 @@ use uuid::Uuid;
 use rtdb_fold_core::erasure::LedgerMark;
 
 use super::{DomainJobs, JobRequest, JobRoot};
-use crate::allocation::FreshNames;
 
 /// The erase job's evidence of what it covered, read as stored: owned by the erasure subsystem, whose progress records
 /// this crate cannot name.
@@ -79,7 +78,7 @@ impl DomainJobs {
         if loaded.summary(summary.manifest_key.clone())? != summary {
             return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "A cold manifest differs from its root's archive"));
         }
-        let successor_key = rtdb_blob::key::ObjectKey::new(FreshNames::new().next().to_string()).map_err(crate::invalid)?;
+        let successor_key = rtdb_blob::key::ObjectKey::new(store.object_allocator()?.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(table)?.oid;
         let record = PublishRecord::cold_erase_settlement_of(
             oid, catalog.at(), *db_id.as_bytes(), table, root.digest, root.through, root.frontier(),

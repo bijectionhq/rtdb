@@ -97,6 +97,9 @@
 -- The first attempt is immediate. Later delays use the store's monotonic port only for liveness.
 -- Neither a wakeup nor the retry count authorizes use of a leased key. Pool, lineage and unit
 -- key caches judge expiry on the same suspend-aware lease clock on a hosted open.
+-- Flush, fork, maintenance, derived and staging outputs allocate from one checked sequence per
+-- producer attempt. Refuse missing producer entropy or sequence exhaustion before naming an object.
+-- A new speculative head draws its incarnation at open. Its conflict window only advances generations.
 -- A private publication draws one identity on first tag or assignment. Refusal leaves no identity,
 -- ordinal, tag or key-home write. Compartment publications retain their assigned identity.
 -- Memory wrapping keys, record and merge salts, scoped claim nonces, maintenance attempts and

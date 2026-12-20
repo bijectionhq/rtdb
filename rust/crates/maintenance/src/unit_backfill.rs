@@ -215,15 +215,15 @@ mod tests {
         data[bad_page.end as usize - 1] ^= 1;
 
         let store = rtdb_unit_store::memory::writer();
-        let mut names = crate::allocation::FreshNames::new();
+        let names = store.object_allocator().unwrap();
         let unit = |name: PhysicalObjectName| UnitName::new(ObjectKey::new(name.to_string()).unwrap()).unwrap();
         let object = |name: PhysicalObjectName, stored: StoredUnit| PhysicalObject {
             sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
             name: Some(name.history_name().into()), length: Some(stored.length), sha256: Some(stored.sha256.to_vec()), version: None,
         };
-        let data_name = names.next();
+        let data_name = names.allocate().unwrap();
         let data = object(data_name, store.put_unit(&unit(data_name), &ARROW_FILE, data.into()).await.unwrap());
-        let metadata_name = names.next();
+        let metadata_name = names.allocate().unwrap();
         let metadata = object(metadata_name, store.put_unit(&unit(metadata_name), &rtdb_layout::FIXED, metadata.into()).await.unwrap());
         let trie = CatalogTrie::published(&File {
             trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()), data: Some(data), metadata: Some(metadata),

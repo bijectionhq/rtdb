@@ -75,15 +75,15 @@ pub(crate) struct ConflictWindow {
 }
 
 impl ConflictWindow {
-    pub(crate) fn new() -> Self {
-        Self::with_bounds(KEPT_DECISIONS, KEPT_DECISION_BYTES)
+    pub(crate) fn new(incarnation: [u8; 16]) -> Self {
+        Self::with_bounds(incarnation, KEPT_DECISIONS, KEPT_DECISION_BYTES)
     }
 
-    pub(crate) fn with_bounds(max_decisions: usize, max_bytes: u64) -> Self {
+    fn with_bounds(incarnation: [u8; 16], max_decisions: usize, max_bytes: u64) -> Self {
         Self {
             deciding: BTreeSet::new(),
             generation: SpeculativeGeneration {
-                incarnation: rtdb_effects::entropy::random_uuid_bytes(),
+                incarnation,
                 generation: 0,
             },
             live: Arc::new(()),
@@ -445,7 +445,7 @@ mod tests {
         let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid: row_iid(&table, 1) }]);
         let (base_cut, mut reads) = prefetch_empty_head(&keys).await;
 
-        let mut window = ConflictWindow::new();
+        let mut window = ConflictWindow::new([1; 16]);
         let mark = SnapshotMark { generation: window.generation(), position: base_cut.basis.position() };
         let identity = tx_key(None, 10);
         let (_, candidate_write) = staged_row_write(&memory, &table, 10, 99, PlacementClass::Home, None);
@@ -479,7 +479,7 @@ mod tests {
         assert!(!window.admit_conflict_window(&premise_at_2, &mut reads).unwrap());
 
         // Non-home placement write on the candidate's table conflicts even on a disjoint row.
-        let mut placed_window = ConflictWindow::new();
+        let mut placed_window = ConflictWindow::new([1; 16]);
         let placed_mark = SnapshotMark { generation: placed_window.generation(), position: base_cut.basis.position() };
         let (fp_placed, w_placed) = staged_row_write(
             &memory,
@@ -506,7 +506,7 @@ mod tests {
         let table = docs_table();
 
         // Count eviction at KEPT_DECISIONS (256).
-        let mut count_window = ConflictWindow::new();
+        let mut count_window = ConflictWindow::new([1; 16]);
         let count_gen = count_window.generation();
         let total = (KEPT_DECISIONS + 1) as u64;
         for pos in 1..=total {
@@ -522,7 +522,7 @@ mod tests {
         let (sample_fp, sample_write) = staged_row_write(&memory, &table, 1, 1, PlacementClass::Home, None);
         let single_bytes = sample_write.retained_batch_bytes();
         assert!(single_bytes > 0);
-        let mut byte_window = ConflictWindow::with_bounds(KEPT_DECISIONS, single_bytes * 2);
+        let mut byte_window = ConflictWindow::with_bounds([1; 16], KEPT_DECISIONS, single_bytes * 2);
         let byte_gen = byte_window.generation();
         byte_window.record_written(sample_fp, sample_write);
         let (fp2, w2) = staged_row_write(&memory, &table, 2, 2, PlacementClass::Home, None);
@@ -539,7 +539,7 @@ mod tests {
         assert_eq!(retained.len(), 2);
 
         // An oversized write exceeding max_bytes evicts the whole window without panicking.
-        let mut tiny_window = ConflictWindow::with_bounds(KEPT_DECISIONS, single_bytes - 1);
+        let mut tiny_window = ConflictWindow::with_bounds([1; 16], KEPT_DECISIONS, single_bytes - 1);
         let (fp_big, w_big) = staged_row_write(&memory, &table, 1, 1, PlacementClass::Home, None);
         tiny_window.record_written(fp_big, w_big);
         assert_eq!(tiny_window.written_len(), 0);
@@ -548,7 +548,7 @@ mod tests {
 
     #[test]
     fn deciding_key_lifecycle_and_conflict_rejection() {
-        let mut window = ConflictWindow::new();
+        let mut window = ConflictWindow::new([1; 16]);
         let unnamespaced = tx_key(None, 5);
         let scoped = tx_key(Some([7; 32]), 5);
 
@@ -606,7 +606,7 @@ mod tests {
     fn generation_invalidation_clears_window_and_drops_liveness() {
         let memory = MemoryBudget::new(1 << 22);
         let table = docs_table();
-        let mut window = ConflictWindow::new();
+        let mut window = ConflictWindow::new([1; 16]);
         let gen0 = window.generation();
         let token0 = window.live_token();
         assert_eq!(token0.strong_count(), 1);
@@ -629,7 +629,7 @@ mod tests {
         assert_eq!(window.written_bytes(), 0);
         assert!(window.retained_range(SnapshotMark { generation: gen0, position: 0 }, 1).is_none());
 
-        let replacement = ConflictWindow::new();
+        let replacement = ConflictWindow::new([2; 16]);
         assert_ne!(replacement.generation().incarnation, gen0.incarnation);
         assert_eq!(replacement.generation().generation, 0);
     }
@@ -655,7 +655,7 @@ mod tests {
 
         let (_, candidate_a) = staged_row_write(&memory, &table, 10, 50, PlacementClass::Home, Some((iid_a, 10)));
 
-        let mut window = ConflictWindow::new();
+        let mut window = ConflictWindow::new([1; 16]);
         let mark = SnapshotMark { generation: window.generation(), position: base_cut.basis.position() };
 
         // Position 1: disjoint row put + receipt for identity_b (different receipt iid).
@@ -690,7 +690,7 @@ mod tests {
         assert!(!window.admit_conflict_window(&premise_at_2, &mut conflicted_reads).unwrap());
 
         // A separate window where position 1 touches the read point row(1) alongside a disjoint receipt -> conflict.
-        let mut point_conflict_window = ConflictWindow::new();
+        let mut point_conflict_window = ConflictWindow::new([1; 16]);
         let point_mark = SnapshotMark {
             generation: point_conflict_window.generation(),
             position: base_cut.basis.position(),

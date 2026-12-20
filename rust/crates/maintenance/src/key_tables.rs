@@ -21,7 +21,8 @@ use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_value::id::Iid;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
-use crate::{CompactionJob, RecencyMode, allocation::FreshNames, merge::{MergeOutput, SegmentCompactor, layout::Normalized}};
+use rtdb_unit_store::allocation::ObjectAllocator;
+use crate::{CompactionJob, RecencyMode, merge::{MergeOutput, SegmentCompactor, layout::Normalized}};
 
 impl SegmentCompactor {
     pub(crate) async fn publish_outputs(
@@ -48,7 +49,7 @@ impl SegmentCompactor {
         let mut files = Vec::new();
         let mut written = Vec::new();
         let mut pruned_sections = Vec::new();
-        let mut names = FreshNames::new();
+        let names = self.store.object_allocator()?;
         for mut output in outputs {
             written.push(output.written.take());
             pruned_sections.push(output.pruned_sections.take());
@@ -87,7 +88,7 @@ impl SegmentCompactor {
                 DataFormat::ArrowIpc => &ARROW_FILE,
                 DataFormat::Parquet => &PARQUET_FILE,
             };
-            let name = names.next();
+            let name = names.allocate()?;
             let isolated = compartment.map(|unit| {
                 self.store.cold_publication(rtdb_keys::compartment::cold_object_scope(unit, &name.to_string()))
             }).transpose()?;
@@ -96,10 +97,10 @@ impl SegmentCompactor {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let meta = Self::put_fresh(store, names.next(), &FIXED, meta_file).await?;
+            let meta = Self::put_fresh(store, names.allocate()?, &FIXED, meta_file).await?;
             if let Some((_, keys)) = isolated { keys.publish().await?; }
             let unit_count = (!unit_set.is_empty()).then_some(unit_set.len() as u64);
-            let unit_set = rtdb_catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;
+            let unit_set = rtdb_catalog::put_unit_set(&self.store, names.allocate()?, &unit_set).await?;
             files.push(publication::File {
                 cold_unit: compartment.map(|unit| unit.0.to_vec()),
                 unit_set,
@@ -116,14 +117,14 @@ impl SegmentCompactor {
         let mut rebuilt = BTreeSet::new();
         for (file, sections) in files.iter_mut().zip(pruned_sections) {
             for (key, entries) in sections.into_iter().flat_map(|sections| sections.entries) {
-                file.sections.push(put_section(&self.store, &mut names, &key, &Section::new(entries)).await?);
+                file.sections.push(put_section(&self.store, &names, &key, &Section::new(entries)).await?);
                 rebuilt.insert(key);
             }
         }
         if let Some(primary) = primary
             && (job.horizon.is_none() || self.projections.is_none())
         {
-            self.carry_sections(job, &mut files, (&written, primary), &mut names, snapshot, &rebuilt, cancellation).await?;
+            self.carry_sections(job, &mut files, (&written, primary), &names, snapshot, &rebuilt, cancellation).await?;
         }
         let publication = Publication {
             table_oid: entry.oid,
@@ -145,7 +146,7 @@ impl SegmentCompactor {
     /// still sum to the index at every retained cut.
     /// Missing sections of maintained projections derive from the same input events and their retained histories.
     async fn carry_sections(
-        &self, job: &CompactionJob, files: &mut [publication::File], routing: (&[Option<Written>], usize), names: &mut FreshNames,
+        &self, job: &CompactionJob, files: &mut [publication::File], routing: (&[Option<Written>], usize), names: &ObjectAllocator,
         snapshot: &Snapshot, rebuilt: &BTreeSet<SectionKey>, cancellation: &CancellationToken,
     ) -> Result<()> {
         let (written, fallback) = routing;
@@ -231,7 +232,7 @@ impl PrunedSections {
 /// Writes `section`, an index section of `key`, under a fresh name through `store`, sealed if the store seals, and
 /// describes it as the publication's index section.
 pub(crate) async fn put_section(
-    store: &UnitStore, names: &mut FreshNames, key: &SectionKey, section: &Section,
+    store: &UnitStore, names: &ObjectAllocator, key: &SectionKey, section: &Section,
 ) -> Result<publication::IndexSection> {
     Ok(publication::IndexSection {
         identity: Some(key.identity.to_vec()),
@@ -241,9 +242,9 @@ pub(crate) async fn put_section(
 }
 
 pub(crate) async fn put_section_object(
-    store: &UnitStore, names: &mut FreshNames, section: &Section,
+    store: &UnitStore, names: &ObjectAllocator, section: &Section,
 ) -> Result<publication::PhysicalObject> {
-    let name = names.next();
+    let name = names.allocate()?;
     let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
     let stored = store.put_unit(&unit, &FIXED, Bytes::from(section.encode())).await?;
     Ok(publication::PhysicalObject {

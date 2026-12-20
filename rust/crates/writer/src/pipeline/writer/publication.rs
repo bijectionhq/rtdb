@@ -84,19 +84,19 @@ impl WriterCore {
 
     pub(super) fn publication_pages(&self) -> Result<PublicationPages> {
         let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
-        Ok(self.publication_pages_under(authority, rtdb_log::segment_log::next(self.state().head)?))
+        self.publication_pages_under(authority, rtdb_log::segment_log::next(self.state().head)?)
     }
 
-    fn publication_pages_under(&self, authority: super::super::AppendAuthority, next: Lsn) -> PublicationPages {
-        PublicationPages {
+    fn publication_pages_under(&self, authority: super::super::AppendAuthority, next: Lsn) -> Result<PublicationPages> {
+        Ok(PublicationPages {
             reader: Arc::clone(&self.store),
             output: self.flush_read().publications_under(authority).publication(),
-            allocator: ObjectAllocator::fresh(),
+            allocator: self.store.object_allocator()?,
             database: self.options.database,
             epoch: authority.epoch.0,
             next,
             payloads: Mutex::default(),
-        }
+        })
     }
 
     pub(super) async fn settle_erased_staging(
@@ -110,7 +110,7 @@ impl WriterCore {
         }
         let predecessor = self.durable_transactions().head().meta.staging_root();
         let root = tx.staging_settlement().map_or(predecessor, |edit| &edit.next);
-        let pages = self.publication_pages_under(authority, write.at);
+        let pages = self.publication_pages_under(authority, write.at)?;
         let directory = Directory::new(&pages, &self.options.memory);
         let Some(edit) = directory.settle_erased_units(predecessor, root, &units, write.version.0, tx.census_moment()).await? else {
             return Ok(());
@@ -124,7 +124,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn prepare_restore_staging_release(
         &self, authority: super::super::AppendAuthority, at: Lsn, marker: u64, cap: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
-        let pages = self.publication_pages_under(authority, at);
+        let pages = self.publication_pages_under(authority, at)?;
         let root = self.durable_transactions().head().meta.staging_root();
         let edit = Directory::new(&pages, &self.options.memory).settle_restore(root, marker, cap, decided_at).await?;
         if edit.is_some() {

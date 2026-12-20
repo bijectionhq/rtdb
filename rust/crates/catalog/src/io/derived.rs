@@ -7,7 +7,6 @@ use crate::{Retirement, derived_retirement, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_value::object::published_object_key;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::allocation::ObjectAllocator;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_layout::FIXED;
@@ -30,7 +29,7 @@ pub async fn publish_derived_file(
         record.kind() == staged.record.kind() && record.artefact_id() == staged.record.artefact_id()
             && record.definition_version() == staged.record.definition_version()
     }).map(|(_, object)| Retirement::File(object.name)).collect();
-    let name = ObjectAllocator::fresh().allocate()?.history_name();
+    let name = store.object_allocator()?.allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
     let stored = store.put_unit_file(&UnitName::new(key)?, &FIXED, staged.file).await?;
     let file = publication::DerivedFile {

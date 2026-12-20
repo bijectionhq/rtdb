@@ -304,11 +304,12 @@ pub struct SpeculativeHead {
 impl SpeculativeHead {
     /// `durable` is the folded state through the log's committed end. `max_in_flight` bounds
     /// the speculative suffix.
-    pub fn new(durable: TransactState, max_in_flight: usize) -> Result<Self> {
+    pub fn new(durable: TransactState, max_in_flight: usize, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+        let incarnation = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
         Ok(Self {
             durable,
             in_flight: VecDeque::new(),
-            conflicts: ConflictWindow::new(),
+            conflicts: ConflictWindow::new(incarnation),
             max_in_flight: max_in_flight.max(1),
             erasures: LineageErasures::none(),
             deadline_index: None,
@@ -960,7 +961,7 @@ mod tests {
             rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
-        SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8).unwrap()
+        SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8, rtdb_effects::system::entropy().as_ref()).unwrap()
     }
 
     #[test]

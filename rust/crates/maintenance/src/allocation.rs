@@ -8,19 +8,6 @@ use rtdb_value::error::Result;
 
 use crate::merge::SegmentCompactor;
 
-/// Output names under a producer database id drawn for one job, so a retried job never reuses a name.
-pub(crate) struct FreshNames { database_id: uuid::Uuid, sequence: u64 }
-
-impl FreshNames {
-    pub(crate) fn new() -> Self { Self { database_id: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 } }
-
-    pub(crate) fn next(&mut self) -> PhysicalObjectName {
-        let name = PhysicalObjectName { database_id: self.database_id, sequence: self.sequence };
-        self.sequence += 1;
-        name
-    }
-}
-
 impl SegmentCompactor {
     /// Writes a finished output file using `pager` under a fresh name, sealed if the store seals, and describes it by that
     /// name, the digest of the bytes stored and its plaintext length.

@@ -86,13 +86,13 @@ impl Projection<'_> {
                 census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
             }
             let (keys, output) = self.units.publication(self.tag.clone());
-            let mut names = crate::flush_cut::FreshNames::new();
-            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), &mut names).await?;
+            let names = output.object_allocator()?;
+            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), &names).await?;
             if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
                 let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
                 let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, cut.system_time, &rows)?;
                 let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_index::section::Section::new(entries))).collect::<Vec<_>>();
-                file.sections = crate::flush_cut::write_sections(sections, &output, &mut names).await?;
+                file.sections = crate::flush_cut::write_sections(sections, &output, &names).await?;
             }
             keys.publish().await?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;

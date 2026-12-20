@@ -10,12 +10,17 @@ pub struct ObjectAllocator {
     next: AtomicU64,
 }
 
+impl crate::unit_store::UnitStore {
+    /// Each producer or retry starts in a fresh namespace on this store's entropy stream.
+    pub fn object_allocator(&self) -> Result<ObjectAllocator> {
+        ObjectAllocator::fresh(self.keys().entropy().as_ref())
+    }
+}
+
 impl ObjectAllocator {
-    pub fn fresh() -> Self {
-        Self {
-            database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
-            next: AtomicU64::new(0),
-        }
+    fn fresh(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+        let id = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
+        Ok(Self { database_id: Uuid::from_bytes(id), next: AtomicU64::new(0) })
     }
 
     pub fn allocate(&self) -> Result<PhysicalObjectName> {
@@ -49,8 +54,8 @@ mod tests {
 
     #[test]
     fn allocators_use_distinct_database_ids() {
-        let first = ObjectAllocator::fresh();
-        let second = ObjectAllocator::fresh();
+        let first = ObjectAllocator::fresh(rtdb_effects::system::entropy().as_ref()).unwrap();
+        let second = ObjectAllocator::fresh(rtdb_effects::system::entropy().as_ref()).unwrap();
         let allocated = first.allocate().unwrap();
         assert_ne!(
             allocated.database_id,
@@ -63,7 +68,7 @@ mod tests {
 
     #[test]
     fn an_exhausted_allocator_never_reuses_a_name() {
-        let allocator = ObjectAllocator::fresh();
+        let allocator = ObjectAllocator::fresh(rtdb_effects::system::entropy().as_ref()).unwrap();
         allocator.next.store(u64::MAX - 1, Ordering::Relaxed);
         assert_eq!(allocator.allocate().unwrap().sequence, u64::MAX - 1);
         assert!(allocator.allocate().is_err());

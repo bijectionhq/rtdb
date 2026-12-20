@@ -447,7 +447,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
 pub const RUNS: usize = 4;
 
 /// A unit name with its random parts replaced by `*`: the producer id a flush cut draws for its data files
-/// (`~objects/{id}/{n}`, `FreshNames` in `writer/src/flush_cut.rs`) and the salted digest a catalog page is named by
+/// (`~objects/{id}/{n}`, `ObjectAllocator` in `unit-store/src/allocation.rs`) and the salted digest a catalog page is named by
 /// (`catalog/{db}/{n}-{digest}`, `PageWrites::SaltedDigest` in `cow-tree/src/lib.rs`).
 pub fn stable_name(name: &str) -> String {
     let random = |part: &str, length: usize| part.len() == length && part.bytes().all(|byte| byte.is_ascii_hexdigit());

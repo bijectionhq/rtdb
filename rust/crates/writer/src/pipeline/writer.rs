@@ -2777,7 +2777,9 @@ impl WriteView<'_> {
         durable.rebase(head)?;
         let depth = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
             .map_or(1, |capacity| capacity.pipeline_depth().get().clamp(1, 4));
-        let mut pipeline = SpeculativeHead::new(durable, self.burst_capacity().saturating_mul(depth))?;
+        let mut pipeline = SpeculativeHead::new(
+            durable, self.burst_capacity().saturating_mul(depth), self.database.store.keys().entropy().as_ref(),
+        )?;
         pipeline.set_lineage_erasures(self.database.erasure_reader.current());
         if let (Some(seat), Some(objects)) = (self.database.db_log.seat(), &self.database.options.row_deadline_store) {
             pipeline = pipeline.with_deadline_index(seat.log.clone(), objects.clone());

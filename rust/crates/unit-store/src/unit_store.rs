@@ -1736,6 +1736,8 @@ mod tests {
         let effects = rtdb_effects::Effects::new(host.monotonic().clone(), host.wall().clone(), Arc::new(Refuse), None);
         let (_, store, clock) = store().await;
         let keys = Arc::new(UnitKeyrings::with_clock(store.keys().lineages().clone(), clock, &effects));
+        let (_, refusing) = open_at_root(keys.clone(), PlaintextTier::Off);
+        assert!(refusing.object_allocator().is_err());
         let publication = PublicationKeys::new(keys.clone(), LINEAGE);
         assert!(publication.ring().is_err());
         assert!(publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.is_err());
