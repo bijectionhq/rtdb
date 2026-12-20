@@ -108,39 +108,83 @@ def historySlots (s : Sys Nat W B X) (after target : Nat) : List (B × Nat) :=
 /-- Physical deliveries before decoding. Each page has its own chain walk.
 The final checkpoint may extend beyond the requested end. An empty
 response can finish a read but cannot advance a continuation. -/
-inductive ReadPages (H : D → B → D) (d0 : D) (s : Sys Nat W B X) :
-    Nat → List B → Nat → Prop where
-  | last (page : Log.Logkeeper.VerifiedPage H d0 s) :
-      ReadPages H d0 s page.after page.records page.checkpoint.through
-  | more (page : Log.Logkeeper.VerifiedPage H d0 s) {rest : List B} {limit : Nat}
-      (progress : 0 < page.records.length)
-      (next : ReadPages H d0 s (page.after + page.records.length) rest limit) :
-      ReadPages H d0 s page.after (page.records ++ rest) limit
+inductive ReadPages (H : D → B → D) (d0 : D) (states : Nat → Sys Nat W B X) :
+    Nat → Nat → Nat → List B → Nat → Prop where
+  | last {j : Nat} (page : Log.Logkeeper.VerifiedPage H d0 (states j)) :
+      ReadPages H d0 states j j page.after page.records page.checkpoint.through
+  | more {i j k : Nat} (page : Log.Logkeeper.VerifiedPage H d0 (states i))
+      {rest : List B} {limit : Nat} (ordered : i ≤ j) (progress : 0 < page.records.length)
+      (next : ReadPages H d0 states j k (page.after + page.records.length) rest limit) :
+      ReadPages H d0 states i k page.after (page.records ++ rest) limit
 
-theorem ReadPages.available {s : Sys Nat W B X} {after limit : Nat} {bytes : List B}
-    (pages : ReadPages H d0 s after bytes limit) : after + bytes.length ≤ limit := by
+variable {first last after limit : Nat} {bytes : List B}
+
+theorem ReadPages.available (pages : ReadPages H d0 states first last after bytes limit) :
+    after + bytes.length ≤ limit := by
   induction pages with
   | last page => exact page.available
-  | more page _ _ ih => simpa only [List.length_append, Nat.add_assoc] using ih
+  | more page _ _ _ ih => simpa only [List.length_append, Nat.add_assoc] using ih
 
-theorem ReadPages.occurrences {j after limit : Nat} {bytes : List B}
-    (pages : ReadPages H d0 (states j) after bytes limit)
-    (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
-    {target : Nat} (terminal : after + bytes.length = target) :
-    bytes.zipIdx (after + 1) = historySlots (states j) after target := by
-  apply Logkeeper.Catalog.Factors.coverage_zip (history (states j)) after target bytes terminal
-  clear terminal
-  have reached := (line.prefixAt j).rooted.syncTrace.reachable
+theorem ReadPages.ordered (pages : ReadPages H d0 states first last after bytes limit) :
+    first ≤ last := by
   induction pages with
-  | last page => exact fun i hi => (Log.Logkeeper.page_record_committed inj reached page i hi).1
-  | more page _ _ ih =>
-    exact Logkeeper.Catalog.Factors.coverage_join _ _ _ _
-      (fun i hi => (Log.Logkeeper.page_record_committed inj reached page i hi).1) ih
+  | last => exact Nat.le_refl _
+  | more _ le _ _ ih => exact Nat.le_trans le ih
+
+/-- A page observed earlier remains evidence up to the durable point
+of a declared loss. No assumption of identical keeper snapshots. -/
+private theorem page_at_cut (line : Log.Logkeeper.Timeline H d0 key states)
+    (inj : ChainInjective H) {i t : Nat} (page : Log.Logkeeper.VerifiedPage H d0 (states i))
+    (later : i ≤ t)
+    (keep : ∀ S L, (states t).lost S = some L → page.after + page.records.length ≤ L.through) :
+    ∀ n (h : n < page.records.length), history (states t) (page.after + n + 1) = page.records[n] := by
+  have reached := (line.prefixAt i).rooted.syncTrace.reachable
+  have evidence := page.verified.2
+  have installed : page.checkpoint.evidence.Installed H d0 (states i)
+      page.checkpoint.through page.checkpoint.chain := by
+    cases kind : page.checkpoint.evidence with
+    | committed S batch =>
+      rw [kind] at evidence
+      obtain ⟨len, bound, digest, signed, retained⟩ := evidence
+      rw [← len, ← digest]
+      exact .writer S batch signed (len.symm ▸ bound) (len.symm ▸ retained)
+    | sealed S =>
+      rw [kind] at evidence
+      obtain ⟨sr, present, len, digest⟩ := evidence
+      rw [← digest, ← len]
+      exact .fence S sr present
+  have retained : page.checkpoint.evidence.Retained (states t) (page.after + page.records.length) := by
+    cases page.checkpoint.evidence with
+    | committed S _ => exact keep S
+    | sealed => trivial
+  have same := installed.successor inj reached (line.interval later).steps page.available retained
+  intro n h
+  exact (same (page.after + n + 1) (Nat.succ_pos _) (by omega)).trans
+    (Log.Logkeeper.page_record_committed inj reached page n h).1
+
+theorem ReadPages.occurrences (pages : ReadPages H d0 states first last after bytes limit)
+    (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
+    {t target : Nat} (later : last ≤ t) (terminal : after + bytes.length = target)
+    (keep : ∀ S L, (states t).lost S = some L → target ≤ L.through) :
+    bytes.zipIdx (after + 1) = historySlots (states t) after target := by
+  apply Logkeeper.Catalog.Factors.coverage_zip (history (states t)) after target bytes terminal
+  subst target
+  revert later keep
+  induction pages with
+  | last page => exact page_at_cut line inj page
+  | more page le _ next ih =>
+    intro later keep
+    rw [List.length_append, ← Nat.add_assoc] at keep
+    apply Logkeeper.Catalog.Factors.coverage_join (history (states t)) page.after page.records
+    · apply page_at_cut line inj page (le.trans (next.ordered.trans later))
+      intro S L lost
+      exact Nat.le_trans (Nat.le_add_right _ _) (keep S L lost)
+    · exact ih later keep
 
 /-- Two physical deliveries under the imported checkpoint. Neither delivery
 alone opens the selected interval. -/
-theorem resumedA (row : Nat → B) :
-    ReadPages HistoryA.hash [] (HistoryA.states row 15) 3 [row 4, row 5, row 6] 6 := by
+theorem resumedA (row : Nat → B) {u : Nat} (later : 15 ≤ u) :
+    ReadPages HistoryA.hash [] (HistoryA.states row) 15 u 3 [row 4, row 5, row 6] 6 := by
   let page := HistoryA.suffix row
   let first : Log.Logkeeper.VerifiedPage HistoryA.hash [] (HistoryA.states row 15) :=
     { page with records := [row 4], available := by change 3 + 1 ≤ 6; decide
@@ -149,16 +193,20 @@ theorem resumedA (row : Nat → B) :
                   change i < 1 at hi
                   obtain rfl : i = 0 := by omega
                   exact page.proofAt 0 (by change 0 < 3; decide) }
-  let rest : Log.Logkeeper.VerifiedPage HistoryA.hash [] (HistoryA.states row 15) :=
-    { page with after := 4, records := [row 5, row 6], available := Nat.le_refl _
-                proofAt := by
-                  intro i hi
-                  change i < 2 at hi
-                  have choices : i = 0 ∨ i = 1 := by omega
-                  rcases choices with rfl | rfl
-                  · exact page.proofAt 1 (by change 1 < 3; decide)
-                  · exact page.proofAt 2 (by change 2 < 3; decide) }
-  exact .more first (Nat.zero_lt_succ _) (.last rest)
+  let rest : Log.Logkeeper.VerifiedPage HistoryA.hash [] (HistoryA.states row u) :=
+    { checkpoint := page.checkpoint
+      verified := by rw [HistoryA.stable row later]; exact page.verified
+      after := 4
+      records := [row 5, row 6]
+      available := Nat.le_refl _
+      proofAt := by
+        intro i hi
+        change i < 2 at hi
+        have choices : i = 0 ∨ i = 1 := by omega
+        rcases choices with rfl | rfl
+        · exact page.proofAt 1 (by change 1 < 3; decide)
+        · exact page.proofAt 2 (by change 2 < 3; decide) }
+  exact .more (j := u) (rest := [row 5, row 6]) first later (Nat.zero_lt_succ _) (.last rest)
 
 /-- Each slot is backed by its own proof walk. Opening the ordered interval
 can still fail, including when a single middle record has no opening. -/
@@ -169,7 +217,10 @@ theorem covered_frames (line : Log.Logkeeper.Timeline H d0 key states)
     pageFrames basis openFrame page.after page.records =
       (historySlots (states j) page.after target).mapM (openSlot basis openFrame) := by
   unfold pageFrames
-  rw [ReadPages.occurrences (j := j) (.last page) line inj terminal]
+  apply congrArg (fun slots : List (B × Nat) => slots.mapM (openSlot basis openFrame))
+  apply Logkeeper.Catalog.Factors.coverage_zip (history (states j)) page.after target page.records terminal
+  exact fun i hi => (Log.Logkeeper.page_record_committed inj
+    (line.prefixAt j).rooted.syncTrace.reachable page i hi).1
 
 structure Source (B V A : Type) where
   db : Nat
@@ -1517,7 +1568,8 @@ theorem Surviving.covered {source : Source (Packet V) V A}
     ∃ back, (historySlots (HistoryA.states row 15) 3 6).mapM (openSlot source.basis source.openFrame) =
       some back ∧ linkedA 3 back = true ∧ back.mapM (source.codec.read source.basis) = some ys := by
   obtain ⟨back, opened, links, decoded⟩ := w.interpreted
-  have slots := (resumedA row).occurrences (j := 15) (HistoryA.line row) HistoryA.inj (target := 6) rfl
+  have slots := (resumedA row (Nat.le_refl 15)).occurrences (HistoryA.line row) HistoryA.inj
+    (t := 15) (target := 6) (Nat.le_refl _) rfl (by intro S L lost; cases lost)
   refine ⟨back, ?_, links, decoded⟩
   rw [← slots]
   exact opened
@@ -1927,6 +1979,7 @@ end Witnesses
 #print axioms three_positions
 #print axioms recoverA
 #print axioms interrupted_suffix
+#print axioms ReadPages.occurrences
 #print axioms Surviving.covered
 #print axioms Surviving.live
 #print axioms RecoveredA.recovered
