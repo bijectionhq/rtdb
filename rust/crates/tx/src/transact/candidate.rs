@@ -780,13 +780,8 @@ impl<'a> Candidate<'a> {
             self.admit_domain(domain)?;
         }
         self.fold_tallies()?;
-        let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        definition.schema.widen(columns)?;
-        if std::mem::take(&mut definition.dropped) {
-            definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
-        }
-        definition.erasable = true;
-        definition.domain = domain;
+        let prior = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
+        let definition = typed_storage(prior, columns, domain)?;
         self.define(table, &definition)?;
         self.declared.insert(table.clone());
         Ok(())
@@ -953,12 +948,7 @@ impl<'a> Candidate<'a> {
                 }
                 definition.grouped_constraints.insert(name.clone(), rule.clone());
             }
-            Declaration::Drop => definition = BranchTable {
-                generation: cut.basis.position(), dropped: true, erasable: definition.erasable,
-                visibility: definition.visibility, single_label_per_tx: definition.single_label_per_tx,
-                history: definition.history, domain: definition.domain,
-                ..BranchTable::default()
-            },
+            Declaration::Drop => definition = dropped_storage(definition, cut.basis.position()),
             Declaration::Visibility(visibility) => {
                 if let Some(builtin) = Visibility::builtin(table) {
                     if builtin == visibility { return Ok(()); }
@@ -1204,6 +1194,27 @@ fn validate_index_key(name: &str, cell: &Value) -> Result<()> {
         return Err(Anomaly::from_code(crate::errors::INDEX_KEY, format!("Index column {name} requires a binary or text value")));
     }
     Ok(())
+}
+
+pub(super) fn typed_storage(
+    mut definition: BranchTable, columns: &StructFields<LogicalType>, domain: Option<rtdb_value::domain::DomainDecl>,
+) -> Result<BranchTable> {
+    definition.schema.widen(columns)?;
+    if std::mem::take(&mut definition.dropped) {
+        definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
+    }
+    definition.erasable = true;
+    definition.domain = domain;
+    Ok(definition)
+}
+
+pub(super) fn dropped_storage(definition: BranchTable, position: u64) -> BranchTable {
+    BranchTable {
+        generation: position, dropped: true, erasable: definition.erasable,
+        visibility: definition.visibility, single_label_per_tx: definition.single_label_per_tx,
+        history: definition.history, domain: definition.domain,
+        ..BranchTable::default()
+    }
 }
 
 /// The stored put and trailing deletion, either of which can be absent.
