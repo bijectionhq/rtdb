@@ -501,6 +501,9 @@ message ReadPage {
   // Logkeeper's witnessed-time rule judges `passed` at this floor. Absent before any witness folded.
   // The cut's time_micros is no such floor: a commit's time is at or after its round's upper bound.
   optional sint64 witnessed_lo_micros = 20;
+  // Only for a committed head opening (no queries). A fresh keeper round
+  // begun after capture bounds the opening's start from above. Never cached.
+  optional sint64 witnessed_hi_micros = 21;
 }
 
 message ReadReply {

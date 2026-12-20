@@ -1283,6 +1283,7 @@ impl DataService {
             ).await?;
         }
         let mut request = DecodedRead::try_from(&body)?;
+        let opening = body.queries.is_empty() && request.at == ReadAt::Head && !request.describes;
         if let Some(remaining) = remaining_deadline(self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)? {
             request.wait = request.wait.min(remaining);
         }
@@ -1393,7 +1394,7 @@ impl DataService {
             },
             request,
         )?);
-        let first = next_until(&admitted, self.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await?
+        let mut first = next_until(&admitted, self.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await?
             .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
         if let Some(status) = epoch_status.lock().unwrap().take() {
             return Err(status);
@@ -1437,9 +1438,24 @@ impl DataService {
                 insert_observed_epochs(&mut metadata, &current);
             }
         }
-        if let Some(cutoff) = &cutoff && admitted.routed_delivery() {
+        let routed = if let Some(cutoff) = &cutoff && admitted.routed_delivery() {
             let witness = origin_witness(database.serving(), cutoff).await?;
             set_relay_witness(&mut metadata, &witness)?;
+            Some(witness.ceiling_us)
+        } else {
+            None
+        };
+        if opening && let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome {
+            // Reuse the origin round, never a hop's elapsed-time estimate or
+            // delivery deadline. A direct read can still serve without a
+            // keeper round, but cannot arm a closure in that case.
+            page.witnessed_hi_micros = match routed {
+                Some(ceiling) => Some(ceiling),
+                None => run_until(
+                    &admitted, self.0.monotonic.as_ref(), deadline,
+                    database.serving().keeper_round(), RefusalEffect::NotApplied,
+                ).await?.ok().map(|(_, ceiling)| ceiling),
+            };
         }
         let service = self.clone();
         let scan_permit = controls._scan_permit;
@@ -3424,6 +3440,7 @@ mod tests {
         // answers a default epoch.
         let observed = first_page(client.read(read(None, expect(None, &[(alice, None)]))).await.unwrap()).await;
         assert_eq!(learned.cut, observed.cut);
+        assert!(observed.witnessed_hi_micros.is_some_and(|hi| hi >= 100));
         assert_eq!(observed.epochs.unwrap().domains[0].epoch, None);
         let undeclared = client.read(read(None, expect(None, &[(alice, Some(0))]))).await.err().unwrap();
         assert_eq!(undeclared.code(), tonic::Code::Unimplemented);
@@ -3468,6 +3485,7 @@ mod tests {
         let isolated = first_page(client.read(read(None, expect(None, &[(bob, Some(1))]))).await.unwrap()).await;
         assert_eq!(isolated.epochs.unwrap().domains[0].epoch, Some(1));
         let historical = first_page(client.read(read(Some(before), current)).await.unwrap()).await;
+        assert_eq!(historical.witnessed_hi_micros, None);
         assert_eq!(historical.epochs.unwrap().domains[0].epoch, Some(1));
 
         // The refreshed expectation hits at the applied cut.
