@@ -72,7 +72,7 @@ pub(super) fn indexed_guard_selection(
 ) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
     use IndexedGuardError::History;
 
-    if view.meta().placed() {
+    if rtdb_fold_persisted::index::require_read_owner(view.head, view.cut.basis).is_err() {
         return Ok(Err(History(ChangeError::Unavailable)));
     }
     let cut = if let Some(since) = since {
@@ -359,7 +359,8 @@ fn witness_part_at(
     if context.is_err()
         || (!part && since > latest) || meta.raised_floor().is_some_and(|floor| since < floor.position)
         || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
-        || meta.check_not_undone(since).is_err() || (!part && meta.placed())
+        || meta.check_not_undone(since).is_err()
+        || (!part && rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err())
     {
         return Ok(None);
     }

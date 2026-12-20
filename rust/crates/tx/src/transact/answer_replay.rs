@@ -45,11 +45,13 @@ impl AnswerReplays {
     pub(super) fn request(
         &self, key: &(Vec<u8>, Digest), head: &HeadState, time: Timestamp, replay: impl FnOnce() -> Observation,
     ) -> Result<bool> {
+        rtdb_fold_persisted::index::require_read_owner(head, head.cut().basis)?;
         let (pinned, assigned) = self.predecessor.get_or_init(|| (head.clone(), time));
         // Writer rounds retain the same catalog. A control frame can
         // advance without changing the row cut, and a family erase can change
         // the mask without advancing either position.
         if !Arc::ptr_eq(&pinned.meta, &head.meta) || pinned.applied_version() != head.applied_version()
+            || !Arc::ptr_eq(pinned.catalog(), head.catalog())
             || pinned.snapshot().lineage_erasures() != head.snapshot().lineage_erasures() || *assigned != time
         {
             use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
@@ -110,7 +112,8 @@ impl Observation {
     ) -> Result<IndexSections> {
         let tables = std::slice::from_ref(&key.table);
         let resident = head.make_resident(tables).await?;
-        repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(&resident, &key.table)?;
+        repaired_sections_at(snapshot, buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await
     }
 }
 
@@ -136,6 +139,13 @@ mod tests {
         let cached = |head: &HeadState, at| reads.request(&key, head, at, || unreachable!());
         assert!(cached(&head.clone(), time).unwrap());
         assert!(cached(&head, Timestamp(18)).is_err());
+        let other = HeadState::empty(
+            SpaceId([4; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(Arc::clone(&memory)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let replaced = head.clone().with_catalog(Arc::clone(other.catalog()));
+        assert!(Arc::ptr_eq(&head.meta, &replaced.meta));
+        assert!(cached(&replaced, time).is_err());
         assert!(cached(&head.clone().with_applied_version(Version(1)), time).is_err());
         let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
         masks.close_units([[7; 32]], Timestamp(15));

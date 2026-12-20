@@ -141,7 +141,8 @@ impl<'a> OrderedRanges<'a> {
     ) -> Result<IndexSections> {
         let memory = Arc::clone(budget.0.reservation_mut().budget());
         let repair = Repair { memory: &memory, derivation };
-        repaired_sections_at(self.head.snapshot(), self.storage.engine_files(), key, range, self.cut.basis.position(), repair).await
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
+        repaired_sections_at(snapshot, self.storage.engine_files(), key, range, self.cut.basis.position(), repair).await
     }
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.

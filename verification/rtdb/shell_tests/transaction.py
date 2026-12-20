@@ -913,7 +913,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "an unsharded witness is still refused where the database is placed",
-            "|| (!part && meta.placed())",
+            "|| (!part && rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err())",
             ("|| false",),
         )
 
@@ -1929,7 +1929,7 @@ class TransactionShellTests(ShellCase):
             ("WitnessCheck::Checked { first: None, expiry: None }",))
         self.check_rejected_replacements(
             "witness-owners", "the single-log witness cannot stand for a placed history",
-            "(!part && meta.placed())", ("false",))
+            "(!part && rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err())", ("false",))
 
     def test_an_answer_guard_requires_the_complete_predecessor(self):
         for law, original, mutants in (
@@ -4129,8 +4129,8 @@ class TransactionShellTests(ShellCase):
             ("aggregate replay reads predecessor signed sections and uses the assigned expiry clock",
              "system_time: time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
             ("single-head signed sections are read at the head's own predecessor position",
-             "repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await",
-             "repaired_sections_at(resident.snapshot(), buffers, key, range, 0, Repair { memory, derivation }).await"),
+             "repaired_sections_at(snapshot, buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await",
+             "repaired_sections_at(snapshot, buffers, key, range, 0, Repair { memory, derivation }).await"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -4486,6 +4486,15 @@ class TransactionShellTests(ShellCase):
 
     def test_signed_answers_retain_the_judges_head(self):
         for law, original, mutant in (
+            ("the catalog selects the owner and resident inventory before reading signs",
+             "head.catalog().require_stationary()?;", ""),
+            ("the catalog selects the owner and resident inventory before reading signs",
+             "!head.unresident([table]).is_empty()", "false"),
+            ("indexed interest requires ownership before selection",
+             "require_read_owner(head.fold(), cut.basis)?;\n    let mut admission = storage.read_budget()?;\n    let names = selection_tables",
+             "let mut admission = storage.read_budget()?;\n    let names = selection_tables"),
+            ("every comparison consumes the original head and assigned time",
+             "!Arc::ptr_eq(pinned.catalog(), head.catalog())", "false"),
             ("every comparison consumes the original head and assigned time",
              "pinned.applied_version() != head.applied_version()", "false"),
             ("every comparison consumes the original head and assigned time",
@@ -4497,7 +4506,7 @@ class TransactionShellTests(ShellCase):
             ("empty, stale and mixed-cut unions refuse before mask combination",
              "EraseMask::union(parts.iter().map(|part| part.mask.as_ref()))", "EraseMask::default()"),
             ("typed issuance refuses retired placement before redemption and records only admitted answers",
-             "if head.fold().meta.placed() {", "if false {"),
+             "require_read_owner(head.fold(), cut.basis)?;\n    let TypedReadOptions", "let TypedReadOptions"),
             ("typed issuance refuses retired placement before redemption and records only admitted answers",
              "let recorded_answers = records.answers;", "let recorded_answers = Vec::new();"),
         ):

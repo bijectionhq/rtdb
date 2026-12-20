@@ -859,7 +859,13 @@ entity TypedRead {
 
     -- Each selected place contributes a held view even on a miss.
     -- A disjoint restricted ranked window refuses instead of treating a missing place as an empty corpus.
-    -- A signed replay union requires at least one owner and every part at the requested predecessor, including empty parts.
+    -- Select the historical cover independently of replies, before redemption, registry capture or any empty result.
+    -- Each cell belongs to exactly one required region at the common predecessor.
+    -- Its owner and epoch, database, held catalog and erasure mask must agree even for an empty response.
+    -- A missing retraction, duplicate region, stale giver, reordered slot or omitted mask cannot certify a total or ranked page.
+    -- Only a stationary single log supplies this evidence today.
+    -- A placed admission, pending or composed movement, partial SQL share or missing required flushed leaf refuses.
+    -- A signed comparison cannot cross a catalog change even at the same row position, applied position and clock.
     -- A missing advertised run discards its file prefix before authoritative derivation or refusal.
     -- A count or byte exclusion resumes after the last delivered full position and observes through the first excluded hit.
     -- A spatial work cut can resume an empty prefix, but an indivisible first hit inside the cut exceeding the byte budget refuses.

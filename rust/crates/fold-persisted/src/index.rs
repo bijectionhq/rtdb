@@ -23,7 +23,9 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::derived::IndexDeclaration;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
 use rtdb_index::total::clearance::ClearanceSection;
-use rtdb_value::index_key::{KeyRange, ordered_place, split_ordered_place};
+use rtdb_value::index_key::KeyRange;
+#[cfg(test)]
+use rtdb_value::index_key::{ordered_place, split_ordered_place};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use rtdb_store::ObjectRead;
@@ -91,6 +93,27 @@ pub async fn materialize_total_clearance(
     Ok(materialized)
 }
 
+/// A resolved cut may be older than the held log, including a control-only position.
+/// Neither the returned postings nor an owner's lease establish the historical domain.
+pub fn require_read_owner(head: &HeadState, basis: rtdb_value::coord::Cut) -> Result<()> {
+    crate::read::partition_share::require_single_log_meta(&head.meta)?;
+    head.catalog().require_stationary()?;
+    if basis.database_id() != head.cut().basis.database_id() {
+        return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The section cut belongs to another database"));
+    }
+    if basis.version() > head.applied_version().max(head.cut().basis.version()) {
+        return Err(Anomaly::from_code(crate::errors::BASIS_AHEAD, "The section cut exceeds the held predecessor"));
+    }
+    head.meta.check_retained_version(basis.version())?;
+    head.check_not_undone(basis.position())
+}
+
+/// A missing leaf of a flushed table must never look like an empty run inventory.
+pub fn section_snapshot<'a>(head: &'a HeadState, table: &TableRef) -> Result<&'a Snapshot> {
+    if !head.unresident([table]).is_empty() { return Err(section_missing(table)); }
+    Ok(head.snapshot())
+}
+
 /// The sections a read of one index at one cut reads, owned, with the erase mask over them: a statistics phase and a
 /// scoring phase read the same ones.
 #[derive(Clone, Debug)]
@@ -125,7 +148,8 @@ impl IndexSections {
     }
 
     /// Applies a cut's place authority to every signed entry before any owner runs are merged.
-    pub fn retaining_places(&self, mut owns: impl FnMut(&[u8]) -> Result<bool>) -> Result<Self> {
+    #[cfg(test)]
+    fn retaining_places(&self, mut owns: impl FnMut(&[u8]) -> Result<bool>) -> Result<Self> {
         let mut failure = None;
         let mut last: Option<(Vec<u8>, bool)> = None;
         let sections = self.retaining(|entry| {
@@ -144,9 +168,9 @@ impl IndexSections {
         failure.map_or(Ok(sections), Err)
     }
 
-    /// The sections of several owners at one cut as one set. Nothing is ordered here: the read over the union merges the
-    /// sections' runs in the index's own order, exactly as it merges one database's head section and its segments'.
-    pub fn union(cut: u64, parts: impl IntoIterator<Item = IndexSections>) -> Option<Self> {
+    /// Counterhistories only. A bag of same-cut responses cannot establish authority.
+    #[cfg(test)]
+    fn union(cut: u64, parts: impl IntoIterator<Item = IndexSections>) -> Option<Self> {
         let parts: Vec<IndexSections> = parts.into_iter().collect();
         if parts.is_empty() || parts.iter().any(|part| part.cut != cut) { return None; }
         let mask = EraseMask::union(parts.iter().map(|part| part.mask.as_ref()));
@@ -896,6 +920,30 @@ mod tests {
     use rtdb_value::index_key::prefix_range;
 
     use super::*;
+
+    #[test]
+    fn the_read_domain_precedes_even_an_empty_selection() {
+        use rtdb_value::coord::{Cut, SpaceId, Version};
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let head = HeadState::empty(
+            SpaceId([3; 32]), crate::history::DbHead::genesis([1; 16]), &store,
+            crate::catalog::PageCache::new(MemoryBudget::new(1 << 20)),
+            Default::default(), rtdb_keys::memory::lineage_keys(),
+        ).with_applied_version(Version(2));
+        let at = Cut::new([1; 16], 2);
+        require_read_owner(&head, at).unwrap();
+        assert_eq!(require_read_owner(&head, Cut::new([2; 16], 2)).unwrap_err().code, crate::errors::FOREIGN_BASIS);
+        assert_eq!(require_read_owner(&head, Cut::new([1; 16], 3)).unwrap_err().code, crate::errors::BASIS_AHEAD);
+        let lower = rtdb_domain::cell::CellRange::new(0, Some(1 << 63)).unwrap();
+        let (giver, receiver) = head.catalog().split_candidate(SpaceId([4; 32]), lower).unwrap();
+        for candidate in [giver, receiver] {
+            let partial = head.clone().with_catalog(Arc::new(candidate));
+            assert!(require_read_owner(&partial, at).is_err());
+        }
+        let moved = crate::history::test_admission::admit_retired_family(&head.meta).unwrap();
+        assert!(require_read_owner(&head.clone().with_meta(Arc::new(moved)), at).is_err());
+        require_read_owner(&head, at).unwrap();
+    }
 
     #[test]
     fn only_a_recorded_earlier_row_position_can_exclude_a_file_without_sections() {

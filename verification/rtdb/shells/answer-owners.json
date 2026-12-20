@@ -3,7 +3,8 @@
     {
       "paths": ["rust/crates/database/src/feeds/adapter_read.rs"],
       "require": {
-        "typed issuance refuses retired placement before redemption and records only admitted answers": "(?s)fn read_typed_at_mode_inner.*?if head\\.fold\\(\\)\\.meta\\.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE,.*?count_contributors::redemption.*?let records = result\\.record_pages\\(\\s*&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption\\.is_none\\(\\), Ok,\\s*\\)\\.await\\?;.*?let answers = result\\.answers;\\s*let recorded_answers = records\\.answers;"
+        "indexed interest requires ownership before selection": "(?s)fn capture_indexed_interest[^{}]*\\{\\s*require_read_owner\\(head\\.fold\\(\\), cut\\.basis\\)\\?;.*?selection\\.capture\\(",
+        "typed issuance refuses retired placement before redemption and records only admitted answers": "(?s)fn read_typed_at_mode_inner.*?require_read_owner\\(head\\.fold\\(\\), cut\\.basis\\)\\?;.*?count_contributors::redemption.*?let records = result\\.record_pages\\(\\s*&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption\\.is_none\\(\\), Ok,\\s*\\)\\.await\\?;.*?let answers = result\\.answers;\\s*let recorded_answers = records\\.answers;"
       }
     },
     {
@@ -16,7 +17,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/answer_replay.rs"],
       "require": {
-        "every comparison consumes the original head and assigned time": "(?s)self\\.predecessor\\.get_or_init\\(\\|\\| \\(head\\.clone\\(\\), time\\)\\);.*?!Arc::ptr_eq\\(&pinned\\.meta, &head\\.meta\\) \\|\\| pinned\\.applied_version\\(\\) != head\\.applied_version\\(\\).*?pinned\\.snapshot\\(\\)\\.lineage_erasures\\(\\) != head\\.snapshot\\(\\)\\.lineage_erasures\\(\\) \\|\\| \\*assigned != time.*?return Err\\(DerivedReadToken::invalid\\(\\)\\);.*?fn read_pending\\(&self, buffers:.*?let Some\\(\\(head, time\\)\\) = self\\.predecessor\\.get\\(\\).*?observation\\.compare\\(head, \\*time, buffers, &self\\.memory, admission\\)\\.await\\?;"
+        "every comparison consumes the original head and assigned time": "(?s)self\\.predecessor\\.get_or_init\\(\\|\\| \\(head\\.clone\\(\\), time\\)\\);.*?!Arc::ptr_eq\\(&pinned\\.meta, &head\\.meta\\) \\|\\| pinned\\.applied_version\\(\\) != head\\.applied_version\\(\\).*?!Arc::ptr_eq\\(pinned\\.catalog\\(\\), head\\.catalog\\(\\)\\).*?pinned\\.snapshot\\(\\)\\.lineage_erasures\\(\\) != head\\.snapshot\\(\\)\\.lineage_erasures\\(\\) \\|\\| \\*assigned != time.*?return Err\\(DerivedReadToken::invalid\\(\\)\\);.*?fn read_pending\\(&self, buffers:.*?let Some\\(\\(head, time\\)\\) = self\\.predecessor\\.get\\(\\).*?observation\\.compare\\(head, \\*time, buffers, &self\\.memory, admission\\)\\.await\\?;"
       }
     },
     {
@@ -28,6 +29,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/index.rs"],
       "require": {
+        "the catalog selects the owner and resident inventory before reading signs": "(?s)fn require_read_owner.*?require_single_log_meta\\(&head\\.meta\\)\\?;\\s*head\\.catalog\\(\\)\\.require_stationary\\(\\)\\?;.*?basis\\.database_id\\(\\) != head\\.cut\\(\\)\\.basis\\.database_id\\(\\).*?fn section_snapshot.*?if !head\\.unresident\\(\\[table\\]\\)\\.is_empty\\(\\) \\{ return Err\\(section_missing\\(table\\)\\); \\}",
         "empty, stale and mixed-cut unions refuse before mask combination": "if parts\\.is_empty\\(\\) \\|\\| parts\\.iter\\(\\)\\.any\\(\\|part\\| part\\.cut != cut\\) \\{ return None; \\}\\s*let mask = EraseMask::union\\(parts\\.iter\\(\\)\\.map\\(\\|part\\| part\\.mask\\.as_ref\\(\\)\\)\\);"
       }
     }

@@ -18,7 +18,7 @@ use crate::{
 };
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
-use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, section_coverage};
+use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_read_owner, section_coverage};
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
@@ -305,6 +305,7 @@ pub async fn index_exists(
     require_audit_proof: bool,
 ) -> Result<(bool, IndexCoverageStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
+    require_read_owner(head.fold(), cut.basis)?;
     let mut admission = storage.read_budget()?;
     if query.section_after.is_some() {
         return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Existence takes a predicate without a section cursor"));
@@ -437,9 +438,7 @@ async fn read_typed_at_mode_inner(
     stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
-    if head.fold().meta.placed() {
-        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Typed reads require certified historical owner coverage"));
-    }
+    require_read_owner(head.fold(), cut.basis)?;
     let TypedReadOptions { record_answers, prefer_columnar, require_audit_proof, max_page_bytes } = options;
     read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
@@ -989,11 +988,13 @@ pub(crate) async fn family_subject_rows(
     use rtdb_typed::erase::binding::SubjectHit;
 
     let mut budget = storage.read_budget()?;
+    require_read_owner(home.fold(), cut.basis)?;
     let names = selection_tables(std::iter::once(&query.predicate));
     let (mut source, definitions) =
         open_typed_sections(home, storage, cut, scope, &names, &mut budget).await?;
     if let Some(window) = window {
         let owner_cut = at_owner(owner, cut);
+        require_read_owner(owner.fold(), owner_cut.basis)?;
         let tables = names.iter().map(TableName::table_ref).collect();
         source.range = OrderedRanges::open(owner, storage, owner_cut, &tables).await?;
         source.head = owner;
@@ -1068,6 +1069,7 @@ pub(crate) async fn capture_indexed_interest(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ReaderScope,
     selection: IndexedSelection, positioned: bool, now: Timestamp, _report: &read::ReadReport,
 ) -> Result<WitnessInterest> {
+    require_read_owner(head.fold(), cut.basis)?;
     let mut admission = storage.read_budget()?;
     let names = selection_tables(std::iter::once(selection.predicate()));
     let (source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
@@ -1083,6 +1085,7 @@ pub(super) async fn capture_indexed_registry(
     selections: &BTreeMap<u64, IndexedSelection>, admission: &mut ReadBudget,
 ) -> Result<RegistrySnapshot> {
     super::adapter_changes::certify_home_history(head)?;
+    require_read_owner(head.fold(), cut.basis)?;
     let names = selection_tables(selections.values().map(IndexedSelection::predicate));
     // `cut` already carries home's batch time, the version line's: no owner is pinned for the membership clock.
     let (source, definitions) = open_typed_sections(head, storage, cut, scope, &names, admission).await?;
@@ -1104,7 +1107,6 @@ struct DurableSections<'a> {
     range: OrderedRanges<'a>,
     units: Option<OrderedRanges<'a>>,
     derivation: TypedDerivation,
-    /// The owners' heads at one pinned cut, for a read of placed tables that is not ranked.
     /// The physical window of a single certified family member owner page.
     owner_window: Option<CellRange>,
     /// Per-table salt-independent `RTDBDIR3` zone-map pruning queries derived from the active read batch.
@@ -1548,9 +1550,6 @@ impl SectionSource for DurableSections<'_> {
     async fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut ReadBudget)
         -> Result<IndexSections>
     {
-        // The sections of a placed table lie at its owners. A read that is not ranked reads each owner's, kept to the places it
-        // owned at the cut, as one set: the typed read merges their runs in the index's own order, and the shard layer
-        // orders nothing.
         if routers.is_empty() {
             let sections = self.range.index_sections(key, range, &self.derivation, budget).await?;
             Ok(match self.owner_window {
@@ -6693,6 +6692,19 @@ mod covering_scan_tests {
             .step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()))
             .unwrap();
         (CapturedHead::from(published), files, def)
+    }
+
+    #[tokio::test]
+    async fn an_omitted_flushed_leaf_cannot_certify_an_empty_section() {
+        let (head, files, def) = build_live_and_persisted_indexed_db().await;
+        let table = def.table.table_ref();
+        let held = head.fold();
+        let absent = held.clone().with_snapshot(held.snapshot().clone().with_trie_catalog(Arc::default()));
+        assert!(rtdb_fold_persisted::index::section_snapshot(&absent, &table).is_err());
+        let captured = CapturedHead::from(absent);
+        let opened = OrderedRanges::open(&captured, &files, head.cut(), &BTreeSet::from([table.clone()])).await.unwrap();
+        let restored = rtdb_fold_persisted::index::section_snapshot(opened.head(), &table).unwrap();
+        assert!(!restored.trie_entries(&table).is_empty());
     }
 
     #[tokio::test]

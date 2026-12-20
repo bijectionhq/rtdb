@@ -113,7 +113,8 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
             routers: routers.to_vec(),
         };
         let derivation: &dyn SectionDerivation = if routers.is_empty() { &self.derivation } else { &routed };
-        repaired_sections_at(self.head.snapshot(), self.buffers, key, range, self.head.cut().basis.position(),
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
+        repaired_sections_at(snapshot, self.buffers, key, range, self.head.cut().basis.position(),
             Repair { memory: self.memory, derivation }).await
     }
 

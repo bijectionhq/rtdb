@@ -284,24 +284,18 @@ fn captured_places(
     Ok(places)
 }
 
-// A partition that holds only some cells of a place keeps the sections of the place it touches (SHARD-v2 R57 §3): each owner holds
-// the sections of its own rows, and a read of the place merges every owner's at the cut. A place is touched when its first four
-// cell bytes lie within the share's inclusive bounds, which is when the share's cells meet the place's window.
+// A whole log may still group rows by a logical place.
 fn owns_sql_place(partition: &Partition, table: &TableRef, place: &[u8]) -> bool {
     let snapshot = partition.snapshot();
     let class = snapshot.placement(table);
-    let Some(share) = partition.share().of_table(class) else { return false; };
     if class.is_home() { return place.is_empty(); }
-    if place.is_empty() { return false; }
-    let Place::At(prefix) = sql_place(snapshot.lineage_keys(), class, place) else { return false; };
-    share.is_none_or(|(lo, hi)| lo.0[..4] <= prefix[..] && prefix[..] <= hi.0[..4])
+    !place.is_empty() && matches!(sql_place(snapshot.lineage_keys(), class, place), Place::At(_))
 }
 
 pub fn captured_target(partition: &Partition, declaration: &IndexDeclaration, ordinal: usize) -> Result<IndexTarget<'static>> {
     let table = &declaration.table;
     partition.require_pinned(table)?;
     let missing = || section_missing(table);
-    if partition.share().of_table(partition.snapshot().placement(table)).is_none() { return Err(missing()); }
     let held = partition.declaration(table, &declaration.name)
         .filter(|held| held == declaration).ok_or_else(missing)?;
     let definition = partition.definition(table).ok_or_else(missing)?;
@@ -332,7 +326,7 @@ async fn open_target(
     source.owner_sections(&key, range, budget).await
 }
 
-/// One share of the pinned owner's snapshot. SQL scans merge the resulting ordered heads across shares.
+/// One admitted whole-log read, including its private overlay.
 struct CapturedOwnerSections<'a> {
     partition: &'a Partition,
     storage: &'a Arc<BufferPool>,
@@ -346,7 +340,7 @@ impl OwnerSectionSource for CapturedOwnerSections<'_> {
     async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Admission) -> Result<IndexSections> {
         let partition = self.partition;
         partition.require_pinned(&key.table)?;
-        let snapshot = partition.snapshot();
+        let snapshot = super::section_snapshot(partition.read().head(), &key.table)?;
         let private = snapshot.private_write_basis(&key.table);
         let class = snapshot.placement(&key.table);
         let derivation = CapturedDerivation { target: &self.target, class, private };
@@ -354,14 +348,7 @@ impl OwnerSectionSource for CapturedOwnerSections<'_> {
             .and_then(|tx| u64::try_from(tx.tx_id.0).ok());
         let cut = partition.cut().basis.position().max(overlay_cut.unwrap_or(0));
         let memory = budget.reservation().budget();
-        let sections = repaired_sections_at(snapshot, self.storage, key, range, cut, Repair { memory, derivation: &derivation }).await?;
-        let sections = if partition.owner().is_some() && !class.is_home() {
-            sections.retaining_places(|place| Ok(owns_sql_place(partition, &key.table, place)))?
-        } else {
-            sections
-        };
-        partition.require_pinned(&key.table)?;
-        Ok(sections)
+        repaired_sections_at(snapshot, self.storage, key, range, cut, Repair { memory, derivation: &derivation }).await
     }
 }
 
@@ -525,7 +512,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn captured_sql_places_follow_the_admitted_owners_even_with_retained_foreign_rows() {
+    async fn a_held_shard_cannot_replace_the_whole_sql_read() {
         use crate::{HeadState, catalog::PageCache, live::TransactionBuffer, meta::BranchTable,
             read::{self, HeldOwner, OwnerPin, PartitionPin, partition_share::PartitionShare}};
         use rtdb_value::{coord::{Cut, SpaceId, TimedCut}, id::EntityId};
@@ -585,8 +572,8 @@ mod tests {
         let missing = captured_sections(&east_owner, &storage, &memory, &declaration, 0, &range).await;
         assert!(matches!(missing, Err(error) if error.code.name == crate::errors::PIN_MISSING.name));
         let east_owner = east_owner.pinned(PartitionPin::Owner(OwnerPin { shard, cut, held: Arc::new(Held) }));
-        let held = captured_sections(&east_owner, &storage, &memory, &declaration, 0, &range).await.unwrap();
-        assert_eq!(held.places(), &[east.clone()]);
+        let partial = captured_sections(&east_owner, &storage, &memory, &declaration, 0, &range).await;
+        assert!(matches!(partial, Err(error) if error.code.name == crate::errors::PIN_MISSING.name));
         let whole = Partition::whole(read);
         let held = captured_sections(&whole, &storage, &memory, &declaration, 0, &range).await.unwrap();
         assert_eq!(held.places().iter().collect::<BTreeSet<_>>(), BTreeSet::from([&east, &west]));

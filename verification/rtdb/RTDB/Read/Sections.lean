@@ -1,3 +1,5 @@
+import RTDB.Read.CutView
+import RTDB.Repr.Catalog.Readmit
 import RTDB.Read.SectionStatus
 import RTDB.Read.VisibleWindow
 import RTDB.Read.Visibility
@@ -1139,6 +1141,112 @@ theorem every_admitted_window (cut : Nat) (windows : List Nat)
         · exact ⟨here, h, fun _ mem => List.mem_append.mpr (.inl mem)⟩
         · obtain ⟨part, found, incl⟩ := ih later.flatten (by simp [tail]) inRest
           exact ⟨part, found, fun run mem => List.mem_append.mpr (.inr (incl run mem))⟩
+
+open RTDB.Read.CutView.Historical
+open RTDB.Repr.Catalog.Readmit.Masked
+
+/-- Only the interpreter selected by the held catalog may supply a head.
+The two inputs are independent: admission families and retained movement state.
+A table leaf must be resident when a window is read. -/
+def openHeld (placed places : Bool) (pending composed : List Nat) (cut : Nat)
+    (windows : List Nat) (head : Option (Nat × (Nat → Option (List (List α))))) :=
+  if stationary places pending composed then
+    match singleLog placed with
+    | none => none
+    | some _ => openAdmitted false cut windows head
+  else none
+
+theorem held_domain (placed places : Bool) (pending composed : List Nat) (cut : Nat)
+    (windows : List Nat) (head : Option (Nat × (Nat → Option (List (List α)))))
+    (runs : List (List α))
+    (ok : openHeld placed places pending composed cut windows head = some runs) :
+    placed = false ∧ places = false ∧ pending = [] ∧ composed = [] ∧
+      ∃ read, head = some (cut, read) ∧
+        ∃ parts, windows.mapM read = some parts ∧ parts.flatten = runs := by
+  unfold openHeld at ok
+  split at ok
+  next stable =>
+    obtain ⟨hp, hq, hr⟩ := (stationary_iff places pending composed).mp stable
+    cases h : singleLog placed with
+    | none => simp [h] at ok
+    | some owner =>
+      exact ⟨((singleLog_iff placed owner).mp h).1, hp, hq, hr,
+        (admitted_requires_head false cut windows head runs (by simpa [h] using ok)).2⟩
+  next => contradiction
+
+/-- This is a necessary obligation on a future historical reader, never an
+admission path. The historical slots (region, owner, epoch) are fixed before
+opening the runs. Each observed slot also names the predecessor and mask.
+A missing slot differs from a slot holding no postings. -/
+abbrev Slot := (Nat × Nat) × Nat × Nat
+abbrev Stamp := Slot × Nat × List Nat
+
+def visibleSign (mask : List Nat) (entry : Nat × Int) : Int :=
+  if entry.1 ∈ mask then 0 else entry.2
+
+def completeSigns (start stop cut : Nat) (mask : List Nat) (history : List Slot)
+    (answers : List (Stamp × List (Nat × Int))) : Option Int :=
+  if covers start stop (history.map Prod.fst) = true ∧
+      answers.map Prod.fst = history.map (fun slot => (slot, cut, mask)) then
+    some (Posting.weight (visibleSign mask) (answers.flatMap Prod.snd))
+  else none
+
+theorem completeSigns_exact (start stop cut : Nat) (mask : List Nat) (history : List Slot)
+    (answers : List (Stamp × List (Nat × Int))) (total : Int)
+    (ok : completeSigns start stop cut mask history answers = some total) :
+    (∀ cell, hits cell (history.map Prod.fst) = if start ≤ cell ∧ cell < stop then 1 else 0) ∧
+    answers.map Prod.fst = history.map (fun slot => (slot, cut, mask)) ∧
+    Posting.weight (visibleSign mask) (answers.flatMap Prod.snd) = total := by
+  unfold completeSigns at ok
+  split at ok
+  next domain => exact ⟨covers_exact domain.1, domain.2, Option.some.inj ok⟩
+  next => contradiction
+
+theorem missing_moved_or_hidden :
+    let a : Slot := ((0, 4), 1, 2)
+    let b : Slot := ((4, 8), 3, 5)
+    let plus : Stamp × List (Nat × Int) := ((a, 9, [6]), [(2, 1)])
+    let minus : Stamp × List (Nat × Int) := ((b, 9, [6]), [(2, -1)])
+    let read := completeSigns 0 8 9 [6] [a, b]
+    read [plus, minus] = some 0 ∧ read [plus, ((b, 9, [6]), [])] = some 1 ∧
+    read [((a, 9, [6]), [(6, 1)]), ((b, 9, [6]), [])] = some 0 ∧
+    read [plus] = none ∧ read [] = none ∧ read [plus, plus] = none ∧
+    read [minus, plus] = none ∧ read [plus, ((b, 8, [6]), [])] = none ∧
+    read [plus, ((b, 9, []), [])] = none ∧
+    read [plus, ((((4, 8), 3, 4), 9, [6]), [(2, -1)])] = none ∧
+    completeSigns 0 8 9 [6] [a] [plus] = none := by decide
+
+/-- The catalog, independently of the resident view, says whether a published
+leaf is required. The lookup is delayed until a selected window needs it. -/
+def leafRuns (flushed retired resident : Bool) (runs : List (List α)) :=
+  if flushed && !retired && !resident then none else some runs
+
+theorem leaf_before_empty (cut window : Nat) :
+    openHeld false false [] [] cut [window]
+      (some (cut, fun _ => leafRuns (α := Nat) true false false [])) = none ∧
+    openHeld false false [] [] cut [window]
+      (some (cut, fun _ => leafRuns (α := Nat) true false true [])) = some [] := by
+  simp [openHeld, stationary, singleLog, admitted_windows, leafRuns]
+
+/-- The selected window contains an assertion in the live section.
+Its independently advertised file can answer empty, retract the assertion,
+or fail to open or repair. The last case supplies no aggregate. -/
+theorem signed_window_outcomes :
+    let total := fun (mask : List Nat) (file : Option (List (List (Nat × Int)))) =>
+      (openHeld false false [] [] 9 [0]
+        (some (9, fun _ => file.map (fun runs => [(2, 1)] :: runs)))).map
+          (fun runs => Posting.weight (visibleSign mask) runs.flatten)
+    total [] (some []) = some 1 ∧ total [] none = none ∧
+    total [] (some [[(2, -1)]]) = some 0 ∧ total [2] (some []) = some 0 := by
+  decide
+
+theorem stationary_before_selection :
+    let head := some (9, fun _ : Nat => some ([[1], [-1]] : List (List Int)))
+    openHeld false false [] [] 9 [0] head = some [[1], [-1]] ∧
+    openHeld false true [] [] 9 [] head = none ∧
+    openHeld false false [3] [] 9 [] head = none ∧
+    openHeld false false [] [3] 9 [] head = none ∧
+    openHeld true false [] [] 9 [] head = none := by decide
 
 /-- A response-only observer sees exactly the same local assertion when
 the other owner is silent and when there is no other owner.

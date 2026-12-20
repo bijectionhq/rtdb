@@ -44,9 +44,8 @@
         "rust/crates/fold-persisted/src/index/sql.rs"
       ],
       "require": {
-        "captured SQL place enumeration admits only the canonical places its partition serves": "let \\(place, _\\) = split_ordered_place\\(&entry\\.key\\)\\.ok_or_else\\(\\|\\| section_missing\\(table\\)\\)\\?;\\s*range\\.0 = successor\\(&ordered_place\\(&place\\)\\);\\s*if owns_sql_place\\(partition, table, &place\\)[\\s\\S]*?let Place::At\\(prefix\\) = sql_place\\(snapshot\\.lineage_keys\\(\\), class, place\\) else \\{ return false; \\};\\s*share\\.is_none_or\\(\\|\\(lo, hi\\)\\| lo\\.0\\[\\.\\.4\\] <= prefix\\[\\.\\.\\] && prefix\\[\\.\\.\\] <= hi\\.0\\[\\.\\.4\\]\\)",
-        "repair rechecks the owner pin after opening the held SQL section": "let sections = repaired_sections_at[\\s\\S]*?\\.await\\?;[\\s\\S]*?partition\\.require_pinned\\(&key\\.table\\)\\?;\\s*Ok\\(sections\\)",
-        "SQL opens the projection through the owner section source and filters signed entries before returning it": "source\\.owner_sections\\(&key, range, budget\\)\\.await[\\s\\S]*?if partition\\.owner\\(\\)\\.is_some\\(\\) && !class\\.is_home\\(\\) \\{\\s*sections\\.retaining_places\\(\\|place\\| Ok\\(owns_sql_place\\(partition, &key\\.table, place\\)\\)\\)\\?"
+        "captured SQL place enumeration admits only the canonical places its partition serves": "let \\(place, _\\) = split_ordered_place\\(&entry\\.key\\)\\.ok_or_else\\(\\|\\| section_missing\\(table\\)\\)\\?;\\s*range\\.0 = successor\\(&ordered_place\\(&place\\)\\);\\s*if owns_sql_place\\(partition, table, &place\\)[\\s\\S]*?!place\\.is_empty\\(\\) && matches!\\(sql_place\\(snapshot\\.lineage_keys\\(\\), class, place\\), Place::At\\(_\\)\\)",
+        "SQL opens the projection through the whole resident owner before repair": "(?s)source\\.owner_sections\\(&key, range, budget\\)\\.await.*?partition\\.require_pinned\\(&key\\.table\\)\\?;\\s*let snapshot = super::section_snapshot\\(partition\\.read\\(\\)\\.head\\(\\), &key\\.table\\)\\?;.*?repaired_sections_at\\(snapshot, self\\.storage, key, range, cut, Repair \\{ memory, derivation: &derivation \\}\\)\\.await"
       }
     },
     {

@@ -582,10 +582,21 @@ A committed hit's row coordinate consists of its originating version and within-
 The cursor requires an explicit version field, including zero for staged hits and logical replay positions.
 Under a single ordering authority, an aggregate section page over explicit places can record its signed fragment and logical continuation.
 The dependency covers the input through the next prefix, including retracted prefixes that can consume page work.
-Typed issuance refuses a placed catalog before token redemption or recording because the split interpreter is retired.
-For each disjoint total window, `OwnerSectionSource` returns the required signed sections with their mask or fails.
-Empty windows and an answered window containing no entries are distinct from a missing response.
-A SQL partition likewise returns its one share after checking the pin on both sides of repair.
+The historical domain comes from the held log and catalog before any answers arrive.
+For a distributed read it would have to tile the requested cells exactly once at the common predecessor, with the corresponding region, owner and epoch on each response and a common admitted mask.
+A lone assertion is indistinguishable from the prefix of a cancelling pair until the other region answers.
+Even an empty run can carry a mask.
+The retired interpreter supplies no such domain.
+`require_read_owner` checks both admitted schemas and the physical catalog for movement and checks the resolved database, applied upper bound, version floor and restore exclusions.
+Typed issuance, existence, indexed interest, registry capture and signed replay require this evidence before a hidden or empty selection can succeed.
+The selector still supplies the recorded time and the caller retains its delivery grant obligations.
+A whole SQL capture admits logical place grouping but no synthetic shard, even under a live lease.
+For each disjoint total window, `OwnerSectionSource` supplies the signed runs under the held mask or fails.
+`section_snapshot` compares the resident view with the catalog's flushed and retired tables before repair, so an absent required leaf cannot certify an empty run.
+The comparison checks one table per section request and retains no second inventory.
+Replay also compares the held catalog by identity before reusing a comparison across rounds.
+The same logical row cut can outlive a physical catalog replacement.
+A refused or interrupted opening yields no successful comparison, page or subscription and grants no retry authority.
 After a possible change, the writer uses the serving prefix walk on the predecessor's signed sections at the assigned expiry clock.
 Single-log text observations over explicit places reuse the serving BM25 scorer, with signed predecessor postings and the corpus statistics admitted at the assigned clock.
 For a table without valid-time slices, replay compares the new page from the recorded logical score, id and place.
