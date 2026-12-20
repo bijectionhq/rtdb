@@ -254,7 +254,7 @@ fn define(valid_time: bool) -> Mutation {
     Mutation::Define(TableDef {
         table: table(),
         columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
-        indexes: vec![], valid_time, expires: false, place_by: None, domain: None,
+        indexes: vec![], valid_time, instant_series: false, expires: false, place_by: None, domain: None,
     })
 }
 
