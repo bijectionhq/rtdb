@@ -1,4 +1,6 @@
 -- allium: 3
+-- Witness invalidation tests for any unpaid family key without copying the unit sets.
+-- The table, admitted places and router footprint still determine which conflict is observable.
 -- A native limit refusal carries its class in status metadata and data replies, including the pin class or account budget.
 -- Missing or unknown class evidence never authorizes selecting a default class.
 -- A positive unit key absence stops retry of that read, while an unsettled write remains unknown even if it names a missing key.

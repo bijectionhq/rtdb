@@ -13,6 +13,8 @@
 -- Filter opening obligations in order by the first marked local resolution version for each issuer and position.
 -- Reuse survivors at another cut only if every omitted original payment still has evidence there.
 -- A branch behind payment needs its own opening obligations.
+-- The flush gate and family hold test for any issued key without a local resolution.
+-- After finishing a pending erase the writer samples the full ordered work again before applying resolutions.
 -- Above that cut an empty retained record set supplies no branch evidence.
 -- Recovery folds each subsequent physical position through the independently sampled end before answering retries from the installed directory.
 -- Each elected successor takes its predecessor cut from the installed seal and checks its own later replay end separately.

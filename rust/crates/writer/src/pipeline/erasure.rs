@@ -131,7 +131,7 @@ impl ErasureWork<'_> {
     pub(crate) async fn hold_family_closure(&mut self) -> Result<()> {
         let own = *self.database.options.database.as_bytes();
         if self.database.erasure_reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own))
-            && self.database.erasure_reader.current().unresolved().is_empty()
+            && !self.database.erasure_reader.current().has_unresolved()
         {
             return Ok(());
         }
@@ -157,7 +157,7 @@ impl ErasureWork<'_> {
     /// The local entry names the ancestor erase and the versions reached in the member's own history.
     /// Read admission takes the committed family mask independently of this operation.
     pub async fn resolve_family_erasures(&mut self) -> Result<()> {
-        if self.database.seat.phase.writer().is_none() || self.database.erasure_reader.current().unresolved().is_empty() {
+        if self.database.seat.phase.writer().is_none() || !self.database.erasure_reader.current().has_unresolved() {
             return Ok(());
         }
         // SHARD-v2 R52, §5.1 K12: a placed database resolves only by a scoped member's derived erase; one never placed
@@ -181,7 +181,7 @@ impl ErasureWork<'_> {
     /// Checks the single-log flush gate retained by SHARD-v2 §5.1 K12.
     /// A retryable refusal leaves the flush pending until the local resolution entry is committed.
     pub fn require_family_resolved(&self) -> Result<()> {
-        if self.database.erasure_reader.current().unresolved().is_empty() { return Ok(()); }
+        if !self.database.erasure_reader.current().has_unresolved() { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
             "This database has not yet resolved an erase by unit its fork family's root issued"))
     }

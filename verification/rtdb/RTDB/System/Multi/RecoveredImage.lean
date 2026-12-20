@@ -94,6 +94,47 @@ theorem resolved_by (db through : Nat) (ledger : Ledger) (d : Closure) (es : Lis
         simp [Option.any]
         <;> omega
 
+/-- The current-capture gate asks only whether a key is missing.
+For a historical boundary this shortcut would be wrong. The mark
+bounds the local entries independently of the queue being tested. -/
+theorem has_unresolved_iff (db through : Nat) (ledger : Ledger) (birth : List Closure)
+    (current : ∀ mark, ledger.marked db = some mark → mark ≤ through) :
+    birth.any (fun d => (firstResolution db ledger d ledger.entries).isNone) = true ↔
+      outstanding db through ledger birth ≠ [] := by
+  have present (d : Closure) :
+      (firstResolution db ledger d ledger.entries).isNone =
+        !(ledger.entries.any (pays db through ledger d)) := by
+    cases index : firstResolution db ledger d ledger.entries with
+    | none => rw [← resolved_by, index] <;> rfl
+    | some v =>
+      have hit := resolved_by db v ledger d ledger.entries
+      rw [index] at hit
+      have paid : ledger.entries.any (pays db v ledger d) = true := by
+        simpa [Option.any] using hit.symm
+      obtain ⟨e, member, valid⟩ := List.any_eq_true.mp paid
+      have found : ledger.entries.any (pays db through ledger d) = true := by
+        refine List.any_eq_true.mpr ⟨e, member, ?_⟩
+        cases mark : ledger.marked db with
+        | none => simp [pays, mark, Option.any] at valid
+        | some m =>
+          simp only [pays, mark, Option.any_some, Bool.and_eq_true, decide_eq_true_eq,
+            and_assoc] at valid ⊢
+          exact ⟨valid.1, Nat.le_trans valid.2.2.1 (current m mark), valid.2.2⟩
+      rw [found] <;> rfl
+  simp only [present, outstanding, List.any_eq_true]
+  constructor
+  · rintro ⟨d, member, keep⟩ empty
+    have held : d ∈ birth.filter (fun x => !(ledger.entries.any (pays db through ledger x))) :=
+      List.mem_filter.mpr ⟨member, keep⟩
+    rw [empty] at held
+    cases held
+  · intro nonempty
+    apply Classical.byContradiction
+    intro absent
+    apply nonempty
+    apply List.filter_eq_nil_iff.mpr
+    exact fun d member keep => absent ⟨d, member, keep⟩
+
 /-- A changed member, mark, or recovery bound need not invalidate a
 summary. The exact test only quantifies over original obligations,
 including those no longer present in the compacted image. -/
@@ -3260,6 +3301,7 @@ end Witnesses
 #print axioms pin_obligation
 #print axioms Directory.interrupted
 #print axioms resolved_by
+#print axioms has_unresolved_iff
 #print axioms outstanding_restart_iff
 #print axioms branch_needs_birth
 #print axioms outstanding_absorb

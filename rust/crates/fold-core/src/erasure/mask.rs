@@ -478,11 +478,10 @@ impl LineageErasures {
     /// place in its order yet and closes every aggregate. A withheld answer is closed from its own decision on.
     pub fn closes_dependency(&self, digest: &[u8; 32], version: u64) -> bool {
         if self.closes(digest) || *digest == dependency::withheld_digest() { return true; }
-        let unresolved = || self.family.keys().any(|erase| !self.resolved.contains_key(erase));
-        if *digest == dependency::unresolved_digest() { return unresolved(); }
+        if *digest == dependency::unresolved_digest() { return self.has_unresolved(); }
         if self.is_empty() && self.entries.is_empty() { return false; }
         let closed = self.dependents.0.get_or_init(|| self.closed_dependencies());
-        if *digest == dependency::any_digest() { return version < closed.any || unresolved(); }
+        if *digest == dependency::any_digest() { return version < closed.any || self.has_unresolved(); }
         closed.named.get(digest).is_some_and(|bound| version < *bound)
     }
 
@@ -565,6 +564,11 @@ impl LineageErasures {
     /// A later resolution cannot discharge a debt in a root recovered at an earlier cut.
     pub fn resolved_by(&self, issuer: [u8; 16], position: u64, through: Version) -> bool {
         self.resolved.get(&(issuer, position)).is_some_and(|first| *first <= through)
+    }
+
+    /// Admission needs only the first unpaid key. Keep the unit sets borrowed until a writer takes the work.
+    pub fn has_unresolved(&self) -> bool {
+        self.family.keys().any(|key| !self.resolved.contains_key(key))
     }
 
     /// The erases by unit another database of the chain issued that the reading database's own ledger has not
@@ -1120,6 +1124,7 @@ mod tests {
         parent.issue_family(a, 8, []);
         parent.resolve(a, 7, Version(41));
         let mut child = LineageErasures::default();
+        assert!(!child.has_unresolved());
         child.issue_family(a, 7, [x]);
         child.extend_inherited(&parent);
         child.extend_inherited(&parent);
@@ -1132,7 +1137,11 @@ mod tests {
         child.resolve(a, 7, Version(45));
         assert!(!child.resolved_by(a, 7, Version(44)));
         assert!(child.resolved_by(a, 7, Version(45)));
+        assert!(child.has_unresolved());
         assert_eq!(child.unresolved(), vec![other]);
+        child.resolve(b, 7, Version(50));
+        assert!(!child.has_unresolved());
+        assert!(child.unresolved().is_empty());
         assert!(child.has_inherited_unit_masks());
     }
 

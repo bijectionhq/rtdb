@@ -461,7 +461,7 @@ fn witness_part_at(
     let erasures = snapshot.lineage_erasures();
     if !data_empty && (
         inherited_erase_since(view, &table, admitted_places, at.basis.version())
-        || (!erasures.unresolved().is_empty()
+        || (erasures.has_unresolved()
             && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &table).is_empty())
     ) {
         return stale(conflict);
@@ -566,7 +566,7 @@ fn witness_part_at(
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
     let router = if !data_empty && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
-        if !erasures.unresolved().is_empty() {
+        if erasures.has_unresolved() {
             Some(Version(latest.max(since)))
         } else {
             let (lo, hi) = crate::typed::routers::generation_bounds(&table)?;
