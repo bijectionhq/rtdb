@@ -667,6 +667,21 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             return TopKStep::Quiet;
         }
 
+        // A certified unseen suffix cannot displace a resident or change
+        // truncation while a strict lookahead survives. A resident moving
+        // into that suffix still needs its old posting removed.
+        if !self.complete && self.entries.len() > self.limit
+            && let Some(bound) = &self.cutoff
+            && consolidated.iter().all(|(key, next)| {
+                !self.by_key.contains_key(key) && next.as_ref().is_none_or(|(score, _)| {
+                    RankedKey::new(self.order, score, key)
+                        >= RankedKey::new(self.order, &bound.score, &bound.key)
+                })
+            })
+        {
+            return TopKStep::Quiet;
+        }
+
         let prev_top = self.snapshot();
         let prev_truncated = self.truncated();
         self.apply_consolidated(prev_top, prev_truncated, consolidated, measure_bytes)
@@ -810,14 +825,20 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         }
 
         let mut deltas = Vec::new();
-        for (key, score, row) in &prev_top {
-            if !next_top.iter().any(|(nk, ns, nr)| nk == key && ns == score && nr == row) {
-                deltas.push(TopKDelta { key: key.clone(), score: score.clone(), row: row.clone(), weight: -1 });
-            }
-        }
-        for (key, score, row) in &next_top {
-            if !prev_top.iter().any(|(pk, ps, pr)| pk == key && ps == score && pr == row) {
-                deltas.push(TopKDelta { key: key.clone(), score: score.clone(), row: row.clone(), weight: 1 });
+        // Both snapshots have unique ranks. Merge twice to keep all
+        // retractions before additions without allocating a second index.
+        for (source, other, weight) in [(&prev_top, &next_top, -1), (&next_top, &prev_top, 1)] {
+            let mut cursor = 0;
+            for (key, score, row) in source {
+                let rank = RankedKey::new(self.order, score, key);
+                while let Some((other_key, other_score, _)) = other.get(cursor) {
+                    if RankedKey::new(self.order, other_score, other_key) >= rank { break; }
+                    cursor += 1;
+                }
+                if other.get(cursor).is_some_and(|(k, s, r)| k == key && s == score && r == row) {
+                    continue;
+                }
+                deltas.push(TopKDelta { key: key.clone(), score: score.clone(), row: row.clone(), weight });
             }
         }
 
@@ -883,6 +904,40 @@ mod tests {
         let truncated = all.len() > limit;
         let top = all.into_iter().take(limit).map(|(rk, r)| (rk.key, rk.score, r)).collect();
         (top, truncated)
+    }
+
+    #[test]
+    fn ranked_delta_matches_full_difference_for_ties_moves_and_payload_changes() {
+        for order in [TopKOrder::Ascending, TopKOrder::Descending] {
+            let seed = [item("a", 1.0, "a"), item("b", 1.0, "b"), item("c", 2.0, "c"), item("d", 3.0, "d")];
+            let mut truth: BTreeMap<_, _> = seed.iter().cloned().map(|(k, s, r)| (k, (s, r))).collect();
+            let mut state = MaintainedTopK::seed(order, 3, 1, 1 << 20, seed, true, None, flat_bytes).unwrap();
+            let (before, _) = full_top_k(order, 3, &truth);
+            let edits = [item("b", 1.0, "changed"), item("c", 4.0, "c"), item("e", 1.0, "e")];
+            let changes = edits.into_iter().map(|(key, score, row)| {
+                truth.insert(key.clone(), (score, row.clone()));
+                TopKChange::Upsert { key, score, row }
+            });
+            let step = state.apply_batch(changes, flat_bytes);
+            let (top, truncated) = full_top_k(order, 3, &truth);
+            let mut deltas = Vec::new();
+            for (source, other, weight) in [(&before, &top, -1), (&top, &before, 1)] {
+                for (key, score, row) in source.iter().filter(|entry| !other.contains(entry)) {
+                    deltas.push(TopKDelta { key: key.clone(), score: *score, row: row.clone(), weight });
+                }
+            }
+            assert_eq!(step, TopKStep::Changed { deltas, top, truncated });
+        }
+    }
+
+    #[test]
+    fn unseen_suffix_needs_no_snapshot_but_a_resident_demotion_exhausts_lookahead() {
+        let seed = [item("a", 1.0, "a"), item("b", 2.0, "b"), item("c", 2.0, "c")];
+        let mut state = MaintainedTopK::seed(TopKOrder::Ascending, 1, 1, 1 << 20, seed, true, None, flat_bytes).unwrap();
+        let edit = |key: &str| TopKChange::Upsert { key: key.to_owned(), score: F64(3.0), row: key.to_owned() };
+        assert_eq!(state.apply_batch([edit("c")], flat_bytes), TopKStep::Quiet);
+        assert_eq!(state.apply_batch([edit("a")], flat_bytes),
+            TopKStep::NeedsRefill(RefillReason::ScoreDropBelowCutoff));
     }
 
     #[test]

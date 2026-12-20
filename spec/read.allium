@@ -106,6 +106,9 @@
 -- Every admitted read separates caller-requested intent, algebraically eligible properties in a proof-carrying admitted plan, and realized runtime delivered properties.
 -- Fast paths including retained ordered pages, host-maintained delta answers, stateless ordered seek and bounded top-k maintenance over exact spatial, vector, text or depth-bounded fused orders require an admitted plan whose eligible properties explicitly admit that fast path before serving.
 -- Structural eligibility for governed host-maintained delta answers over protected, erasable, expiring or point valid-time inputs is separate from live admission and always refuses interval valid-time plans.
+-- An exact ranked window with a surviving lookahead can skip a batch confined to nonresident identities at or behind its certified unseen bound.
+-- A resident demotion still removes the old rank and exhaustion requires refill.
+-- Ranked differences retract old ranks before adding new ranks, comparing payloads even when score and identity tie.
 -- Maintained relational byte admission replaces the charge for changed join buckets and changed distinct or extremum postings.
 -- A surviving duplicate retains its posting charge until the last copy leaves.
 -- Charge temporary join keys against the fanout allowance and refuse when the workspace cannot hold them.

@@ -68,4 +68,19 @@ theorem replace_cost (limit retained untouched old fresh : Nat)
     (retained - old + fresh ≤ limit ↔ untouched + fresh ≤ limit) := by
   omega
 
+/-- The order includes the tie key. Given an unchanged resident prefix and
+two arbitrary tails certified to follow it, neither the visible answer nor
+the existence of another hit depends on edits in those tails. -/
+theorem unseen_quiet (resident oldTail newTail : List Row) (k : Nat)
+    (lookahead : k < resident.length) :
+    (resident ++ oldTail).take k = (resident ++ newTail).take k ∧
+    k < (resident ++ oldTail).length ∧ k < (resident ++ newTail).length := by
+  simp only [List.take_append_of_le_length (Nat.le_of_lt lookahead), List.length_append]
+  omega
+
+theorem missing_lookahead :
+    ([1] ++ [2]).take 1 = ([1] ++ ([] : List Nat)).take 1 ∧
+    1 < ([1, 2] : List Nat).length ∧ ¬ 1 < ([1] : List Nat).length := by
+  decide
+
 end RTDB.Read.Contributors
