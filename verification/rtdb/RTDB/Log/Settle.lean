@@ -473,43 +473,90 @@ theorem release_requires_settled_child (d : Disposal) :
     holdSpec.proves d = true ↔ ∃ t, d = .settled t := by
   cases d <;> simp [holdSpec]
 
-/-- The order here is successful register linearization order. A lost
-reply can follow a landed CAS. A stale tag, a crash before CAS and a
-journal sweep do not change this row. Only a fresh non-pending row seals. -/
-inductive LeaseEvent where
-  | witness (until_ : Nat)
-  | register
-  | seal (ready : Nat)
-  | unchanged
-
+/-- Physical row at the lease key. The closed key carries no deadline.
+The open list projects the current scopes to their witnessed deadlines.
+Zero denotes the bottom deadline in this order model. -/
 inductive LeaseRow where
-  | accepting (latest : Nat) (pending : Bool)
-  | closed (until_ : Nat)
+  | absent
+  | accepting (deadlines : List Nat) (pending : List Nat)
+  | closed
   deriving DecidableEq
 
+inductive LeaseEvent where
+  | witness (until_ : Nat)
+  | register (segment : Nat)
+  | seal
+  | unchanged
+
+/-- Linearized writes only. A failed conditional write or a journal sweep stutters. -/
 def LeaseRow.step : LeaseRow → LeaseEvent → LeaseRow
-  | .closed d, _ => .closed d
-  | .accepting d p, .witness u => .accepting (max d u) p
-  | .accepting d _, .register => .accepting d true
-  | .accepting d false, .seal ready => .closed (max ready d)
+  | .closed, _ => .closed
+  | .absent, .register id => .accepting [] [id]
+  | .absent, .witness u => .accepting [u] []
+  | .accepting ds ps, .register id => .accepting ds (if id ∈ ps then ps else ps ++ [id])
+  | .accepting ds ps, .witness u => .accepting (u :: ds) ps
+  | .absent, .seal | .accepting _ [], .seal => .closed
   | row, _ => row
 
-theorem sealed_survives_sweep (d : Nat) (events : List LeaseEvent) :
-    events.foldl LeaseRow.step (.closed d) = .closed d := by
+theorem sealed_survives_sweep (events : List LeaseEvent) :
+    events.foldl LeaseRow.step .closed = .closed := by
   induction events with
   | nil => rfl
   | cons event rest ih => exact ih
 
-theorem registration_blocks_seal (d ready : Nat) :
-    ((LeaseRow.accepting d false).step .register).step (.seal ready) =
-      .accepting d true := rfl
+theorem registration_blocks_seal (ds : List Nat) (id : Nat) :
+    ((LeaseRow.accepting ds []).step (.register id)).step .seal =
+      .accepting ds [id] := by simp [LeaseRow.step]
 
-example : ([LeaseEvent.witness 300, .seal 200, .unchanged, .register, .seal 200].foldl
-    LeaseRow.step (.accepting 120 false)) = .closed 300 := by decide
+/-- Same Ready and Settled in both histories. Only the occupied name
+rejects a create sent before disposal observed absence. -/
+theorem forgetting_admits_delayed_create (id : Nat) :
+    LeaseRow.closed.step (.register id) = .closed ∧
+    LeaseRow.absent.step (.register id) = .accepting [] [id] := ⟨rfl, rfl⟩
 
-/-- Observations at the child's key. The settled row is immutable. A prepared
-row can be published only after the remaining roots and segment obligations
-are gone. A lost create reply supplies no proof on this attempt. -/
+def LeaseRow.latest : LeaseRow → Nat
+  | .accepting ds _ => ds.foldr max 0
+  | .absent | .closed => 0
+
+/-- Cut of the conditional write after the successful Ready join.
+Conflict ends this attempt. A retry samples the winning row anew. -/
+inductive SealWrite where
+  | stopped
+  | conflict (winner : LeaseRow)
+  | replyLost
+  | returned
+  deriving DecidableEq
+
+def sealResult (row : LeaseRow) (write : SealWrite) : LeaseRow × Bool :=
+  match row with
+  | .closed => (.closed, true)
+  | .accepting _ (_ :: _) => (row, false)
+  | .absent | .accepting _ [] =>
+    match write with
+    | .stopped => (row, false)
+    | .conflict winner => (winner, false)
+    | .replyLost => (row.step .seal, false)
+    | .returned => (row.step .seal, true)
+
+/-- The durable Ready join precedes the conditional write. Later raises
+(including one by a rival finisher) are visible on the final fresh read. -/
+def readAfterSeal (ready : Nat) (row : LeaseRow) (laterRaise : Nat) : Nat :=
+  max (max ready row.latest) laterRaise
+
+theorem lost_seal_reopens_at_join (ds : List Nat) (ready : Nat) :
+    let row := LeaseRow.accepting ds []
+    let raised := readAfterSeal ready row 0
+    sealResult row .replyLost = (.closed, false) ∧
+    sealResult .closed .stopped = (.closed, true) ∧
+    readAfterSeal raised .closed 0 = max ready row.latest := by
+  simp [sealResult, LeaseRow.step, readAfterSeal, LeaseRow.latest]
+
+theorem late_claim_invalidates_seal :
+    sealResult .absent (.conflict (.accepting [300] [])) = (.accepting [300] [], false) ∧
+    250 < readAfterSeal 200 (.accepting [300] []) 0 := by decide
+
+/-- Each cut names one attempt. A failure before Ready is durable cannot
+reach the conditional write. A missing final read cannot publish. -/
 structure ChildCut where
   settled : Option Nat
   ready : Option Nat
@@ -517,10 +564,10 @@ structure ChildCut where
   finalRetirement : Bool
   registered : Bool
   roots : List Nat
-  pendingSegments : List Nat
-  latestLease : Nat
-  sealObserved : Bool
+  row : LeaseRow
+  write : SealWrite
   journalsSwept : Bool
+  laterRaise : Nat
   publicationObserved : Bool
 
 def finishChild (c : ChildCut) : Disposal :=
@@ -529,15 +576,15 @@ def finishChild (c : ChildCut) : Disposal :=
   | none, none => .gone 0
   | none, some deadline =>
     if c.tombstones.isEmpty && !c.finalRetirement && !c.registered &&
-        c.roots.isEmpty && c.pendingSegments.isEmpty && c.sealObserved && c.journalsSwept && c.publicationObserved
-    then .settled (max deadline c.latestLease)
+        c.roots.isEmpty && (sealResult c.row c.write).2 && c.journalsSwept && c.publicationObserved
+    then .settled (readAfterSeal deadline c.row c.laterRaise)
     else .absentPrepared deadline
 
 theorem prepared_child_release (c : ChildCut) (deadline : Nat)
     (fresh : c.settled = none) (prepared : c.ready = some deadline) :
     holdSpec.proves (finishChild c) = true ↔
       c.tombstones = [] ∧ c.finalRetirement = false ∧ c.registered = false ∧
-      c.roots = [] ∧ c.pendingSegments = [] ∧ c.sealObserved = true ∧ c.journalsSwept = true ∧
+      c.roots = [] ∧ (sealResult c.row c.write).2 = true ∧ c.journalsSwept = true ∧
       c.publicationObserved = true := by
   rw [release_requires_settled_child]
   simp only [finishChild, fresh, prepared]
@@ -548,17 +595,56 @@ theorem release_after_lost_reply (c : ChildCut) (deadline : Nat)
     holdSpec.proves (finishChild c) = true := by
   simp [finishChild, reread, holdSpec]
 
+theorem returned_seal_closed (row : LeaseRow) (write : SealWrite)
+    (returned : (sealResult row write).2 = true) :
+    (sealResult row write).1 = .closed := by
+  cases row with
+  | closed => rfl
+  | absent => cases write <;> simp_all [sealResult, LeaseRow.step]
+  | accepting ds ps => cases ps <;> cases write <;> simp_all [sealResult, LeaseRow.step]
+
 theorem prepared_deadline_covers_late_leases (c : ChildCut) (deadline published : Nat)
     (fresh : c.settled = none) (prepared : c.ready = some deadline)
     (issued : finishChild c = .settled published) :
-    deadline ≤ published ∧ c.latestLease ≤ published ∧
+    deadline ≤ published ∧ c.row.latest ≤ published ∧
       ∀ later : List LeaseEvent, later.foldl LeaseRow.step
-        ((LeaseRow.accepting c.latestLease false).step (.seal deadline)) = .closed published := by
+        (sealResult c.row c.write).1 = .closed := by
+  have released : holdSpec.proves (finishChild c) = true := by simp [issued, holdSpec]
+  obtain ⟨_, _, _, _, returned, _, _⟩ := (prepared_child_release c deadline fresh prepared).mp released
+  rw [returned_seal_closed c.row c.write returned]
   simp only [finishChild, fresh, prepared] at issued
   split at issued
   · cases issued
-    exact ⟨Nat.le_max_left .., Nat.le_max_right .., sealed_survives_sweep _⟩
+    unfold readAfterSeal
+    exact ⟨Nat.le_trans (Nat.le_max_left deadline c.row.latest) (Nat.le_max_left ..),
+      Nat.le_trans (Nat.le_max_right deadline c.row.latest) (Nat.le_max_left ..), sealed_survives_sweep⟩
   · contradiction
+
+theorem published_covers_each_scope (c : ChildCut) (deadline published d : Nat)
+    (fresh : c.settled = none) (prepared : c.ready = some deadline)
+    (issued : finishChild c = .settled published)
+    (ds ps : List Nat) (observed : c.row = .accepting ds ps) (held : d ∈ ds) :
+    d ≤ published := by
+  have bound := (prepared_deadline_covers_late_leases c deadline published fresh prepared issued).2.1
+  rw [observed] at bound
+  refine Nat.le_trans ?_ bound
+  change d ≤ ds.foldr max 0
+  clear bound observed
+  induction ds with
+  | nil => simp at held
+  | cons u rest ih =>
+    simp only [List.mem_cons] at held
+    cases held with
+    | inl same => subst d; exact Nat.le_max_left _ _
+    | inr later => exact Nat.le_trans (ih later) (Nat.le_max_right _ _)
+
+/-- Ready at 200 alone would release at 250. After the lost response,
+the same empty fence with the raised Ready still holds the reader. -/
+theorem sealed_name_alone_cannot_decide_expiry :
+    let briefRow := LeaseRow.accepting [200] []
+    let extended := LeaseRow.accepting [300] []
+    sealResult briefRow .replyLost = sealResult extended .replyLost ∧
+    readAfterSeal 200 briefRow 0 < 250 ∧ ¬ readAfterSeal 200 extended 0 < 250 := by decide
 
 /-- Scenario 3, the disposing-child hold: a released hold rests only on proving evidence. -/
 theorem hold_released_only_on_evidence (n : Nat) (es : List (Nat × Verdict Disposal)) {r : Record Unit Disposal}

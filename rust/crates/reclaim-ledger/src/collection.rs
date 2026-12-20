@@ -2127,7 +2127,18 @@ impl<'a> CollectionRecords<'a> {
     pub async fn retired_key_leases(&self, database: Uuid) -> Result<RetiredKeyLeases> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
         match self.store.read_object(&key, ObjectRead::Fresh).await {
-            Ok(bytes) => RetiredKeyLeases::decode(&bytes),
+            Ok(bytes) => match LeaseRow::decode(&bytes)? {
+                LeaseRow::Open(leases) => Ok(leases),
+                LeaseRow::Sealed => {
+                    // Read in this order: Ready can still be lower before the seal.
+                    let ready = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?
+                        .ok_or_else(malformed_disposal)?;
+                    Ok(RetiredKeyLeases {
+                        pending_segments: Vec::new(),
+                        entries: vec![RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: ready.lease_deadline }],
+                    })
+                }
+            },
             Err(StorageError::MissingObject(_)) => Ok(RetiredKeyLeases::default()),
             Err(error) => Err(error.into()),
         }
@@ -2232,6 +2243,21 @@ impl<'a> CollectionRecords<'a> {
         }).await
     }
 
+    async fn tagged_lease_row(&self, key: &ObjectKey) -> Result<(LeaseRow, Option<Tag>)> {
+        match self.store.get_tagged(key).await? {
+            None => Ok((LeaseRow::Open(RetiredKeyLeases::default()), None)),
+            Some((bytes, tag)) => Ok((LeaseRow::decode(&bytes)?, Some(tag))),
+        }
+    }
+
+    async fn publish_lease_row(&self, key: &ObjectKey, tag: Option<&Tag>, row: LeaseRow) -> Result<bool> {
+        let encoded = serde_json::to_vec(&row).map(Bytes::from).map_err(|_| malformed_retirement())?;
+        Ok(match tag {
+            None => matches!(self.store.create(key, encoded).await?, CreateOutcome::Created(_)),
+            Some(tag) => matches!(self.store.replace(key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
+        })
+    }
+
     async fn update_key_leases(
         &self, database: Uuid, update: impl Fn(&mut RetiredKeyLeases) -> Result<()>,
     ) -> Result<()> {
@@ -2239,27 +2265,16 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
-            let observed = self.store.get_tagged(&key).await?;
-            let current: RetiredKeyLeases = match &observed {
-                None => RetiredKeyLeases::default(),
-                Some((bytes, _)) => RetiredKeyLeases::decode(bytes)?,
-            };
-            // A stale creator loses to the seal, a stale replacement loses on
-            // its tag. Never admit new work on the fresh retry of either.
-            if current.sealed {
+            let (row, tag) = self.tagged_lease_row(&key).await?;
+            let LeaseRow::Open(current) = row else {
                 return Err(rtdb_log::log_error(Refusal::Busy));
-            }
+            };
             let mut next = current.clone();
             update(&mut next)?;
             if next == current {
                 return Ok(());
             }
-            let encoded = serde_json::to_vec(&next).map(Bytes::from).map_err(|_| malformed_retirement())?;
-            let applied = match &observed {
-                None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
-            };
-            if applied {
+            if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(next)).await? {
                 return Ok(());
             }
         }
@@ -2475,7 +2490,7 @@ impl<'a> CollectionRecords<'a> {
     async fn write_disposal_ready(&self, database: Uuid, record: DisposalSettled) -> Result<()> {
         let key = CollectionKey::DisposalReady { database }.encode()?;
         let mut backoff = self.store.cas_backoff();
-        loop {
+        for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
             match &observed {
@@ -2504,6 +2519,7 @@ impl<'a> CollectionRecords<'a> {
                 }
             }
         }
+        Err(rtdb_log::log_error(Refusal::Busy))
     }
 
     /// Preserves the settlement across a crash between removing the last tombstone and publishing the receipt.
@@ -2551,27 +2567,26 @@ impl<'a> CollectionRecords<'a> {
         self.write_disposal_ready(database, DisposalSettled { end, lease_deadline }).await
     }
 
-    /// The seal competes with registration on the same CAS row, even when
-    /// absent. Retain the maximum and the fence across sweep and restart.
+    /// Raise permanent Ready before consuming the exact row that supplied the maximum.
+    /// A competing registration invalidates the tag (or wins create). A lost reply
+    /// leaves either an open row to reconsider or a fence with its bound already durable.
     async fn seal_disposal_leases(&self, database: Uuid, record: DisposalSettled) -> Result<bool> {
-        let mut leases = self.retired_key_leases(database).await?;
-        if !leases.sealed {
-            self.update_key_leases(database, |next| {
-                if next.pending_segments.is_empty() {
-                    let lease_deadline = next.max_deadline().unwrap_or(record.lease_deadline).max(record.lease_deadline);
-                    next.entries = vec![RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }];
-                    next.sealed = true;
-                }
-                Ok(())
-            }).await?;
-            leases = self.retired_key_leases(database).await?;
+        let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
+        let mut backoff = self.store.cas_backoff();
+        for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
+            backoff.wait().await;
+            let (row, tag) = self.tagged_lease_row(&key).await?;
+            let LeaseRow::Open(leases) = row else { return Ok(true) };
+            if !leases.pending_segments.is_empty() {
+                return Ok(false);
+            }
+            let lease_deadline = leases.max_deadline().unwrap_or(record.lease_deadline).max(record.lease_deadline);
+            self.write_disposal_ready(database, DisposalSettled { end: record.end, lease_deadline }).await?;
+            if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Sealed).await? {
+                return Ok(true);
+            }
         }
-        if !leases.sealed {
-            return Ok(false);
-        }
-        let lease_deadline = leases.max_deadline().ok_or_else(malformed_retirement)?;
-        self.write_disposal_ready(database, DisposalSettled { end: record.end, lease_deadline }).await?;
-        Ok(true)
+        Err(rtdb_log::log_error(Refusal::Busy))
     }
 
     /// Only publish after closing admission, recording the joined deadline
@@ -2713,8 +2728,6 @@ impl RetiredKeyLease {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RetiredKeyLeases {
-    /// Terminal disposal fence. Only the single joined deadline survives.
-    sealed: bool,
     /// Registered before any residual delete. Only regional confirmation and a
     /// subsequent witnessed deadline may remove a segment from this set.
     /// Array order is durable service order. A retry keeps its position.
@@ -2722,23 +2735,30 @@ pub struct RetiredKeyLeases {
     pub entries: Vec<RetiredKeyLease>,
 }
 
-impl RetiredKeyLeases {
-    fn decode(bytes: &[u8]) -> Result<Self> {
-        let leases: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        let pending = &leases.pending_segments;
-        if leases.sealed && (!pending.is_empty() || !matches!(leases.entries.as_slice(),
-            [RetiredKeyLease { scope: LeaseScope::Unbounded, .. }]))
-        {
-            return Err(malformed_retirement());
-        }
-        if pending.len() > rtdb_log::MAX_KEY_DISCOVERY_PAGE
-            || pending.iter().collect::<BTreeSet<_>>().len() != pending.len()
-        {
-            return Err(malformed_retirement());
-        }
-        Ok(leases)
-    }
+/// Keep the key occupied forever: a delayed create can outlive every journal.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LeaseRow {
+    Open(RetiredKeyLeases),
+    Sealed,
+}
 
+impl LeaseRow {
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let row: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
+        if let Self::Open(leases) = &row {
+            let pending = &leases.pending_segments;
+            if pending.len() > rtdb_log::MAX_KEY_DISCOVERY_PAGE
+                || pending.iter().collect::<BTreeSet<_>>().len() != pending.len()
+            {
+                return Err(malformed_retirement());
+            }
+        }
+        Ok(row)
+    }
+}
+
+impl RetiredKeyLeases {
     fn rotate_served_prefix(&mut self, served: &[Uuid]) {
         if self.pending_segments.starts_with(served) {
             self.pending_segments.rotate_left(served.len());
@@ -3998,6 +4018,78 @@ mod tests {
         assert!(!reopened.holds_unbounded(elapsed));
         records.register_segment_lease(db, SegmentId(17), Lsn(3), Lsn(5)).await.unwrap();
         assert!(records.retired_key_leases(db).await.unwrap().holds_unbounded(elapsed));
+
+        let child = Uuid::from_u128(10);
+        let ready = DisposalSettled { end: 7, lease_deadline: until(200) };
+        records.prepare_declared_loss_completion(child, ready.end, ready.lease_deadline).await.unwrap();
+        let key = CollectionKey::RetiredKeyLeases { database: child }.encode().unwrap();
+        let (_, absent) = records.tagged_lease_row(&key).await.unwrap();
+        assert!(absent.is_none());
+        let late = RetiredKeyLease { scope: LeaseScope::RetirementAt { at: 9 }, lease_deadline: until(300) };
+        records.record_retired_key_leases(child, &[late], None).await.unwrap();
+        assert!(!records.publish_lease_row(&key, absent.as_ref(), LeaseRow::Sealed).await.unwrap());
+        assert!(records.seal_disposal_leases(child, ready).await.unwrap());
+        let reopened = CollectionRecords::new(&store);
+        let leases = reopened.retired_key_leases(child).await.unwrap();
+        assert!(leases.holds_unbounded(w250));
+        assert!(leases.holds_erase(1, 1, w250));
+        assert!(reopened.disposal_settled(child).await.unwrap().is_none());
+        reopened.sweep_segment_journals(child).await.unwrap();
+        let cold = CollectionRecords::new(&store);
+        let receipt = cold.finish_disposal(child).await.unwrap().unwrap();
+        assert_eq!(receipt.lease_deadline, until(300));
+        assert_eq!(cold.finish_disposal(child).await.unwrap(), Some(receipt));
+        assert!(cold.retired_key_leases(child).await.unwrap().holds_unbounded(w250));
+        assert!(!cold.retired_key_leases(child).await.unwrap().holds_unbounded(witness_at(301).await));
+    }
+
+    #[tokio::test]
+    async fn sealed_name_excludes_a_delayed_create_even_after_settlement() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(33);
+        let key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
+        let (_, tag) = records.tagged_lease_row(&key).await.unwrap();
+        assert!(tag.is_none());
+        let delayed = LeaseRow::Open(RetiredKeyLeases {
+            pending_segments: vec![Uuid::from_u128(1)], entries: Vec::new(),
+        });
+        records.prepare_declared_loss_completion(db, 3, rtdb_log::WitnessedDeadline::from_micros(200)).await.unwrap();
+        assert!(records.finish_disposal(db).await.unwrap().is_some());
+        assert!(!records.publish_lease_row(&key, tag.as_ref(), delayed).await.unwrap());
+        assert!(matches!(records.tagged_lease_row(&key).await.unwrap().0, LeaseRow::Sealed));
+        assert!(records.register_segment_lease(db, SegmentId(1), Lsn(3), Lsn(5)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn registration_between_ready_raise_and_seal_blocks_the_stale_finisher() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(34);
+        let key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
+        let until = rtdb_log::WitnessedDeadline::from_micros;
+        records.prepare_declared_loss_completion(db, 3, until(200)).await.unwrap();
+        records.record_retired_key_leases(db, &[
+            RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(300) },
+        ], None).await.unwrap();
+        let (_, tag) = records.tagged_lease_row(&key).await.unwrap();
+        records.write_disposal_ready(db, DisposalSettled { end: 3, lease_deadline: until(300) }).await.unwrap();
+        records.register_segment_lease(db, SegmentId(1), Lsn(3), Lsn(5)).await.unwrap();
+        assert!(!records.publish_lease_row(&key, tag.as_ref(), LeaseRow::Sealed).await.unwrap());
+        let cold = CollectionRecords::new(&store);
+        assert!(cold.finish_disposal(db).await.unwrap().is_none());
+        assert_eq!(cold.retired_key_leases(db).await.unwrap().pending_segments, [Uuid::from_u128(1)]);
+    }
+
+    #[tokio::test]
+    async fn a_seal_without_its_permanent_ready_evidence_refuses_lease_reads() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(35);
+        let key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
+        assert!(records.publish_lease_row(&key, None, LeaseRow::Sealed).await.unwrap());
+        assert!(records.retired_key_leases(db).await.is_err());
+        assert!(records.finish_disposal(db).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -4031,13 +4123,12 @@ mod tests {
 
         // Retry after RetiredKeyLeases prunes the expired entry (so max_deadline drops to 120) keeps 200 without failing.
         let pruned = RetiredKeyLeases {
-            sealed: false,
             pending_segments: Vec::new(),
             entries: vec![RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: 1 }, lease_deadline: until(120) }],
         };
         let leases_key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
         let (_, tag) = store.get_tagged(&leases_key).await.unwrap().unwrap();
-        let bytes = Bytes::from(serde_json::to_vec(&pruned).unwrap());
+        let bytes = Bytes::from(serde_json::to_vec(&LeaseRow::Open(pruned)).unwrap());
         assert!(matches!(store.replace(&leases_key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
         assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
 
@@ -4148,21 +4239,25 @@ mod tests {
     #[test]
     fn only_landed_rotations_survive_reopening_the_lease_row() {
         let ids = (1..=64).map(Uuid::from_u128).collect::<Vec<_>>();
-        let mut row = RetiredKeyLeases { sealed: false, pending_segments: ids.clone(), entries: Vec::new() };
+        let mut row = RetiredKeyLeases { pending_segments: ids.clone(), entries: Vec::new() };
         let budget = rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS;
-        let mut stored = serde_json::to_vec(&row).unwrap();
+        let reopen = |bytes: &[u8]| match LeaseRow::decode(bytes).unwrap() {
+            LeaseRow::Open(row) => row,
+            LeaseRow::Sealed => panic!("a rotation must leave discovery open"),
+        };
+        let mut stored = serde_json::to_vec(&LeaseRow::Open(row.clone())).unwrap();
         for _ in 0..4 {
-            row = RetiredKeyLeases::decode(&stored).unwrap();
+            row = reopen(&stored);
             assert_eq!(&row.pending_segments[..budget], &ids[..budget]);
             row.rotate_served_prefix(&ids[..budget]);
             // Process lost after the calls return, before replacement.
         }
         for served in ids[..48].chunks_exact(budget) {
-            row = RetiredKeyLeases::decode(&stored).unwrap();
+            row = reopen(&stored);
             row.rotate_served_prefix(served);
-            stored = serde_json::to_vec(&row).unwrap();
+            stored = serde_json::to_vec(&LeaseRow::Open(row.clone())).unwrap();
         }
-        row = RetiredKeyLeases::decode(&stored).unwrap();
+        row = reopen(&stored);
         assert_eq!(&row.pending_segments[..budget], &ids[48..]);
 
         // The last name is inaccessible. Sixteen others return, so
@@ -4177,7 +4272,7 @@ mod tests {
     #[test]
     fn concurrent_lease_rotation_rechecks_the_served_prefix_and_preserves_arrivals() {
         let ids = (1..=49).map(Uuid::from_u128).collect::<Vec<_>>();
-        let mut leases = RetiredKeyLeases { sealed: false, pending_segments: ids[..48].to_vec(), entries: Vec::new() };
+        let mut leases = RetiredKeyLeases { pending_segments: ids[..48].to_vec(), entries: Vec::new() };
         let slow = &ids[..16];
         leases.pending_segments.push(ids[48]);
         leases.rotate_served_prefix(slow);
@@ -4191,7 +4286,7 @@ mod tests {
         leases.rotate_served_prefix(&ids[32..48]);
         assert_eq!(leases, removed);
         leases.pending_segments.push(ids[48]);
-        assert!(RetiredKeyLeases::decode(&serde_json::to_vec(&leases).unwrap()).is_err());
+        assert!(LeaseRow::decode(&serde_json::to_vec(&LeaseRow::Open(leases)).unwrap()).is_err());
     }
 
     #[tokio::test]

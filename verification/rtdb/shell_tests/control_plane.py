@@ -3160,11 +3160,15 @@ class ControlPlaneShellTests(ShellCase):
         shell = "floor-evidence"
         for law, original, mutant in (
             ("the lease seal rejects late registration and preserves the bound before sweeping",
-             "if current.sealed {", "if false {"),
+             "let LeaseRow::Open(current) = row else {", "if false {"),
             ("the lease seal rejects late registration and preserves the bound before sweeping",
-             "if next.pending_segments.is_empty() {", "if true {"),
+             "if !leases.pending_segments.is_empty() {\n                return Ok(false);", "if false { return Ok(false);"),
             ("the lease seal rejects late registration and preserves the bound before sweeping",
-             "next.sealed = true;", "next.sealed = false;"),
+             "if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Sealed).await? {", "if true {"),
+            ("the lease seal rejects late registration and preserves the bound before sweeping",
+             "lease_deadline: ready.lease_deadline", "lease_deadline: rtdb_log::WitnessedDeadline::from_micros(0)"),
+            ("the lease seal rejects late registration and preserves the bound before sweeping",
+             "leases.max_deadline().unwrap_or(record.lease_deadline).max(record.lease_deadline)", "record.lease_deadline"),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
              "if !self.seal_disposal_leases(database, record).await? {", "if false {"),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",

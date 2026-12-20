@@ -284,10 +284,22 @@ A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.
 It creates the permanent disposal receipt only after the tombstone, root objects, root register and final retirement are gone.
-A finisher seals the bounded lease row by conditional creation or tagged replacement only when no segment is pending.
-The terminal row retains one unbounded maximum, rejects later writes and survives journal removal.
-A finisher raises the prepared deadline before sweeping and rereads it afterwards, including after another finisher lost a reply.
-A failed CAS grants no authority.
+With no pending segment, the finisher first raises permanent Ready to the maximum of its prepared deadline and the observed lease entries.
+It then seals that exact row by conditional creation or tagged replacement.
+An interruption before the seal leaves the row open, and contention requires reconsidering the winning row, including any new segment.
+Each of eight seal attempts can spend up to eight Ready attempts before returning Busy.
+After the seal a fresh Ready read supplies one unbounded deadline even if the journals have disappeared and publication lost its reply.
+A missing Ready behind a seal is an error.
+For Ready at 200 and a final lease through 300, a sweep at 250 leaves the hold through 300.
+The seal contains no scopes, queue or deadline.
+Deleting it would admit an outstanding create sent against absence, even with an immutable receipt at another key.
+Route name reuse advances the name generation, but the lease key is addressed by database UUID alone.
+Neither birth checks nor the predecessor tile cancel an issued object write.
+Recycling that UUID would also alias the old receipt.
+Both child release paths require the child's settled receipt.
+A parent's Gone only ends that database's disposal work.
+For an earlier erase, the recorded scope and prior claims independently name departed members in the claim window.
+Each needs its own settled receipt and witnessed expiry, which later family intake cannot reconstruct from current membership alone.
 The store must preserve tags and the sealed name, and producers must register obligations before destructive work and stop on refusal.
 Disposal progress requires this receipt and a keeper witness past its lease deadline.
 

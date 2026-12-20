@@ -337,6 +337,9 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
   `commit_survives_repeated_stops` and `listing_cannot_recover_the_fold` separate writer recovery from listing.
   `full_pass_offers_every_unread` counts returned visits and `unread_recovery_exact` requires archive review to finish a tail slot.
   `claim_discharge_exact`, `prepared_child_release` and `walk_confirms_registered` distinguish partial work, child publication and complete regional walks.
+  `published_covers_each_scope` links the observed lease entries to child publication after the Ready join and conditional seal.
+  `forgetting_admits_delayed_create` and `sealed_name_alone_cannot_decide_expiry` distinguish the occupied key from the permanent deadline needed on reopen.
+  Fresh reads, durable conditional writes and registration before destruction remain premises.
   Mutation sources cover skipped tail visits, loss-blind work, early regional exit and release without child completion.
   Listing completeness remains external and a failure before enumeration cannot identify the missing positions.
   The original error survives paging and incident errors raise no duplicate page.
