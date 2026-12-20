@@ -169,6 +169,13 @@ impl CapturePins {
     }
 }
 
+fn tighter_cap(left: Option<Timestamp>, right: Option<Timestamp>) -> Option<Timestamp> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 /// Computes the fold-core temporal [`TemporalBasis`] from the selected and observed data times.
 fn temporal_basis_for(cut: Option<Timestamp>, seen: Option<Timestamp>) -> Result<TemporalBasis> {
     match cut {
@@ -276,11 +283,7 @@ impl AdmittedCut {
 
     /// The effective system-time upper bound for scans under this cut, combining the cut time and any explicit cap.
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
-        let cap = match (self.cap, extra_cap) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        self.basis.cut().map(|cut| cap.map_or(cut, |cap| cap.min(cut)))
+        self.basis.system_limit(tighter_cap(self.cap, extra_cap))
     }
 
     /// Fold-core temporal basis narrowed to `exclusive_cap` for one scan window.
@@ -379,11 +382,7 @@ impl DatabaseCapture {
     }
 
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
-        let cap = match (self.cap, extra_cap) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        self.basis.cut().map(|cut| cap.map_or(cut, |cap| cap.min(cut)))
+        self.basis.system_limit(tighter_cap(self.cap, extra_cap))
     }
 
     pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<TemporalBasis> {
@@ -392,10 +391,7 @@ impl DatabaseCapture {
 
     /// Lowers the system-time cap on the captured read; refuses below the history floor.
     pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
-        let effective = match (self.cap, cap) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let effective = tighter_cap(self.cap, cap);
         Ok(Self { read: self.read.with_system_time_cap(effective)?, cap: effective, ..self })
     }
 
@@ -520,7 +516,7 @@ mod tests {
 
     #[test]
     fn a_staged_extension_needs_one_database_and_restore_line() -> Result<()> {
-        let (head, _storage) = empty_head();
+        let (head, storage) = empty_head();
         let at = |version| Cut { basis: rtdb_value::coord::Cut::new([7; 16], version), system_time: Timestamp(100) };
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "orders");
@@ -554,6 +550,10 @@ mod tests {
         assert_eq!(extend(advanced.advance(at(11))?).unwrap_err().code, crate::errors::SUFFIX_CUT);
         let held = Partition::whole(extend(advanced)?);
         assert_eq!(held.cut().basis, at(3).basis);
+        let capture = DatabaseCapture::from_read(held.read.clone(), storage)?;
+        assert_eq!(capture.cut().basis, at(3).basis);
+        assert_eq!(capture.system_limit(Some(Timestamp(90))), Some(Timestamp(90)));
+        assert_eq!(capture.system_limit(Some(Timestamp(110))), Some(Timestamp(100)));
         assert_eq!(extend(DbHead::genesis([8; 16])).unwrap_err().code, crate::errors::FOREIGN_BASIS);
         assert_eq!(extend(DbHead::genesis([7; 16])).unwrap_err().code, crate::errors::UNKNOWN_BASIS);
         assert_eq!(extend(restored).unwrap_err().code, crate::errors::SUFFIX_CUT);
@@ -632,6 +632,10 @@ mod tests {
                 assert_eq!(capture.cut(), admitted.cut());
                 assert_eq!(capture.cut(), capture.read().cut());
                 assert_eq!(capture.basis().cut(), time);
+                for cap in [None, Some(Timestamp(150)), Some(Timestamp(250)), Some(Timestamp(350))] {
+                    assert_eq!(capture.system_limit(cap), admitted.system_limit(cap));
+                    assert_eq!(capture.system_limit(cap), time.map(|t| t.min(cap.unwrap_or(t))));
+                }
                 assert_eq!(capture.basis().seen(), Some(Timestamp(300)));
                 assert_eq!(capture.cut().basis.version(), version);
                 let snapshot = capture.read().snapshot();

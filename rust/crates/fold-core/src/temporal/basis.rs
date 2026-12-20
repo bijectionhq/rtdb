@@ -46,6 +46,11 @@ impl Basis {
         }
     }
 
+    /// Inclusive SQL limit. A cap cannot give an untimed prefix a data time.
+    pub fn system_limit(self, cap: Option<Timestamp>) -> Option<Timestamp> {
+        self.cut().map(|cut| cap.map_or(cut, |cap| cut.min(cap)))
+    }
+
     pub fn seen(self) -> Option<Timestamp> {
         match self.horizon {
             Horizon::Genesis { seen } => seen.map(Timestamp),

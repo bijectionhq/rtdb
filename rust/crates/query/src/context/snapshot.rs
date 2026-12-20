@@ -163,9 +163,7 @@ impl DatabaseSnapshot {
     }
 
     pub fn system_limit(&self, cap: Option<Timestamp>) -> Option<Timestamp> {
-        self.basis()
-            .and_then(TemporalBasis::cut)
-            .map(|cut| cap.map_or(cut, |cap| cap.min(cut)))
+        self.basis().and_then(|basis| basis.system_limit(cap))
     }
 
     pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<Option<TemporalBasis>> {
