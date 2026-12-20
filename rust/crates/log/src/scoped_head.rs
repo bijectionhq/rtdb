@@ -1015,7 +1015,7 @@ impl ScopedHeadRegisters {
             if head.db != *db { return Err(crate::log_error(Refusal::Corrupted)); }
             if let Some(existing) = decode_restores(db, prior.restores, self.facts, self.replication)? {
                 if existing.last == *last_restore { return Ok(()); }
-                if existing.last.marker_position() >= last_restore.marker_position() {
+                if existing.last.marker_position() > last_restore.marker_position() {
                     return Ok(());
                 }
             }
@@ -1163,7 +1163,7 @@ fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication
     let count = u32::from_be_bytes(*count) as usize;
     let last = SealedRestore::decode_with_replication(sealed_bytes, facts, replication).map_err(restore_read_error)?;
     if !last.sealed.genesis.db.same_database(db) { return Err(corrupted()); };
-    let marker_version = last.marker_version().0;
+    let previous = last.previous_marker().map_or(0, |marker| marker.0);
     let mut prior = Vec::with_capacity(count.min(64));
     for _ in 0..count {
         let (at, next) = rest.split_first_chunk::<8>().ok_or_else(corrupted)?;
@@ -1172,7 +1172,10 @@ fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication
         let position = u64::from_be_bytes(*pos);
         let time = take_option(&mut next, i64::from_be_bytes).ok_or_else(corrupted)?;
         rest = next;
-        if at <= position || at >= marker_version || (position == 0 && time.is_some()) {
+        if at <= position || at > previous || (position == 0 && time.is_some())
+            || position >= last.cap_position().0
+            || prior.last().is_some_and(|older: &RestoreMark| older.at >= at || older.position >= position)
+        {
             return Err(corrupted());
         }
         let cap = time.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
@@ -1186,19 +1189,23 @@ fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::A
     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
 }
 
+// The signed version link also orders versions (RestoredControlFields::valid).
+// Physical positions are a different coordinate and must advance independently.
+fn extends_restores(tip: Option<(Version, Lsn)>, previous: Option<Version>, at: Lsn) -> bool {
+    tip.map(|(version, _)| version) == previous && tip.is_none_or(|(_, position)| position < at)
+}
+
 fn encode_restores(
     prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, facts: &dyn FrameFacts, replication: Replication,
 ) -> rtdb_value::error::Result<Vec<u8>> {
     next.verify(db, facts).map_err(restore_read_error)?;
     let existing = decode_restores(db, prior_bytes, facts, replication)?;
-    if let Some(existing) = &existing {
-        if existing.last == *next { return Ok(prior_bytes.to_vec()); }
-        if existing.last.marker_position() >= next.marker_position()
-            || existing.last.marker_version() >= next.marker_version()
-            || next.previous_marker() != Some(existing.last.marker_version())
-        {
-            return Err(crate::log_error(Refusal::Corrupted));
-        }
+    if existing.as_ref().is_some_and(|head| head.last == *next) {
+        return Ok(prior_bytes.to_vec());
+    }
+    let tip = existing.as_ref().map(|head| (head.last.marker_version(), head.last.marker_position()));
+    if !extends_restores(tip, next.previous_marker(), next.marker_position()) {
+        return Err(crate::log_error(Refusal::Corrupted));
     }
     let sealed_bytes = next.encode(facts).map_err(restore_read_error)?;
     let mut prior = Vec::new();
@@ -1748,6 +1755,17 @@ mod tests {
     use super::*;
     use logkeeper::MemoryRegisters;
     use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, RootBasis};
+
+    #[test]
+    fn restore_publication_cannot_skip_the_first_rollback_or_reuse_a_physical_slot() {
+        let tip = Some((Version(9), Lsn(4)));
+        assert!(extends_restores(None, None, Lsn(4)));
+        assert!(!extends_restores(None, Some(Version(9)), Lsn(7)));
+        assert!(!extends_restores(tip, None, Lsn(7)));
+        assert!(!extends_restores(tip, Some(Version(8)), Lsn(7)));
+        assert!(!extends_restores(tip, Some(Version(9)), Lsn(4)));
+        assert!(extends_restores(tip, Some(Version(9)), Lsn(7)));
+    }
 
     struct UnacknowledgedHead {
         observed: Result<Option<(Bytes, Tag)>, RegisterError>,

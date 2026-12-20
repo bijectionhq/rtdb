@@ -452,3 +452,56 @@ theorem a_head_page_opening_elsewhere_is_refused :
 end Controls
 
 end RTDB.Serve.RestoreChain
+
+namespace RTDB.Serve.RestoreChain.Register
+
+/-- Newest first, as in RestoreHeadEvidence.undone. The payload retains cap time. -/
+structure Mark where
+  cap : Nat
+  marker : Nat
+  time : Option Int
+  deriving DecidableEq
+
+def observe (p : Nat) : List Mark → Option Mark
+  | [] => none
+  | m :: ms => if m.cap < p ∧ p < m.marker then some m else observe p ms
+
+/-- The prior slots retained by encode_restores, in observation order. -/
+def publish (m : Mark) (ms : List Mark) : List Mark :=
+  m :: ms.filter (fun old => decide (¬ (m.cap ≤ old.cap ∧ old.marker ≤ m.marker)))
+
+theorem reload (m : Mark) (ms : List Mark) (p : Nat) :
+    observe p (publish m ms) = observe p (m :: ms) := by
+  unfold publish
+  simp only [observe]
+  by_cases hit : m.cap < p ∧ p < m.marker
+  · simp [hit]
+  simp only [if_neg hit]
+  induction ms with
+  | nil => rfl
+  | cons old rest ih =>
+    by_cases covered : m.cap ≤ old.cap ∧ old.marker ≤ m.marker
+    · have miss : ¬ (old.cap < p ∧ p < old.marker) := by omega
+      simp [covered, miss, observe, ih]
+    · simp [covered, observe, ih]
+
+/-- Every further publication may compact again. The same signed tip is
+installed in both histories, so the next predecessor test is unchanged. -/
+theorem continuations (future : List Mark) (ms : List Mark) (p : Nat) :
+    observe p (future.foldl (fun s m => publish m s) ms) =
+      observe p (future.reverse ++ ms) := by
+  induction future generalizing ms with
+  | nil => rfl
+  | cons m rest ih =>
+    rw [List.foldl_cons, ih, List.reverse_cons, List.append_assoc]
+    change observe p (rest.reverse ++ publish m ms) = observe p (rest.reverse ++ m :: ms)
+    generalize rest.reverse = prefix
+    induction prefix with
+    | nil => exact reload m ms p
+    | cons a tail step => simp [observe, step]
+
+/-- Same latest evidence, different answer in an earlier rollback hole. -/
+example : observe 5 (publish ⟨10, 12, none⟩ [⟨3, 8, none⟩]) ≠
+    observe 5 (publish ⟨10, 12, none⟩ []) := by decide
+
+end RTDB.Serve.RestoreChain.Register

@@ -162,6 +162,10 @@
 -- A move into the authenticated destination pool replaces the observed head by one conditional swap.
 -- A Hot move fences the source segment and installs the receiver's writer from the exact fenced cut.
 -- A Cold move carries the parked image with no keeper I/O.
+-- A first restore has no signed predecessor.
+-- Each subsequent publication links the installed marker version and advances the physical log position.
+-- Reload admits prior rollback intervals only in strictly increasing marker and cap order, bounded by the signed predecessor.
+-- A later rollback can discard a contained interval because newest matching evidence wins every future query.
 -- Both carry the feed key, annex, cut, birth, restore and placement evidence over the same register.
 -- A different recorded pool precludes an annex-only retry by a stale writer.
 -- Writer-batch evidence authenticates the segment, batch span and chain under the segment signing key.
