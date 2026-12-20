@@ -188,7 +188,7 @@ impl<R: Clone> VectorRanking<'_, R> {
     /// Whether every candidate at or past `omitted_bound` lies beyond the distance ceiling, so the omitted cells
     /// cannot hold a hit and the ranking is exact under the ceiling whatever its recall target.
     pub fn excludes_omitted(&self, omitted_bound: f64) -> bool {
-        super::beyond_ceiling(F64(omitted_bound), self.within)
+        (0.0..=2.0).contains(&omitted_bound) && super::beyond_ceiling(F64(omitted_bound), self.within)
     }
 
     /// RouterModel::probe orders one place by conservative distance.
@@ -203,6 +203,7 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     /// Certifies the fixed candidate ranking independently of a page cursor.
     pub fn certifies_first_page(&self, omitted_bound: f64) -> bool {
+        if !(0.0..=2.0).contains(&omitted_bound) { return false; }
         match &self.budget {
             VectorBudget::Flat | VectorBudget::Exact => false,
             VectorBudget::Calibrated(first_page) => first_page.certifies(omitted_bound),
@@ -225,6 +226,9 @@ impl<R: Clone> VectorRanking<'_, R> {
         if !self.predicate.matches(row) { return Ok(()); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
         let Some(distance) = self.probe.distance(stored.iter().map(|value| value.0)) else { return Ok(()) };
+        if !(0.0..=2.0).contains(&distance) {
+            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance"));
+        }
         let distance = F64(distance);
         if matches!(self.mode, Nearness::Approximate { .. }) && matches!(self.budget, VectorBudget::Flat) && self.examined == FLAT_CANDIDATES {
             return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
@@ -254,7 +258,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         meta: Option<RankedPageMeta>,
         extra_side_bytes: u64,
     ) -> Result<Answer<(Row, R)>> {
-        let side = extra_side_bytes.saturating_add(std::mem::size_of::<VectorServed>() as u64);
+        let side = self.window.vector_side_bytes(extra_side_bytes)?;
         Ok(Answer::Nearest {
             page: self.window.finish_bounded(None, footprint, meta, side)?,
             served: VectorServed { route: crate::query::VectorRoute::Unknown, mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined, beyond: self.beyond },
@@ -273,7 +277,10 @@ impl<R: Clone> VectorRanking<'_, R> {
         extra_side_bytes: u64,
     ) -> Result<Answer<(Row, R)>> {
         let Some(bound) = omitted_bound else { return self.finish_bounded(footprint, meta, extra_side_bytes); };
-        let side = extra_side_bytes.saturating_add(std::mem::size_of::<VectorServed>() as u64);
+        let side = self.window.vector_side_bytes(extra_side_bytes)?;
+        if !(0.0..=2.0).contains(&bound) {
+            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance bound"));
+        }
         if self.excludes_omitted(bound) {
             return Ok(Answer::Nearest {
                 page: self.window.finish_bounded(None, footprint, meta, side)?,

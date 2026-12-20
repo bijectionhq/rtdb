@@ -454,6 +454,11 @@ pub(super) enum Area {
     Region { region: PreparedGeometry, distance_m: Option<f64> },
 }
 
+fn checked_distance(metres: f64) -> Result<f64, GeometryRefusal> {
+    if metres.is_finite() && metres >= 0.0 { Ok(metres) }
+    else { Err(rtdb_geometry::invalid("Invalid spatial distance")) }
+}
+
 impl Area {
     fn distance(centre: [f64; 2], radius_m: f64) -> Result<Self, String> {
         let origin = PreparedGeometry::new(ground_point(centre), Preparation::Topology, &mut GeometryWork::default())
@@ -504,13 +509,13 @@ impl Area {
                 // The meridian's least radius of curvature bounds every path between the two parallels.
                 let lower = (lat - centre[1]).abs().to_radians() * MIN_CURVATURE_RADIUS_METRES;
                 if lower * (1.0 - 1e-12) > cutoff + 1e-3 { return Ok(None); }
-                let distance = point_distance(*centre, position);
+                let distance = checked_distance(point_distance(*centre, position))?;
                 return Ok((distance <= *radius_m).then_some(F64(distance)));
             }
             Self::Region { region, distance_m: None } => region.holds(position, work)?,
             Self::Region { region, distance_m: Some(distance_m) } => work.scoped(|work| {
                 let position = PreparedGeometry::new(ground_point(position), Preparation::Metric, work)?;
-                region.distance(&position, work)
+                checked_distance(region.distance(&position, work)?)
             })? <= *distance_m,
         };
         Ok(held.then_some(F64(0.0)))
@@ -530,12 +535,12 @@ impl Area {
                 // the box's meridians and parallels, sides included.
                 Self::Box(area) => box_intersects(&shape, *area, work)?.then_some(F64(0.0)),
                 Self::Distance { origin, radius_m, .. } => {
-                    let distance = origin.distance(&shape, work)?;
+                    let distance = checked_distance(origin.distance(&shape, work)?)?;
                     (distance <= *radius_m).then_some(F64(distance))
                 }
                 Self::Region { region, distance_m: None } => region.intersects(&shape, work)?.then_some(F64(0.0)),
                 Self::Region { region, distance_m: Some(distance_m) } =>
-                    (region.distance(&shape, work)? <= *distance_m).then_some(F64(0.0)),
+                    (checked_distance(region.distance(&shape, work)?)? <= *distance_m).then_some(F64(0.0)),
             })
         })
     }
@@ -582,6 +587,15 @@ fn clip(leaves: Vec<LeafRange>, envelope: Option<LeafRange>) -> Vec<LeafRange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_knn_radius_sentinel_is_never_a_measured_distance() {
+        assert!(checked_distance(-0.0).is_ok());
+        assert!(checked_distance(f64::from_bits(1)).is_ok());
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -f64::from_bits(1)] {
+            assert!(checked_distance(value).is_err());
+        }
+    }
 
     #[test]
     fn settled_distance_cover_matches_clipping_every_ring_including_tied_edges() {

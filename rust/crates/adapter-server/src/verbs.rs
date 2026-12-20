@@ -1343,7 +1343,7 @@ pub async fn sealed_read(
     })
 }
 
-fn read_refusal_with_work(
+pub(crate) fn read_refusal_with_work(
     verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed::read::ReadReport,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);

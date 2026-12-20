@@ -1512,6 +1512,14 @@ mod tests {
         // One hit cannot certify recall for four, but every omitted candidate lies beyond the ceiling.
         assert!(!ranking.certifies_first_page(0.5));
         assert!(ranking.excludes_omitted(0.5) && !ranking.excludes_omitted(0.25));
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01, 2.0_f64.next_up()] {
+            assert!(!ranking.excludes_omitted(invalid));
+            assert!(!ranking.certifies_first_page(invalid));
+            let (_, fresh) = read.vector_rank::<()>(&definition, cut(7), [3; 32]).unwrap();
+            assert!(fresh.calibrated().finish_calibrated(Some(invalid)).is_err());
+        }
+        assert!(ranking.excludes_omitted(0.25_f64.next_up()));
+        assert!(!ranking.excludes_omitted(0.25_f64.next_down()));
         let cells = |bounds: &[f64]| bounds.iter().enumerate().map(|(index, &lower_bound)| {
             rtdb_index::router::RouterCell { path: vec![index as u32], lower_bound }
         }).collect::<Vec<_>>();

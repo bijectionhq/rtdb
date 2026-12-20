@@ -408,13 +408,102 @@ theorem window_suffices (image : α → Nat) (n b : Nat) (xs : List α) :
     | succ n =>
       by_cases fits : image x ≤ b <;> simp [window, chargedPrefix, fits, ih]
 
+/-- If the entire heap fits, no key has been excluded. -/
+private theorem all_charged (image : α → Nat) (xs : List α) (n b : Nat)
+    (count : xs.length ≤ n) (bytes : (xs.map image).sum ≤ b) :
+    chargedPrefix image n b xs = (xs, none) := by
+  induction xs generalizing n b with
+  | nil => simp [chargedPrefix]
+  | cons x xs ih =>
+    cases n with
+    | zero => simp at count
+    | succ n =>
+      simp only [List.length_cons, List.map_cons, List.sum_cons] at count bytes
+      have fits : image x ≤ b := by omega
+      simp [chargedPrefix, fits, ih n (b - image x) (by omega) (by omega)]
+
+/-- A pop transfers its key only until the next (earlier) pop. -/
+private theorem pop_charge (image : α → Nat) (xs : List α) (x : α) (n b : Nat)
+    (over : n < xs.length + 1 ∨ b < (xs.map image).sum + image x) :
+    chargedPrefix image n b (xs ++ [x]) =
+      ((chargedPrefix image n b xs).1, (chargedPrefix image n b xs).2.or (some x)) := by
+  induction xs generalizing n b with
+  | nil =>
+    cases n with
+    | zero => rfl
+    | succ n =>
+      simp at over
+      simp [chargedPrefix, Nat.not_le.mpr over]
+  | cons y ys ih =>
+    cases n with
+    | zero => rfl
+    | succ n =>
+      by_cases fits : image y ≤ b
+      · simp only [List.length_cons, List.map_cons, List.sum_cons] at over
+        have step := ih n (b - image y) (by omega)
+        simp [chargedPrefix, fits, step]
+      · simp [chargedPrefix, fits]
+
+/-- View the concrete pop order worst first. The accumulated byte charge
+is the sum of the resident images, independent of heap layout. -/
+def popWorst (image : α → Nat) (n b : Nat) : List α → Option α → List α × Option α
+  | [], prior => ([], prior)
+  | x :: xs, prior =>
+    if xs.length + 1 ≤ n ∧ (xs.map image).sum + image x ≤ b then
+      ((x :: xs).reverse, prior)
+    else popWorst image n b xs (some x)
+
+theorem worst_first_charge (image : α → Nat) (n b : Nat) (pops : List α) (prior : Option α) :
+    popWorst image n b pops prior =
+      ((chargedPrefix image n b pops.reverse).1, (chargedPrefix image n b pops.reverse).2.or prior) := by
+  induction pops generalizing prior with
+  | nil => rfl
+  | cons x xs ih =>
+    have len : xs.reverse.length = xs.length := by simp
+    have sum : (xs.reverse.map image).sum = (xs.map image).sum := by
+      clear ih len
+      induction xs with
+      | nil => rfl
+      | cons y ys tail =>
+        rw [List.reverse_cons, List.map_append, List.sum_append, tail]
+        simp [Nat.add_comm]
+    by_cases fits : xs.length + 1 ≤ n ∧ (xs.map image).sum + image x ≤ b
+    · have all := all_charged image (xs.reverse ++ [x]) n b
+        (by simpa using fits.1)
+        (by rw [List.map_append, List.sum_append, sum]; simpa using fits.2)
+      simp only [popWorst, if_pos fits, List.reverse_cons, all, Option.or]
+    · have step := pop_charge image xs.reverse x n b (by omega)
+      simp only [popWorst, if_neg fits, ih, List.reverse_cons, step]
+      cases (chargedPrefix image n b xs.reverse).2 <;> rfl
+
+/-- Compose arbitrary arrivals with the eviction law. No distinguished
+arrival order or caller-supplied outsider is needed. -/
+theorem heap_frontier (order : Order α) (image : α → Nat) (n b : Nat) (hits : List α) :
+    popWorst image n b (retainBest order image n b hits).reverse none =
+      chargedPrefix image n b (hits.mergeSort order.le) := by
+  rw [worst_first_charge, List.reverse_reverse, best_is_prefix, window_suffices]
+  cases chargedPrefix image n b (hits.mergeSort order.le) with
+  | mk rows excluded => cases excluded <;> rfl
+
+/-- Insert before trimming. Keep the prior excluded position as the
+last key of the bounded input. The popped suffix has the same frontier
+as sorting all arrivals, even if the new head alone exceeds capacity. -/
+theorem push_frontier (order : Order α) (image : α → Nat) (n b : Nat) (x : α) (xs : List α) :
+    popWorst image n b (List.merge [x] (retainBest order image n b xs) order.le).reverse none =
+      chargedPrefix image n b ((x :: xs).mergeSort order.le) := by
+  let inserted := List.merge [x] (retainBest order image n b xs) order.le
+  have full := heap_frontier order image n b (x :: xs)
+  change popWorst image n b (window image n b inserted).reverse none = _ at full
+  rw [worst_first_charge, List.reverse_reverse, window_suffices] at full
+  rw [worst_first_charge, List.reverse_reverse]
+  exact full
+
 /-- RankedWindow::finish_bounded removes the worst hit until the final
 footprint, side data, images and actual continuation fit. A spatial work
 cut may resume an empty page. Dropping every eligible hit instead refuses. -/
-def finishRanked (order : Order α) (image cursor : α → Nat) (base side limit bytes : Nat)
-    (workCut : Option α) (best : List α) : Option (List α × Option α) :=
+def finishCharged (order : Order α) (image cursor : α → Nat) (base side limit bytes : Nat)
+    (workCut : Option α) (kept : List α × Option α) : Option (List α × Option α) :=
   let within := fun x => workCut.all (order.le x)
-  let kept := chargedPrefix image limit (bytes - base) best
   let eligible := kept.1.filter within
   let truncated := kept.2.any within
   let position := fun n =>
@@ -424,6 +513,11 @@ def finishRanked (order : Order α) (image cursor : α → Nat) (base side limit
     decide (used ≤ bytes) && (n != 0 || (eligible.isEmpty && !truncated))
   ((List.range (min limit eligible.length + 1)).reverse.find? fits).map
     (fun n => (eligible.take n, position n))
+
+def finishRanked (order : Order α) (image cursor : α → Nat) (base side limit bytes : Nat)
+    (workCut : Option α) (best : List α) : Option (List α × Option α) :=
+  finishCharged order image cursor base side limit bytes workCut
+    (chargedPrefix image limit (bytes - base) best)
 
 /-- The ordered walk tests residuals in key order. Ranked windows receive
 only resolved hits after the residual and exclusive cursor comparison.
@@ -542,6 +636,28 @@ private def byKey (rest : Order α) : Order (Int × α) where
 private abbrev HitKey := Int × Int × Int × Int × Int × Int × Nat
 private def hitOrder : Order HitKey :=
   byKey (byKey (byKey (byKey (byKey (byKey positionOrder)))))
+
+/-- The nonnegative finite part of F64::order_key, shifted so that
+negative zero precedes positive zero. Numeric ceilings instead identify
+the two zeros. Infinity is a search radius sentinel, never a hit. -/
+def nativeScore (bits : Nat) : Option Nat :=
+  if bits = 0x8000000000000000 then some 0
+  else if bits < 0x7ff0000000000000 then some (bits + 1)
+  else none
+
+theorem native_score_order (a b : Nat)
+    (ha : a < 0x7ff0000000000000) (hb : b < 0x7ff0000000000000) :
+    (nativeScore a).bind (fun x => (nativeScore b).map (fun y => decide (x < y))) =
+      some (decide (a < b)) := by
+  have na : a ≠ 0x8000000000000000 := by omega
+  have nb : b ≠ 0x8000000000000000 := by omega
+  simp [nativeScore, na, nb, ha, hb]
+
+theorem native_score_edges :
+    nativeScore 0x8000000000000000 = some 0 ∧ nativeScore 0 = some 1 ∧
+    nativeScore 1 = some 2 ∧ nativeScore 0x7fefffffffffffff = some 0x7ff0000000000000 ∧
+    nativeScore 0x7ff0000000000000 = none ∧ nativeScore 0x7ff8000000000001 = none ∧
+    nativeScore 0x8000000000000001 = none ∧ nativeScore 0xfff0000000000000 = none := by decide
 
 /-- The suffix is already in operator order. Valid starts are ordinals
 of the signed instant order, including negative instants. -/
@@ -805,5 +921,132 @@ theorem coverage_controls :
     openOwners 9 (fun i => if i = 1 then some (9, [[4]]) else none) [1,2] = none ∧
     openOwners 9 (fun _ => some (8, ([[]] : List (List Nat)))) [1] = none ∧
     admittedRuns (· == 1) (· == 2) [5] [[1,2,3]] = [[5],[3]] := by decide
+
+/-- The selected domain precedes masking. A failed or missing opening
+cannot be replaced by an empty run, even when every answer is hidden. -/
+theorem held_native_pages {Doc : Type} (placed places : Bool) (pending composed : List Nat)
+    (cut : Nat) (windows : List Nat) (head : Option (Nat × (Nat → Option (List (List Doc)))))
+    (runs : List (List Doc)) (opened : openHeld placed places pending composed cut windows head = some runs)
+    (masked edited residual : Doc → Bool) (staged : List Doc)
+    (position : List Doc → Doc → α) (order : Order α) (after : Option α)
+    (image cursor : α → Nat) (base side limit bytes : Nat) (stop : Option α) :
+    let corpus := (admittedRuns masked edited staged runs).flatten
+    let hits := afterPosition order after ((corpus.filter residual).map (position corpus))
+    (placed = false ∧ places = false ∧ pending = [] ∧ composed = [] ∧
+      ∃ read, head = some (cut, read) ∧ ∃ parts, windows.mapM read = some parts ∧ parts.flatten = runs) ∧
+    finishCharged order image cursor base side limit bytes stop
+      (popWorst image limit (bytes - base) (retainBest order image limit (bytes - base) hits).reverse none) =
+      eval order (.ranked base side stop) image cursor limit bytes hits := by
+  refine ⟨held_domain placed places pending composed cut windows head runs opened, ?_⟩
+  simp only [heap_frontier, eval, finishRanked]
+
+/-- Per posting, derive the hit stream from both signs and the pinned
+timeline, including a retracted last piece. A scorer chooses one key for
+each passing piece. It cannot supply an arbitrary list of winners. -/
+theorem signed_heap_page {Doc Event : Type} (advance : List Doc → Event → List Doc)
+    (owns : Event → Bool) (eligible edited residual : Doc → Bool) (events : List Event)
+    (position : Doc → α) (order : Order α) (after : Option α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (stop : Option α) :
+    let admit := fun x => eligible x && !edited x
+    let signs := outputSigns advance owns (fun x => if admit x then 1 else 0) [] events
+    let net := weight Prod.snd (signs.filter Prod.fst) + weight Prod.snd (signs.filter (fun x => !x.1))
+    let pieces := (events.foldl advance []).filter admit
+    let hits := RTDB.Read.Visibility.maskedRows residual position (if 0 < net then pieces else [])
+    finishCharged order image cursor base side limit bytes stop
+      (popWorst image limit (bytes - base)
+        (retainBest order image limit (bytes - base) (afterPosition order after hits)).reverse none) =
+      eval order (.ranked base side stop) image cursor limit bytes
+        (afterPosition order after ((pieces.filter residual).map position)) := by
+  have hydrate := output_hydration advance owns eligible edited residual position events
+  dsimp only at hydrate ⊢
+  simp only [hydrate, heap_frontier, eval, finishRanked]
+
+/-- The encoder is the boundary to prost. Its entire output is measured
+after evidence attachment. There is no wire cursor on failure. -/
+def encodedPage {Page : Type} (encode : Page → List UInt8) (cap : Nat)
+    (answer : Option Page) : Option Page :=
+  answer.bind fun page => if (encode page).length ≤ cap then some page else none
+
+theorem encoded_delivery {Page : Type} (encode : Page → List UInt8) (cap : Nat)
+    (answer : Option Page) (page : Page) :
+    encodedPage encode cap answer = some page ↔ answer = some page ∧ (encode page).length ≤ cap := by
+  cases answer with
+  | none => simp [encodedPage]
+  | some value =>
+    by_cases same : value = page
+    · subst value
+      by_cases fits : (encode page).length ≤ cap <;> simp [encodedPage, fits]
+    · by_cases fits : (encode value).length ≤ cap <;> simp [encodedPage, fits, same]
+
+/-- The selected width pays for the very cursor that is delivered.
+The last wire gate additionally measures all evidence in the encoding,
+independently of the projected image estimates. -/
+theorem charged_delivery (order : Order α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (stop : Option α) (kept : List α × Option α)
+    (encode : List α × Option α → List UInt8) (page : List α × Option α)
+    (sent : encodedPage encode bytes
+      (finishCharged order image cursor base side limit bytes stop kept) = some page) :
+    base + side + (page.1.map image).sum + (page.2.map cursor).getD 0 ≤ bytes ∧
+      (encode page).length ≤ bytes := by
+  obtain ⟨selected, wire⟩ := (encoded_delivery _ _ _ _).mp sent
+  refine ⟨?_, wire⟩
+  let eligible := kept.1.filter (fun x => stop.all (order.le x))
+  let truncated := kept.2.any (fun x => stop.all (order.le x))
+  let position := fun n => if n < eligible.length ∨ truncated then (eligible.take n).getLast? else stop
+  let fits := fun n =>
+    decide (base + side + ((eligible.take n).map image).sum + ((position n).map cursor).getD 0 ≤ bytes)
+      && (n != 0 || (eligible.isEmpty && !truncated))
+  let widths := (List.range (min limit eligible.length + 1)).reverse
+  change (widths.find? fits).map (fun n => (eligible.take n, position n)) = some page at selected
+  cases found : widths.find? fits with
+  | none => simp [found] at selected
+  | some n =>
+    have same : (eligible.take n, position n) = page := by simpa [found] using selected
+    rw [← same]
+    have paid : fits n = true := List.find?_some found
+    exact of_decide_eq_true (Bool.and_eq_true.mp paid).1
+
+theorem ordered_heap_page (runs : List (List Nat)) (drained : List Nat)
+    (heap : RTDB.Repr.Heap.Drain id runs drained) (sorted : RTDB.Repr.Heap.ordered id runs)
+    (admit : Nat → Bool) (image cursor : Nat → Nat) (limit bytes : Nat) :
+    (observePage admit image cursor limit bytes drained).map (fun p => (p.1, p.2.1)) =
+      eval positionOrder (.ordered admit) image cursor limit bytes runs.flatten := by
+  have order := RTDB.Repr.Heap.drain_agrees_with_flatten_and_sort heap sorted
+  simp only [List.map_id] at order
+  simp only [eval, positionOrder, order]
+
+/-- One visible assertion in the hot run. The pinned cold opening may
+retract it, be empty, fail, or have the same assertion masked on both
+signs. Only positive net multiplicity hydrates the nominated piece. -/
+theorem signed_window_pages :
+    let read := fun (mask : List Nat) (cold : Option (List (List (Nat × Int)))) =>
+      (openHeld false false [] [] 9 [0]
+        (some (9, fun _ => cold.map (fun runs => [(2, 1)] :: runs)))).bind fun runs =>
+        let hits := if 0 < weight (visibleSign mask) runs.flatten then [2] else []
+        eval positionOrder (.ranked 0 0 none) (fun _ => 1) (fun _ => 1) 1 4 hits
+    read [] (some [[]]) = some ([2], none) ∧
+    read [] (some [[(2, -1)]]) = some ([], none) ∧
+    read [2] (some [[]]) = some ([], none) ∧
+    read [2] none = none ∧ read [] none = none := by decide
+
+theorem native_controls :
+    let scores := fun (bits : List Nat) => bits.mapM nativeScore
+    let early := textKey 4 2 3 1 9 0
+    let late := textKey 4 2 3 2 8 0
+    let image := fun x => if x = early then 9 else 1
+    let page := fun hits => eval hitOrder (.ranked 0 0 none) image (fun _ => 1) 2 8 hits
+    (scores [0, 0x7ff0000000000000]).map
+      (fun xs => page (xs.map (fun x => textKey x 2 3 1 9 0))) = none ∧
+    (scores [0, 0x8000000000000000]).map
+      (fun xs => eval positionOrder (.ranked 0 0 none) (fun _ => 1) (fun _ => 1) 1 2 xs) =
+      some (some ([0], some 0)) ∧
+    page [late, early] = none ∧ page [early, late] = none ∧
+    page [late] = some ([late], none) ∧
+    popWorst image 2 8 [late, early] none = ([], some early) ∧
+    eval hitOrder (.ranked 0 0 (some early)) (fun _ => 9) (fun _ => 1) 2 8 [late] =
+      some ([], some early) ∧
+    eval positionOrder (.ranked 1 0xffffffffffffffff none) id id 1 0xffffffffffffffff [] = none ∧
+    encodedPage (fun n => List.replicate n 0) 3 (some 4) = none ∧
+    encodedPage (fun n => List.replicate n 0) 4 (some 4) = some 4 := by decide
 
 end RTDB.Query

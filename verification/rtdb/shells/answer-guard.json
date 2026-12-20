@@ -1,6 +1,24 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/protocol/pages.rs"],
+      "require": {
+        "final charge measures the completed ReadPage": "(?s)fn bounded_read_page.*?u64::try_from\\(prost::Message::encoded_len\\(&page\\)\\)\\.map_or\\(true, \\|bytes\\| bytes > limit\\).*?Reason::LimitExceeded.*?LimitKind::PageBytes.*?limit: Some\\(limit\\),\\s*feed_item: None,.*?Ok\\(page\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "require": {
+        "live delivery stops on encoded page overflow": "(?s)let ceiling = request\\.get_ref\\(\\)\\.max_page_bytes;.*?self\\.read_with_report.*?while let Some\\(reply\\) = replies\\.next\\(\\)\\.await.*?bounded_read_page\\(page, ceiling\\).*?Outcome::Refusal\\(verbs::read_refusal_with_work.*?yield reply;\\s*break;"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs"],
+      "require": {
+        "sealed delivery charges the clock evidence": "(?s)let mut page = typed_read_page.*?page\\.clock_bounds = Some.*?bounded_read_page\\(page, request\\.max_page_bytes\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/blob/src/spaces.rs"
       ],
@@ -318,7 +336,9 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "a partial row page witnesses the candidates remaining after its work bound": "(?s)if row_work\\.examined == row_work\\.limit \\|\\| row_work\\.strict && rows\\.len\\(\\) == limit \\{\\s*if !row_work\\.strict && candidates\\.peek\\(\\)\\.is_none\\(\\) \\{ break; \\}\\s*let stop = last_examined\\.expect\\(\"[^\"]+\"\\);\\s*(?://[^\\n]*\\n\\s*)?let ranges = bounds\\.iter\\(\\)\\.map\\(\\|bound\\| bound\\.range\\.clone\\(\\)\\)\\.collect\\(\\);\\s*let footprint = range_footprint\\(&query\\.predicate, section, ranges\\);\\s*let resume = SectionCursor \\{\\s*cut: cut\\.basis, context,\\s*position: SectionPosition::Rows \\{ suffix: stop\\.suffix\\.to_vec\\(\\), place: stop\\.place\\.to_vec\\(\\) \\},\\s*\\};.*?return Ok\\(\\(Answer::SectionRows \\{ rows, resume \\}, footprint\\)\\);",
+        "a partial row page witnesses the candidates remaining after its work bound": "(?s)if row_work\\.examined == row_work\\.limit \\|\\| row_work\\.strict && rows\\.len\\(\\) == limit \\{\\s*(?://[^\\n]*\\n\\s*)*if !row_work\\.strict && ordered\\.peek\\(\\)\\.is_none\\(\\) \\{ break; \\}\\s*let stop = last_examined\\.expect\\(\"[^\"]+\"\\);\\s*(?://[^\\n]*\\n\\s*)?let ranges = bounds\\.iter\\(\\)\\.map\\(\\|bound\\| bound\\.range\\.clone\\(\\)\\)\\.collect\\(\\);\\s*let footprint = range_footprint\\(&query\\.predicate, section, ranges\\);\\s*let resume = SectionCursor \\{\\s*cut: cut\\.basis, context,\\s*position: SectionPosition::Rows \\{ suffix: stop\\.suffix\\.to_vec\\(\\), place: stop\\.place\\.to_vec\\(\\) \\},\\s*\\};.*?return Ok\\(\\(Answer::SectionRows \\{ rows, resume \\}, footprint\\)\\);",
+        "ordered and ranked point batches validate every slot before hydration": "(?s)fn spatial_rows.*?require_point_groups\\(keys\\.iter\\(\\)\\.copied\\(\\), &groups\\)\\?;.*?fn ordered_answer.*?let current = heap\\.pop\\(\\)\\?;.*?runs\\[current\\.range\\]\\.next\\(\\).*?next\\.suffix == first\\.suffix && next\\.place == first\\.place.*?require_point_groups\\(batch\\.iter\\(\\).*?fn require_point_groups.*?keys\\.len\\(\\) != groups\\.len\\(\\).*?split_key\\(key\\) != Some.*?fn ranked_points.*?require_point_groups\\(keys\\.iter\\(\\)\\.map\\(Vec::as_slice\\), &groups\\)\\?;.*?fn score_vector_candidates.*?require_point_groups\\(points\\.keys\\(\\).*?versions\\.remove.*?ranking\\.add",
+        "scoring validates router bounds before trimming and text before cursor pruning": "(?s)local\\.iter\\(\\)\\.any\\(\\|cell\\| !\\(0\\.0\\.\\.=2\\.0\\)\\.contains\\(&cell\\.lower_bound\\)\\).*?ranking\\.trim_cells.*?let scored = text\\.finish\\(corpus, hits\\);.*?!hit\\.score\\.0\\.is_finite\\(\\) \\|\\| hit\\.score\\.0 < 0\\.0.*?scored\\.rank\\(window\\.text_after\\(\\)\\).*?ranked\\.next_chunk\\(&window\\).*?window\\.may_include_text",
         "section replay and serving share the exclusive ordered cursor plan": "(?s)fn ordered_row_plan.*?let mut plan = index::ordered_page\\(def, &query\\.predicate, order, after\\)\\?;.*?plan\\.after_candidate\\(suffix\\.clone\\(\\), place\\.clone\\(\\)\\)",
         "membership replay uses its ordered interval, fixed valid window and registry scope": "(?s)pub fn take_members.*?columns\\.len\\(\\) == membership\\.arity\\s*&& section_key\\(def, &index\\.name, generation\\)\\.as_ref\\(\\) == Some\\(&membership\\.section\\).*?row\\.place == membership\\.place.*?membership\\.valid\\.is_none_or\\(\\|window\\| row\\.valid\\.from < window\\.to && row\\.valid\\.to\\.is_none_or\\(\\|end\\| end > window\\.from\\)\\).*?access\\.admits\\(visibility\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\).*?index::ordered_row_key\\(columns, row\\).*?membership\\.member\\(&key\\).*?ordered_member_value\\(&key, membership\\.member_column\\).*?family_of\\(&member\\).*?families\\.get_mut\\(&membership\\.family\\).*?let \\(lo, hi\\) = &membership\\.range;.*?keys\\.range::<Vec<u8>, _>\\(lo\\.\\.hi\\).*?keys\\.remove\\(&key\\)",
         "a staged edit suppresses the committed timeline at that key": "let committed = committed\\.filter\\(move \\|\\(row, _\\)\\| query\\.staged\\.is_empty\\(\\) \\|\\| !query\\.staged\\.edits\\(&row\\.key\\(\\)\\)\\);",
@@ -359,7 +379,9 @@
       ],
       "require": {
         "signed ranked continuations compare the valid start ahead of physical origin": "(?s)Self::Ascending \\| Self::Descending => \\(valid_from, version, ordinal\\).*?After::Slice\\(&cursor\\.position\\).*?After::Slice\\(position\\) => self\\.order\\.compare_prefix\\(score, table, &row\\.id, &row\\.place, position\\)\\s*\\.then_with\\(\\|\\| row\\.valid\\.from\\.cmp\\(&position\\.valid_from\\)\\)",
-        "ranked window order and position exclusion share the full comparator": "(?s)fn compare_position\\(.*?self\\.compare_prefix\\(score, table, id, place, other\\)\\s*\\.then_with\\(\\|\\| self\\.compare_suffix\\(version, ordinal, valid_from, other\\)\\).*?self\\.order\\.compare_position\\(\\s*left\\.rank\\(\\), left\\.table\\.as_ref\\(\\), \\(&left\\.id, &left\\.place\\), \\(left\\.version, left\\.ordinal, left\\.valid_from\\), right,.*?let compare = \\|position: &RankedPosition\\| self\\.order\\.compare_position\\(\\s*score, table, \\(&row\\.id, &row\\.place\\), \\(version, ordinal, row\\.valid\\.from\\), position,.*?After::Version\\(position\\) => compare\\(position\\)"
+        "ranked window order and position exclusion share the full comparator": "(?s)fn compare_positions\\(.*?self\\.compare_position\\(\\s*left\\.rank\\(\\), left\\.table\\.as_ref\\(\\), \\(&left\\.id, &left\\.place\\), \\(left\\.version, left\\.ordinal, left\\.valid_from\\), right,.*?fn compare_position\\(.*?self\\.compare_prefix\\(score, table, id, place, other\\)\\s*\\.then_with\\(\\|\\| self\\.compare_suffix\\(version, ordinal, valid_from, other\\)\\).*?self\\.order\\.compare_positions\\(&self\\.position, &other\\.position\\).*?self\\.order\\.compare_positions\\(&worst\\.position, &position\\)\\.is_gt\\(\\).*?let compare = \\|position: &RankedPosition\\| self\\.order\\.compare_position\\(\\s*score, table, \\(&row\\.id, &row\\.place\\), \\(version\\.0, version\\.1, row\\.valid\\.from\\), position,.*?After::Version\\(position\\) => compare\\(position\\).*?compare\\(last\\)\\.is_lt\\(\\).*?!order\\.compare_positions\\(position, stop\\)\\.is_gt\\(\\)",
+        "only a settled exclusion changes the charged work cursor": "(?s)best\\.retain\\(\\|hit\\| within\\(&hit\\.position\\)\\);\\s*let mut has_more = self\\.excluded\\.as_ref\\(\\)\\.is_some_and\\(within\\);.*?cap\\.checked_sub\\(footprint\\).*?n\\.checked_sub\\(metadata\\).*?n\\.checked_sub\\(extra_side_bytes\\).*?let position = if has_more.*?best\\.last\\(\\).*?Some\\(&last\\.position\\).*?cut\\.as_ref\\(\\).*?position\\.map_or\\(Some\\(0\\), checked_cursor_bytes_for_position\\).*?rows_bytes \\+ u128::from\\(n\\) > u128::from\\(available\\).*?best\\.pop\\(\\).*?has_more = true;.*?break position\\.map.*?position: position\\.clone\\(\\)",
+        "heap exclusion retains the earliest full position": "(?s)if !score\\.score\\.0\\.is_finite\\(\\).*?if !self\\.reaches.*?self\\.exclude\\(position, budget\\);.*?self\\.best\\.push.*?while self\\.best\\.len\\(\\) > self\\.limit.*?self\\.best\\.pop\\(\\).*?self\\.exclude\\(pos, budget\\);.*?fn exclude.*?self\\.excluded\\.replace\\(position\\)"
       }
     },
     {

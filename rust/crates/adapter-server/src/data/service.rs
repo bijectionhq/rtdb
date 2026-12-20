@@ -1208,9 +1208,28 @@ impl DataService {
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let report = ReadReport::from(request.get_ref().report_work);
+        let ceiling = request.get_ref().max_page_bytes;
         let replies = self.read_with_report(request, &report).await.map_err(|error| read_status(error, &report))?;
-        Ok(replies.map(|replies| -> Replies<proto::ReadReply> {
-            Box::pin(replies.map(move |reply| reply.map_err(|error| read_status(error, &report))))
+        Ok(replies.map(|mut replies| -> Replies<proto::ReadReply> {
+            Box::pin(async_stream::try_stream! {
+                use proto::read_reply::Outcome;
+                while let Some(reply) = replies.next().await {
+                    let mut reply = reply.map_err(|error| read_status(error, &report))?;
+                    // Opening reads acquire the upper clock witness after the adapter
+                    // has sealed its answers. Charge the actual outgoing projection.
+                    if let Some(Outcome::Page(page)) = reply.outcome {
+                        match crate::protocol::pages::bounded_read_page(page, ceiling) {
+                            Ok(page) => reply.outcome = Some(Outcome::Page(page)),
+                            Err(reason) => {
+                                reply.outcome = Some(Outcome::Refusal(verbs::read_refusal_with_work(Verb::Read, reason, &report)));
+                                yield reply;
+                                break;
+                            }
+                        }
+                    }
+                    yield reply;
+                }
+            })
         }))
     }
 

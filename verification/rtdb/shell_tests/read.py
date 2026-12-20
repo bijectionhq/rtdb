@@ -454,15 +454,14 @@ class ReadShellTests(ShellCase):
 
     def test_the_shard_layer_never_orders_ranked_results_and_applies_a_total_s_overflow_policy_once(self):
         shell = "shard-ranked-merge"
-        fused = "Self::Fused => other.score.cmp(&score)"
         for law, original, mutants in (
             ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
-             ".then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))),",
-             (".then_with(|| (table, id, place).cmp(&(other.table.as_ref(), other_id, other_place))),",
-              ".then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))).reverse(),",
-              ".then_with(|| (place, id).cmp(&(other_place, other_id))),")),
+             "(std::cmp::Reverse(score), table, place, id)",
+             ("(std::cmp::Reverse(score), table, id, place)", "(score, table, place, id)",
+              "(std::cmp::Reverse(score), place, id)")),
             ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
-             fused, ("Self::Fused => score.cmp(&other.score)",)),
+             "Self::Fused => fused_order(score.score, table, place, id)",
+             ("Self::Fused => fused_order(score.score, table, id, place)",)),
             ("the Fuse order ends at the effective valid-time start (SHARD-v2 ix-stats, R34)",
              "Self::Fused => valid_from.cmp(&other.valid_from),",
              ("Self::Fused => other.valid_from.cmp(&valid_from),", "Self::Fused => Ordering::Equal,")),

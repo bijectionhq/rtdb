@@ -734,7 +734,15 @@ mod tests {
         ).unwrap();
         assert_eq!(past.hits.len(), 1);
         assert_eq!(past.hits[0].id, hit.row.id);
+        let reversed = [history[1].clone(), history[0].clone()];
         let empty = rank(&history, Some(&allowed));
+        let reordered = rank(&reversed, Some(&allowed));
+        assert_eq!(reordered.statistics, empty.statistics);
+        assert!(reordered.hits.is_empty());
+        let none = BTreeSet::new();
+        let hidden_run = rank(&history[..1], Some(&none));
+        assert_eq!(hidden_run.statistics, empty.statistics);
+        assert!(hidden_run.hits.is_empty());
         assert!(empty.hits.is_empty());
         assert_eq!(empty.statistics.documents, 0);
         assert!(empty.rank(None).take_chunk(1, |_| false).is_empty());

@@ -85,7 +85,7 @@ impl BoundHeads {
                         .map_err(|error| refusal(&error))?
                 });
             }
-            Ok(page)
+            crate::protocol::pages::bounded_read_page(page, request.max_page_bytes)
         }.await;
         // The hold and the authority are confirmed again after the read, so a page never outlives either; the page is
         // released by the authority confirmed then.

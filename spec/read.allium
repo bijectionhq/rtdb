@@ -560,10 +560,18 @@ entity TypedRead {
     -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
     -- Rank the admitted corpus at this cut before omitting any text hydration.
     -- Only a strict loss by the minimum remaining score, ID and place in text order against a retained lookahead or byte cutoff permits stopping.
+    -- Before flattening a point batch, require exactly one group per requested point in order, even for an empty timeline.
+    -- Reject a row whose place or id differs from that request.
+    -- Refuse a nonfinite or negative BM25 hit before ranking the corpus, distance before the closed radius test, or score before heap exclusion.
+    -- A cosine distance or routing bound lies in [0, 2].
+    -- A nonfinite bound cannot prove omission or recall.
+    -- The numerical ceiling admits either signed zero, while a full position orders negative zero before positive zero in ascending order.
     -- Ranked selection keeps the first full position excluded by count or cumulative projected image bytes after the base footprint.
     -- Its charged key bounds admission and prefix comparison without retaining the excluded image.
     -- A terminal ranked answer pays no cursor charge.
     -- Finalization pays the final footprint, side metadata and the actual work or last-hit cursor, trimming the worst hit until the page fits or refusing.
+    -- Only an exclusion at or before the work stop requires the last delivered full position.
+    -- A byte trim also requires that position, and refuses if it removes the last eligible hit.
     -- Equal prefixes keep unresolved valid starts and origins, and a residual hole does not fill the window.
     -- Selecting a proper text prefix leaves the least outsider at the split, so that pivot can exclude another selection without sorting the remaining postings.
     -- The original physical head lacks this evidence.
@@ -2255,6 +2263,10 @@ entity ReadWithEpoch {
 -- Paging pairs or fused hits inside a sealed candidate window does not admit a second approximate vector window or remove calibration dependencies.
 -- Approximate vector plans, router-dependent exact fallbacks (`NoActiveRouter`), and fused or joined plans containing approximate vector components never enter bounded top-k maintenance or claim unsupported recall, and wake on router lifecycle and calibration commits.
 -- Optional positive `max_page_bytes` on `ReadRequest` and `SealedReadRequest` (`typed.read-page-bytes`) bounds each materialized output page (kept hits plus cursor, footprint, and side metadata) without clamping internal corpus index scanning, returning a valid byte-bounded prefix with exact continuation or refusing `LimitExceeded(PageBytes)` with only the caller's own ceiling before copying an indivisible oversized hit.
+-- On the live and sealed Data routes the same ceiling also bounds the complete encoded ReadPage, including every answer and all attached evidence.
+-- Measure after the last clock witness, before yielding that page, excluding the enclosing reply and transport framing.
+-- Equality fits and overflow refuses PageBytes with only the requested ceiling, without returning a cursor or rewriting an authenticated answer.
+-- A late refusal need not undo held evidence or earlier deliveries.
 -- A committed head opening with no queries or descriptions may carry witnessed_hi_micros from a fresh keeper round begun after capture.
 -- Routed delivery reuses the origin round before any hop carries its ceiling forward.
 -- Direct delivery without a round leaves the ceiling absent, so the opening cannot arm a closure.

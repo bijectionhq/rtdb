@@ -2416,6 +2416,14 @@ fn range_footprint(predicate: &crate::filter::Predicate, key: SectionKey, ranges
     ReadFootprint { derived: Some(DerivedFootprint::ranges(key, ranges)), ..predicate.into() }
 }
 
+fn ranked_range_bytes(ranges: &[KeyRange], ceiling: Option<u64>) -> Result<u64> {
+    ranges.iter().try_fold(0u64, |bytes, (lo, hi)| {
+        bytes.checked_add(u64::try_from(lo.len()).ok()?)?
+            .checked_add(u64::try_from(hi.len()).ok()?)?
+            .checked_add(std::mem::size_of::<KeyRange>() as u64)
+    }).ok_or_else(|| crate::errors::read_page_bytes_exceeded(ceiling.unwrap_or(u64::MAX)))
+}
+
 /// One captured spatial traversal. Keep only the keys in its current
 /// posting batch. An empty timeline is a resolved point too.
 type SpatialTimelines = BTreeMap<Vec<u8>, BTreeMap<VersionId, Vec<AdapterRow>>>;
@@ -2436,12 +2444,10 @@ async fn spatial_rows<S: SectionSource>(
     if keys.is_empty() { return Ok(()); }
     let points = keys.iter().copied().map(index::row_point).collect();
     let groups = captured.rows(defined, points, None, budget).await?;
-    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Spatial histories do not match the requested points");
-    if groups.len() != keys.len() { return Err(corrupt()); }
+    require_point_groups(keys.iter().copied(), &groups)?;
     for (key, group) in keys.into_iter().zip(groups) {
         let timeline = held.entry(key.to_vec()).or_default();
         for (version, (row, origin)) in group {
-            if row.key().as_slice() != key { return Err(corrupt()); }
             if valid.admits(&row.valid) {
                 timeline.entry(version).or_default().push((row, origin));
             }
@@ -2567,9 +2573,7 @@ async fn spatial_answer<S: SectionSource>(
         budget.release(std::mem::replace(&mut sought, settled).iter().map(held).sum());
     }
     sought.sort_unstable();
-    let sought_bytes = sought.iter().fold(0u64, |acc, range| {
-        acc.saturating_add((range.0.len() + range.1.len() + std::mem::size_of::<KeyRange>()) as u64)
-    });
+    let sought_bytes = ranked_range_bytes(&sought, max_page_bytes)?;
     let meta = if access == RankedAccess::Unrestricted
         && captured.visibility_column(&table).is_none()
         && !defined.def.valid_time()
@@ -2924,9 +2928,7 @@ async fn vector_page<S: RankedPageSource>(
             work.path(AccessPath::VectorApproximate, Some(name));
             work.set_plan(rank_plan.receipt);
         }
-        let ranges_bytes = ranges.iter().fold(0u64, |acc, range| {
-            acc.saturating_add((range.0.len() + range.1.len() + std::mem::size_of::<KeyRange>()) as u64)
-        });
+        let ranges_bytes = ranked_range_bytes(&ranges, max_page_bytes)?;
         let footprint = range_footprint(&query.predicate, key.clone(), ranges);
         let answer = vector_ann_answer(
             captured, boundary, defined, query, &key, flat, active.into_values().collect(), budget, additions, work,
@@ -2978,9 +2980,7 @@ async fn vector_page<S: RankedPageSource>(
         let candidates = sources.iter().flat_map(|source| plan.score(source));
         score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
     }
-    let ranges_bytes = ranges.iter().fold(0u64, |acc, range| {
-        acc.saturating_add((range.0.len() + range.1.len() + std::mem::size_of::<KeyRange>()) as u64)
-    });
+    let ranges_bytes = ranked_range_bytes(&ranges, max_page_bytes)?;
     let meta = if mode.requires_exact()
         && access == RankedAccess::Unrestricted
         && captured.visibility_column(&table).is_none()
@@ -3069,6 +3069,9 @@ async fn vector_ann_answer<S: RankedPageSource>(
             }
         };
         let mut local = router.model.probe(&vector)?;
+        if local.iter().any(|cell| !(0.0..=2.0).contains(&cell.lower_bound)) {
+            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance bound"));
+        }
         // A required cell beyond the ceiling still prevents an earlier
         // recall stop. Only exact exclusion can discharge that obligation.
         calibration_remaining += calibrated.min(local.len());
@@ -3366,6 +3369,9 @@ async fn text_page<S: RankedPageSource>(
     }
     let stored_hits = work.as_ref().map(|_| hits.len());
     let scored = text.finish(corpus, hits);
+    if scored.candidates().iter().any(|hit| !hit.score.0.is_finite() || hit.score.0 < 0.0) {
+        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid BM25 score"));
+    }
     if let Some((work, stored_hits)) = work.as_deref_mut().zip(stored_hits) {
         work.ranked_candidates = scored.candidates().len() as u64;
         work.examined(scored.candidates().len().saturating_sub(stored_hits) as u64, false);
@@ -3455,7 +3461,8 @@ async fn text_page<S: RankedPageSource>(
     } else {
         None
     };
-    let epoch_side_bytes = epochs.as_ref().map_or(0u64, |map| (map.len() as u64).saturating_mul(128));
+    let epoch_side_bytes = epochs.as_ref().map_or(Some(0), |map| u64::try_from(map.len()).ok()?.checked_mul(128))
+        .ok_or_else(|| crate::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)))?;
     let mut footprint = ReadFootprint::from(&query.predicate);
     footprint.text_statistics_partition_limit = text_statistics_partition_limit;
     footprint.derived = Some(ranked.footprint(
@@ -4059,6 +4066,7 @@ mod point_keys_tests {
         let split = vec![piece(0), piece(8)];
         assert!(require_point_groups(requested(), &[split.clone(), vec![]]).is_ok());
         assert!(require_point_groups(requested(), std::slice::from_ref(&split)).is_err());
+        assert!(require_point_groups(requested(), &[split.clone(), vec![], vec![]]).is_err());
         assert!(require_point_groups(requested(), &[vec![], split]).is_err());
     }
 

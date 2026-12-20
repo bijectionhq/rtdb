@@ -580,6 +580,21 @@ pub async fn typed_read_page(
     })
 }
 
+/// Consume the completed page so callers cannot measure an earlier projection
+/// without the sealed cursors, recorded recipes, audit or clock evidence.
+pub(crate) fn bounded_read_page(page: proto::ReadPage, ceiling: Option<u64>) -> Outcome<proto::ReadPage> {
+    if let Some(limit) = ceiling
+        && u64::try_from(prost::Message::encoded_len(&page)).map_or(true, |bytes| bytes > limit)
+    {
+        return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
+            kind: proto::refusal::LimitKind::PageBytes.into(),
+            limit: Some(limit),
+            feed_item: None,
+        }));
+    }
+    Ok(page)
+}
+
 fn set_witness_edep(answer: &mut proto::Answer, dependency: Option<&proto::EdepEvidence>) {
     use proto::answer::Answer;
     if let Some(footprint) = &mut answer.summary_footprint {
@@ -716,6 +731,26 @@ mod tests {
     use std::sync::Arc;
     use crate::protocol::interests::Admission;
     use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    #[test]
+    fn final_read_charge_includes_every_recipe_and_protobuf_length_prefix() {
+        let mut page = proto::ReadPage {
+            answers: vec![proto::Answer::default(), proto::Answer::default()],
+            complete: true,
+            ..Default::default()
+        };
+        let early = prost::Message::encoded_len(&page) as u64;
+        page.answers[1].answer_recipe = vec![1; 128].into();
+        let exact = prost::Message::encoded_len(&page) as u64;
+        assert!(exact > early + 128);
+        for cap in [early, exact - 1] {
+            let Reason::LimitExceeded(error) = bounded_read_page(page.clone(), Some(cap)).unwrap_err() else { panic!() };
+            assert_eq!(error.kind(), proto::refusal::LimitKind::PageBytes);
+            assert_eq!(error.limit, Some(cap));
+            assert!(error.feed_item.is_none());
+        }
+        assert_eq!(bounded_read_page(page.clone(), Some(exact)).unwrap(), page);
+    }
 
     #[test]
     fn wire_read_cannot_relabel_an_equal_position() {

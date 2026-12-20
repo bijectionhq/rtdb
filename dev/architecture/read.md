@@ -1252,6 +1252,14 @@ The same byte limit bounds the sealed answer recipe, including its authenticatio
 `ReadRequest.max_page_bytes` and `SealedReadRequest.max_page_bytes` let callers attach a positive byte ceiling to each materialized output page (rows plus side metadata including cursors, footprints, and ranked metadata) without clamping internal corpus index scanning.
 Zero `max_page_bytes` is refused `InvalidRequest`.
 When a single indivisible hit or page metadata exceeds `max_page_bytes`, the engine refuses `LimitExceeded(PageBytes)` carrying only the caller's own ceiling before copying the oversized row, without disclosing hidden row sizes.
+The materialized estimates fund selection and early refusal.
+At live `DataService::read` and sealed `sealed_snapshot_read`, `bounded_read_page` also compares the completed protobuf `ReadPage` against the same ceiling.
+This includes all queries, IPC bodies, cursor tokens, observations, recipes, definitions, work, audit and clock evidence together, excluding the reply envelope and transport framing.
+The live stream checks after the opening clock round, including relayed pages.
+An equal length fits.
+A larger encoded page terminates delivery with the caller's limit and no page or cursor, even when individual projections fit.
+Re-trimming after recording would change the authenticated answer.
+A refusal or interruption here can leave retained bodies and does not retract any earlier delivered page.
 This contract is advertised as `typed.read-page-bytes`.
 Reads without a place set or without access to the data table report zero member roots.
 A summary reports live inputs, and `rows_returned` counts row payloads rather than the contents of scalar or grouped results.
@@ -1614,7 +1622,22 @@ A repaired file supplies its whole replacement or no opening.
 A recall certificate can preserve a first page while an omitted distance tie changes the next page.
 `Query.regionPage` spends one unit per resolved canonical leaf, ID and place group before the residual, including groups producing zero hits.
 A work cursor requires another group and names the last charged group with the maximal suffix.
-The model excludes recall-only answers and assumes correct position encoding, hydration, scoring, size estimates and correspondence of the concrete heap operations.
+`Query.held_native_pages` consumes `Read.Sections.held_domain` before applying edits or masks, even for an empty window.
+`Query.signed_heap_page` uses `Posting.output_hydration` to derive the residual pieces from the signed delta of the timeline.
+Ordered, text, vector and spatial point batches pass `require_point_groups` before flattening, including empty groups.
+That check identifies missing slots and foreign rows, but a producer returning an incomplete history inside a valid slot still violates the pinned-source premise.
+`Query.ordered_heap_page` consumes the ordered run drain with full position ordinals.
+`Query.worst_first_charge` derives the first excluded key by replacing the prior key on each worst-first pop.
+`Query.heap_frontier` composes that law with bounded insertion.
+`RankOrder::compare_positions` supplies the heap, eviction and closed work cut from the same suffix comparison used by exact resume.
+`Query.charged_delivery` relates the selected cursor and image charges to the independent final encoding check.
+The encoder and projections are parameters, with prost length fidelity and actual heap ordering still external to Lean.
+`Query.nativeScore` represents the finite nonnegative part of the native binary64 order, including negative zero before positive zero.
+Numeric distance ceilings identify both zeros.
+The unbounded KNN radius is internal and cannot be emitted as a distance.
+BM25 validates the scored corpus before cursor pruning, cosine validates distances and router bounds in [0, 2], and geometry checks distances before the closed radius comparison.
+These checks do not establish numerical accuracy, conservative cell bounds, geodesic cover completeness or cross-machine reproducibility.
+Recall-only answers remain outside the exact theorem.
 It establishes no completeness claim about an unpublished object or a missing catalog descriptor.
 
 `Query::fuse_rank_bounded` consumes ordered text and vector windows before combining their projection evidence.
