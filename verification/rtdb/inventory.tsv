@@ -312,7 +312,7 @@ verification/rtdb/shells/authz-member-actor.json	-	shell	keep	eg-w8-access	The s
 verification/rtdb/shells/authz-ordered-admission.json	-	shell	keep	eg-w8-access	The ordered decision takes admission only from trusted authority and actual application effects [rtdb-tx]	design	active
 verification/rtdb/shells/authz-reaction-authority.json	-	shell	keep	eg-w8-access	Reaction authority is bound to the exact authenticated event and birth [rtdb-trust]	design	active
 verification/rtdb/shells/authz-read-release.json	-	shell	keep	eg-w8-access	Read release consumes the permit and requires the Read effect [rtdb-trust]	design	active
-verification/rtdb/shells/authz-receipt-birth.json	-	shell	keep	eg-w8-access	The proposed horizon explicitly records a cutoff or the original omission [rtdb-cell]	design	active
+verification/rtdb/shells/authz-receipt-birth.json	-	shell	keep	eg-w8-access	Receipt maintenance carries seat turns and the proposed horizon explicitly records a cutoff or the original omission [rtdb-cell]	design	active
 verification/rtdb/shells/authz-receipt-f2.json	-	shell	keep	eg-w8-access	The capability candidate checks the exact birth and both pool facts [rtdb-trust]	design	active
 verification/rtdb/shells/authz-release-notes.json	-	shell	keep	eg-w8-access	Release names the tenant authorization cutover [rust/release/CHANGELOG.adoc]	design	active
 verification/rtdb/shells/authz-root-observation-cell.json	-	shell	keep	eg-w8-access	Grant root observations bind the source Cell and signer pool [rtdb-cell]	design	active
@@ -1158,7 +1158,7 @@ verification/rtdb/RTDB/Reclaim/CheckpointReplayClosure.lean	-	lean	keep	r-w3-rec
 verification/rtdb/RTDB/Reclaim/CheckpointSourceHandoff.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.CheckpointSourceHandoff (exchanges_preserve_exact_dependencies, finite_schedules_preserve_exact_dependencies) [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/Classify.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Classify (classify_session_covering, classify_session_ended) [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/Collection.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Collection (surviving_references, shared_object_survives) [spec/reclamation.allium; rtdb-erasure]	design	active
-verification/rtdb/RTDB/Reclaim/Compaction.lean	-	lean	keep	r-w5-compaction	RTDB.Reclaim.Compaction (root_intersects_life, life_interval, pureRows_exclusive) [spec/compaction.allium; rtdb-maintenance]	design	active
+verification/rtdb/RTDB/Reclaim/Compaction.lean	-	lean	keep	r-w5-compaction	RTDB.Reclaim.Compaction (root_intersects_life, life_interval, pureRows_exclusive, eligible_gets_first_slot, slot_within_revolution) [spec/compaction.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/Concurrency.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Concurrency (cas_snapshot_valid, epoch_fences_grants) [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/Controls.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Controls (ignore_reader_holds, ignore_reader_drain) [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim/Disposal.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Disposal (disposal_reach_subset, disposal_preserves_fork) [spec/reclamation.allium; rtdb-maintenance]	design	active
@@ -1718,9 +1718,9 @@ verification/rtdb/shells/one-placer.json	-	shell	keep	r-shard-xact	a typed row's
 verification/rtdb/shells/ordered-packs.json	-	shell	keep	r-w2-fold	tree verifies page length and digest before decoding [rtdb-fold-persisted, rtdb-format, rtdb-unit-store, rtdb-index]	design	active
 verification/rtdb/shells/ordered-tuple-key.json	-	shell	keep	r-shard-xact	an ordered tuple encodes the place and indexed values (R87 §5) [rtdb-typed]	design	active
 verification/rtdb/shells/own-wake.json	-	shell	retire	r-shard-xact	redundant: its one law, the COPIED_FRAME_AMBIGUOUS declaration, is bound identically by shells/copied-tail.json	design	retired
-verification/rtdb/shells/owned-mask.json	-	shell	keep	r-w2-fold	composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3) [rtdb-fold-persisted, rtdb-maintenance, rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/owned-mask.json	-	shell	keep	r-w2-fold	rotating mask selection and composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3) [rtdb-fold-persisted, rtdb-maintenance, rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/owner-archive-passive.json	-	shell	keep	eg-multi-route	OP2 a placed archive opens only the retained terminal or passive confirmed head [rtdb-cell, rtdb-database, rtdb-adapter-server]	design	active
-verification/rtdb/shells/owner-catalog-maintenance.json	-	shell	keep	r-w5-compaction	a shard's job root is read under the shard's own catalog id, home's under the database's (SHARD-v2 §2, §5.1 K11) [rtdb-maintenance, rtdb-writer]	design	active
+verification/rtdb/shells/owner-catalog-maintenance.json	-	shell	keep	r-w5-compaction	each seated planning turn reads the newest Home job root (SHARD-v2 §2, §5.1 K11) [rtdb-maintenance, rtdb-writer]	design	active
 verification/rtdb/shells/owner-census-fence.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/owner-copy-reseal.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/owner-edep.json	-	shell	keep	r-w2-fold	R103 only a strictly greater stamp raises the owner register [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-adapter-server]	design	active

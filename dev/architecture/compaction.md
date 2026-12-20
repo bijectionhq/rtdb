@@ -150,3 +150,23 @@ Witness generation is sampled separately from the head.
 `simulated_purge_answers` selects every ephemeral body for the database and reports the observed fence after the walk.
 This is simulated custody loss, independent of logical erasure and payload disposal.
 A lost tenure or cancelled await can leave ordered effects without an observation.
+
+## Selection under repeated refusal
+
+A serving seat owns three atomic ordinals, one each for compaction, sectioning and offload.
+The passive dispatcher reserves only the phase it enters.
+The worker receives the scheduling coordinate with its job root and reopens the catalog and ledger before building.
+It never receives an authoritative file list from the scheduler.
+Four concurrent tables remain the limit, one operation per table through publication.
+A returned publication error drains the remaining finite plan and still reports failure.
+A stuck operation still occupies its slot.
+
+For N stable raw files or manifests a continuously eligible singleton gets the first slot within N consecutive stage reservations without counter wrap.
+The ordinal advances before filtering, so changing eligibility elsewhere cannot consume that first slot.
+Offload uses two turns per ordinal to separate a run from a failing companion.
+Historical consolidation alternates the cost preference described above with nominations of complete contiguous windows over an N-2 turn cycle.
+Current level splits retain the ordered prefix because moving a later file to a deeper level across retained files changes scan precedence on ties.
+No scheduling change bypasses pruning, exclusive removal or a pending root publication.
+Changes in raw position or length, a new seat and counter wrap restart the bound.
+Repeated loss of the same reserved turn before a worker polls gives no attempt guarantee.
+A durable journal of failed compaction jobs is unnecessary for safety because only applied publications change the catalog.

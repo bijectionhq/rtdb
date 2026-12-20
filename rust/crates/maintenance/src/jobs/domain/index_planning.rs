@@ -83,11 +83,11 @@ impl DomainJobs {
     /// [`COLD_SECTIONS_PER_PASS`]: each reaches the key's generation without recording it, and its erasure settlement
     /// reaches the table's latest erase (one that lags waits for settlement). Every read of the key refuses
     /// `section-missing` until each such manifest's successor lands.
-    pub(in crate::jobs) fn owed_cold_sections<'a>(head: &'a HeadState, key: &SectionKey) -> Vec<&'a rtdb_catalog::ColdManifestSummary> {
+    pub(in crate::jobs) fn owed_cold_sections<'a>(head: &'a HeadState, key: &SectionKey, turn: u64) -> Vec<&'a rtdb_catalog::ColdManifestSummary> {
         let catalog = head.catalog();
         if catalog.retirement(&key.table).is_some() { return Vec::new(); }
         let settled = catalog.last_erase(&key.table).unwrap_or(Version(0));
-        head.cold_archive(&key.table).map_or_else(Vec::new, |archive| archive.manifests.iter()
+        head.cold_archive(&key.table).map_or_else(Vec::new, |archive| crate::job::planning_order(&archive.manifests, turn)
             .filter(|summary| summary.reaches(key.generation) && !summary.covers(key) && !summary.needs_erasure_settlement(settled))
             .take(COLD_SECTIONS_PER_PASS)
             .collect())
@@ -113,7 +113,7 @@ impl DomainJobs {
                     for trie in unsectioned(resident.snapshot(), key) {
                         plan.requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
                     }
-                    for summary in Self::owed_cold_sections(&resident, key) {
+                    for summary in Self::owed_cold_sections(&resident, key, root.turn) {
                         plan.requests.push(JobRequest::cold_sections(
                             *db_id.as_bytes(), root, ledger.clone(), key.clone(), summary.manifest_key.to_string(),
                         ));

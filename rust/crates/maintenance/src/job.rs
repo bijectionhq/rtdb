@@ -306,7 +306,7 @@ pub async fn available_jobs_purging_with_cold(
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
     cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
 ) -> Result<Vec<CompactionJob>> {
-    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, cold, catalog.tables()).await
+    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, cold, 0, catalog.tables()).await
 }
 
 #[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
@@ -314,7 +314,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
     catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
     cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
-    tables: impl Iterator<Item = &'a TableRef>,
+    turn: u64, tables: impl Iterator<Item = &'a TableRef>,
 ) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
@@ -346,7 +346,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
         {
             jobs.push(job);
         } else {
-            jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?);
+            jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref(), turn)?);
         }
         if !hits.is_empty() {
             let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();
@@ -360,7 +360,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
             if let Some(floor) = retry_floor {
                 let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();
                 jobs.extend(plan_receipt_reclamation_jobs(
-                    &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), floor,
+                    &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), floor, turn,
                 )?);
             }
             for job in &mut jobs[planned..] {
@@ -372,7 +372,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
         {
             let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();
             jobs.extend(plan_cold_graduation_jobs(
-                &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), policy, now,
+                &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), policy, now, turn,
             )?);
         }
     }
@@ -455,6 +455,14 @@ pub async fn capped_files_remain(catalog: &BoundedCatalog, codec: &dyn rtdb_fold
     Ok(false)
 }
 
+/// One complete traversal from a raw catalog ordinal, before eligibility filters.
+/// No copied inventory and no dependency on the previous turn succeeding.
+pub(crate) fn planning_order<T>(items: &[T], turn: u64) -> impl Iterator<Item = &T> {
+    let start = (turn % items.len().max(1) as u64) as usize;
+    let (prefix, suffix) = items.split_at(start);
+    suffix.iter().chain(prefix)
+}
+
 /// Every level-0 file rolls up with the table's root level-1 file into a new level-1 file; four current files of one
 /// partition at one level split into the next level under that partition.
 /// Files are taken in name order, which is the order their producer wrote them.
@@ -466,15 +474,15 @@ pub async fn capped_files_remain(catalog: &BoundedCatalog, codec: &dyn rtdb_fold
 /// the fork's capped image materializes.
 fn table_jobs(
     tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
-    horizon: Option<Timestamp>, fold: Option<&DbHead>,
+    horizon: Option<Timestamp>, fold: Option<&DbHead>, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
     let tainted: BTreeSet<ObjectName> = tries.files().iter().filter(|file| file.tainted).map(|file| file.meta.object.name).collect();
-    let mut jobs = plan_compaction_jobs(tries, base, witness.is_some(), fold)?;
+    let mut jobs = plan_compaction_jobs(tries, base, witness.is_some(), fold, turn)?;
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
-    let unmasked = plan_mask_jobs(tries, base, &taken, witness.is_some(), fold)?;
+    let unmasked = plan_mask_jobs(tries, base, &taken, witness.is_some(), fold, turn)?;
     let taken: BTreeSet<ObjectName> = taken.into_iter().chain(unmasked.iter().flat_map(CompactionJob::names)).collect();
     jobs.extend(unmasked);
-    jobs.extend(plan_fork_cap_jobs(tries, base, &taken, witness.is_some(), fold)?);
+    jobs.extend(plan_fork_cap_jobs(tries, base, &taken, witness.is_some(), fold, turn)?);
     if let Some(witness) = witness {
         for job in &mut jobs {
             if job.names().any(|name| tainted.contains(&name)) {
@@ -499,10 +507,10 @@ pub const FORK_CAP_REWRITES_PER_PLAN: usize = 16;
 /// Pure planner for fork-cap materialization: the capped files above level 0 not already in `taken`, each rewritten
 /// alone under its cap at its own level and partition under the next epoch of its trie key.
 pub fn plan_fork_cap_jobs(
-    tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
+    tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
     let Some(fold) = fold.filter(|fold| fold.fork_edge().is_some() || !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
-    tries.files().iter()
+    planning_order(tries.files(), turn)
         .filter(|file| {
             let must_rewrite = fold.inherited_cap(file.capped_at).is_some()
                 || fold.fork_edge().is_some() && file.admitted == Version(0);
@@ -528,6 +536,7 @@ pub const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;
 /// has reached and that no other job in `taken` consumes. Rewrites at most
 /// [`RECEIPT_RECLAMATION_REWRITES_PER_PLAN`] files alone under the next epoch of each file's trie key.
 /// Perpetual-only files carry no `earliest_retry_horizon` and are never selected.
+#[expect(clippy::too_many_arguments, reason = "the turn selects among otherwise eligible files")]
 pub fn plan_receipt_reclamation_jobs(
     tries: &TableTries,
     base: Version,
@@ -535,12 +544,12 @@ pub fn plan_receipt_reclamation_jobs(
     mask: Option<&Arc<LineageErasures>>,
     taken: &BTreeSet<ObjectName>,
     fold: Option<&DbHead>,
-    retry_floor: Timestamp,
+    retry_floor: Timestamp, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
     if *tries.table() != rtdb_fold_core::temporal::time_map::receipts_table() {
         return Ok(Vec::new());
     }
-    tries.files().iter()
+    planning_order(tries.files(), turn)
         .filter(|file| {
             file.meta.level >= 1
                 && !taken.contains(&file.meta.object.name)
@@ -591,10 +600,10 @@ pub fn plan_cold_graduation_jobs(
     taken: &BTreeSet<ObjectName>,
     fold: Option<&DbHead>,
     policy: ColdTierPolicy,
-    now: Timestamp,
+    now: Timestamp, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
     let warm_micros = policy.warm_window_micros()?;
-    tries.files().iter()
+    planning_order(tries.files(), turn)
         .filter(|file| {
             file.meta.class == FileClass::Historical
                 && file.meta.level >= 1
@@ -656,9 +665,9 @@ pub const MASK_REWRITES_PER_PLAN: usize = 4;
 /// is left to the roll-up, which takes every level-0 file. A tainted file is rewritten only by a planner with a covering
 /// erasure mask, as every other job is. At N = 1 no file is masked and nothing is planned.
 pub fn plan_mask_jobs(
-    tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
+    tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
-    tries.files().iter()
+    planning_order(tries.files(), turn)
         .filter(|file| file.serving_cells.is_some() && file.meta.level >= 1 && !taken.contains(&file.meta.object.name) && (masked || !file.tainted))
         .take(MASK_REWRITES_PER_PLAN)
         .map(|file| {
@@ -682,7 +691,7 @@ fn oldest_tainted(tries: &TableTries) -> Option<Version> {
 }
 
 /// Ordinary roll-up, current level splits and historical consolidation.
-pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>) -> Result<Vec<CompactionJob>> {
+pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>, turn: u64) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
     let mut files = tries.files().iter().filter(|file| masked || !file.tainted)
         .map(|file| CompactionInput::from_file(file, tries.table(), fold))
@@ -722,7 +731,10 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
     {
         files.sort_by(|a, b| a.trie.key.scan_precedence().cmp(&b.trie.key.scan_precedence()));
         let mut best = None;
-        for run in files.windows(4) {
+        // Preserve the cost winner on turn zero and whenever the nominated
+        // raw window is ineligible. Never wrap a merge across scan precedence.
+        let nominated = turn % (files.len() - 2) as u64;
+        for (index, run) in files.windows(4).enumerate() {
             let last = &run[3].trie.key;
             let Some(date) = last.recency() else { continue };
             if !run.iter().all(|file| file.meta.class == FileClass::Historical
@@ -741,7 +753,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
             let missing = run.iter().filter(|file| file.trie.metadata_file_size.is_none()).count();
             let known = run.iter().map(|file| i128::from(file.trie.data_file_size)
                 + i128::from(file.trie.metadata_file_size.unwrap_or_default())).sum::<i128>();
-            let cost = (missing, known);
+            let cost = (nominated != index as u64 + 1, missing, known);
             if best.is_none_or(|(previous, _)| cost < previous) {
                 best = Some((cost, run));
             }
@@ -942,10 +954,10 @@ pub(crate) mod tests {
         let perpetual = build_tries(vec![make_file(11, None)], false).await;
         assert_eq!(ReceiptWork::from_files(&perpetual, Some(Timestamp(200))), ReceiptWork::default());
 
-        assert!(plan_receipt_reclamation_jobs(&tries, Version(10), None, None, &BTreeSet::new(), None, Timestamp(99)).unwrap().is_empty(),
+        assert!(plan_receipt_reclamation_jobs(&tries, Version(10), None, None, &BTreeSet::new(), None, Timestamp(99), 0).unwrap().is_empty(),
             "tainted file waits for witness and untainted bounded files have horizons above floor");
 
-        let at_100 = plan_receipt_reclamation_jobs(&tries, Version(10), None, None, &BTreeSet::new(), None, Timestamp(100)).unwrap();
+        let at_100 = plan_receipt_reclamation_jobs(&tries, Version(10), None, None, &BTreeSet::new(), None, Timestamp(100), 0).unwrap();
         assert_eq!(at_100.len(), 1);
         assert_eq!(at_100[0].inputs[0].meta.object.name.seq, 2);
         assert_eq!(at_100[0].rank(false), JobRank::ReceiptReclamation);
@@ -957,7 +969,18 @@ pub(crate) mod tests {
             make_file(3, Some(200)),
             make_file(4, None),
         ], false).await;
-        assert!(plan_receipt_reclamation_jobs(&after, Version(11), None, None, &BTreeSet::new(), None, Timestamp(100)).unwrap().is_empty());
+        assert!(plan_receipt_reclamation_jobs(&after, Version(11), None, None, &BTreeSet::new(), None, Timestamp(100), 0).unwrap().is_empty());
+
+        let backlog = build_tries((1..=9).map(|id| make_file(id, Some(50))).collect(), false).await;
+        let mut attempted = BTreeSet::new();
+        for turn in 0..9 {
+            let jobs = plan_receipt_reclamation_jobs(
+                &backlog, Version(20), None, None, &BTreeSet::new(), None, Timestamp(100), turn,
+            ).unwrap();
+            assert_eq!(jobs.len(), RECEIPT_RECLAMATION_REWRITES_PER_PLAN);
+            attempted.insert(jobs[0].inputs[0].meta.object.name);
+        }
+        assert_eq!(attempted.len(), 9);
 
         // Exclusive closed-unit removal withholds receipt reclamation jobs.
         let offered = offer(vec![at_100[0].clone(), purging("plain", 7, 300)], &BTreeSet::new(), true);
@@ -1022,7 +1045,7 @@ pub(crate) mod tests {
         let tries = catalog.tries(&table).await.unwrap();
         let policy = ColdTierPolicy::default();
         let planned = plan_cold_graduation_jobs(
-            &tries, Version(10), None, None, &BTreeSet::new(), None, policy, now,
+            &tries, Version(10), None, None, &BTreeSet::new(), None, policy, now, 0,
         ).unwrap();
         assert_eq!(planned.len(), 1);
         assert_eq!(planned[0].inputs[0].meta.object.name.seq, 3);

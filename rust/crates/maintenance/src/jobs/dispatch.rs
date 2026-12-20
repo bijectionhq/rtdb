@@ -55,10 +55,10 @@ impl JobDispatcher {
     }
 
     /// One pass over the newest Home catalog and its router maintenance.
-    pub async fn pass(&self, db_id: Uuid, db_writer: impl JobWriter, cancellation: &CancellationToken) -> Result<bool> {
+    pub async fn pass(&self, db_id: Uuid, db_writer: impl JobWriter, turns: &super::PlanningTurns, cancellation: &CancellationToken) -> Result<bool> {
         let mut replan = false;
         if let Some(root) = db_writer.job_root().await? {
-            replan = self.pass_at(db_id, &db_writer, root, cancellation).await?;
+            replan = self.pass_at(db_id, &db_writer, root, turns, cancellation).await?;
         }
         if cancellation.is_cancelled() { return Ok(true); }
         let router_work = db_writer.maintain_routers(cancellation).await?;
@@ -94,48 +94,55 @@ impl JobDispatcher {
     pub fn domain_jobs(&self) -> &Arc<DomainJobs> { &self.jobs }
 
     /// One pass over the catalog `root` lies in.
-    async fn pass_at(&self, db_id: Uuid, db_writer: &dyn JobWriter, root: JobRoot, cancellation: &CancellationToken) -> Result<bool> {
+    async fn pass_at(&self, db_id: Uuid, db_writer: &dyn JobWriter, root: JobRoot, turns: &super::PlanningTurns, cancellation: &CancellationToken) -> Result<bool> {
         let mut replan = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await
             .unwrap_or_else(|error| {
                 tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
                 true
             });
-        let requests = self.jobs.compaction_requests(db_id, root).await.unwrap_or_else(|error| {
+        let requests = self.jobs.compaction_requests(db_id, turns.compaction(root)).await.unwrap_or_else(|error| {
             replan = true;
             tracing::warn!(code = %error.code.name, "Could not plan compaction");
             Vec::new()
         });
         replan |= !requests.is_empty();
-        let decisions = self.publish_requests(db_writer, requests, cancellation).await?;
-        if cancellation.is_cancelled() { return Ok(true); }
+        let decisions = self.publish_requests(db_writer, requests, cancellation).await;
+        let mut failure = decisions.as_ref().err().cloned();
+        if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
         if let Some(after) = db_writer.job_root().await?
-            && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
+            && (after.through != root.through || after.digest != root.digest || decisions.as_ref().is_ok_and(|done| !done.contains(&Decision::Applied)))
         {
-            let sections = self.jobs.section_requests(db_id, after).await?;
+            let sections = self.jobs.section_requests(db_id, turns.sections(after)).await?;
             replan |= !sections.requests.is_empty() || !sections.unreadable.is_empty();
             for (table, error) in sections.unreadable {
                 tracing::warn!(%table, code = %error.code.name, "Could not plan sections for a table");
             }
-            self.publish_requests(db_writer, sections.requests, cancellation).await?;
+            if let Err(error) = self.publish_requests(db_writer, sections.requests, cancellation).await {
+                failure.get_or_insert(error);
+            }
         }
-        if cancellation.is_cancelled() { return Ok(true); }
+        if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
         if let Some(root) = db_writer.job_root().await? {
             let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;
             replan |= !requests.is_empty();
-            self.publish_requests(db_writer, requests, cancellation).await?;
+            if let Err(error) = self.publish_requests(db_writer, requests, cancellation).await {
+                failure.get_or_insert(error);
+            }
         }
-        if cancellation.is_cancelled() { return Ok(true); }
+        if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
         if let Some(root) = db_writer.job_root().await? {
-            let offloads = self.jobs.cold_offload_requests(db_id, root).await.unwrap_or_else(|error| {
+            let offloads = self.jobs.cold_offload_requests(db_id, turns.offload(root)).await.unwrap_or_else(|error| {
                 replan = true;
                 tracing::warn!(code = %error.code.name, "Could not plan cold manifest offload");
                 Vec::new()
             });
             replan |= !offloads.is_empty();
-            self.publish_requests(db_writer, offloads, cancellation).await?;
+            if let Err(error) = self.publish_requests(db_writer, offloads, cancellation).await {
+                failure.get_or_insert(error);
+            }
         }
-        Ok(replan)
+        failure.map_or(Ok(replan), Err)
     }
 
     /// Drives the complete-table rewrites owed by an explicit floor raise.
@@ -217,7 +224,8 @@ async fn run_requests<F>(
     publish: impl Fn(JobRequest, CancellationToken) -> F,
 ) -> Result<Vec<Decision>>
 where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
-    let cancellation = &cancellation.child_token();
+    // A failed publication has no authority over independent queued requests.
+    // Drain the finite plan while its owner still grants execution.
     let mut queued = std::collections::VecDeque::from(requests);
     let mut active = BTreeSet::new();
     let mut running = FuturesUnordered::new();
@@ -229,7 +237,7 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
             let request = queued.remove(index).expect("A queued job was selected");
             let table = request.job.table().clone();
             active.insert(table.clone());
-            let publication = publish(request, cancellation.clone());
+            let publication = publish(request, cancellation.child_token());
             running.push(async move { (table, publication.await) });
         }
         let Some((table, result)) = running.next().await else { break; };
@@ -238,7 +246,6 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
             Ok(decision) => decisions.extend(decision),
             Err(error) => {
                 failure.get_or_insert(error);
-                cancellation.cancel();
             }
         }
     }
@@ -364,6 +371,24 @@ mod tests {
         assert_eq!(started.available_permits(), TABLE_CONCURRENCY + 1);
         release.add_permits(TABLE_CONCURRENCY);
         assert_eq!(pass.await.unwrap(), vec![Decision::Applied; TABLE_CONCURRENCY + 1]);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_returns_after_later_requests_have_started() {
+        let root = JobRoot::covering(1, 1, [0; 32], rtdb_value::timestamp::Timestamp::MIN, 1);
+        let requests = (0..=TABLE_CONCURRENCY).map(|_| JobRequest::cold_offload(
+            [1; 16], root, rtdb_fold_core::erasure::LedgerMark::empty(),
+            rtdb_value::id::TableRef::new("public", "same_table"),
+        )).collect();
+        let starts = std::sync::atomic::AtomicUsize::new(0);
+        let starts = &starts;
+        let result = run_requests(requests, &CancellationToken::new(), |_, token| async move {
+            assert!(!token.is_cancelled());
+            starts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Err(crate::closed())
+        }).await;
+        assert!(result.is_err());
+        assert_eq!(starts.load(std::sync::atomic::Ordering::Relaxed), TABLE_CONCURRENCY + 1);
     }
 
     #[tokio::test]

@@ -30,6 +30,7 @@ pub struct Seat {
     handle: Arc<DatabaseHandle>,
     writes: Arc<WriterHandle>,
     runtime: Mutex<RuntimeSlot>,
+    pub(crate) planning: rtdb_maintenance::jobs::PlanningTurns,
 }
 
 impl Seat {
@@ -37,7 +38,7 @@ impl Seat {
         let writes = Arc::new(writes);
         let runtime = Mutex::default();
         let handle = Arc::new(DatabaseHandle::open(Arc::clone(&writes)));
-        Self { handle, writes, runtime }
+        Self { handle, writes, runtime, planning: Default::default() }
     }
 
     pub fn handle(&self) -> &Arc<DatabaseHandle> { &self.handle }

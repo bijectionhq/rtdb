@@ -60,9 +60,33 @@ impl ReceiptWork {
     }
 }
 
+/// Independent planning ordinals within one seat. A skipped stage consumes no turn.
+#[derive(Default)]
+pub struct PlanningTurns {
+    compaction: std::sync::atomic::AtomicU64,
+    sections: std::sync::atomic::AtomicU64,
+    offload: std::sync::atomic::AtomicU64,
+}
+
+impl PlanningTurns {
+    pub fn compaction(&self, root: JobRoot) -> JobRoot {
+        JobRoot { turn: self.compaction.fetch_add(1, std::sync::atomic::Ordering::Relaxed), ..root }
+    }
+
+    pub fn sections(&self, root: JobRoot) -> JobRoot {
+        JobRoot { turn: self.sections.fetch_add(1, std::sync::atomic::Ordering::Relaxed), ..root }
+    }
+
+    fn offload(&self, root: JobRoot) -> JobRoot {
+        JobRoot { turn: self.offload.fetch_add(1, std::sync::atomic::Ordering::Relaxed), ..root }
+    }
+}
+
 /// The published root a job was planned at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobRoot {
+    /// Scheduling only. Workers replay this turn over the authenticated catalog.
+    turn: u64,
     /// The log position the root covers: its object name.
     pub through: u64,
     pub digest: [u8; 32],
@@ -101,7 +125,7 @@ impl JobRoot {
     /// The job root of a root covering the version `frontier` at the log position `through`.
     pub fn covering(frontier: u64, through: u64, digest: [u8; 32], horizon: Timestamp, epoch: u64) -> Self {
         Self {
-            through, digest, horizon, epoch,
+            turn: 0, through, digest, horizon, epoch,
             frontier: (frontier != through).then_some(frontier),
             owner: None,
             upload_expires: 0,
@@ -326,7 +350,7 @@ pub async fn offered_compaction(
 ) -> Result<Option<CompactionJob>> {
     offered_compaction_with_cold(
         catalog, codec, mask, table, output, horizon, hits,
-        Some((crate::compact::cold_tier::ColdTierPolicy::default(), None)),
+        Some((crate::compact::cold_tier::ColdTierPolicy::default(), None)), 0,
     ).await
 }
 
@@ -335,9 +359,9 @@ pub(crate) async fn offered_compaction_with_cold(
     catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<std::sync::Arc<LineageErasures>>, table: &TableRef, output: &str,
     horizon: Option<Timestamp>, hits: &crate::unit_purge::UnitHits,
-    cold: Option<(crate::compact::cold_tier::ColdTierPolicy, Option<Timestamp>)>,
+    cold: Option<(crate::compact::cold_tier::ColdTierPolicy, Option<Timestamp>)>, turn: u64,
 ) -> Result<Option<CompactionJob>> {
-    Ok(crate::job::plan_catalog_tables(catalog, codec, mask, horizon, hits, false, cold, std::iter::once(table)).await?
+    Ok(crate::job::plan_catalog_tables(catalog, codec, mask, horizon, hits, false, cold, turn, std::iter::once(table)).await?
         .into_iter().find(|job| job.output.to_string() == output))
 }
 
@@ -509,6 +533,20 @@ use std::sync::Mutex;
         *kind = "search".into();
         *generation = Some(5);
         assert!(!request.job.names_derived(&job));
+    }
+
+    #[test]
+    fn unrelated_stages_do_not_spend_a_turn_and_workers_receive_the_same_ordinal() {
+        let turns = PlanningTurns::default();
+        let root = JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1);
+        assert_eq!(turns.compaction(root).turn, 0);
+        assert_eq!(turns.sections(root).turn, 0);
+        assert_eq!(turns.offload(root).turn, 0);
+        let mut planned = request("output");
+        planned.root = turns.compaction(root);
+        let wire = serde_json::to_vec(&planned).unwrap();
+        assert_eq!(serde_json::from_slice::<JobRequest>(&wire).unwrap().root.turn, 1);
+        assert_eq!(PlanningTurns::default().compaction(root).turn, 0);
     }
 
     fn request(output: &str) -> JobRequest {

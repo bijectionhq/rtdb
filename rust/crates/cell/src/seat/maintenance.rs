@@ -67,11 +67,11 @@ impl DatabaseMaintenance<'_> {
         let writer = self.0.writer();
         worker.retire_artefacts(db_id, root, &writer, &cancellation).await?;
         let Some(root) = self.job_root().await? else { return Ok(()) };
-        let requests = worker.compaction_requests(db_id, root).await?;
+        let requests = worker.compaction_requests(db_id, self.0.planning.compaction(root)).await?;
         let decisions = worker.publish_local(requests, &cancellation, writer).await?;
         let Some(after) = self.job_root().await? else { return Ok(()) };
         if after == root && decisions.contains(&Decision::Applied) { return Ok(()); }
-        let sections = worker.section_requests(db_id, after).await?.complete()?;
+        let sections = worker.section_requests(db_id, self.0.planning.sections(after)).await?.complete()?;
         worker.publish_local(sections, &cancellation, writer).await?;
         Ok(())
     }

@@ -622,7 +622,7 @@ impl NodeServing {
         seat.writer().flush().await?;
         // A new witness may be unavailable even while a prior folded floor
         // permits compaction. Run that pass before asking for more time.
-        let owed = self.jobs.pass(db.0, seat.writer(), &cancellation).await?;
+        let owed = self.jobs.pass(db.0, seat.writer(), &seat.planning, &cancellation).await?;
         if cancellation.is_cancelled() { return Err(not_held()); }
         self.require_in_tenure(db, &hold).await?;
         let work = match seat.writer().job_root().await? {

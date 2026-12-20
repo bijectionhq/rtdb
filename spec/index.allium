@@ -137,6 +137,7 @@ value PurgeLine {
 -- A manifest's successor is planned only once the manifest's erase settlement reaches the table's latest erase, so it is derived through the view every settled erase left; a successor manifest and any other change of the archive serialize on the predecessor's exact summary.
 -- A manifest whose erase settlement lags is settled where it lies by its own successor, the erase settlement of erasure.allium `SettleColdErasure`, once the erase job's audit covers its runs; that successor changes nothing a section reads, so S3 then plans on the settled manifest.
 -- Offload carries a run's sections into the archive on its descriptor; a run that still owes a maintained key's section stays hot until its backfill lands.
+-- Each section turn starts at its ordinal modulo the archive length and wraps once through that table before filtering.
 -- Planning offers the successors of at most four manifests per table and key per pass, each deriving at most 256 runs' sections.
 -- Taint precludes activation and retirement requires removal of the learned model.
 -- The owner orders these transactions under its writer authority and its current lineage erase marks.

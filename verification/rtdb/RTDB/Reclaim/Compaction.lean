@@ -1,3 +1,4 @@
+import RTDB.Erase.Live
 import RTDB.Reclaim.Interval
 import RTDB.Reclaim.Policy
 import RTDB.Repr.Catalog
@@ -316,5 +317,34 @@ theorem pureRows_exclusive {unit : Nat} {rows : List (List Nat)}
     · exact ih pure.2 later
 
 example : ¬ pureRows 1 [[1], [], [1]] := by simp [pureRows]
+
+/-- The catalog, before any eligibility filter or quota. -/
+def planningOrder {α : Type} (items : List α) (turn : Nat) : List α :=
+  let start := turn % items.length
+  items.drop start ++ items.take start
+
+theorem eligible_gets_first_slot {α : Type} (before rest : List α) (target : α)
+    (eligible : α → Bool) (ready : eligible target = true) (budget turn : Nat)
+    (slot : turn % (before ++ target :: rest).length = before.length) :
+    target ∈ (((planningOrder (before ++ target :: rest) turn).filter eligible).take (budget + 1)) := by
+  have suffix : (before ++ target :: rest).drop before.length = target :: rest := by
+    clear slot
+    induction before with
+    | nil => rfl
+    | cons x xs ih => exact ih
+  simp only [planningOrder, slot, suffix]
+  simp [ready]
+
+/-- Use the same wrapping u64 arithmetic as erase rotation, but on a seat's
+    stage reservations. This needs the target at a stable raw position, not a
+    fixed list of already selected jobs. -/
+theorem slot_within_revolution {α : Type} (before rest : List α) (target : α)
+    (eligible : α → Bool) (ready : eligible target = true) (budget start : Nat)
+    (fits : (before ++ target :: rest).length ≤ 2^64) :
+    ∃ offset < 2 * (before ++ target :: rest).length,
+      target ∈ (((planningOrder (before ++ target :: rest) ((start + offset) % (2^64))).filter eligible).take (budget + 1)) := by
+  have inside : before.length < (before ++ target :: rest).length := by simp
+  obtain ⟨offset, bound, slot⟩ := RTDB.Erase.Live.rotation_reaches start _ _ fits inside
+  exact ⟨offset, bound, eligible_gets_first_slot before rest target eligible ready budget _ slot⟩
 
 end RTDB.Reclaim.Compaction

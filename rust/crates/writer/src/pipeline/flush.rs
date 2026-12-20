@@ -2766,7 +2766,8 @@ mod publication_tests {
         writer.flush_cut.policy = FlushPolicy { bytes: u64::MAX, max_age: Duration::MAX };
         let pipeline = crate::WriterHandle::new(writer);
         tokio::time::timeout(Duration::from_secs(10), async {
-            let publish = dispatcher.pass(DATABASE, &pipeline, &token);
+            let turns = rtdb_maintenance::jobs::PlanningTurns::default();
+            let publish = dispatcher.pass(DATABASE, &pipeline, &turns, &token);
             let foreground = async {
                 gate.wait().await;
                 pipeline.transact(put(2, 2, "concurrent")).await.unwrap();
@@ -3059,8 +3060,9 @@ mod publication_tests {
 
         let token = tokio_util::sync::CancellationToken::new();
         let dispatcher = rtdb_maintenance::jobs::JobDispatcher::new(Arc::clone(&cell.jobs), Arc::new(Local));
+        let turns = rtdb_maintenance::jobs::PlanningTurns::default();
         for _ in 0..3 {
-            if !dispatcher.pass(DATABASE, &pipeline, &token).await.unwrap() {
+            if !dispatcher.pass(DATABASE, &pipeline, &turns, &token).await.unwrap() {
                 break;
             }
         }

@@ -47,9 +47,10 @@ pub use cold_erasure::ErasureCoverage;
 use crate::compact::cold_tier::{
     ColdTierPolicy, publish_cold_manifest_offload, select_offloadable_cold_runs, table_cold_profile,
 };
-use crate::job::available_jobs_purging_with_cold;
+#[cfg(test)]
+use crate::job::available_jobs_purging;
 use crate::unit_purge::{UnitHits, UnitPurge};
-use crate::{MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_purging, build_derived_job,
+use crate::{MergeConfig, SegmentCompactor, SnapshotSource, build_derived_job,
     plan_derived_jobs, uncovered_records};
 
 /// The successors a database's files are read through, as its erase jobs recorded them: the port the domain's
@@ -432,20 +433,12 @@ impl DomainJobs {
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
-        let custom_cold = self.merge_config.cold_tier != Some(ColdTierPolicy::default())
-            || self.merge_config.cold_promotion_now.is_some();
-        if custom_cold {
-            let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
-            let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
-            return Ok(available_jobs_purging_with_cold(
-                &catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, exclusive, cold,
-            ).await?
-                .iter()
-                .filter(|job| includes(job))
-                .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect());
-        }
         let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
-        Ok(available_jobs_purging(&catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, exclusive).await?
+        let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
+        Ok(crate::job::plan_catalog_tables(
+            &catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, exclusive,
+            cold, root.turn, catalog.tables(),
+        ).await?
             .iter()
             .filter(|job| includes(job))
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
@@ -478,7 +471,7 @@ impl DomainJobs {
             if table.schema.len().saturating_add(table.table.len()).saturating_add(ledger.0.len().saturating_mul(40)) > 256 * 1024 {
                 continue;
             }
-            if self.select_table_cold_offload(&head, table, policy, now, &hits).await?.is_some() {
+            if self.select_table_cold_offload(&head, table, policy, now, &hits, root.turn).await?.is_some() {
                 requests.push(JobRequest::cold_offload(*db_id.as_bytes(), root, ledger.clone(), table.clone()));
             }
         }
@@ -494,7 +487,7 @@ impl DomainJobs {
         table: &TableRef,
         policy: ColdTierPolicy,
         now: rtdb_value::timestamp::Timestamp,
-        hits: &UnitHits,
+        hits: &UnitHits, turn: u64,
     ) -> Result<Option<(Vec<rtdb_catalog::ColdRunEntry>, Vec<rtdb_value::object::ObjectName>)>> {
         let catalog = head.catalog();
         if catalog.retirement(table).is_some() {
@@ -513,7 +506,7 @@ impl DomainJobs {
         let mut remaining = 512 * 1024;
         let mut runs = Vec::new();
         let mut inputs = Vec::new();
-        for file in tries.files() {
+        for file in crate::job::planning_order(tries.files(), turn / 2) {
             // Only offload untainted, uncapped, unmasked, non-purging, already-graduated cold runs
             // (warm Arrow IPC compaction outputs retain `run_index: Some(...)` until cold graduation).
             if file.tainted
@@ -550,7 +543,9 @@ impl DomainJobs {
             if !run.fits_offload(&mut remaining)? { continue; }
             inputs.push(file.meta.object.name);
             runs.push(run);
-            if runs.len() == rtdb_catalog::MAX_COLD_MANIFEST_RUNS { break; }
+            // Alternate packing with a single-run attempt so a bad companion cannot
+            // make a healthy run depend on the same failed group on every retry.
+            if turn % 2 == 1 || runs.len() == rtdb_catalog::MAX_COLD_MANIFEST_RUNS { break; }
         }
         if runs.is_empty() { return Ok(None); }
         Ok(Some((runs, inputs)))
@@ -588,7 +583,7 @@ impl DomainJobs {
         let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await?;
         let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
         let Some(job) = offered_compaction_with_cold(
-            catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits, cold,
+            catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits, cold, root.turn,
         ).await? else { return Ok(None); };
         let value = partition_at(head, root.frontier())?;
         let storage = self.section_storage();
@@ -617,7 +612,7 @@ impl DomainJobs {
         let catalog = head.catalog();
         let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(None); };
         let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await?;
-        let Some((runs, inputs)) = self.select_table_cold_offload(head, table, policy, now, &hits).await? else {
+        let Some((runs, inputs)) = self.select_table_cold_offload(head, table, policy, now, &hits, request.root.turn).await? else {
             return Ok(None);
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -1572,8 +1567,8 @@ mod tests {
         let root4 = JobRoot::covering(4, 4, top.digest, Timestamp::MIN, 1);
         let reached = SectionKey { table: archive_table.clone(), identity: [1; 32], generation: 0 };
         let beyond = SectionKey { generation: cold.summary.max_through.0 + 1, ..reached.clone() };
-        assert!(DomainJobs::owed_cold_sections(&reopened, &beyond).is_empty());
-        assert_eq!(DomainJobs::owed_cold_sections(&reopened, &reached), vec![&cold.summary]);
+        assert!(DomainJobs::owed_cold_sections(&reopened, &beyond, 0).is_empty());
+        assert_eq!(DomainJobs::owed_cold_sections(&reopened, &reached, 0), vec![&cold.summary]);
         assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(reopened.snapshot(), &reached), 1);
 
         // The successor records the key's section on the run's descriptor where it lies; no run returns to the hot catalog.
@@ -1628,7 +1623,7 @@ mod tests {
         assert!(stepped.catalog().tries(&archive_table).await?.files().is_empty(), "no run returns to the hot catalog");
         assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(stepped.snapshot(), &reached), 0);
         assert_eq!(rtdb_fold_persisted::index::cold_sectioned(stepped.snapshot(), &reached), 1);
-        assert!(DomainJobs::owed_cold_sections(&stepped, &reached).is_empty());
+        assert!(DomainJobs::owed_cold_sections(&stepped, &reached, 0).is_empty());
         assert!(stepped.step(Version(6), &event).is_err(), "a successor whose predecessor the archive no longer holds is refused");
         let storage = jobs.section_storage();
         let cold_tries = rtdb_fold_persisted::persisted::cold_section_tries(stepped.snapshot(), &storage, &memory, &reached).await?;
