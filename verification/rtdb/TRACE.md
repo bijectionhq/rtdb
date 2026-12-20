@@ -2,7 +2,9 @@
 
 This file maps individual obligations to their production code and the proofs that cover them.
 The per-subsystem map from each `spec/<subsystem>.allium` to its Lean modules, Verus areas and shell rules is [spec/README.md](../../spec/README.md).
-[System guarantees](#system-guarantees) at the end maps each `guarantee` in `spec/rtdb.allium` to the proofs that discharge it today.
+[System guarantees](#system-guarantees) at the end maps each `guarantee` in `spec/rtdb.allium` to its proof sources.
+For revision and execution scope see the [proof queue](../../PROOF-TASKS.md) and [verification debt](../../VERIFY-DEBT.md).
+A mapped model, shell or negative control alone establishes no result for the deployed implementation.
 
 | Obligation | Production correspondence | Proof |
 | --- | --- | --- |

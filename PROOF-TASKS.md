@@ -7,6 +7,23 @@ Codex agents implement the proofs; Claude lanes write source, specs and tests on
 A source lane that changes code a proof mounts appends a task here instead of editing Verus, Lean or TLA, and keeps only the mechanical `area.json` path re-points the pre-push binding check needs.
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
 
+**Evidence boundary at Kernel 23 entry.**
+Task status tracks work, including incomplete correspondence.
+The [trace](verification/rtdb/TRACE.md), inventory, shell bindings and mutation cases locate source.
+Only a result naming the revision, inputs and exercised scope can discharge a [verification debt](VERIFY-DEBT.md).
+
+- Bijection `343be976f9e:verification/primitive-carving-ledger.md` records the focused Rust case `registry_frontier_requires_both_bounds_on_the_same_database_line` for `b23d2743bb` with the lock resolution in `804e5ecd12` and Logkeeper `f2323862`.
+  Matching an already failing static baseline and subsequently removing two lock reports gives no green static gate.
+- That ledger also records six isolated Lean targets at Bijection `c3b3619780d`, RTDB `b23d2743bb` and Logkeeper `f2323862`, including `RTDB.Writer.Schedule`.
+  This gives no full manifest build, native writer correspondence or control sweep.
+  `RTDB.Log.Logkeeper.Timeline.interval` composes adjacent rooted observations.
+  Realizing those observations from authenticated records after a crash still needs the actual durable history and its physical premises.
+- Revisit `70e6fc5725` separately through format, maintenance layout and query-scan partition pruning.
+  `label_lattice_never_reinterprets_other_directory_slots` and `label_lattice_retains_control_and_mismatched_domains` distinguish incompatible masks from safe exclusion.
+  For `3702026c61`, follow the retained cut through fold, transaction and writer callers, the fold-subfolds shell and `retained_definitions_are_visible_only_on_their_own_database_line`.
+  A foreign basis and a future local basis have distinct refusal codes.
+  Neither change was exercised by the earlier registry frontier result.
+
 Ledger rules:
 
 - Every `##` heading is one task whose first field is `- status:`.
