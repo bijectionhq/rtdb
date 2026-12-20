@@ -1419,6 +1419,86 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
 }
 
 #[tokio::test]
+async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_restart() {
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
+
+    struct PartialOutage {
+        home: MemoryKeyTombstones,
+        interrupted: tokio::sync::Notify,
+        attempts: std::sync::Mutex<Vec<SegmentId>>,
+    }
+
+    impl SegmentKeyReconciliation for PartialOutage {
+        fn reconcile(&self, db: logkeeper_contract::DbId, id: SegmentId) -> BoxFuture<'_, KeyTombstone> {
+            Box::pin(async move {
+                let count = {
+                    let mut attempts = self.attempts.lock().unwrap();
+                    attempts.push(id);
+                    attempts.len()
+                };
+                if count == 16 {
+                    self.interrupted.notify_one();
+                    std::future::pending::<()>().await;
+                }
+                if id.0 <= 16 {
+                    KeyTombstone::Pending
+                } else {
+                    self.home.reconcile(db, id).await
+                }
+            })
+        }
+
+        fn unretired(&self, _: logkeeper_contract::DbId) -> BoxFuture<'_, Result<Vec<SegmentId>>> {
+            panic!("registered leases must not require rediscovery")
+        }
+    }
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let _ = born(&cell, &world).await;
+    let (keys, verifier) = world.roles();
+    let port = Arc::new(PartialOutage {
+        home: MemoryKeyTombstones(keys.clone()),
+        interrupted: tokio::sync::Notify::new(),
+        attempts: std::sync::Mutex::new(Vec::new()),
+    });
+    let reopen = || rtdb_log::PoolLog::over(
+        rtdb_effects::system::monotonic(), Arc::new(world.handle(&cell, KEY)),
+        keys.clone(), verifier.clone(), rtdb_log::CellLimits::TEST_DEFAULT, scope(),
+    ).with_segment_key_reconciliation(port.clone()).database(DATABASE);
+    let log = reopen();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    records.recover_segment_leases(&log).await.unwrap();
+    for id in (1..=17).map(SegmentId) {
+        records.register_segment_lease(DATABASE, id, Lsn(3), Lsn(5)).await.unwrap();
+        keys.mark_unsettled_retirement(&log.db, id);
+    }
+    let original = records.retired_key_leases(DATABASE).await.unwrap();
+    tokio::select! {
+        _ = port.interrupted.notified() => {},
+        result = records.recover_segment_leases(&log) => panic!("unexpected completion {result:?}"),
+    }
+    assert_eq!(records.retired_key_leases(DATABASE).await.unwrap(), original);
+    assert_eq!(*port.attempts.lock().unwrap(), (1..=16).map(SegmentId).collect::<Vec<_>>());
+    records.recover_segment_leases(&reopen()).await.unwrap();
+    let due = records.retired_key_leases(DATABASE).await.unwrap();
+    assert_eq!(due.pending_segments.len(), 17);
+    assert_eq!(due.pending_segments[0], Uuid::from_u128(17));
+    assert!(due.entries.is_empty());
+
+    let restarted = CollectionRecords::new(cell.store.as_ref());
+    restarted.register_segment_lease(DATABASE, SegmentId(17), Lsn(3), Lsn(5)).await.unwrap();
+    restarted.recover_segment_leases(&reopen()).await.unwrap();
+    let leases = restarted.retired_key_leases(DATABASE).await.unwrap();
+    assert_eq!(leases.pending_segments, std::iter::once(16).chain(1..=15).map(Uuid::from_u128).collect::<Vec<_>>());
+    assert_eq!(port.attempts.lock().unwrap().len(), 48);
+    assert!(keys.is_deleted(SegmentId(17)));
+    assert_eq!(keys.deletes(), 0);
+    assert_eq!(leases.entries.len(), 1);
+    assert_eq!(leases.entries[0].scope, LeaseScope::Unbounded);
+}
+
+#[tokio::test]
 async fn residual_lease_reopens_by_identity_after_the_key_leaves_both_listings() {
     use logkeeper_contract::{Key32, SegmentKeyObservationError};
     use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};

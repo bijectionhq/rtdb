@@ -2124,7 +2124,7 @@ impl<'a> CollectionRecords<'a> {
     pub async fn retired_key_leases(&self, database: Uuid) -> Result<RetiredKeyLeases> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
         match self.store.read_object(&key, ObjectRead::Fresh).await {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| malformed_retirement()),
+            Ok(bytes) => RetiredKeyLeases::decode(&bytes),
             Err(StorageError::MissingObject(_)) => Ok(RetiredKeyLeases::default()),
             Err(error) => Err(error.into()),
         }
@@ -2171,7 +2171,10 @@ impl<'a> CollectionRecords<'a> {
             }
         }
         self.update_key_leases(database, |next| {
-            next.pending_segments.insert(Uuid::from_u128(segment.0));
+            let id = Uuid::from_u128(segment.0);
+            if !next.pending_segments.contains(&id) {
+                next.pending_segments.push(id);
+            }
             if next.pending_segments.len() > rtdb_log::MAX_KEY_DISCOVERY_PAGE {
                 return Err(rtdb_log::log_error(Refusal::Busy));
             }
@@ -2186,7 +2189,7 @@ impl<'a> CollectionRecords<'a> {
         use rtdb_log::SegmentKeyState;
         let mut confirmed = BTreeSet::new();
         let mut follows = 0;
-        for id in pending {
+        for (index, &id) in pending.iter().enumerate() {
             let segment = SegmentId(id.as_u128());
             match log.segment_key_state(&log.db, segment).await {
                 SegmentKeyState::Tombstoned => {}
@@ -2196,8 +2199,18 @@ impl<'a> CollectionRecords<'a> {
                     if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
                         continue;
                     }
+                    let retirement = log.reconcile_segment_drop(segment).await;
                     follows += 1;
-                    if log.reconcile_segment_drop(segment).await.is_none() {
+                    if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS && index + 1 < pending.len() {
+                        // Publish service only after the calls return, independently of
+                        // later probes and the keeper clock. Never replay a stale offset.
+                        let served = &pending[..=index];
+                        self.update_key_leases(database, |next| {
+                            next.rotate_served_prefix(served);
+                            Ok(())
+                        }).await?;
+                    }
+                    if retirement.is_none() {
                         continue;
                     }
                 }
@@ -2226,7 +2239,7 @@ impl<'a> CollectionRecords<'a> {
             let observed = self.store.get_tagged(&key).await?;
             let current: RetiredKeyLeases = match &observed {
                 None => RetiredKeyLeases::default(),
-                Some((bytes, _)) => serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?,
+                Some((bytes, _)) => RetiredKeyLeases::decode(bytes)?,
             };
             let mut next = current.clone();
             update(&mut next)?;
@@ -2675,11 +2688,29 @@ impl RetiredKeyLease {
 pub struct RetiredKeyLeases {
     /// Registered before any residual delete. Only regional confirmation and a
     /// subsequent witnessed deadline may remove a segment from this set.
-    pub pending_segments: BTreeSet<Uuid>,
+    /// Array order is durable service order. A retry keeps its position.
+    pub pending_segments: Vec<Uuid>,
     pub entries: Vec<RetiredKeyLease>,
 }
 
 impl RetiredKeyLeases {
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let leases: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
+        let pending = &leases.pending_segments;
+        if pending.len() > rtdb_log::MAX_KEY_DISCOVERY_PAGE
+            || pending.iter().collect::<BTreeSet<_>>().len() != pending.len()
+        {
+            return Err(malformed_retirement());
+        }
+        Ok(leases)
+    }
+
+    fn rotate_served_prefix(&mut self, served: &[Uuid]) {
+        if self.pending_segments.starts_with(served) {
+            self.pending_segments.rotate_left(served.len());
+        }
+    }
+
     pub fn merge(&mut self, incoming: &[RetiredKeyLease], now: Option<rtdb_log::Witnessed>) {
         let mut by_scope: BTreeMap<LeaseScope, rtdb_log::WitnessedDeadline> = BTreeMap::new();
         for entry in self.entries.iter().copied() {
@@ -3949,7 +3980,7 @@ mod tests {
 
         // Retry after RetiredKeyLeases prunes the expired entry (so max_deadline drops to 120) keeps 200 without failing.
         let pruned = RetiredKeyLeases {
-            pending_segments: BTreeSet::new(),
+            pending_segments: Vec::new(),
             entries: vec![RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: 1 }, lease_deadline: until(120) }],
         };
         let leases_key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
@@ -4046,6 +4077,26 @@ mod tests {
             (rival_s2, row(10, 15, false, SegmentRetirementState::Pending).1),
         ];
         assert!(!journal_tiles_predecessor_prefix(&overlapping, s2, 10, 15));
+    }
+
+    #[test]
+    fn concurrent_lease_rotation_rechecks_the_served_prefix_and_preserves_arrivals() {
+        let ids = (1..=49).map(Uuid::from_u128).collect::<Vec<_>>();
+        let mut leases = RetiredKeyLeases { pending_segments: ids[..48].to_vec(), entries: Vec::new() };
+        let slow = &ids[..16];
+        leases.pending_segments.push(ids[48]);
+        leases.rotate_served_prefix(slow);
+        assert_eq!(&leases.pending_segments[..33], &ids[16..]);
+        leases.rotate_served_prefix(&ids[16..32]);
+        let advanced = leases.clone();
+        leases.rotate_served_prefix(slow);
+        assert_eq!(leases, advanced);
+        leases.pending_segments.remove(0);
+        let removed = leases.clone();
+        leases.rotate_served_prefix(&ids[32..48]);
+        assert_eq!(leases, removed);
+        leases.pending_segments.push(ids[48]);
+        assert!(RetiredKeyLeases::decode(&serde_json::to_vec(&leases).unwrap()).is_err());
     }
 
     #[tokio::test]

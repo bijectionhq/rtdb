@@ -273,6 +273,99 @@ theorem fair_retry_samples {run : Run} {p s healed : Nat}
   simp only [retirementAfter, decide_eq_true_eq]
   exact ⟨ha, hb, (observe_retired_iff_both_retired _).mpr ⟨pb.1, pa.2.1, pb.2.2⟩⟩
 
+/-- Project the durable queue around one continuously registered, Unsettled
+address. The two lists are its predecessors and successors, in service order.
+Only a returned budget with a matching CAS prefix counts as a bypass.
+The budget is a horizon. A reached target records its polled port call
+and ends the trace early, discarding the unused rounds.
+A crash before dispatch, lost CAS or unmatched stale prefix earns no turn.
+A lost reply to a landed rotation counts once at the store. -/
+inductive LeaseRounds : List Nat → List Nat → Nat → List Nat → Prop where
+  | stop (ahead behind) : LeaseRounds ahead behind 0 []
+  | append {ahead behind n calls} (id : Nat)
+      (rest : LeaseRounds ahead (behind ++ [id]) n calls) :
+      LeaseRounds ahead behind n calls
+  | settle {ahead behind : List Nat} {n calls} (keep : Nat → Bool)
+      (rest : LeaseRounds (ahead.filter keep) (behind.filter keep) n calls) :
+      LeaseRounds ahead behind n calls
+  | rotate {served ahead behind n calls} (unsettled : Nat → Bool)
+      (full : (List.filter unsettled served).length = 16)
+      (rest : LeaseRounds ahead (behind ++ served) n calls) :
+      LeaseRounds (served ++ ahead) behind (n + 1) calls
+  | dispatch {ahead behind} {unused : Nat} (unsettled : Nat → Bool) (atTime : Nat)
+      (room : (List.filter unsettled ahead).length < 16) :
+      LeaseRounds ahead behind (unused + 1) [atTime]
+
+theorem lease_bypass_cost {ahead behind n calls}
+    (steps : LeaseRounds ahead behind n calls) :
+    calls = [] → 16 * n ≤ ahead.length := by
+  induction steps with
+  | stop => simp
+  | append _ _ ih => exact ih
+  | settle keep _ ih =>
+    intro missed
+    exact Nat.le_trans (ih missed) (List.length_filter_le keep _)
+  | rotate unsettled full _ ih =>
+    intro missed
+    have remaining := ih missed
+    have spent := Nat.le_trans (Nat.le_of_eq full.symm) (List.length_filter_le unsettled _)
+    rw [List.length_append]
+    omega
+  | dispatch => simp
+
+theorem fourth_round_attempt {ahead behind calls : List Nat}
+    (capacity : ahead.length + 1 + behind.length ≤ 64)
+    (steps : LeaseRounds ahead behind 4 calls) :
+    ∃ retry, retry ∈ calls := by
+  by_cases empty : calls = []
+  · have cost := lease_bypass_cost steps empty
+    omega
+  · cases calls with
+    | nil => contradiction
+    | cons first rest => exact ⟨first, by simp⟩
+
+/-- Prefix replay after cancellation, or sorting the row on each read,
+leaves the seventeenth address out on every invocation. -/
+example (invocations : Nat) :
+    ∀ batch ∈ List.replicate invocations ((List.range 17).take 16), 16 ∉ batch := by
+  intro batch selected
+  induction invocations with
+  | zero => simp at selected
+  | succ n ih =>
+    rw [List.replicate_succ] at selected
+    rcases List.mem_cons.mp selected with same | tail
+    · subst batch
+      decide
+    · exact ih tail
+
+/-- Supply the scheduling part of fair_retry_samples from queue service.
+After healing, either a competing copy already moves the secondary or the
+store services a dispatched retry in a fresh window. Readability alone
+cannot supply this conditional-write premise. -/
+theorem scheduled_retry_samples {run : Run} {p s healed : Nat}
+    (seen : observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
+    (hp : p ≤ healed) (hs : s ≤ healed)
+    (clean : ∀ t, healed ≤ t → (run.h t).damaged = false)
+    (service : ∀ t, healed ≤ t → Copy (run.h t).secondary (run.h t).primary →
+      (∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) ∨
+      ∃ (ahead behind calls : List Nat), ahead.length + 1 + behind.length ≤ 64 ∧
+        LeaseRounds ahead behind 4 calls ∧
+        ∀ retry ∈ calls, t ≤ retry ∧
+          ∃ u, retry ≤ u ∧ Followed run retry u) :
+    ∃ done, ∀ a b, done ≤ a → done ≤ b → retirementAfter run done (some (a, b)) := by
+  apply fair_retry_samples seen hp hs clean
+  intro t ht lag
+  rcases service t ht lag with moved | ⟨ahead, behind, calls, cap, window, delivered⟩
+  · exact moved
+  obtain ⟨retry, called⟩ := fourth_round_attempt cap window
+  obtain ⟨later, u, landed, followed⟩ := delivered retry called
+  have terminalAt := (run.interrupted_close seen (Nat.le_trans hp (Nat.le_trans ht later))).1
+  have copied := (followed.erased terminalAt (Nat.le_refl u)).2
+  refine ⟨u, Nat.le_trans later landed, ?_⟩
+  intro same
+  rw [← same, copied] at lag
+  cases lag
+
 def discharged (lower : Nat) : Wait → Prop
   | .pending => False
   | .untilTime deadline => deadline ≤ lower

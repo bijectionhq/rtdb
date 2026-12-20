@@ -98,8 +98,26 @@ Only the authoritative terminal envelope can drive a conditional secondary copy.
 A new split refusal leaves the earlier regional settlement intact.
 Residual recovery attempts at most 16 follows per call and retains each pending identity until a fresh two-region answer and a witnessed lease deadline are recorded together.
 If the process crashes after copying, even an empty listing cannot remove that identity.
-Convergence requires fair scheduling of that identity, eventual access to both buckets and conditional write service.
-Repeated failure on earlier identities can prevent later retries from receiving service.
+The pending UUID array carries queue order across restarts without a second cursor or a per-key counter.
+The same 17 debts before and after 16 failed calls need different next choices, which sorting by UUID loses.
+Registration appends once, duplicate registration keeps position and settlement filters in place.
+On the sixteenth returned reconciliation with a remaining suffix, rotate the scanned prefix behind the current suffix before requesting any deadline.
+Each CAS retry compares that entire prefix again, so a delayed pass cannot apply its offset to a different queue.
+A matching prefix after a complete circuit still represents those same calls by immutable identity.
+Concurrent arrivals join the tail and rotation never resurrects a removed name.
+A crash before rotation can repeat service indefinitely, even after a copy lands.
+A landed rotation survives a lost reply and leaves every debt due until independent confirmation and deadline publication.
+
+Count from fresh scans after earlier observations of the target have drained.
+Assume the target stays registered, every probe of it returns Unsettled, earlier I/O returns, and the configured host port is polled through dispatch.
+Every committed rotation that bypasses it moves at least 16 distinct predecessors behind it.
+With at most 63 predecessors, at most three such rotations can precede its call on the next serviced scan.
+This bound excludes stale duplicates, missed CAS updates and cancellations, and requires continued fresh scans and successful publication when bypassed.
+An absent port can consume slots without touching storage.
+A conditional write still needs bucket service, a positive regional reread, a keeper witness and a winning settlement CAS.
+A later reader needs the persisted maximum deadline and a keeper lower bound reaching it.
+A recovery call scans at most 64 names plus up to 16 confirmation rereads and uses at most two eight-try lease updates, one for rotation and one for settlement.
+Queue work and space are linear apart from ordered duplicate and confirmation sets, which cost O(n log n) time.
 The locator is stable across a pool move and independent of the wrapping key's availability.
 Both regions must acknowledge the key tombstone before the pass retires recovery slots or records settlement.
 The passive database log consumes that acknowledgement and retires the named segment's recovery slots for the journalled extent before collection records settlement.

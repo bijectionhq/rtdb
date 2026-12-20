@@ -247,6 +247,12 @@ rule EraseFrameDestruction {
     -- Writer, collection and terminal retries reopen pending residual key identities independently of listings.
     -- Missing, inaccessible or half-retired keys keep their hold.
     -- Each residual recovery call can follow up to 16 primary tombstones from its at most 64 registered identities.
+    -- The ordered pending array admits distinct new registrations at its tail and keeps a retried name in place.
+    -- After 16 returned Unsettled reconciliations with names left to scan, rotate through the last attempted name only if that exact prefix still heads the CAS row.
+    -- Rotation neither removes a hold nor witnesses a lease and precedes any deadline request.
+    -- With fresh continuously Unsettled observations and a polled reconciliation port, each committed bypass moves at least 16 predecessors behind the target.
+    -- At most three such bypasses precede dispatch in the next serviced scan, even with tail arrivals and removals.
+    -- Failed writes, stale prefix mismatches and interruption before dispatch or rotation offer no such service credit.
     -- Only a fresh positive regional observation after follow can replace the pending identity with a witnessed lease deadline.
     -- A crash before that update leaves the original identity due even after the secondary copy lands.
     -- The deadline after positive retirement is merged by maximum with the existing unbounded deadline before the intent disappears.

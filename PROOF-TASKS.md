@@ -520,7 +520,8 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
 - Interrupted drop source only. `Reclaim.Residual.interrupted_reopen` connects a primary-only observation through the original generation's follow to a post-crash lease wait.
-  `fair_retry_samples` requires eventual service of that address and readable copies.
+  `fourth_round_attempt` bounds dispatch from durable prefix rotation and `scheduled_retry_samples` feeds `fair_retry_samples` under conditional copy service and readable buckets.
+  `sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_restart` covers the blocked prefix and subsequent witnessed settlement.
   `residual_lease_reopens_by_identity_after_the_key_leaves_both_listings` covers an outage and a lost follow reply.
   Exact correspondence of storage tags, scheduling, recovery history and clock evidence remains owed.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
