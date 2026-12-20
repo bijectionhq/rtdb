@@ -7116,6 +7116,38 @@ mod covering_scan_tests {
                 }
             }
         }
+        // Both slices of ap/ord-9 have amount 700. The index and primary
+        // orders coincide here, while their cursor and evidence formats differ.
+        let mut indexed = rows_at(ValidSelect::All, &["status", "notes"], 1);
+        let Shape::Rows { project, .. } = &indexed.shape else { unreachable!() };
+        let mut primary = Query {
+            shape: Shape::PrimaryRows { project: project.clone(), limit: 1, after: None },
+            ..indexed.clone()
+        };
+        for start in [100, 400] {
+            let ordered = read_typed(&head, &files, std::slice::from_ref(&indexed), None,
+                &ReaderScope::Unrestricted, true).await.unwrap();
+            let direct = AdapterRows::read_typed_columnar(&head, &files, std::slice::from_ref(&primary),
+                None, &ReaderScope::Unrestricted, true, true).await.unwrap();
+            assert_eq!(ordered.cut, direct.cut);
+            assert_eq!(ordered.work[0].access, read::AccessPath::OrderedIndexSeek);
+            assert_eq!(direct.work[0].access, read::AccessPath::PrimaryKeySeek);
+            assert!(ordered.answers[0].section_footprint.is_some());
+            assert!(direct.answers[0].section_footprint.is_none());
+            assert!(direct.answers[0].row_erasure.is_some());
+            let Answer::Rows { rows: hits, resume: next } = &ordered.answers[0].answer else { panic!() };
+            let Answer::Rows { rows, resume } = &direct.answers[0].answer else { panic!() };
+            assert_eq!(hits, rows);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].0.valid.from, start);
+            assert_eq!(resume.is_some(), start == 100);
+            assert_eq!(next.is_some(), resume.is_some());
+            if resume.is_some() { assert_ne!(next, resume); }
+            let Shape::Rows { after, .. } = &mut indexed.shape else { unreachable!() };
+            after.clone_from(next);
+            let Shape::PrimaryRows { after, .. } = &mut primary.shape else { unreachable!() };
+            after.clone_from(resume);
+        }
         let all = rows_at(ValidSelect::All, &["status", "notes"], 10);
         let (answer, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&all), None, &ReaderScope::Unrestricted,
