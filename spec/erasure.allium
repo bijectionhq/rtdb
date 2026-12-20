@@ -1237,3 +1237,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- If any closure or follow lacks evidence, the recovery obligation remains open.
 -- The post-follow keeper upper bound plus the rate-adjusted reader interval is persisted for the exact registration set.
 -- Image review needs a keeper lower bound reaching the maximum such deadline and a fresh match of that set.
+
+-- A local plaintext window without a representable suspend deadline starts expired, even with a wall clock.
+-- A delayed grant check may shorten each original deadline but cannot resample the boot origin.
+-- A proposed transport window must preserve every arm of the grant at the same or an earlier cutoff.
+-- Missing or regressing request or receipt samples disallow relay, including when a missing start probe recovers.

@@ -175,10 +175,7 @@ impl WitnessedDeadline {
     /// ([`logkeeper_contract::arm_deadline`], Lean `Logkeeper.WitnessedTime.Witness.arm`, laws `ArmSound` and
     /// `ArmTight`), `duration` in whole microseconds rounded up. Refuses `DEADLINE_OVERFLOW` past the timestamp range.
     pub fn after(now: Witnessed, duration: Duration) -> Result<Self> {
-        let delta = u64::try_from(duration.as_micros() + u128::from(duration.subsec_nanos() % 1_000 != 0)).map_err(|_| {
-            Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The witnessed deadline duration exceeds the timestamp range")
-        })?;
-        logkeeper_contract::arm_deadline(Some(now.upper().0), delta).map(|micros| Self(Timestamp(micros))).ok_or_else(|| {
+        rtdb_value::lapse::arm(now.upper(), duration).map(Self).ok_or_else(|| {
             Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The witnessed deadline exceeds the timestamp range")
         })
     }
@@ -398,9 +395,7 @@ impl KeeperTime {
         let faulty = seat.log.verifier.replication().clock_fault_tolerance();
         let Some((lower, raw)) = seat.witnessed.latest_pending_under(faulty, policy) else { return };
         let mut retained = self.retained.lock();
-        if !matches!(*retained, Some((previous, floor)) if floor.covers(policy) && previous >= lower.as_micros()) {
-            *retained = Some((lower.as_micros(), policy));
-        }
+        retain_floor(&mut retained, lower.as_micros(), policy);
         drop(retained);
         seat.writer.observe_append_witness(local_wall_us, raw);
     }
@@ -497,12 +492,18 @@ impl KeeperTime {
 /// frame rely on, holds without refusing an honest overlapping round.
 fn advance_retained(retained: &mut Option<(i64, ClockBounds)>, span: RealTimeBounds, policy_floor: ClockBounds) -> (i64, i64) {
     let (lo, hi) = (span.earliest_end_us, span.latest_begin_us);
-    let (lower, policy) = match *retained {
-        Some((prev_lo, prev_policy)) if prev_policy.covers(policy_floor) && prev_lo > lo => (prev_lo, prev_policy),
-        _ => (lo, policy_floor),
-    };
-    *retained = Some((lower, policy));
+    let lower = retain_floor(retained, lo, policy_floor);
     (lower, hi.max(lower))
+}
+
+/// Append and round observations share one drift rule. Keep the provenance
+/// of the winning floor, including a covering older policy on an exact tie.
+fn retain_floor(retained: &mut Option<(i64, ClockBounds)>, fresh: i64, policy: ClockBounds) -> i64 {
+    let prior = (*retained).filter(|(_, prior_policy)| prior_policy.covers(policy));
+    let lower = logkeeper_contract::meet_floor(prior.map(|(lo, _)| lo), Some(fresh))
+        .expect("a fresh floor is present");
+    *retained = prior.filter(|(lo, _)| *lo == lower).or(Some((lower, policy)));
+    lower
 }
 
 pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
@@ -592,6 +593,17 @@ mod tests {
         assert!(pending.elapsed_us().is_err());
         *replacement.0.lock().unwrap() = Some(Duration::from_nanos(1001));
         assert_eq!(fresh.elapsed_us().unwrap(), 2);
+    }
+
+    #[test]
+    fn retained_floor_keeps_covering_ties_and_forgets_incomparable_policies() {
+        let a = ClockBounds::new(3_000_000, 3_000_000, 500).unwrap();
+        let b = ClockBounds::new(2_000_000, 4_000_000, 500).unwrap();
+        let mut retained = Some((9, a));
+        assert_eq!(retain_floor(&mut retained, 9, ClockBounds::EXACT), 9);
+        assert_eq!(retained, Some((9, a)));
+        assert_eq!(retain_floor(&mut retained, 2, b), 2);
+        assert_eq!(retained, Some((2, b)));
     }
 
     #[test]

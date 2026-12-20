@@ -82,12 +82,30 @@ impl DeliveryDeadline {
         monotonic: Arc<dyn Monotonic>,
     ) -> Self {
         let delta = until.saturating_duration_since(now);
+        // A wall step can mask suspension. Without a representable boot
+        // deadline the holder starts expired, even if the probe recovers.
+        let through_suspend = Self::suspend_cutoff(monotonic.as_ref(), delta);
         Self {
-            instant: until,
+            instant: if through_suspend.is_some() { until } else { now },
             wall: wall.map(|(w, clock)| (w.saturating_add(delta), clock)),
-            through_suspend: Self::suspend_cutoff(monotonic.as_ref(), delta),
+            through_suspend,
             monotonic,
         }
+    }
+
+    /// The grant check may have suspended. Shorten every original arm
+    /// without sampling a new boot origin. Round a wall trim outwards.
+    fn after_check(mut self, until: Option<Tick>) -> Option<Self> {
+        if let Some(until) = until.filter(|end| *end < self.instant) {
+            let trim = self.instant.checked_duration_since(until)?;
+            self.instant = until;
+            self.through_suspend = Some(self.through_suspend?.checked_sub(trim)?);
+            if let Some((end, _)) = &mut self.wall {
+                let micros = u64::try_from(trim.as_nanos().div_ceil(1_000)).ok()?;
+                *end = end.checked_sub(Duration::from_micros(micros))?;
+            }
+        }
+        self.is_live().then_some(self)
     }
 
     /// Bound a transport by the allowance at one original clock sample.
@@ -175,16 +193,18 @@ impl DeliveryDeadline {
         }
     }
 
+    /// Every constraint on this grant must also constrain the proposed
+    /// window. An extra arm on the proposal can only shorten it.
     pub fn covers(&self, other: &Self) -> bool {
         let wall_ok = match (&self.wall, &other.wall) {
             (Some((a, _)), Some((b, _))) => a >= b,
-            (Some(_), None) | (None, None) => true,
-            (None, Some(_)) => false,
+            (None, _) => true,
+            (Some(_), None) => false,
         };
         let suspend_ok = match (self.through_suspend, other.through_suspend) {
             (Some(a), Some(b)) => a >= b,
-            (Some(_), None) | (None, None) => true,
-            (None, Some(_)) => false,
+            (None, _) => true,
+            (Some(_), None) => false,
         };
         self.instant >= other.instant && wall_ok && suspend_ok
     }
@@ -449,7 +469,8 @@ impl PlaintextView {
             if cutoff <= now {
                 return Err(expired());
             }
-            let sampled = DeliveryDeadline::sampled(now, wall.clone(), cutoff, Arc::clone(&self.monotonic));
+            let sampled = DeliveryDeadline::sampled(now, wall, cutoff, Arc::clone(&self.monotonic));
+            if !sampled.is_live() { return Err(expired()); }
             let cached = unit.expires.lock().clone();
             let expires = match cached
                 .filter(|expires| expires.is_live() && expires.instant > now.saturating_add(Duration::from_secs(1)))
@@ -463,9 +484,7 @@ impl PlaintextView {
                         res = check => res?,
                         () = self.monotonic.sleep_until(cutoff) => return Err(expired()),
                     };
-                    let cutoff = until.map_or(sampled, |until| {
-                        DeliveryDeadline::sampled(now, wall, until.min(cutoff), Arc::clone(&self.monotonic))
-                    });
+                    let cutoff = sampled.after_check(until).ok_or_else(expired)?;
                     if let Some(held) = held {
                         holds.push(held);
                     } else {
@@ -817,6 +836,14 @@ mod tests {
         let wall = Arc::clone(det.effects().wall());
         det.block_on(async move {
             let window = DeliveryDeadline::answer_window(Arc::clone(&monotonic), wall);
+            let mut fewer = window.clone();
+            fewer.wall = None;
+            assert!(fewer.covers(&window));
+            assert!(!window.covers(&fewer));
+            let mut other = window.clone();
+            other.through_suspend = None;
+            assert!(!other.covers(&fewer) && !fewer.covers(&other));
+            assert!(window.covers(&other.earlier(&fewer)));
             let almost = monotonic.now().saturating_add(GRANT_WINDOW - Duration::from_millis(1));
             monotonic.sleep_until(almost).await;
             assert!(window.is_live());
@@ -852,6 +879,9 @@ mod tests {
         let now = monotonic.now();
         let window = DeliveryDeadline::sampled(now, None, now.saturating_add(GRANT_WINDOW), Arc::clone(&monotonic));
         assert!(window.is_live());
+        suspending.suspended_ms.store(5_000, Ordering::SeqCst);
+        assert!(window.clone().after_check(Some(now.saturating_add(Duration::from_secs(5)))).is_none());
+        assert!(window.clone().after_check(Some(now.saturating_add(Duration::from_secs(6)))).is_some());
         suspending.suspended_ms.store(u64::try_from(GRANT_WINDOW.as_millis()).unwrap(), Ordering::SeqCst);
         assert!(monotonic.now() < window.instant(), "the scheduling clock did not move");
         assert!(!window.is_live(), "the suspend closed the window");
@@ -912,6 +942,10 @@ mod tests {
         let blind: Arc<dyn Monotonic> =
             Arc::new(Suspending { ticks, suspended_ms: AtomicU64::new(0), counts_suspend: false });
         assert!(DeliveryDeadline::relayed(&wire, &RelayAnchor::sample(blind.as_ref()), Arc::clone(&blind)).is_none());
+        let missing = RelayAnchor::sample(blind.as_ref());
+        assert!(DeliveryDeadline::relayed(&wire, &missing, Arc::clone(&monotonic)).is_none());
+        let tick = blind.now();
+        assert!(!DeliveryDeadline::sampled(tick, None, tick.saturating_add(GRANT_WINDOW), Arc::clone(&blind)).is_live());
         assert!(DeliveryDeadline::relayed_window(blind).is_none());
     }
 

@@ -157,6 +157,30 @@ theorem keeperAdvance_bounds {retained : Option Int} {lo hi b₀ e₀ b e : Int}
   exact le_trans (meet.2 hi rfl) (le_max_left _ _)
 
 open Logkeeper.WitnessedTime in
+/-- The origin handed to a relay or an empty Head starts after the request,
+even when the winning retained floor came from an earlier opening. The hull
+alone only bounds the earlier start. Delivery must follow both finishes. -/
+theorem keeperAdvance_request_bounds {retained : Option Int} {lo hi b₀ e₀ b e request delivered : Int}
+    (hr : canon.Bounds ⟨retained, none⟩ b₀ e₀) (hf : canon.Bounds ⟨some lo, some hi⟩ b e)
+    (fresh : request ≤ b) (oldDone : e₀ ≤ delivered) (done : e ≤ delivered) :
+    canon.Bounds ⟨some (keeperAdvance retained lo hi).1, some (keeperAdvance retained lo hi).2⟩
+      request delivered := by
+  have hull := keeperAdvance_bounds hr hf
+  rw [canon_bounds, Witness.bounds_iff] at hull hf ⊢
+  refine ⟨fun lower eq => le_trans (hull.1 lower eq) (max_le oldDone done), ?_⟩
+  intro upper eq
+  obtain rfl := Option.some.inj eq
+  exact le_trans fresh (le_trans (hf.2 hi rfl) (le_max_left _ _))
+
+open Logkeeper.WitnessedTime in
+/-- A retained ceiling would let a post-publication request arm from time 2
+even though the request began at 9. Drift keeps only the old floor. -/
+theorem retained_ceiling_cannot_arm_new_request :
+    ¬ canon.Bounds ⟨some 1, some 2⟩ 9 10 ∧ keeperAdvance (some 1) 9 10 = (9, 10) := by
+  rw [canon_bounds]
+  decide
+
+open Logkeeper.WitnessedTime in
 /-- Where the refusing rule answered, the total rule answers the same. -/
 theorem keeperAdvance_extends {retained : Option Int} {lo hi m h : Int}
     (hok : Overlap.rtdbAdvance retained lo hi = some (m, h)) : keeperAdvance retained lo hi = (m, h) := by

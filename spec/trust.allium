@@ -908,3 +908,6 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Data Submit and Publish, Native Transact and SQL writes each record the provenance of the Permit that admitted them; only a node outside any cell, which has no grant-root stream, records none.
 -- The grant-root set carries every terminal principal revocation Control has accepted, in canonical principal order, and never removes or replaces a carried row.
 -- Control carries its accepted revocation snapshot into the grant-root stream after each revocation it records and at start, so data hosts observe the same terminal revocations in the snapshot they already read.
+
+-- Relay certificate admission requires a continuous suspend count from before request send through judgment.
+-- A later boot reading cannot reconstruct a missing start and wall time never replaces it.

@@ -941,3 +941,8 @@ invariant DeclaredLossCoversSuffix {
 -- Round duration in microseconds rounds upward before Logkeeper rate inflation.
 -- A restart destroys the in-flight timer and requires a fresh challenge.
 -- Logkeeper authenticates the response against the issued nonce and scope before RTDB strengthens the same signed answers under the requested floor.
+-- Both append and online observations retain only the larger compatible floor, keeping its policy on a tie.
+-- A prior policy must cover the entire requested policy or the old floor is forgotten.
+-- The fresh ceiling rises to the merged floor when necessary and never comes from a retained ceiling.
+-- A request may use that ceiling only when it preceded the fresh round and consumes the result after both observations.
+-- A deadline arms by Lease.grant with outward microsecond rounding and refuses overflow.
