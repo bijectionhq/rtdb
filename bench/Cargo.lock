@@ -2295,7 +2295,7 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e90e118974d691c90fff1e964ae49e71fa2a5d44#e90e118974d691c90fff1e964ae49e71fa2a5d44"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=add72d64d4d19f8c546826d79257f2a90e47c287#add72d64d4d19f8c546826d79257f2a90e47c287"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
@@ -2415,11 +2415,10 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e90e118974d691c90fff1e964ae49e71fa2a5d44#e90e118974d691c90fff1e964ae49e71fa2a5d44"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=add72d64d4d19f8c546826d79257f2a90e47c287#add72d64d4d19f8c546826d79257f2a90e47c287"
 dependencies = [
  "bytes",
  "futures",
- "getrandom 0.4.3",
  "logkeeper-contract",
  "logkeeper-law",
  "logkeeper-net",
@@ -2434,21 +2433,24 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e90e118974d691c90fff1e964ae49e71fa2a5d44#e90e118974d691c90fff1e964ae49e71fa2a5d44"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=add72d64d4d19f8c546826d79257f2a90e47c287#add72d64d4d19f8c546826d79257f2a90e47c287"
 dependencies = [
  "bytes",
  "ed25519-dalek",
+ "getrandom 0.4.3",
+ "libc",
  "logkeeper-law",
  "ring",
  "serde",
  "sha2 0.10.9",
+ "tokio",
  "zeroize",
 ]
 
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e90e118974d691c90fff1e964ae49e71fa2a5d44#e90e118974d691c90fff1e964ae49e71fa2a5d44"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=add72d64d4d19f8c546826d79257f2a90e47c287#add72d64d4d19f8c546826d79257f2a90e47c287"
 dependencies = [
  "crc32fast",
  "getrandom 0.4.3",
@@ -2463,12 +2465,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e90e118974d691c90fff1e964ae49e71fa2a5d44#e90e118974d691c90fff1e964ae49e71fa2a5d44"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=add72d64d4d19f8c546826d79257f2a90e47c287#add72d64d4d19f8c546826d79257f2a90e47c287"
 
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e90e118974d691c90fff1e964ae49e71fa2a5d44#e90e118974d691c90fff1e964ae49e71fa2a5d44"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=add72d64d4d19f8c546826d79257f2a90e47c287#add72d64d4d19f8c546826d79257f2a90e47c287"
 dependencies = [
  "aws-sdk-s3",
  "bytes",
@@ -2489,7 +2491,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e90e118974d691c90fff1e964ae49e71fa2a5d44#e90e118974d691c90fff1e964ae49e71fa2a5d44"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=add72d64d4d19f8c546826d79257f2a90e47c287#add72d64d4d19f8c546826d79257f2a90e47c287"
 dependencies = [
  "bytes",
  "logkeeper-contract",
@@ -3319,6 +3321,7 @@ dependencies = [
  "bcrypt",
  "bytes",
  "jsonwebtoken",
+ "logkeeper-contract",
  "rand_core 0.6.4",
  "rtdb-budget",
  "rtdb-crypto",
@@ -3347,6 +3350,7 @@ dependencies = [
  "bytes",
  "chrono",
  "http",
+ "logkeeper-contract",
  "quick-xml",
  "rtdb-blob",
  "rtdb-crypto",
@@ -3369,6 +3373,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "logkeeper-contract",
  "logkeeper-proto",
  "parking_lot",
  "rtdb-budget",
@@ -3692,6 +3697,7 @@ name = "rtdb-delivery"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "logkeeper-contract",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
@@ -3764,7 +3770,7 @@ name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
  "libc",
- "rtdb-crypto",
+ "logkeeper-contract",
  "rtdb-value",
  "tokio",
 ]
@@ -3843,6 +3849,7 @@ dependencies = [
  "arrow-cast",
  "arrow-ord",
  "arrow-schema",
+ "logkeeper-contract",
  "parking_lot",
  "regex",
  "rtdb-budget",
@@ -3880,6 +3887,7 @@ dependencies = [
  "futures",
  "hmac 0.12.1",
  "http",
+ "logkeeper-contract",
  "prost",
  "rtdb-auth",
  "rtdb-budget",
@@ -4010,6 +4018,7 @@ dependencies = [
  "bytes",
  "chrono",
  "http",
+ "logkeeper-contract",
  "rtdb-blob",
  "rtdb-effects",
  "rtdb-outbound",
@@ -4050,6 +4059,7 @@ dependencies = [
  "http",
  "http-body",
  "hyper-util",
+ "logkeeper-contract",
  "prost",
  "rtdb-adapter-api",
  "rtdb-auth",
@@ -4181,6 +4191,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
+ "logkeeper-contract",
  "parking_lot",
  "rcgen",
  "rtdb-crypto",
@@ -4213,6 +4224,7 @@ dependencies = [
  "aws-smithy-runtime-api",
  "base64 0.22.1",
  "http",
+ "logkeeper-contract",
  "logkeeper-net",
  "quick-xml",
  "rtdb-blob",
@@ -4296,6 +4308,7 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "bigdecimal",
+ "logkeeper-contract",
  "num-bigint",
  "num-traits",
  "regex",
@@ -4381,6 +4394,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "logkeeper-contract",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
@@ -4425,6 +4439,7 @@ dependencies = [
  "bytes",
  "futures",
  "http",
+ "logkeeper-contract",
  "prost",
  "rtdb-auth",
  "rtdb-budget",
@@ -4454,6 +4469,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "logkeeper-contract",
+ "logkeeper-net",
  "logkeeper-proto",
  "parking_lot",
  "rtdb-crypto",
@@ -4493,6 +4510,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "logkeeper-contract",
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-net",
@@ -4532,6 +4550,7 @@ dependencies = [
  "arrow-schema",
  "base64 0.22.1",
  "bytes",
+ "logkeeper-contract",
  "memmap2",
  "rtdb-auth",
  "rtdb-budget",
@@ -4602,6 +4621,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "logkeeper-contract",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
@@ -4641,6 +4661,7 @@ dependencies = [
  "arrow-schema",
  "async-lock",
  "async-trait",
+ "logkeeper-contract",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
@@ -4693,6 +4714,7 @@ dependencies = [
  "bytes",
  "crc32fast",
  "fs2",
+ "logkeeper-contract",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
@@ -4794,6 +4816,7 @@ dependencies = [
  "aws-sdk-s3",
  "base64 0.22.1",
  "bytes",
+ "logkeeper-contract",
  "logkeeper-net",
  "logkeeper-proto",
  "rtdb-blob",
@@ -4814,6 +4837,7 @@ name = "rtdb-scratch"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "logkeeper-contract",
  "rtdb-crypto",
  "rtdb-effects",
  "rtdb-layout",
@@ -4828,6 +4852,7 @@ name = "rtdb-seal"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "logkeeper-contract",
  "rtdb-crypto",
  "rtdb-effects",
  "rtdb-layout",
@@ -4849,6 +4874,7 @@ dependencies = [
  "base64 0.22.1",
  "ciborium",
  "futures",
+ "logkeeper-contract",
  "parking_lot",
  "rtdb-auth",
  "rtdb-budget",
@@ -4992,6 +5018,7 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
+ "logkeeper-contract",
  "minicbor",
  "rtdb-crypto",
  "rtdb-domain",
@@ -5086,6 +5113,7 @@ dependencies = [
  "futures",
  "keyhome",
  "libc",
+ "logkeeper-contract",
  "logkeeper-proto",
  "lz4_flex",
  "memmap2",
