@@ -233,7 +233,7 @@ impl SegmentCompactor {
         if rtdb_effects::buggify!("maintenance.merge.yield_before_publish", 120_000) {
             self.monotonic.yield_now().await;
         }
-        self.publish_outputs(job, &entry, outputs, cancellation).await
+        self.publish_outputs(job, &entry, outputs, basis.stats_seed(), cancellation).await
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,

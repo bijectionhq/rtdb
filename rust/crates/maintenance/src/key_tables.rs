@@ -16,7 +16,7 @@ use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::index::{FileSection, file_section, read_section};
 use rtdb_index::section::IndexDelta;
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
-use rtdb_value::id::Iid;
+use rtdb_value::id::{Iid, StatsSeed};
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
 use rtdb_unit_store::allocation::ObjectAllocator;
@@ -28,6 +28,7 @@ impl SegmentCompactor {
         job: &CompactionJob,
         entry: &TableEntry,
         outputs: Vec<MergeOutput>,
+        stats_seed: StatsSeed,
         cancellation: &CancellationToken,
     ) -> Result<PublishRecord> {
         let primary_recency = match job.recency_mode {
@@ -75,7 +76,7 @@ impl SegmentCompactor {
                 &job.table,
                 target,
                 &self.memory,
-                snapshot.stats_seed(),
+                stats_seed,
                 cancellation,
             )?;
             if cancellation.is_cancelled() {
