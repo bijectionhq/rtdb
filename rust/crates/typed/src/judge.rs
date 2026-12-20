@@ -811,11 +811,12 @@ pub fn held_copy(
 ) -> Row {
     use rtdb_value::unit_digest::GenerationUnit;
     let mut digest = Sha256::new();
-    digest.update(b"rtdb.typed.v1/held\0");
+    digest.update(b"rtdb.typed.v2/held\0");
     for part in [hold.id.as_slice(), source.table.to_string().as_bytes(), &image.place, &image.id] {
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part);
     }
+    digest.update(image.valid.from.to_be_bytes());
     digest.update(source.version.system_from.0.to_be_bytes());
     digest.update(source.version.version.to_be_bytes());
     digest.update(source.version.ordinal.to_be_bytes());

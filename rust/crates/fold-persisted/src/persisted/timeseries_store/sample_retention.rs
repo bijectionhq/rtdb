@@ -28,6 +28,52 @@ impl InstantSeriesManifest {
         Ok(live)
     }
 
+    /// Legal holds read retained history, including masked starts (but
+    /// never already erased data). A block outlives its feed interval.
+    pub fn retained_samples(
+        &self, units: &BTreeSet<Vec<u8>>, closed: impl Fn(&UnitDigest) -> bool, admission: &mut rtdb_catalog::Admission,
+    ) -> Result<Vec<(Version, InstantSeriesKey, u64, Sample)>> {
+        use rtdb_typed::instant::Op;
+        let selected = |sample: &Sample| !sample.units.is_disjoint(units) && !sample.is_erased(&closed);
+        let mut found = Vec::new();
+        let mut blocks = BTreeMap::new();
+        for (key, store) in &self.series {
+            for block in store.blocks() {
+                admission.charge(block.encoded_bytes.saturating_mul(3)
+                    .saturating_add((block.row_count as u64).saturating_mul(256)))?;
+                for sample in block.checked_samples()?.into_iter().filter(&selected) {
+                    admission.charge(2 * (128 + key.place.len() + key.series_id.len()) as u64)?;
+                    let address = (block.created_at, key.clone(), sample.at_micros);
+                    if blocks.insert(address, found.len()).is_some() {
+                        return Err(invalid("Duplicate retained series start at one version"));
+                    }
+                    found.push((block.created_at, key.clone(), 0, sample));
+                }
+            }
+        }
+        // Only the last Put of a surviving start is represented by its
+        // block. Earlier identical Puts still have distinct edit identities.
+        for (&version, edits) in &self.events {
+            for (ordinal, edit) in edits.iter().rev() {
+                let Op::Put(sample) = &edit.op else { continue };
+                if !selected(sample) { continue; }
+                let bytes = sample.units.iter().fold(256 + edit.place.len() + edit.series_id.len()
+                    + sample.value.len() + sample.label.len(), |sum, unit| sum.saturating_add(64 + unit.len()));
+                admission.charge(bytes as u64)?;
+                let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+                if let Some(index) = blocks.remove(&(version, key.clone(), sample.at_micros)) {
+                    if &found[index].3 != sample {
+                        return Err(invalid("Retained series event disagrees with its block"));
+                    }
+                    continue;
+                }
+                let ordinal = ordinal.checked_add(1).ok_or_else(|| invalid("Series hold ordinal overflow"))?;
+                found.push((version, key, ordinal, sample.clone()));
+            }
+        }
+        Ok(found)
+    }
+
     pub fn rewrite_excluding(&self, closed: &BTreeSet<UnitDigest>) -> Result<Self> {
         if closed.is_empty() { return Ok(self.clone()); }
         let mut next = self.retain_samples(|sample| !sample.is_erased(|unit| closed.contains(unit)))?;
@@ -122,6 +168,48 @@ mod tests {
                 units: [vec![byte; 8], vec![99; 8]].into(),
             }),
         }
+    }
+
+    #[test]
+    fn held_series_history_unifies_blocks_with_events_and_keeps_each_distinct_put() -> Result<()> {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_typed::{judge::held_copy, submit::{Hold, HoldAt}};
+        use rtdb_value::coord::DatabaseId;
+
+        let first = put(1, 1);
+        let mut history = InstantSeriesManifest::replay(&[
+            InstantSeriesDelta::Transaction {
+                version: Version(1), registrations: vec![first.table.table_ref()],
+                edits: vec![first.clone(), first.clone(), put(2, 1), put(3, 2)], closed_units: Default::default(),
+            },
+            InstantSeriesDelta::Transaction {
+                version: Version(2), registrations: vec![], edits: vec![put(1, 3)], closed_units: Default::default(),
+            },
+        ])?;
+        let mut admission = rtdb_catalog::Admission::read(&MemoryBudget::new(1 << 20))?;
+        let units = [vec![99; 8]].into();
+        let held = history.retained_samples(&units, |unit| *unit == UnitDigest::of(&[2; 8]), &mut admission)?;
+        assert_eq!(held.len(), 4);
+        let hold = Hold { id: vec![4], at: HoldAt::Source };
+        let mut ids = std::collections::BTreeSet::new();
+        for (version, key, ordinal, sample) in held {
+            let item = sample.hold_version(&first.table, &key.place, &key.series_id, version.0, ordinal,
+                DatabaseId([7; 16]), Some("label".into())).unwrap();
+            let row = item.source.row.as_ref().unwrap();
+            assert_eq!(row.valid.from, sample.at_micros);
+            assert_eq!(row.units, sample.units);
+            let copy = held_copy(&hold, &item.source, row, &units, Some(item.database));
+            assert!(ids.insert(copy.id));
+        }
+        // The feed may forget the earlier same-turn Put. The retracted
+        // block at version one still belongs to this retained history.
+        history.compact_through(Version(2));
+        let retained = history.retained_samples(&[vec![1; 8]].into(), |_| false, &mut admission)?;
+        assert_eq!(retained.len(), 2);
+        let mut corrupt = history;
+        corrupt.series.values_mut().next().unwrap().blocks[0].row_count += 1;
+        assert!(corrupt.retained_samples(&units, |_| false, &mut admission).is_err());
+        Ok(())
     }
 
     #[test]

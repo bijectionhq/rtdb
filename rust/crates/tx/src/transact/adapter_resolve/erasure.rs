@@ -85,6 +85,24 @@ pub async fn retained_hold_versions(
         }).await?;
         versions.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
     }
+    // The fence visits the issuer too. A native sample has no primary
+    // history or unit posting and must never lower to Write::Erase.
+    let masks = head.snapshot().lineage_erasures();
+    for (version, key, ordinal, sample) in head.meta.instant_series()
+        .retained_samples(units, |unit| masks.closes(&unit.0), admission)?
+    {
+        let table = TableName::new(&key.table.schema, &key.table.table).ok_or_else(fenced)?;
+        let branch = head.meta.definition_at_version(&key.table, version)
+            .filter(|branch| !branch.dropped).ok_or_else(fenced)?;
+        let label = branch.visibility.as_ref().map(|rule| rule.column.clone());
+        // Ancestors are nearest first. Stop at the first fork that
+        // excludes this version, including a rewind below an older fork.
+        let writer = head.meta.ancestors().iter().take_while(|ancestor| version.0 <= ancestor.forked_at)
+            .last().map_or_else(|| head.meta.head().basis.database_id(), |ancestor| ancestor.database_id);
+        let held = sample.hold_version(&table, &key.place, &key.series_id, version.0, ordinal, DatabaseId(writer), label)
+            .ok_or_else(fenced)?;
+        versions.push(held);
+    }
     Ok(versions)
 }
 

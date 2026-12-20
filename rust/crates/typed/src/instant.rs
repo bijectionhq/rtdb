@@ -16,6 +16,41 @@ pub struct Sample {
     pub units: BTreeSet<Vec<u8>>,
 }
 
+impl Sample {
+    pub(crate) fn into_row(self, place: Vec<u8>, id: Vec<u8>) -> crate::model::Row {
+        use crate::model::{Row, ValidTime, Value};
+        Row {
+            id, place, units: self.units,
+            valid: ValidTime { from: self.at_micros, to: self.at_micros.checked_add(1) }, expires: self.expires_micros,
+            columns: BTreeMap::from([
+                ("accepted_micros".into(), self.accepted_micros.map_or(Value::Null, Value::Int64)),
+                ("value".into(), Value::Binary(self.value)),
+                ("label".into(), Value::Binary(self.label)),
+            ]),
+        }
+    }
+
+    /// The family fence captures native images, including the issuer's.
+    /// Never manufacture a primary-row erase for a series address.
+    pub fn hold_version(
+        &self, table: &TableName, place: &[u8], id: &[u8], version: u64, ordinal: u64,
+        database: rtdb_value::coord::DatabaseId, label_column: Option<String>,
+    ) -> Option<crate::submit::FamilyHoldVersion> {
+        use crate::submit::{FamilyHoldVersion, UnitVersion, VersionAt};
+        let system_from = rtdb_value::timestamp::Timestamp(self.accepted_micros?);
+        let row = self.clone().into_row(place.to_vec(), id.to_vec());
+        let mut key = row.key();
+        key.extend_from_slice(&self.at_micros.to_be_bytes());
+        Some(FamilyHoldVersion {
+            source: UnitVersion {
+                table: table.clone(), key, version: VersionAt { system_from, version, ordinal },
+                units: row.units.clone(), row: Some(row), origin: version,
+            },
+            database, label_column, presence: Default::default(),
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Op {
     Put(Sample),

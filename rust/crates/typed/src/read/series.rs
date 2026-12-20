@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     filter::{Keyset, ValidSelect},
     instant::{Reduction, Sample},
-    model::{Row, ValidTime, Value, PLACE},
+    model::{Row, Value, PLACE},
     query::{Answer, Query, Shape, effective_limit},
     recorded_answer::AnswerErasure,
 };
@@ -72,15 +72,7 @@ pub fn select(
         for at in selected_times(&live, query.predicate.valid) {
             let (version, sample) = live.remove(&at).expect("selected sample");
             budget.charge((256 + place.len() + id.len() + sample.label.len() + sample.value.len()) as u64)?;
-            let row = Row {
-                id: id.clone(), place: place.clone(), units: sample.units,
-                valid: ValidTime { from: at, to: at.checked_add(1) }, expires: sample.expires_micros,
-                columns: BTreeMap::from([
-                    ("accepted_micros".into(), sample.accepted_micros.map_or(Value::Null, Value::Int64)),
-                    ("value".into(), Value::Binary(sample.value)),
-                    ("label".into(), Value::Binary(sample.label)),
-                ]),
-            };
+            let row = sample.into_row(place.clone(), id.clone());
             erasure.add_units(&row, budget)?;
             digest.update(bincode::serialize(&(version.0, &row)).map_err(|_| invalid_predicate("Invalid series row"))?);
             let origin = if version.0 == 0 { AdapterOrigin::Staged }
@@ -149,7 +141,7 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::Predicate, instant::{Edit, Op}, model::TableName, workspace::Workspace};
+    use crate::{filter::Predicate, instant::{Edit, Op}, model::{TableName, ValidTime}, workspace::Workspace};
     use rtdb_value::coord::{Cut, TimedCut};
 
     fn sample(at: i64) -> Sample {

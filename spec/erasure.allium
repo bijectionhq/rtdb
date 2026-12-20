@@ -609,7 +609,11 @@ entity ReceiptOfAnErase {
 -- A pending private rewind supplies its base's registered retained root without waiting for exposure or its restorer.
 -- Undone versions use their incarnation's definitions and the current lineage masks.
 -- Missing cuts, predecessor roots, member registry, owner coverage, retained definitions or restore-chain evidence refuse before masking.
--- A held copy's key is the digest of the hold, the source table, row and version, and the writer database, so a re-put is idempotent.
+-- Native series capture includes retained blocks even after retraction or expiry, and retained Put events superseded within a transaction.
+-- A surviving block sample and its final Put are one image. Its ordinal is zero. Other Puts keep their original edit ordinal plus one.
+-- Any previously closed attachment excludes the whole sample. A newly closing attachment triggers capture before purge.
+-- The family fence also captures the issuer's native samples. No primary-row erase is emitted for their addresses.
+-- A held copy's key binds the hold, source table, place, id, valid start, version with ordinal and writer database when supplied.
 -- An inherited version shared across several cuts or forks contributes one copy, and versions written independently on sibling forks retain distinct identities.
 -- Capture requires read authority over the source version.
 -- The canonical image preserves the original row, including all its units.
