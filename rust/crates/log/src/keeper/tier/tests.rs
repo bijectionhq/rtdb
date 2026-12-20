@@ -1279,7 +1279,7 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     fn plain_batch<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
         self.inner.plain_batch(segment, at)
     }
-    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::RecoveryBound>> {
+    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
         self.inner.recovery_bound(segment, held)
     }
     fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
@@ -1356,7 +1356,7 @@ impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
     fn plain_batch<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
         self.inner.plain_batch(segment, at)
     }
-    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::RecoveryBound>> {
+    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
         self.inner.recovery_bound(segment, held)
     }
     fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {

@@ -1485,6 +1485,7 @@ rule TerminalSealWritesEvidenceBeforeEnd {
 rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- Equivocation aborts an act before any End seal, records create-only QuarantineEvidenceRecord, and marks Standing quarantined.
     -- ClearQuarantine verifies the held batch's recovery bound and installs its continuing direct-roll successor without opening a writer while quarantined, then clears quarantine in Standing so the next wake seats normally.
+    -- Logkeeper returns the exact supplied seal on corroboration, and its last position alone supplies the verified bound.
     when: QuarantineCleared(db)
     requires: db.standing != ended
 

@@ -18,10 +18,10 @@ impl Seats {
     pub async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
         let verified = self.own.segments.recovery_bound(&segment, &held).await.map_err(log_error)?;
-        if verified.through != held.last || !verified.seal.reseals(&held) {
+        if verified != held {
             return Err(corrupt());
         }
-        Ok(verified.through.0)
+        Ok(verified.last.0)
     }
 
     /// Installs the exact successor of the held batch `seal` of `db`'s quarantined segment, verified through

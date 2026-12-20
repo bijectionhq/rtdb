@@ -3726,7 +3726,7 @@ mod tests {
             unimplemented!("clock-only witness test harness")
         }
         fn recovery_bound<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::BatchSeal)
-            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::RecoveryBound>> {
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
             unimplemented!("clock-only witness test harness")
         }
         fn stamp<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)

@@ -1903,7 +1903,7 @@ mod tests {
         use std::sync::atomic::AtomicI64;
 
         use futures::{FutureExt, poll};
-        use logkeeper_contract::{Member, Page, PlainBatch, Query, QuorumFenceOutcome, RecoveryBound, Scope, Stamps};
+        use logkeeper_contract::{Member, Page, PlainBatch, Query, QuorumFenceOutcome, Scope, Stamps};
         use tokio::sync::Semaphore;
 
         use super::*;
@@ -1946,7 +1946,7 @@ mod tests {
             fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<PlainBatch>> {
                 self.inner.plain_batch(segment, at)
             }
-            fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal) -> BoxFuture<'a, ReadResult<RecoveryBound>> {
+            fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal) -> BoxFuture<'a, ReadResult<BatchSeal>> {
                 self.inner.recovery_bound(segment, held)
             }
             fn stamp<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Stamps>> {

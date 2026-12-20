@@ -531,7 +531,7 @@ impl SegmentReads for Hooked {
     fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
         SegmentReads::seal_holding(&*self.inner, segment, at)
     }
-    fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal) -> BoxFuture<'a, ReadResult<logkeeper_contract::RecoveryBound>> {
+    fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal) -> BoxFuture<'a, ReadResult<logkeeper_contract::BatchSeal>> {
         SegmentReads::recovery_bound(&*self.inner, segment, held)
     }
     /// Faulted as [`LogCall::Query`], one round of every member, as Logkeeper's `FaultLog` faults it.
