@@ -73,6 +73,9 @@
 -- Preparation leaves the retained lower bound unchanged until ordered consumption.
 -- A fenced, uncertain or replaced stand or an interval below the retained lower bound requires fresh evidence.
 -- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.
+-- KeeperTime meets the verified directional end floor with the policy-covered retained floor before raising the start ceiling to that maximum if necessary.
+-- A wide quorum can cross these directions without contradiction.
+-- Missing or invalid rounds supply no new answer.
 -- Every verified live clock round keeps pure keeper-signed bounds, exact caller policy floor, and fleet effective bounds strictly separate.
 -- Online cluster consistency checks each answering keeper's pure signed skew bounds under the effective monotonic rate bound before applying any wider caller policy floor per answer.
 -- Idle time sampling verifies every stamp's committed chain against the seated segment before recording keeper-signed bounds into the monotone fleet envelope, keeping the required per-answer policy floor separate from observed fleet bounds.

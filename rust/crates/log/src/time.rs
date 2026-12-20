@@ -409,7 +409,7 @@ impl KeeperTime {
 
     /// Consume evidence only on its original live seat and segment, re-applying the active
     /// policy floor so any stricter clock policy installed after preparation governs the witness.
-    /// A concurrent lower bound beyond the interval requires another fresh round.
+    /// A concurrent lower bound survives the meet, even beyond the fresh ceiling.
     pub fn consume(&self, sample: PreparedWitness) -> Option<Witnessed> {
         let seat = self.seat.as_ref()?;
         let stand = seat.stand();
@@ -475,7 +475,8 @@ impl KeeperTime {
     /// floor may pass the fresh round's ceiling; that is no clock fault, and the round is never refused for it.
     fn advance_online(&self, online: OnlineBounds) -> Result<Witnessed> {
         let bounded: BoundedInterval = online.into_bounded_interval();
-        let (lo, hi) = bounded.enclosing_interval();
+        let span = bounded.real_time();
+        let (lo, hi) = (span.earliest_end_us, span.latest_begin_us);
         let policy_floor = bounded.policy_floor();
         let (lower, upper) = advance_retained(&mut self.retained.lock(), lo, hi, policy_floor);
         Witnessed::from_verified_with_policy_and_origin(
@@ -496,7 +497,6 @@ impl KeeperTime {
 /// `lower <= upper`, which the writer's witnessed grant (`rtdb_writer` `grant_witnessed`), `time_window::check_not_before`, fork birth times and the decision
 /// frame rely on, holds without refusing an honest overlapping round.
 fn advance_retained(retained: &mut Option<(i64, ClockBounds)>, lo: i64, hi: i64, policy_floor: ClockBounds) -> (i64, i64) {
-    debug_assert!(lo <= hi, "an enclosing interval is ordered");
     let (lower, policy) = match *retained {
         Some((prev_lo, prev_policy)) if prev_policy.covers(policy_floor) && prev_lo > lo => (prev_lo, prev_policy),
         _ => (lo, policy_floor),
@@ -557,8 +557,8 @@ mod tests {
     fn an_honest_overlapping_round_is_answered_on_the_retained_floor() {
         let policy = ClockBounds::default();
         let mut retained = None;
-        assert_eq!(advance_retained(&mut retained, 1, 9, policy), (1, 9));
-        retained = Some((9, policy));
+        assert_eq!(advance_retained(&mut retained, 9, 1, policy), (9, 9));
+        assert_eq!(retained, Some((9, policy)));
         assert_eq!(advance_retained(&mut retained, 2, 2, policy), (9, 9));
         assert_eq!(retained, Some((9, policy)));
         assert_eq!(advance_retained(&mut retained, 4, 20, policy), (9, 20));

@@ -124,7 +124,7 @@ theorem armed_wait_lapses_after_its_length
   omega
 
 open Logkeeper.WitnessedTime in
-/-- `rtdb_log::time::advance_retained`, total: the retained floor survives drift and meets the fresh round's enclosing
+/-- `rtdb_log::time::advance_retained`, total: the retained floor survives drift and meets the fresh round's directional
 interval `[lo, hi]`; when the merged floor passes `hi` the ceiling rises to it, keeping `Witnessed`'s `lower ≤ upper`
 (which the writer's witnessed grant, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
 refusing `Overlap.rtdbAdvance`. -/
@@ -164,10 +164,12 @@ witnessed `(9, 1)` and is retained; `B` spans `[1, 12]` witnessed `(2, 2)`. The 
 rule answers `(9, 9)`, true of the hull `[0, 12]` (`rust/crates/log/src/time.rs`
 `an_honest_overlapping_round_is_answered_on_the_retained_floor`). -/
 theorem keeperAdvance_answers_honest_overlap :
+    keeperAdvance none 9 1 = (9, 9) ∧
+    (keeperAdvance none 1 9).1 < 8 ∧
     Overlap.rtdbAdvance (some 9) 2 2 = none ∧
     keeperAdvance (some 9) 2 2 = (9, 9) ∧
     (⟨some 9, some 9⟩ : Witness).Bounds 0 12 := by
-  refine ⟨?_, ?_, ?_⟩ <;> decide
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> decide
 
 theorem fast_keeper_witnesses_can_reach_a_future_deadline :
     let returned : Int := 100
