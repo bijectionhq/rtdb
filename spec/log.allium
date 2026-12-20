@@ -488,9 +488,13 @@ rule UnknownAppendResealsInPlace {
     -- The segments a recovery without the capability sealed onward stay with the seat until one is installed, so a cancelled or spent recovery leaves them in the installed tail.
     -- A seal which loses to a different authority deposes the writer.
     -- No RTDB append is used to establish the recovered end.
-    -- The sending stand keeps every distinct unknown claim's request identity: its pre-reply AppendExpectation on that segment (`Stand::mark_unknown_claim`, `Stand::unknown_claims`).
+    -- The sending stand keeps every distinct unknown claim's request identity: its pre-reply AppendExpectation on that segment (`Stand::mark_unknown_claim`, `Stand::retained_claims`).
     -- After the reseal installs, the claim is settled by that identity from the installed successor (Logkeeper `AppendExpectation::settle`, `law::settle_append`), and the recovered end must agree: the claim's own packet when the end covers it, exactly that end before it otherwise.
     -- A position alone is not the packet: an end through `last` over another packet withdraws the seat `Corrupted` (`Seat::install_settled`).
+    -- Verified replies enter the same retained set before the send releases its capability read guard.
+    -- The ordered owner removes a verified claim on observation.
+    -- Until then the recovery snapshot includes it even if the owner drops the reply after replacement.
+    -- A verified claim cannot settle as excluded, and even a normal roll must cover its end.
     -- An inaccessible packet leaves the opening unknown.
     -- The writer's installed Hot head anchors every intervening edge (Logkeeper InstalledCut), and the first edge alone supplies the original end.
     -- Before publishing a successor the seat settles all retained claims, rechecks authority against the exact genesis and epoch and retains intervening edges across cancellation.

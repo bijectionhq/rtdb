@@ -16,6 +16,7 @@ class LogShellTests(ShellCase):
             ("self.origin.sent_stand.mark_unknown_claim(verified.expectation());", ""),
             ("packets.len() == groups.len()", "true"),
             ("claim.max_wall_us() == ceiling", "true"),
+            ("self.origin.sent_stand.observed_reply(claim);", ""),
             ("self.prefix.push(previous);", "drop(previous);"),
             ("!observation.reply().packet().follows(previous.reply().packet(), &observation.origin.sent_stand.segment)", "false"),
             ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
@@ -1010,7 +1011,7 @@ class LogShellTests(ShellCase):
             "if segment != writer.segment().id {", ("if false {",),
         )
         self.check_rejected_replacements(
-            shell, law, "Ok(pending) => pending.await,", ("Ok(pending) => return pending.await,",), occurrences=2,
+            shell, law, "Ok(pending) => pending.outcome.await,", ("Ok(pending) => return pending.outcome.await,",), occurrences=2,
         )
         resend = "self.send_waiting_stand(at, &records, kind, max_wall_us, verifier).await"
         self.check_rejected_replacements(

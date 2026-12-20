@@ -102,6 +102,22 @@ pub struct Seat {
     rolled_without_capability: Mutex<Vec<SegmentRef>>,
 }
 
+/// Recovery may exclude an uncertain send. A verified reply already
+/// committed, even while queued behind an earlier missing reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RetainedClaim {
+    Uncertain(AppendExpectation),
+    Verified(AppendExpectation),
+}
+
+impl RetainedClaim {
+    fn expectation(self) -> AppendExpectation {
+        match self {
+            Self::Uncertain(claim) | Self::Verified(claim) => claim,
+        }
+    }
+}
+
 /// Where a seat's capability writes and the segments below it that its reads reach: one value, which a roll replaces
 /// whole, so a reader never sees a segment without the tail that leads to it.
 #[derive(Clone, Debug)]
@@ -121,7 +137,7 @@ pub struct Stand {
     /// An append whose outcome requires a fence and recovery of this segment's final end.
     unknown_seen: Arc<AtomicBool>,
     /// Distinct pre-reply identities still owed by this opening, including later pipelined packets.
-    unknown_claims: Arc<Mutex<Vec<AppendExpectation>>>,
+    retained_claims: Arc<Mutex<Vec<RetainedClaim>>>,
     /// The latest send, on the seat's lease clock, of an append a quorum acknowledged, with the clock bounds its
     /// acknowledging members signed.
     acknowledged_send: Arc<Mutex<Option<LeaseSend>>>,
@@ -214,7 +230,7 @@ impl Stand {
     ) -> Self {
         Self {
             segment, installed_head, tail, own_segments, installed, witnesses: Default::default(),
-            fence_seen: Arc::default(), unknown_seen: Arc::default(), unknown_claims: Arc::default(),
+            fence_seen: Arc::default(), unknown_seen: Arc::default(), retained_claims: Arc::default(),
             acknowledged_send: Arc::default(), undecided: Arc::default(),
         }
     }
@@ -228,7 +244,7 @@ impl Stand {
         Self {
             segment: self.segment.clone(), installed_head: self.installed_head.clone(), tail: self.tail.clone(),
             own_segments: self.own_segments.clone(), installed: self.installed, witnesses: Default::default(),
-            fence_seen: Arc::default(), unknown_seen: Arc::default(), unknown_claims: Arc::default(),
+            fence_seen: Arc::default(), unknown_seen: Arc::default(), retained_claims: Arc::default(),
             acknowledged_send: Arc::default(), undecided: Arc::default(),
         }
     }
@@ -248,15 +264,25 @@ impl Stand {
     /// Retain the original packet even when another unresolved claim starts earlier.
     pub fn mark_unknown_claim(&self, claim: AppendExpectation) {
         if claim.segment() == self.segment.id && !claim.is_empty() {
-            let mut retained = lock(&self.unknown_claims);
-            if !retained.contains(&claim) {
-                retained.push(claim);
+            let mut retained = lock(&self.retained_claims);
+            if !retained.iter().any(|entry| entry.expectation() == claim) {
+                retained.push(RetainedClaim::Uncertain(claim));
             }
         }
         self.mark_unknown();
     }
 
-    fn unknown_claims(&self) -> Vec<AppendExpectation> { lock(&self.unknown_claims).clone() }
+    /// Called under the capability read guard. Recovery takes the exclusive
+    /// guard before snapshotting, so a later drop cannot add a missing reply.
+    fn retain_verified(&self, claim: AppendExpectation) {
+        lock(&self.retained_claims).push(RetainedClaim::Verified(claim));
+    }
+
+    pub(crate) fn observed_reply(&self, claim: AppendExpectation) {
+        lock(&self.retained_claims).retain(|entry| *entry != RetainedClaim::Verified(claim));
+    }
+
+    fn retained_claims(&self) -> Vec<RetainedClaim> { lock(&self.retained_claims).clone() }
 
     pub fn fence_seen(&self) -> bool { self.fence_seen.load(Ordering::Acquire) }
 
@@ -704,7 +730,11 @@ impl Seat {
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
     ) -> Result<VerifiedAppend, VerifiedAppendError> {
-        self.append_with_ceiling_stand(at, records, kind, max_wall_us, verifier).await.1
+        let (stand, result) = self.append_with_ceiling_stand(at, records, kind, max_wall_us, verifier).await;
+        if let Ok(reply) = &result {
+            stand.observed_reply(reply.expectation());
+        }
+        result
     }
 
     pub(crate) async fn append_with_ceiling_stand(
@@ -717,7 +747,7 @@ impl Seat {
     ) -> (Arc<Stand>, Result<VerifiedAppend, VerifiedAppendError>) {
         let (sent_stand, outcome) = self.send_waiting_stand(at, &records, kind, max_wall_us, Arc::clone(&verifier)).await;
         let outcome = match outcome {
-            Ok(pending) => pending.await,
+            Ok(pending) => pending.outcome.await,
             Err(error) => Err(VerifiedAppendError::Write(error)),
         };
         match outcome {
@@ -730,7 +760,7 @@ impl Seat {
         }
         let (rolled_stand, retry) = self.send_waiting_stand(at, &records, kind, max_wall_us, verifier).await;
         let outcome = match retry {
-            Ok(pending) => pending.await,
+            Ok(pending) => pending.outcome.await,
             Err(error) => Err(VerifiedAppendError::Write(error)),
         };
         (rolled_stand, outcome)
@@ -846,12 +876,13 @@ impl Seat {
             stand: pending_stand,
             outcome: Box::pin(async move {
                 let raw = observed(&stand, pending.await);
-                if let Err(WriteError::Unknown(Unknown { cause: UnknownCause::Append })) = &raw {
+                if let Err(WriteError::Unknown(_)) = &raw {
                     stand.mark_unknown_claim(bound);
                 }
                 let verified = match raw {
                     Ok(appended) => match appended.verify(&sent_segment, &bound, verifier.as_ref()) {
                         Ok(verified) => {
+                            stand.retain_verified(bound);
                             guard.release_hold();
                             if let Some(authority) = authority
                                 && observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite)).is_err()
@@ -1046,7 +1077,7 @@ impl Seat {
     /// The head CAS preserves `epoch`. An ambiguous reseal can consume the capability, so recover it from the observed
     /// head if that head still belongs to this epoch. The CAS uses that observation and rejects a different head.
     /// The recovered end must agree with each unknown claim's settlement by request identity
-    /// ([`Stand::unknown_claims`], [`Self::install_settled`]), else the seat withdraws `Corrupted`.
+    /// ([`Stand::retained_claims`], [`Self::install_settled`]), else the seat withdraws `Corrupted`.
     pub async fn recover_append(&self, log: &DatabaseLog, from: SegmentId, epoch: u64) -> WriteResult<Option<Recovered>> {
         log.check_cell_writer().await?;
         let mut held = self.held.write().await;
@@ -1319,6 +1350,13 @@ impl Seat {
         if stand.fence_seen() || self.is_withdrawn() {
             return Err(Refusal::Fenced.into());
         }
+        if stand.retained_claims().iter().any(|entry| matches!(entry,
+            RetainedClaim::Verified(claim) if claim.last() > end))
+        {
+            stand.mark_fenced();
+            self.withdrawn.store(true, Ordering::Release);
+            return Err(Refusal::Corrupted.into());
+        }
         let mut published = lock(&self.stand);
         let mut tail = published.tail.clone();
         tail.push(published.segment.clone());
@@ -1391,13 +1429,24 @@ impl VerifiedPending {
 
     /// The exact [`Stand`] on which this append was claimed.
     pub fn stand(&self) -> &Arc<Stand> { &self.stand }
+
+    /// The seated path transfers custody to ordered observation.
+    pub(crate) fn poll_unobserved(&mut self, cx: &mut std::task::Context<'_>)
+        -> std::task::Poll<Result<VerifiedAppend, VerifiedAppendError>>
+    {
+        self.outcome.as_mut().poll(cx)
+    }
 }
 
 impl std::future::Future for VerifiedPending {
     type Output = Result<VerifiedAppend, VerifiedAppendError>;
 
     fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
-        self.outcome.as_mut().poll(cx)
+        let result = self.poll_unobserved(cx);
+        if let std::task::Poll::Ready(Ok(reply)) = &result {
+            self.stand.observed_reply(reply.expectation());
+        }
+        result
     }
 }
 
@@ -1491,7 +1540,8 @@ enum RecoveryEvidence<'a> {
 /// An inaccessible packet leaves custody on the unknown opening. A contradiction
 /// withdraws the capability. Loss never confers authority to continue writing.
 async fn settlement_agrees(log: &DatabaseLog, stand: &Stand, evidence: RecoveryEvidence<'_>) -> WriteResult<bool> {
-    for claim in stand.unknown_claims() {
+    for entry in stand.retained_claims() {
+        let claim = entry.expectation();
         let (end, settled) = match &evidence {
             RecoveryEvidence::Live(end) => (*end, claim.settle(
                 log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref(),
@@ -1508,7 +1558,8 @@ async fn settlement_agrees(log: &DatabaseLog, stand: &Stand, evidence: RecoveryE
             _ => None,
         };
         if !end_agrees(verdict, through, covered, claim.at(), claim.last(), end)
-            || (matches!(&evidence, RecoveryEvidence::Live(_)) && through.is_some())
+            || (through.is_some() && (matches!(&evidence, RecoveryEvidence::Live(_))
+                || matches!(entry, RetainedClaim::Verified(_))))
         {
             return Ok(false);
         }
@@ -3475,12 +3526,51 @@ mod tests {
             let pending = seat.send(segment.genesis.base, record(), AppendKind::Submits, verifier).await.unwrap();
             let claim = pending.expectation();
             drop(pending);
-            assert_eq!(seat.stand().unknown_claims(), vec![claim]);
+            assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Uncertain(claim)]);
             assert!(seat.stand().unknown_seen());
             assert!(!seat.has_head_lease(Q, RATE));
             assert_eq!(capacity.try_totals(), None);
             assert_eq!(seat.roll(segment.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         });
+    }
+
+    #[tokio::test]
+    async fn recovery_snapshots_a_buffered_reply_before_the_ordered_owner_drops_it() {
+        let (world, handle, capability) = hot_writer().await;
+        let db = capability.segment().db().clone();
+        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+        let log = {
+            let state = world.lock().unwrap();
+            crate::PoolLog::over(
+                rtdb_effects::system::monotonic(),
+                Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
+            ).database(uuid::Uuid::from_u128(db.db.0))
+        };
+        let seat = crate::segment_log::SeatedLog {
+            log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now)),
+            epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::new(crate::WitnessedTime::new()),
+        };
+        let old = seat.stand();
+        let at = old.segment.genesis.base;
+        let send = |p| vec![(p, record().remove(0))];
+        let first = seat.send_group(&send(at), AppendKind::Other, None).await.unwrap();
+        let a = first.expectation();
+        let first = first.await.unwrap();
+        let second = seat.send_group(&send(Lsn(at.0 + 1)), AppendKind::Other, None).await.unwrap();
+        let b = second.expectation();
+        let queued = second.await.unwrap();
+        assert!(!old.unknown_seen());
+        drop(first);
+        let snapshot = old.retained_claims();
+        assert_eq!(snapshot, vec![RetainedClaim::Verified(a), RetainedClaim::Verified(b)]);
+        assert_eq!(seat.writer.recover_append(&seat.log, old.segment.id, 1).await,
+            Ok(Some(Recovered::Resumed { through: b.last() })));
+        assert_eq!(queued.authority(), crate::segment_log::ObservedAuthority::HistoricalOnly);
+        drop(queued);
+        assert_eq!(old.retained_claims(), snapshot);
+        assert!(!old.same_opening(&seat.stand()));
+        assert!(seat.stand().retained_claims().is_empty());
+        assert!(seat.stand().is_current_authority());
     }
 
     #[tokio::test]
@@ -3504,7 +3594,7 @@ mod tests {
         seat.append(s1.genesis.base, own.clone(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
         let claim = AppendExpectation::for_records(s1.id, s1.genesis.base, &own, None).unwrap();
         seat.stand().mark_unknown_claim(claim);
-        assert_eq!(seat.stand().unknown_claims(), vec![claim]);
+        assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Uncertain(claim)]);
         assert_eq!(seat.roll(s1.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         let unknown = seat.stand();
         // A quorum holds the writer's frontier on the live head: it resumes there without a fence, on a new opening.
@@ -3513,7 +3603,7 @@ mod tests {
         assert_eq!(seat.segment().id, s1.id);
         assert!(seat.stand().is_current_authority());
         assert!(!seat.stand().same_opening(&unknown));
-        assert!(seat.stand().unknown_claims().is_empty());
+        assert!(seat.stand().retained_claims().is_empty());
         assert!(!seat.has_head_lease(Duration::from_secs(1), 0), "a resumption grants no head lease");
 
         let next = Lsn(claim.last().0 + 1);
@@ -3643,7 +3733,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unknown_claims_keep_each_distinct_packet_of_the_origin() {
+    async fn retained_claims_keep_each_distinct_packet_of_the_origin() {
         let (_world, _handle, capability) = hot_writer().await;
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
         let stand = seat.stand();
@@ -3656,7 +3746,7 @@ mod tests {
         stand.mark_unknown_claim(later);
         stand.mark_unknown_claim(foreign);
         assert!(stand.unknown_seen());
-        assert_eq!(stand.unknown_claims(), vec![later, earlier]);
+        assert_eq!(stand.retained_claims(), vec![RetainedClaim::Uncertain(later), RetainedClaim::Uncertain(earlier)]);
     }
 
     #[tokio::test]

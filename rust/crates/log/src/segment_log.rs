@@ -1728,11 +1728,11 @@ impl VerifiedGroupObservation {
             || verified.header() != &origin.sent_stand.segment.genesis.header()
             || verified.at() != at
         {
-            origin.sent_stand.mark_unknown();
+            origin.sent_stand.mark_unknown_claim(verified.expectation());
             return Err(VerifiedAppendError::ExpectationMismatch);
         }
         if verified.end() != expected {
-            origin.sent_stand.mark_unknown();
+            origin.sent_stand.mark_unknown_claim(verified.expectation());
             return Err(VerifiedAppendError::InvalidAck(
                 AppendVerificationError::EndMismatch { expected, actual: verified.end() },
             ));
@@ -1761,10 +1761,12 @@ impl VerifiedGroupObservation {
         }
         let faulty = self.origin.log.verifier.replication().clock_fault_tolerance();
         let bounds = self.origin.log.policy_floor();
+        let claim = verified.expectation();
         let receipt = verified.packet();
         let stamps = verified.into_stamps();
         self.origin.witnessed.committed(at, end);
         self.origin.witnessed.witnessed(end, stamps.clone(), faulty, bounds);
+        self.origin.sent_stand.observed_reply(claim);
         let packet = PacketSettlement {
             writer: Arc::downgrade(&self.origin.writer),
             witnessed: Arc::downgrade(&self.origin.witnessed),
@@ -1807,7 +1809,7 @@ impl Future for SeatedPending {
 
     fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
         let this = self.get_mut();
-        match std::pin::Pin::new(&mut this.pending).poll(cx) {
+        match this.pending.poll_unobserved(cx) {
             std::task::Poll::Pending => std::task::Poll::Pending,
             std::task::Poll::Ready(Ok(verified)) => std::task::Poll::Ready(
                 VerifiedGroupObservation::bind(this.origin.clone(), this.pending.at(), this.pending.last(), verified),

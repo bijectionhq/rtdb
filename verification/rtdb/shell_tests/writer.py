@@ -1074,6 +1074,10 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
+            "stand.retain_verified(bound);", ("",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
             "self.stand.mark_unknown_claim(self.claim);",
             ("",),
         )

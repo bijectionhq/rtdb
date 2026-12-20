@@ -151,7 +151,10 @@ The writer joins the chunks in position order before charging the log budget or 
 The prepared group and its pending sends share one record vector, and the seat copies only record descriptors with shared ciphertext into Logkeeper’s owned packets.
 The seat binds each verified header to the sending stand before passing its reply into ordered observation.
 The authenticated node is part of that header, while custody comes from the actual seat and witness handles.
-Dropping an unobserved reply retains its request on the original stand even if a later group completed first.
+The original stand records the verified request before releasing the capability read guard.
+Recovery takes the exclusive guard and snapshots every outstanding request, including replies queued behind an earlier hole.
+Only observation removes a queued request, so dropping it after replacement adds no new obligation to a retired opening.
+A verified request must be admitted, even when an uncertain request could legitimately be excluded.
 Observation consumes the stamps and keeps a Logkeeper `VerifiedPacket` for settlement.
 A direct roll joins the old chain at its exact installed cut and starts the new chain from the successor genesis.
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
@@ -161,7 +164,7 @@ Positioned grants and idle Beacons take fresh coalesced signed positions from th
 Cold and erasure time reads use the coalesced Witness verb.
 The application folds the maximum of the per-group minimum signed times into HeadWitness.
 An unknown outcome goes to the caller for recovery and keyed retry.
-The sending stand keeps each unknown claim's request identity (`Stand::unknown_claims`).
+The sending stand keeps each unknown claim's request identity (`Stand::retained_claims`).
 Recovery checks every claim against the live segment or the installed successor cut.
 A missing packet answer leaves recovery pending, and declared loss fences the seat.
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.

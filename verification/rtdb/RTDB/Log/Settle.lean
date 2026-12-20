@@ -334,6 +334,19 @@ theorem release_requires_each_packet (end_ : Nat)
     ∀ p ∈ packets, releases end_ p = true :=
   List.all_eq_true.mp ok
 
+/-- A verified reply retained before unlocking already has an admission.
+Any coherent recovery snapshot which releases this packet must therefore
+cover its end, even if the owner drops the reply after the snapshot. -/
+theorem verified_release {v : Verdict Append.Decision} {first last end_ : Nat}
+    {through : Option Nat} (later : Verdict.le (.decided .admitted) v)
+    (ok : releases end_ (first, last, v, through) = true) :
+    v = .decided .admitted ∧ last ≤ end_ := by
+  rcases Verdict.decided_le later with admitted | revoked
+  · subst v
+    exact ⟨rfl, of_decide_eq_true ok⟩
+  · subst v
+    simp [releases] at ok
+
 theorem split_cannot_release (at_ last end_ : Nat) (starts : at_ ≤ end_) (short : end_ < last)
     (v : Verdict Append.Decision) (through : Option Nat) :
     releases end_ (at_, last, v, through) = false := by
