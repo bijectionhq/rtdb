@@ -112,6 +112,64 @@ theorem stop_sound (c : Nat) (from_ to_ : Int) (s kept dropped : List (Version V
   funext t
   simp [within, history, overlay]
 
+/-- Project each nonempty candidate batch onto one key after staged
+suppression. None is eviction, some may hold an everywhere-empty view.
+The output counts point requests and preserves every nominated batch. -/
+def spatialBatches (fresh : View V) : Option (View V) → List Bool → Nat × List (View V)
+  | _, [] => (0, [])
+  | _, false :: rest => spatialBatches fresh none rest
+  | held, true :: rest =>
+    let rows := held.getD fresh
+    let tail := spatialBatches fresh (some rows) rest
+    ((if held.isSome then 0 else 1) + tail.1, rows :: tail.2)
+
+def spatialStarts : Bool → List Bool → Nat
+  | _, [] => 0
+  | _, false :: rest => spatialStarts false rest
+  | prior, true :: rest => (if prior then 0 else 1) + spatialStarts true rest
+
+theorem spatial_runs (fresh : View V) (batches : List Bool) (prior : Bool) :
+    spatialBatches fresh (if prior then some fresh else none) batches =
+      (spatialStarts prior batches, batches.filterMap (fun hit => if hit then some fresh else none)) := by
+  induction batches generalizing prior with
+  | nil => simp [spatialBatches, spatialStarts]
+  | cons hit rest ih =>
+    have cold := ih false
+    have warm := ih true
+    simp at cold warm
+    cases hit <;> cases prior <;> simp [spatialBatches, spatialStarts, cold, warm]
+
+/-- At one captured cut, every nominated batch sees the complete window,
+including after eviction. A fully traversed history may have gaps. -/
+theorem spatial_hydration (c : Nat) (lo hi : Int) (s kept dropped : List (Version V))
+    (split : s.filter (fun e => decide (e.at_ ≤ c)) = kept ++ dropped)
+    (settled : dropped = [] ∨ Covers lo hi kept) (batches : List Bool) :
+    spatialBatches (within lo hi (show_ kept)) none batches =
+      (spatialStarts false batches, batches.filterMap (fun hit =>
+        if hit then some (within lo hi ((history (V := V)).readCut Version.at_ c s)) else none)) := by
+  have exactView : within lo hi ((history (V := V)).readCut Version.at_ c s) =
+      within lo hi (show_ kept) := by
+    rcases settled with rfl | covers
+    · unfold Logkeeper.Fold.Fold.readCut
+      rw [split, List.append_nil]
+      rfl
+    · exact stop_sound c lo hi s kept dropped split covers
+  rw [exactView]
+  exact spatial_runs _ _ false
+
+/-- Removing the consumed version from the held point cannot discard
+any piece of a distinct version, including a split sibling. -/
+theorem spatial_sibling {α : Type} (version : α → Nat) (used next : Nat)
+    (different : next ≠ used) (pieces : List α) :
+    ((pieces.filter (fun p => decide (version p ≠ used))).filter
+      (fun p => decide (version p = next))) = pieces.filter (fun p => decide (version p = next)) := by
+  induction pieces with
+  | nil => rfl
+  | cons p ps ih =>
+    by_cases h : version p = used
+    · simp [List.filter_cons, h, Ne.symm different, ih]
+    · by_cases eq : version p = next <;> simp [List.filter_cons, h, eq, ih, different]
+
 /-- The remaining gap between two covered runs closes when the next
 older edit spans it. No visibility of the edit's image is required. -/
 theorem stop_after_bridge (c : Nat) (lo a b hi : Int) (s newer dropped : List (Version V))

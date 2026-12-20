@@ -431,6 +431,13 @@ Read each Decimal sum with the scale of its named column in the table definition
 Text and spatial readers return `Answer.Rows.ranked_resume` when another hit follows, and vector readers return `Answer.Nearest.resume` with their served mode, exactness, distance bound and examined count.
 Spatial reads open repaired sections for the selected prefixes and use the canonical cover meeting to nominate each row version.
 Both spatial orders use `spatial_rows` to hydrate distinct keys from the captured source and group their admitted pieces by key and version.
+Each nonempty candidate batch keeps only its intersection with the preceding batch and fetches the missing points in key order.
+For batch key sets Kᵢ with K₀ empty, the number of point requests is the sum of |Kᵢ ∖ Kᵢ₋₁|.
+The working set holds at most 128 keys, including resolved absences, and the still unconsumed pieces of those timelines.
+A point with H pieces costs one source resolution and O(H log(H+1)) grouping comparisons per consecutive run, plus a logarithmic version removal per nomination.
+A long single-key run therefore groups once, while an alternating eviction pattern can still cost a whole timeline per batch.
+Charge cold blocks and source scratch on each miss, and account separately for posting traversal, residuals, row bytes, admission charges and the ranked window.
+An interrupted page, continuation or rewind starts cold.
 The memory source and durable `seek_rank_rows` apply visibility and expiry to resolved winners, including empty histories.
 A missing group or wrong row key refuses the batch.
 A partial retraction can leave two pieces of the same version with equal score and different continuation positions.

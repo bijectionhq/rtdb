@@ -2432,27 +2432,38 @@ fn range_footprint(predicate: &crate::filter::Predicate, key: SectionKey, ranges
     ReadFootprint { derived: Some(DerivedFootprint::ranges(key, ranges)), ..predicate.into() }
 }
 
-/// A net spatial posting names a version. A later write can leave several
-/// disjoint pieces of that version in the visible timeline. Fetch each key
-/// once per batch and consume its surviving pieces together.
+/// One captured spatial traversal. Keep only the keys in its current
+/// posting batch. An empty timeline is a resolved point too.
+type SpatialTimelines = BTreeMap<Vec<u8>, BTreeMap<VersionId, Vec<AdapterRow>>>;
+
+fn spatial_misses<'a>(held: &mut SpatialTimelines, mut keys: BTreeSet<&'a [u8]>) -> BTreeSet<&'a [u8]> {
+    held.retain(|key, _| keys.remove(key.as_slice()));
+    keys
+}
+
+/// A net posting nominates one version at its canonical cover meeting.
+/// Consume all disjoint pieces together, leaving sibling versions in
+/// place across a batch boundary without walking their rows again.
 async fn spatial_rows<S: SectionSource>(
-    captured: &S, defined: &Defined, valid: ValidSelect, keys: BTreeSet<&[u8]>, budget: &mut S::Budget,
-) -> Result<BTreeMap<(Vec<u8>, VersionId), Vec<AdapterRow>>> {
+    captured: &S, defined: &Defined, valid: ValidSelect, keys: BTreeSet<&[u8]>,
+    held: &mut SpatialTimelines, budget: &mut S::Budget,
+) -> Result<()> {
+    let keys = spatial_misses(held, keys);
+    if keys.is_empty() { return Ok(()); }
     let points = keys.iter().copied().map(index::row_point).collect();
     let groups = captured.rows(defined, points, None, budget).await?;
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Spatial histories do not match the requested points");
     if groups.len() != keys.len() { return Err(corrupt()); }
-    let mut found = BTreeMap::<_, Vec<_>>::new();
     for (key, group) in keys.into_iter().zip(groups) {
+        let timeline = held.entry(key.to_vec()).or_default();
         for (version, (row, origin)) in group {
-            let actual = row.key();
-            if actual.as_slice() != key { return Err(corrupt()); }
+            if row.key().as_slice() != key { return Err(corrupt()); }
             if valid.admits(&row.valid) {
-                found.entry((actual, version)).or_default().push((row, origin));
+                timeline.entry(version).or_default().push((row, origin));
             }
         }
     }
-    Ok(found)
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2521,6 +2532,7 @@ async fn spatial_answer<S: SectionSource>(
         } else {
             // One row can post to several leaves and rings. Keep the exact
             // top-k window across batches until the entire ring is certified.
+            let mut held_rows = SpatialTimelines::new();
             loop {
                 let mut ranges = Vec::new();
                 for range in places.iter().flat_map(|place| probe.ranges(place)) {
@@ -2540,9 +2552,9 @@ async fn spatial_answer<S: SectionSource>(
                         }
                         if candidates.is_empty() { continue; }
                         let keys = candidates.iter().map(|(key, _)| key.as_slice()).collect();
-                        let mut found = spatial_rows(captured, defined, query.predicate.valid, keys, budget).await?;
+                        spatial_rows(captured, defined, query.predicate.valid, keys, &mut held_rows, budget).await?;
                         for identity in candidates {
-                            let Some(pieces) = found.remove(&identity) else { continue };
+                            let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
                             probe.charge_candidate()?;
                             for (row, origin) in pieces {
                                 if let Some(work) = &mut work {
@@ -2607,6 +2619,7 @@ async fn region_entries<'section, S: SectionSource>(
     work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
 ) -> Result<Option<RankedPosition>> {
     const BATCH: usize = 128;
+    let mut held_rows = SpatialTimelines::new();
     let mut last: Option<LeafOrder> = None;
     for leaves in probe.region_leaves() {
         let mut ranges = Vec::new();
@@ -2636,9 +2649,9 @@ async fn region_entries<'section, S: SectionSource>(
             }
             if batch.is_empty() { continue; }
             let keys = batch.iter().map(|(_, (key, _))| key.as_slice()).collect();
-            let mut found = spatial_rows(captured, defined, query.predicate.valid, keys, budget).await?;
+            spatial_rows(captured, defined, query.predicate.valid, keys, &mut held_rows, budget).await?;
             for (order, identity) in batch {
-                let Some(pieces) = found.remove(&identity) else { continue };
+                let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
                 if probe.sought_cell(&pieces[0].0) != Some(order.0) { continue; }
                 if window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, &order.1, &order.2) { return Ok(None); }
                 if last.as_ref() != Some(&order) && !probe.spend() {
@@ -3992,6 +4005,23 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
 mod point_keys_tests {
     use super::*;
     use crate::{filter::Compare, query::Projection};
+
+    #[test]
+    fn spatial_batches_reuse_empty_and_partial_timelines_only_until_eviction() {
+        let mut held = SpatialTimelines::new();
+        let a = b"a".as_slice();
+        let b = b"b".as_slice();
+        let c = b"c".as_slice();
+        let version = VersionId { iid: [1; 16], system_from: 2, version: 3, ordinal: 4 };
+        held.entry(a.to_vec()).or_default().insert(version, Vec::new());
+        held.insert(b.to_vec(), BTreeMap::new());
+        assert!(spatial_misses(&mut held, [a, b].into()).is_empty());
+        assert!(held[a].contains_key(&version));
+        assert_eq!(spatial_misses(&mut held, [b, c].into()), [c].into());
+        assert_eq!(held.len(), 1);
+        assert_eq!(spatial_misses(&mut held, [a].into()), [a].into());
+        assert!(held.is_empty());
+    }
 
     #[test]
     fn exact_row_footprint_extracts_only_bounded_top_level_id_keys() {

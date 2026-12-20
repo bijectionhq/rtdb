@@ -676,6 +676,9 @@ entity TypedRead {
     -- A spatial region page that spends its candidate bound ends with a continuation after its last admitted candidate, and may hold fewer hits than its limit.
     -- Each net spatial posting nominates a row key and version, including every surviving valid piece of that version.
     -- The point batch requires one history per distinct requested key in order, even when visibility leaves the history empty.
+    -- At one captured cut, table generation, scope, erasure mask, clock and valid selection, consecutive nonempty posting batches reuse their common point histories, including empty groups.
+    -- Only canonical unstaged nominations enter these batches, and consuming a version removes all its pieces together without consuming any sibling version.
+    -- A key missing from the next batch leaves the working set, and no point history survives the traversal or an interrupted read.
     -- The exact spatial predicate runs after matching the visible row version and residual filter at the same cut.
     -- A hit continuation may separate sibling pieces of one version, while a region work cut consumes their whole leaf identity.
     -- Spatial continuations bind the active section generation and read admission, with at most 4,096 hits per page.

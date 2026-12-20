@@ -9202,3 +9202,50 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
         assert!(matches!((label, &seen.op), (1, Op::Span { from: 2, to: Some(3) }) | (2, Op::Put(Sample { at_micros: 2, .. }))));
     }
 }
+
+#[test]
+fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.valid_mode = true.into();
+    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_point".into(),
+        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+    }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    for n in 0..129u8 {
+        let Mutation::Put { table, mut row } = put(1, "point", b"unit/subject") else { unreachable!() };
+        let start = i64::from(n) * 3;
+        row.valid_from = Some(Instant::At(start));
+        row.valid_to = Some(Instant::At(start + 3));
+        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(0.0), lat: F64(0.0) }));
+        apply(&mut db, n + 2, vec![Mutation::Put { table, row }]);
+    }
+    let before = db.cut().basis.position();
+    apply(&mut db, 131, vec![Mutation::Retract {
+        table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+        from: Some(Instant::At(385)), to: Some(Instant::At(386)),
+    }]);
+    let after = db.cut().basis.position();
+    for area in [
+        SpatialArea::Within { west: F64(-1.0), south: F64(-1.0), east: F64(1.0), north: F64(1.0) },
+        SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+    ] {
+        let query = Query {
+            shape: Shape::Spatial { index: "by_point".into(), area, project: Projection::All, limit: 150, after: None },
+            ..text()
+        };
+        for cut in [after, before, after] {
+            let read = complete(db.read(&[query.clone()], Some(cut), &ReaderScope::Unrestricted, 1 << 24, Timestamp(131), None)).unwrap();
+            let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
+            let mut expected = (0..128).map(|i| (3 * i, Some(3 * i + 3))).collect::<Vec<_>>();
+            if cut == after { expected.extend([(384, Some(385)), (386, Some(387))]); }
+            else { expected.push((384, Some(387))); }
+            assert_eq!(page.rows.iter().map(|((row, _), _)| (row.valid.from, row.valid.to)).collect::<Vec<_>>(), expected);
+            assert!(page.resume.is_none());
+        }
+    }
+}
