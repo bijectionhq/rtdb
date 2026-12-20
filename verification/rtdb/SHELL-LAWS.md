@@ -752,7 +752,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 
 | Classification | Law and control | Binding |
 | --- | --- | --- |
-| REBOUND | Append, replay and retained feed release verify the complete typed body after checking canonical encoding. The controls omit canonical encoding or accept protobuf fields without opening the actor, grant, coordinates and tag. | `authz-feed-admission` and `authz-write-admission-evidence` on `decode_write_admission` |
+| REBOUND | Append, replay and retained feed release verify the complete typed body after checking canonical encoding. The controls omit canonical encoding, substitute the local account incarnation, drop the optional tag or replace its wire version. The retained-byte regression distinguishes a duplicated singular tag from its merged protobuf value. | `authz-feed-admission` and `authz-write-admission-evidence` on `decode_write_admission` |
 | NEW | The typed body does not authorize use in a foreign realm. The controls bypass the realm check at exact open or reaction re-authorization. | `authz-write-admission-evidence` and `authz-reaction-authority` on `open_write_admission` and `authorize_keyed_reaction` |
 
 ## C cursor egress

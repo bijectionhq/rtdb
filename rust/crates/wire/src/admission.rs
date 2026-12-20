@@ -257,6 +257,38 @@ mod tests {
     }
 
     #[test]
+    fn retained_admission_distinguishes_absent_empty_and_duplicate_tags() {
+        let realm = CellName::try_from("home".to_owned()).unwrap();
+        let position = AuthorityPosition::from_coordinates(2, [1; 32], [2; 16], 41).unwrap();
+        let mut admission = WriteAdmission {
+            provenance: PermitProvenance::recorded(&realm, 1, position, PermitOrigin::Development {
+                realm: realm.clone(), name: "writer".into(), incarnation: AccountIncarnation::from_bytes([3; 16]),
+                rule: [4; 32],
+            }).unwrap(),
+            client_tag: None,
+        };
+        let absent = encode_write_admission(&admission);
+        assert!(decode_write_admission(&absent).unwrap().client_tag.is_none());
+
+        admission.client_tag = Some(ClientAdmissionTag::from_versioned(1, &[]).unwrap());
+        let mut bytes = encode_write_admission(&admission);
+        let wire = decode_write_admission(&bytes).unwrap();
+        assert_eq!(open_write_admission(&wire, &realm).unwrap(), admission);
+        assert_ne!(absent, bytes);
+
+        // A second occurrence of the singular field can merge to the same message.
+        let repeated = v1::WriteAdmission { provenance: None, client_tag: wire.client_tag.clone() };
+        bytes.extend(repeated.encode_to_vec());
+        assert_eq!(v1::WriteAdmission::decode(bytes.as_slice()).unwrap(), wire);
+        assert!(decode_write_admission(&bytes).is_err());
+
+        let mut malformed = wire;
+        malformed.client_tag.as_mut().unwrap().version = 2;
+        assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());
+        assert!(open_write_admission(&malformed, &realm).is_err());
+    }
+
+    #[test]
     fn canonical_admission_bytes_still_require_a_valid_typed_body() {
         use v1::authority::Kind;
 

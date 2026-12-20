@@ -317,7 +317,7 @@ verification/rtdb/shells/authz-receipt-f2.json	-	shell	keep	eg-w8-access	The cap
 verification/rtdb/shells/authz-release-notes.json	-	shell	keep	eg-w8-access	Release names the tenant authorization cutover [rust/release/CHANGELOG.adoc]	design	active
 verification/rtdb/shells/authz-root-observation-cell.json	-	shell	keep	eg-w8-access	Grant root observations bind the source Cell and signer pool [rtdb-cell]	design	active
 verification/rtdb/shells/authz-signed-pools.json	-	shell	keep	eg-w8-access	Every signed link intersects its parent's pool ceiling [rtdb-trust]	design	active
-verification/rtdb/shells/authz-write-admission-evidence.json	-	shell	keep	eg-w8-access	Every recorded position has a positive epoch and exact nonzero coordinates [rtdb-value]	design	active
+verification/rtdb/shells/authz-write-admission-evidence.json	-	shell	keep	eg-w8-access	Typed authority position, local account incarnation and optional versioned client payload at recording and reopening [rtdb-wire]	design	active
 verification/rtdb/shells/boundary-basis.json	-	shell	keep	r-w1-log-link	a claim's boundary cut is the first record its installed writer appends [rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/capability-use.json	-	shell	keep	eg-w8-access	Capability positions compare within one target and observation source [rtdb-trust]	design	active
 verification/rtdb/shells/cell-health-work-classes.json	-	shell	keep	eg-w8-access	Cell counts calls to the real protected log port [rtdb-host]	design	active
