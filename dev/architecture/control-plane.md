@@ -795,6 +795,9 @@ The next fire checks rank again, and if both slots fill, either return releases 
 The tenure excludes only the exact outstanding queue key and requests repair after return.
 An overlapping tenure still needs a fresh generation CAS.
 Each tenure retains at most one extra fire and one time-index key, with the original 64-item batch, 128-entry repair page and node wake limit unchanged.
+A stopped tenure leaves the ownership map before its tasks drain.
+With T current and draining tenures the node may retain up to 2T fires, in addition to the queue state of each tenure.
+Repeated ownership changes with nonreturning calls can make T unbounded even for a fixed shard count.
 Two stuck calls, a stuck listing, lost ownership or a stalled executor can still prevent progress.
 A maintenance permit wait yields at the escalation ceiling and loses its place, so repeated saturation need not admit the writer.
 Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.
@@ -807,6 +810,8 @@ A crash after the arm but before delete leaves a live key held until fresh autho
 On restart the range directory and announcement repair recover published demand without a writer notification.
 The native keeper wake is volatile and must be offered again after restart.
 Collect reads the post-pass pending array once more and retains its invitation even if the extent journal is empty.
+A missing head routes directly to `collect_after_head` and skips the normal `collect_confirmed` reconciliation.
+A pending name in that case retains demand but supplies no normal scan credit.
 An ordinary maintenance pass also transfers observed debt to Collect before routing to the writer.
 Neither discovery nor an empty pass proves regional settlement, deadline expiry or delivery.
 

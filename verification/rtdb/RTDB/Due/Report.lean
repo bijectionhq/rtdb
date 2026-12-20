@@ -481,20 +481,41 @@ theorem collect_clear_iff (current : Claim) (held : Nat) (now : Int)
     cases pending <;> by_cases same : current.generation = held <;> cases armed : current.rearmed <;>
       simp [collectClears, finish, same, armed]
 
-/-- At the final scan use the whole row, including the suffix. Only
-observed port polls count, independently of any due or keeper wake. -/
-theorem idle_segment_poll {ahead behind finalAhead : List Nat} {rotations debt : Nat}
+/-- The scan may stop immediately after any port poll. Charge the actual
+length of this chronological prefix, never the unused part of the budget.
+The record of polls is independent of the order read from the lease row.
+Port absence, mere selection and interrupted probes add no entries. -/
+theorem idle_serviced_scan {ahead behind finalAhead : List Nat} {rotations debt : Nat}
     (steps : RTDB.Reclaim.Residual.LeaseRounds ahead behind finalAhead rotations debt)
-    (budget : ahead.length + debt < 16 * (rotations + 1))
     (eligible : Nat → Bool) (target : Nat) (tail : List Nat) (fresh : eligible target = true)
-    (polls : List (Nat × Nat))
-    (dispatch : polls.map Prod.fst = ((finalAhead ++ target :: tail).filter eligible).take 16) :
-    ∃ atTime, (target, atTime) ∈ polls := by
-  have reached := RTDB.Reclaim.Residual.fourth_round_attempt steps budget eligible target tail fresh
-  rw [← dispatch] at reached
-  obtain ⟨⟨id, atTime⟩, member, same⟩ := List.mem_map.mp reached
-  change id = target at same
-  exact ⟨atTime, same ▸ member⟩
+    (polls : List (Nat × Nat)) (limit : polls.length ≤ 16)
+    (dispatch : polls.map Prod.fst = ((finalAhead ++ target :: tail).filter eligible).take polls.length)
+    (paid : ahead.length + debt < 16 * rotations + polls.length)
+    (start : Nat) (polled : Nat → Nat → Prop)
+    (observed : ∀ id t, (id, t) ∈ polls → start ≤ t ∧ polled id t) :
+    RTDB.Reclaim.Residual.ServicedScan target start polled := by
+  have cost := RTDB.Reclaim.Residual.lease_bypass_cost steps
+  let owed := (finalAhead ++ [target]).filter eligible
+  have enough : owed.length ≤ polls.length := by
+    have bound := List.length_filter_le eligible (finalAhead ++ [target])
+    change owed.length ≤ _ at bound
+    simp only [List.length_append, List.length_cons, List.length_nil] at bound
+    omega
+  have prefixPolls := List.take_sublist owed.length (polls.map Prod.fst)
+  have cut : (polls.map Prod.fst).take owed.length = owed := by
+    rw [dispatch, List.take_take, Nat.min_eq_left enough,
+      show finalAhead ++ target :: tail = (finalAhead ++ [target]) ++ tail by simp,
+      List.filter_append]
+    change (owed ++ tail.filter eligible).take owed.length = owed
+    rw [List.take_append_of_le_length (Nat.le_refl _), List.take_length]
+  rw [cut] at prefixPolls
+  refine ⟨ahead, behind, finalAhead, rotations, debt, eligible, steps, by omega, fresh, ?_⟩
+  intro id member
+  have present := prefixPolls.subset ((List.take_sublist 16 owed).subset member)
+  obtain ⟨⟨name, t⟩, seen, same⟩ := List.mem_map.mp present
+  change name = id at same
+  subst name
+  exact ⟨t, observed id t seen⟩
 
 end Repair
 
