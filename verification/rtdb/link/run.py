@@ -60,6 +60,40 @@ def load_portable_runner():
     return runner
 
 
+def dependency_sources(specs, package, lake, emit):
+    """Read immutable Rust blobs at the exact revision used by the Lean package."""
+    paths = {path for files in specs.values() for path in files if path.startswith("logkeeper/")}
+    if not paths:
+        return {}
+    sys.path.insert(0, str(ROOT / "rust/release"))
+    from build import locked_logkeeper_revision
+
+    revision = locked_logkeeper_revision(ROOT / "Cargo.lock")
+    manifest = json.loads((PACKAGE / "lake-manifest.json").read_text())
+    selected = [dep["rev"] for dep in manifest["packages"] if dep["name"] == "logkeeper"]
+    if selected != [revision]:
+        raise ValueError("Logkeeper revisions differ between Cargo and Lake")
+    # A full check already needs the selected package. Emit alone stays
+    # offline and can use the local Lake checkout or Cargo's bare git cache.
+    if not emit:
+        build(lake, package, "Logkeeper.Catalog")
+    cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+    candidates = [package / ".lake/packages/logkeeper", PACKAGE / ".lake/packages/logkeeper",
+                  *sorted((cargo / "git/db").glob("logkeeper-*"))]
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    for repo in candidates:
+        if not repo.is_dir():
+            continue
+        result = subprocess.run(["git", "cat-file", "-e", revision + "^{commit}"],
+                                cwd=repo, env=env, capture_output=True)
+        if result.returncode == 0:
+            return {path: subprocess.check_output(
+                ["git", "show", revision + ":" + path.removeprefix("logkeeper/")],
+                cwd=repo, env=env, text=True,
+            ) for path in paths}
+    raise ValueError(f"missing Logkeeper source at locked revision {revision}")
+
+
 def generate(specs, replacements=None):
     runner = load_portable_runner()
     project = runner.Project(ROOT, LINK, PACKAGE, "RTDB.Link", "Std",
@@ -113,15 +147,15 @@ def theorem_range(theorem, contents):
     return contents.count("\n", 0, start.start()) + 1, contents.count("\n", 0, end) + 1
 
 
-def check_control(lake, package, specs, proof, baseline, control):
+def check_control(lake, package, specs, proof, baseline, control, dependencies):
     original_proof = proof.read_text()
     source_path = control.get("file")
     generated = package / MODULE / "Generated.lean"
     if source_path is None:
         proof.write_text(replace_once(original_proof, control))
     else:
-        source = (ROOT / source_path).read_text()
-        generated.write_text(generate(specs, {source_path: replace_once(source, control)}))
+        source = dependencies[source_path] if source_path in dependencies else (ROOT / source_path).read_text()
+        generated.write_text(generate(specs, {**dependencies, source_path: replace_once(source, control)}))
     try:
         build(lake, package, "RTDB.Link.Generated")
         result = run(lake, package, "env", "lean", "--json", str(proof.relative_to(package)))
@@ -171,9 +205,8 @@ def main():
         if args.area not in specs:
             parser.error(f"unknown area {args.area!r}")
         specs = {args.area: specs[args.area]}
-    baseline = generate(specs)
     if args.emit:
-        print(baseline, end="")
+        print(generate(specs, dependency_sources(specs, PACKAGE, args.lake, True)), end="")
         return
     if not specs:
         print("No production areas registered")
@@ -181,6 +214,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rtdb-link-") as tmp:
         package = Path(tmp)
         module = prepare_package(package, args.selftest)
+        dependencies = dependency_sources(specs, package, args.lake, False)
+        baseline = generate(specs, dependencies)
         generated = module / "Generated.lean"
         for area, files in specs.items():
             generated.write_text(baseline)
@@ -193,11 +228,11 @@ def main():
             controls = json.loads(controls_file.read_text()) if controls_file.is_file() else []
             print(f"{area}: equivalences and axiom audit passed", flush=True)
             for control in controls:
-                check_control(args.lake, package, specs, proof, baseline, control)
+                check_control(args.lake, package, specs, proof, baseline, control, dependencies)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error

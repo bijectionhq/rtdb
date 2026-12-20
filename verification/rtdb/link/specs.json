@@ -29,6 +29,20 @@
       "after_trim": "Logkeeper.Fold.Fold.afterTrim"
     }
   },
+  "logkeeper_law": {
+    "logkeeper/law/src/head.rs": {
+      "claim_survives_loss": "Logkeeper.Settlement.Frontier.lossVerdict"
+    },
+    "logkeeper/law/src/settlement.rs": {
+      "raises": "Logkeeper.Settlement.Writer.raises"
+    },
+    "logkeeper/law/src/witnessed_time.rs": {
+      "witness_before": "Logkeeper.Catalog.Credential.live"
+    },
+    "logkeeper/law/src/budget.rs": {
+      "budget_admits_spec": "Logkeeper.Budget.slots"
+    }
+  },
   "codec": {
     "verification/verus/codec/codec.rs": {
       "supported_codec": "RTDB.Recovery.Image.supported"

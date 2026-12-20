@@ -20,3 +20,13 @@ All generation and mutations happen in a temporary Lake package.
 The portable Logkeeper runner in `vendor/` is pinned to pushed main `907a3caabf048bf6fe5ebd351efa277d2b75c3fe`.
 Run `python3 verification/rtdb/link/vendor/run.py --selftest` for its standalone fixture.
 The shared generator represents fixed-width arrays as Lean vectors.
+
+## Pinned Logkeeper rules
+
+The `logkeeper_law` area reads Rust postconditions and specs from the revision common to Cargo.lock and lake-manifest.json.
+The `logkeeper/` prefix in the registry names that Git tree.
+The runner reads committed blobs and applies controls to in-memory copies.
+A full run uses the temporary Lake package's dependency checkout.
+Offline `--emit` needs the selected commit in the local Lake package or Cargo Git cache.
+The equivalences cover the named scalar projections.
+Allocation, I/O ordering, clock accuracy and the provenance of the charged counts are separate obligations.

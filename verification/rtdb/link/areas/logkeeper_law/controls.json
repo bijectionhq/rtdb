@@ -1,0 +1,30 @@
+[
+  {
+    "name": "frontier_equality_revoked",
+    "file": "logkeeper/law/src/head.rs",
+    "find": "out == (last <= frontier)",
+    "replace": "out == (last < frontier)",
+    "theorem": "link_claim_survives_loss"
+  },
+  {
+    "name": "absorbed_incident_repeated",
+    "file": "logkeeper/law/src/settlement.rs",
+    "find": "out == (written && revoked && !listed)",
+    "replace": "out == (written && revoked)",
+    "theorem": "link_raises"
+  },
+  {
+    "name": "credential_equality_live",
+    "file": "logkeeper/law/src/witnessed_time.rs",
+    "find": "out == match ceiling { Some(hi) => hi < deadline, None => false }",
+    "replace": "out == match ceiling { Some(hi) => hi <= deadline, None => false }",
+    "theorem": "link_witness_before"
+  },
+  {
+    "name": "charge_omitted",
+    "file": "logkeeper/law/src/budget.rs",
+    "find": "held as int + ask as int <= limit as int",
+    "replace": "held as int <= limit as int",
+    "theorem": "link_budget_admits_spec"
+  }
+]
