@@ -18,7 +18,7 @@ use logkeeper_contract::{
 use logkeeper_keeper::{Held, KeeperIdentity, KeeperStore, StoreMint, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use parking_lot::RwLock;
-use logkeeper_contract::effects::{Monotonic, Skew, Skewed, WallClock};
+use logkeeper_contract::effects::{Entropy, Monotonic, Skew, Skewed, WallClock};
 use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 use tempfile::TempDir;
@@ -117,6 +117,7 @@ struct SharedKeepers {
     /// The runtime port whose suspend count bounds each keeper's time signer: the node's own, never the host's
     /// behind a simulation's back.
     monotonic: Arc<dyn Monotonic>,
+    entropy: Arc<dyn Entropy>,
     slots: HashMap<KeeperId, RwLock<Option<Arc<KeeperStore>>>>,
     // Drop the stores and their WAL workers before removing the media.
     _root_guard: TempDir,
@@ -146,10 +147,10 @@ impl SharedKeepers {
             Arc::clone(&self.verifier),
         );
         let next = StoreIncarnation(member.store.0.wrapping_add(1 << 64));
-        let mut settings = StoreSettings::new(identity, self.quiet_ms, Arc::clone(&self.monotonic)).with_mint(StoreMint::Given(next));
+        let mut settings = StoreSettings::new(identity, self.quiet_ms, self.monotonic.clone(), self.entropy.clone()).with_mint(StoreMint::Given(next));
         settings.clock_bounds = self.clock_bounds;
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
-        let store = KeeperStore::open_with_clock(&dir, settings, Arc::new(move || clock.now().as_micros())).map_err(|err| {
+        let store = KeeperStore::open(&dir, settings, logkeeper_keeper::StoreClock::Fixed(Arc::new(move || clock.now().as_micros())), None).map_err(|err| {
             Anomaly::from_code(crate::errors::KEEPER_OPEN, format!("Could not open in-process keeper {}: {err}", member.keeper.0))
         })?;
         let incarnation = store.segments.incarnation();
@@ -446,7 +447,7 @@ pub fn in_process_with_clock_bounds(
     clock_bounds: logkeeper_contract::ClockBounds,
     effects: &Effects,
 ) -> Result<(KeeperSet, KeeperPorts)> {
-    open_keepers(cell, keeper_count, zone_count, quiet_ms, clock_bounds, Arc::clone(effects.wall()), Arc::clone(effects.monotonic()), |_| {
+    open_keepers(cell, keeper_count, zone_count, quiet_ms, clock_bounds, Arc::clone(effects.wall()), Arc::clone(effects.monotonic()), effects.entropy().clone(), |_| {
         let mut seed = [0; 32];
         effects.entropy().fill_bytes(&mut seed).map_err(rtdb_effects::entropy_failed)?;
         let signer = Signer::from_seed(&seed);
@@ -494,6 +495,7 @@ fn open_keepers(
     clock_bounds: logkeeper_contract::ClockBounds,
     wall: Arc<dyn WallClock>,
     monotonic: Arc<dyn Monotonic>,
+    entropy: Arc<dyn Entropy>,
     mut signer_for: impl FnMut(KeeperId) -> Result<Signer>,
 ) -> Result<(KeeperSet, KeeperPorts)> {
     if keeper_count == 0 || zone_count == 0 {
@@ -534,6 +536,7 @@ fn open_keepers(
         verifier,
         wall,
         monotonic,
+        entropy,
         slots: HashMap::with_capacity(keeper_count),
     };
     for member in shared.members() {

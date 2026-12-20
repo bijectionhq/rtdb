@@ -179,6 +179,7 @@ impl KeeperCell {
             logkeeper_contract::ClockBounds::DEFAULT,
             node_ports.wall.clone(),
             node_ports.monotonic.clone(),
+            node_ports.entropy.clone(),
             |keeper| {
                 let mut seed = [0; 32];
                 seed[..16].copy_from_slice(&keeper.0.to_be_bytes());

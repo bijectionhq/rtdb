@@ -10,6 +10,10 @@
 -- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and authenticated aligned framing.
 -- A fresh read may share a round only if the round is sent after the read is invoked.
 -- A pending fresh round stays registered only while an awaiting read depends on it.
+-- In-process clients and their disk-backed keeper stores share the selected monotonic and entropy ports.
+-- Fresh media draw feed and owner generations from that source. Reopening reuses the recorded generations.
+-- The commit worker and witness signer measure elapsed time from the same origin. A wake is only a reason
+-- to poll. Synchronized readings and the signer's suspend-aware bound still govern each signature.
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
 -- In-process keepers decide independently and return only after the store has satisfied its durability contract.
 -- An admitted call, including a held read, cannot decide on a later incarnation of the same keeper.
