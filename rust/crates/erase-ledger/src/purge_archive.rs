@@ -2,7 +2,7 @@
 
 use rtdb_log::terminal_register::{cas, component, read};
 use rtdb_store::register::RegisterStore;
-use rtdb_typed::purge::{PurgeEvidence, SurfaceState};
+use rtdb_typed::purge::PurgeEvidence;
 use rtdb_value::{
     coord::{DatabaseId, TimedCut},
     error::{Anomaly, Code, FaultKind, Kind, Result},
@@ -33,8 +33,8 @@ impl ArchivedPurge {
             || self.evidence.durable_settlement.as_ref().is_none_or(|settlement| {
                 !settlement.members.contains_key(&database) || !settlement.key_shredded_positions.contains(&position)
             })
-            || self.evidence.surfaces.is_empty()
-            || self.evidence.surfaces.iter().any(|line| line.state == SurfaceState::Pending)
+            || self.observed < self.erased.system_time
+            || self.evidence.record_at().is_none_or(|at| at > self.observed)
         {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "The receipt does not settle the archived erase"));
         }
@@ -112,7 +112,7 @@ impl<'a> PurgeArchive<'a> {
 mod tests {
     use super::*;
     use rtdb_log::terminal_register::Registers;
-    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, StoreSurface, SurfaceLine};
+    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, StoreSurface, SurfaceLine, SurfaceState};
     use rtdb_value::coord::Cut;
 
     fn receipt(issuer: Uuid, position: u64) -> ArchivedPurge {
@@ -121,10 +121,10 @@ mod tests {
             erased: TimedCut { basis: Cut::new(database.0, position), system_time: Timestamp(10) },
             observed: Timestamp(90), target: Timestamp(100), erase_by: Timestamp(200),
             evidence: PurgeEvidence {
-                surfaces: vec![SurfaceLine {
-                    surface: StoreSurface::Log, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
+                surfaces: StoreSurface::BASE.into_iter().map(|surface| SurfaceLine {
+                    surface, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
                     digest: [3; 32], settled: Some(Timestamp(80)),
-                }],
+                }).collect(),
                 key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
                 kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), retired: None,
                 durable_settlement: Some(DurableSettlement {
@@ -155,6 +155,25 @@ mod tests {
         assert_eq!(reopened.publish(issuer, 8).await.unwrap(), original);
         assert_eq!(archive.publish(issuer, 8).await.unwrap(), original);
         assert_eq!(reopened.read(issuer, 8).await.unwrap(), Some(original));
+    }
+
+    #[test]
+    fn archive_needs_a_unique_dated_census_even_after_reopen() {
+        let original = receipt(Uuid::from_u128(1), 8);
+        assert!(original.is_settled());
+        for index in 0..original.evidence.surfaces.len() {
+            let mut missing = original.clone();
+            missing.evidence.surfaces.remove(index);
+            assert!(!missing.is_settled());
+            let mut duplicate = original.clone();
+            duplicate.evidence.surfaces.push(original.evidence.surfaces[index].clone());
+            assert!(!duplicate.is_settled());
+            for settled in [None, Some(Timestamp(91))] {
+                let mut undated = original.clone();
+                undated.evidence.surfaces[index].settled = settled;
+                assert!(!undated.is_settled());
+            }
+        }
     }
 
     #[tokio::test]

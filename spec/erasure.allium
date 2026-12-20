@@ -1069,6 +1069,8 @@ rule FamilyEraseCompletesInTwoPhases {
 
 ---- Archive, eligibility and retirement journal
 
+-- Preparation, publication after interruption and every reopen require each base line exactly once, no duplicate optional line, no outstanding log hold and a settlement time for every line no later than observation.
+-- Observation cannot precede the erase, and omission of a zero-work line is incomplete evidence.
 -- A hosted purge archive is create-only at the issuer and exact erase cut.
 -- Admission requires an authenticated family-mask digest, durable issuer settlement and every applicable surface settled.
 -- Reopening preserves the first complete receipt's observation time, evidence and exact member discharges.

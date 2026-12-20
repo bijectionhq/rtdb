@@ -1773,7 +1773,7 @@ mod erase_retirement {
             erased: TimedCut { basis: Cut::new(issuer.0, position), system_time: entry.t_e },
             observed: Timestamp(30), target: Timestamp(90), erase_by: entry.erase_by,
             evidence: PurgeEvidence {
-                surfaces: [StoreSurface::Log, StoreSurface::Replica].into_iter().map(|surface| SurfaceLine {
+                surfaces: StoreSurface::BASE.into_iter().chain([StoreSurface::Replica]).map(|surface| SurfaceLine {
                     surface, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
                     digest: [3; 32], settled: Some(Timestamp(25)),
                 }).collect(),

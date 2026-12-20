@@ -342,10 +342,10 @@ mod tests {
             erased: TimedCut { basis: Cut::new(database.0, position), system_time: entry.t_e },
             observed: Timestamp(20), target: Timestamp(40), erase_by: entry.erase_by,
             evidence: PurgeEvidence {
-                surfaces: vec![SurfaceLine {
-                    surface: StoreSurface::Log, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
+                surfaces: StoreSurface::BASE.into_iter().map(|surface| SurfaceLine {
+                    surface, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
                     digest: [3; 32], settled: Some(Timestamp(20)),
-                }],
+                }).collect(),
                 key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
                 kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), retired: None,
                 durable_settlement: Some(DurableSettlement {

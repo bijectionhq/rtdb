@@ -50,6 +50,13 @@ pub enum StoreSurface {
     Replica,
 }
 
+impl StoreSurface {
+    /// Emitted even for zero work. Recovery history and router retirements add their own lines.
+    pub const BASE: [Self; 7] = [
+        Self::Pages, Self::Log, Self::Objects, Self::Backups, Self::Derived, Self::IndexSections, Self::IndexHead,
+    ];
+}
+
 /// What became of one surface's copies.
 ///
 /// The evidence separates four distinct guarantees:
@@ -209,6 +216,12 @@ impl PurgeEvidence {
     /// When the purge settled: [`record_at`] over its surface lines, `None` while any is owed. A pending line carries no
     /// settlement, and neither does a settled one whose evidence recorded no time.
     pub fn record_at(&self) -> Option<Timestamp> {
+        let named: BTreeSet<_> = self.surfaces.iter().map(|line| line.surface).collect();
+        if !self.log_holds.is_empty() || named.len() != self.surfaces.len()
+            || !StoreSurface::BASE.iter().all(|surface| named.contains(surface))
+        {
+            return None;
+        }
         record_at(self.surfaces.iter().map(|line| line.settled.filter(|_| line.state != SurfaceState::Pending)))
     }
 }
