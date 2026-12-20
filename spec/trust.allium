@@ -84,6 +84,9 @@ entity Principal {
     -- Only a verified server connection in the requested data pool yields that proof.
     -- A placed Read may use a certified follower of the same pool, while ingress and writer relays require a member.
     -- The relayed release expires at the earliest of the received deadline, both certificate cutoffs and one local thirty-second answer window.
+    -- The relayed release uses one carried keeper witness for the answer deadline and the authenticated peer certificate fence.
+    -- The hop rounds the smaller true-time margin down to a host count under X-5, refuses a zero count and caps release at thirty seconds.
+    -- Equality at either end refuses release.
     -- Each bounded answer or stream batch spends its release by value.
     -- A release is bounded by the earlier of its Permit's root freshness and its chain's expiry; a configured grant carries no window of its own.
     authority: String

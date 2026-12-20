@@ -41,9 +41,9 @@ impl AnswerRelease {
     /// Consumes the serving connection's proof for this answer, judged by the keeper witness the answer carries
     /// (Lean `Logkeeper.WitnessedTime.Relay`): the origin's witness carried forward by the true time this host's count
     /// since its `anchor` (sampled before it sent the request) can stand for, released only while Logkeeper's rule
-    /// says "not yet" ([`rtdb_value::relay::hop_allowance`]), and only while the peer's certificate, a catalog
+    /// says "not yet", and only while the peer's certificate, a catalog
     /// `Credential` pending at its `not_after`, is live on that same carried witness
-    /// ([`rtdb_value::relay::credential_allowance`], Lean `Logkeeper.Catalog.Credential.relay_use_precedes_end`).
+    /// ([`rtdb_value::relay::release_allowance`], Lean `Logkeeper.Catalog.Credential.relay_use_precedes_end`).
     /// No host wall clock judges the answer or the certificate's end, and no relay hop re-arms its origin's window.
     /// The window is monotonic-only (`SuspendSample::ThroughSuspend`), at most one local thirty-second answer window,
     /// and `None` on a port that cannot count a host suspend.
@@ -54,12 +54,8 @@ impl AnswerRelease {
     ) -> Option<Self> {
         let (sampled, through_suspend) = (monotonic.now(), monotonic.through_suspend()?);
         let counted = anchor.counted(monotonic)?;
-        let allowance = rtdb_value::relay::hop_allowance(witness, counted)?
-            .min(rtdb_value::relay::credential_allowance(witness, counted, peer.credential_fence_us())?)
+        let allowance = rtdb_value::relay::release_allowance(witness, counted, peer.credential_fence_us())?
             .min(Duration::from_secs(30));
-        if allowance.is_zero() {
-            return None;
-        }
         Some(Self::bounded(ReleaseWindow { sampled, clock: SuspendSample::ThroughSuspend(through_suspend), allowance }))
     }
 

@@ -398,6 +398,7 @@
         "rust/crates/value/src/relay.rs"
       ],
       "require": {
+        "the relay release counts only a positive joint margin": "counted_within\\(witness\\.release_margin_us\\(elapsed_bound_us\\(counted\\)\\?, fence_us\\)\\?\\)\\.filter\\(\\|allowance\\| !allowance\\.is_zero\\(\\)\\)",
         "a relay hop judges the carried keeper witness and counts only the time left within it at the slowest clock rate": "counted_within\\(witness\\.left_us\\(elapsed_bound_us\\(counted\\)\\?\\)\\?\\)\\.filter\\(\\|allowance\\| !allowance\\.is_zero\\(\\)\\)",
         "a relay hop carries the witness forward by the most true time its count can stand for": "logkeeper_law::rate_max_elapsed_us\\(micros_up\\(counted\\), HOST_SLOWEST_RATE_PPM\\)",
         "the slowest clock rate X-5 admits is just under two thirds of true time": "pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;"
@@ -408,7 +409,7 @@
         "rust/crates/trust/src/release.rs"
       ],
       "require": {
-        "a relayed release is the carried witness's allowance counted from the hop's anchor": "let held = rtdb_value::relay::hop_allowance\\(witness, anchor\\.counted\\(monotonic\\)\\?\\)\\?;"
+        "a relayed release is the carried witness's allowance counted from the hop's anchor": "let counted = anchor\\.counted\\(monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::release_allowance\\(witness, counted, peer\\.credential_fence_us\\(\\)\\)\\?"
       }
     },
     {
