@@ -8802,7 +8802,7 @@ fn series_answer_guards(every_place: bool) {
     assert!(matches!(&page.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) }
         if rows[0].0.valid.from == 0 && !rows[0].0.columns.contains_key("accepted_micros")));
     let held = page.recorded_answers[0].clone().unwrap();
-    apply(&mut db, 6, vec![put(21)]);
+    apply(&mut db, 6, vec![put(21), edit(Op::Span { from: 1, to: Some(20) })]);
     assert!(matches!(check(&mut db, 7, held.clone()), Ok(Evidence::Validated { .. })));
     let before = db.cut().basis.version();
     apply(&mut db, 8, vec![edit(Op::Span { from: 15, to: Some(21) })]);

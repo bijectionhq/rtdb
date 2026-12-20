@@ -222,6 +222,9 @@ pub(super) fn answer_changed(
         let masks = view.head.snapshot().lineage_erasures();
         let selected = view.meta().instant_series().select_samples(query, view.cut.basis.version(), time,
             access, label, |unit| masks.closes(&unit.0), &mut rtdb_typed::workspace::Workspace::default())?;
+        if !answer.agrees_series(&selected, time) {
+            return Ok(WitnessCheck::Checked { first: Some(view.cut.basis.version()), expiry: None });
+        }
         let since = answer.witness().cut().basis.version();
         let edits = view.meta().instant_series().events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded));
         let visibility = view.meta().visibility(&table.table_ref());
@@ -233,7 +236,7 @@ pub(super) fn answer_changed(
             }
         }
         return Ok(WitnessCheck::Checked {
-            first: (!answer.agrees_series(&selected, time)).then(|| view.cut.basis.version()), expiry: None,
+            first: None, expiry: None,
         });
     }
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {

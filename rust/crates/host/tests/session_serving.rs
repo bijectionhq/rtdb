@@ -5034,6 +5034,15 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     assert!(matches!(unbound.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness))));
     let (same, _) = check(3, true).await.unwrap();
     assert!(matches!(same.adapter, Some(Evidence::Validated { .. })));
+    let gap = Mutation::InstantSeries(Edit {
+        table: notes(), place: b"new".to_vec(), series_id: b"tick".to_vec(), key_payload: b"tick".to_vec(),
+        label: b"new".to_vec(), op: Op::Span { from: 0, to: Some(11) },
+    });
+    let (removed, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 6, vec![gap]),
+        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    assert!(matches!(removed.adapter, Some(Evidence::Applied { .. })));
+    let (vacant, _) = check(7, true).await.unwrap();
+    assert!(matches!(vacant.adapter, Some(Evidence::Validated { .. })));
     let put = Mutation::InstantSeries(Edit {
         table: notes(), place: b"new".to_vec(), series_id: b"tick".to_vec(), key_payload: b"tick".to_vec(),
         label: b"new".to_vec(), op: Op::Put(Sample {

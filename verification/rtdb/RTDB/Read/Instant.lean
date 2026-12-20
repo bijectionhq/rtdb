@@ -13,6 +13,40 @@ def predecessor (present : Int → Prop) (t x : Int) : Prop :=
 def horizon (present : Int → Prop) (t x : Int) : Prop :=
   present x ∧ t < x ∧ ∀ y, present y → t < y → x ≤ y
 
+/-- A new visible start wins precisely when no strictly closer start blocks it.
+Equality counts because replacing a start changes its origin. -/
+theorem insertion_predecessor (p : Int → Prop) (t x : Int) :
+    predecessor (fun y => y = x ∨ p y) t x ↔
+      x ≤ t ∧ ¬ ∃ y, p y ∧ x < y ∧ y ≤ t := by
+  constructor
+  · intro h
+    refine ⟨h.2.1, ?_⟩
+    rintro ⟨y, hy, hx, ht⟩
+    have := h.2.2 y (Or.inr hy) ht
+    omega
+  · rintro ⟨ht, gap⟩
+    refine ⟨Or.inl rfl, ht, ?_⟩
+    rintro y (rfl | hy) hyt
+    · exact Int.le_refl _
+    · have : ¬ x < y := fun h => gap ⟨y, hy, h, hyt⟩
+      omega
+
+theorem insertion_horizon (p : Int → Prop) (t x : Int) :
+    horizon (fun y => y = x ∨ p y) t x ↔
+      t < x ∧ ¬ ∃ y, p y ∧ t < y ∧ y < x := by
+  constructor
+  · intro h
+    refine ⟨h.2.1, ?_⟩
+    rintro ⟨y, hy, ht, hx⟩
+    have := h.2.2 y (Or.inr hy) ht
+    omega
+  · rintro ⟨ht, gap⟩
+    refine ⟨Or.inl rfl, ht, ?_⟩
+    rintro y (rfl | hy) hyt
+    · exact Int.le_refl _
+    · have : ¬ y < x := fun h => gap ⟨y, hy, hyt, h⟩
+      omega
+
 theorem predecessor_unique {p : Int → Prop} {t x y : Int}
     (a : predecessor p t x) (b : predecessor p t y) : x = y :=
   Int.le_antisymm (b.2.2 x a.1 a.2.1) (a.2.2 y b.1 b.2.1)

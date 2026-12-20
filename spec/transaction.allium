@@ -24,7 +24,11 @@
 -- An instant-series recorded answer binds the full visible selection at the read cut before pagination.
 -- Re-evaluate the ordered overlay and visibility at the transaction predecessor and compare sample versions as well as payloads.
 -- Refuse a series witness beyond one retained change window of 65536 positions.
--- Even if the final answer agrees, a visible intervening extent intersecting the dependency rejects the guard.
+-- After origin-sensitive equality, reject each admitted intervening possible insertion inside the dependency, even if later removed.
+-- A span can only remove, and a removed committed winner cannot regain its original version.
+-- A point may be a purged put, so it remains a possible insertion even in a vacant interval.
+-- Any covering staged operation at the same table, place, id and instant masks the committed input regardless of the final staged label.
+-- All and Overlaps use respectively every start and the half-open window, including on an empty answer.
 -- At covers the predecessor through the probe, starting at negative infinity on vacancy.
 -- Present extends that interval through the first later visible sample or to positive infinity on vacancy.
 -- Ordering before the probe or at or beyond that first later boundary invalidates Present even without writes.

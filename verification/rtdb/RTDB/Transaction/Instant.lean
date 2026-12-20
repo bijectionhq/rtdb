@@ -83,6 +83,19 @@ theorem reduction_exact (t : Int) (old : Option α) (ops : List (Op α)) :
     rw [miss, empty]
     rfl
 
+/-- Any covering staged operation cuts the committed input, even if its
+last image is withheld or a later staged removal leaves a vacancy. -/
+theorem masked_base (t : Int) (ops : List (Op α)) (a b : Option α)
+    (hit : ops.any (covers t) = true) :
+    ops.foldl (applyOp t) a = ops.foldl (applyOp t) b := by
+  rw [← reduction_exact, ← reduction_exact]
+  simp [overlay, reduce, hit]
+
+/-- At a projected vacancy no span can produce a transient winner. -/
+theorem span_preserves_absence (t lo : Int) (hi : Option Int) :
+    applyOp t (none : Option α) (.span lo hi) = none := by
+  simp [applyOp]
+
 theorem staged_at_cut (t : Int) (v : Logkeeper.Catalog.CutView.View) (s : List (Commit α))
     (hf : v.floor ≤ v.cut) (hh : v.cut ≤ v.head) (ops : List (Op α)) :
     (live t v s).map (fun old => overlay old (reduce t ops)) =

@@ -84,6 +84,16 @@ pub struct Edit {
 }
 
 impl Edit {
+    /// Resolve the address before applying any label, expiry or erasure policy.
+    /// Even a withheld winner displaces every earlier image at this instant.
+    pub fn deciding<'a>(
+        edits: &'a [Self], table: &TableName, place: &[u8], id: &[u8], at: i64,
+    ) -> Option<&'a Op> {
+        edits.iter().rev().find(|edit| {
+            &edit.table == table && edit.place == place && edit.series_id == id && edit.op.covers(at)
+        }).map(|edit| &edit.op)
+    }
+
     pub fn valid(&self) -> bool {
         let key = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_KEY_BYTES;
         key(&self.place) && key(&self.series_id) && key(&self.label) && match &self.op {
