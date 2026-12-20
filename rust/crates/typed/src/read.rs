@@ -3359,13 +3359,10 @@ async fn text_page<S: RankedPageSource>(
         RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
     }.with_max_page_bytes(max_page_bytes);
     // Order only the hits before the continuation and, chunk by chunk, those the page reaches.
-    let mut ranked = scored.rank(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
-    let mut certified_prefix = ranked.resumed();
+    let mut ranked = scored.rank(window.text_after());
     loop {
-        let candidates = ranked.ranked(certified_prefix, 128);
-        let Some(first) = candidates.first() else { break; };
-        if window.beyond_page(first.score, &first.id, &first.place) { break; }
-        certified_prefix += candidates.len();
+        let candidates = ranked.next_chunk(&window);
+        if candidates.is_empty() { break; }
         for batch in window.text_batches(candidates, defined.def.valid_time()) {
             if batch.is_empty() { break; }
             let candidates: Vec<_> = batch.iter()
@@ -3436,7 +3433,7 @@ async fn text_page<S: RankedPageSource>(
     let mut footprint = ReadFootprint::from(&query.predicate);
     footprint.text_statistics_partition_limit = text_statistics_partition_limit;
     footprint.derived = Some(ranked.footprint(
-        std::iter::once((&key, ranges)), certified_prefix, epochs,
+        std::iter::once((&key, ranges)), epochs,
     ));
     let page = window.finish_bounded(None, Some(footprint), meta, epoch_side_bytes)?;
     Ok(Answer::Ranked(page))

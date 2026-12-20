@@ -315,6 +315,13 @@ If the group lacks the stored label, the reader admits each named version under 
 `Answer.total` returns the count and exact signed 128-bit sums in the declared measure order.
 The page returns each queried table's definition at the cut.
 A text, vector or fused page contains at most 128 hits and a spatial page at most 4,096.
+The passive `RankedText` owns the consumed prefix separately from the positions ordered by geometric selection.
+`ScoredText::rank` compares the cursor with the same descending score, ascending ID and place key as the window.
+`RankedText::next_chunk` selects and sorts before comparing its first candidate with the current count lookahead or byte cutoff.
+Only a strict loss excludes the unordered remainder, since equal keys may still differ at a hydrated slice or origin.
+A failed point read discards this local traversal before `RankedText::footprint` can certify a page.
+The certificate uses all scoring inputs, including outsiders, and the issued prefix even when residuals return nothing.
+This relies on complete signed sections at the pin, correct selection partitioning and point reads that resolve the nominated identity.
 An untimed text page first fetches at most the page size plus one candidate per ordered chunk, then filters the rest against the resulting window.
 Holes can require a second fetch, and the entire chunk still contributes to the stability prefix.
 Temporal candidates keep a single batch so slices sharing a key share the point read.

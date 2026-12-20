@@ -2026,7 +2026,7 @@ mod tests {
             let ranges = probe.ranges(&places);
             let ranked = rank_text(&probe, &[(&places, IndexRead::new(&[], 1, &mask))], &edits, edits.additions(10));
             assert!(ranked.candidates().is_empty());
-            let footprint = ranked.rank(|_| false).footprint(std::iter::once((&key, ranges)), 0, None);
+            let footprint = ranked.rank(None).footprint(std::iter::once((&key, ranges)), None);
 
             let mut added = row(b"a", b"");
             added.columns.insert("part".into(), Value::Utf8(token.into()));

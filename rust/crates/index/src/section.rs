@@ -701,6 +701,7 @@ impl Selection {
 #[derive(Debug)]
 struct EntryBlock {
     first_at: u64,
+    first_system: i64,
     valid: ValidSlice,
     last_expiry: i64,
     summary: OnceLock<SummaryBlock>,
@@ -710,6 +711,7 @@ impl EntryBlock {
     fn new(entries: &[SignedEntry]) -> Self {
         let mut block = Self {
             first_at: u64::MAX,
+            first_system: i64::MAX,
             valid: ValidSlice { from: i64::MAX, to: i64::MIN },
             last_expiry: i64::MIN,
             summary: OnceLock::new(),
@@ -717,6 +719,8 @@ impl EntryBlock {
         for entry in entries {
             block.first_at = block.first_at.min(entry.at);
             if let Some((slice, expiry)) = temporal_bounds(entry) {
+                // A signed piece requires both its version and this edit by the sampled instant.
+                block.first_system = block.first_system.min(entry.version.system_from.max(entry.time));
                 block.valid.from = block.valid.from.min(slice.from);
                 block.valid.to = block.valid.to.max(slice.to);
                 block.last_expiry = block.last_expiry.max(expiry);
@@ -728,8 +732,9 @@ impl EntryBlock {
     fn may_contribute(&self, cut: u64, selection: Selection) -> bool {
         self.first_at <= cut && match selection {
             Selection::All => true,
-            Selection::Valid { window, now } | Selection::Bitemporal { window, now, .. } =>
-                now < self.last_expiry && self.valid.within(window) > 0,
+            Selection::Valid { window, now } => now < self.last_expiry && self.valid.within(window) > 0,
+            Selection::Bitemporal { window, now, system } =>
+                self.first_system < system.to && now < self.last_expiry && self.valid.within(window) > 0,
         }
     }
 }
@@ -1704,6 +1709,19 @@ mod tests {
                 invisible,
             ]),
         ];
+        let candidates = |to| sections[1].candidates(&(vec![], vec![]), 4, Selection::Bitemporal {
+            window: right, now: 5, system: ValidSlice { from: 2, to },
+        }).count();
+        assert_eq!(candidates(3), 0);
+        assert_eq!(candidates(4), 4);
+        let retraction = Section::new(vec![change(b'a', 2, 3, Sign::Minus, whole)]);
+        let later = Section::new(vec![change(b'a', 2, 4, Sign::Minus, whole)]);
+        let opening = Selection::Bitemporal { window: right, now: 5, system: ValidSlice { from: 3, to: 4 } };
+        for (edits, expected) in [(retraction, 0), (later, 1)] {
+            let history = [Section::new(vec![old.clone()]), edits];
+            let seen = read(&history, 4, &mask);
+            assert_eq!(seen.entries_by(&(vec![], vec![]), ScanDirection::Forward, valid_key, opening).count(), expected);
+        }
         let scan = |valid: ValidSlice, (from, to), cut, direction| {
             read(&sections, cut, &mask)
                 .entries_bitemporal(

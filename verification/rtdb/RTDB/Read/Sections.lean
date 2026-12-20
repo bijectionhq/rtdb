@@ -167,27 +167,35 @@ structure Bounds where
   lo : Int
   hi : Int
   expiry : Int
+  system : Int
 
 def join (a b : Bounds) : Bounds :=
-  ⟨min a.first b.first, min a.lo b.lo, max a.hi b.hi, max a.expiry b.expiry⟩
+  ⟨min a.first b.first, min a.lo b.lo, max a.hi b.hi, max a.expiry b.expiry, min a.system b.system⟩
 
 structure Query where
   cut : Nat
   window : Option (Int × Int × Int)
+  systemWindow : Option (Int × Int)
 
 def possible (q : Query) (b : Bounds) : Prop :=
-  b.first ≤ q.cut ∧ match q.window with
+  b.first ≤ q.cut ∧ (∀ span, q.systemWindow = some span → b.system < span.2) ∧ match q.window with
   | none => True
   | some (l, h, clock) => clock < b.expiry ∧ max l b.lo < min h b.hi
 
 theorem widen (q : Query) (a b : Bounds)
     (h : possible q a ∨ possible q b) : possible q (join a b) := by
-  rcases q with ⟨cut, window⟩
+  rcases q with ⟨cut, window, stop⟩
   cases window with
-  | none => simp only [possible, join] at * <;> omega
+  | none => cases stop <;> simp [possible, join] at * <;> omega
   | some triple =>
     rcases triple with ⟨l, u, clock⟩
-    simp only [possible, join] at * <;> omega
+    cases stop <;> simp [possible, join] at * <;> omega
+
+/-- At the first requested instant both the version and the signed edit
+must already exist. A later retraction cannot cancel an earlier assertion. -/
+theorem system_extremum (born edit lo hi : Int)
+    (sample : max born lo < hi) (visible : edit ≤ max born lo) :
+    max born edit < hi := by omega
 
 variable {α : Type}
 
@@ -203,6 +211,37 @@ theorem covers (q : Query) (bounds : α → Bounds) (seed : Bounds)
     · exact Or.inl hit
     · exact Or.inr (ih tail)
 
+/-- The same commit and valid bounds feed entry selection and the block.
+Missing temporal decoding is represented by an empty extent.
+The mask includes key clipping, erasure and label admission. -/
+def signedAt (q : Query) (b : Bounds) (born edit : Int) (mask : Bool) : Bool :=
+  ((mask && decide (b.first ≤ q.cut)) &&
+    (match q.window with
+    | none => true
+    | some (l, h, clock) => decide (clock < b.expiry ∧ max l b.lo < min h b.hi))) &&
+    (match q.systemWindow with
+    | none => true
+    | some (l, h) => decide (max born l < h ∧ edit ≤ max born l))
+
+theorem signed_possible (q : Query) (b : Bounds) (born edit : Int) (mask : Bool)
+    (hit : signedAt q b born edit mask = true) :
+    possible q { b with system := max born edit } := by
+  rcases q with ⟨cut, window, system⟩
+  have sys : ∀ span, system = some span → max born edit < span.2 := by
+    rintro ⟨l, h⟩ eq
+    subst system
+    simp only [signedAt, Bool.and_eq_true, decide_eq_true_eq] at hit
+    exact system_extremum born edit l h hit.2.1 hit.2.2
+  refine ⟨?_, sys, ?_⟩
+  · simp only [signedAt, Bool.and_eq_true, decide_eq_true_eq] at hit
+    exact hit.1.1.2
+  · cases window with
+    | none => exact True.intro
+    | some triple =>
+      rcases triple with ⟨l, h, clock⟩
+      simp only [signedAt, Bool.and_eq_true, decide_eq_true_eq] at hit
+      exact hit.1.2
+
 /-- Every downstream operation sees the same admitted sequence in its original order.
 The seed is arbitrary, so an overestimate from outside a clipped view is safe. -/
 theorem skip_block (q : Query) (bounds : α → Bounds) (seed : Bounds)
@@ -216,11 +255,11 @@ theorem skip_block (q : Query) (bounds : α → Bounds) (seed : Bounds)
 
 /-- The expiry and intersecting slice can come from different postings. -/
 theorem mixed_extrema :
-    let q : Query := ⟨2, some (4, 5, 7)⟩
-    let a : Bounds := ⟨1, 0, 4, 9⟩
-    let b : Bounds := ⟨2, 4, 5, 7⟩
+    let q : Query := ⟨2, some (4, 5, 7), none⟩
+    let a : Bounds := ⟨1, 0, 4, 9, 0⟩
+    let b : Bounds := ⟨2, 4, 5, 7, 0⟩
     possible q (join a b) ∧ ¬ possible q a ∧ ¬ possible q b := by
-  simp only [possible, join] <;> omega
+  simp [possible, join] <;> omega
 
 /-- The nonempty run selected by the two partition points.
 Only its first and last endpoints matter outside the replacement.
@@ -538,59 +577,92 @@ theorem prune_hit (bound : σ → Option Nat) (keep : σ → α → σ)
         have later : ¬ rank ≤ last := by omega
         simp [scanHit, h, reachesPrefix, ok, later]
 
-/-- Every residual in a strictly later ordered tail either fails or lies
-outside the standing prefix. The boundary cannot move while skipping it. -/
+/-- The order key exists before hydration, including for a residual hole.
+A surviving hit inherits its posting prefix, never its physical slice tie. -/
+def scanPosting (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (x : Nat × Option α) : σ :=
+  scanHit bound keep s (x.2.map fun row => (x.1, row))
+
+/-- The first selected posting bounds even the unordered remainder.
+An equal prefix must still resolve the valid start and origin. -/
 theorem skip_tail (bound : σ → Option Nat) (keep : σ → α → σ)
     (s : σ) (last : Nat) (full : bound s = some last)
-    (tail : List (Option (Nat × α)))
-    (later : ∀ rank row, some (rank, row) ∈ tail → last < rank) :
-    tail.foldl (scanHit bound keep) s = s := by
-  induction tail with
-  | nil => rfl
-  | cons x xs ih =>
-    have unchanged : scanHit bound keep s x = s := by
-      cases x with
-      | none => rfl
-      | some pair =>
-        rcases pair with ⟨rank, row⟩
-        have outside := Nat.not_le.mpr (later rank row (by simp))
-        simp [scanHit, full, reachesPrefix, outside]
-    rw [List.foldl_cons, unchanged]
-    exact ih (fun rank row mem => later rank row (List.mem_cons_of_mem _ mem))
+    (first : Nat × Option α) (rest : List (Nat × Option α))
+    (outside : last < first.1) (minimum : ∀ x ∈ rest, first.1 ≤ x.1) :
+    (first :: rest).foldl (scanPosting bound keep) s = s := by
+  apply Logkeeper.Fold.machine_omit_after (scanPosting bound keep) s Prod.fst first rest last outside minimum
+  rintro ⟨rank, row⟩ later
+  have miss : ¬ rank ≤ last := Nat.not_le.mpr later
+  cases row <;> simp [scanPosting, scanHit, full, reachesPrefix, miss]
 
-/-- Reloading a retained ordered chunk in two pieces preserves the entire
-observation, including its unshortened evidence and any subsequent use of
-the state. Future reads may inspect the retained tail again. -/
+/-- Retain all dependencies and candidates for the next operation even
+when this page can stop hydrating. -/
 theorem reload_page {δ : Type} (bound : σ → Option Nat) (keep : σ → α → σ)
-    (s : σ) (head tail : List (Option (Nat × α))) (last : Nat)
-    (full : bound (head.foldl (scanHit bound keep) s) = some last)
-    (later : ∀ rank row, some (rank, row) ∈ tail → last < rank)
-    (resume : List (Option (Nat × α)) → σ → δ) :
-    resume (head ++ tail) (head.foldl (scanHit bound keep) s) =
-      resume (head ++ tail) ((head ++ tail).foldl (scanHit bound keep) s) := by
-  rw [List.foldl_append, skip_tail bound keep _ last full tail later]
+    (s : σ) (head : List (Nat × Option α)) (first : Nat × Option α)
+    (rest : List (Nat × Option α)) (last : Nat)
+    (full : bound (head.foldl (scanPosting bound keep) s) = some last)
+    (outside : last < first.1) (minimum : ∀ x ∈ rest, first.1 ≤ x.1)
+    (resume : List (Nat × Option α) → σ → δ) :
+    resume (head ++ (first :: rest)) (head.foldl (scanPosting bound keep) s) =
+      resume (head ++ (first :: rest)) ((head ++ (first :: rest)).foldl (scanPosting bound keep) s) := by
+  rw [List.foldl_append, skip_tail bound keep _ last full first rest outside minimum]
 
-/-- A repaired ordered run retains every posting, including coordinates
-and label evidence. Decode is total into the admitted representation, which
-may itself be a refusal. Only the storage round trip is a physical premise.
-The next operation gets the complete reloaded inputs as well as the window. -/
+/-- The selected chunk is sorted and separates the unordered outsiders.
+Neither property alone licenses a stop at its first element. -/
+theorem selected_minimum (first : Nat × Option α) (chunk outsiders : List (Nat × Option α))
+    (ordered : (first :: chunk).Pairwise (fun a b => a.1 ≤ b.1))
+    (separated : ∀ a ∈ first :: chunk, ∀ b ∈ outsiders, a.1 ≤ b.1) :
+    ∀ x ∈ chunk ++ outsiders, first.1 ≤ x.1 := by
+  intro x mem
+  rcases List.mem_append.mp mem with inside | outside
+  · exact (List.pairwise_cons.mp ordered).1 x inside
+  · exact separated first (by simp) x outside
+
+/-- The physical block is reloaded before selection. The complete signed
+stream supplies the corpus and the downstream observation, even on a miss.
+The rank partition is taken before the residual, at the same pin. -/
 theorem persisted_page {β γ δ : Type}
     (store : β → γ) (load : γ → β) (roundTrip : ∀ x, load (store x) = x)
+    (q : Query) (bounds : β → Bounds) (seed : Bounds)
+    (before block after : List β) (born edit : β → Int) (mask : β → Bool)
+    (miss : ¬ possible q (block.foldr (fun y acc =>
+      join { (bounds y) with system := max (born y) (edit y) } acc) seed))
+    (rank : List β → List (Nat × Option α))
     (bound : σ → Option Nat) (keep : σ → α → σ) (s : σ)
-    (residual : β → Option (Nat × α)) (head tail : List β) (last : Nat)
-    (full : bound ((head.map residual).foldl (scanHit bound keep) s) = some last)
-    (later : ∀ rank row, some (rank, row) ∈ tail.map residual → last < rank)
-    (next : List β → σ → δ) :
-    next ((head.map store ++ tail.map store).map load)
-      ((((head.map store).map load).map residual).foldl (scanHit bound keep) s) =
-    next (head ++ tail) (((head ++ tail).map residual).foldl (scanHit bound keep) s) := by
+    (head : List (Nat × Option α)) (first : Nat × Option α)
+    (chunk outsiders : List (Nat × Option α)) (last : Nat)
+    (partition : rank ((before ++ after).filter
+      (fun x => signedAt q (bounds x) (born x) (edit x) (mask x))) = head ++ (first :: (chunk ++ outsiders)))
+    (full : bound (head.foldl (scanPosting bound keep) s) = some last)
+    (outside : last < first.1)
+    (ordered : (first :: chunk).Pairwise (fun a b => a.1 ≤ b.1))
+    (separated : ∀ a ∈ first :: chunk, ∀ b ∈ outsiders, a.1 ≤ b.1)
+    (next : List β → List (Nat × Option α) → σ → δ) :
+    next (((before ++ block ++ after).map store).map load) (head ++ (first :: (chunk ++ outsiders)))
+        (head.foldl (scanPosting bound keep) s) =
+      (let all := rank ((before ++ block ++ after).filter
+         (fun x => signedAt q (bounds x) (born x) (edit x) (mask x)))
+       next (before ++ block ++ after) all (all.foldl (scanPosting bound keep) s)) := by
   have reload (xs : List β) : (xs.map store).map load = xs := by
     induction xs with
     | nil => rfl
     | cons x xs ih => simp only [List.map_cons, roundTrip, ih]
-  rw [List.map_append, reload head, reload tail, List.map_append]
-  exact reload_page bound keep s (head.map residual) (tail.map residual) last full later
-    (fun _ state => next (head ++ tail) state)
+  have empty := skip_block q (fun x => { (bounds x) with system := max (born x) (edit x) })
+    seed block (fun x => signedAt q (bounds x) (born x) (edit x) (mask x))
+    (fun x _ => signed_possible q (bounds x) (born x) (edit x) (mask x)) miss
+  have same : (before ++ block ++ after).filter
+      (fun x => signedAt q (bounds x) (born x) (edit x) (mask x)) =
+      (before ++ after).filter (fun x => signedAt q (bounds x) (born x) (edit x) (mask x)) := by
+    simp only [List.filter_append, empty, List.append_nil]
+  rw [reload, same, partition]
+  exact reload_page bound keep s head first (chunk ++ outsiders) last full outside
+    (selected_minimum first chunk outsiders ordered separated) (next (before ++ block ++ after))
+
+/-- An old first rank from a different partition misses the new winner. -/
+theorem stale_minimum :
+    let step := scanPosting (fun _ : Nat => some 3) min
+    [(4, none), (5, some 1)].foldl step 9 = 9 ∧
+    [(4, none), (2, some 1)].foldl step 9 = 1 := by decide
 
 theorem tie_changes_winner :
     scanHit (fun _ : Nat => some 3) min 9 (some (3, 2)) = 2 ∧

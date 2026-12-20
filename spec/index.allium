@@ -44,6 +44,9 @@ value RowVersion {
 -- Every block includes both signs in its earliest commit and encloses all decoded slices and expiries.
 -- At the pinned cut a reader may omit a block wholly after the cut.
 -- A temporal reader may also omit it if the enclosing slice misses the half-open window or its latest expiry is at or before the clock.
+-- For bitemporal reads take the minimum over both signs of the later of version birth and edit time.
+-- If this minimum reaches the exclusive system end, no sampled instant can count an entry in this block.
+-- A retraction before that end still needs the exact first-instant test.
 -- An absent temporal suffix has zero temporal weight and still participates in an untimed scan.
 -- Otherwise merge the clipped entries in scan order with exact admission, erase, history and slice checks before netting.
 -- A zero total cannot exclude a block that replaces an earlier winner.

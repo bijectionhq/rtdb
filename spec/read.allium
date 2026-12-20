@@ -539,6 +539,11 @@ entity TypedRead {
     -- A text or fused page reports text_statistics_partition_limit when the ranking used exact admitted statistics after exceeding 64 epoch partitions.
     -- An unswept expiration in an admitted partition requires exact statistics at that cut.
     -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
+    -- Rank the admitted corpus at this cut before omitting any text hydration.
+    -- Only a strict loss by the minimum remaining score, ID and place in text order against a retained lookahead or byte cutoff permits stopping.
+    -- Equal prefixes keep unresolved valid starts and origins, and a residual hole does not fill the window.
+    -- The stability prefix includes cursor predecessors and whole issued chunks, including holes, excluding speculative sorting.
+    -- Recompute the partition for a changed corpus and keep outsider inputs in the stability decision.
     -- The exact corpus path also records the signed ranges supplying its admitted document and term statistics.
     -- A section-served nearest or aggregate answer also records its signed key ranges and their section generation, including for empty results.
     -- A fused answer keeps the dependencies of every component read under its own projection and selection.

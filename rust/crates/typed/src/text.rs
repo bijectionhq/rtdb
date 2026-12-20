@@ -1,5 +1,6 @@
 //! A typed text read over the signed document and posting ranges of a pinned cut.
 
+use crate::query::{RankedPosition, RankedWindow};
 use crate::summary_witness::SummaryWitness;
 use sha2::{Digest, Sha256};
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
@@ -112,19 +113,19 @@ impl<'r> ScoredText<'r> {
         digest.finalize().into()
     }
 
-    /// Order only the candidates that rank before a continuation.
-    /// `before` must hold for exactly a rank prefix of the candidates, as a cursor boundary does.
-    pub fn rank(self, mut before: impl FnMut(&Hit<'r>) -> bool) -> RankedText<'r> {
+    /// Keep the entire equal prefix for logical slice and hydrated origin comparison.
+    pub fn rank(self, after: Option<&RankedPosition>) -> RankedText<'r> {
+        let cursor = after.map(|p| rank_prefix(p.score, &p.id, &p.place));
         let Self { mut hits, statistics } = self;
         let mut resumed = 0;
         for index in 0..hits.len() {
-            if before(&hits[index]) {
+            if cursor.is_some_and(|key| hits[index].prefix() < key) {
                 hits.swap(resumed, index);
                 resumed += 1;
             }
         }
         hits[..resumed].sort_unstable_by(rank_order);
-        RankedText { hits, ordered: resumed, resumed, statistics }
+        RankedText { hits, ordered: resumed, consumed: resumed, resumed, statistics }
     }
 }
 
@@ -134,26 +135,27 @@ pub struct RankedText<'r> {
     /// `hits[..ordered]` is in rank order and ranks before every later hit, which stays unordered.
     hits: Vec<Hit<'r>>,
     ordered: usize,
-    /// The number of hits that rank before the continuation.
+    /// Ordered through the last issued chunk, excluding speculative selection.
+    consumed: usize,
+    /// Base for geometric selection growth after the cursor.
     resumed: usize,
     statistics: TextStatistics,
 }
 
 impl<'r> RankedText<'r> {
-    /// The number of hits ranked before the continuation, where a page starts.
-    pub fn resumed(&self) -> usize { self.resumed }
-
     /// The corpus statistics that scored these candidates.
     pub fn statistics(&self) -> &TextStatistics { &self.statistics }
 
-    /// The hits at rank positions `from..from + count`, clamped to the candidates.
-    /// Every position before the returned end is in rank order afterwards.
-    /// The ordered prefix grows at least geometrically past the continuation, so a page whose residual checks
-    /// reject many candidates selects O(log n) times and sorts only the positions it can reach.
-    pub fn ranked(&mut self, from: usize, count: usize) -> &[Hit<'r>] {
+    /// Select before comparing. The unordered tail can still contain a better hit.
+    pub(crate) fn next_chunk<R: Clone>(&mut self, window: &RankedWindow<'_, R>) -> &[Hit<'r>] {
+        self.take_chunk(128, window.page_boundary())
+    }
+
+    fn take_chunk(&mut self, count: usize, boundary: Option<&RankedPosition>) -> &[Hit<'r>] {
+        let from = self.consumed;
         let end = from.saturating_add(count).min(self.hits.len());
         if end > self.ordered {
-            let reach = self.ordered + (self.ordered - self.resumed).max(end - self.ordered);
+            let reach = self.ordered.saturating_add((end - self.ordered).max(self.ordered - self.resumed));
             let take = reach.min(self.hits.len()) - self.ordered;
             let tail = &mut self.hits[self.ordered..];
             if take < tail.len() {
@@ -162,16 +164,21 @@ impl<'r> RankedText<'r> {
             tail[..take].sort_unstable_by(rank_order);
             self.ordered += take;
         }
-        &self.hits[from.min(end)..end]
+        let chunk = &self.hits[from..end];
+        if let (Some(first), Some(last)) = (chunk.first(), boundary)
+            && first.prefix() > rank_prefix(last.score, &last.id, &last.place)
+        {
+            return &[];
+        }
+        self.consumed = end;
+        chunk
     }
 
     /// Certify the order through the lookahead, including any candidates skipped by a residual row check.
-    /// `prefix` is the rank prefix the page consumed, which `ranked` has already ordered.
     pub fn footprint<'a>(
-        self, partitions: impl Iterator<Item = (&'a SectionKey, TextRanges<'a>)>, prefix: usize,
+        self, partitions: impl Iterator<Item = (&'a SectionKey, TextRanges<'a>)>,
         epochs: Option<epochs::TextEpochs>,
     ) -> DerivedFootprint<SummaryWitness> {
-        assert!(prefix <= self.ordered, "the stability witness retains only an ordered rank prefix");
         let mut candidates = Vec::new();
         let mut documents = Vec::new();
         let mut terms = vec![Vec::new(); self.statistics.frequencies.len()];
@@ -195,7 +202,7 @@ impl<'r> RankedText<'r> {
             Footprint::keys(Vec::new())
         } else {
             let hits: Vec<_> = self.hits.into_iter().map(|hit| hit.candidate).collect();
-            let stability = TextStability::centered(self.statistics, &hits, prefix);
+            let stability = TextStability::centered(self.statistics, &hits, self.consumed);
             Footprint::text(documents, terms, candidates, stability)
         };
         DerivedFootprint::new(places, footprint)
@@ -559,11 +566,21 @@ impl<'a> TextRead<'a> {
 
 }
 
+pub(crate) fn rank_prefix<'a>(score: F64, id: &'a [u8], place: &'a [u8]) -> (std::cmp::Reverse<F64>, &'a [u8], &'a [u8]) {
+    (std::cmp::Reverse(score), id, place)
+}
+
+impl Hit<'_> {
+    fn prefix(&self) -> (std::cmp::Reverse<F64>, &[u8], &[u8]) {
+        rank_prefix(self.score, &self.id, &self.place)
+    }
+}
+
 /// Descending score, then ascending ID, place, valid start, originating version and ordinal.
 /// Stored candidates are distinct by ID, place, version and slice, and staged edits remove stored candidates at
 /// their keys, so this is a total order over one read's candidates.
 fn rank_order(left: &Hit<'_>, right: &Hit<'_>) -> Ordering {
-    right.score.cmp(&left.score).then_with(|| left.id.cmp(&right.id)).then_with(|| left.place.cmp(&right.place))
+    left.prefix().cmp(&right.prefix())
         .then_with(|| left.document.slice_order().cmp(&right.document.slice_order()))
 }
 
@@ -694,6 +711,21 @@ mod tests {
         let hit_in_all = all.hits.iter().find(|candidate| candidate.id == hit.row.id).unwrap();
         assert_ne!(hit_in_all.score.0.to_be_bytes(), after.hits[0].score.0.to_be_bytes());
 
+        let mut successor = document(1, "classified report");
+        successor.version.system_from = 2;
+        successor.version.version = 2;
+        let mut old = Vec::new();
+        signed(&target, (1, 1), &hit, Sign::Plus, &[(0, i64::MAX)], true, &mut old);
+        let mut update = Vec::new();
+        signed(&target, (2, 2), &hit, Sign::Minus, &[(0, i64::MAX)], true, &mut update);
+        signed(&target, (2, 2), &successor, Sign::Plus, &[(0, i64::MAX)], true, &mut update);
+        let history = [Section::new(old), Section::new(update)];
+        assert_eq!(rank(&history[..1], Some(&allowed)).hits.len(), 1);
+        let empty = rank(&history, Some(&allowed));
+        assert!(empty.hits.is_empty());
+        assert_eq!(empty.statistics.documents, 0);
+        assert!(empty.rank(None).take_chunk(1, None).is_empty());
+
         let replacement = Staged::new(vec![hit.row.clone()], vec![]).unwrap();
         let replaced = text.rank(
             &[(&ranges, IndexRead::new(&sections, 2, &mask).with_admitted_versions(Some(&allowed)))],
@@ -737,13 +769,6 @@ mod tests {
     type Ranked = (Vec<u8>, Vec<u8>, u64);
 
     fn ranked_key(hit: &Hit<'_>) -> Ranked { (hit.id.clone(), hit.place.clone(), hit.score.0.to_bits()) }
-
-    /// The descending text comparator over (score, id, place), as a cursor boundary applies it.
-    fn precedes(hit: &Hit<'_>, cursor: &Ranked) -> bool {
-        F64(f64::from_bits(cursor.2)).cmp(&hit.score)
-            .then_with(|| (hit.id.as_slice(), hit.place.as_slice()).cmp(&(cursor.0.as_slice(), cursor.1.as_slice())))
-            .is_lt()
-    }
 
     #[test]
     fn bounded_rank_prefixes_and_continuations_match_an_exact_full_order_without_hidden_documents() {
@@ -838,15 +863,19 @@ mod tests {
             assert!((score - f64::from_bits(*bits)).abs() < 1e-12);
         }
 
+        let position = |(id, place, bits): &Ranked| RankedPosition {
+            table: None, score: F64(f64::from_bits(*bits)), cell: 0, id: id.clone(), place: place.clone(),
+            version: rtdb_value::coord::Version(9), ordinal: 7, valid_from: 99,
+        };
         for resume in 0..=reference.len() {
-            let cursor = resume.checked_sub(1).map(|last| &reference[last]);
-            let rank = || caller().rank(|hit| cursor.is_some_and(|cursor| precedes(hit, cursor)));
+            let cursor = resume.checked_sub(1).map(|last| position(&reference[last]));
+            let rank = || caller().rank(cursor.as_ref());
             let start = resume.saturating_sub(1);
 
             // One small chunk orders exactly the reference prefix the stability witness retains.
             let mut ranked = rank();
-            assert_eq!(ranked.resumed(), start);
-            let first: Vec<_> = ranked.ranked(start, 7).iter().map(ranked_key).collect();
+            assert_eq!(ranked.consumed, start);
+            let first: Vec<_> = ranked.take_chunk(7, None).iter().map(ranked_key).collect();
             assert_eq!(first, reference[start..(start + 7).min(reference.len())]);
             let consumed = start + first.len();
             assert!(consumed <= ranked.ordered);
@@ -859,18 +888,29 @@ mod tests {
             for size in [1, 7, 128] {
                 if size != 128 && ![0, 1, reference.len() / 2, reference.len()].contains(&resume) { continue; }
                 let mut ranked = rank();
-                let mut from = ranked.resumed();
                 let mut paged = Vec::new();
                 loop {
-                    let chunk = ranked.ranked(from, size);
+                    let chunk = ranked.take_chunk(size, None);
                     if chunk.is_empty() { break; }
                     paged.extend(chunk.iter().map(ranked_key));
-                    from += chunk.len();
                 }
                 assert_eq!(paged, reference[start..], "resume {resume} in chunks of {size}");
                 assert_eq!(ranked.ordered, reference.len());
             }
         }
+
+        // A stale physical first element cannot justify stopping before selection.
+        let mut reordered = caller();
+        reordered.hits.sort_unstable_by(|a, b| rank_order(b, a));
+        let best = &reference[0];
+        let mut boundary = position(best);
+        let mut ranked = reordered.rank(Some(&boundary));
+        assert_eq!(ranked_key(&ranked.take_chunk(1, Some(&boundary))[0]), *best);
+        assert!(ranked.take_chunk(1, Some(&boundary)).is_empty());
+        assert_eq!(ranked.consumed, 1);
+        assert!(ranked.ordered > ranked.consumed);
+        boundary.score = F64(0.0);
+        assert_eq!(ranked_key(&ranked.take_chunk(1, Some(&boundary))[0]), reference[1]);
 
         // The digest binds the candidate multiset, not the enumeration order.
         let mut reversed = caller();

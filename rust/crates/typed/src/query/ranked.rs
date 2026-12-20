@@ -327,8 +327,8 @@ impl RankOrder {
         let other_place = other.place.as_slice();
         match self {
             Self::Ascending | Self::Spatial => (score, id, place).cmp(&(other.rank(), other_id, other_place)),
-            Self::Descending => other.score.cmp(&score.score)
-                .then_with(|| (id, place).cmp(&(other_id, other_place))),
+            Self::Descending => crate::text::rank_prefix(score.score, id, place)
+                .cmp(&crate::text::rank_prefix(other.score, other_id, other_place)),
             Self::Fused => fused_order(score.score, table, place, id)
                 .cmp(&fused_order(other.score, other.table.as_ref(), other_place, other_id)),
         }
@@ -481,11 +481,18 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         [head, tail]
     }
 
-    /// A coarse check used before hydrating a posting. Versions and valid-time slices resolve the remaining ties.
-    pub fn may_include(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
-        let score = score.into();
-        self.after.as_ref().is_none_or(|after| !self.order.compare_prefix(score, None, id, place, after.position()).is_lt())
-            && !self.beyond_page(score, id, place)
+    pub(crate) fn text_after(&self) -> Option<&RankedPosition> {
+        self.after.as_ref().map(After::position)
+    }
+
+    /// Byte eviction removes every retained position at or beyond the cutoff.
+    /// A surviving count lookahead is therefore the tighter boundary.
+    pub(crate) fn page_boundary(&self) -> Option<&RankedPosition> {
+        if self.best.len() > self.limit {
+            self.best.peek().map(|hit| &hit.position)
+        } else {
+            self.byte_cutoff.as_ref()
+        }
     }
 
     /// A text posting knows the logical slice on temporal tables, but its
@@ -507,14 +514,8 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     /// Whether this and every later posting in rank order are past the lookahead or byte cutoff.
     pub fn beyond_page(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
-        let score = score.into();
-        if let Some(cutoff) = &self.byte_cutoff
-            && self.order.compare_prefix(score, None, id, place, cutoff).is_gt()
-        {
-            return true;
-        }
-        self.best.len() > self.limit && self.best.peek().is_some_and(|worst| {
-            self.order.compare_prefix(score, None, id, place, &worst.position).is_gt()
+        self.page_boundary().is_some_and(|last| {
+            self.order.compare_prefix(score.into(), None, id, place, last).is_gt()
         })
     }
 
@@ -996,6 +997,17 @@ mod tests {
         assert!(!admits(&point, Some(6)));
         assert!(point.may_include_text(F64(2.0), b"id", b"q", Some(4)));
         assert!(!point.may_include_text(F64(3.0), b"id", b"q", Some(4)));
+
+        let mut tied = captured;
+        let mut budget = Workspace::unlimited();
+        for start in [9, 12, 6] {
+            tied.add_version(&row("p", "id", start), &(), F64(2.0), (Version(8), 0), &mut budget).unwrap();
+        }
+        assert_eq!(tied.page_boundary().unwrap().valid_from, 9);
+        assert!(!tied.beyond_page(F64(2.0), b"id", b"p"));
+        let page = tied.finish();
+        assert_eq!(page.rows[0].0.0.valid.from, 6);
+        assert_eq!(page.resume.unwrap().position.valid_from, 6);
     }
 
     #[test]
