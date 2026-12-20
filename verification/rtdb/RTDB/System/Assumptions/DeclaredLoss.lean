@@ -90,13 +90,13 @@ theorem late_keep_after_loss (prior later : List Event) (f through p : Nat)
 /-- A refused attempt can owe a Claim record. Once a loss is recorded,
 a request crossing it revokes even if the outstanding claim survived.
 The caller still has to append durably before it can raise the incident. -/
-theorem crossing_after_replay (prefix : List Event) (f p : Nat)
-    (recorded : (prefix.foldl step Tail.init).lost = some f) (above : f < p) :
-    let replay := prefix.foldl step Tail.init
+theorem crossing_after_replay (records : List Event) (f p : Nat)
+    (recorded : (records.foldl step Tail.init).lost = some f) (above : f < p) :
+    let replay := records.foldl step Tail.init
     replay.pending = false ∧ replay.lost.filter (fun bound => decide (bound < p)) = some f ∧
-      ((prefix ++ [.claim p]).foldl step Tail.init).w.incidents = [0] := by
+      ((records ++ [.claim p]).foldl step Tail.init).w.incidents = [0] := by
   dsimp only
-  refine ⟨?_, ?_, claim_above_loss_once prefix recorded above⟩
+  refine ⟨?_, ?_, claim_above_loss_once records recorded above⟩
   · simp [Tail.pending, recorded]
   · simp [recorded, above]
 
