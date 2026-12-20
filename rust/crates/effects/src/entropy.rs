@@ -35,6 +35,17 @@ pub fn fill_random_bytes(dest: &mut [u8]) {
 pub fn random_uuid_bytes() -> [u8; 16] {
     let mut bytes = [0u8; 16];
     fill_random_bytes(&mut bytes);
+    uuid_v4(bytes)
+}
+
+/// Draw from the caller's port even outside the simulation executor.
+pub fn uuid_from(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<[u8; 16], logkeeper_contract::effects::EntropyFailed> {
+    let mut bytes = [0; 16];
+    entropy.fill_bytes(&mut bytes)?;
+    Ok(uuid_v4(bytes))
+}
+
+fn uuid_v4(mut bytes: [u8; 16]) -> [u8; 16] {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     bytes

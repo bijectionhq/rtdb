@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use keyhome::{BootClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, Result};
+use keyhome::{LeaseClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, Result};
 use rtdb_crypto::symmetric::HmacSha256;
 
 use crate::keyrings::{LineageSecrets, PublicationKeyHome, leases::Leases};
@@ -32,18 +32,18 @@ enum KekUse {
 }
 
 impl PoolLineageKms {
-    pub fn open(home: Arc<PublicationKeyHome>, pool: String, kms: Arc<dyn Kms>) -> Result<Arc<LineageSecrets>> {
-        let wrapping = Self::new(&home, pool, kms)?;
-        Ok(Arc::new(LineageSecrets::new(home, Arc::new(wrapping))))
+    pub fn open(home: Arc<PublicationKeyHome>, pool: String, kms: Arc<dyn Kms>, clock: Arc<dyn LeaseClock>) -> Result<Arc<LineageSecrets>> {
+        let wrapping = Self::new(&home, pool, kms, Arc::clone(&clock))?;
+        Ok(Arc::new(LineageSecrets::with_clock(home, Arc::new(wrapping), clock)))
     }
 
-    fn new(home: &PublicationKeyHome, pool: String, kms: Arc<dyn Kms>) -> Result<Self> {
+    fn new(home: &PublicationKeyHome, pool: String, kms: Arc<dyn Kms>, clock: Arc<dyn LeaseClock>) -> Result<Self> {
         if !valid_pool(&pool) {
             return Err(Error::Invalid("A lineage KEK needs a cell and pool name".into()));
         }
         Ok(Self {
             home: Arc::clone(home.storage()), pool, kms,
-            keks: Leases::new(Arc::new(BootClock)),
+            keks: Leases::new(clock),
         })
     }
 
@@ -233,13 +233,13 @@ mod tests {
         let home = PublicationKeyHome::open("domain", primary, replica.clone()).await.unwrap();
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
         let key = Key32::new([2; 32]);
-        let writer = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
+        let writer = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         let wrapped = writer.wrap(b"lineage", &key).await.unwrap();
         let busy = Arc::new(FaultedBucket {
             bucket: Arc::new(MemoryKeyBucket::new("primary")), refuse_get: Some(RegisterError::Busy), refuse_put: None,
         });
         let home = PublicationKeyHome::open("domain", busy, replica.clone()).await.unwrap();
-        let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
+        let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         assert!(matches!(reader.wrap(b"lineage", &key).await, Err(Error::Busy(_))));
         assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap(), key);
 
@@ -249,7 +249,7 @@ mod tests {
             refuse_put: None,
         });
         let home = PublicationKeyHome::open("domain", denied, replica).await.unwrap();
-        let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms).unwrap();
+        let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms, Arc::new(keyhome::BootClock)).unwrap();
         assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap_err(), Error::Denied { operation: logkeeper_proto::ObjectOperation::Get, object: "lineage key".into() });
     }
 
@@ -259,7 +259,7 @@ mod tests {
         let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
         let home = Arc::new(PublicationKeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap());
         let kms = Arc::new(CountedKms::new());
-        let node = |pool: &str| Arc::new(PoolLineageKms::new(&home, pool.into(), kms.clone()).unwrap());
+        let node = |pool: &str| Arc::new(PoolLineageKms::new(&home, pool.into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap());
         let writer = LineageSecrets::new(home.clone(), node("cell/source"));
         let one = LineageId([1; 16]);
         let two = LineageId([2; 16]);
@@ -294,7 +294,7 @@ mod tests {
         });
         let home = PublicationKeyHome::open("domain", primary.clone(), unavailable).await.unwrap();
         let kms = Arc::new(CountedKms::new());
-        let interrupted = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
+        let interrupted = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         let path = "keys/domain/lineage-kek/cell/pool";
         let key = Key32::new([2; 32]);
         assert!(matches!(interrupted.wrap(b"lineage", &key).await, Err(Error::Unsettled(_))));
@@ -302,7 +302,7 @@ mod tests {
         assert!(replica.get(path).await.unwrap().is_none());
 
         let home = PublicationKeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap();
-        let successor = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
+        let successor = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         let wrapped = successor.wrap(b"lineage", &key).await.unwrap();
         assert_eq!(replica.get(path).await.unwrap().unwrap().0, primary_copy);
         assert_eq!(successor.unwrap(b"lineage", &wrapped).await.unwrap(), key);
@@ -319,7 +319,7 @@ mod tests {
         let context = b"rtdb/keyhome/lineage/v1/test";
         let key = Key32::new([9; 32]);
         let legacy = kms.inner.wrap(context, &key).await.unwrap();
-        let pooled = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
+        let pooled = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         assert_eq!(pooled.unwrap(context, &legacy).await.unwrap_err(), invalid_lineage_key());
         assert_eq!(kms.unwraps.load(Ordering::SeqCst), 0);
 

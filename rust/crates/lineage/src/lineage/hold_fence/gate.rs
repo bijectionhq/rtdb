@@ -12,7 +12,6 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_value::error::Retry;
 
-use rtdb_unit_store::passthrough::CasBackoff;
 
 use super::*;
 use logkeeper_contract::Lsn as KeeperLsn;
@@ -176,7 +175,7 @@ impl HoldGate {
         &self, frames: &GatedFrames, mark_read: impl Fn(usize, Uuid) -> Option<u64>, last: KeeperLsn,
     ) -> Result<GateCheck> {
         if frames.is_exempt() { return Ok(GateCheck::Exempt); }
-        let mut backoff = CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             let state = Arc::clone(&self.state).read_owned().await;
             if self.current(&state) {
@@ -193,7 +192,7 @@ impl HoldGate {
             drop(state);
             // A renewal never waits on a send: every ticket is released once its group is handed to the keeper
             // (H.15.1, H.19 U1). H.15.10: a renewal that fails refuses gated sends `Busy` until one succeeds.
-            backoff.wait_on(self.monotonic.as_ref()).await;
+            backoff.wait().await;
             self.renew().await.map_err(gate_error)?;
         }
     }
@@ -331,9 +330,9 @@ impl HoldGate {
     async fn open_lease(&self, state: &mut GateState) -> Result<()> {
         let opening = |seq| HoldLease { epoch: self.epoch, seq, state: HoldLeaseState::Opening { sent_through: Lsn(self.sent_through().0) } };
         let mut previous = state.lease.take();
-        let mut backoff = CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
-            backoff.wait_on(self.monotonic.as_ref()).await;
+            backoff.wait().await;
             if previous.is_none() {
                 previous = HoldLease::read(&self.store, self.family, self.stream).await?;
             }

@@ -157,7 +157,7 @@ impl Placed {
     /// Virtual-clock deterministic placed node backed by `KeeperCell::simulated`.
     pub async fn start_simulated(
         local: NodeServices,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        effects: &rtdb_effects::Effects,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let clock = TestClock::starting_at(1_000_000);
@@ -167,7 +167,7 @@ impl Placed {
             clock,
             DEFAULT_MEMORY_BYTES,
             merge_config,
-            Some(monotonic),
+            Some(effects),
         )
         .await;
         placed.attach("rtdb").await;
@@ -190,15 +190,15 @@ impl Placed {
         clock: Arc<TestClock>,
         memory_bytes: usize,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
-        simulated_monotonic: Option<Arc<dyn logkeeper_contract::effects::Monotonic>>,
+        simulated_effects: Option<&rtdb_effects::Effects>,
     ) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
         let clock_fn: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new({
             let clock = clock.clone();
             move || Timestamp(clock.now().as_micros())
         });
-        let cell = match (simulated_monotonic, merge_config) {
-            (Some(monotonic), config) => HostedCell::simulated(clock_fn, monotonic, memory_bytes, config),
+        let cell = match (simulated_effects, merge_config) {
+            (Some(effects), config) => HostedCell::simulated(clock_fn, effects, memory_bytes, config).await,
             (None, Some(config)) => HostedCell::with_merge_config(clock_fn, memory_bytes, config),
             (None, None) => HostedCell::with_memory(clock_fn, memory_bytes),
         };

@@ -1162,7 +1162,7 @@ fn run_seed(seed: u64) -> SeedOutcome {
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = Arc::new(World {
-            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1300,7 +1300,7 @@ fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = World {
-            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1352,7 +1352,7 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = World {
-            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1407,7 +1407,7 @@ fn withheld_pending_root_republish_merges_existing_retirement_record() {
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = World {
-            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1468,7 +1468,7 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = World {
-            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1527,7 +1527,7 @@ fn consecutive_erases_on_same_keyring_at_unchanged_keeper_clock_advance_swap_gen
         let principal = placed::eraser().await;
         let started = Instant::now();
         let world = World {
-            placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1753,7 +1753,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
             let principal = placed::eraser().await;
             let started = Instant::now();
             let world = Arc::new(World {
-                placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+                placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
                 principal,
                 started,
                 keeper_clock_us: AtomicI64::new(0),
@@ -1928,7 +1928,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
             let principal = placed::eraser().await;
             let started = Instant::now();
             let world = Arc::new(World {
-                placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+                placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
                 principal,
                 started,
                 keeper_clock_us: AtomicI64::new(0),
@@ -1998,7 +1998,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
             let principal = placed::eraser().await;
             let started = Instant::now();
             let world = Arc::new(World {
-                placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), None).await,
+                placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
                 principal: Arc::clone(&principal),
                 started,
                 keeper_clock_us: AtomicI64::new(0),
@@ -2193,7 +2193,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 }))
                 .with_cold_promotion_now(Some(Timestamp(30 * 86_400_000_000)));
             let world = Arc::new(World {
-                placed: Placed::start_simulated(local_for(&effects), Arc::clone(effects.monotonic()), Some(merge_config)).await,
+                placed: Placed::start_simulated(local_for(&effects), &effects, Some(merge_config)).await,
                 principal: Arc::clone(&principal),
                 started,
                 keeper_clock_us: AtomicI64::new(0),

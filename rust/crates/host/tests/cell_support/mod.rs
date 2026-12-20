@@ -865,7 +865,7 @@ impl Cell {
         let domain = rtdb_keys::StorageDomain::new(DOMAIN)?;
         let keys = rtdb_keys::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
         let (home, kms) = self.key_home().await?;
-        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms))), &rtdb_effects::system::effects()));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));

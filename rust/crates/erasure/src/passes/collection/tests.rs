@@ -302,7 +302,7 @@ async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::Uni
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
-    let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock));
+    let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock, &rtdb_effects::system::effects()));
     (keyrings, recovery)
 }
 

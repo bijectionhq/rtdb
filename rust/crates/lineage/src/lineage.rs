@@ -216,7 +216,7 @@ impl Manifest {
 
     async fn remove(&self, store: &UnitStore) -> Result<()> {
         let key = self.key()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
             let observed = self.read(store).await?;
@@ -887,7 +887,7 @@ pub async fn forget_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Resul
 
 async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: ChildChange) -> Result<()> {
     let register = manifest(parent);
-    let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+    let mut backoff = store.cas_backoff();
     loop {
         backoff.wait().await;
         let observed = register.read(store).await?;
@@ -936,7 +936,7 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
     let entry = child_entry(parent, CHILDREN, child)?;
     let loss = child_entry(parent, LOSSES, child)?;
     let register = manifest(parent);
-    let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+    let mut backoff = store.cas_backoff();
     loop {
         backoff.wait().await;
         let observed = register.read(store).await?;
@@ -981,7 +981,7 @@ async fn delete_child_entries(store: &UnitStore, parent: Uuid, child: Uuid) -> R
 
 async fn edit(store: &UnitStore, database: Uuid, mut change: impl FnMut(&mut Lineage) -> Result<bool>) -> Result<()> {
     let manifest = manifest(database);
-    let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+    let mut backoff = store.cas_backoff();
     loop {
         backoff.wait().await;
         let observed = manifest.read(store).await?;

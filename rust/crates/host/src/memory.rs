@@ -249,7 +249,7 @@ impl MemoryMedia {
                 recovery_history: None,
                 keys: Keys::Retiring(self.keys.clone().with_retirement().1),
                 key_home: self.key_home.home().await?,
-                keyrings: self.key_home.keyrings(&scope).await?,
+                keyrings: self.key_home.keyrings(&scope, &self.effects).await?,
             },
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -283,7 +283,7 @@ impl MemoryMedia {
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
             key_home: self.key_home.home().await?,
-            keyrings: self.key_home.keyrings(&scope).await?,
+            keyrings: self.key_home.keyrings(&scope, &self.effects).await?,
         };
         Ok(Providers::Worker(WorkerProviders {
             effects: self.effects.clone(),
@@ -312,7 +312,7 @@ impl MemoryMedia {
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
             key_home: self.key_home.home().await?,
-            keyrings: self.key_home.keyrings(&scope).await?,
+            keyrings: self.key_home.keyrings(&scope, &self.effects).await?,
         };
         Ok(Providers::Follower(FollowerProviders {
             effects: self.effects.clone(),

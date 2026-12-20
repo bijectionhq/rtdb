@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use keyhome::BootClock;
+use logkeeper_contract::effects::{Entropy, Monotonic};
 use uuid::Uuid;
 pub use keyhome::{Key32, L_KEY, LeaseClock};
 
@@ -167,6 +167,8 @@ impl HeldRing {
 
 /// Passive: the keyrings this node's units open under.
 pub struct UnitKeyrings {
+    entropy: Arc<dyn Entropy>,
+    monotonic: Arc<dyn Monotonic>,
     lineages: Arc<LineageSecrets>,
     keyrings: Keyrings,
     clock: Arc<dyn LeaseClock>,
@@ -174,13 +176,30 @@ pub struct UnitKeyrings {
 }
 
 impl UnitKeyrings {
-    pub fn new(lineages: Arc<LineageSecrets>) -> Self {
-        Self::with_clock(lineages, Arc::new(BootClock))
+    pub fn new(lineages: Arc<LineageSecrets>, effects: &rtdb_effects::Effects) -> Self {
+        Self::with_clock(lineages, Self::lease_clock(effects), effects)
     }
 
+    /// Lease safety requires elapsed time through suspend, never ordinary retry ticks.
+    pub fn lease_clock(effects: &rtdb_effects::Effects) -> Arc<dyn LeaseClock> {
+        struct SuspendClock(Arc<dyn Monotonic>);
+        impl LeaseClock for SuspendClock {
+            fn now(&self) -> std::time::Duration {
+                self.0.through_suspend().expect("key leases require a suspend-aware clock")
+            }
+        }
+        Arc::new(SuspendClock(Arc::clone(effects.monotonic())))
+    }
+
+    pub fn entropy(&self) -> &Arc<dyn Entropy> { &self.entropy }
+
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.monotonic }
+
     /// Keyrings leased on `clock`, which `lineages` should share.
-    pub fn with_clock(lineages: Arc<LineageSecrets>, clock: Arc<dyn LeaseClock>) -> Self {
+    pub fn with_clock(lineages: Arc<LineageSecrets>, clock: Arc<dyn LeaseClock>, effects: &rtdb_effects::Effects) -> Self {
         Self {
+            entropy: Arc::clone(effects.entropy()),
+            monotonic: Arc::clone(effects.monotonic()),
             keyrings: Keyrings::new(Arc::clone(&lineages)),
             lineages,
             leases: Leases::new(Arc::clone(&clock)),
@@ -803,9 +822,10 @@ impl PublicationKeys {
     /// The keyring of a new publication of the fork family `lineage`; nothing is written until its first object is.
     pub fn new(keyrings: Arc<UnitKeyrings>, lineage: LineageId) -> Self {
         Self {
+            id: rtdb_effects::entropy::uuid_from(keyrings.entropy().as_ref())
+                .expect("publication identity requires entropy"),
             keyrings,
             lineage,
-            id: rtdb_effects::entropy::random_uuid_bytes(),
             allocation: Allocation::Private,
             objects: tokio::sync::Mutex::default(),
         }
@@ -1083,7 +1103,7 @@ mod tests {
         let home = Arc::new(PublicationKeyHome::open("test", bucket.clone(), Arc::new(MemoryKeyBucket::new("secondary"))).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
-        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock.clone()));
+        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock.clone(), &rtdb_effects::system::effects()));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
         let object = ObjectKey::new("~objects/leased/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -1105,7 +1125,7 @@ mod tests {
         });
         bucket.opened.notified().await;
         clock.advance(Duration::from_secs(16 * 60));
-        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock);
+        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock, &rtdb_effects::system::effects());
         let closure = restarted.close_swaps(seal.ring(), generation).await.unwrap().unwrap();
         assert!(matches!(closure.state(), keyhome::Closed::Live { closed_through: 15, .. }));
         bucket.resume.notify_one();
@@ -1312,7 +1332,7 @@ mod tests {
     async fn fresh_successors_name_a_successor_another_node_recorded_within_the_lease() {
         let clock = Arc::new(ManualLeaseClock::default());
         let reader = memory_keyrings(clock.clone()).await.unwrap();
-        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock));
+        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock, &rtdb_effects::system::effects()));
         let publication = PublicationKeys::new(Arc::clone(&reader), LineageId([6; 16]));
         let object = ObjectKey::new("~objects/a/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -1386,7 +1406,7 @@ mod tests {
         let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
         let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone()).await.unwrap();
         let kms = Arc::new(MemoryKms::new(Key32::random().unwrap()));
-        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms)), &rtdb_effects::system::effects()));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/e/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -1556,7 +1576,7 @@ mod tests {
         let home = Arc::new(PublicationKeyHome::open("test", serving.clone(), recovery.clone()).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
-        (Arc::new(UnitKeyrings::with_clock(lineages, clock.clone())), serving, recovery, clock)
+        (Arc::new(UnitKeyrings::with_clock(lineages, clock.clone(), &rtdb_effects::system::effects())), serving, recovery, clock)
     }
 
     fn keyring_path(ring: KeyringId) -> String {
@@ -1596,8 +1616,8 @@ mod tests {
         let seal = publication.assign(&object).await.unwrap().seal;
         publication.publish().await.unwrap();
         let generation = std::num::NonZeroU64::new(15).unwrap();
-        let older = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock.clone());
-        let later = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock.clone());
+        let older = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock.clone(), &rtdb_effects::system::effects());
+        let later = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock.clone(), &rtdb_effects::system::effects());
         let (_, first_lease) = older.range_lease(&object, seal).await.unwrap();
         clock.advance(L_KEY / 2);
         let (_, late_lease) = later.range_lease(&object, seal).await.unwrap();
@@ -1610,7 +1630,7 @@ mod tests {
         let late = ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(1));
         assert!(keys.erase(seal.ring(), generation, &[late]).await.is_err());
         recovery.refusing.store(false, Ordering::SeqCst);
-        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), Arc::clone(keys.clock()));
+        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), Arc::clone(keys.clock()), &rtdb_effects::system::effects());
         let closure = restarted.close_swaps(seal.ring(), generation).await.unwrap().unwrap();
         assert!(matches!(closure.state(), keyhome::Closed::Live { closed_through: 15, .. }));
         assert!(restarted.confirm_swaps(seal.ring(), generation, &closure).await.unwrap());
@@ -1770,7 +1790,7 @@ mod tests {
         let home = Arc::new(PublicationKeyHome::open("test", serving.clone(), recovery.clone()).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
-        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock));
+        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock, &rtdb_effects::system::effects()));
 
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([11; 16]));
         let object = ObjectKey::new("~objects/doubt/0").unwrap();

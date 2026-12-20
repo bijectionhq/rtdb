@@ -64,15 +64,15 @@ impl HostedCell {
     }
 
     /// Virtual-clock deterministic cell backed by `KeeperCell::simulated` (zero OS threads, zero real-time clock drift).
-    pub fn simulated(
+    pub async fn simulated(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        effects: &rtdb_effects::Effects,
         memory_bytes: usize,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
-        Self::configured_with_monotonic(clock, monotonic, true, lease, keyrings, None, memory_bytes, merge_config)
+        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), effects).await.expect("a key home in memory opens");
+        Self::configured_with_monotonic(clock, Arc::clone(effects.monotonic()), true, lease, keyrings, None, memory_bytes, merge_config)
     }
 
     pub fn with_keyrings(

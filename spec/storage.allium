@@ -93,6 +93,11 @@
 -- A lost ETag precondition refuses retirement and an empty exact inventory settles without a delete.
 -- S3 full blob reads, register bodies and bucket versioning, lock and lifecycle configuration bodies require HTTP 200.
 -- Full S3, GCS and Azure object and register reads require HTTP 200 without Content-Range.
+-- A conditional-write retry takes its jitter sequence from the open store shared by its views.
+-- The first attempt is immediate. Later delays use the store's monotonic port only for liveness.
+-- Neither a wakeup nor the retry count authorizes use of a leased key. Pool, lineage and unit
+-- key caches judge expiry on the same suspend-aware lease clock on a hosted open.
+-- Publication identities and memory wrapping keys draw from the supplied entropy port.
 -- A conditional register read may report unchanged with HTTP 304.
 -- Nonempty byte ranges require HTTP 206 and one Content-Range naming exactly the requested bytes.
 -- A known total size must cover the interval and the response body must have the requested length.

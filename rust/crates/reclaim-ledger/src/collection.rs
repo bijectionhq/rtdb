@@ -522,7 +522,7 @@ impl RetirementWrite {
     /// monotonically under K11 (`added` excluded from `retired`) instead of failing with an
     /// immutable-object conflict; fail closed if the 32-byte digest disagrees.
     pub async fn record(self, store: &UnitStore) -> Result<bool> {
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
             if matches!(store.create(&self.key, self.bytes.clone()).await?, CreateOutcome::Created(_)) {
@@ -1140,7 +1140,7 @@ impl<'a> CollectionRecords<'a> {
     pub(crate) async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
         let key = CollectionKey::HeldAnswerFloor { database }.encode()?;
         let encoded = Bytes::copy_from_slice(&floor.to_be_bytes());
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
@@ -1185,7 +1185,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, edit: impl Fn(&RootRegister) -> (RootRegister, T),
     ) -> Result<T> {
         let key = CollectionKey::RootRegister { database }.encode()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
@@ -1254,7 +1254,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, expected: Option<RegisteredRoot>, next: Option<RegisteredRoot>,
     ) -> Result<()> {
         let key = CollectionKey::RootRegister { database }.encode()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
@@ -1394,7 +1394,7 @@ impl<'a> CollectionRecords<'a> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
         let pending = SegmentRetirement::pending(extent)?;
         let pending_bytes = pending.encode()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             if matches!(self.store.create(&key, pending_bytes.clone()).await?, CreateOutcome::Created(_)) {
@@ -1424,7 +1424,7 @@ impl<'a> CollectionRecords<'a> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
         let pending = SegmentRetirement::pending(extent)?;
         let pending_bytes = pending.encode()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             if matches!(self.store.create(&key, pending_bytes.clone()).await?, CreateOutcome::Created(_)) {
@@ -1454,7 +1454,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, segment: Uuid, request: SegmentDropRequest,
     ) -> Result<SegmentDropSend> {
         let key = CollectionKey::SegmentDropSenders { database, segment }.encode()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
@@ -1499,7 +1499,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, segment: Uuid, leases_until: rtdb_log::time::WitnessedDeadline,
     ) -> Result<()> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let (bytes, tag) = self.store.get_tagged(&key).await?.ok_or_else(malformed_retirement)?;
@@ -1984,7 +1984,7 @@ impl<'a> CollectionRecords<'a> {
         }
         let key = CollectionKey::KeySweepCursor { database }.encode()?;
         let encoded = serde_json::to_vec(&cursor).map(Bytes::from).map_err(|_| malformed_retirement())?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
             let applied = match self.store.get_tagged(&key).await? {
@@ -2107,7 +2107,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, update: impl Fn(&mut RetiredKeyLeases) -> Result<()>,
     ) -> Result<()> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
@@ -2339,7 +2339,7 @@ impl<'a> CollectionRecords<'a> {
 
     async fn write_disposal_ready(&self, database: Uuid, record: DisposalSettled) -> Result<()> {
         let key = CollectionKey::DisposalReady { database }.encode()?;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;

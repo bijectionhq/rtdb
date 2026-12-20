@@ -319,7 +319,7 @@ mod tests {
         );
         let kms = Arc::new(MemoryKms::new(Key32::new([13; 32])));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
-        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock));
+        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock, &rtdb_effects::system::effects()));
 
         let scope = CompartmentKeyScope::new(Arc::clone(&keyrings), LineageId([42; 16]));
         let tenant_a = UnitDigest::of(b"tenant-a");

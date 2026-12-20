@@ -184,7 +184,7 @@ impl SlotRecord {
     ) -> Result<(T, Self)> {
         let key = slot_key(family)?;
         let mut budget = DEFAULT_CAS_BUDGET;
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
             let read = read_hold_record::<Self>(store, &key, SLOT_FORMAT, "A family fence slot").await?;

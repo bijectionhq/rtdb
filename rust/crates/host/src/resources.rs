@@ -167,11 +167,12 @@ impl KeyHomeMedia {
     }
 
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
-    pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
+    pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress, effects: &rtdb_effects::Effects) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
+        let clock = rtdb_keys::keyrings::UnitKeyrings::lease_clock(effects);
         let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
-            Arc::clone(self.publication_home().await?), scope.to_string(), Arc::clone(&self.kms),
+            Arc::clone(self.publication_home().await?), scope.to_string(), Arc::clone(&self.kms), Arc::clone(&clock),
         ).map_err(key_home_error)?;
-        Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)))
+        Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::with_clock(lineages, clock, effects)))
     }
 
     /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in

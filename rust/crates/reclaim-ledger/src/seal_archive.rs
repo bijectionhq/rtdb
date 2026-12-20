@@ -187,7 +187,7 @@ impl<'a> Archive<'a> {
     }
 
     async fn index(&self, pack: Entry) -> Result<()> {
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let (mut manifest, tag) = self.manifest().await?;
@@ -219,7 +219,7 @@ impl<'a> Archive<'a> {
 
     pub async fn forget_deleted(&self, deleted: &BTreeSet<&ObjectKey>) -> Result<()> {
         if deleted.is_empty() { return Ok(()); }
-        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let (mut manifest, tag) = self.manifest().await?;

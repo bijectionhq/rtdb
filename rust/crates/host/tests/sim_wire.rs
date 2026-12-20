@@ -268,10 +268,10 @@ impl SimPgServer {
                 let clock = Arc::clone(&clock);
                 Arc::new(move || clock.tick())
             },
-            Arc::clone(&monotonic),
+            effects,
             64 << 20,
             None,
-        );
+        ).await;
         cell.set_keeper_interval(1_000_000, 1_000_001);
         cell.create(DB_ID).await;
         let seat = Seat::new(cell.writer(DB_ID, 1).await);

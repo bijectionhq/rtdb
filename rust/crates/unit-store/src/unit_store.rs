@@ -272,7 +272,9 @@ impl UnitStore {
             }
         };
         opened.open_units(|units, immutable, registers| {
-            let backend = Arc::new(ProviderBackend { units, immutable, registers });
+            let backend = Arc::new(ProviderBackend {
+                units, immutable, registers, retry_sequence: std::sync::atomic::AtomicU64::new(0),
+            });
             Ok(Self {
                 inner: backend,
                 recovery_history: None,
@@ -427,6 +429,12 @@ impl UnitStore {
 
     pub fn keys(&self) -> &Arc<UnitKeyrings> {
         &self.keys
+    }
+
+    /// Liveness only. All views of one open share a sequence. A reopen starts independently.
+    pub fn cas_backoff(&self) -> crate::passthrough::CasBackoff {
+        let sequence = self.inner.retry_sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::passthrough::CasBackoff::new(Arc::clone(self.keys.monotonic()), sequence)
     }
 
     /// Bytes of opened plaintext currently held in this store's plaintext tier (zero when the tier is off).
@@ -1323,6 +1331,7 @@ impl ByteSource<'_> {
 /// Private backend holding the provider's disjoint spaces once `UnitStore::open_provider` consumes
 /// `OpenedProvider`. Only `UnitStore::store(SealedUnit)` writes to `units`.
 struct ProviderBackend {
+    retry_sequence: std::sync::atomic::AtomicU64,
     units: rtdb_blob::UnitSpace,
     immutable: rtdb_blob::ImmutableSpace,
     registers: rtdb_blob::RegisterSpace,
@@ -1688,6 +1697,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn publication_draws_replay_outside_the_executor_scope() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let draw = |seed| {
+            let runtime = DeterministicEffects::new(Seed(seed), FaultPlan::empty()).unwrap();
+            let effects = runtime.effects();
+            let keys = runtime.block_on(rtdb_keys::memory::memory_keyrings_on(
+                Arc::new(ManualLeaseClock::default()), &effects,
+            )).unwrap();
+            let next = || PublicationKeys::new(keys.clone(), LINEAGE).ring().keyring;
+            (next(), next())
+        };
+        let pair = draw(47);
+        assert_ne!(pair.0, pair.1);
+        assert_eq!(pair, draw(47));
+        assert_ne!(pair, draw(48));
+    }
+
+    #[test]
+    fn retries_share_one_open_and_never_advance_the_lease_clock() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let runtime = DeterministicEffects::new(Seed(47), FaultPlan::empty()).unwrap();
+        let effects = runtime.effects();
+        runtime.block_on(async {
+            let lease = Arc::new(ManualLeaseClock::default());
+            let keys = rtdb_keys::memory::memory_keyrings_on(lease, &effects).await.unwrap();
+            let (_, store) = open_at_root(keys.clone(), PlaintextTier::Off);
+            let (_, other) = open_at_root(keys.clone(), PlaintextTier::Off);
+            let mut first = store.cas_backoff();
+            let _second = store.clone().cas_backoff();
+            assert_eq!(store.inner.retry_sequence.load(std::sync::atomic::Ordering::Relaxed), 2);
+            assert_eq!(other.inner.retry_sequence.load(std::sync::atomic::Ordering::Relaxed), 0);
+            let leased_at = keys.clock().now();
+            let start = effects.monotonic().now();
+            first.wait().await;
+            assert_eq!(effects.monotonic().now(), start);
+            first.wait().await;
+            assert!(effects.monotonic().now() > start);
+            assert_eq!(keys.clock().now(), leased_at);
+        });
+    }
+
     async fn store() -> (Raw, UnitStore, Arc<ManualLeaseClock>) {
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock.clone()).await.unwrap();
@@ -1712,7 +1763,7 @@ mod tests {
     /// Punctures every page of `unit`'s object from another node, whose keyrings share this one's key home and clock.
     async fn puncture_elsewhere(store: &UnitStore, raw: &Raw, unit: &ObjectKey, clock: &Arc<ManualLeaseClock>) {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
-        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
+        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone(), &rtdb_effects::system::effects());
         elsewhere.puncture_object(unit, seal).await.unwrap();
     }
 
@@ -1819,7 +1870,7 @@ mod tests {
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = Arc::new(UnitKeyrings::with_clock(
-            Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(),
+            Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(), &rtdb_effects::system::effects(),
         ));
         let (_, store) = open_at_root(keys, PlaintextTier::Off);
         let history = RecoveryBucket::default();
@@ -1832,7 +1883,7 @@ mod tests {
         let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(keyhome::MemoryKeyBucket::new("new-replica"))).await.unwrap();
         let replica_lineage = Arc::new(LineageSecrets::with_clock(Arc::new(replica_home), kms, clock.clone()));
         let replica_store = || open_at_root(
-            Arc::new(UnitKeyrings::with_clock(replica_lineage.clone(), clock.clone())), PlaintextTier::Off,
+            Arc::new(UnitKeyrings::with_clock(replica_lineage.clone(), clock.clone(), &rtdb_effects::system::effects())), PlaintextTier::Off,
         ).1;
         assert_eq!(&replica_store().open_sealed(&key, &sealed).await.unwrap()[..], b"closure");
 

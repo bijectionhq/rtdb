@@ -107,22 +107,17 @@ fn segment(name: &str) -> Result<&str> {
 
 /// Delays retries after a conditional write loses. The first attempt has no delay.
 pub struct CasBackoff {
+    clock: std::sync::Arc<dyn logkeeper_contract::effects::Monotonic>,
     jitter: u64,
     ceiling_ms: u64,
 }
 
 impl CasBackoff {
-    pub fn new() -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        Self { jitter: NEXT.fetch_add(1, Ordering::Relaxed), ceiling_ms: 0 }
+    pub(crate) fn new(clock: std::sync::Arc<dyn logkeeper_contract::effects::Monotonic>, jitter: u64) -> Self {
+        Self { clock, jitter, ceiling_ms: 0 }
     }
 
     pub async fn wait(&mut self) {
-        self.wait_on(rtdb_effects::system::monotonic().as_ref()).await;
-    }
-
-    pub async fn wait_on(&mut self, clock: &dyn logkeeper_contract::effects::Monotonic) {
         let ceiling = self.ceiling_ms;
         self.ceiling_ms = (ceiling * 2).clamp(2, 64);
         if ceiling == 0 { return; }
@@ -132,12 +127,8 @@ impl CasBackoff {
         sample = (sample ^ (sample >> 27)).wrapping_mul(0x94d049bb133111eb);
         sample ^= sample >> 31;
         let half = ceiling / 2;
-        clock.sleep(std::time::Duration::from_millis(half + sample % (half + 1))).await;
+        self.clock.sleep(std::time::Duration::from_millis(half + sample % (half + 1))).await;
     }
-}
-
-impl Default for CasBackoff {
-    fn default() -> Self { Self::new() }
 }
 
 #[cfg(test)]
