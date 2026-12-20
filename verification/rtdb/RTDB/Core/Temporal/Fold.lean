@@ -17,7 +17,7 @@ def orderedAfter [Ord Key] (event previous : Event Key Value) : Bool :=
   | .gt => false
   | .eq => event.earlier previous
 
-def dispatch (_meets : Key → Bool) (event : Event Key Value)
+def dispatch (event : Event Key Value)
     (erasures later : List (Event Key Value)) : Admission →
     Except Refusal (Cursor Key Value × List (Row Key Value))
   | .skip => .ok (⟨event, erasures, later⟩, [])
@@ -25,7 +25,7 @@ def dispatch (_meets : Key → Bool) (event : Event Key Value)
     if event.op.isErase then .ok (⟨event, event :: erasures, later⟩, [])
     else .ok (⟨event, erasures, later ++ [event]⟩, rowsFor event later)
 
-def step [Ord Key] [DecidableEq Key] (basis : Basis) (meets : Key → Bool)
+def step [Ord Key] [DecidableEq Key] (basis : Basis)
     (previous : Option (Cursor Key Value)) (event : Event Key Value) :
     Except Refusal (Cursor Key Value × List (Row Key Value)) :=
   if !previous.all (fun cursor => orderedAfter event cursor.last) then
@@ -34,29 +34,29 @@ def step [Ord Key] [DecidableEq Key] (basis : Basis) (meets : Key → Bool)
     let entity := previous.filter (·.last.iid == event.iid)
     let erasures := entity.elim [] (·.erasures)
     let later := entity.elim [] (·.later)
-    dispatch meets event erasures later
+    dispatch event erasures later
       (admitEvent basis event.time event.op.isErase (erasures.any (erases · event)))
 
 theorem unsorted_refused [Ord Key] [DecidableEq Key]
     {event : Event Key Value} {previous : Cursor Key Value}
     (outside : orderedAfter event previous.last = false) :
-    step basis meets (some previous) event = .error .unsorted := by
+    step basis (some previous) event = .error .unsorted := by
   simp [step, outside]
 
-def foldFrom [Ord Key] [DecidableEq Key] (basis : Basis) (meets : Key → Bool) :
+def foldFrom [Ord Key] [DecidableEq Key] (basis : Basis) :
     Option (Cursor Key Value) → List (Event Key Value) → Except Refusal (List (Row Key Value))
   | _, [] => .ok []
   | previous, event :: remaining =>
-    match step basis meets previous event with
+    match step basis previous event with
     | .error refusal => .error refusal
     | .ok (cursor, rows) =>
-      match foldFrom basis meets (some cursor) remaining with
+      match foldFrom basis (some cursor) remaining with
       | .error refusal => .error refusal
       | .ok later => .ok (rows ++ later)
 
 def fold [Ord Key] [DecidableEq Key] (events : List (Event Key Value)) (basis : Basis)
-    (meets : Key → Bool) (window : Window) : Except Refusal (List (Row Key Value)) :=
-  match foldFrom basis meets none events with
+    (window : Window) : Except Refusal (List (Row Key Value)) :=
+  match foldFrom basis none events with
   | .error refusal => .error refusal
   | .ok rows => .ok (rows.filterMap (project window))
 
@@ -67,7 +67,7 @@ def OrderedFrom [Ord Key] : Option (Event Key Value) → List (Event Key Value) 
 
 private theorem dispatch_preserves_last
     {event : Event Key Value} {cursor : Cursor Key Value} {rows : List (Row Key Value)}
-    (accepted : dispatch meets event erasures later state = .ok (cursor, rows)) :
+    (accepted : dispatch event erasures later state = .ok (cursor, rows)) :
     cursor.last = event := by
   cases state <;> cases erased : event.op.isErase <;>
     simp [dispatch, erased] at accepted <;> obtain ⟨rfl, _⟩ := accepted <;> rfl
@@ -75,19 +75,19 @@ private theorem dispatch_preserves_last
 theorem step_preserves_last [Ord Key] [DecidableEq Key]
     {event : Event Key Value} {previous : Option (Cursor Key Value)}
     {cursor : Cursor Key Value} {rows : List (Row Key Value)}
-    (accepted : step basis meets previous event = .ok (cursor, rows)) : cursor.last = event := by
+    (accepted : step basis previous event = .ok (cursor, rows)) : cursor.last = event := by
   unfold step at accepted
   split at accepted
   · contradiction
   · exact dispatch_preserves_last accepted
 
 private theorem dispatch_ne_error {event : Event Key Value} (refusal : Refusal) :
-    dispatch meets event erasures later state ≠ .error refusal := by
+    dispatch event erasures later state ≠ .error refusal := by
   cases state <;> cases erased : event.op.isErase <;> simp [dispatch, erased]
 
 theorem step_ne_erasedSinceBasis [Ord Key] [DecidableEq Key]
     {event : Event Key Value} {previous : Option (Cursor Key Value)} :
-    step basis meets previous event ≠ .error .erasedSinceBasis := by
+    step basis previous event ≠ .error .erasedSinceBasis := by
   unfold step
   split
   · simp
@@ -95,18 +95,18 @@ theorem step_ne_erasedSinceBasis [Ord Key] [DecidableEq Key]
 
 theorem foldFrom_ne_erasedSinceBasis [Ord Key] [DecidableEq Key]
     {events : List (Event Key Value)} {previous : Option (Cursor Key Value)} :
-    foldFrom basis meets previous events ≠ .error .erasedSinceBasis := by
+    foldFrom basis previous events ≠ .error .erasedSinceBasis := by
   induction events generalizing previous with
   | nil => simp [foldFrom]
   | cons event rest ih =>
-    cases current : step basis meets previous event with
+    cases current : step basis previous event with
     | error refusal =>
       cases refusal with
       | unsorted => simp [foldFrom, current]
       | erasedSinceBasis => exact False.elim (step_ne_erasedSinceBasis current)
     | ok result =>
       obtain ⟨cursor, rows⟩ := result
-      cases remaining : foldFrom basis meets (some cursor) rest with
+      cases remaining : foldFrom basis (some cursor) rest with
       | ok later => simp [foldFrom, current, remaining]
       | error refusal =>
         cases refusal with
@@ -130,14 +130,14 @@ theorem orderedFrom_of_pairwise [Ord Key] {events : List (Event Key Value)}
 theorem foldFrom_ne_unsorted [Ord Key] [DecidableEq Key]
     {events : List (Event Key Value)} {previous : Option (Cursor Key Value)}
     (ordered : OrderedFrom (previous.map (·.last)) events) :
-    foldFrom basis meets previous events ≠ .error .unsorted := by
+    foldFrom basis previous events ≠ .error .unsorted := by
   induction events generalizing previous with
   | nil => simp [foldFrom]
   | cons event rest ih =>
     obtain ⟨stepOrdered, restOrdered⟩ := ordered
     have stepOrdered' : previous.all (fun cursor => orderedAfter event cursor.last) = true := by
       simpa [Option.all_map] using stepOrdered
-    cases stepResult : step basis meets previous event with
+    cases stepResult : step basis previous event with
     | error refusal =>
       cases refusal with
       | erasedSinceBasis => simp [foldFrom, stepResult]
@@ -146,7 +146,7 @@ theorem foldFrom_ne_unsorted [Ord Key] [DecidableEq Key]
       obtain ⟨cursor, rows⟩ := result
       have last := step_preserves_last stepResult
       have smaller := ih (previous := some cursor) (by simpa [last] using restOrdered)
-      cases outcome : foldFrom basis meets (some cursor) rest with
+      cases outcome : foldFrom basis (some cursor) rest with
       | ok later => simp [foldFrom, stepResult, outcome]
       | error refusal =>
         cases refusal with
@@ -166,24 +166,24 @@ theorem admitEvent_sound {b : Basis} {t : Int} {erase masked : Bool}
 
 theorem dispatch_sound {e : Event Key Value} {prior later : List (Event Key Value)}
     {state : Admission} {c : Cursor Key Value} {rs : List (Row Key Value)}
-    (ok : dispatch meets e prior later state = .ok (c, rs)) (emitted : rs ≠ []) :
+    (ok : dispatch e prior later state = .ok (c, rs)) (emitted : rs ≠ []) :
     state = .apply ∧ e.op.isErase = false ∧ rs = rowsFor e later ∧ c.later = later ++ [e] := by
   cases state <;> cases erased : e.op.isErase <;> simp [dispatch, erased] at ok <;>
     obtain ⟨rfl, rfl⟩ := ok <;> simp_all
 
 theorem step_sound [Ord Key] [DecidableEq Key] {e : Event Key Value} {prior : Cursor Key Value}
     {c : Cursor Key Value} {rs : List (Row Key Value)}
-    (ok : step basis meets (some prior) e = .ok (c, rs)) :
+    (ok : step basis (some prior) e = .ok (c, rs)) :
     orderedAfter e prior.last = true ∧ c.last = e := by
   cases h : orderedAfter e prior.last with
   | false => rw [unsorted_refused h] at ok; contradiction
   | true => exact ⟨rfl, step_preserves_last ok⟩
 
 theorem foldFrom_sound [Ord Key] [DecidableEq Key] {es : List (Event Key Value)}
-    {prior : Option (Cursor Key Value)} (b : Basis) (meets : Key → Bool)
+    {prior : Option (Cursor Key Value)} (b : Basis)
     (ordered : OrderedFrom (prior.map (·.last)) es) :
-    ∃ rs, foldFrom b meets prior es = .ok rs := by
-  cases h : foldFrom b meets prior es with
+    ∃ rs, foldFrom b prior es = .ok rs := by
+  cases h : foldFrom b prior es with
   | ok rs => exact ⟨rs, rfl⟩
   | error refusal =>
     cases refusal with
@@ -191,11 +191,11 @@ theorem foldFrom_sound [Ord Key] [DecidableEq Key] {es : List (Event Key Value)}
     | erasedSinceBasis => exact False.elim (foldFrom_ne_erasedSinceBasis h)
 
 theorem fold_sound [Ord Key] [DecidableEq Key] {es : List (Event Key Value)}
-    (b : Basis) (meets : Key → Bool) (w : Window)
+    (b : Basis) (w : Window)
     (ordered : OrderedFrom none es) :
-    ∃ rs, fold es b meets w = .ok rs ∧
+    ∃ rs, fold es b w = .ok rs ∧
       ∀ r ∈ rs, ∃ source : Row Key Value, project w source = some r := by
-  obtain ⟨raw, ok⟩ := foldFrom_sound (prior := none) b meets ordered
+  obtain ⟨raw, ok⟩ := foldFrom_sound (prior := none) b ordered
   refine ⟨raw.filterMap (project w), by simp [fold, ok], ?_⟩
   intro r included
   obtain ⟨source, _, projected⟩ := List.mem_filterMap.mp included

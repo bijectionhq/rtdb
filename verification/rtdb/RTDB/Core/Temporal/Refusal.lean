@@ -4,12 +4,12 @@ namespace RTDB.Core.Temporal
 
 variable {Key Value : Type} [DecidableEq Key] [Ord Key]
 variable {events : List (Event Key Value)} {basis : Basis}
-variable {meets : Key → Bool} {window : Window}
+variable {window : Window}
 
-theorem answer_ne_error (cause : Refusal) : answer events basis meets window ≠ .error cause := by
+theorem answer_ne_error (cause : Refusal) : answer events basis window ≠ .error cause := by
   simp [answer]
 
-theorem sound (accepted : answer events basis meets window = .ok result) :
+theorem sound (accepted : answer events basis window = .ok result) :
     result = capturedAnswer events basis window := by
   simpa [answer] using accepted.symm
 
@@ -22,14 +22,14 @@ theorem at_admission_is_in_cut_when_fresh (fresh : basis.seen = basis.cut)
   cases inCut basis event <;> simp
 
 theorem fresh_never_refuses (fresh : basis.seen = basis.cut) :
-    answer events basis meets window = .ok ((rows events basis).filterMap (project window)) := by
+    answer events basis window = .ok ((rows events basis).filterMap (project window)) := by
   have samePredicate : atAdmission basis = (inCut basis : Event Key Value → Bool) :=
     funext (at_admission_is_in_cut_when_fresh fresh)
   simp only [answer, capturedAnswer, admittedRows, liveAdmitted, samePredicate, rows, liveEvents]
 
 theorem deterministic :
-    answer (events.filter (fun event => event.time ≤ basis.seen)) basis meets window =
-      answer events basis meets window := by
+    answer (events.filter (fun event => event.time ≤ basis.seen)) basis window =
+      answer events basis window := by
   have samePrefix : (events.filter (fun event => event.time ≤ basis.seen)).filter (atAdmission basis) =
       events.filter (atAdmission basis) := by
     rw [List.filter_filter]

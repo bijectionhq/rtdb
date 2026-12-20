@@ -350,7 +350,7 @@ inductive Refusal where
   deriving DecidableEq, Repr
 
 def answer [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : Basis)
-    (_meets : Key → Bool) (window : Window) : Except Refusal (List (Row Key Value)) :=
+    (window : Window) : Except Refusal (List (Row Key Value)) :=
   .ok (capturedAnswer events basis window)
 
 theorem Operation.valid_sound (op : Operation Value) :
@@ -527,7 +527,7 @@ theorem capturedAnswer_sound [DecidableEq Key] [Ord Key] {es : List (Event Key V
     exact op
 
 theorem answer_sound [DecidableEq Key] [Ord Key] {es : List (Event Key Value)} {b : Basis}
-    {meets : Key → Bool} {w : Window} {output : List (Row Key Value)} (ok : answer es b meets w = .ok output)
+    {w : Window} {output : List (Row Key Value)} (ok : answer es b w = .ok output)
     {r : Row Key Value} (included : r ∈ output) :
     r.time ≤ b.seen ∧ r.time ≤ b.cut ∧ r.time < b.cap ∧
       ∃ e ∈ es, e.iid = r.iid ∧ e.time = r.time ∧ e.ordinal = r.ordinal ∧ ∃ s, e.op = .put r.value s := by

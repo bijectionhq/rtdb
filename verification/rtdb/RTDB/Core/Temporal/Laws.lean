@@ -545,7 +545,7 @@ theorem liveEvents_for_iid (events : List (Event Key Value)) (basis : Basis) (ii
   simp [liveIn, eraseMask]
 
 omit [DecidableEq Key] [Ord Key] in
-private theorem rowsFor_iid {event : Event Key Value} {later : List (Event Key Value)}
+theorem rowsFor_iid {event : Event Key Value} {later : List (Event Key Value)}
     {row : Row Key Value} (member : row ∈ rowsFor event later) : row.iid = event.iid := by
   cases op : event.op <;> simp only [rowsFor, op] at member
   all_goals try contradiction

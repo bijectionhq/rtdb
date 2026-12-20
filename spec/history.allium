@@ -8,6 +8,9 @@
 -- At genesis only erasures at or before an observed admission head apply, even at the first representable time.
 -- With an applied cut, an unmasked erase follows that head independently of the read cut and exclusive system cap.
 -- An ordinary event must also be through the read cut and strictly below the cap.
+-- Temporal resolution receives the complete selected IID histories without a row predicate.
+-- Keep masking erases and every superseding put or delete until visibility has been resolved, even when its value would fail a query predicate.
+-- Validate strict descending coordinates within ascending IIDs, including skipped events, before accepting a complete ordered read.
 -- Loading catalog leaves into a scan view preserves the applied version and recorded cut.
 -- Preparing an event holds its required leaves through the synchronous fold even if the cache cannot retain a page.
 -- The resulting catalog releases these temporary references and retains changed bodies for publication.

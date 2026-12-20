@@ -27,6 +27,12 @@ Every transaction entry frames its batch under that descriptor after its metadat
 `rtdb-cow-tree` traverses pages by key and writes empty summary bytes for newly allocated references.
 Its structural diff compares two roots range by range and skips any subtree whose page descriptor both trees share, so comparing a checkpoint with a later root costs the change between them.
 The `RTDBCOW2` root reference and the Arrow branch page retain their existing summary fields, with the original bytes carried forward for reused child references.
+The ordered temporal operator takes an already selected domain, a basis and a window.
+IID selection retains each selected history through admission, including applicable erases above the read cut.
+A later nonmatching put still sets the older put's ceiling.
+Query predicates consume the projected winners.
+The trace selects the IID explicitly before comparing the sorted fold with the captured reference.
+
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.
 The installed `HeadState` holds the rows it reads (`IndexRows`: the live index over the resident files of the folded catalog, and that catalog) beside the head at the same cut; a holder whose metadata runs ahead of the installed rows (speculation, a candidate, a staged or pending cut, a flush command, a shard's home, an image reader) holds a rowless head at its own cut.

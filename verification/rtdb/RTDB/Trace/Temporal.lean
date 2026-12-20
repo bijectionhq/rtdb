@@ -68,7 +68,7 @@ private def render (test : Nat) (range : Bool) (input : Scenario) : Except Strin
   let meets := (· == input.iid)
   let relevant := input.events.filter (fun event => meets event.iid)
   let expected := capturedAnswer relevant input.basis window
-  let computed := fold (relevant.mergeSort newestFirst) input.basis meets window
+  let computed := fold (relevant.mergeSort newestFirst) input.basis window
   match computed with
   | .error _ => throw s!"temporal fold refused the captured history at case {test}"
   | .ok actual =>
@@ -171,12 +171,12 @@ private theorem rowFields_sound (r : Row Nat Int) :
 private theorem render_sound {test : Nat} {range : Bool} {input : Scenario} {text : String}
     (printed : render test range input = .ok text) :
     let relevant := input.events.filter (fun e => e.iid == input.iid)
-    fold (relevant.mergeSort newestFirst) input.basis (· == input.iid) input.window =
+    fold (relevant.mergeSort newestFirst) input.basis input.window =
       .ok (capturedAnswer relevant input.basis input.window) := by
   dsimp only [render] at printed
   dsimp only
   cases computed : fold ((input.events.filter (fun e => e.iid == input.iid)).mergeSort newestFirst)
-      input.basis (· == input.iid) input.window with
+      input.basis input.window with
   | error failure => rw [computed] at printed; contradiction
   | ok actual =>
     rw [computed] at printed

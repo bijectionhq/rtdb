@@ -17,7 +17,7 @@ wall clock. -/
 theorem held_erasure_answer_exact_before_deadline
     {Value : Type} (view : Log.View (Compose.Database.Slot Value)) {cut : Pos} {cap : Time} {basis : Basis}
     (captured : Execution.physicalReadBasis view cut cut cap = some basis)
-    (history held : List (Event Iid Value)) (meets : Iid → Bool) (window : Window)
+    (history held : List (Event Iid Value)) (window : Window)
     {applied eraseAt : Nat} {touches inherited : Bool} {deadline witnessedUpper : Int}
     {ledger : Reclaim.State} {id : Reclaim.RootId} {root : Reclaim.Root} {needs : KeyName → Prop}
     (valid : ledger.inv) (live : ledger.live id root)
@@ -26,7 +26,7 @@ theorem held_erasure_answer_exact_before_deadline
     (served : inflightServed deadline witnessedUpper = true) :
     (∀ key, needs key → ¬ ledger.closed (.key key)) ∧
       (if Erase.Views.withheld cut applied eraseAt touches (!inflightServed deadline witnessedUpper) inherited then
-        .error .erasedSinceBasis else answer held basis meets window) =
+        .error .erasedSinceBasis else answer held basis window) =
         .ok ((rows history basis).filterMap (project window)) := by
   have seenAtCut : basis.seen = basis.cut := by
     dsimp only [Execution.physicalReadBasis] at captured
@@ -36,7 +36,7 @@ theorem held_erasure_answer_exact_before_deadline
     · contradiction
   have clear : (!inflightServed deadline witnessedUpper) = false := by
     simp [served]
-  exact Erase.Temporal.held_view_exact_before_deadline history held basis meets window
+  exact Erase.Temporal.held_view_exact_before_deadline history held basis window
     cut applied eraseAt touches inherited valid live covered seenAtCut complete clear
 
 open Logkeeper.WitnessedTime in

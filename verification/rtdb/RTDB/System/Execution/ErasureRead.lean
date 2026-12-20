@@ -293,10 +293,10 @@ theorem fresh_erasure_independent_at_physical_cut {Value : Type} {table : TableR
     (valid : WF (view.history.filterMap Core.frameEntry))
     (captured : physicalReadBasis view cut seen cap = some basis)
     (eraser : Temporal.Event Iid Value) (placement : RecordedErasure view table eraser) (applied : placement.position ≤ cut)
-    (left right : List (Temporal.Event Iid Value)) (meets : Iid → Bool) (window : Temporal.Window)
+    (left right : List (Temporal.Event Iid Value)) (window : Temporal.Window)
     (leftMarker : eraser ∈ left) (rightMarker : eraser ∈ right)
     (sameRemaining : left.filter (Erase.Temporal.keepMarker eraser) = right.filter (Erase.Temporal.keepMarker eraser)) :
-    Temporal.answer left basis meets window = Temporal.answer right basis meets window := by
+    Temporal.answer left basis window = Temporal.answer right basis window := by
   have ordered : basis.cut ≤ basis.seen := by
     dsimp only [physicalReadBasis] at captured
     split at captured
@@ -310,7 +310,7 @@ theorem fresh_erasure_independent_at_physical_cut {Value : Type} {table : TableR
     exact (placement.time_matches_cut valid cut).mpr applied
   have included : Temporal.atAdmission basis eraser = true := by
     simp [Temporal.atAdmission, placement.is_marker, Int.le_trans byCut ordered]
-  exact Erase.Temporal.fresh_noninterference left right basis eraser meets window
+  exact Erase.Temporal.fresh_noninterference left right basis eraser window
     leftMarker rightMarker included sameRemaining
 
 /-- Clipping an observed erase leaves the captured answer at an older cut unchanged. -/
@@ -320,9 +320,9 @@ theorem clipped_old_cut_keeps_its_masked_answer {Value : Type} {table : TableRef
     (captured : physicalReadBasis view cut seen cap = some basis)
     (eraser : Temporal.Event Iid Value) (placement : RecordedErasure view table eraser)
     (observed : placement.position ≤ seen)
-    (events : List (Temporal.Event Iid Value)) (meets : Iid → Bool) (window : Temporal.Window)
+    (events : List (Temporal.Event Iid Value)) (window : Temporal.Window)
     (present : eraser ∈ events) :
-    Temporal.answer (events.filter (Erase.Temporal.keepMarker eraser)) basis meets window =
+    Temporal.answer (events.filter (Erase.Temporal.keepMarker eraser)) basis window =
       .ok (Temporal.capturedAnswer events basis window) := by
   have atSeen := (physical_basis_has_recorded_times captured).2
   have markerSeen : eraser.time ≤ basis.seen := by
@@ -330,7 +330,7 @@ theorem clipped_old_cut_keeps_its_masked_answer {Value : Type} {table : TableRef
     exact (placement.time_matches_cut valid seen).mpr observed
   have included : Temporal.atAdmission basis eraser = true := by
     simp [Temporal.atAdmission, placement.is_marker, markerSeen]
-  exact Erase.Temporal.successor_exact events basis eraser meets window present included
+  exact Erase.Temporal.successor_exact events basis eraser window present included
 
 theorem a_barrier_preserves_the_read_cut_and_erase_bound :
     let digest : Digest := Vector.replicate 32 0
@@ -366,14 +366,14 @@ theorem read_fold_at_physical_basis_refines_the_reference {Value : Type}
     (view : Log.View (Compose.Database.Slot Value))
     {cut seen : Core.Pos} {cap : Core.Time} {basis : Basis}
     (captured : physicalReadBasis view cut seen cap = some basis)
-    (events : List (Event Core.Iid Value)) (meets : Core.Iid → Bool) (queryWindow : Window)
+    (events : List (Event Core.Iid Value)) (queryWindow : Window)
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
     (ready : Except ReadFailure Unit) :
     basis.seen = recordedTimeThrough view seen ∧
-      (completeRead ready (Temporal.fold events basis meets queryWindow) = .ok (capturedAnswer events basis queryWindow) ∨
+      (completeRead ready (Temporal.fold events basis queryWindow) = .ok (capturedAnswer events basis queryWindow) ∨
         ∃ refusal, ready = .error refusal ∧
-          completeRead ready (Temporal.fold events basis meets queryWindow) = .error (.inl refusal)) :=
-  ⟨(physical_basis_has_recorded_times captured).2, shell_only_refuses basis meets queryWindow ordered ready⟩
+          completeRead ready (Temporal.fold events basis queryWindow) = .error (.inl refusal)) :=
+  ⟨(physical_basis_has_recorded_times captured).2, shell_only_refuses basis queryWindow ordered ready⟩
 
 open Query.ReadAdmission
 

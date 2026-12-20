@@ -88,9 +88,8 @@ theorem dropping_an_observed_marker_can_reveal_its_old_value :
     let marker : Event Nat Nat := ⟨1, ⟨2, 0⟩, .eraseBefore 2⟩
     let basis : Basis := ⟨1, 2, 2⟩
     let window : Window := ⟨⟨0, 10⟩, ⟨0, 10⟩, false⟩
-    let meets := fun iid => iid == 1
-    answer [write, marker] basis meets window = .ok [] ∧
-      (answer [write] basis meets window).toOption.map (List.map Row.value) = some [42] := by
+    answer [write, marker] basis window = .ok [] ∧
+      (answer [write] basis window).toOption.map (List.map Row.value) = some [42] := by
   constructor <;> cbv
 
 open RTDB.Core.Temporal in
@@ -102,9 +101,8 @@ theorem newest_cut_changes_a_held_erasure_answer :
     let held : Basis := ⟨1, 1, 10⟩
     let newest : Basis := ⟨3, 3, 10⟩
     let window : Window := ⟨⟨0, 10⟩, ⟨0, 10⟩, false⟩
-    let meets := fun iid => iid == 1
-    (answer history held meets window).toOption.map (List.map Row.value) = some [42] ∧
-      (answer history newest meets window).toOption.map (List.map Row.value) = some [99] := by
+    (answer history held window).toOption.map (List.map Row.value) = some [42] ∧
+      (answer history newest window).toOption.map (List.map Row.value) = some [99] := by
   constructor <;> cbv
 
 theorem one_erased_row_does_not_make_a_lost_page_absent :

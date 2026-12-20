@@ -59,30 +59,30 @@ theorem clip_keeps_admitted_events (history : List (Event Key Value)) (basis : B
     simp only [liveIn, erased, Bool.not_true, Bool.and_false]
 
 theorem successor_exact (history : List (Event Key Value)) (basis : Basis)
-    (eraser : Event Key Value) (meets : Key → Bool) (window : Window)
+    (eraser : Event Key Value) (window : Window)
     (member : eraser ∈ history) (included : atAdmission basis eraser = true) :
-    answer (history.filter (keepMarker eraser)) basis meets window =
-      answer history basis meets window := by
+    answer (history.filter (keepMarker eraser)) basis window =
+      answer history basis window := by
   simp [answer, capturedAnswer, admittedRows, clip_keeps_admitted_events history basis eraser member included]
 
 theorem fresh_noninterference (left right : List (Event Key Value)) (basis : Basis)
-    (eraser : Event Key Value) (meets : Key → Bool) (window : Window)
+    (eraser : Event Key Value) (window : Window)
     (leftMember : eraser ∈ left) (rightMember : eraser ∈ right)
     (included : atAdmission basis eraser = true)
     (sameRemaining : left.filter (keepMarker eraser) = right.filter (keepMarker eraser)) :
-    answer left basis meets window = answer right basis meets window := by
+    answer left basis window = answer right basis window := by
   calc
-    answer left basis meets window = answer (left.filter (keepMarker eraser)) basis meets window :=
-      (successor_exact left basis eraser meets window leftMember included).symm
-    _ = answer (right.filter (keepMarker eraser)) basis meets window := by rw [sameRemaining]
-    _ = answer right basis meets window :=
-      successor_exact right basis eraser meets window rightMember included
+    answer left basis window = answer (left.filter (keepMarker eraser)) basis window :=
+      (successor_exact left basis eraser window leftMember included).symm
+    _ = answer (right.filter (keepMarker eraser)) basis window := by rw [sameRemaining]
+    _ = answer right basis window :=
+      successor_exact right basis eraser window rightMember included
 
 theorem unaffected_entity_exact (history : List (Event Key Value)) (basis : Basis)
     (eraser : Event Key Value) (iid : Key) (independent : iid ≠ eraser.iid)
-    (meets : Key → Bool) (window : Window) :
-    answer ((history.filter (keepMarker eraser)).filter (·.iid == iid)) basis meets window =
-      answer (history.filter (·.iid == iid)) basis meets window := by
+    (window : Window) :
+    answer ((history.filter (keepMarker eraser)).filter (·.iid == iid)) basis window =
+      answer (history.filter (·.iid == iid)) basis window := by
   congr 1
   rw [List.filter_filter]
   apply List.filter_congr
@@ -97,7 +97,7 @@ theorem unaffected_entity_exact (history : List (Event Key Value)) (basis : Basi
 
 open RTDB.Reclaim in
 theorem held_view_exact_before_deadline (history held : List (Event Key Value))
-    (basis : Basis) (meets : Key → Bool) (window : Window)
+    (basis : Basis) (window : Window)
     (cut applied eraseAt : Nat) (touches inherited : Bool) {due : Bool}
     {ledger : State} {id : RootId} {root : Root} {needs : RTDB.Core.KeyName → Prop}
     (valid : ledger.inv) (live : ledger.live id root)
@@ -107,7 +107,7 @@ theorem held_view_exact_before_deadline (history held : List (Event Key Value))
     (beforeDeadline : due = false) :
     (∀ key, needs key → ¬ ledger.closed (.key key)) ∧
       (if Views.withheld cut applied eraseAt touches due inherited then
-        .error .erasedSinceBasis else answer held basis meets window) =
+        .error .erasedSinceBasis else answer held basis window) =
         .ok ((rows history basis).filterMap (project window)) := by
   have sameRows : rows held basis = rows history basis := by
     simp only [rows, liveEvents, complete]

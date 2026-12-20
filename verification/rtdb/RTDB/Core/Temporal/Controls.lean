@@ -133,7 +133,7 @@ private def writeAt (time : Int) (value : Nat) : Event Nat Nat :=
   ⟨1, ⟨time, 0⟩, .put value ⟨0, 10⟩⟩
 
 theorem out_of_order_writes_cannot_emit_an_answer :
-    foldFrom ⟨2, 2, 3⟩ (fun _ => true) none [writeAt 1 10, writeAt 2 20, writeAt 0 30] =
+    foldFrom ⟨2, 2, 3⟩ none [writeAt 1 10, writeAt 2 20, writeAt 0 30] =
       .error .unsorted := by
   rfl
 

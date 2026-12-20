@@ -58,7 +58,7 @@ private theorem scanOrderSorts {prior next : Event Key Value}
     simp [newestFirst, compareKeys, notEarlierBack aging]
 
 omit [Std.LawfulEqOrd Key] in
-private theorem liveOrder {events : List (Event Key Value)} (basis : Basis)
+theorem liveOrder {events : List (Event Key Value)} (basis : Basis)
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
     (liveAdmitted events basis).mergeSort newestFirst = liveAdmitted events basis := by
   apply List.mergeSort_of_pairwise
@@ -287,10 +287,10 @@ private theorem afterCursorCorrect [Std.OrientedOrd Key]
 
 private theorem presentStep [Std.OrientedOrd Key]
     (basis : Basis) (earlier : List (Event Key Value)) (event : Event Key Value)
-    (previous : Option (Cursor Key Value)) (meets : Key → Bool)
+    (previous : Option (Cursor Key Value))
     (faithful : CursorCorrect basis earlier previous) (ahead : Ahead earlier event) :
     ∃ next, CursorCorrect basis (earlier ++ [event]) (some next) ∧
-      step basis meets previous event = .ok (next, if selectedAfter basis earlier event then
+      step basis previous event = .ok (next, if selectedAfter basis earlier event then
         rowsFor event ((liveAdmitted earlier basis).filter (·.iid == event.iid)) else []) := by
   let erasures := (activeCursor previous event).elim [] (·.erasures)
   let later := (activeCursor previous event).elim [] (·.later)
@@ -315,7 +315,7 @@ private theorem presentStep [Std.OrientedOrd Key]
     rw [applies]
     cases erase : event.op.isErase <;>
       simp [selectedAfter, liveIn, gated, atAdmission, erase, ← exactMask, and_assoc, and_comm]
-  have result : step basis meets previous event = dispatch meets event erasures later status := by
+  have result : step basis previous event = dispatch event erasures later status := by
     simp [step, faithful.admitsOrder ahead, activeCursor, status, erasures, later]
   rw [result]
   cases outcome : status with
@@ -335,11 +335,11 @@ private theorem presentStep [Std.OrientedOrd Key]
       simp [dispatch, next, erased, written, kind]
 
 private theorem foldFrom_rows [Std.OrientedOrd Key]
-    (basis : Basis) (meets : Key → Bool)
+    (basis : Basis)
     (upcoming : List (Event Key Value)) (earlier : List (Event Key Value))
     (cursor : Option (Cursor Key Value)) (faithful : CursorCorrect basis earlier cursor)
     (ordered : (earlier ++ upcoming).Pairwise (fun prior next => orderedAfter next prior = true)) :
-    ∃ emitted, foldFrom basis meets cursor upcoming = .ok emitted ∧
+    ∃ emitted, foldFrom basis cursor upcoming = .ok emitted ∧
       admittedRows (earlier ++ upcoming) basis = admittedRows earlier basis ++ emitted := by
   induction upcoming generalizing earlier cursor with
   | nil => exact ⟨[], rfl, by simp⟩
@@ -354,7 +354,7 @@ private theorem foldFrom_rows [Std.OrientedOrd Key]
       subst next
       exact afterEarlier prior member
     obtain ⟨next, consistent, advanced⟩ :=
-      presentStep basis earlier event cursor meets faithful afterEarlier
+      presentStep basis earlier event cursor faithful afterEarlier
     let processed := earlier ++ [event]
     have extendsOrder : (processed ++ rest).Pairwise (fun prior next => orderedAfter next prior = true) := by
       simpa [processed, List.append_assoc] using ordered
@@ -369,10 +369,10 @@ private theorem foldFrom_rows [Std.OrientedOrd Key]
       rw [sameInput, agrees, prefixRows, List.append_assoc]
 
 theorem fold_eq_rows [Std.OrientedOrd Key] {events : List (Event Key Value)}
-    (basis : Basis) (meets : Key → Bool) (queryWindow : Window)
+    (basis : Basis) (queryWindow : Window)
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
-    fold events basis meets queryWindow = .ok (capturedAnswer events basis queryWindow) := by
-  obtain ⟨emitted, done, agrees⟩ := foldFrom_rows basis meets events [] none
+    fold events basis queryWindow = .ok (capturedAnswer events basis queryWindow) := by
+  obtain ⟨emitted, done, agrees⟩ := foldFrom_rows basis events [] none
     (emptyCursor basis) (by simpa using ordered)
   have exactRows : admittedRows events basis = emitted := by simpa [admittedRows, liveAdmitted] using agrees
   simp [fold, done, capturedAnswer, exactRows]
@@ -390,18 +390,18 @@ def completeRead (ready : Except ReadFailure Unit) (resolved : Except Refusal (L
   | .ok () => resolved.mapError Sum.inr
 
 theorem shell_only_refuses [Std.OrientedOrd Key] {events : List (Event Key Value)}
-    (basis : Basis) (meets : Key → Bool) (queryWindow : Window)
+    (basis : Basis) (queryWindow : Window)
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
     (ready : Except ReadFailure Unit) :
-    completeRead ready (fold events basis meets queryWindow) =
+    completeRead ready (fold events basis queryWindow) =
         .ok (capturedAnswer events basis queryWindow) ∨
       ∃ failure, ready = .error failure ∧
-        completeRead ready (fold events basis meets queryWindow) = .error (.inl failure) := by
+        completeRead ready (fold events basis queryWindow) = .error (.inl failure) := by
   cases ready with
   | ok completed =>
     cases completed
     left
-    simp only [completeRead, fold_eq_rows basis meets queryWindow ordered, Except.mapError]
+    simp only [completeRead, fold_eq_rows basis queryWindow ordered, Except.mapError]
   | error failure => exact Or.inr ⟨failure, rfl, rfl⟩
 
 omit [Ord Key] [Std.LawfulEqOrd Key] in

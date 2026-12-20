@@ -7,7 +7,7 @@ variable [Ord Key] [DecidableEq Key]
 
 private theorem step_requires_order {event : Event Key Value}
     {previous : Option (Cursor Key Value)}
-    (continued : step basis meets previous event ≠ .error .unsorted) :
+    (continued : step basis previous event ≠ .error .unsorted) :
     previous.all (fun cursor => orderedAfter event cursor.last) = true := by
   cases checked : previous.all (fun cursor => orderedAfter event cursor.last)
   · simp [step, checked] at continued
@@ -16,29 +16,29 @@ private theorem step_requires_order {event : Event Key Value}
 private theorem foldFrom_acceptance_is_ordered
     {previous : Option (Cursor Key Value)} {events : List (Event Key Value)}
     {resultRows : List (Row Key Value)}
-    (accepted : foldFrom basis meets previous events = .ok resultRows) :
+    (accepted : foldFrom basis previous events = .ok resultRows) :
     OrderedFrom (previous.map (·.last)) events := by
   induction events generalizing previous resultRows with
   | nil => trivial
   | cons event rest ih =>
     simp only [foldFrom] at accepted
-    cases stepCheck : step basis meets previous event with
+    cases stepCheck : step basis previous event with
     | error refusal => simp [stepCheck] at accepted
     | ok result =>
       obtain ⟨cursor, produced⟩ := result
       have last := step_preserves_last stepCheck
-      have ordered := step_requires_order (basis := basis) (meets := meets)
+      have ordered := step_requires_order (basis := basis)
         (previous := previous) (event := event) (by simp [stepCheck])
-      cases remaining : foldFrom basis meets (some cursor) rest with
+      cases remaining : foldFrom basis (some cursor) rest with
       | error refusal => simp [stepCheck, remaining] at accepted
       | ok later =>
         exact ⟨by simpa [Option.all_map] using ordered, by simpa [last] using ih remaining⟩
 
 theorem fold_unsorted_refuses {events : List (Event Key Value)}
     (outside : ¬ OrderedFrom none events) :
-    fold events basis meets win = .error .unsorted := by
+    fold events basis win = .error .unsorted := by
   unfold fold
-  cases computed : foldFrom basis meets none events with
+  cases computed : foldFrom basis none events with
   | error reason =>
     cases reason with
     | unsorted => rfl
@@ -94,7 +94,7 @@ theorem orderedFrom_pairwise [Std.TransOrd Key] [Std.LawfulEqOrd Key]
 theorem fold_unsorted_pairwise [Std.TransOrd Key] [Std.LawfulEqOrd Key]
     {events : List (Event Key Value)}
     (unsorted : ¬ events.Pairwise (fun prior next => orderedAfter next prior = true)) :
-    fold events basis meets win = .error .unsorted :=
+    fold events basis win = .error .unsorted :=
   fold_unsorted_refuses (fun ordered => unsorted (orderedFrom_pairwise.mp ordered))
 
 #print axioms orderedFrom_pairwise
