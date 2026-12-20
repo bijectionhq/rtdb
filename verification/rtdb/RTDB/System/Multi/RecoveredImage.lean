@@ -441,6 +441,50 @@ private theorem slot_after (r : Retained.State A) (e : Retained.Event A)
       simp [Retained.step, Retained.admissible, Retained.reached, lo, deadline,
         Int.not_le, Int.max_lt, and_assoc, and_left_comm, and_comm]
 
+/-- Work backwards through every admitted event, including floors and
+redactions. A missing body alone could never establish this exclusion. -/
+private theorem vacant_excludes (s : Retained.State A) (es : List (Retained.Event A))
+    (legal : orderedEvents s es) (k : Retained.Slot)
+    (empty : Retained.admissible (es.foldl Retained.step s) k) :
+    Retained.admissible s k ∧ ∀ tx, Retained.Event.tx tx ∈ es → k ≠ tx.request.slot := by
+  induction es generalizing s with
+  | nil => exact ⟨empty, by simp⟩
+  | cons e es ih =>
+    change orderedOk s e ∧ orderedEvents (Retained.step s e) es at legal
+    obtain ⟨after, tail⟩ := ih _ legal.2 empty
+    obtain ⟨before, head⟩ := (slot_after s e legal.1 k).mp after
+    refine ⟨before, ?_⟩
+    intro tx member
+    rcases List.mem_cons.mp member with eq | later
+    · subst e
+      exact head
+    · exact tail tx later
+
+/-- A request exists before any transaction position does. A negative
+answer can exclude every competing use only within the installed history.
+An outstanding send beyond that cut still needs serialized admission. -/
+theorem retry_miss_iff (es : List (Retained.Event A))
+    (legal : orderedEvents (Retained.project []) es) (request : Retained.Request)
+    (duration : Nat) (available caughtUp : Bool) :
+    Retained.observe (Retained.project es) (.retry request) duration available caughtUp = .miss ↔
+      available = true ∧ caughtUp = true ∧ Retained.admissible (Retained.project es) request.slot ∧
+      ∀ tx, Retained.Event.tx tx ∈ es → request.slot ≠ tx.request.slot := by
+  constructor
+  · intro miss
+    cases caughtUp with
+    | false => simp [Retained.observe] at miss
+    | true =>
+      cases available with
+      | false =>
+        cases h : Retained.reached (Retained.project es).floor request.slot.horizon <;>
+          simp [Retained.observe, Retained.Query.slot, h] at miss
+      | true =>
+        have vacant := Retained.miss_vacant _ _ _ miss
+        exact ⟨rfl, rfl, vacant, (vacant_excludes _ es legal _ vacant).2⟩
+  · rintro ⟨rfl, rfl, ⟨live, empty⟩, _⟩
+    cases found : (Retained.project es).rows request.slot <;>
+      simp [Retained.observe, Retained.Query.slot, live, found] at empty ⊢
+
 /-- Every admissibility difference has a singleton witness. Conversely
 agreement survives each permitted grant, erase, rollback or floor advance.
 The transaction is only a slot probe here, independent of turn authority. -/
@@ -593,6 +637,24 @@ theorem observe_restart (past warm delta : List (Retained.Event A))
       (directory (Retained.project past)))).observe q duration available caughtUp =
     Retained.observe (Retained.project (past ++ warm ++ delta)) q duration available caughtUp := by
   rw [directory_restart, observe_directory _ (coherent _)]
+
+/-- Two replacements can return the original decision by key even
+when the retried intent conflicts. A failed resolution cannot promote that
+status observation to a successful replay. -/
+theorem status_not_intent (past warm delta prefix : List (Retained.Event A)) (tx : Retained.Tx A)
+    (cut : past ++ warm ++ delta = prefix ++ [.tx tx])
+    (retry : Retained.Request) (duration : Nat)
+    (fresh : Retained.admissible (Retained.project prefix) tx.request.slot)
+    (live : Retained.lapsed (Retained.project prefix).floor tx.request.slot tx.time duration = false)
+    (same : retry.slot = tx.request.slot) (changed : retry ≠ tx.request) :
+    let rows := delta.foldl Directory.step (warm.foldl Directory.step
+      (directory (Retained.project past)))
+    rows.observe (.status retry.slot) duration true true = .original tx.pos tx.decision ∧
+    rows.observe (.retry retry) duration true true = .conflict ∧
+    rows.observe (.retry tx.request) duration true true = .original tx.pos tx.decision := by
+  simp only [observe_restart, cut, Retained.checkpoint prefix, List.foldl_cons, List.foldl_nil]
+  refine ⟨?_, Retained.changed _ tx retry duration fresh same changed, Retained.«exact» _ tx duration fresh live⟩
+  simp [Retained.observe, Retained.Query.slot, same, Retained.step, fresh, fresh.1, Retained.compareBody]
 
 structure Pages (A : Type) where
   catalog : Repr.Catalog.Checkpoint × List Cold.Summary

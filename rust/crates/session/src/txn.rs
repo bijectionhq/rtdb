@@ -204,8 +204,8 @@ impl SubmissionKey {
     }
 }
 
-/// Whether every send of the call so far is known not to have applied (`Clean`), or one of them may still apply
-/// (`InDoubt`).
+/// A call starts clean. An outstanding send or an occupied key whose
+/// intent has yet to be compared leaves the operation in doubt.
 ///
 /// `InDoubt` is absorbing: a reply that decided nothing says nothing about an earlier send, which may still be in
 /// flight to the writer and decided after that reply. Only a recorded decision under the key (a receipt, or the key
@@ -446,6 +446,12 @@ impl Submitting {
     pub fn admit(&mut self, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken) -> Result<()> {
         let now = self.observe(wall, monotonic);
         self.machine.admit(now, cancellation.is_cancelled())
+    }
+
+    /// The key is occupied, but status did not compare the client's intent.
+    /// Until the writer compares it, failure must preserve prior uncertainty.
+    pub(crate) fn observe_occupied(&mut self) {
+        self.machine.standing = Standing::InDoubt;
     }
 
     /// Awaits one send; a cancellation while it is outstanding leaves its fate unknown.
