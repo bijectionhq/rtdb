@@ -1028,12 +1028,12 @@ impl WriterHandle {
         reply
     }
 
-    /// The same published head used by write prefetch, with its generation and position.
-    pub fn speculative_head(&self) -> Result<(HeadState, SpeculativeGeneration, u64)> {
-        let snapshot = self.snapshot.borrow();
-        let snapshot = &snapshot.as_ref().filter(|snapshot| snapshot.decision.is_live())
-            .ok_or_else(not_seat)?.decision;
-        Ok((snapshot.head().clone(), snapshot.mark.generation, snapshot.mark.position))
+    /// Admit the published generation before selecting its rows or opening floor and family storage.
+    pub async fn speculative_head(&self, epoch: Option<u64>, pool: Option<&str>) -> Result<(HeadState, SpeculativeGeneration, u64)> {
+        let snapshot = self.snapshot.borrow().clone().filter(|snapshot| snapshot.decision.is_live()).ok_or_else(not_seat)?;
+        let checked = self.check_snapshot_scope(&snapshot, epoch, pool).await?;
+        let decision = &checked.decision;
+        Ok((decision.head().clone(), decision.mark.generation, decision.mark.position))
     }
 
     /// Locates the ordered submit port even while there is no speculative head.
@@ -1059,8 +1059,7 @@ impl WriterHandle {
             rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,
         ).await?;
         let snapshot = self.live_snapshot(generation)?;
-        Self::check_snapshot_scope(&snapshot, epoch, pool).await?;
-        if !snapshot.decision.is_live() { return Err(not_seat()); }
+        self.check_snapshot_scope(&snapshot, epoch, pool).await?;
         Ok((floor, masks))
     }
 
@@ -1070,15 +1069,18 @@ impl WriterHandle {
         }).ok_or_else(not_seat)
     }
 
-    async fn check_snapshot_scope(snapshot: &PublishedSnapshot, epoch: Option<u64>, pool: Option<&str>) -> Result<u64> {
+    async fn check_snapshot_scope(&self, snapshot: &PublishedSnapshot, epoch: Option<u64>, pool: Option<&str>) -> Result<Arc<PublishedSnapshot>> {
         let seat = &snapshot.seat;
         if pool.is_some_and(|pool| pool != seat.log.db.pool.name.as_str()) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
         }
         let (current, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
         if !owns_head || seat.stand().fence_seen() { return Err(not_seat()); }
-        snapshot.admission.require_scope_for(&seat.log.db, current, epoch.unwrap_or(current), RequestKind::Write)?;
-        Ok(current)
+        // A restriction can republish the grant while the remote head read is pending.
+        // An ordinary append in the same generation need not invalidate the read.
+        let latest = self.live_snapshot(snapshot.decision.mark.generation)?;
+        latest.admission.require_scope(&seat.log.db, current, epoch.unwrap_or(current))?;
+        Ok(latest)
     }
 
     /// Every read a decision of `work` makes, fetched at the writer's last published [`DecisionSnapshot`] under a

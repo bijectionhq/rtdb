@@ -2691,6 +2691,20 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn narrowing_refuses_speculative_selection_and_release_of_an_earlier_capture() {
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, seat) = writer(&cell, &DueStore::in_memory()).await;
+            let cancellation = CancellationToken::new();
+            let capture = || writer.adapter_read_speculative(
+                vec![], Some(epoch), None, &ReaderScope::Unrestricted, &cancellation, false,
+            );
+            let (_, held, _, _) = capture().await.unwrap();
+            suspension::restrict_to_erasure(seat.maintenance()).await;
+            assert!(capture().await.is_err());
+            assert!(held.grant(&cancellation).await.is_err());
+        }
+
+        #[tokio::test]
         async fn a_suspend_after_a_scoped_read_captures_its_page_refuses_delivery() {
             let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));

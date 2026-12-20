@@ -450,11 +450,17 @@ A scoped read batch or changes page linearizes at its final scope check after ca
 The lease begins at the acknowledged send, and the proof uses the common keeper of the acknowledgement and fence quorums.
 Ceiling drift and one millisecond of keeper timer precision make the lease expire before a successor's quiet fence.
 Voluntary fencing invalidates local lease admission, and a roll needs a new segment acknowledgement even when it keeps the epoch.
-A current suspension read gates the final check, and failure of the local lease selects a remote head read.
+The actor checks its grant narrowed by SeatLifecycle::restrict before the suspension CAS.
+A follower reads live Standing, while a lapsed writer lease selects Seat::observe_head_at under the held seat and matches the exact active segment and scoped epoch.
 Both phases of a declared loss wait for the same deadline before taking the database turn.
 Encoding and handoff may follow the fence, with the read's custody grant still checked at handoff.
 Scoped Heads uses its remote observation with the suspension check before reply.
-The pre-selection epoch check described by Allium remains open.
+ReadCall::checked_read_outcome invokes bound_scope before committed query selection and after capture.
+Change interests check their own calls before polling and after capture.
+Speculative reads check authority at the adapter and use WriterHandle::speculative_head before selecting the published decision.
+check_snapshot_scope reloads the same live generation after head_epoch, including on floor and family admission and delivery.
+ScopedDelivery.selected_epoch_is_the_seated_epoch models scoped pools, conditional on the native lease observations, authenticated segment identity and grant publication order.
+It does not establish a single atomic snapshot of these providers.
 
 
 A suspension scan starts at the greater of its requested position and the fence.

@@ -195,6 +195,52 @@ theorem a_remote_observation_of_a_foreign_head_cannot_admit_the_seat
     ¬ scopePermits observed asked recordedEpoch false := by
   simp [scopePermits]
 
+open RTDB.Writer.Suspension
+
+/-- In a scoped pool the remote observation must name the active segment,
+including its genesis and writer (represented by its authenticated identity).
+An unavailable or non-Hot observation supplies no such pair. -/
+noncomputable def selectedEpoch (stand : Stand) (checked quiet rate : Nat)
+    (remote : Option (Nat × Nat)) : Option Nat :=
+  match scopeSource stand checked quiet rate with
+  | .local epoch => some epoch
+  | .readHead =>
+    if remote = some (stand.segment, stand.epoch) then some stand.epoch else none
+
+/-- The caller samples the published grant after the possible head wait.
+A missing live publication of the requested generation refuses. -/
+def admits (asked : Nat) (selection : Option Nat) (publication : Option Record) : Prop :=
+  ∃ epoch grant, selection = some epoch ∧ publication = some grant ∧ scopePermits grant asked epoch true
+
+theorem selected_epoch_is_the_seated_epoch (stand : Stand) (checked quiet rate asked : Nat)
+    (remote : Option (Nat × Nat)) (publication : Option Record)
+    (ok : admits asked (selectedEpoch stand checked quiet rate remote) publication) :
+    asked = stand.epoch ∧ (excludesFence stand checked quiet rate ∨ remote = some (stand.segment, asked)) := by
+  obtain ⟨epoch, _, hit, _, _, same, _⟩ := ok
+  by_cases live : excludesFence stand checked quiet rate
+  · simp [selectedEpoch, scopeSource, live] at hit
+    exact ⟨same.trans hit.symm, Or.inl live⟩
+  · by_cases matchesHead : remote = some (stand.segment, stand.epoch)
+    · simp [selectedEpoch, scopeSource, live, matchesHead] at hit
+      have eq := same.trans hit.symm
+      exact ⟨eq, Or.inr (by rw [eq]; exact matchesHead)⟩
+    · simp [selectedEpoch, scopeSource, live, matchesHead] at hit
+
+theorem stale_lease_cannot_use_another_segment (stand : Stand) (checked quiet rate asked other : Nat)
+    (expired : ¬ excludesFence stand checked quiet rate) (changed : other ≠ stand.segment)
+    (grant : Option Record) :
+    ¬ admits asked (selectedEpoch stand checked quiet rate (some (other, asked))) grant := by
+  simp [admits, selectedEpoch, scopeSource, expired, changed]
+
+theorem suspension_between_selection_and_release (asked : Nat) (first last : Option Nat)
+    (prior : Option Record) (later : Record) (selected : admits asked first prior)
+    (blocked : later.blocksCommits = true) :
+    admits asked first prior ∧ ¬ admits asked last (some later) := by
+  refine ⟨selected, ?_⟩
+  rintro ⟨_, grant, _, same, _, _, _, allowed⟩
+  cases Option.some.inj same
+  exact an_epoch_call_is_rejected_under_suspension _ asked blocked allowed
+
 example : valid 0 (97 * nanosPerMillisecond) (headLeaseWindow 100 1000) ∧
     ¬ valid 0 (98 * nanosPerMillisecond) (headLeaseWindow 100 1000) := by
   unfold valid

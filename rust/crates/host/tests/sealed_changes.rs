@@ -806,7 +806,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let floor = newer.basis.position();
     assert!(older < floor);
-    assert_eq!(writer.speculative_head().unwrap().1, generation);
+    assert_eq!(writer.speculative_head(Some(epoch), None).await.unwrap().1, generation);
     let log = cell.logs().observer(db.0);
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor {
         position: floor, time_micros: Some(newer.system_time.0),

@@ -2072,7 +2072,9 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let stale = submission(&cell, &writer, 1, vec![], vec![put_value(b"stale", b"old")]);
     let current = submission(&cell, &writer, 2, vec![], vec![put_value(b"current", b"new")]);
     let writer = crate::WriterHandle::new(writer);
-    let (_, generation, before) = writer.speculative_head().unwrap();
+    assert!(writer.speculative_head(Some(0), None).await.is_err());
+    assert!(writer.speculative_head(Some(epoch), Some("another-pool")).await.is_err());
+    let (_, generation, before) = writer.speculative_head(Some(epoch), None).await.unwrap();
     assert_ne!(old.incarnation, generation.incarnation);
     let old = rtdb_value::coord::SpeculativeGeneration { generation: generation.generation, ..old };
     let (rejected_progress, rejected) = tokio::sync::oneshot::channel();
@@ -2131,7 +2133,7 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"row", b"before")]);
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     let writer = crate::WriterHandle::new(writer);
-    let (_, generation, _) = writer.speculative_head().unwrap();
+    let (_, generation, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
     let submit = |write: adapter::Submit, basis_generation| {
         writer.adapter_submit_ordered(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly, None,
             DecisionVisibility::unrestricted(), Default::default(), None,
@@ -2141,12 +2143,12 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
     let (applied, _) = submit(write.clone(), Some(generation)).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
     let (erased, _) = submit(erase, None).await.unwrap();
-    let (_, current, _) = writer.speculative_head().unwrap();
+    let (_, current, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
     assert_ne!(generation, current);
     let (replayed, _) = submit(write, Some(generation)).await.unwrap();
 
     assert_eq!(replayed, Receipt { replayed: true, ..applied });
-    assert_eq!(writer.speculative_head().unwrap().2, erased.basis.position());
+    assert_eq!(writer.speculative_head(Some(epoch), None).await.unwrap().2, erased.basis.position());
 }
 
 #[tokio::test]

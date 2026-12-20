@@ -1093,7 +1093,7 @@ impl HostedDatabase {
                 if queries.iter().flat_map(|query| query.predicates()).any(|predicate| predicate.has_membership()) {
                     return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
                 }
-                let (head, generation, position) = self.handle.writes.speculative_head()?;
+                let (head, generation, position) = self.handle.writes.speculative_head(epoch, pool).await?;
                 let admission = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
                 let release = SpeculativeReadRelease {
                     database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),

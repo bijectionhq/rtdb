@@ -28,8 +28,8 @@ impl WriterCore {
 
     /// Checks the scope at admission and after taking a scoped read's snapshot.
     ///
-    /// The suspension CAS is independent of the serving seat, so every check reads the register even while the
-    /// segment's head lease is valid. Sample the lease after that read, which may have taken longer than the lease.
+    /// The writer serializes this check with grant narrowing before the suspension CAS.
+    /// The segment lease can replace the remote head observation, never the grant check.
     pub async fn require_scope(&self, writer_epoch: u64) -> Result<()> {
         self.require_scope_in_pool(writer_epoch, None).await
     }
