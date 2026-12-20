@@ -81,11 +81,13 @@ impl StructuralEpochView {
     pub fn check_at(
         &self, version: Version, expected: &EpochExpectation,
     ) -> std::result::Result<Option<ObservedEpochs>, EpochRefusal> {
-        expected.require_complete_erasure(self.independent)?;
         match self.history.require_at(version) {
             Ok(epochs) => epochs.check(expected, self.independent).map(Some),
-            Err(_) if !expected.checks() => Ok(None),
-            Err(retired) => Err(EpochRefusal::Refused(retired)),
+            Err(retired) => {
+                // No register can check this cut. Preserve ancestry refusal before retirement.
+                expected.require_complete_erasure(self.independent)?;
+                if expected.checks() { Err(EpochRefusal::Refused(retired)) } else { Ok(None) }
+            }
         }
     }
 }
@@ -304,6 +306,19 @@ mod tests {
     }
 
     #[test]
+    fn one_shared_miss_does_not_make_two_epoch_views_interchangeable() {
+        let mut history = StructuralEpochHistory::default();
+        history.advance(Version(1), StructuralMask::CATALOG_ONLY);
+        let view = StructuralEpochView::new(history, true);
+        let expect = |catalog| EpochExpectation::new(Some(catalog), None, Vec::new()).unwrap();
+        for version in [Version(0), Version(1)] {
+            assert!(matches!(view.check_at(version, &expect(2)), Err(EpochRefusal::Mismatch(_))));
+        }
+        assert!(matches!(view.check_at(Version(0), &expect(1)), Err(EpochRefusal::Mismatch(_))));
+        assert_eq!(view.check_at(Version(1), &expect(1)).unwrap().unwrap().catalog, 1);
+    }
+
+    #[test]
     fn a_retired_cut_refuses_a_checked_epoch_and_answers_an_observing_one_without_epochs() {
         let control = || name("control");
         let expect = |epoch| EpochExpectation::new(None, None, vec![DomainExpectation { domain: control(), bucket: None, epoch }]).unwrap();
@@ -331,7 +346,12 @@ mod tests {
 
         let erasure = EpochExpectation::new(None, Some(0), Vec::new()).unwrap();
         let descendant = StructuralEpochView::new(history, false);
-        let Err(EpochRefusal::Refused(refusal)) = descendant.check_at(Version(1), &erasure) else { panic!("an ancestor's mask moves erasure") };
-        assert_eq!(refusal.code, rtdb_value::errors::STRUCTURAL_EPOCHS_ANCESTRY);
+        // The same unsupported expectation at a retired cut and at the retained head.
+        for version in [Version(1), Version(STRUCTURAL_HISTORY as u64 + 2)] {
+            let Err(EpochRefusal::Refused(refusal)) = descendant.check_at(version, &erasure) else {
+                panic!("an ancestor's mask moves erasure")
+            };
+            assert_eq!(refusal.code, rtdb_value::errors::STRUCTURAL_EPOCHS_ANCESTRY);
+        }
     }
 }

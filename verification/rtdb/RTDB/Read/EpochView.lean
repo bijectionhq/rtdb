@@ -27,7 +27,7 @@ Laws (each through the catalog's stated laws, no CutView unfold):
   `⟨observed, e, e⟩`;
 * `epoch_view_iff`: that view admits exactly the expected epoch;
 * `fresh_iff`: a fresh read is a read admitted by the history view whose
-  epoch read is the expected one (`read_admitted`, `read_isSome_iff`);
+  epoch read is the expected one (`fresh_read_iff`, `read_eq_some_iff`);
 * `fresh_stricter_floor`: a stricter history floor only refuses more;
 * `allFresh_iff`: the structural epochs are one view per named epoch, admitted
   when every one admits (the conjunction is the predicate; no vector-clock
@@ -69,23 +69,52 @@ def fresh {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
   | some observed => Logkeeper.Catalog.CutView.admitted ⟨observed, e, e⟩
   | none => false
 
+/-- The complete observation for a supported checked coordinate. The
+captured history must answer, and it must answer this particular epoch. -/
+theorem fresh_read_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
+    (v : Logkeeper.Catalog.CutView.View) (e : Nat) (s : List E) :
+    fresh F at_ v e s = true ↔ Logkeeper.Catalog.CutView.read F at_ v s = some e := by
+  unfold fresh
+  cases Logkeeper.Catalog.CutView.read F at_ v s with
+  | none => simp
+  | some observed => simpa only [Option.some.injEq] using epoch_view_iff observed e
+
 /-- **Freshness is one composition**: a read is fresh exactly when the history
 view admits its cut and the epoch it reads there is the expected one. -/
 theorem fresh_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
     (v : Logkeeper.Catalog.CutView.View) (e : Nat) (s : List E) :
     fresh F at_ v e s = true ↔ (v.floor ≤ v.cut ∧ v.cut ≤ v.head) ∧ F.readCut at_ v.cut s = e := by
-  by_cases adm : v.floor ≤ v.cut ∧ v.cut ≤ v.head
-  · have hr := Logkeeper.Catalog.CutView.read_admitted F at_ v s adm.1 adm.2
-    unfold fresh
-    rw [hr]
-    exact (epoch_view_iff (F.readCut at_ v.cut s) e).trans ⟨fun h => ⟨adm, h⟩, fun h => h.2⟩
-  · have hn : Logkeeper.Catalog.CutView.read F at_ v s = none := by
-      cases hr : Logkeeper.Catalog.CutView.read F at_ v s with
+  rw [fresh_read_iff, Logkeeper.Catalog.CutView.read_eq_some_iff]
+
+/-- At fixed domain, scope and authority, a cache can replace the source
+for every equality check exactly when it preserves the optional epoch.
+This is about the hit bit alone, not the reason for a miss. -/
+theorem substitute_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
+    (v w : Logkeeper.Catalog.CutView.View) (s t : List E) :
+    (∀ e, fresh F at_ v e s = true ↔ fresh F at_ w e t = true) ↔
+      Logkeeper.Catalog.CutView.read F at_ v s = Logkeeper.Catalog.CutView.read F at_ w t := by
+  simp only [fresh_read_iff]
+  constructor
+  · intro h
+    cases hv : Logkeeper.Catalog.CutView.read F at_ v s with
+    | some e => exact ((h e).mp hv).symm
+    | none =>
+      cases hw : Logkeeper.Catalog.CutView.read F at_ w t with
       | none => rfl
-      | some _ => exact absurd ((Logkeeper.Catalog.CutView.read_isSome_iff F at_ v s).mp (by simp [hr])) adm
-    unfold fresh
-    rw [hn]
-    exact ⟨fun h => absurd h Bool.false_ne_true, fun h => absurd h.1 adm⟩
+      | some e => exact hv.symm.trans ((h e).mpr hw)
+  · intro h e
+    rw [h]
+
+/-- A catalog change at version one and a history with no catalog change
+both miss epoch two. Only the former hits epoch one. Raising the floor
+past the same cut also loses the hit, even on identical events. -/
+theorem one_miss_is_insufficient :
+    let F := Logkeeper.Fold.tally (fun _ : Nat => 1)
+    let v : Logkeeper.Catalog.CutView.View := ⟨1, 0, 2⟩
+    fresh F id v 2 [1] = false ∧ fresh F id v 2 [] = false ∧
+    fresh F id v 1 [1] = true ∧ fresh F id v 1 [] = false ∧
+    fresh F id { v with floor := 2 } 1 [1] = false := by
+  decide
 
 /-- A stricter history floor only refuses more (`Catalog.CutView.stricter_floor`):
 where the stricter view still answers, both read the same epoch. -/

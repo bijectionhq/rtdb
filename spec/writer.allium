@@ -1153,6 +1153,9 @@ entity CensusFencedAppend {
 -- A domain is declared at a version when the epochs in force there hold it; a checked expectation naming one they do not hold, or any entry naming a bucket of a whole domain or no bucket of a partitioned one, is refused Unsupported, never answered with a default.
 -- An observe-only entry naming a domain they do not hold answers explicitly that no epoch is observed.
 -- Only an independent root has a complete local erasure epoch: on a database with ancestors an erasure expectation is refused Unsupported and no erasure epoch is observed.
+-- Unsupported erasure expectations on descendants take precedence even when the requested cut has retired.
+-- For a supported checked coordinate in the same scope, preserving the hit decision for every expected epoch requires preserving the optional epoch at the cut (RTDB.Read.EpochView.substitute_iff).
+-- A miss for one expectation justifies neither reuse for another expectation nor substitution of its refusal reason.
 -- The epochs count committed writes; a reader whose answer depends on the passage of time (valid time, expiry) binds that time itself.
 -- MemoryDatabase in rtdb-typed-memory advances and checks the same epochs under the same declarations, and each state it retains carries the epochs at its own cut, so a cut it answers reads at always answers its epochs.
 -- It refuses a definition that breaks a domain's shape or the 64-name limit as IncompatibleDefinition.
