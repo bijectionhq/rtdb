@@ -1719,12 +1719,30 @@ fn primary_row_continuation_does_not_require_a_second_match_in_the_window() {
     assert!(first.recorded_answers[0].is_none());
     let Answer::Rows { resume: Some(resume), .. } = &first.result.answers[0].answer else { panic!("continuation") };
     let second = read(ordered(Some(resume.clone())));
-    let Answer::Rows { rows, resume: Some(resume) } = &second.result.answers[0].answer else {
-        panic!("the bounded primary window leaves a continuation")
+    let Answer::Rows { rows, resume: None } = &second.result.answers[0].answer else {
+        panic!("the last key drained the range")
     };
     assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x03".as_slice()]);
-    let final_page = read(ordered(Some(resume.clone())));
-    assert!(matches!(&final_page.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
+    assert!(second.recorded_answers[0].is_some());
+}
+
+#[test]
+fn empty_primary_window_needs_the_end_of_the_sparse_key_range() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "skip", b"fixture/primary"), put(127, "skip", b"fixture/primary")]);
+    let mut query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None }, ..text() };
+    query.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("match".into()),
+    });
+    let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(3), None));
+    let drained = read(&db, 2).unwrap();
+    assert!(matches!(&drained.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
+    assert!(drained.recorded_answers[0].is_some());
+    apply(&mut db, 3, vec![put(250, "match", b"fixture/primary")]);
+    assert_eq!(read(&db, 3).err().unwrap().reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 import Std
+import Logkeeper.Fold
 
 namespace RTDB.Read.Visibility
 
@@ -354,20 +355,76 @@ theorem masked_window {A B : Type} (test : A → Bool) (pick : A → B)
       finish pos limit more ((rows.filter test).map pick) := by
   rw [masked_rows_eq]
 
-/-- The scan counts contributing keys before residual evaluation.
-The same sorted candidate prefix supplies the answer and the evidence.
-The latter is withheld while a possible successor remains unresolved. -/
+/-- The source enumerates outstanding range openings, nomination work and
+uncounted keys as none, contributing keys as some (possibly empty after
+cursor selection). A range with no keys still needs its opening.
+Faithful enumeration of physical work at the cut is a storage premise. -/
+def scan {A : Type} : Nat → List (Option (List A)) →
+    List (Option (List A)) × List (Option (List A))
+  | 0, xs => ([], xs)
+  | _ + 1, [] => ([], [])
+  | n + 1, x :: xs =>
+    let tail := scan (if x.isSome then n else n + 1) xs
+    (x :: tail.1, tail.2)
+termination_by structural _ xs => xs
+
+theorem scan_partition {A : Type} (room : Nat) (source : List (Option (List A))) :
+    (scan room source).1 ++ (scan room source).2 = source := by
+  induction source generalizing room with
+  | nil => cases room <;> simp [scan]
+  | cons x xs ih => cases room <;> simp [scan, ih]
+
 def window {A B : Type} (pos : B → Position) (test : A → Bool) (pick : A → B)
-    (limit : Nat) (groups : List (List A)) :=
-  let more := decide (limit < groups.length)
-  let rows := groups.flatten
-  (finish pos limit more (maskedRows test pick rows), evidence test limit more rows)
+    (limit : Nat) (source : List (Option (List A))) :=
+  let seek := scan (limit + 1) source
+  let rows := (seek.1.filterMap id).flatten
+  (finish pos limit (!seek.2.isEmpty) (maskedRows test pick rows),
+    evidence test limit (!seek.2.isEmpty) rows)
 
 theorem window_answer {A B : Type} (pos : B → Position) (test : A → Bool) (pick : A → B)
-    (limit : Nat) (groups : List (List A)) :
-    (window pos test pick limit groups).1 =
-      finish pos limit (decide (limit < groups.length)) ((groups.flatten.filter test).map pick) :=
-  masked_window test pick pos limit (decide (limit < groups.length)) groups.flatten
+    (limit : Nat) (source : List (Option (List A))) :
+    (window pos test pick limit source).1 =
+      finish pos limit (!(scan (limit + 1) source).2.isEmpty)
+        ((((scan (limit + 1) source).1.filterMap id).flatten.filter test).map pick) := by
+  unfold window
+  simp only [masked_rows_eq]
+
+theorem drained_answer {A B : Type} (pos : B → Position) (test : A → Bool) (pick : A → B)
+    (limit : Nat) (source : List (Option (List A))) (done : (scan (limit + 1) source).2 = []) :
+    (window pos test pick limit source).1 =
+      finish pos limit false (((source.filterMap id).flatten.filter test).map pick) := by
+  have full := scan_partition (limit + 1) source
+  rw [done, List.append_nil] at full
+  simp [window_answer, done, full]
+
+/-- Staged additions strictly beyond the last settled storage key cannot
+enter this bounded merge. Equal keys, including later slices, stay in scope. -/
+def stage (descending : Bool) (last : Position) (kept : List Position) (x : Position) :=
+  if (if descending then keyBefore x last else keyBefore last x) then kept else x :: kept
+
+theorem omit_staged_tail (descending : Bool) (last : Position) (kept : List Position)
+    (first : Position) (rest : List Position)
+    (outside : ∀ x ∈ first :: rest, (if descending then keyBefore x last else keyBefore last x) = true) :
+    (first :: rest).foldl (stage descending last) kept = kept := by
+  let rank := fun x => if (if descending then keyBefore x last else keyBefore last x) then 1 else 0
+  apply Logkeeper.Fold.machine_omit_after (stage descending last) kept rank first rest 0
+  · simp [rank, outside first (by simp)]
+  · intro x hx
+    simp [rank, outside first (by simp), outside x (by simp [hx])]
+  · intro x hx
+    by_cases h : (if descending then keyBefore x last else keyBefore last x) = true
+    · simp [stage, h]
+    · simp [rank, h] at hx
+
+theorem sparse_end_control :
+    let a : Position := ⟨"p", "a", 1⟩
+    let z : Position := ⟨"p", "z", 9⟩
+    let test := fun x : Position => decide (5 ≤ x.start)
+    let prefix := [none, some [a], some []]
+    (window id test id 1 prefix).1 = some ([], none) ∧
+    (window id test id 1 (prefix ++ [none])).1 = none ∧
+    (window id test id 1 (prefix ++ [some [z]])).1 = none ∧
+    finish id 1 false ([a, z].filter test) = some ([z], none) := by decide
 
 theorem same_answer_different_evidence :
     let a : Position := ⟨"p", "a", 5⟩
@@ -375,8 +432,8 @@ theorem same_answer_different_evidence :
     let test := fun x : Position => decide (5 ≤ x.start)
     let primary : List Position := [⟨"p", "a", 1⟩, a, b]
     let indexed := [a, b]
-    (window id test id 1 [primary]).1 = (window id test id 1 [indexed]).1 ∧
-      (window id test id 1 [primary]).2 ≠ (window id test id 1 [indexed]).2 := by decide
+    (window id test id 1 [some primary]).1 = (window id test id 1 [some indexed]).1 ∧
+      (window id test id 1 [some primary]).2 ≠ (window id test id 1 [some indexed]).2 := by decide
 
 theorem resume_control :
     let a : Position := ⟨"p", "k", 5⟩
@@ -394,7 +451,11 @@ example : Test.eval none (.negate (.equal none)) = true ∧
 end Primary
 
 #print axioms Primary.observed_matches
+#print axioms Primary.scan_partition
 #print axioms Primary.window_answer
+#print axioms Primary.drained_answer
+#print axioms Primary.omit_staged_tail
+#print axioms Primary.sparse_end_control
 #print axioms Primary.same_answer_different_evidence
 #print axioms Primary.resume_control
 

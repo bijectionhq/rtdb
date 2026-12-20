@@ -79,7 +79,7 @@ pub struct ReadIndexScope {
 }
 
 pub use primary::{
-    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan, PrimaryPrefix,
+    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan, PrimaryPrefix, PrimaryWalk,
     RowRange, RowWindow, arrow_data_type, arrow_field, arrow_read_schema, empty_columnar_batch,
     evaluate_filter_mask, filter_columnar_batch, filter_supports_vectorized, primary_cmp, primary_keyset, primary_order, primary_position, require_primary_ranges,
 };
@@ -328,7 +328,7 @@ pub trait SectionSource: OwnerSectionSource {
     /// `valid` is the valid time the read asks for: a row's history is read only as far as it needs to answer there
     /// ([`crate::changes::HistoryWindow`]).
     fn primary_rows(
-        &self, def: &Defined, ranges: &[RowRange], limit: std::num::NonZeroUsize, valid: crate::filter::ValidSelect,
+        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: crate::filter::ValidSelect,
         live_at: Option<Timestamp>, budget: &mut Self::Budget,
     ) -> impl Future<Output = Result<RowWindow>> + Send;
     fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)

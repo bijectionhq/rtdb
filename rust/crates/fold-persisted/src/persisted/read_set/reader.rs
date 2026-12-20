@@ -635,7 +635,7 @@ impl<'a> Reader<'a> {
         charge: &mut ChargeEvent<'_, E>,
     ) -> Result<RangeSeek<E>> {
         let mut work = OrderedWork::default();
-        if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
+        if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work, exhausted: true }); }
         let erased = self.snapshot.lineage_erasures();
         let effective_query: Option<std::borrow::Cow<'_, rtdb_format::zone_map::ZoneMapQuery>> =
             match zone_map {
@@ -714,6 +714,8 @@ impl<'a> Reader<'a> {
         let mut keyed = Vec::with_capacity(tries.len());
         if let Some(entry) = self.snapshot.table_entry(table) {
             for trie in &tries { keyed.push(super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
+        } else if !tries.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Seek files have no table directory entry"));
         }
         let compiled_nomination: Vec<Option<rtdb_format::zone_map::CompiledZoneMapQuery>> = keyed
             .iter()
@@ -726,8 +728,10 @@ impl<'a> Reader<'a> {
         let mut decoded = BTreeMap::<(usize, usize), u64>::new();
 
         let mut entries = Vec::with_capacity(seeks.len());
+        let mut exhausted = true;
         for (seek, iid_bounds) in seeks.iter().zip(&seek_iid_bounds) {
             if seek.wanted == Some(0) {
+                exhausted = false;
                 entries.push(Vec::new());
                 continue;
             }
@@ -1112,11 +1116,15 @@ impl<'a> Reader<'a> {
                     }
                 }
             }
+            // Prefetch submission is not consumption. Only next advances past a
+            // processed page. An exact point above resolves its whole domain.
+            exhausted &= next == pages.len() && candidates.is_empty()
+                && next_live_key(&mut live_runs, seek.reverse).is_none();
             entries.push(found);
         }
         work.pages = decoded.len() as u64;
         work.versions = decoded.values().fold(work.versions, |total, rows| total.saturating_add(*rows));
-        Ok(RangeSeek { entries, work })
+        Ok(RangeSeek { entries, work, exhausted })
     }
 
     /// Resolves visible or retained histories directly for sorted, deduplicated physical [`Iid`]s
@@ -2526,6 +2534,7 @@ mod batch_tests {
             .seek_with_zone_map(&table, &[full_seek], &|_| true, SeekVersions::Visible, None, Some(&zm_query), Some(&mut stats), &mut |_| Ok(()))
             .await
             .unwrap();
+        assert!(pruned_res.exhausted);
         assert_eq!(pruned_res.entries[0].len(), 4);
         assert_eq!(stats.pages_skipped_valid_time, 12);
         // 4 surviving pages read in Pass 1 (projected `_id`) + 4 in Pass 2 (full history) = 8 page fetches, 0 for the 12 pruned pages!
@@ -2542,6 +2551,7 @@ mod batch_tests {
             .await
             .unwrap();
         let limit_elapsed = t_limit.elapsed();
+        assert!(!limit_res.exhausted);
         assert_eq!(limit_res.entries[0].len(), 1);
         assert_eq!(limit_res.entries[0][0].0, EntityId::Binary(b"row-00".to_vec()));
         assert!(

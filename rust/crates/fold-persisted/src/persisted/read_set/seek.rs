@@ -108,6 +108,9 @@ pub struct OrderedWork {
 /// Each seek's entries in its direction, the uncounted ones included, and what reading them decoded.
 #[derive(Debug)]
 pub struct RangeSeek<E = StoredEvent> {
+    /// Every range drained its nomination pages, live runs and pending keys.
+    /// A short or exactly full result alone cannot establish this.
+    pub exhausted: bool,
     pub entries: Vec<Vec<(EntityId, Vec<E>)>>,
     pub work: OrderedWork,
 }

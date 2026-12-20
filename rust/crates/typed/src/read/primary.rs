@@ -500,7 +500,9 @@ impl<'a> PrimaryColumnarPlan<'a> {
 
     pub fn defined(&self) -> &Defined { self.defined }
     pub fn predicate(&self) -> &Predicate { self.predicate }
-    pub fn ranges(&self) -> &[RowRange] { &self.ranges }
+    pub fn walk(&self) -> Result<PrimaryWalk<'_>> {
+        PrimaryWalk::new(&self.ranges, NonZeroUsize::new(self.limit).expect("positive page limit"))
+    }
     pub fn limit(&self) -> usize { self.limit }
     pub fn project(&self) -> &Projection { self.project }
 
@@ -539,8 +541,11 @@ impl<'a> PrimaryColumnarPlan<'a> {
     }
 
     /// Compute the last emitted ordinal and first extra match in one traversal.
-    /// Key counts come from the storage seek, before temporal and residual selection.
-    pub fn prefix(&self, batch: &RecordBatch, candidates: usize) -> Result<PrimaryPrefix> {
+    pub fn prefix(&self, batch: &RecordBatch, walk: PrimaryWalk<'_>) -> Result<PrimaryPrefix> {
+        if !std::ptr::eq(walk.ranges, self.ranges.as_slice()) {
+            return Err(unbounded("Primary traversal belongs to a different plan"));
+        }
+        let more = walk.unresolved()?;
         let mask = self.predicate.row_filter()
             .map(|filter| eval_filter_buf(batch, &self.defined.def, filter)).transpose()?;
         let (last, successor) = match &mask {
@@ -554,7 +559,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
         };
         let output_end = successor.unwrap_or(batch.num_rows());
         let examined_end = output_end + usize::from(successor.is_some());
-        let progress = if successor.is_none() && candidates <= self.limit {
+        let progress = if successor.is_none() && !more {
             PrimaryProgress::Exhausted
         } else {
             let cursor = last.map(|index| self.resume_keyset(batch, index)).transpose()?;
@@ -594,12 +599,65 @@ pub struct RowRange {
     pub reverse: bool,
 }
 
+/// One passive traversal of the planner's disjoint ranges. Only a drained
+/// source advances the range. Unvisited ranges remain unresolved even if empty.
+pub struct PrimaryWalk<'a> {
+    ranges: &'a [RowRange],
+    next: usize,
+    limit: NonZeroUsize,
+    candidates: usize,
+    frontier: Option<Vec<u8>>,
+}
+
+impl<'a> PrimaryWalk<'a> {
+    fn new(ranges: &'a [RowRange], limit: NonZeroUsize) -> Result<Self> {
+        for pair in ranges.windows(2) {
+            let (lo, hi) = if pair[0].reverse { (&pair[1], &pair[0]) } else { (&pair[0], &pair[1]) };
+            if lo.reverse != hi.reverse || lo.keys.1.is_empty() || lo.keys.1 > hi.keys.0 {
+                return Err(unbounded("Primary ranges overlap or are out of order"));
+            }
+        }
+        Ok(Self { ranges, next: 0, limit, candidates: 0, frontier: None })
+    }
+
+    pub fn limit(&self) -> NonZeroUsize { self.limit }
+    pub fn candidates(&self) -> usize { self.candidates }
+
+    pub fn current(&self) -> Option<(&'a RowRange, NonZeroUsize)> {
+        Some((self.ranges.get(self.next)?, NonZeroUsize::new(self.limit.get() + 1 - self.candidates)?))
+    }
+
+    pub fn observe(&mut self, key: &[u8], counts: bool) -> Result<()> {
+        let (range, _) = self.current().ok_or_else(|| unbounded("Primary seek exceeded its window"))?;
+        if key < range.keys.0.as_slice() || (!range.keys.1.is_empty() && key >= range.keys.1.as_slice())
+            || self.frontier.as_ref().is_some_and(|last| !primary_cmp(range.reverse, key, 0, (last, None)).is_gt())
+        {
+            return Err(unbounded("Primary seek returned a repeated or out-of-range key"));
+        }
+        self.frontier = Some(key.to_vec());
+        self.candidates += usize::from(counts);
+        Ok(())
+    }
+
+    pub fn drained(&mut self, range: &RowRange) -> Result<()> {
+        if !self.ranges.get(self.next).is_some_and(|expected| std::ptr::eq(expected, range)) {
+            return Err(unbounded("Primary seek completed another range"));
+        }
+        self.next += 1;
+        Ok(())
+    }
+
+    fn unresolved(&self) -> Result<bool> {
+        if self.current().is_some() {
+            return Err(unbounded("Primary seek stopped before filling or draining its window"));
+        }
+        Ok(self.next < self.ranges.len())
+    }
+}
+
 /// The bounded storage prefix, with the captured cut's visibility and lifetime applied.
 pub struct RowWindow {
-    /// Keys that may contribute to this page after storage visibility and lifetime checks.
-    pub candidates: usize,
     rows: Vec<(VersionId, AdapterRow)>,
-    frontier: Option<Vec<u8>>,
     remaining_slices: usize,
     remaining_edits: usize,
 }
@@ -608,10 +666,8 @@ impl RowWindow {
     /// Allow a single trie block of valid-time slices beyond the requested page.
     pub fn new(limit: NonZeroUsize) -> Self {
         let allowance = limit.get().saturating_add(1024);
-        Self { candidates: 0, rows: Vec::new(), frontier: None, remaining_slices: allowance, remaining_edits: allowance }
+        Self { rows: Vec::new(), remaining_slices: allowance, remaining_edits: allowance }
     }
-
-    pub fn set_frontier(&mut self, key: Vec<u8>) { self.frontier = Some(key); }
 
     pub fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()> {
         self.remaining_slices = self.remaining_slices.checked_sub(1)
@@ -807,12 +863,13 @@ pub(super) async fn answer<S: SectionSource>(
     let takes = ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse);
     // An expiry projection returns no declared column, so it may show the system columns of an expired row.
     let live_at = (!project.admits_expired()).then_some(system_time);
-    let window = source.primary_rows(defined, &takes, rows, query.predicate.valid, live_at, budget).await?;
+    let mut walk = PrimaryWalk::new(&takes, rows)?;
+    let window = source.primary_rows(defined, &mut walk, query.predicate.valid, live_at, budget).await?;
     let path = if id_order.is_none() { AccessPath::PrimaryKeySeek }
         else if query.predicate.every_place() { AccessPath::WholeTable }
         else { AccessPath::PlaceSeek };
     if let Some(work) = &mut work { work.path(path, None); }
-    let more_keys = window.candidates > limit;
+    let more_keys = walk.unresolved()?;
     if id_order.is_some() && more_keys {
         return Err(unbounded("The cross-place id order does not fit one primary window; use PrimaryRows"));
     }
@@ -822,7 +879,7 @@ pub(super) async fn answer<S: SectionSource>(
     }).collect();
     for &row in additions {
         let key = row.key();
-        if more_keys && window.frontier.as_ref().is_some_and(|end| {
+        if more_keys && walk.frontier.as_ref().is_some_and(|end| {
             primary_cmp(reverse, &key, row.valid.from, (end, None)).is_gt()
         }) { continue; }
         candidates.push((key, None, (Cow::Borrowed(row), super::AdapterOrigin::Staged)));
@@ -915,6 +972,27 @@ impl PrimaryProgress {
         let (resume, evidence) = self.parts(Some(erasure));
         (Answer::Rows { rows, resume }, evidence)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn primary_walk_cannot_skip_or_repeat_a_range_or_key() {
+    let point = |id: &[u8]| RowRange { place: None, keys: seek::row_point(id), reverse: false };
+    let duplicate = [point(b"a"), point(b"a")];
+    assert!(PrimaryWalk::new(&duplicate, NonZeroUsize::MIN).is_err());
+    let ranges = [point(b"a"), point(b"z")];
+    let mut walk = PrimaryWalk::new(&ranges, NonZeroUsize::MIN).unwrap();
+    assert!(walk.drained(&ranges[1]).is_err());
+    assert!(walk.observe(b"z", true).is_err());
+    walk.observe(b"a", true).unwrap();
+    assert!(walk.observe(b"a", true).is_err());
+    walk.drained(&ranges[0]).unwrap();
+    assert!(walk.drained(&ranges[0]).is_err());
+    assert!(walk.unresolved().is_err());
+    walk.observe(b"z", true).unwrap();
+    assert!(walk.unresolved().unwrap());
+    walk.drained(&ranges[1]).unwrap();
+    assert!(!walk.unresolved().unwrap());
 }
 
 #[cfg(test)]
@@ -1024,15 +1102,30 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     };
     let defined = Defined::fresh(def.clone());
     let plan = PrimaryColumnarPlan::try_new(&query, &defined, false, None).unwrap();
-    let prefix = plan.prefix(&batch, 4).unwrap();
-    assert_eq!((prefix.output_end, prefix.examined_end), (3, 4));
+    let walk = || {
+        let mut walk = plan.walk().unwrap();
+        walk.observe(&row_key(b"p", b"a"), true).unwrap();
+        walk.observe(&row_key(b"p", b"b"), true).unwrap();
+        walk
+    };
     let cursor = position_keyset(row_key(b"p", b"b"), Some(100));
-    assert_eq!(prefix.finish(None), (Some(cursor.clone()), None));
-    let partial = plan.prefix(&batch.slice(0, 2), 2).unwrap();
-    assert_eq!(partial.finish(Some(AnswerErasure::default())), (Some(cursor), None));
-    assert!(plan.prefix(&batch.slice(0, 0), 2).is_err());
-    let empty = plan.prefix(&batch.slice(0, 0), 0).unwrap();
-    assert_eq!(empty.finish(None), (None, None));
+    assert!(query.check_row_page(&def, Some(&cursor)).is_ok());
+    assert!(query.check_row_page(&def, Some(&position_keyset(row_key(b"p", b"b"), None))).is_err());
+    let partial = plan.prefix(&batch.slice(0, 2), walk()).unwrap();
+    assert_eq!(partial.finish(Some(AnswerErasure::default())), (Some(cursor.clone()), None));
+    assert!(plan.prefix(&batch.slice(0, 0), walk()).is_err());
+    let mut drained = walk();
+    drained.drained(&plan.ranges[0]).unwrap();
+    let terminal = plan.prefix(&batch.slice(0, 2), drained).unwrap();
+    assert_eq!(terminal.finish(Some(AnswerErasure::default())), (None, Some(AnswerErasure::default())));
+
+    let mut columns = batch.columns().to_vec();
+    columns[0] = Arc::new(BinaryArray::from_vec(vec![b"a", b"b", b"b", b"b"]));
+    columns[4] = Arc::new(TimestampMicrosecondArray::from(vec![None, Some(150), Some(250), Some(400)]).with_timezone("UTC"));
+    let ties = RecordBatch::try_new(batch.schema(), columns).unwrap();
+    let prefix = plan.prefix(&ties, walk()).unwrap();
+    assert_eq!((prefix.output_end, prefix.examined_end), (3, 4));
+    assert_eq!(prefix.finish(None), (Some(cursor), None));
 
     let filtered = filter_columnar_batch(&batch, &def, &f1).unwrap().unwrap();
     assert_eq!(filtered.num_rows(), 2);

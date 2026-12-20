@@ -346,6 +346,26 @@ impl Query {
         }
     }
 
+    /// Bind both the authored request and any returned row position to
+    /// the answering definition. Only authored bounds may omit ordered ties.
+    pub fn check_row_page(&self, def: &TableDef, resume: Option<&Keyset>) -> Result<(), String> {
+        if self.predicate.table != def.table {
+            return Err("Row page definition names another table".into());
+        }
+        self.check(def)?;
+        match &self.shape {
+            Shape::Rows { order, .. } if !crate::read::primary_order(&self.predicate, order) => {
+                if resume.is_some_and(|key| !key.is_page_position(order, self.predicate.spans_places(), def.valid_time())) {
+                    return Err("Ordered continuation omits or adds a table tie".into());
+                }
+                Ok(())
+            }
+            Shape::PrimaryRows { .. } | Shape::Rows { .. } =>
+                crate::read::check_primary_cursor(&self.predicate, resume, def.valid_time()),
+            _ => Err("Expected a primary or ordered row page".into()),
+        }
+    }
+
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
         if !self.admits_section() {

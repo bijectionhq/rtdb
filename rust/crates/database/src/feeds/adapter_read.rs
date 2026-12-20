@@ -26,7 +26,7 @@ use rtdb_typed::{
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
     model::{Defined, ID, Row, TableName, ValidTime, legal_hold_definition},
     query::Query,
-    read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
+    read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
 };
 use rtdb_value::{
@@ -1477,12 +1477,12 @@ impl SectionSource for DurableSections<'_> {
 
 
     async fn primary_rows(
-        &self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, valid: rtdb_typed::filter::ValidSelect,
+        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed::filter::ValidSelect,
         live_at: Option<Timestamp>, budget: &mut ReadBudget,
     ) -> Result<RowWindow> {
         let table = def.def.table.table_ref();
+        let limit = walk.limit();
         let mut window = RowWindow::new(limit);
-        let wanted = limit.get() + 1;
         let visibility = visibility_at_cut(self.head, &table, self.cut.basis);
         let access = self.scope.for_table(visibility.is_some());
         let mut allowance = RowWindowAllowance::new(limit);
@@ -1491,8 +1491,7 @@ impl SectionSource for DurableSections<'_> {
         });
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-        for range in ranges {
-            let Some(remaining) = NonZeroUsize::new(wanted - window.candidates) else { break; };
+        while let Some((range, remaining)) = walk.current() {
             let keys = byte_range(range.keys.clone())?;
             let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
             let found = if let Some(zone_map) = zone_map {
@@ -1516,23 +1515,32 @@ impl SectionSource for DurableSections<'_> {
                     Some(&mut local_stats),
                     typed_put(def, visibility, access),
                     put_bytes,
-                ).await?.entries.into_iter().next().expect("one storage-key range")
+                ).await?
             } else {
                 self.range.seek_projected(
                     &table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance), budget,
                     typed_put(def, visibility, access), put_bytes,
-                ).await?.entries.into_iter().next().expect("one storage-key range")
+                ).await?
             };
-            for (id, events) in found {
-                window.candidates += usize::from(counts(&events));
+            let [entries]: [_; 1] = found.entries.try_into().map_err(|_| {
+                Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Primary seek did not return exactly one range")
+            })?;
+            for (id, events) in entries {
                 let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
-                window.set_frontier(key.clone());
+                walk.observe(key, counts(&events))?;
                 visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time(), events, budget,
-                    |version, row| window.push(version, row)).await?;
+                    |version, row| {
+                        if row.0.key() != *key {
+                            return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Row history belongs to another key"));
+                        }
+                        window.push(version, row)
+                    }).await?;
             }
+            if !found.exhausted { break; }
+            walk.drained(range)?;
         }
         self.record_zone_map_stats(local_stats);
-        self.record_base_table_access(local_stats.pages_decoded, window.candidates as u64, window.candidates > 0);
+        self.record_base_table_access(local_stats.pages_decoded, walk.candidates() as u64, walk.candidates() > 0);
         Ok(window)
     }
 
@@ -3014,12 +3022,11 @@ async fn eval_primary_columnar(
     let predicate = plan.predicate();
     let table = defined.def.table.table_ref();
     let limit = NonZeroUsize::new(plan.limit()).expect("a row page has a positive limit");
-    let wanted = plan.limit() + 1;
+    let mut walk = plan.walk()?;
     let allowance_slices = plan.limit().saturating_add(1024);
 
     let needed_cols = plan.project().input_columns(&defined.def, predicate.row_filter());
     let mut allowance = RowWindowAllowance::new(limit);
-    let mut candidates_count = 0usize;
     let mut remaining_slices = allowance_slices;
     let mut slices = Vec::new();
     let counts = |events: &[ProjectedEvent<ColumnarPut>]| {
@@ -3032,8 +3039,7 @@ async fn eval_primary_columnar(
     let zone_map_ref = (!zone_map.is_unrestricted()).then_some(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
 
-    for range in plan.ranges() {
-        let Some(remaining) = NonZeroUsize::new(wanted - candidates_count) else { break; };
+    while let Some((range, remaining)) = walk.current() {
         let keys = byte_range(range.keys.clone())?;
         let seek = rtdb_fold_persisted::persisted::KeySeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
         let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
@@ -3052,14 +3058,13 @@ async fn eval_primary_columnar(
             columnar_put(defined, visibility, access, &needed_cols),
             columnar_put_bytes,
         )
-        .await?
-        .entries
-        .into_iter()
-        .next()
-        .expect("one storage-key range");
-        for (id, events) in found {
-            candidates_count += usize::from(counts(&events));
-            let EntityId::Binary(_) = &id else { return Err(not_typed(&defined.def.table)); };
+        .await?;
+        let [entries]: [_; 1] = found.entries.try_into().map_err(|_| {
+            Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Primary seek did not return exactly one range")
+        })?;
+        for (id, events) in entries {
+            let EntityId::Binary(key) = &id else { return Err(not_typed(&defined.def.table)); };
+            walk.observe(key, counts(&events))?;
             visit_columnar_versions(
                 &source.range,
                 source.cut,
@@ -3067,6 +3072,9 @@ async fn eval_primary_columnar(
                 defined.def.valid_time(),
                 events,
                 |version, put, valid, origin| {
+                    if put.key != *key {
+                        return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Columnar history belongs to another key"));
+                    }
                     remaining_slices = remaining_slices.checked_sub(1).ok_or_else(|| {
                         Anomaly::from_code(
                             rtdb_value::errors::ROW_PAGE_UNBOUNDED,
@@ -3081,6 +3089,8 @@ async fn eval_primary_columnar(
             )
             .await?;
         }
+        if !found.exhausted { break; }
+        walk.drained(range)?;
     }
     source.record_zone_map_stats(local_stats);
     source.record_base_table_access(local_stats.pages_decoded, slices.len() as u64, !slices.is_empty());
@@ -3090,7 +3100,7 @@ async fn eval_primary_columnar(
 
     let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols)?;
 
-    let window = plan.prefix(&batch, candidates_count)?;
+    let window = plan.prefix(&batch, walk)?;
     let output_end = window.output_end;
     let examined_end = window.examined_end;
     let examined = examined_end as u64;
@@ -6244,6 +6254,19 @@ mod columnar_read_tests {
             ).await;
             assert_eq!(result.err().unwrap().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
         }
+
+        let Shape::Rows { limit, .. } = &mut sparse.shape else { panic!() };
+        *limit = 2;
+        let requests = std::slice::from_ref(&sparse);
+        let reference = read_typed(&head_v3, &files, requests, None, &ReaderScope::Unrestricted, ReadReport::default()).await.unwrap();
+        let direct = AdapterRows::read_typed_columnar(
+            &head_v3, &files, requests, None, &ReaderScope::Unrestricted, true, ReadReport::default(),
+        ).await.unwrap();
+        assert!(matches!(&reference.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
+        assert_eq!(direct.columnar_answers[&0].num_rows(), 0);
+        assert!(direct.columnar_answers[&0].resume.is_none());
+        assert!(reference.answers[0].row_erasure.is_some());
+        assert_eq!(direct.answers[0].row_erasure, reference.answers[0].row_erasure);
 
         // 2. Narrow valid-time query across ALL places prunes 3/4 out-of-window pages!
         let q_valid_c = make_query(BTreeSet::new(), ValidSelect::At(550));

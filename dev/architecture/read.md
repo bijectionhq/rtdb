@@ -110,6 +110,14 @@ Signed derivation still visits each held version, binary searches its ordered sl
 Folded expiry tests the predecessor end once per intersected version when required, even across multiple folded targets.
 Charge every derived entry, payload byte and surviving edge separately.
 The direct path resolves coverage before discarding hidden or expired winners, orders surviving slices with `primary_cmp`, and evaluates the residual over `Projection::input_columns`.
+`PrimaryWalk` consumes the actual disjoint ranges and checks each visited key against its range and predecessor.
+A persisted seek derives `RangeSeek.exhausted` from processed pages, pending nominees and peeked live runs, including at the exact allowance.
+The memory source instead observes the end of its ordered map iterator.
+A later unopened range or unread work makes an empty filtered result inconclusive.
+A nonempty unresolved result retains only its last emitted position, while full drainage permits a terminal negative observation.
+No row page authenticates a missing whole key: the captured file inventory, live runs, physical bounds and winner resolution must be faithful at the cut.
+The traversal retains a range ordinal, a count and one key, with a final peek across the live runs and no extra page fetch.
+`Query::check_row_page` binds incoming and outgoing positions to the answering definition independently of the payload representation.
 `PrimaryColumnarPlan::prefix` takes the last emitted ordinal and first extra match from one residual mask.
 `PrimaryProgress::parts` releases only collected evidence for exhausted or known-successor windows.
 A page with disabled recording can have the same continuation without carrying an empty substitute record.

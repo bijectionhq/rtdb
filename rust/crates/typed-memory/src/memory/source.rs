@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, num::NonZeroUsize, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
+use std::{collections::BTreeSet, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{
@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
-use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, RowRange, RowWindow, SectionSource, VectorRouting}};
+use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
 
 use super::{CarryBook, MemoryDatabase, State};
 
@@ -231,22 +231,19 @@ impl SectionSource for MemorySections<'_> {
     }
 
     async fn primary_rows(
-        &self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, valid: rtdb_typed::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
+        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
     ) -> Result<RowWindow> {
         let table = &self.state.tables[&def.def.table];
         let visibility = table.visibility.as_ref();
         let access = self.scope.for_table(visibility.is_some());
-        let wanted = limit.get() + 1;
-        let mut window = RowWindow::new(limit);
-        for range in ranges {
-            if window.candidates == wanted { break; }
+        let mut window = RowWindow::new(walk.limit());
+        while let Some((range, _)) = walk.current() {
             let lower = Included(&range.keys.0);
             let upper = if range.keys.1.is_empty() { Unbounded } else { Excluded(&range.keys.1) };
             let mut keys = table.rows.range::<Vec<u8>, _>((lower, upper));
             let ordered = std::iter::from_fn(|| if range.reverse { keys.next_back() } else { keys.next() });
             for (key, history) in ordered {
-                if window.candidates == wanted { break; }
-                window.set_frontier(key.clone());
+                if walk.current().is_none() { return Ok(window); }
                 // A read charges only the versions the window's closure keeps, however long the row's history.
                 let kept = table.window_versions(history, valid);
                 window.admit_history(kept.len(), def.def.valid_time())?;
@@ -258,8 +255,9 @@ impl SectionSource for MemorySections<'_> {
                         live = true;
                     }
                 }
-                window.candidates += usize::from(live);
+                walk.observe(key, live)?;
             }
+            walk.drained(range)?;
         }
         Ok(window)
     }
