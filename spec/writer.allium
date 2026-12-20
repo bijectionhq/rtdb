@@ -789,6 +789,9 @@ rule FlushOnBytesOrAge {
     -- Each new drop also requires a protected predecessor and respects the current suspension limit.
     -- Below a covering root, writer recovery collects contiguous live predecessors into the tail and durably records missing, inaccessible, undescribed or out-of-order unretired predecessors as outstanding SegmentRetirement work without blocking covered-root recovery.
     -- Read-only opens walk only down to the covering root without running the below-root retirement sweep or mutating collection records.
+    -- A deferred park enters the same probe before any new send, including before the first publication after wake.
+    -- Only a live key permits fresh preparation. Other observations allow reconciliation of an existing tombstone or leave the work pending.
+    -- The exact parked checkpoint supplies the sealed read bound for its own extent.
     -- A writer's drop pass sweeps outstanding SegmentRetirement rows (including a deferred parked predecessor under its Cold checkpoint) oldest-first before advancing tail drops, running full pre-drop preparation whenever no drop sender was registered yet.
     -- Explicit flush, park and recovery complete their ordered barriers before returning.
     -- Withdrawal cancels preparation and leaves the logged cut recoverable by a successor.

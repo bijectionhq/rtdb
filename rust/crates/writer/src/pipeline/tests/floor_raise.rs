@@ -543,6 +543,34 @@ async fn parking_preserves_the_due_for_an_unpruned_raise() {
 }
 
 #[tokio::test]
+async fn a_retired_park_without_a_journal_tile_still_needs_the_history_writer() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    writer.raise_floor(receipts[2].basis.position()).await.unwrap();
+    drop(writer);
+    let mut successor = cell.writer(DATABASE, 2).await;
+    cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
+    let active = successor.db_log.seat().unwrap().segment();
+    let parked = successor.seat_lifecycle().park_cold().await.unwrap();
+    let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let checkpoint = cold.value.checkpoint().unwrap();
+    // A direct admitted Logkeeper drop supplies no RTDB journal entry.
+    log.maintenance.drop_segment(&active, checkpoint).await.unwrap();
+    assert!(matches!(log.probe_parked_retirement(checkpoint).await.unwrap(),
+        Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None })));
+    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
+    let rows = records.segment_retirements(DATABASE).await.unwrap();
+    assert!(!rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+        &rows, uuid::Uuid::from_u128(active.id.0), active.genesis.base.0, checkpoint.through.0,
+    ));
+    let collector = rtdb_erasure::ByReachability::without_retirement();
+    assert!(collector.history_writer_needed(&cell.passes, &log, &cold).await.unwrap());
+}
+
+#[tokio::test]
 async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases() {
     use rtdb_log::restorable_floor::RetainedHistory;
 

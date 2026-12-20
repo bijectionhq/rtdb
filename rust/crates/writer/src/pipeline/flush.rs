@@ -1780,81 +1780,9 @@ impl FlushWriter<'_> {
         seat.writer.forget(&settled);
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
         let stand = seat.stand();
-        // A woken writer whose parked predecessor drop was deferred during open can finish it
-        // under the Cold head's own checkpoint even before publishing a new root in this segment,
-        // provided no older unsettled segment drop precedes the parked segment.
-        let mut parked_blocked = false;
-        let parked_result: std::result::Result<(), DropCoveredError> = {
-            let database = &*self.database;
-            let records = CollectionRecords::new(database.store.as_ref());
-            let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
-            let roots: &dyn logkeeper_contract::RootFetch = database.options.parent_roots.as_ref();
-            let mut result = Ok(());
-            if let logkeeper_contract::Predecessor::Checkpoint(parked_checkpoint) =
-                &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor
-            {
-                let parked_header = parked_checkpoint.genesis();
-                let parked_id = parked_header.id();
-                let parked_uuid = uuid::Uuid::from_u128(parked_id.0);
-                if parked_checkpoint.through <= database.drop_limit() {
-                    let outstanding = records.outstanding_segment_drops(database.options.database).await?;
-                    let has_older_outstanding = outstanding
-                        .iter()
-                        .any(|(_, rec)| rec.extent.end < parked_header.base.0);
-                    if let Some((_, record)) = outstanding
-                        .into_iter()
-                        .find(|(segment, _)| *segment == parked_uuid)
-                    {
-                        if !has_older_outstanding {
-                            let described = log.segments.genesis(&log.db, parked_id, &parked_header.members).await;
-                            let outcome = match described {
-                                Ok(described)
-                                    if described.id == parked_id
-                                        && described.db().same_database(&log.db)
-                                        && described.genesis.base.0 == record.extent.base =>
-                                {
-                                    crate::recovery::walk_covered_predecessors(
-                                        log, database.store.as_ref(), &described, None,
-                                    ).await?;
-                                    super::cut_evidence::drop_journalled_segment(
-                                        database.store.as_ref(), log, &described, parked_checkpoint.through,
-                                        parked_checkpoint, roots,
-                                        || async {
-                                            database.write_view()
-                                                .puncture_segment_records(log, &described, parked_checkpoint.through, parked_checkpoint)
-                                                .await
-                                        },
-                                    ).await
-                                }
-                                _ => records.reconcile_segment_drop_if_tombstoned(log, parked_id, record.extent).await
-                                    .map_err(DropCoveredError::Evidence),
-                            };
-                            match outcome {
-                                Ok(DropDisposition::Dropped) => {}
-                                Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {
-                                    if coverage.is_none() && !parked_checkpoint.db.same_database(&log.db) {
-                                        parked_blocked = true;
-                                    }
-                                }
-                                Err(error) => result = Err(error),
-                            }
-                        }
-                    }
-                }
-            }
-            result
-        };
-        match parked_result {
-            Ok(()) => {}
-            Err(DropCoveredError::Evidence(error)) => return Err(error),
-            Err(DropCoveredError::Log(rtdb_log::SegmentLogError::Unavailable)) => {
-                return Err(rtdb_log::segment_log::segment_log_error(rtdb_log::SegmentLogError::Unavailable));
-            }
-            Err(DropCoveredError::Log(error)) => return Err(self.database.writes().mutation_failed(error)),
-        }
-        if parked_blocked {
-            return resumed;
-        }
+        // A deferred park uses the same predecessor probe and oldest-first
+        // sweep as every other covered segment. Its checkpoint remains usable
+        // before the woken writer publishes its first root.
         let seat_db = self.database.db_log.seat().ok_or_else(no_writer)?.log.db.clone();
         let parked_fallback_checkpoint = match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
             logkeeper_contract::Predecessor::Checkpoint(cp) if cp.db.same_database(&seat_db) => Some(cp),
@@ -1917,7 +1845,7 @@ impl FlushWriter<'_> {
             let checkpoint = coverage;
             let mut blocked_tail = false;
             let mut sweep_result = Ok(());
-            let mut opened_below: BTreeMap<logkeeper_contract::SegmentId, logkeeper_contract::SegmentRef> = BTreeMap::new();
+            let mut opened_below = BTreeMap::new();
             // Boundedly retire strictly pre-barrier residual keys only behind a positively
             // regionally tombstoned and keeper-purged barrier authorized by sealed
             // `PreBarrierAuthorization` (covering published root, verified checkpoint, `drop_limit`,
@@ -1958,9 +1886,9 @@ impl FlushWriter<'_> {
                                     barrier_parent = Some(cursor.clone());
                                     break;
                                 }
-                                Some(SegmentRetirementProbe::Undropped { segment: older, .. }) => {
+                                Some(SegmentRetirementProbe::Undropped { segment: older, key }) => {
                                     walked_live.push(older.clone());
-                                    opened_below.insert(older.id, older.clone());
+                                    opened_below.insert(older.id, (older.clone(), key));
                                     let extent = SegmentExtent::fenced(&older.genesis, pred_end);
                                     records.record_outstanding_segment_drop(
                                         database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
@@ -2001,9 +1929,9 @@ impl FlushWriter<'_> {
                                     barrier_parent = Some(cursor.clone());
                                     break;
                                 }
-                                Some(SegmentRetirementProbe::Undropped { segment: older, .. }) => {
+                                Some(SegmentRetirementProbe::Undropped { segment: older, key }) => {
                                     walked_live.push(older.clone());
-                                    opened_below.insert(older.id, older.clone());
+                                    opened_below.insert(older.id, (older.clone(), key));
                                     let extent = SegmentExtent::fenced(&older.genesis, parked_end);
                                     records.record_outstanding_segment_drop(
                                         database.options.database, uuid::Uuid::from_u128(older.id.0), extent,
@@ -2095,13 +2023,31 @@ impl FlushWriter<'_> {
                 for (segment_uuid, record) in extra_outstanding {
                     let id = logkeeper_contract::SegmentId(segment_uuid.as_u128());
                     let end = Lsn(record.extent.end);
-                    let header = checkpoint.genesis();
-                    let described = if let Some(opened) = opened_below.get(&id) {
-                        Ok(Some(opened.clone()))
-                    } else if header.id() == id {
-                        log.segments.genesis(&log.db, id, &header.members).await.map(Some)
-                    } else {
-                        log.segment_at_base(id, Lsn(record.extent.base)).await
+                    let parked = parked_fallback_checkpoint.filter(|cp| cp.genesis().id() == id && cp.through == end);
+                    let basis = parked.map_or(checkpoint, |cp| cp.as_ref());
+                    let header = basis.genesis();
+                    use rtdb_log::SegmentKeyState;
+                    let (opened, key) = match opened_below.remove(&id) {
+                        Some((opened, key)) => (Some(opened), key),
+                        None => (None, log.segment_key_state(&log.db, id).await),
+                    };
+                    let described = match key {
+                        SegmentKeyState::Inaccessible(error) => return Err(rtdb_log::log_error(error)),
+                        SegmentKeyState::Missing => {
+                            blocked_tail = true;
+                            break;
+                        }
+                        SegmentKeyState::Unsettled | SegmentKeyState::Tombstoned => Ok(None),
+                        SegmentKeyState::Live => match opened {
+                            Some(segment) => Ok(Some(segment)),
+                            // The row arrived after the walk. Retry it through the parked probe.
+                            None if parked.is_some() => {
+                                blocked_tail = true;
+                                break;
+                            }
+                            None if header.id() == id => log.segments.genesis(&log.db, id, &header.members).await.map(Some),
+                            None => log.segment_at_base(id, Lsn(record.extent.base)).await,
+                        },
                     };
                     let outcome = match described {
                         Ok(Some(described))
@@ -2110,11 +2056,13 @@ impl FlushWriter<'_> {
                                 && described.genesis.base.0 == record.extent.base =>
                         {
                             super::cut_evidence::drop_journalled_segment(
-                                database.store.as_ref(), log, &described, end, checkpoint, roots,
+                                database.store.as_ref(), log, &described, end, basis, roots,
                                 || async {
                                     let writes = database.write_view();
-                                    writes.keep_segment_evidence(writer_epoch, log, head, &described, end).await?;
-                                    writes.puncture_segment_records(log, &described, end, checkpoint).await
+                                    if parked.is_none() {
+                                        writes.keep_segment_evidence(writer_epoch, log, head, &described, end).await?;
+                                    }
+                                    writes.puncture_segment_records(log, &described, end, basis).await
                                 },
                             ).await
                         }

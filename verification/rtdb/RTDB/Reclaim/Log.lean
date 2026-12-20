@@ -205,34 +205,77 @@ inductive Wait where
   | untilTime (deadline : Nat)
   deriving DecidableEq
 
-def reopen (primary secondary : Bool) (previous upper duration : Nat) : Wait :=
-  if primary && secondary then .untilTime (max previous (upper + duration)) else .pending
+open Logkeeper.KeyHome
+
+/-- The final pair of successful reads for this path, after the keeper
+answer. A fresh primary recheck may follow the secondary. An interrupted
+observation, damaged replica or pre-answer sample cannot settle the probe. -/
+def retirementAfter (run : Run) (answer : Nat) : Option (Nat × Nat) → Bool
+  | none => false
+  | some (p, s) => decide (answer ≤ p ∧ answer ≤ s ∧
+      observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .retired)
+
+example (run : Run) (answer : Nat) : ¬ retirementAfter run answer none := by
+  simp [retirementAfter]
+
+theorem retirement_after_read {run : Run} {answer p s : Nat}
+    (seen : retirementAfter run answer (some (p, s))) :
+    answer ≤ p ∧ answer ≤ s ∧ (run.h p).primary = .retired ∧
+      bothBucketsRetired (run.h s) = true := by
+  simp only [retirementAfter, decide_eq_true_eq] at seen
+  obtain ⟨hp, hs, pair⟩ := seen
+  obtain ⟨clean, primary, secondary⟩ := (observe_retired_iff_both_retired _).mp pair
+  exact ⟨hp, hs, primary, (bothBucketsRetired_iff _).mpr
+    ⟨clean, run.secondary_retired_implies_primary_retired s secondary, secondary⟩⟩
+
+/-- A delayed primary refusal cannot release a still-live secondary. -/
+theorem partial_probe_waits {run : Run} {answer p s : Nat}
+    (partialCopy : (run.h s).secondary ≠ .retired) :
+    ¬ retirementAfter run answer (some (p, s)) := by
+  intro seen
+  exact partialCopy ((bothBucketsRetired_iff _).mp (retirement_after_read seen).2.2.2).2.2
+
+def reopen (run : Run) (answer : Nat) (samples : Option (Nat × Nat))
+    (previous upper duration : Nat) : Wait :=
+  if retirementAfter run answer samples then .untilTime (max previous (upper + duration)) else .pending
 
 def discharged (lower : Nat) : Wait → Prop
   | .pending => False
   | .untilTime deadline => deadline ≤ lower
 
-theorem restart_release {primary secondary : Bool} {previous upper duration lower : Nat}
-    (release : discharged lower (reopen primary secondary previous upper duration)) :
-    primary = true ∧ secondary = true ∧ previous ≤ lower ∧ upper + duration ≤ lower := by
-  cases primary <;> cases secondary <;> simp [reopen, discharged] at * <;> omega
+theorem restart_release {run : Run} {answer previous upper duration lower : Nat}
+    {samples : Option (Nat × Nat)}
+    (release : discharged lower (reopen run answer samples previous upper duration)) :
+    (∃ p s, samples = some (p, s) ∧ answer ≤ p ∧ answer ≤ s ∧
+      (run.h p).primary = .retired ∧ bothBucketsRetired (run.h s) = true) ∧
+      previous ≤ lower ∧ upper + duration ≤ lower := by
+  unfold reopen at release
+  split at release
+  · rename_i seen
+    refine ⟨?_, ?_⟩
+    · cases samples with
+      | none => simp [retirementAfter] at seen
+      | some pair =>
+        obtain ⟨p, s⟩ := pair
+        exact ⟨p, s, rfl, retirement_after_read seen⟩
+    · change max previous (upper + duration) ≤ lower at release
+      omega
+  · exact False.elim release
 
 /-- The outstanding lease began before regional confirmation. The witnessed
 upper bound is sampled after confirmation, including on a restarted pass. -/
-theorem cached_key_expired {primary secondary : Bool} {previous upper duration lower start : Nat}
-    (issued : start ≤ upper)
-    (release : discharged lower (reopen primary secondary previous upper duration)) :
+theorem cached_key_expired {run : Run} {answer previous upper duration lower start : Nat}
+    {samples : Option (Nat × Nat)} (issued : start ≤ upper)
+    (release : discharged lower (reopen run answer samples previous upper duration)) :
     start + duration ≤ lower :=
-  Nat.le_trans (Nat.add_le_add_right issued duration) (restart_release release).2.2.2
+  Nat.le_trans (Nat.add_le_add_right issued duration) (restart_release release).2.2
 
-example : ¬ discharged 100 (reopen true false 0 1 4) := by
-  simp [reopen, discharged]
+example (run : Run) : ¬ discharged 100 (reopen run 0 none 0 1 4) := by
+  simp [reopen, retirementAfter, discharged]
 
-example : ¬ discharged 4 (reopen true true 0 1 4) := by
-  simp [reopen, discharged]
-
-example : discharged 5 (reopen true true 0 1 4) := by
-  simp [reopen, discharged]
+example (run : Run) (cuts : Option (Nat × Nat)) (seen : retirementAfter run 0 cuts) :
+    ¬ discharged 4 (reopen run 0 cuts 0 1 4) ∧ discharged 5 (reopen run 0 cuts 0 1 4) := by
+  simp [reopen, seen, discharged]
 
 /-- Consume the authenticated successor links in order. Segment identities
 remain distinct when several predecessors contribute zero positions. -/
@@ -270,41 +313,13 @@ theorem journal_cannot_skip {pred : Nat → Option Nat} {parent head : Nat}
   exact needed
 
 /-- A cold key may still be cached by any member reading an older root. -/
-theorem every_reader_expired {primary secondary : Bool} {previous upper duration lower : Nat}
+theorem every_reader_expired {run : Run} {answer previous upper duration lower : Nat}
+    {samples : Option (Nat × Nat)}
     (readers : List Nat) (bounded : ∀ start ∈ readers, start ≤ upper)
-    (release : discharged lower (reopen primary secondary previous upper duration)) :
+    (release : discharged lower (reopen run answer samples previous upper duration)) :
     ∀ start ∈ readers, start + duration ≤ lower := by
   intro start member
   exact cached_key_expired (bounded start member) release
-
-open Logkeeper.KeyHome
-
-/-- The final pair of successful reads for this path, after the keeper
-answer. A fresh primary recheck may follow the secondary. An interrupted
-observation, damaged replica or pre-answer sample cannot settle the probe. -/
-def retirementAfter (run : Run) (answer : Nat) : Option (Nat × Nat) → Prop
-  | none => False
-  | some (p, s) => answer ≤ p ∧ answer ≤ s ∧
-      observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .retired
-
-example (run : Run) (answer : Nat) : ¬ retirementAfter run answer none := by
-  simp [retirementAfter]
-
-theorem retirement_after_read {run : Run} {answer p s : Nat}
-    (seen : retirementAfter run answer (some (p, s))) :
-    answer ≤ p ∧ answer ≤ s ∧ (run.h p).primary = .retired ∧
-      bothBucketsRetired (run.h s) = true := by
-  obtain ⟨hp, hs, pair⟩ := seen
-  obtain ⟨clean, primary, secondary⟩ := (observe_retired_iff_both_retired _).mp pair
-  exact ⟨hp, hs, primary, (bothBucketsRetired_iff _).mpr
-    ⟨clean, run.secondary_retired_implies_primary_retired s secondary, secondary⟩⟩
-
-/-- A delayed primary refusal cannot release a still-live secondary. -/
-theorem partial_probe_waits {run : Run} {answer p s : Nat}
-    (partialCopy : (run.h s).secondary ≠ .retired) :
-    ¬ retirementAfter run answer (some (p, s)) := by
-  intro seen
-  exact partialCopy ((bothBucketsRetired_iff _).mp (retirement_after_read seen).2.2.2).2.2
 
 /-- The journal check consumes the ordered authenticated links through the
 barrier. Settling just the parked head cannot hide an older empty segment. -/

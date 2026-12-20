@@ -890,6 +890,18 @@ async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_wi
     assert_eq!(pending[0].1.state, SegmentRetirementState::Pending);
     assert!(!records.has_segment_drop_sender(DATABASE, pending[0].0).await.unwrap());
 
+    // A description alone cannot start preparation. The same contradictory
+    // puncture as on wake must retry without registering a drop sender.
+    let epoch = woken.authority().unwrap();
+    for (reason, expected) in [(Refusal::Busy, Refusal::Busy), (Refusal::Punctured, Refusal::Unreachable)] {
+        faults.inject(LogCall::Read, WriteError::Definite(reason));
+        let error = woken.flush_writer().drop_covered_segments(epoch).await.unwrap_err();
+        assert_eq!(error.code, rtdb_log::log_error(expected).code);
+        assert_eq!(faults.pending(LogCall::Read), 0);
+        assert!(log.holds_key(parked_id));
+        assert!(!records.has_segment_drop_sender(DATABASE, pending[0].0).await.unwrap());
+    }
+
     // While keepers still cannot describe the parked segment and its key is live, parking refuses PARK_TAIL_RETAINED.
     faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
     let error = woken.seat_lifecycle().park_cold().await.unwrap_err();
