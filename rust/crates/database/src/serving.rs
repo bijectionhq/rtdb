@@ -2956,8 +2956,8 @@ mod columnar_submit_tests {
         }
 
         // MVCC snapshot isolation: cut = Version(5) sees all 4,000 rows; cut = Version(8) sees 3,000 rows.
-        assert_eq!(catalog.series_stats_at(&key, Version(5)).unwrap().live_rows, 4_000);
-        assert_eq!(catalog.series_stats_at(&key, Version(8)).unwrap().live_rows, 3_000);
+        assert_eq!(catalog.series_stats_at(&key, Version(5)).unwrap().unwrap().live_rows, 4_000);
+        assert_eq!(catalog.series_stats_at(&key, Version(8)).unwrap().unwrap().live_rows, 3_000);
 
         // Durable persistence through DbHead checkpoint + open preserves exact MVCC state!
         let mut head = DbHead::genesis([0x42; 16]);

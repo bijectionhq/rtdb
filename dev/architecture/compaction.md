@@ -5,6 +5,15 @@ Spec: [compaction.allium](../../spec/compaction.allium) · Lean namespace: `RTDB
 ## Scope and invariants
 
 `rtdb-maintenance` selects jobs via `available_jobs` in priority order: erasure rewrites first, then cap rewrites of indexed tables, standard L0/L1/Ln compactions, horizon rewrites, and remaining cap rewrites.
+The history floor fold stages one replacement manifest before retiring feed edits.
+Inline runs sort distinct starts and carry each origin and mask bit through the same slot permutation.
+A physical creation can exceed an origin only through the retained floor, so every admitted cut sees both creations or neither.
+After purge the upper bound can outlive its newest row.
+Rewind truncates whole blocks and suffix masks, then rebuilds evidence when the latest view no longer applies.
+Packing targets 16,384 rows and 8 MiB of estimated input per run, passing larger individual blocks through with masks compacted.
+This bounds run inputs independently of the full replacement manifest, retained masks and per-block decode scratch.
+The source and replacement coexist until installation.
+
 A single-stream database's explicit floor raise offers a complete-table horizon rewrite even if ordinary compaction would leave one or more live files untouched.
 The pruning publication consumes every live file while the table has no unflushed writes and uses the existing answer-preserving horizon merge.
 The catalog persists the resulting per-table horizon in its root and stops offering that rewrite once the horizon covers the raise.

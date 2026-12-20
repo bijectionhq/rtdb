@@ -50,6 +50,8 @@
 -- Scan on insufficient coverage or unresolved edits and propagate admission refusal.
 -- An inline series indexes each signed instant by increasing creation version and immutable block slot.
 -- Reject a replacement whose prior incarnation remains unmasked at its creation, and reject mixed object and inline series.
+-- Refuse cuts below the sealed series floor before selection, including empty ranges and missing addresses.
+-- At an admitted cut a packed creation decides availability, while the slot origin decides committed identity.
 -- Seek the newest slot created by the cut, then check its retraction at that cut without falling back to an older slot.
 -- Continue only from an actual selected address under the same database, position, system time, incarnation, scope and erasure fingerprint.
 -- Before decoding an indexed transaction block, reserve for its expanded column buffers, decoded columns and owned samples including nested units.

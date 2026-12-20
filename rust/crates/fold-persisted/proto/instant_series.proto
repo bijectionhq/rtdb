@@ -46,6 +46,8 @@ message InstantSeriesManifest {
     InstantSeriesEdit edit = 3;
   }
   repeated FeedEdit events = 9;
+  // Base masks and packed creation times are exact only from this cut onward.
+  uint64 retained_floor = 10;
 }
 
 // Durable WAL / log-fold delta for MVCC instant-series catalog mutations.

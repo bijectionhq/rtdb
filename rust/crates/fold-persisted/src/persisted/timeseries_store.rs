@@ -240,12 +240,22 @@ impl PersistedTimeSeriesBlock {
 /// and MVCC cut-stamped roaring retraction overlays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PersistedTimeSeriesStore {
+    // Inherited from the manifest so detached Arrow scans retain the same cut boundary.
+    retained_floor: u64,
     blocks: Vec<PersistedTimeSeriesBlock>,
     /// Derived only from admitted inline blocks. Each chain is in creation order.
     slots: BTreeMap<i64, Vec<(usize, u32)>>,
     /// Indexed by inline block number, derived in the same admission as slots.
     decode_bytes: Vec<u64>,
     evidence: Option<InlineEvidence>,
+}
+
+fn admit_cut(floor: u64, cut: Version) -> Result<()> {
+    if rtdb_value::cut_selection::cut_retired(floor, cut.0) {
+        return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The series cut is below the retained floor")
+            .with_context("position", cut.0.into()).with_context("floor", floor.into()));
+    }
+    Ok(())
 }
 
 impl PersistedTimeSeriesStore {
@@ -293,6 +303,8 @@ impl PersistedTimeSeriesStore {
     pub fn transaction_pages<'a>(&'a self, first: i64, last: i64, cut: Version, zones: &'a ZoneMapQuery)
         -> impl Iterator<Item = Result<RecordBatch>> + 'a
     {
+        let mut refusal = admit_cut(self.retained_floor, cut).err();
+        let admitted = refusal.is_none();
         let mut slots = self.slots.range(first..=last.max(first)).filter_map(move |(&ts, chain)| {
             if ts > last { return None; }
             let end = chain.partition_point(|(i, _)| self.blocks[*i].created_at <= cut);
@@ -300,6 +312,7 @@ impl PersistedTimeSeriesStore {
         }).peekable();
         let mut held: Option<(usize, RecordBatch, RoaringBitmap)> = None;
         std::iter::from_fn(move || loop {
+            if !admitted { return refusal.take().map(Err); }
             let (index, slot) = slots.next()?;
             let entry = &self.blocks[index];
             if held.as_ref().is_none_or(|(i, ..)| *i != index) {
@@ -323,6 +336,10 @@ impl PersistedTimeSeriesStore {
 
     /// Appends a validated [`PersistedTimeSeriesBlock`] (idempotent if an identical `block_id` already exists).
     pub fn append_entry(&mut self, entry: PersistedTimeSeriesBlock) -> Result<()> {
+        self.append_registered(entry, Version(0))
+    }
+
+    fn append_registered(&mut self, entry: PersistedTimeSeriesBlock, registered_at: Version) -> Result<()> {
         entry.validate()?;
         if let Some(existing) = self.blocks.iter_mut().find(|b| b.block_id == entry.block_id) {
             if existing.source != entry.source
@@ -349,6 +366,15 @@ impl PersistedTimeSeriesStore {
             let samples = (0..block.len()).map(|slot| PersistedTimeSeriesBlock::sample_at(&block, slot))
                 .collect::<Result<Vec<_>>>()?;
             let origins = PersistedTimeSeriesBlock::origins(&block, entry.created_at)?;
+            // A run packs consecutive, disjoint creation intervals. Purge can
+            // remove its newest row without changing its physical upper bound.
+            if origins.iter().any(|&v| {
+                let origin = Version(v as u64);
+                origin.0 == 0 || origin < registered_at || self.blocks.last().is_some_and(|prior| prior.created_at >= origin)
+                    || (origin != entry.created_at && entry.created_at.0 > self.retained_floor)
+            }) || (entry.created_at.0 > self.retained_floor && !entry.retractions.base().is_empty()) {
+                return Err(invalid("Invalid packed transaction creation interval"));
+            }
             let canonical = PersistedTimeSeriesBlock::sample_columns(&samples, origins.clone())?;
             let mut descriptor = PersistedTimeSeriesBlock::describe_samples(entry.created_at, &samples, &canonical, bytes.clone());
             descriptor.retractions = entry.retractions.clone();
@@ -428,6 +454,7 @@ impl PersistedTimeSeriesStore {
         filter: &ZoneMapFilter<'_>,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
+        admit_cut(self.retained_floor, cut)?;
         if filter.valid_range.is_some_and(|range| t < range.from || t >= range.to) {
             return Ok(None);
         }
@@ -466,6 +493,7 @@ impl PersistedTimeSeriesStore {
         filter: &ZoneMapFilter<'_>,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
+        admit_cut(self.retained_floor, cut)?;
         let (t0, t1) = match filter.valid_range {
             Some(range) if range.from >= range.to => return Ok(Vec::new()),
             Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
@@ -625,6 +653,7 @@ impl PersistedTimeSeriesStore {
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
+        admit_cut(self.retained_floor, cut)?;
         if query.valid_range.is_some_and(|range| t < range.from || t >= range.to) {
             return Ok(None);
         }
@@ -662,6 +691,7 @@ impl PersistedTimeSeriesStore {
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
+        admit_cut(self.retained_floor, cut)?;
         let (t0, t1) = match query.valid_range {
             Some(range) if range.from >= range.to => return Ok(Vec::new()),
             Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
@@ -707,6 +737,7 @@ impl PersistedTimeSeriesStore {
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
+        admit_cut(self.retained_floor, cut)?;
         let (t0, t1) = match query.valid_range {
             Some(range) if range.from >= range.to => return Ok(Vec::new()),
             Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
@@ -753,6 +784,7 @@ impl PersistedTimeSeriesStore {
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
+        admit_cut(self.retained_floor, cut)?;
         let (t0, t1) = match query.valid_range {
             Some(range) if range.from >= range.to => return Ok(Vec::new()),
             Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
@@ -788,15 +820,8 @@ impl PersistedTimeSeriesStore {
         Ok(batches)
     }
 
-    /// Returns a cut-capped copy containing only blocks created at or before `cut` with retractions truncated at `cut`.
-    pub fn through(&self, cut: Version) -> Self {
-        let mut capped = self.clone();
-        capped.rewind(cut);
-        capped
-    }
-
-    /// Rewinds in place to `cut`, dropping blocks created after `cut` and retraction deltas committed after `cut`.
-    pub fn rewind(&mut self, cut: Version) {
+    /// The manifest admits the cut before changing any series.
+    fn rewind(&mut self, cut: Version) {
         self.blocks.retain(|entry| entry.created_at <= cut);
         self.decode_bytes.truncate(self.blocks.len());
         // Inline blocks are strictly ordered, so rewind only removes a suffix.
@@ -811,7 +836,8 @@ impl PersistedTimeSeriesStore {
     }
 
     /// Compacts all blocks' retraction deltas committed at or below `floor` into their base roaring bitmaps.
-    pub fn compact_through(&mut self, floor: Version) {
+    fn compact_through(&mut self, floor: Version) {
+        self.retained_floor = floor.0;
         for entry in &mut self.blocks {
             entry.compact_through(floor);
         }
@@ -966,6 +992,7 @@ impl Schema for InstantSeriesDelta {
 /// recovery, checkpoint restore, fork inheritance, and in-place restore.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InstantSeriesManifest {
+    retained_floor: u64,
     pub registered_tables: BTreeMap<TableRef, Version>,
     /// Ordered transaction edits above the feed floor. Purging never renumbers a surviving event.
     pub events: BTreeMap<Version, Vec<(u64, rtdb_typed::instant::Edit)>>,
@@ -990,6 +1017,7 @@ impl InstantSeriesManifest {
         closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool, budget: &mut impl rtdb_typed::read::Admission,
         purpose: rtdb_typed::read::series::Purpose,
     ) -> Result<rtdb_typed::read::series::Selection> {
+        admit_cut(self.retained_floor, at)?;
         let mut zones = ZoneMapQuery::unrestricted();
         if visibility == Some("label") && let rtdb_value::labels::RowAccess::Labels(labels) = access {
             zones = zones.with_labels(rtdb_format::zone_map::LabelDomain::Any, labels.iter().cloned());
@@ -1008,7 +1036,7 @@ impl InstantSeriesManifest {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.events.is_empty() && self.registered_tables.is_empty() && self.series.is_empty()
+        self.retained_floor == 0 && self.events.is_empty() && self.registered_tables.is_empty() && self.series.is_empty()
     }
 
     pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
@@ -1030,10 +1058,19 @@ impl InstantSeriesManifest {
             .collect()
     }
 
+    fn store_mut(&mut self, key: InstantSeriesKey) -> &mut PersistedTimeSeriesStore {
+        self.series.entry(key).or_insert_with(|| PersistedTimeSeriesStore {
+            retained_floor: self.retained_floor, ..Default::default()
+        })
+    }
+
     /// Deterministically applies one durable [`InstantSeriesDelta`].
     pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
         match delta {
             InstantSeriesDelta::Transaction { version, registrations, edits, closed_units } => {
+                if version.0 <= self.retained_floor {
+                    return Err(invalid("Transaction does not follow the retained series floor"));
+                }
                 let mut next = self.clone();
                 for table in registrations {
                     next.registered_tables.entry(table.clone()).or_insert(*version);
@@ -1073,7 +1110,7 @@ impl InstantSeriesManifest {
                     if !reduction.append.is_empty() {
                         let samples = reduction.append.into_values().collect::<Vec<_>>();
                         let block = PersistedTimeSeriesBlock::from_samples(*version, &samples)?;
-                        next.series.entry(key).or_default().append_entry(block)?;
+                        next.store_mut(key).append_entry(block)?;
                     }
                 }
                 next.record_edits(*version, edits);
@@ -1086,8 +1123,10 @@ impl InstantSeriesManifest {
                 Ok(())
             }
             InstantSeriesDelta::AppendBlock { key, block } => {
-                self.registered_tables.entry(key.table.clone()).or_insert(block.created_at);
-                self.series.entry(key.clone()).or_default().append_entry(block.clone())
+                let registered = self.registered_tables.get(&key.table).copied().unwrap_or(block.created_at);
+                self.store_mut(key.clone()).append_registered(block.clone(), registered)?;
+                self.registered_tables.entry(key.table.clone()).or_insert(registered);
+                Ok(())
             }
             InstantSeriesDelta::RetractBlock { key, delta } => {
                 let store = self
@@ -1098,8 +1137,7 @@ impl InstantSeriesManifest {
                 Ok(())
             }
             InstantSeriesDelta::CompactThrough { floor } => {
-                self.compact_through(*floor);
-                Ok(())
+                self.compact_through(*floor)
             }
         }
     }
@@ -1115,43 +1153,39 @@ impl InstantSeriesManifest {
 
     /// Returns a cut-capped copy for fork inheritance at `cut`: retains only blocks created at or
     /// before `cut` and caps every block's [`VersionedRetractions`] at `cut`.
-    pub fn through(&self, cut: Version) -> Self {
-        let series = self
-            .series
-            .iter()
-            .filter_map(|(key, store)| {
-                let capped = store.through(cut);
-                (!capped.is_empty()).then(|| (key.clone(), capped))
-            })
-            .collect();
-        Self {
-            registered_tables: self.registered_tables.iter().filter(|(_, at)| **at <= cut).map(|(key, at)| (key.clone(), *at)).collect(),
-            events: self.events.range(..=cut).map(|(&at, events)| (at, events.clone())).collect(),
-            series,
-        }
+    pub fn through(&self, cut: Version) -> Result<Self> {
+        let mut capped = self.clone();
+        capped.rewind(cut)?;
+        Ok(capped)
     }
 
-    /// Rewinds this manifest in place to `cut` (used on in-place restore).
-    pub fn rewind(&mut self, cut: Version) {
+    pub fn rewind(&mut self, cut: Version) -> Result<()> {
+        admit_cut(self.retained_floor, cut)?;
         self.registered_tables.retain(|_, at| *at <= cut);
         self.events.retain(|at, _| *at <= cut);
         self.series.retain(|_, store| {
             store.rewind(cut);
             !store.is_empty()
         });
+        Ok(())
     }
 
-    /// Compacts all blocks' retraction deltas at or below `floor` into their base roaring bitmaps.
-    pub fn compact_through(&mut self, floor: Version) {
+    /// Stage every replacement before dropping any feed history or installing a base mask.
+    pub fn compact_through(&mut self, floor: Version) -> Result<()> {
+        admit_cut(self.retained_floor, floor)?;
+        let series = self.series.iter().map(|(key, store)| {
+            Ok((key.clone(), store.merge_settled(floor)?))
+        }).collect::<Result<BTreeMap<_, _>>>()?;
+        self.series = series;
+        self.retained_floor = floor.0;
         self.events.retain(|at, _| *at > floor);
-        for store in self.series.values_mut() {
-            store.compact_through(floor);
-        }
+        Ok(())
     }
 
     /// Returns block/row/retraction statistics for `key` as observed at MVCC `cut`.
-    pub fn series_stats_at(&self, key: &InstantSeriesKey, cut: Version) -> Option<InstantSeriesStats> {
-        let store = self.series.get(key)?;
+    pub fn series_stats_at(&self, key: &InstantSeriesKey, cut: Version) -> Result<Option<InstantSeriesStats>> {
+        admit_cut(self.retained_floor, cut)?;
+        let Some(store) = self.series.get(key) else { return Ok(None) };
         let mut stats = InstantSeriesStats::default();
         for block in store.blocks() {
             if block.created_at > cut {
@@ -1163,7 +1197,7 @@ impl InstantSeriesManifest {
             stats.encoded_bytes += block.encoded_bytes;
         }
         stats.live_rows = stats.total_rows.saturating_sub(stats.retracted_rows);
-        (stats.blocks > 0).then_some(stats)
+        Ok((stats.blocks > 0).then_some(stats))
     }
 
     /// Encodes this manifest (including an empty manifest) for standalone durable snapshot persistence.
@@ -1189,6 +1223,7 @@ impl InstantSeriesManifest {
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
+        admit_cut(self.retained_floor, cut)?;
         let Some(store) = self.series.get(key) else {
             return Ok(None);
         };
@@ -1208,6 +1243,7 @@ impl InstantSeriesManifest {
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
+        admit_cut(self.retained_floor, cut)?;
         let Some(store) = self.series.get(key) else {
             return Ok(Vec::new());
         };
@@ -1228,6 +1264,7 @@ impl InstantSeriesManifest {
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
+        admit_cut(self.retained_floor, cut)?;
         let Some(store) = self.series.get(key) else {
             return Ok(Vec::new());
         };
@@ -1250,6 +1287,7 @@ impl InstantSeriesManifest {
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
+        admit_cut(self.retained_floor, cut)?;
         let Some(store) = self.series.get(key) else {
             return Ok(Vec::new());
         };
@@ -1321,6 +1359,12 @@ impl InstantSeriesCatalog {
         }
     }
 
+    fn snapshot_at(&self, key: &InstantSeriesKey, cut: Version) -> Result<Option<PersistedTimeSeriesStore>> {
+        let manifest = self.manifest.read();
+        admit_cut(manifest.retained_floor, cut)?;
+        Ok(manifest.series.get(key).cloned())
+    }
+
     /// Captures a consistent durable [`InstantSeriesManifest`] snapshot for checkpoint persistence.
     pub fn snapshot_manifest(&self) -> InstantSeriesManifest {
         self.manifest.read().clone()
@@ -1359,14 +1403,14 @@ impl InstantSeriesCatalog {
     }
 
     /// Returns block/row/retraction statistics for `key` at MVCC snapshot `cut`.
-    pub fn series_stats_at(&self, key: &InstantSeriesKey, cut: Version) -> Option<InstantSeriesStats> {
+    pub fn series_stats_at(&self, key: &InstantSeriesKey, cut: Version) -> Result<Option<InstantSeriesStats>> {
         self.manifest.read().series_stats_at(key, cut)
     }
 
     /// Compacts all blocks' retraction deltas committed at or below `floor` into their base roaring bitmaps.
-    pub fn compact_through(&self, floor: Version) -> InstantSeriesDelta {
-        self.manifest.write().compact_through(floor);
-        InstantSeriesDelta::CompactThrough { floor }
+    pub fn compact_through(&self, floor: Version) -> Result<InstantSeriesDelta> {
+        self.manifest.write().compact_through(floor)?;
+        Ok(InstantSeriesDelta::CompactThrough { floor })
     }
 
     /// Encodes and persists one `RTDBTS02` [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`
@@ -1505,7 +1549,7 @@ impl InstantSeriesCatalog {
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
-        let snapshot = self.manifest.read().series.get(key).cloned();
+        let snapshot = self.snapshot_at(key, cut)?;
         let Some(store) = snapshot else {
             return Ok(None);
         };
@@ -1525,7 +1569,7 @@ impl InstantSeriesCatalog {
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
-        let snapshot = self.manifest.read().series.get(key).cloned();
+        let snapshot = self.snapshot_at(key, cut)?;
         let Some(store) = snapshot else {
             return Ok(Vec::new());
         };
@@ -1546,7 +1590,7 @@ impl InstantSeriesCatalog {
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
-        let snapshot = self.manifest.read().series.get(key).cloned();
+        let snapshot = self.snapshot_at(key, cut)?;
         let Some(store) = snapshot else {
             return Ok(Vec::new());
         };
@@ -1570,7 +1614,7 @@ impl InstantSeriesCatalog {
         query: &ZoneMapQuery,
         stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
-        let snapshot = self.manifest.read().series.get(key).cloned();
+        let snapshot = self.snapshot_at(key, cut)?;
         let Some(store) = snapshot else {
             return Ok(Vec::new());
         };
@@ -1709,6 +1753,9 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
     }
     let mut series = Vec::with_capacity(manifest.series.len());
     for (key, store) in &manifest.series {
+        if store.retained_floor != manifest.retained_floor {
+            return Err(invalid("Series retained floor disagrees with manifest"));
+        }
         if key.table.schema.is_empty() || key.table.table.is_empty() {
             return Err(invalid("InstantSeriesManifest series requires non-empty schema and table names"));
         }
@@ -1728,7 +1775,7 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
     let events = manifest.events.iter().flat_map(|(at, edits)| edits.iter().map(move |(ordinal, edit)| {
         manifest_wire::FeedEdit { version: at.0, ordinal: *ordinal, edit: Some(encode_edit(edit)) }
     })).collect();
-    Ok(proto::InstantSeriesManifest { registered_tables, series, events })
+    Ok(proto::InstantSeriesManifest { retained_floor: manifest.retained_floor, registered_tables, series, events })
 }
 
 fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSeriesManifest> {
@@ -1743,27 +1790,27 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
     for entry in msg.series {
         let table = decode_table_ref(entry.schema, entry.table)?;
         let key = InstantSeriesKey::new(table, entry.place, entry.series_id);
-        let mut store = PersistedTimeSeriesStore::new();
+        let mut store = PersistedTimeSeriesStore { retained_floor: msg.retained_floor, ..Default::default() };
         let registered_at = registered_tables.get(&key.table)
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
         for entry in entry.blocks {
             let block = decode_block_entry(entry)?;
             if matches!(&block.source, BlockSource::Inline(_))
-                && (block.created_at < *registered_at || store.blocks.last().is_some_and(|prior| prior.created_at >= block.created_at))
+                && store.blocks.last().is_some_and(|prior| prior.created_at >= block.created_at)
             {
                 return Err(invalid("Invalid transaction block order"));
             }
-            store.append_entry(block)?;
+            store.append_registered(block, *registered_at)?;
         }
         if series.insert(key, store).is_some() {
             return Err(invalid("InstantSeriesManifest repeats a series key"));
         }
     }
-    let mut manifest = InstantSeriesManifest { registered_tables, series, events: BTreeMap::new() };
+    let mut manifest = InstantSeriesManifest { retained_floor: msg.retained_floor, registered_tables, series, events: BTreeMap::new() };
     for event in msg.events {
         let edit = decode_edit(event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?)?;
         let entries = manifest.events.entry(Version(event.version)).or_default();
-        if event.version == 0 || entries.last().is_some_and(|(ordinal, _)| *ordinal >= event.ordinal) {
+        if event.version <= msg.retained_floor || entries.last().is_some_and(|(ordinal, _)| *ordinal >= event.ordinal) {
             return Err(invalid("Invalid instant series feed position"));
         }
         entries.push((event.ordinal, edit));
@@ -2150,9 +2197,9 @@ mod tests {
         let all_ts: Vec<i64> = reference.keys().copied().collect();
 
         // Read at cut = Version(2) sees only blocks 0 and 1 (2,000 rows).
-        assert_eq!(catalog.series_stats_at(&series_key, Version(2)).unwrap().blocks, 2);
-        assert_eq!(catalog.series_stats_at(&series_key, Version(2)).unwrap().live_rows, 2_000);
-        assert_eq!(catalog.series_stats_at(&series_key, Version(4)).unwrap().live_rows, 4_000);
+        assert_eq!(catalog.series_stats_at(&series_key, Version(2)).unwrap().unwrap().blocks, 2);
+        assert_eq!(catalog.series_stats_at(&series_key, Version(2)).unwrap().unwrap().live_rows, 2_000);
+        assert_eq!(catalog.series_stats_at(&series_key, Version(4)).unwrap().unwrap().live_rows, 4_000);
 
         // Salt-independent ZoneMapQuery prunes across 4 independently salted blocks.
         let only_zone_2 = ZoneMapQuery::unrestricted().with_labels(LabelDomain::Any, [b"zone-2".to_vec()]);
@@ -2188,13 +2235,13 @@ mod tests {
         delta_log.extend(retract_receipt.deltas);
 
         // Snapshot at Version(5) STILL sees all 4,000 points!
-        assert_eq!(catalog.series_stats_at(&series_key, Version(5)).unwrap().live_rows, 4_000);
+        assert_eq!(catalog.series_stats_at(&series_key, Version(5)).unwrap().unwrap().live_rows, 4_000);
         assert_eq!(
             catalog.point_at(&storage, &memory, &series_key, to_retract[0], Version(5), &ZoneMapQuery::unrestricted(), None).await.unwrap(),
             Some(TimeSeriesValue::Int64(reference[&to_retract[0]]))
         );
         // Snapshot at Version(8) hides the 1,000 retracted points!
-        assert_eq!(catalog.series_stats_at(&series_key, Version(8)).unwrap().live_rows, 3_000);
+        assert_eq!(catalog.series_stats_at(&series_key, Version(8)).unwrap().unwrap().live_rows, 3_000);
         assert_eq!(
             catalog.point_at(&storage, &memory, &series_key, to_retract[0], Version(8), &ZoneMapQuery::unrestricted(), None).await.unwrap(),
             None
@@ -2215,18 +2262,18 @@ mod tests {
         assert!(Framed::encode(&InstantSeriesManifest::default()).is_err());
 
         // Fork inheritance at Version(5) sees all 4 blocks without the Version(8) retraction.
-        let forked = reloaded_manifest.through(Version(5));
-        assert_eq!(forked.series_stats_at(&series_key, Version(5)).unwrap().live_rows, 4_000);
-        assert_eq!(forked.series_stats_at(&series_key, Version(10)).unwrap().live_rows, 4_000);
+        let forked = reloaded_manifest.through(Version(5)).unwrap();
+        assert_eq!(forked.series_stats_at(&series_key, Version(5)).unwrap().unwrap().live_rows, 4_000);
+        assert_eq!(forked.series_stats_at(&series_key, Version(10)).unwrap().unwrap().live_rows, 4_000);
 
         // In-place restore rewind to Version(2) drops blocks 2..3 and the Version(8) retraction.
         let mut rewound = reloaded_manifest.clone();
-        rewound.rewind(Version(2));
-        assert_eq!(rewound.series_stats_at(&series_key, Version(10)).unwrap().blocks, 2);
-        assert_eq!(rewound.series_stats_at(&series_key, Version(10)).unwrap().live_rows, 2_000);
+        rewound.rewind(Version(2)).unwrap();
+        assert_eq!(rewound.series_stats_at(&series_key, Version(10)).unwrap().unwrap().blocks, 2);
+        assert_eq!(rewound.series_stats_at(&series_key, Version(10)).unwrap().unwrap().live_rows, 2_000);
 
         // Compaction through Version(8) folds all deltas into base cleanly.
-        let compact_delta = catalog.compact_through(Version(8));
+        let compact_delta = catalog.compact_through(Version(8)).unwrap();
         let mut compacted_replay = replayed.clone();
         compacted_replay.apply_delta(&compact_delta).unwrap();
         assert_eq!(compacted_replay, catalog.snapshot_manifest());
@@ -2420,6 +2467,17 @@ fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> R
     store.blocks[0].retract_at(Version(2), [0u32].into_iter().collect())?;
     store.append_entry(replacement)?;
     assert_eq!(restore(&manifest)?, manifest);
+    // A valid descriptor can still alias the prior incarnation or the staged sentinel.
+    for origin in [0, 1] {
+        let replacement = PersistedTimeSeriesBlock::from_versioned_samples(
+            Version(2), std::slice::from_ref(&sample), vec![origin],
+        )?;
+        let bytes = encode_block_entry(&replacement)?;
+        let mut wire = encode_manifest_proto(&manifest)?;
+        wire.retained_floor = 2;
+        wire.series[0].blocks[1] = bytes;
+        assert!(decode_manifest_proto(wire).is_err());
+    }
     manifest.series.get_mut(&key).unwrap().blocks[1].block_id[0] ^= 1;
     assert!(restore(&manifest).is_err());
     Ok(())

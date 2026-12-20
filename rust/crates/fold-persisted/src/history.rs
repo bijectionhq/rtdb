@@ -640,7 +640,7 @@ impl IndexHead {
                 self.custody_edep.trim_below(record.position);
                 self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
-                self.instant_series.compact_through(record.position);
+                self.instant_series.compact_through(record.position)?;
             }
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
             IndexFamily::LineageMask(record) => {

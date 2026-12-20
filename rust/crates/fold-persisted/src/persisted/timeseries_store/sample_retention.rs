@@ -88,6 +88,7 @@ impl InstantSeriesManifest {
     fn live_samples(
         &self, key: &InstantSeriesKey, at: Version, closed: impl Fn(&UnitDigest) -> bool,
     ) -> Result<BTreeMap<i64, (Version, Sample)>> {
+        super::admit_cut(self.retained_floor, at)?;
         let mut live = BTreeMap::new();
         let Some(store) = self.series_store(key) else { return Ok(live) };
         for block in store.blocks().iter().filter(|block| block.created_at <= at) {
@@ -280,7 +281,7 @@ mod tests {
         }
         // The feed may forget the earlier same-turn Put. The retracted
         // block at version one still belongs to this retained history.
-        history.compact_through(Version(2));
+        history.compact_through(Version(2))?;
         let retained = history.retained_samples(&[vec![1; 8]].into(), |_| false, &mut admission)?;
         assert_eq!(retained.len(), 2);
         let mut corrupt = history;
@@ -314,13 +315,13 @@ mod tests {
         replica.apply_delta(&InstantSeriesDelta::try_decode(&log[2].encode()?)?)?;
         assert_eq!(replica, InstantSeriesManifest::replay(&log)?);
         assert_eq!(replica.live_samples(&key, Version(1), |_| false)?[&2].1.label, vec![2]);
-        replica.compact_through(Version(2));
+        replica.compact_through(Version(2))?;
         let head = DbHead::genesis([1; 16]).advance(TimedCut {
             basis: Cut::new([1; 16], 3), system_time: Timestamp(3),
         })?.with_instant_series(replica);
         let reopened = DbHead::restore(&head.snapshots()?, &crate::catalog::roots::base_inventory())?;
-        let mut child = reopened.instant_series().through(Version(2));
-        child.rewind(Version(2));
+        let mut child = reopened.instant_series().through(Version(2))?;
+        child.rewind(Version(2))?;
         assert_eq!(child.live_samples(&key, Version(2), |_| false)?, visible);
         assert_eq!(child.series[&key].blocks().len(), 1);
         Ok(())
@@ -337,9 +338,9 @@ mod tests {
         let mut block = PersistedTimeSeriesBlock::from_samples(Version(1), &samples)?;
         block.retractions.record_delta(Version(2), [1].into_iter().collect());
         block.retractions.record_delta(Version(3), [3].into_iter().collect());
-        block.compact_through(Version(2));
         let mut source = InstantSeriesManifest::default();
         source.series.entry(key.clone()).or_default().append_entry(block)?;
+        source.compact_through(Version(2))?;
         let closed = [UnitDigest::of(&[1; 8])].into();
         let clean = source.rewrite_excluding(&closed)?;
         assert_eq!(clean.series[&key].blocks()[0].samples()?, samples[1..]);
@@ -354,6 +355,7 @@ mod tests {
         source.series.get_mut(&key).unwrap().blocks.push(broken);
         let original = source.clone();
         assert!(source.rewrite_excluding(&closed).is_err());
+        assert!(source.compact_through(Version(3)).is_err());
         assert_eq!(source, original);
         Ok(())
     }
@@ -370,7 +372,7 @@ mod tests {
                 edits: vec![put(5, 3), put(15, 4), put(i64::MAX, 4)], closed_units: Default::default() },
         ])?;
         let clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
-        let fork = history.through(Version(1));
+        let fork = history.through(Version(1))?;
         for (manifest, since) in [(&history, Version(2)), (&clean, Version(2)), (&fork, Version(1))] {
             for cut in [Version(1), Version(2)] {
                 let live = manifest.live_samples(&key, cut, |_| false)?;
@@ -400,6 +402,92 @@ mod tests {
     }
 
     #[test]
+    fn raised_floor_reopens_like_memory_and_refuses_retired_anchors() -> Result<()> {
+        use rtdb_typed::{
+            filter::{Keyset, Predicate, ValidSelect}, instant::Reduction, model::Value, query::{Query, Shape},
+            read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
+        };
+        use rtdb_value::labels::RowAccess;
+        let edit = put(-5, 1);
+        let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+        let mut query = Query {
+            predicate: Predicate { table: edit.table.clone(), places: [vec![1]].into(), families: Default::default(),
+                valid: ValidSelect::All, filter: None },
+            shape: Shape::InstantSeries { ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let mut source = InstantSeriesManifest::new();
+        let mut memory = IndexedTimeline::default();
+        let mut cuts = Vec::new();
+        for (i, edits) in [
+            vec![edit.clone(), put(30, 2), put(50, 3)],
+            vec![put(10, 4), put(20, 5)],
+            vec![Edit { op: Op::Point(30), ..edit.clone() }],
+            vec![put(50, 3)],
+            vec![Edit { op: Op::Point(10), ..edit.clone() }],
+        ].into_iter().enumerate() {
+            let version = Version(i as u64 + 1);
+            let mut reduction = Reduction::default();
+            for item in &edits { reduction.push(&item.op); }
+            memory.apply(version, &reduction);
+            cuts.push(memory.clone());
+            source.apply_delta(&InstantSeriesDelta::Transaction {
+                version, registrations: vec![key.table.clone()], edits, closed_units: Default::default(),
+            })?;
+        }
+        let head = DbHead::genesis([1; 16]).advance(TimedCut {
+            basis: Cut::new([1; 16], 5), system_time: Timestamp(5),
+        })?.with_instant_series(source);
+        let raise = crate::history::control_section(&crate::sections::HistoryFloorRaised { position: Version(3), time: 3 });
+        let packed = head.fold_control(&raise, 6)?;
+        let reopened = DbHead::restore(&packed.snapshots()?, &crate::catalog::roots::base_inventory())?;
+        let manifest = reopened.instant_series();
+        assert_eq!(manifest.series[&key].blocks().len(), 2);
+        let read = |q: &Query, cut| manifest.select_samples(q, cut, Timestamp(5), RowAccess::All, None,
+            |_| false, &mut Workspace::unlimited(), Purpose::Record);
+        assert!(matches!(read(&query, Version(2)), Err(e) if e.code.name == crate::errors::CUT_RETIRED.name));
+        let zones = rtdb_format::zone_map::ZoneMapQuery::unrestricted();
+        let mut retired = manifest.series[&key].transaction_pages(100, 200, Version(2), &zones);
+        assert!(matches!(retired.next(), Some(Err(_))));
+        assert!(retired.next().is_none());
+        let first = read(&query, Version(3))?;
+        assert!(first.erasure.intersects(|unit| *unit == UnitDigest::of(&[3; 8]), |_, _| false));
+        assert_ne!(first.digest, read(&query, Version(4))?.digest);
+        for (i, live) in cuts.iter().enumerate().skip(2) {
+            let cut = Version(i as u64 + 1);
+            for valid in [ValidSelect::All, ValidSelect::At(-6), ValidSelect::Present(15), ValidSelect::At(30)] {
+                query.predicate.valid = valid;
+                let address = (vec![1], vec![2]);
+                let expected = series::select(&query, |lower| (lower <= &address).then(|| (address.clone(), live)),
+                    Timestamp(5), RowAccess::All, None, |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
+                let actual = read(&query, cut)?;
+                assert_eq!(actual.digest, expected.digest);
+                assert_eq!(actual.erasure, expected.erasure);
+                assert_eq!(actual.holds_at(valid, Timestamp(20)), expected.holds_at(valid, Timestamp(20)));
+            }
+        }
+        query.predicate.valid = ValidSelect::All;
+        let Shape::InstantSeries { after, .. } = &mut query.shape else { unreachable!() };
+        *after = Some(Keyset(vec![Value::Binary(vec![0; 32]), Value::Binary(vec![1]),
+            Value::Binary(vec![2]), Value::Timestamp(10)]));
+        assert_eq!(read(&query, Version(3))?.digest, first.digest);
+        assert!(read(&query, Version(5)).is_err());
+
+        let mut branch = manifest.through(Version(3))?;
+        branch.apply_delta(&InstantSeriesDelta::Transaction {
+            version: Version(6), registrations: vec![], edits: vec![put(10, 6)], closed_units: Default::default(),
+        })?;
+        branch.compact_through(Version(6))?;
+        let clean = branch.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
+        let restored = InstantSeriesManifest::decode_standalone(&clean.encode_standalone()?)?;
+        let live = restored.live_samples(&key, Version(6), |_| false)?;
+        assert!(!live.contains_key(&10));
+        assert_eq!(live[&50].0, Version(1));
+        assert_eq!(live[&20].0, Version(2));
+        Ok(())
+    }
+
+    #[test]
     fn settled_runs_keep_origins_masks_and_holds_after_recovery() -> Result<()> {
         let first = put(10, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
@@ -417,14 +505,17 @@ mod tests {
             })?;
         }
         let mut packed = original.clone();
-        packed.compact_through(Version(3));
-        packed.series.insert(key.clone(), original.series[&key].merge_settled(Version(3))?);
+        packed.compact_through(Version(3))?;
+        assert!(packed.through(Version(2)).is_err());
+        let before = packed.clone();
+        assert!(packed.rewind(Version(2)).is_err());
+        assert_eq!(packed, before);
         let recovered = InstantSeriesManifest::decode_standalone(&packed.encode_standalone()?)?;
         assert_eq!(recovered.series[&key].blocks().len(), 2);
         for at in [Version(3), Version(4), Version(5)] {
             let expected = original.live_samples(&key, at, |_| false)?;
             assert_eq!(recovered.live_samples(&key, at, |_| false)?, expected);
-            assert_eq!(recovered.through(at).live_samples(&key, at, |_| false)?, expected);
+            assert_eq!(recovered.through(at)?.live_samples(&key, at, |_| false)?, expected);
         }
         let units = [UnitDigest::of(&[1; 8])].into();
         assert_eq!(recovered.rewrite_excluding(&units)?.live_samples(&key, Version(3), |_| false)?,
@@ -505,12 +596,13 @@ impl super::PersistedTimeSeriesStore {
     /// Pack settled transaction blocks in creation order. A repeated start
     /// begins another run so retained holds keep both incarnations.
     pub fn merge_settled(&self, floor: Version) -> Result<Self> {
+        super::admit_cut(self.retained_floor, floor)?;
         if self.blocks.first().is_none_or(|b| matches!(b.source, super::BlockSource::Object(_))) {
             let mut store = self.clone();
             store.compact_through(floor);
             return Ok(store);
         }
-        let mut output = Self::new();
+        let mut output = Self { retained_floor: floor.0, ..Default::default() };
         let mut run = Vec::new();
         let mut starts = BTreeSet::new();
         let mut bytes = 0u64;
@@ -520,7 +612,7 @@ impl super::PersistedTimeSeriesStore {
                 output.append_entry(block.clone())?;
                 continue;
             }
-            let extent = self.decode_bytes[index];
+            let extent = *self.decode_bytes.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
             if starts.len() + block.row_count > 16384 || bytes.saturating_add(extent) > 8 * 1024 * 1024 {
                 output.append_run(&mut run)?;
                 starts.clear();

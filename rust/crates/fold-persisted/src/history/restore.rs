@@ -225,7 +225,7 @@ impl IndexHead {
         fence_floors.0.reset_confirmations();
         retention.end_undone_claims(database, position, cap);
         structural_epochs.advance_all(rtdb_value::coord::Version(at));
-        instant_series.rewind(rtdb_value::coord::Version(position));
+        instant_series.rewind(rtdb_value::coord::Version(position))?;
         Ok(())
     }
 }
