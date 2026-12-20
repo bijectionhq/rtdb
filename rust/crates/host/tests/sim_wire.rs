@@ -589,7 +589,52 @@ fn run_wire_seed(seed: u64) -> WireSeedOutcome {
     run_wire_seed_masked(seed, shrink::Mask::All)
 }
 
-// Mask malformed exchanges and the two disruptive peers independently.
+// Both protocols use the same IDs for the initial two writes and read, each wide row,
+// the slow read, each concurrent write and each disruptive peer. The last five are protocol specific.
+const WIRE_STEPS: u64 = 71;
+
+struct WirePlan {
+    initial: [bool; 3],
+    wide: [bool; 48],
+    drain: bool,
+    workers: [[bool; 3]; 4],
+    peers: [bool; 2],
+    protocol: [bool; 5],
+}
+
+impl WirePlan {
+    fn new(mask: &shrink::Mask) -> Self {
+        Self {
+            initial: mask.steps(0),
+            wide: mask.steps(3),
+            drain: mask.keeps(51),
+            workers: std::array::from_fn(|worker| mask.steps(52 + worker as u64 * 3)),
+            peers: mask.steps(64),
+            protocol: mask.steps(66),
+        }
+    }
+
+    fn wide_rows(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.wide.len()).filter(move |&i| self.wide[i])
+    }
+
+    fn writes(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.workers.iter().enumerate().flat_map(|(worker, ops)| {
+            ops.iter().enumerate().filter_map(move |(seq, &keep)| keep.then_some((worker, seq)))
+        })
+    }
+}
+
+// Removing every insert can also remove the table's implicit creation.
+fn check_query_frames(seed: u64, frames: &[(u8, Vec<u8>)], expect_empty: bool) {
+    for (tag, body) in frames {
+        if *tag == b'E' {
+            let missing_table = body.split(|&byte| byte == 0).any(|field| field == b"C42P01");
+            assert!(expect_empty && missing_table, "seed {seed}: query error: {}", String::from_utf8_lossy(body));
+        }
+    }
+}
+
 fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
     let deterministic = DeterministicEffects::with_epoch(
         Seed(seed),
@@ -602,6 +647,17 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
 
     deterministic.block_on(async move {
         let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
+        let plan = WirePlan::new(&mask);
+        let [simple, insert, select] = plan.initial;
+        let [oversized, short, corrupt, startup_reset, copy_reset] = plan.protocol;
+        let pipelines = usize::from(insert) + usize::from(select);
+        let mut expected = BTreeMap::new();
+        if simple {
+            expected.insert(1i64, format!("frag1-s{seed}"));
+        }
+        if insert {
+            expected.insert(2, format!("pipe1-s{seed}"));
+        }
         let mut rng = WireRng::new(seed, 0x5749_5245);
         let max_msg_bytes = 4096usize;
         let server = SimPgServer::start(&effects, max_msg_bytes).await;
@@ -619,7 +675,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
         }
         phase!("1: 1-byte frag + pipeline");
         // 1. 1-byte fragmented startup + simple query + pipelined Extended Protocol (`Parse`+`Bind`+`Execute`+`Sync`)!
-        {
+        if plan.initial.contains(&true) {
             let mut client = server.connect_duplex(
                 32,
                 seed,
@@ -628,34 +684,40 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
                 Arc::clone(&stats),
             );
             startup_handshake(&mut client).await.unwrap();
-            let frames = simple_query(
-                &mut client,
-                &format!("INSERT INTO wire_docs RECORDS {{_id: 1, tag: 'frag1-s{seed}'}}"),
-            )
-            .await
-            .unwrap();
-            assert!(frames.iter().any(|(t, _)| *t == b'C'), "expected CommandComplete on 1-byte fragmented insert");
-            assert!(!frames.iter().any(|(t, _)| *t == b'E'), "unexpected error on 1-byte fragmented insert: {frames:?}");
-            sometimes_hits.insert("wire_1byte_fragment_served".to_owned());
+            if simple {
+                let frames = simple_query(
+                    &mut client,
+                    &format!("INSERT INTO wire_docs RECORDS {{_id: 1, tag: 'frag1-s{seed}'}}"),
+                )
+                .await
+                .unwrap();
+                assert!(frames.iter().any(|(t, _)| *t == b'C'), "expected CommandComplete on 1-byte fragmented insert");
+                assert!(!frames.iter().any(|(t, _)| *t == b'E'), "unexpected error on 1-byte fragmented insert: {frames:?}");
+                sometimes_hits.insert("wire_1byte_fragment_served".to_owned());
+            }
 
-            // Send TWO full Parse+Bind+Execute+Sync pipelines back-to-back in a single write burst (real pipelining!)
+            // Each retained extended query contributes one Sync and one ReadyForQuery.
             let mut pipeline_burst = Vec::new();
-            pipeline_burst.extend_from_slice(&encode_parse(
-                "s1",
-                &format!("INSERT INTO wire_docs RECORDS {{_id: 2, tag: 'pipe1-s{seed}'}}"),
-            ));
-            pipeline_burst.extend_from_slice(&encode_bind("p1", "s1"));
-            pipeline_burst.extend_from_slice(&encode_execute("p1", 0));
-            pipeline_burst.extend_from_slice(&encode_sync());
-            pipeline_burst.extend_from_slice(&encode_parse(
-                "s2",
-                "SELECT _id, tag FROM wire_docs ORDER BY _id",
-            ));
-            pipeline_burst.extend_from_slice(&encode_bind("p2", "s2"));
-            pipeline_burst.extend_from_slice(&encode_execute("p2", 0));
-            pipeline_burst.extend_from_slice(&encode_sync());
+            if insert {
+                pipeline_burst.extend_from_slice(&encode_parse(
+                    "s1",
+                    &format!("INSERT INTO wire_docs RECORDS {{_id: 2, tag: 'pipe1-s{seed}'}}"),
+                ));
+                pipeline_burst.extend_from_slice(&encode_bind("p1", "s1"));
+                pipeline_burst.extend_from_slice(&encode_execute("p1", 0));
+                pipeline_burst.extend_from_slice(&encode_sync());
+            }
+            if select {
+                pipeline_burst.extend_from_slice(&encode_parse(
+                    "s2",
+                    "SELECT _id, tag FROM wire_docs ORDER BY _id",
+                ));
+                pipeline_burst.extend_from_slice(&encode_bind("p2", "s2"));
+                pipeline_burst.extend_from_slice(&encode_execute("p2", 0));
+                pipeline_burst.extend_from_slice(&encode_sync());
+            }
 
-            // Write pipeline concurrently while reading responses (critical because duplex buffer is 32 bytes!).
+            // Write concurrently with the reader to avoid filling the 32-byte buffer.
             let (mut reader, mut writer) = tokio::io::split(client);
             let write_task = tokio::spawn(async move {
                 writer.write_all(&pipeline_burst).await.unwrap();
@@ -665,7 +727,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
 
             let mut ready_count = 0usize;
             let mut all_frames = Vec::new();
-            while ready_count < 2 {
+            while ready_count < pipelines {
                 let (tag, body) = recv_frame(&mut reader).await.unwrap().expect("pipeline response frame");
                 if tag == b'Z' {
                     ready_count += 1;
@@ -673,11 +735,17 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
                 all_frames.push((tag, body));
             }
             let mut writer = write_task.await.unwrap();
-            let pipe_rows = decode_rows(&all_frames);
-            assert_eq!(pipe_rows.len(), 2, "seed {seed}: pipelined SELECT returned {pipe_rows:?}");
-            assert_eq!(pipe_rows[0][0].as_deref(), Some("1"));
-            assert_eq!(pipe_rows[1][0].as_deref(), Some("2"));
-            sometimes_hits.insert("wire_pipelined_extended_served".to_owned());
+            check_query_frames(seed, &all_frames, expected.is_empty());
+            if select {
+                let pipe_rows = decode_rows(&all_frames);
+                assert_eq!(pipe_rows.len(), expected.len(), "seed {seed}: pipelined SELECT returned {pipe_rows:?}");
+                for (row, id) in pipe_rows.iter().zip(expected.keys()) {
+                    assert_eq!(row[0].as_deref().unwrap().parse::<i64>().unwrap(), *id);
+                }
+            }
+            if pipelines == 2 {
+                sometimes_hits.insert("wire_pipelined_extended_served".to_owned());
+            }
 
             let _ = writer.write_all(&encode_terminate()).await;
             let _ = writer.shutdown().await;
@@ -687,7 +755,8 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
 
         phase!("2: backpressure");
         // 2. Backpressure stress: insert 48 wide rows and stream them over a 32-byte duplex buffer with slow client drain!
-        let backpressure_rows_seen = {
+        let mut backpressure_rows_seen = 0;
+        if plan.drain || plan.wide.contains(&true) {
             let mut client = server.connect_duplex(
                 32,
                 seed.wrapping_add(101),
@@ -698,12 +767,16 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
             startup_handshake(&mut client).await.unwrap();
             let payload_pad = "x".repeat(96);
             let (mut reader, mut writer) = tokio::io::split(client);
-            for batch_idx in 0..4i64 {
-                let start = 10 + batch_idx * 12;
-                let records: String = (start..start + 12)
+            for batch_idx in 0..4usize {
+                let records = plan.wide_rows()
+                    .filter(|&i| i / 12 == batch_idx)
+                    .map(|i| i + 10)
                     .map(|id| format!("{{_id: {id}, tag: 'bp-s{seed}-{id}-{payload_pad}'}}"))
                     .collect::<Vec<_>>()
                     .join(", ");
+                if records.is_empty() {
+                    continue;
+                }
                 let insert_sql = format!("INSERT INTO bp_items RECORDS {records}");
                 let ins_frame = encode_frame(b'Q', &cstring(&insert_sql));
                 let w_ins = tokio::spawn(async move {
@@ -725,48 +798,51 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
                 writer = w_ins.await.unwrap();
             }
 
-            // Issue SELECT returning > 6 KiB of wire bytes over a 32-byte buffer, pausing virtual clock between reads.
-            let sel_frame = encode_frame(b'Q', &cstring("SELECT _id, tag FROM bp_items ORDER BY _id"));
-            let w_sel = tokio::spawn(async move {
-                writer.write_all(&sel_frame).await.unwrap();
-                writer.flush().await.unwrap();
-                writer
-            });
-            let mut frames = Vec::new();
-            let mut row_frames = 0usize;
-            loop {
-                let (tag, body) = recv_frame(&mut reader).await.unwrap().expect("select reply");
-                if tag == b'D' {
-                    row_frames += 1;
-                    if row_frames % 8 == 0 {
-                        // Force server write backpressure stall while client sleeps in virtual time.
-                        tokio::time::sleep(Duration::from_millis(2)).await;
+            if plan.drain {
+                // Issue SELECT returning > 6 KiB of wire bytes over a 32-byte buffer, pausing virtual clock between reads.
+                let sel_frame = encode_frame(b'Q', &cstring("SELECT _id, tag FROM bp_items ORDER BY _id"));
+                let w_sel = tokio::spawn(async move {
+                    writer.write_all(&sel_frame).await.unwrap();
+                    writer.flush().await.unwrap();
+                    writer
+                });
+                let mut frames = Vec::new();
+                let mut row_frames = 0usize;
+                loop {
+                    let (tag, body) = recv_frame(&mut reader).await.unwrap().expect("select reply");
+                    if tag == b'D' {
+                        row_frames += 1;
+                        if row_frames % 8 == 0 {
+                            // Force server write backpressure stall while client sleeps in virtual time.
+                            tokio::time::sleep(Duration::from_millis(2)).await;
+                        }
+                    }
+                    let done = tag == b'Z';
+                    frames.push((tag, body));
+                    if done {
+                        break;
                     }
                 }
-                let done = tag == b'Z';
-                frames.push((tag, body));
-                if done {
-                    break;
+                writer = w_sel.await.unwrap();
+                check_query_frames(seed, &frames, !plan.wide.contains(&true));
+                let rows = decode_rows(&frames);
+                assert_eq!(rows.len(), plan.wide_rows().count(), "seed {seed}: backpressure SELECT row count mismatch");
+                for (row, i) in rows.iter().zip(plan.wide_rows()) {
+                    assert_eq!(row[0].as_deref().unwrap().parse::<usize>().unwrap(), 10 + i);
                 }
+                backpressure_rows_seen = rows.len();
+                sometimes_hits.insert("wire_backpressure_stall_served".to_owned());
             }
-            let mut writer = w_sel.await.unwrap();
-            let rows = decode_rows(&frames);
-            assert_eq!(rows.len(), 48, "seed {seed}: backpressure SELECT row count mismatch");
-            assert_eq!(rows[0][0].as_deref(), Some("10"));
-            assert_eq!(rows[47][0].as_deref(), Some("57"));
-            sometimes_hits.insert("wire_backpressure_stall_served".to_owned());
-
             let _ = writer.write_all(&encode_terminate()).await;
             let _ = writer.shutdown().await;
             drop(reader);
             drop(writer);
-            rows.len()
-        };
+        }
 
         // 3. Adversarial / malformed frames fail-closed checks + mid-frame resets!
         phase!("3a: oversized");
         // 3a. Oversized message (> max_message_bytes) -> server fails closed (ErrorResponse or immediate EOF, never executes).
-        if mask.keeps(0) {
+        if oversized {
             let mut client = server.connect_duplex(
                 64,
                 seed.wrapping_add(201),
@@ -793,7 +869,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
 
         phase!("3b: short length");
         // 3b. Invalid frame length (< 4) -> fail-closed (ErrorResponse or immediate disconnect, never executes).
-        if mask.keeps(1) {
+        if short {
             let mut client = server.connect_duplex(
                 64,
                 seed.wrapping_add(202),
@@ -817,7 +893,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
 
         phase!("3c: corrupt tag");
         // 3c. Unknown/corrupt message tag (0xFF) followed by Sync ('S') -> fail-closed ErrorResponse then ReadyForQuery.
-        if mask.keeps(2) {
+        if corrupt {
             let mut client = server.connect_duplex(
                 64,
                 seed.wrapping_add(203),
@@ -848,13 +924,13 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
 
         phase!("3d: mid-frame resets");
         // 3d. Mid-frame ConnectionReset during Startup, Query, and COPY FROM STDIN (must commit ZERO rows from aborted COPY!).
-        {
-            // Mid-startup reset
+        let startup_cut = rng.range(3, 12);
+        if startup_reset {
             let mut c_start = server.connect_duplex(
                 32,
                 seed.wrapping_add(301),
                 WireFaultProfile {
-                    reset_after_read_bytes: Some(rng.range(3, 12)),
+                    reset_after_read_bytes: Some(startup_cut),
                     ..WireFaultProfile::partial_chunks(3, 100)
                 },
                 WireFaultProfile::clean(),
@@ -863,7 +939,8 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
             let _ = c_start.write_all(&encode_startup("rtdb", "rtdb")).await;
             let _ = recv_frame(&mut c_start).await;
             drop(c_start);
-
+        }
+        if copy_reset {
             // InsecureLocalRoot sends only the startup packet before the query.
             // Deliver a valid row, then reset in the middle of CopyDone's length field.
             let query = encode_frame(b'Q', &cstring("COPY wire_docs FROM STDIN WITH (FORMAT 'transit-json')"));
@@ -898,9 +975,12 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
 
         phase!("4: concurrent sessions");
         // 4. Concurrent pipelined sessions racing healthy fragmented writers against mid-frame resetting & malformed peers!
-        let mut pipelined_queries_served = 2usize;
+        let mut pipelined_queries_served = pipelines;
         let mut tasks = tokio::task::JoinSet::new();
-        for worker_id in 0..4usize {
+        for (worker_id, ops) in plan.workers.into_iter().enumerate() {
+            if !ops.contains(&true) {
+                continue;
+            }
             let duplex_cap = [24usize, 32, 48, 64][worker_id % 4];
             let server_prof = if worker_id == 0 {
                 WireFaultProfile::one_byte_fragmented()
@@ -919,7 +999,11 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
                 let mut client = client;
                 startup_handshake(&mut client).await.unwrap();
                 let mut served = 0usize;
-                for seq in 0..3i64 {
+                for (seq, keep) in ops.into_iter().enumerate() {
+                    if !keep {
+                        continue;
+                    }
+                    let seq = seq as i64;
                     let row_id = 100 + (worker_id as i64) * 10 + seq;
                     let sql = format!("INSERT INTO wire_docs RECORDS {{_id: {row_id}, tag: 'conc-s{seed}-w{worker_id}-{seq}'}}");
                     let mut burst = Vec::new();
@@ -956,7 +1040,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
         // Concurrently throw 2 disruptive resetting clients into the mix while healthy sessions run!
         for bad_id in 0..2usize {
             let cut_at = rng.range(16, 48);
-            if !mask.keeps(3 + bad_id as u64) {
+            if !plan.peers[bad_id] {
                 continue;
             }
             let bad = server.connect_duplex(
@@ -980,10 +1064,16 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
         while let Some(res) = tasks.join_next().await {
             pipelined_queries_served += res.unwrap();
         }
-        sometimes_hits.insert("wire_concurrent_pipelined_sessions".to_owned());
+        assert_eq!(pipelined_queries_served, pipelines + plan.writes().count());
+        for (w, seq) in plan.writes() {
+            expected.insert((100 + w * 10 + seq) as i64, format!("conc-s{seed}-w{w}-{seq}"));
+        }
+        if plan.workers.iter().filter(|ops| ops.contains(&true)).count() > 1 {
+            sometimes_hits.insert("wire_concurrent_pipelined_sessions".to_owned());
+        }
 
         phase!("5: final verify");
-        // 5. Final verification on a clean connection: all 2 + 12 = 14 healthy writes durable, ZERO aborted COPY rows!
+        // 5. Final verification on a clean connection: all retained healthy writes durable, ZERO aborted COPY rows!
         let committed_rows = {
             let mut client = server.connect_duplex(
                 256,
@@ -996,7 +1086,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
             let frames = simple_query(&mut client, "SELECT _id, tag FROM wire_docs ORDER BY _id")
                 .await
                 .unwrap();
-            assert!(!frames.iter().any(|(t, _)| *t == b'E'), "final read failed: {frames:?}");
+            check_query_frames(seed, &frames, expected.is_empty());
             let decoded = decode_rows(&frames);
             let mut map = BTreeMap::new();
             for row in decoded {
@@ -1013,31 +1103,21 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
             !committed_rows.contains_key(&9999),
             "seed {seed}: aborted mid-frame COPY row 9999 leaked into committed state!"
         );
-        assert_eq!(
-            committed_rows.len(),
-            14,
-            "seed {seed}: expected 14 committed wire_docs rows, got {committed_rows:?}"
-        );
-        for w in 0..4i64 {
-            for seq in 0..3i64 {
-                let id = 100 + w * 10 + seq;
-                assert_eq!(
-                    committed_rows.get(&id).map(String::as_str),
-                    Some(format!("conc-s{seed}-w{w}-{seq}").as_str()),
-                    "seed {seed}: missing or corrupted concurrent pipelined row {id}"
-                );
-            }
-        }
+        assert_eq!(committed_rows, expected, "seed {seed}: committed wire_docs mismatch");
 
         // Verify zero leaked connections before shutting down.
         server.wait_connections_zero().await;
         server.stop().await;
 
         let snap = stats.snapshot();
-        assert!(snap.one_byte_reads > 0, "seed {seed}: expected 1-byte reads");
-        assert!(snap.one_byte_writes > 0, "seed {seed}: expected 1-byte writes");
-        assert!(snap.pending_yields > 0, "seed {seed}: expected Poll::Pending yields");
-        assert!(snap.resets_injected > 0, "seed {seed}: expected mid-frame resets injected");
+        if plan.initial.contains(&true) {
+            assert!(snap.one_byte_reads > 0, "seed {seed}: expected 1-byte reads");
+            assert!(snap.one_byte_writes > 0, "seed {seed}: expected 1-byte writes");
+            assert!(snap.pending_yields > 0, "seed {seed}: expected Poll::Pending yields");
+        }
+        if startup_reset || copy_reset {
+            assert!(snap.resets_injected > 0, "seed {seed}: expected mid-frame resets injected");
+        }
 
         let buggify = buggify_guard.finish();
         if buggify.total_fires() > 0 {
@@ -1150,11 +1230,8 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
                     }
                     let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = shrink::run(seed, 5, failed_ref, "", |mask| {
-                        let outcome = run_wire_seed_masked(seed, mask);
-                        assert_eq!(outcome.backpressure_rows_seen, 48);
-                        assert_eq!(outcome.pipelined_queries_served, 14);
-                        outcome
+                    let outcome = shrink::run(seed, WIRE_STEPS, failed_ref, "", |mask| {
+                        run_wire_seed_masked(seed, mask)
                     });
                     buggify_ref.merge(&outcome.buggify);
                     let mut guard = sometimes_ref.lock().unwrap();
@@ -1583,7 +1660,7 @@ async fn adapter_read_all(
 struct AdapterWireSeedOutcome {
     committed_rows: BTreeMap<String, String>,
     backpressure_rows_seen: usize,
-    flight_answer: i64,
+    flight_answer: Option<i64>,
     fail_closed_events: BTreeSet<String>,
     sometimes_hits: BTreeSet<String>,
     buggify: BuggifyReport,
@@ -1594,7 +1671,6 @@ fn run_adapter_wire_seed(seed: u64) -> AdapterWireSeedOutcome {
     run_adapter_wire_seed_masked(seed, shrink::Mask::All)
 }
 
-// Mask malformed exchanges and the two disruptive peers independently.
 fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSeedOutcome {
     let deterministic = DeterministicEffects::with_epoch(
         Seed(seed ^ 0xAD4F_0000),
@@ -1607,6 +1683,9 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
 
     deterministic.block_on(async move {
         let buggify_guard = BuggifyGuard::enter(seed ^ 0xAD4F_0000, buggify_cfg);
+        let plan = WirePlan::new(&mask);
+        let [bad_preface, oversized, raw_reset, submit_reset, flight_query] = plan.protocol;
+        let mut expected = BTreeMap::new();
         let mut rng = WireRng::new(seed, 0xAD4F_5749);
         let mut server = SimGrpcServer::start(&effects).await;
         let stats = Arc::new(StreamStats::default());
@@ -1644,26 +1723,27 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                 )
                 .await;
             let mut client = rtdb_adapter_api::DataClient::new(ch);
-            let body = adapter_submit_body(
-                1,
-                vec![
-                    define_table(&docs_table),
-                    define_table(&bp_table),
-                    adapter_put_op(&docs_table, "k01", &format!("frag1-s{seed}")),
-                    adapter_put_op(&docs_table, "k02", &format!("frag2-s{seed}")),
-                ],
-            );
-            adapter_submit_ok(&mut client, body).await;
-            let rows = adapter_read_all(&mut client, &docs_table, 10, false).await;
-            assert_eq!(rows.len(), 2, "seed {seed}: 1-byte fragmented adapter Read mismatch: {rows:?}");
-            assert_eq!(rows.get("k01").map(String::as_str), Some(format!("frag1-s{seed}").as_str()));
-            assert_eq!(rows.get("k02").map(String::as_str), Some(format!("frag2-s{seed}").as_str()));
-            sometimes_hits.insert("adapter_wire_1byte_fragment_served".to_owned());
+            // The schema is a prerequisite even for a trace with no retained puts.
+            let mut ops = vec![define_table(&docs_table), define_table(&bp_table)];
+            for (i, key) in ["k01", "k02"].into_iter().enumerate() {
+                if plan.initial[i] {
+                    let tag = format!("frag{}-s{seed}", i + 1);
+                    ops.push(adapter_put_op(&docs_table, key, &tag));
+                    expected.insert(key.to_owned(), tag);
+                }
+            }
+            adapter_submit_ok(&mut client, adapter_submit_body(1, ops)).await;
+            if plan.initial[2] {
+                let rows = adapter_read_all(&mut client, &docs_table, 10, false).await;
+                assert_eq!(rows, expected, "seed {seed}: 1-byte fragmented adapter Read mismatch");
+                sometimes_hits.insert("adapter_wire_1byte_fragment_served".to_owned());
+            }
         }
 
         // 2. Backpressure stress: submit 48 wide rows across 4 RPCs and stream them over a 64-byte duplex buffer
         // while the client drains slowly across virtual time.
-        let backpressure_rows_seen = {
+        let mut backpressure_rows_seen = 0;
+        if plan.drain || plan.wide.contains(&true) {
             let ch = server
                 .connect_channel(
                     64,
@@ -1675,21 +1755,28 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                 .await;
             let mut client = rtdb_adapter_api::DataClient::new(ch);
             let pad = "w".repeat(120);
-            for batch_idx in 0..4u64 {
-                let start = batch_idx * 12;
-                let ops: Vec<_> = (start..start + 12)
+            for batch_idx in 0..4usize {
+                let ops: Vec<_> = plan.wide_rows()
+                    .filter(|&i| i / 12 == batch_idx)
                     .map(|i| adapter_put_op(&bp_table, &format!("bp-{i:03}"), &format!("bp-s{seed}-{i}-{pad}")))
                     .collect();
-                adapter_submit_ok(&mut client, adapter_submit_body(10 + batch_idx, ops)).await;
+                if !ops.is_empty() {
+                    adapter_submit_ok(&mut client, adapter_submit_body(10 + batch_idx as u64, ops)).await;
+                }
             }
-            let rows = adapter_read_all(&mut client, &bp_table, 64, true).await;
-            assert_eq!(rows.len(), 48, "seed {seed}: adapter backpressure Read row count mismatch");
-            sometimes_hits.insert("adapter_wire_backpressure_stall_served".to_owned());
-            rows.len()
-        };
+            if plan.drain {
+                let rows = adapter_read_all(&mut client, &bp_table, 64, true).await;
+                assert_eq!(rows.len(), plan.wide_rows().count(), "seed {seed}: adapter backpressure Read row count mismatch");
+                for i in plan.wide_rows() {
+                    assert_eq!(rows[&format!("bp-{i:03}")], format!("bp-s{seed}-{i}-{pad}"));
+                }
+                backpressure_rows_seen = rows.len();
+                sometimes_hits.insert("adapter_wire_backpressure_stall_served".to_owned());
+            }
+        }
 
         // 3. Flight SQL framing over fragmented `SimWire` sharing the same `GrpcPathRouter`!
-        let flight_answer = {
+        let flight_answer = if flight_query {
             use arrow_flight::sql::ProstMessageExt as _;
             use futures::TryStreamExt as _;
             use prost::Message as _;
@@ -1751,12 +1838,14 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                 .value(0);
             assert_eq!(answer, 42 + (seed % 100) as i64);
             sometimes_hits.insert("flight_wire_fragmented_query_served".to_owned());
-            answer
+            Some(answer)
+        } else {
+            None
         };
 
         // 4. Fail-closed adversarial / malformed wire controls + mid-frame ConnectionReset.
         // 4a. Garbage HTTP/2 connection preface -> server closes cleanly without panic.
-        if mask.keeps(0) {
+        if bad_preface {
             let (mut raw, _) = server.connect_raw_duplex(
                 64,
                 seed.wrapping_add(201),
@@ -1775,7 +1864,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
 
         // 4b. Oversized gRPC length-prefixed frame on `/rtdb.data.v1.Data/Submit` (> 64 MiB MAX_MESSAGE_BYTES) ->
         // server fails closed with non-zero grpc-status / stream error without allocating 64 MiB or panicking.
-        if mask.keeps(1) {
+        if oversized {
             use http_body_util::BodyExt as _;
             let (raw_stream, _) = server.connect_raw_duplex(
                 256,
@@ -1840,8 +1929,9 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
         }
 
         // 4c. Mid-frame ConnectionReset during streaming Submit (must NOT commit sentinel row!)
-        {
-            let cut_at = rng.range(18, 60);
+        let cut_at = rng.range(18, 60);
+        let submit_cut = rng.range(48, 120);
+        if raw_reset {
             let (mut raw, _) = server.connect_raw_duplex(
                 64,
                 seed.wrapping_add(301),
@@ -1858,14 +1948,15 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             let mut sink = [0u8; 64];
             let _ = tokio::time::timeout(Duration::from_millis(200), raw.read(&mut sink)).await;
             drop(raw);
-
-            // Also reset an active tonic DataClient mid-Submit (client writes oversized payload that triggers SimWire Reset mid-flight).
+        }
+        if submit_reset {
+            // Reset an active tonic DataClient mid-Submit (client writes oversized payload that triggers SimWire Reset mid-flight).
             let ch = server
                 .connect_channel(
                     64,
                     seed.wrapping_add(302),
                     WireFaultProfile {
-                        reset_after_read_bytes: Some(rng.range(48, 120)),
+                        reset_after_read_bytes: Some(submit_cut),
                         ..WireFaultProfile::partial_chunks(5, 100)
                     },
                     WireFaultProfile::clean(),
@@ -1893,7 +1984,10 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
 
         // 5. Concurrent fragmented `DataClient` sessions racing disruptive resetting peers.
         let mut tasks = tokio::task::JoinSet::new();
-        for worker_id in 0..4usize {
+        for (worker_id, ops) in plan.workers.into_iter().enumerate() {
+            if !ops.contains(&true) {
+                continue;
+            }
             let duplex_cap = [64usize, 96, 128, 64][worker_id % 4];
             let server_prof = if worker_id == 0 {
                 WireFaultProfile::one_byte_fragmented()
@@ -1913,7 +2007,11 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             let docs_table = docs_table.clone();
             tasks.spawn(async move {
                 let mut client = rtdb_adapter_api::DataClient::new(ch);
-                for seq in 0..3u64 {
+                for (seq, keep) in ops.into_iter().enumerate() {
+                    if !keep {
+                        continue;
+                    }
+                    let seq = seq as u64;
                     let retry_key = 400 + (worker_id as u64) * 10 + seq;
                     let id = format!("w{worker_id}-{seq}");
                     let tag = format!("conc-s{seed}-w{worker_id}-{seq}");
@@ -1927,7 +2025,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
         }
         for bad_id in 0..2usize {
             let cut_at = rng.range(16, 48);
-            if !mask.keeps(2 + bad_id as u64) {
+            if !plan.peers[bad_id] {
                 continue;
             }
             let (mut raw, _) = server.connect_raw_duplex(
@@ -1950,9 +2048,14 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
         while let Some(res) = tasks.join_next().await {
             res.unwrap();
         }
-        sometimes_hits.insert("adapter_wire_concurrent_sessions".to_owned());
+        for (w, seq) in plan.writes() {
+            expected.insert(format!("w{w}-{seq}"), format!("conc-s{seed}-w{w}-{seq}"));
+        }
+        if plan.workers.iter().filter(|ops| ops.contains(&true)).count() > 1 {
+            sometimes_hits.insert("adapter_wire_concurrent_sessions".to_owned());
+        }
 
-        // 6. Final clean verification: all 2 + 12 = 14 healthy rows durable, ZERO aborted/oversized rows!
+        // 6. Final clean verification: all retained healthy rows durable, ZERO aborted/oversized rows!
         let committed_rows = {
             let ch = server
                 .connect_channel(
@@ -1975,22 +2078,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             !committed_rows.contains_key("aborted-reset"),
             "seed {seed}: mid-frame reset Submit leaked into committed state!"
         );
-        assert_eq!(
-            committed_rows.len(),
-            14,
-            "seed {seed}: expected 14 committed adapter wire_docs rows, got {committed_rows:?}"
-        );
-        for w in 0..4usize {
-            for seq in 0..3usize {
-                let id = format!("w{w}-{seq}");
-                let expected = format!("conc-s{seed}-w{w}-{seq}");
-                assert_eq!(
-                    committed_rows.get(&id).map(String::as_str),
-                    Some(expected.as_str()),
-                    "seed {seed}: missing or corrupted concurrent adapter row {id}"
-                );
-            }
-        }
+        assert_eq!(committed_rows, expected, "seed {seed}: committed adapter wire_docs mismatch");
 
         server.stop().await;
 
@@ -1998,7 +2086,9 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
         assert!(snap.one_byte_reads > 0, "seed {seed}: expected 1-byte reads on adapter wire");
         assert!(snap.one_byte_writes > 0, "seed {seed}: expected 1-byte writes on adapter wire");
         assert!(snap.pending_yields > 0, "seed {seed}: expected Poll::Pending yields on adapter wire");
-        assert!(snap.resets_injected > 0, "seed {seed}: expected mid-frame resets injected on adapter wire");
+        if raw_reset || submit_reset {
+            assert!(snap.resets_injected > 0, "seed {seed}: expected mid-frame resets injected on adapter wire");
+        }
 
         let buggify = buggify_guard.finish();
         if buggify.total_fires() > 0 {
@@ -2052,10 +2142,8 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
                     }
                     let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = shrink::run(seed, 4, failed_ref, "", |mask| {
-                        let outcome = run_adapter_wire_seed_masked(seed, mask);
-                        assert_eq!(outcome.backpressure_rows_seen, 48);
-                        outcome
+                    let outcome = shrink::run(seed, WIRE_STEPS, failed_ref, "", |mask| {
+                        run_adapter_wire_seed_masked(seed, mask)
                     });
                     buggify_ref.merge(&outcome.buggify);
                     let mut guard = sometimes_ref.lock().unwrap();
@@ -2116,6 +2204,30 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
             seeds.len()
         );
     }
+}
+
+#[test]
+fn wire_reads_with_all_inserts_removed_observe_no_rows() {
+    let mask = shrink::Mask::Only(Arc::from([2, 51]));
+    let pg = run_wire_seed_masked(1, mask.clone());
+    assert!(pg.committed_rows.is_empty());
+    assert_eq!(pg.backpressure_rows_seen, 0);
+    let adapter = run_adapter_wire_seed_masked(1, mask);
+    assert!(adapter.committed_rows.is_empty());
+    assert_eq!(adapter.backpressure_rows_seen, 0);
+}
+
+#[test]
+fn sparse_wire_masks_preserve_row_ids_and_worker_sequences() {
+    let mask = shrink::Mask::Only(Arc::from([1, 2, 4, 50, 51, 57]));
+    let pg = run_wire_seed_masked(7, mask.clone());
+    assert_eq!(pg.committed_rows.keys().copied().collect::<Vec<_>>(), [2, 112]);
+    assert_eq!(pg.pipelined_queries_served, 3);
+    assert_eq!(pg.backpressure_rows_seen, 2);
+    let adapter = run_adapter_wire_seed_masked(7, mask);
+    assert_eq!(adapter.committed_rows.keys().map(String::as_str).collect::<Vec<_>>(), ["k02", "w1-2"]);
+    assert_eq!(adapter.backpressure_rows_seen, 2);
+    assert_eq!(adapter.flight_answer, None);
 }
 
 #[test]
