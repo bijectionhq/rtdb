@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_index::{ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{IndexRead, SectionKey}};
+use rtdb_index::{ranked_sections::RankedSectionsAtPlace, section::{IndexRead, SectionKey}};
 use rtdb_value::{
     error::{Anomaly, Result},
     index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
@@ -139,37 +139,40 @@ impl<'s> Reads<'s> {
     }
 }
 
-/// Ranked views held at each selected place.
-pub(crate) struct HeldRanked<T> {
-    windows: Vec<(BTreeSet<Vec<u8>>, T)>,
+/// The place domain comes from the operation, including places without a hit.
+pub(super) enum HeldRanked<'p, T> {
+    Enclosing(&'p BTreeSet<Vec<u8>>, T),
+    Restricted(Vec<(&'p [u8], T)>),
 }
 
-impl<T: ReadSections> HeldRanked<T> {
-    /// One window over `range` at every place where the reader sees every row, otherwise one window per place.
-    pub(crate) async fn open<S: RankedPageSource<Sections = T>>(
-        captured: &S, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, enclosing: bool,
-        routers: &[CommittedRouter], budget: &mut S::Budget,
+impl<'p, T: ReadSections> HeldRanked<'p, T> {
+    pub(super) async fn open<S: RankedPageSource<Sections = T>>(
+        captured: &S, key: &SectionKey, range: &KeyRange, places: &'p BTreeSet<Vec<u8>>, enclosing: bool,
+        budget: &mut S::Budget,
     ) -> Result<Self> {
         if enclosing {
-            let sections = captured.sections(key, range, places, routers, budget).await?;
-            return Ok(Self { windows: vec![(places.clone(), sections)] });
+            return Ok(Self::Enclosing(places, captured.sections(key, range, places, &[], budget).await?));
         }
         let mut windows = Vec::with_capacity(places.len());
         for place in places {
             let window = place_window(place, range)?;
             let at = BTreeSet::from([place.clone()]);
-            let sections = captured.sections(key, &window, &at, routers, budget).await?;
-            windows.push((at, sections));
+            let sections = captured.sections(key, &window, &at, &[], budget).await?;
+            windows.push((place.as_slice(), sections));
         }
-        Ok(Self { windows })
+        Ok(Self::Restricted(windows))
     }
 
-    /// Each held place's views, in place order.
-    pub(crate) fn sources(&self) -> Vec<RankedSectionsAtPlace<'_>> {
-        self.windows.iter().flat_map(|(places, held)| {
-            let sections = held.read();
-            places.iter().map(move |place| RankedSectionsAtPlace { place, sections })
-        }).collect()
+    pub(super) fn sources(&self) -> Vec<RankedSectionsAtPlace<'_>> {
+        match self {
+            Self::Enclosing(places, held) => {
+                let sections = held.read();
+                places.iter().map(|place| RankedSectionsAtPlace { place, sections }).collect()
+            }
+            Self::Restricted(windows) => windows.iter().map(|(place, held)| {
+                RankedSectionsAtPlace { place, sections: held.read() }
+            }).collect(),
+        }
     }
 }
 
@@ -183,12 +186,13 @@ mod tests {
         impl ReadSections for Empty {
             fn read(&self) -> IndexRead<'_> { IndexRead::new(&[], 0, &self.0) }
         }
-        let held = HeldRanked { windows: vec![
-            (BTreeSet::from([b"b".to_vec(), b"a".to_vec()]), Empty(Default::default())),
-            (BTreeSet::from([b"c".to_vec()]), Empty(Default::default())),
-        ] };
-        let places: Vec<_> = held.sources().into_iter().map(|view| view.place).collect();
-        assert_eq!(places, [b"a".as_slice(), b"b".as_slice(), b"c".as_slice()]);
+        let places = BTreeSet::from([b"b".to_vec(), b"a".to_vec(), b"c".to_vec()]);
+        let shared = HeldRanked::Enclosing(&places, Empty(Default::default()));
+        let restricted = HeldRanked::Restricted(places.iter().map(|p| (p.as_slice(), Empty(Default::default()))).collect());
+        for held in [shared, restricted] {
+            let views: Vec<_> = held.sources().into_iter().map(|view| view.place).collect();
+            assert_eq!(views, [b"a".as_slice(), b"b".as_slice(), b"c".as_slice()]);
+        }
     }
 
     fn at(place: &[u8], suffix: &[u8]) -> KeyRange {

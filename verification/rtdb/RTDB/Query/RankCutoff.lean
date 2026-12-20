@@ -1051,4 +1051,274 @@ theorem native_controls :
     encodedPage (fun n => List.replicate n 0) 3 (some 4) = none ∧
     encodedPage (fun n => List.replicate n 0) 4 (some 4) = some 4 := by cbv
 
+/-- Inspect adjacent full keys up to and including the first excluded
+position. The later suffix is never needed for this check. -/
+def distinctFront (order : Order α) : List α → Option α → Bool
+  | [], _ => true
+  | x :: xs, extra =>
+    (xs.head?.orElse (fun _ => extra)).all (fun y => !order.le y x) &&
+      distinctFront order xs extra
+
+private theorem next_strict (order : Order α) (front : List α) (last : α)
+    (rest unseen : List α)
+    (ok : distinctFront order (front ++ last :: rest) unseen.head? = true) :
+    (rest ++ unseen).head?.all (fun x => !order.le x last) = true := by
+  induction front with
+  | nil =>
+    simp only [List.nil_append, distinctFront, Bool.and_eq_true] at ok
+    cases rest <;> exact ok.1
+  | cons x xs ih =>
+    rw [List.cons_append, distinctFront, Bool.and_eq_true] at ok
+    exact ih ok.2
+
+private theorem charged_split (image : α → Nat) (xs : List α) (n b : Nat) :
+    ∃ tail, xs = (chargedPrefix image n b xs).1 ++ tail ∧
+      (chargedPrefix image n b xs).2 = tail.head? := by
+  induction xs generalizing n b with
+  | nil => exact ⟨[], rfl, rfl⟩
+  | cons x xs ih =>
+    cases n with
+    | zero => exact ⟨x :: xs, rfl, rfl⟩
+    | succ n =>
+      by_cases fits : image x ≤ b
+      · obtain ⟨tail, split, first⟩ := ih n (b - image x)
+        refine ⟨tail, ?_, ?_⟩
+        · simp only [chargedPrefix, if_pos fits, List.cons_append]
+          exact congrArg (List.cons x) split
+        · simpa only [chargedPrefix, if_pos fits] using first
+      · exact ⟨x :: xs, by simp [chargedPrefix, fits], by simp [chargedPrefix, fits]⟩
+
+/-- No spatial work stop. Recover the exact charged prefix and continuation
+from the actual successful width search, including late metadata. -/
+private theorem issued_width (order : Order α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (rows unseen : List α) (page : List α × Option α)
+    (issued : finishCharged order image cursor base side limit bytes none
+      (rows, unseen.head?) = some page) :
+    ∃ n, page.1 = rows.take n ∧
+      (if (rows.drop n ++ unseen).isEmpty then page.2 = none
+       else ∃ last, page.2 = some last ∧ page.1.getLast? = some last) := by
+  let position := fun n => if n < rows.length ∨ unseen.head?.isSome = true
+    then (rows.take n).getLast? else none
+  let fits := fun n =>
+    decide (base + side + ((rows.take n).map image).sum + ((position n).map cursor).getD 0 ≤ bytes)
+      && (n != 0 || (rows.isEmpty && !unseen.head?.isSome))
+  let widths := (List.range (min limit rows.length + 1)).reverse
+  have trivialCut : rows.filter (fun x => (none : Option α).all (order.le x)) = rows :=
+    List.filter_eq_self.mpr fun _ _ => rfl
+  have extra : unseen.head?.any (fun x => (none : Option α).all (order.le x)) =
+      unseen.head?.isSome := by cases unseen <;> rfl
+  simp only [finishCharged, trivialCut, extra] at issued
+  change (widths.find? fits).map (fun n => (rows.take n, position n)) = some page at issued
+  cases found : widths.find? fits with
+  | none => simp [found] at issued
+  | some n =>
+    have same : (rows.take n, position n) = page := by simpa [found] using issued
+    have progress := (Bool.and_eq_true_iff.mp (show fits n = true from List.find?_some found)).2
+    have bound : n < min limit rows.length + 1 := by
+      simpa only [widths, List.mem_reverse, List.mem_range] using List.mem_of_find?_eq_some found
+    rw [← same]
+    refine ⟨n, rfl, ?_⟩
+    change if (rows.drop n ++ unseen).isEmpty then position n = none
+      else ∃ last, position n = some last ∧ (rows.take n).getLast? = some last
+    by_cases more : n < rows.length ∨ unseen.head?.isSome = true
+    · have pending : rows.drop n ++ unseen ≠ [] := by
+        intro h
+        have gone : rows.drop n = [] := by
+          cases e : rows.drop n with
+          | nil => rfl
+          | cons x xs => simp [e] at h
+        have empty : unseen = [] := by simpa [gone] using h
+        have full := List.drop_eq_nil_iff.mp gone
+        rcases more with short | remains
+        · omega
+        · simp [empty] at remains
+      rw [if_neg (fun h => pending (List.isEmpty_iff.mp h))]
+      have present : rows.take n ≠ [] := by
+        intro empty
+        cases rows with
+        | nil =>
+          have zero : n = 0 := by simp at bound; omega
+          subst n
+          cases unseen <;> simp at progress more
+        | cons x xs =>
+          cases n with
+          | zero => simp at progress
+          | succ n => simp at empty
+      cases last : (rows.take n).getLast? with
+      | none => exact False.elim (present (List.getLast?_eq_none_iff.mp last))
+      | some x => exact ⟨x, by simp [position, more, last], rfl⟩
+    · have full : rows.length ≤ n := Nat.le_of_not_gt (fun h => more (.inl h))
+      have empty : unseen = [] := by
+        cases unseen with
+        | nil => rfl
+        | cons y ys => exact False.elim (more (.inr rfl))
+      have done : rows.drop n ++ unseen = [] := by simp [List.drop_eq_nil_iff.mpr full, empty]
+      rw [if_pos (List.isEmpty_iff.mpr done)]
+      simp only [position, if_neg more]
+
+def checkedRanked (order : Order α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (hits : List α) :=
+  let kept := popWorst image limit (bytes - base)
+    (retainBest order image limit (bytes - base) hits).reverse none
+  if distinctFront order kept.1 kept.2 then
+    finishCharged order image cursor base side limit bytes none kept
+  else none
+
+/-- The scan proves uniqueness only across the examined boundary.
+Sortedness rules out a second occurrence deeper in the unopened suffix.
+A terminal success delivers the entire selection, including zero hits. -/
+theorem exact_emission (order : Order α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (hits : List α) (page : List α × Option α)
+    (issued : checkedRanked order image cursor base side limit bytes hits = some page) :
+    match page.2 with
+    | none => hits.mergeSort order.le = page.1
+    | some last => page.1.getLast? = some last ∧
+        ∃ tail, tail ≠ [] ∧ hits.mergeSort order.le = page.1 ++ tail ∧
+          afterPosition order (some last) (hits.mergeSort order.le) = tail := by
+  simp only [checkedRanked, heap_frontier] at issued
+  obtain ⟨unseen, whole, first⟩ := charged_split image (hits.mergeSort order.le) limit (bytes - base)
+  let rows := (chargedPrefix image limit (bytes - base) (hits.mergeSort order.le)).1
+  have kept : chargedPrefix image limit (bytes - base) (hits.mergeSort order.le) =
+      (rows, unseen.head?) := Prod.ext rfl first
+  rw [kept] at issued
+  split at issued
+  next distinct =>
+    obtain ⟨n, selected, status⟩ := issued_width _ _ _ _ _ _ _ _ _ _ issued
+    have splitRows : rows = page.1 ++ rows.drop n := by rw [selected, List.take_append_drop]
+    have splitAll : hits.mergeSort order.le = page.1 ++ (rows.drop n ++ unseen) := by
+      rw [← List.append_assoc, ← splitRows]
+      exact whole
+    split at status
+    next empty =>
+      have done : rows.drop n ++ unseen = [] := List.isEmpty_iff.mp empty
+      rw [status]
+      simpa [done] using splitAll
+    next pending =>
+      obtain ⟨last, cursorAt, delivered⟩ := status
+      rw [cursorAt]
+      refine ⟨delivered, rows.drop n ++ unseen, ?_, splitAll, ?_⟩
+      · intro empty
+        simp [empty] at pending
+      obtain ⟨front, ending⟩ := List.getLast?_eq_some_iff.mp delivered
+      have localSplit : rows = front ++ last :: rows.drop n := by
+        simpa [ending, List.append_assoc] using splitRows
+      have strict := next_strict order front last (rows.drop n) unseen
+        (by rw [← localSplit]; exact distinct)
+      have allSplit : hits.mergeSort order.le = front ++ last :: (rows.drop n ++ unseen) := by
+        simpa [ending, List.append_assoc] using splitAll
+      apply resume_tail order hits front _ last allSplit
+      have sorted := List.pairwise_mergeSort order.trans order.total hits
+      rw [allSplit] at sorted
+      have suffix := (List.pairwise_cons.mp (List.pairwise_append.mp sorted).2.1).2
+      generalize rows.drop n ++ unseen = tail at strict suffix ⊢
+      cases tail with
+      | nil => simp
+      | cons x xs =>
+        intro member
+        have le : order.le x last = true := by
+          rcases List.mem_cons.mp member with same | later
+          · subst x
+            simpa using order.total last last
+          · exact (List.pairwise_cons.mp suffix).1 last later
+        simp [le] at strict
+  next => contradiction
+
+/-- Each opened group is the complete timeline for one nominated
+version. Signs come from the physical splice, with the version and edit
+masks applied to both sides. A group can hydrate several valid pieces. -/
+def signedPieces {Doc Event : Type} (advance : List Doc → Event → List Doc)
+    (owns : Event → Bool) (eligible edited : Doc → Bool) (events : List Event) :=
+  let admit := fun x => eligible x && !edited x
+  let signs := outputSigns advance owns (fun x => if admit x then 1 else 0) [] events
+  let net := weight Prod.snd (signs.filter Prod.fst) +
+    weight Prod.snd (signs.filter (fun x => !x.1))
+  if 0 < net then (events.foldl advance []).filter admit else []
+
+theorem all_signed_pieces {Doc Event : Type} (advance : List Doc → Event → List Doc)
+    (owns : Event → Bool) (eligible edited : Doc → Bool) (runs : List (List Event)) :
+    runs.flatMap (signedPieces advance owns eligible edited) =
+      runs.flatMap (fun events => (events.foldl advance []).filter (fun x => eligible x && !edited x)) := by
+  have one (events : List Event) : signedPieces advance owns eligible edited events =
+      (events.foldl advance []).filter (fun x => eligible x && !edited x) := by
+    dsimp only [signedPieces]
+    have net := output_candidates advance owns (fun x => eligible x && !edited x) events
+    dsimp only at net
+    rw [net]
+    cases (events.foldl advance []).filter (fun x => eligible x && !edited x) <;> simp
+  exact congrArg (fun f => runs.flatMap f) (funext one)
+
+/-- A successful exact page, from the independently resolved places to
+the encoded answer. The scorer sees even residual misses. The reference
+side uses the point histories directly, without posting decisions, heap
+state, a supplied output split or a cursor uniqueness premise. -/
+theorem selected_emission {Doc Event : Type} (named members : List Nat)
+    (admits whole : Nat → Bool) (placed places : Bool) (pending composed : List Nat)
+    (cut : Nat) (head : Option (Nat × (Nat → Option (List (List Event)))))
+    (advance : List Doc → Event → List Doc) (owns : Event → Bool)
+    (eligible edited residual : Doc → Bool) (staged : List Doc)
+    (score : List Doc → Doc → α) (order : Order α) (after : Option α)
+    (image cursor : α → Nat) (base side limit bytes : Nat)
+    (encode : List α × Option α → List UInt8) (page : List α × Option α)
+    (sent : encodedPage encode bytes
+      ((openHeld placed places pending composed cut (rankedPlaces named members admits whole) head).bind
+        fun runs =>
+          let corpus := staged ++ runs.flatMap (signedPieces advance owns eligible edited)
+          checkedRanked order image cursor base side limit bytes
+            (afterPosition order after ((corpus.filter residual).map (score corpus)))) = some page) :
+    placed = false ∧ places = false ∧ pending = [] ∧ composed = [] ∧
+    (rankedPlaces named members admits whole).Nodup ∧
+    ∃ read parts, head = some (cut, read) ∧
+      (rankedPlaces named members admits whole).mapM read = some parts ∧
+      (∀ p, (p ∈ named ∨ (p ∈ members ∧ admits p = true)) → whole p = true →
+        ∃ localRuns, read p = some localRuns ∧ ∀ run ∈ localRuns, run ∈ parts.flatten) ∧
+      base + side + (page.1.map image).sum + (page.2.map cursor).getD 0 ≤ bytes ∧
+      (encode page).length ≤ bytes ∧
+      (let corpus := staged ++ parts.flatten.flatMap (fun events =>
+          (events.foldl advance []).filter (fun x => eligible x && !edited x))
+       let hits := afterPosition order after ((corpus.filter residual).map (score corpus))
+       eval order (.ranked base side none) image cursor limit bytes hits = some page ∧
+       match page.2 with
+       | none => hits.mergeSort order.le = page.1
+       | some last => page.1.getLast? = some last ∧
+           ∃ tail, tail ≠ [] ∧ hits.mergeSort order.le = page.1 ++ tail ∧
+             afterPosition order (some last) (hits.mergeSort order.le) = tail) := by
+  obtain ⟨selected, wire⟩ := (encoded_delivery _ _ _ _).mp sent
+  cases opened : openHeld placed places pending composed cut (rankedPlaces named members admits whole) head with
+  | none => simp [opened] at selected
+  | some runs =>
+    obtain ⟨a, b, c, d, read, pin, parts, loaded, flat⟩ := held_domain _ _ _ _ _ _ _ _ opened
+    obtain ⟨_, _, _, _, other, pin', coverage⟩ :=
+      ranked_opening named members admits whole placed places pending composed cut head runs opened
+    have same := Option.some.inj (pin.symm.trans pin')
+    have eq : read = other := congrArg Prod.snd same
+    subst other
+    subst runs
+    simp only [opened, Option.bind_some, all_signed_pieces] at selected
+    refine ⟨a, b, c, d, ranked_places_once _ _ _ _, read, parts, pin, loaded, coverage, ?_, wire, ?_,
+      exact_emission _ _ _ _ _ _ _ _ _ selected⟩
+    · unfold checkedRanked at selected
+      split at selected
+      · exact (charged_delivery order image cursor base side limit bytes none _ encode page
+          ((encoded_delivery encode bytes _ page).mpr ⟨selected, wire⟩)).1
+      · contradiction
+    · simp only [checkedRanked, heap_frontier] at selected
+      split at selected
+      · exact selected
+      · contradiction
+
+theorem selected_controls :
+    let domain := rankedPlaces [3, 1] [1, 2, 4] (· != 4) (· != 3)
+    let issue := fun (side : Nat) (xs : List Nat) =>
+      checkedRanked positionOrder (fun _ => 2) (fun _ => 1) 1 side 2 6 xs
+    domain = [1, 2] ∧
+    openHeld false false [] [] 9 domain
+      (some (9, fun p => if p = 1 then some [[7]] else none)) = none ∧
+    openHeld false false [] [] 9 domain
+      (some (9, fun p => if p = 1 then some [[7]] else some [])) = some [[7]] ∧
+    openHeld (α := Nat) true false [] [] 9 [] (some (9, fun _ => some [])) = none ∧
+    issue 0 [2, 1] = some ([1, 2], none) ∧ issue 2 [2, 1] = some ([1], some 1) ∧
+    issue 2 [1, 1] = none ∧ issue 2 [1, 2, 2] = none ∧
+    issue 2 [] = some ([], none) ∧ issue 6 [] = none ∧
+    issue 2 [2] ≠ issue 2 [1, 2] := by cbv
+
 end RTDB.Query

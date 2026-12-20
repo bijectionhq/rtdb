@@ -6,6 +6,7 @@ use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, Result},
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::Projection;
 use crate::{
@@ -170,6 +171,14 @@ pub struct RankedPosition {
 }
 
 impl RankedPosition {
+    /// Bind the actual work cut or last retained hit after final page accounting.
+    pub(crate) fn binding(&self, generation: [u8; 32], ranking: [u8; 32]) -> [u8; 32] {
+        let mut digest = Sha256::new_with_prefix(b"rtdb.typed-ranked.position\0")
+            .chain_update(generation).chain_update(ranking);
+        bincode::serialize_into(&mut digest, self).expect("a ranked position has a fixed serialization");
+        digest.finalize().into()
+    }
+
     fn rank(&self) -> Rank { Rank { score: self.score, cell: self.cell } }
 }
 
@@ -419,7 +428,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             if cursor.generation != generation {
                 return Err(stale("The ranked cursor names another index generation"));
             }
-            if cursor.ranking != ranking {
+            if cursor.ranking != cursor.position.binding(generation, ranking) {
                 return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking"));
             }
         }
@@ -682,6 +691,15 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         });
         best.retain(|hit| within(&hit.position));
         let mut has_more = self.excluded.as_ref().is_some_and(within);
+        // An exclusive cursor cannot split equal full keys. Check through the
+        // first exclusion before side charges can move the boundary left.
+        if best.windows(2).any(|pair| pair[0] == pair[1])
+            || best.last().zip(self.excluded.as_ref()).is_some_and(|(last, next)| {
+                order.compare_positions(&last.position, next).is_eq()
+            })
+        {
+            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Repeated ranked position"));
+        }
 
         let exceeded = || read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX));
         let remaining = if let Some(cap) = max_page_bytes {
@@ -716,7 +734,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             break position.map(|position| RankedCursor {
                 cut: self.cut,
                 generation: self.generation,
-                ranking: self.ranking,
+                ranking: position.binding(self.generation, self.ranking),
                 position: position.clone(),
             });
         };
@@ -731,14 +749,12 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     /// The page of a read that inspected every posting ranked up to `cut` and none after it. Hits after the cut,
     /// staged ones included, wait for the next page, which resumes at the cut unless this page fills before it.
-    pub fn finish_cut(self, cut: Option<RankedPosition>) -> RankedPage<(Row, R)> {
+    pub fn finish_cut(self, cut: Option<RankedPosition>) -> Result<RankedPage<(Row, R)>> {
         self.finish_bounded(cut, None, None, 0)
-            .expect("unbounded ranked window finish never fails")
     }
 
-    pub fn finish(self) -> RankedPage<(Row, R)> {
+    pub fn finish(self) -> Result<RankedPage<(Row, R)>> {
         self.finish_bounded(None, None, None, 0)
-            .expect("unbounded ranked window finish never fails")
     }
 }
 
@@ -775,7 +791,7 @@ mod tests {
                 window.add(row, &(), *score, &mut Workspace::unlimited()).unwrap();
             }
         }
-        window.finish()
+        window.finish().unwrap()
     }
 
     #[test]
@@ -792,7 +808,7 @@ mod tests {
             ).unwrap();
             window.add_version(&row, &9, F64(1.0), (Version(9), 2), &mut Workspace::unlimited()).unwrap();
             window.add_version(&row, &8, F64(1.0), (Version(8), 3), &mut Workspace::unlimited()).unwrap();
-            window.finish()
+            window.finish().unwrap()
         };
         let first = page(None);
         assert_eq!(first.rows[0].0.1, 8);
@@ -827,7 +843,7 @@ mod tests {
                     window.add(row, &(), F64(1.0), &mut Workspace::unlimited()).unwrap();
                 }
             }
-            (window.finish(), fetched)
+            (window.finish().unwrap(), fetched)
         };
         for hole in [false, true] {
             let mut cursor = None;
@@ -849,12 +865,12 @@ mod tests {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
             derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
+        let position = RankedPosition {
+            table: None, score: F64(2.0), cell: 0, id: b"id".to_vec(), place: b"p".to_vec(),
+            version: Version(7), ordinal: 1, valid_from: 5,
+        };
         let cursor = RankedCursor {
-            cut: Cut::new([1; 16], 9), generation: GENERATION, ranking: RANKING,
-            position: RankedPosition {
-                table: None, score: F64(2.0), cell: 0, id: b"id".to_vec(), place: b"p".to_vec(),
-                version: Version(7), ordinal: 1, valid_from: 5,
-            },
+            cut: Cut::new([1; 16], 9), generation: GENERATION, ranking: position.binding(GENERATION, RANKING), position,
         };
         let captured = RankedWindow::<()>::new(
             RankOrder::Descending, cursor.cut, GENERATION, RANKING, Some(&cursor), &project, 1, footprint.clone(),
@@ -879,7 +895,7 @@ mod tests {
         }
         assert_eq!(tied.page_boundary().unwrap().valid_from, 9);
         assert!(!tied.beyond_page(F64(2.0), b"id", b"p"));
-        let page = tied.finish();
+        let page = tied.finish().unwrap();
         assert_eq!(page.rows[0].0.0.valid.from, 6);
         assert_eq!(page.resume.unwrap().position.valid_from, 6);
     }
@@ -898,7 +914,7 @@ mod tests {
             ).unwrap();
             for (row, rank) in &hits { window.add(row, &(), *rank, &mut Workspace::unlimited()).unwrap(); }
             assert!(window.beyond_page(Rank { score: F64(0.0), cell: 10 }, b"a", b"p") || after.is_some());
-            window.finish()
+            window.finish().unwrap()
         };
         let mut after = None;
         for (id, cell) in [("b", Some(3)), ("c", Some(3)), ("a", None)] {
@@ -927,7 +943,7 @@ mod tests {
                 RankOrder::Spatial, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, limit, footprint.clone(),
             ).unwrap();
             for (row, rank) in &hits { window.add(row, &(), *rank, &mut Workspace::unlimited()).unwrap(); }
-            window.finish_cut(Some(at))
+            window.finish_cut(Some(at)).unwrap()
         };
         let first = page(10, cut(5, "x"), None);
         assert_eq!(first.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), [b"a".to_vec(), b"b".to_vec()]);
@@ -982,7 +998,7 @@ mod tests {
                 order, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 400, footprint.clone(),
             ).unwrap();
             for row in &rows { window.add(row, &(), F64(0.0), &mut Workspace::unlimited()).unwrap(); }
-            assert_eq!(window.finish().rows.len(), kept);
+            assert_eq!(window.finish().unwrap().rows.len(), kept);
         }
     }
 
@@ -1016,7 +1032,7 @@ mod tests {
             // A worse candidate is neither copied nor charged.
             window.add(&wide(50, &project).0, &(), F64(50.0), &mut state).unwrap();
             assert_eq!((state.charged(), state.peak()), (held, held + hit));
-            assert_eq!(window.finish().rows.len(), 2);
+            assert_eq!(window.finish().unwrap().rows.len(), 2);
         }
         let mut window = RankedWindow::new(
             RankOrder::Ascending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &Projection::All, 2, footprint(),
@@ -1039,7 +1055,7 @@ mod tests {
                 crate::query::MAX_FUSE_WINDOW, footprint,
             ).unwrap();
             for n in 0..count { window.add(&row("p", &format!("{n:04}"), 0), &(), F64(1.0), &mut Workspace::unlimited()).unwrap(); }
-            let page = window.finish();
+            let page = window.finish().unwrap();
             assert_eq!(page.rows.len(), 128);
             assert_eq!(page.resume.is_some(), count == 129);
         }
@@ -1168,7 +1184,7 @@ mod tests {
             ).unwrap();
             window.add_version(&late, &(), F64(1.0), (Version(8), 0), &mut Workspace::unlimited()).unwrap();
             window.add_version(&early, &(), F64(1.0), (Version(9), 0), &mut Workspace::unlimited()).unwrap();
-            window.finish()
+            window.finish().unwrap()
         };
         for (order, starts) in [(RankOrder::Ascending, [1, 2]), (RankOrder::Descending, [1, 2]), (RankOrder::Spatial, [2, 1])] {
             let first = page(order, None);
@@ -1210,7 +1226,7 @@ mod tests {
         let one = page(&[&first, &second], None, 3);
         assert_eq!(named(&one), at(&[("b", "z", 0), ("a", "x", 3), ("a", "x", 5)]));
         let cursor = one.resume.clone().expect("rows remain on both owners");
-        assert_eq!((cursor.generation, cursor.ranking), (GENERATION, RANKING), "the cursor binds both component ranks");
+        assert_eq!((cursor.generation, cursor.ranking), (GENERATION, cursor.position.binding(GENERATION, RANKING)), "the cursor binds both component ranks");
         assert_eq!(
             (cursor.position.place.as_slice(), cursor.position.id.as_slice(), cursor.position.valid_from),
             (b"a".as_slice(), b"x".as_slice(), 5),
@@ -1236,7 +1252,7 @@ mod tests {
             for (table, place) in [(&omega, "a"), (&omega, "z"), (&alpha, "z")] {
                 window.add_fused(table, &row(place, "event", 0), table, F64(1.0), &project, |_| false, &mut Workspace::unlimited()).unwrap();
             }
-            window.finish()
+            window.finish().unwrap()
         };
         let first = page(None);
         assert_eq!(first.rows[0].0.1, &alpha);
@@ -1270,7 +1286,7 @@ mod tests {
             let mut first = RankedWindow::new(order, cut, GENERATION, RANKING, None, &project, 1, footprint.clone()).unwrap();
             first.add_version(&next, &(), score, (Version(2), 1), &mut Workspace::unlimited()).unwrap();
             first.add_version(&boundary, &(), score, (Version(3), 1), &mut Workspace::unlimited()).unwrap();
-            let first = first.finish();
+            let first = first.finish().unwrap();
             assert_eq!(first.rows[0].0.0, boundary);
             let cursor = first.resume.as_ref().unwrap();
 
@@ -1279,7 +1295,7 @@ mod tests {
             );
             replay.add_version(&boundary, &(), score, (Version(9), 2), &mut Workspace::unlimited()).unwrap();
             replay.add_version(&next, &(), score, (Version(2), 1), &mut Workspace::unlimited()).unwrap();
-            let replay = replay.finish();
+            let replay = replay.finish().unwrap();
             assert_eq!(replay.rows, [((next, ()), score)]);
             assert!(replay.resume.is_none());
         }
@@ -1401,6 +1417,23 @@ mod tests {
             assert!(window.best.is_empty());
             assert_eq!(window.page_boundary().unwrap().valid_from, -1);
             assert_eq!(window.finish_bounded(None, None, None, 0).unwrap_err().code, crate::errors::READ_PAGE_BYTES);
+        }
+    }
+
+    #[test]
+    fn a_repeated_full_key_cannot_straddle_the_page_or_hide_under_late_charges() {
+        let footprint = ReadFootprint::from(&Predicate {
+            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(),
+            families: Default::default(), valid: crate::filter::ValidSelect::All, filter: None,
+        });
+        let hit = row("p", "a", 0);
+        for limit in [1, 2] {
+            let mut window = RankedWindow::new(RankOrder::Ascending, Cut::new([1; 16], 9),
+                GENERATION, RANKING, None, &Projection::All, limit, footprint.clone()).unwrap();
+            for _ in 0..2 {
+                window.add(&hit, &(), F64(1.0), &mut Workspace::unlimited()).unwrap();
+            }
+            assert_eq!(window.finish().unwrap_err().code, rtdb_index::errors::CORRUPT_SECTION);
         }
     }
 

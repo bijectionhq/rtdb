@@ -698,6 +698,14 @@ entity TypedRead {
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
+    -- Captured text and vector pages bind the effective read scope, erasure fingerprint and database incarnation even if the eligible set has become empty.
+    -- Spatial and fused pages bind the same authority, including each resumed right probe after its pair limit resets.
+    -- The ranking binds the final full position, including score, cell, table, place, id, valid start, version and ordinal.
+    -- Changing that position under the same ranking evidence refuses as an invalid predicate.
+    -- Before trimming for final side charges, repeated full positions in the retained work prefix or across its first exclusion refuse as a corrupt section.
+    -- An equal score alone is not a repeated position.
+    -- Without a work stop a successful terminal page exhausts the eligible suffix.
+    -- A continuing page without a work stop leaves a nonempty suffix strictly after its last hit.
     -- A continuation for the same database with a different cut or index generation returns RankedContinuationStale.
     -- Data Read checks an explicit exact selector against the ranked cursor before routing and carries that refusal with definite non-application.
     -- A cursor from another database or with mismatched query, overlay or ranking evidence is an invalid predicate.
@@ -712,6 +720,9 @@ entity TypedRead {
     -- An untimed text chunk may hydrate the page size plus one first and reapply the page boundary to its tail.
     -- Residual holes still require refill and the full ordered chunk remains certified.
     -- A physical commit slice alone cannot resolve logical start.
+    -- Explicit destinations and qualifying members form one ordered set before structural place admission.
+    -- Each admitted place of a nonempty text probe or exact flat vector scan contributes one logical view, even when the version mask or residual eliminates every posting.
+    -- Missing a required opening refuses before ranking, independently of any hits obtained elsewhere.
     -- Ranked replay requires authority for each admitted place even when its posting ranges are empty.
     -- Each owner contributes by request position before text statistics, hit hydration or vector rescoring.
     -- A point with no answering owner, a missing group or a row from another point refuses the read.
@@ -2273,6 +2284,8 @@ entity ReadWithEpoch {
 -- Partner mutations outside resident left keys or leaving joined pairs, omitted counts, and pagination unchanged stay quiet; eligible matching partner mutations and left mutations over cached join keys repair locally; left mutations introducing uncached join keys trigger bounded refill; and missing before-images, fanout or total-row overflow, incomplete left coverage, or memory bounds fail closed to mandatory rebaseline or honest guard-only fallback without synthesizing continuations.
 -- Paging pairs or fused hits inside a sealed candidate window does not admit a second approximate vector window or remove calibration dependencies.
 -- Approximate vector plans, router-dependent exact fallbacks (`NoActiveRouter`), and fused or joined plans containing approximate vector components never enter bounded top-k maintenance or claim unsupported recall, and wake on router lifecycle and calibration commits.
+-- In a mixed request only internal fusion legs consume full component windows outside the output ceiling.
+-- Each ordinary sibling selects its own byte-bounded prefix before answer recording.
 -- Optional positive `max_page_bytes` on `ReadRequest` and `SealedReadRequest` (`typed.read-page-bytes`) bounds each materialized output page (kept hits plus cursor, footprint, and side metadata) without clamping internal corpus index scanning, returning a valid byte-bounded prefix with exact continuation or refusing `LimitExceeded(PageBytes)` with only the caller's own ceiling before copying an indivisible oversized hit.
 -- On the live and sealed Data routes the same ceiling also bounds the complete encoded ReadPage, including every answer and all attached evidence.
 -- Measure after the last clock witness, before yielding that page, excluding the enclosing reply and transport framing.

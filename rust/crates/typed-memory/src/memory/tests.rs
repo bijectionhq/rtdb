@@ -1281,6 +1281,43 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
 }
 
 #[test]
+fn a_fusion_sibling_cannot_remove_the_ordinary_pages_byte_limit() {
+    use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank}};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let mut def = match definition() { Mutation::Define(def) => def, _ => unreachable!() };
+    def.columns.push(ColumnDef { name: "notes".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    apply(&mut db, 2, vec![Mutation::Define(def)]);
+    apply(&mut db, 3, (1..=4).map(|id| {
+        let Mutation::Put { table, mut row } = put(id, "fox", b"u") else { unreachable!() };
+        row.columns.insert("notes".into(), Term::Value(Value::Utf8("x".repeat(8192))));
+        Mutation::Put { table, row }
+    }).collect());
+    let mut fusion = text();
+    let leg = FuseComponent {
+        project: Projection::Columns(["body".into()].into()), predicate: fusion.predicate.clone(),
+        rank: FuseRank::Text { index: "body".into(), query: "fox".into() }, weight: F64(1.0), staged: Default::default(),
+    };
+    fusion.shape = Shape::Fuse { components: vec![leg.clone(), leg], limit: 1, after: None };
+    let read = |queries: &[Query]| complete(db.read_bounded(queries, None, &ReaderScope::Unrestricted,
+        1 << 22, Some(14 << 10), db.cut().system_time, None)).unwrap();
+    let ordinary = read(&[text()]);
+    let mixed = read(&[text(), fusion, text()]);
+    let Answer::Ranked(expected) = &ordinary.result.answers[0].answer else { unreachable!() };
+    assert_eq!(expected.rows.len(), 1);
+    assert!(expected.resume.is_some());
+    for slot in [0, 2] {
+        let Answer::Ranked(actual) = &mixed.result.answers[slot].answer else { unreachable!() };
+        assert_eq!(actual, expected);
+    }
+    assert_eq!(mixed.result.fuse_inputs[&1].len(), 2);
+    for input in &mixed.result.fuse_inputs[&1] {
+        let Answer::Ranked(page) = &input.answer else { unreachable!() };
+        assert_eq!(page.rows.len(), 4);
+    }
+}
+
+#[test]
 fn repeated_text_legs_share_the_complete_definition_and_keep_the_corpus() {
     use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank}};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -4113,6 +4150,27 @@ fn place_scoped_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, 
         (loud_work.ranked_candidates, loud_work.rows_examined, loud_work.index_entries));
     assert!(quiet_scoped.0.iter().all(|(place, _, _)| place == b"one"));
     assert_eq!(quiet_scoped.0.len(), 2);
+
+    let resume = |cursor: RankedCursor, scope: &ReaderScope| {
+        let mut next = both.clone();
+        match &mut next.shape {
+            Shape::Text { after, .. } | Shape::Vector { after, .. } | Shape::Spatial { after, .. } => *after = Some(cursor),
+            _ => unreachable!(),
+        }
+        complete(loud.read(&[next], Some(loud.head), scope, 1 << 20, Timestamp(3), None))
+    };
+    let mut cursor = loud_scoped.1.clone().unwrap();
+    let next = resume(cursor.clone(), &scoped).unwrap();
+    let (Answer::Ranked(page) | Answer::Nearest { page, .. }) = &next.result.answers[0].answer else { unreachable!() };
+    assert_eq!(page.rows.len(), 1);
+    assert!(page.resume.is_none());
+    let wider = ReaderScope::scoped(LabelScope { read: [b"one".to_vec(), b"absent".to_vec()].into(), write: BTreeSet::new() });
+    assert!(resume(cursor.clone(), &wider).is_err());
+    let absent = ReaderScope::scoped(LabelScope { read: [b"absent".to_vec()].into(), write: BTreeSet::new() });
+    assert!(read(&loud, both.clone(), &absent).0.0.is_empty());
+    assert!(resume(cursor.clone(), &absent).is_err());
+    cursor.position.ordinal ^= 1;
+    assert!(resume(cursor, &scoped).is_err());
 
     let (admitted, admitted_work) = read(&loud, selected(&[b"one"]), &ReaderScope::Unrestricted);
     assert_eq!(loud_scoped.0, admitted.0);

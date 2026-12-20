@@ -1254,7 +1254,7 @@ mod tests {
         for (row, extra) in visible.iter().chain(staged) {
             ranking.add(row, extra, None, &mut Workspace::unlimited())?;
         }
-        let Answer::Nearest { page, served } = ranking.finish() else { panic!("expected nearest answer") };
+        let Answer::Nearest { page, served } = ranking.finish().unwrap() else { panic!("expected nearest answer") };
         Ok((page, served))
     }
 

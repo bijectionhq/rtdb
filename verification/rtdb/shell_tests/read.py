@@ -484,7 +484,7 @@ class ReadShellTests(ShellCase):
              "Self::Fused => valid_from.cmp(&other.valid_from),",
              ("Self::Fused => other.valid_from.cmp(&valid_from),", "Self::Fused => Ordering::Equal,")),
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
-             "if cursor.ranking != ranking {", ("if false {",)),
+             "if cursor.ranking != cursor.position.binding(generation, ranking) {", ("if false {", "if cursor.ranking != ranking {")),
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
              'return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking"));',
              ('return Err(stale("The ranked cursor no longer names this query, staged overlay and ranking"));',)),

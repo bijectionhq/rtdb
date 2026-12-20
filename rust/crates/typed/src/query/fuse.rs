@@ -578,7 +578,8 @@ mod tests {
             Projection::All, limit, (3u8, components, vec![false; 2], ranks))).unwrap();
         use sha2::{Digest, Sha256};
         let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/ranked-cursor/v1\0").chain_update(scope).finalize().into();
-        assert_eq!(picked.resume.unwrap().ranking, digest);
+        let resume = picked.resume.unwrap();
+        assert_eq!(resume.ranking, resume.position.binding([1; 32], digest));
         assert_eq!(picked.rows[0].0.row.0.columns["seller"], Value::Null);
         assert_eq!(exact.peak(), budget.peak());
         assert!(merge(&query, &wide, &mut workspace::Workspace::new(budget.peak() - 1)).is_err());

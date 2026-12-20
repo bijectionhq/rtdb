@@ -1275,4 +1275,51 @@ theorem empty_selection_requires_authority :
     openAdmitted (α := Nat) false 7 [1, 2] (some (7, fun i => if i = 1 then some [] else none)) = none := by
   decide
 
+/-- section_places unions explicit keys and qualifying catalog or registry
+destinations. Only a structural place restriction narrows this set.
+A row label is tested later on each version. -/
+def rankedPlaces (named members : List Nat) (admits whole : Nat → Bool) :=
+  RTDB.Read.Visibility.Primary.nominate (fun a b => decide (a ≤ b))
+    [named.filter whole] [members.filter (fun p => admits p && whole p)]
+
+theorem ranked_place_iff (named members : List Nat) (admits whole : Nat → Bool) (p : Nat) :
+    p ∈ rankedPlaces named members admits whole ↔
+      (p ∈ named ∨ (p ∈ members ∧ admits p = true)) ∧ whole p = true := by
+  rw [rankedPlaces, RTDB.Read.Visibility.Primary.nominated_iff]
+  simp only [List.mem_singleton, exists_eq_left, List.mem_filter, Bool.and_eq_true]
+  simp only [and_assoc, or_and_right]
+
+theorem ranked_places_once (named members : List Nat) (admits whole : Nat → Bool) :
+    (rankedPlaces named members admits whole).Nodup := by
+  have unique (xs : List Nat) :
+      (xs.foldr (fun p ps => ps.insert p) ([] : List Nat)).Nodup := by
+    induction xs with
+    | nil => exact List.nodup_nil
+    | cons p rest ih =>
+      rw [List.foldr_cons]
+      by_cases present : p ∈ rest.foldr (fun q qs => qs.insert q) ([] : List Nat)
+      · rwa [List.insert_of_mem present]
+      · rw [List.insert_of_not_mem present, List.nodup_cons]
+        exact ⟨present, ih⟩
+  unfold rankedPlaces RTDB.Read.Visibility.Primary.nominate
+  exact (List.mergeSort_perm _ _).nodup_iff.mpr (unique _)
+
+/-- The successful view must cover a qualifying place, even if its
+candidate stream is empty or every point fails a later test. -/
+theorem ranked_opening (named members : List Nat) (admits whole : Nat → Bool)
+    (placed places : Bool) (pending composed : List Nat) (cut : Nat)
+    (head : Option (Nat × (Nat → Option (List (List α))))) (runs : List (List α))
+    (ok : openHeld placed places pending composed cut (rankedPlaces named members admits whole) head = some runs) :
+    placed = false ∧ places = false ∧ pending = [] ∧ composed = [] ∧
+    ∃ read, head = some (cut, read) ∧
+      ∀ p, (p ∈ named ∨ (p ∈ members ∧ admits p = true)) → whole p = true →
+        ∃ localRuns, read p = some localRuns ∧ ∀ run ∈ localRuns, run ∈ runs := by
+  obtain ⟨a, b, c, d, read, h, parts, loaded, flat⟩ := held_domain _ _ _ _ _ _ _ _ ok
+  refine ⟨a, b, c, d, read, h, ?_⟩
+  intro p selected allowed
+  apply every_admitted_window cut (rankedPlaces named members admits whole) read runs
+  · rw [admitted_windows, loaded]
+    exact congrArg some flat
+  · exact (ranked_place_iff _ _ _ _ _).mpr ⟨selected, allowed⟩
+
 end RTDB.Read.Sections

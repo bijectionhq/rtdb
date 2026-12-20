@@ -1265,6 +1265,8 @@ The adapter reports `LimitExceeded(ReadRequestBytes)` with the byte limit before
 This contract is advertised as `typed.read-request-bytes`.
 The same byte limit bounds the sealed answer recipe, including its authentication framing, so every recipe issued for an answer fits the replay budget of a Submit.
 `ReadRequest.max_page_bytes` and `SealedReadRequest.max_page_bytes` let callers attach a positive byte ceiling to each materialized output page (rows plus side metadata including cursors, footprints, and ranked metadata) without clamping internal corpus index scanning.
+`evaluate_pages` marks the slots inserted by fusion expansion so that only component inputs bypass this ceiling.
+An ordinary sibling still selects a bounded prefix in `answer_at`, even when the same probe also appears inside fusion.
 Zero `max_page_bytes` is refused `InvalidRequest`.
 When a single indivisible hit or page metadata exceeds `max_page_bytes`, the engine refuses `LimitExceeded(PageBytes)` carrying only the caller's own ceiling before copying the oversized row, without disclosing hidden row sizes.
 The materialized estimates fund selection and early refusal.
@@ -1609,6 +1611,14 @@ An extra stream following the first IPC terminator refuses the payload before it
 
 ### Ranked observations
 
+Hosted `read_typed_at_mode_inner` calls `require_read_owner` before selecting fallback slots, including an empty or fully hidden selection.
+Embedded `read_at` opens the retained basis and uses current erasure and incarnation evidence.
+`answer_at` unions explicit places with admitted destinations from the places index or resolved membership.
+`RankedAccess::scope` restricts structural labels before opening sections and leaves per-version labels for point admission.
+`HeldRanked` borrows that ordered set for an enclosing read or pairs each borrowed place with its successful restricted opening.
+The operation has no second set of owners to synchronize and no empty success hook for ownership.
+A failed opening drops the partial collection.
+An empty text expression needs no posting range, but still goes through admission and cursor validation.
 `HeldRanked::sources` binds each selected place to the same pinned `ReadSections::read` used for statistics and scoring.
 A restricted window outside its selected place refuses even when no posting could prompt a point lookup.
 A flat vector probe takes its place from the selection and a routed cell takes it from its generation scope.
@@ -1632,11 +1642,30 @@ An earlier insertion spends a slot and its own image bytes, so it cannot make a 
 `Query.heldHits` applies the predecessor check before the mask and gives the scorer the entire admitted corpus before cursor exclusion.
 The owner list must come from the pinned selection, including empty windows.
 A repaired file supplies its whole replacement or no opening.
+For captured text and vector reads, `SectionPageCut::ranked_generation` binds the scope fingerprint, erasures and incarnation to the index generation.
+Spatial ranking and fusion carry the same inputs across their ranking and generation fields.
+`RankedPosition::binding` streams the final position and generation into the ranking digest after the last byte trim.
+`join_answer` recomputes this binding when restoring the full right probe limit.
+Changing one ordinal could otherwise skip a tied origin while preserving every query field.
+This digest checks consistency.
+It provides no authentication or evidence of prior delivery.
+Recorded replay still compares the logical row or slice against the assigned predecessor.
+`RankedWindow::finish_bounded` compares adjacent retained positions and the first exclusion before late charges can move the continuation left.
+An equal full key across that boundary would disappear on exclusive resume.
+This costs one linear pass over at most 128 hits or 4096 spatial rows and one exclusion, with constant extra space.
+The heap still holds no image for the excluded key.
 `Query.resume_tail` requires uniqueness at the cursor and uses the sorted split to derive both comparisons.
 `Query.routed_page` uses the strict closed-ceiling exclusion from `Posting.vector_trim` for hit selection alone.
 A recall certificate can preserve a first page while an omitted distance tie changes the next page.
 `Query.regionPage` spends one unit per resolved canonical leaf, ID and place group before the residual, including groups producing zero hits.
 A work cursor requires another group and names the last charged group with the maximal suffix.
+`Read.Sections.rankedPlaces` uses `Visibility.Primary.nominate` to derive unique logical windows independently of replies.
+`Query.selected_emission` joins those openings to `Posting.output_candidates` for every held timeline, then scores the admitted corpus and applies the exclusive position.
+`Query.exact_emission` derives the split for `resume_tail` from the charged width and the adjacent comparison through the first excluded key.
+For an exhaustive exact scan a terminal page therefore contains all remaining hits, including when every hit was filtered.
+A spatial work stop instead follows `Query.region_eval` and may have no hit at all.
+This reasoning assumes the physical place index, registry resolution and opened histories are complete and the score and key encoding preserve the native order.
+An omitted assertion inside an otherwise valid history cannot be distinguished from absence by the heap.
 `Query.held_native_pages` consumes `Read.Sections.held_domain` before applying edits or masks, even for an empty window.
 `Query.signed_heap_page` uses `Posting.output_hydration` to derive the residual pieces from the signed delta of the timeline.
 Ordered, text, vector and spatial point batches pass `require_point_groups` before flattening, including empty groups.

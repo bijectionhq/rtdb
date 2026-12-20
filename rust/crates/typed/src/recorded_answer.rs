@@ -584,7 +584,7 @@ impl RecordedAnswer {
             for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
                 if let Some(rank) = probe.competitive_score(row, &window)? { window.add(row, &(), rank, &mut state)?; }
             }
-            return Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest));
+            return Ok(digest(&Answer::Ranked(window.finish()?))? == Some(self.digest));
         }
         probe.cover();
         for row in additions {
@@ -602,7 +602,7 @@ impl RecordedAnswer {
             last = Some(order);
             if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, &mut state)?; }
         }
-        let page = window.finish_cut(cut.map(|order| probe.region_cut(order)));
+        let page = window.finish_cut(cut.map(|order| probe.region_cut(order)))?;
         Ok(digest(&Answer::Ranked(page))? == Some(self.digest))
     }
 

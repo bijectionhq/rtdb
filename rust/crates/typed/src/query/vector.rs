@@ -247,9 +247,8 @@ impl<R: Clone> VectorRanking<'_, R> {
         }
     }
 
-    pub fn finish(self) -> Answer<(Row, R)> {
+    pub fn finish(self) -> Result<Answer<(Row, R)>> {
         self.finish_bounded(None, None, 0)
-            .expect("unbounded vector finish never fails")
     }
 
     pub(crate) fn finish_bounded(
