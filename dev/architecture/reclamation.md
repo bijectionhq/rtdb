@@ -134,6 +134,14 @@ Concurrent arrivals join the tail and rotation never resurrects a removed name.
 A crash before rotation can repeat service indefinitely, even after a copy lands.
 A landed rotation survives a lost reply and leaves every debt due until independent confirmation and deadline publication.
 
+Split the current pending array around the target at each successful replacement.
+A stale or inaccessible observation can carry the target in a rotated prefix without a new call.
+In that case only the untouched suffix moves ahead of it.
+Charge that length each time, including a delayed matching rotation that lands after healing.
+Tail insertions and repeated registrations add zero, and settlement can only shorten the prefix.
+Thus remaining predecessors plus 16 per landed bypass cannot exceed initial predecessors plus those charges.
+No rank or counter needs storage beyond the ordered row.
+
 Count from fresh scans after earlier observations of the target have drained.
 Assume the target stays registered, every probe of it returns Unsettled, earlier I/O returns, and the configured host port is polled through dispatch.
 Every committed rotation that bypasses it moves at least 16 distinct predecessors behind it.

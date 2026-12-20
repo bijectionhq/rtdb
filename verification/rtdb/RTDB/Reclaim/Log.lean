@@ -273,59 +273,94 @@ theorem fair_retry_samples {run : Run} {p s healed : Nat}
   simp only [retirementAfter, decide_eq_true_eq]
   exact ⟨ha, hb, (observe_retired_iff_both_retired _).mpr ⟨pb.1, pa.2.1, pb.2.2⟩⟩
 
-/-- Project the durable queue around one continuously registered, Unsettled
-address. The two lists are its predecessors and successors, in service order.
-Only a returned budget with a matching CAS prefix counts as a bypass.
-The budget is a horizon. A reached target records its polled port call
-and ends the trace early, discarding the unused rounds.
-A crash before dispatch, lost CAS or unmatched stale prefix earns no turn.
-A lost reply to a landed rotation counts once at the store. -/
-inductive LeaseRounds : List Nat → List Nat → Nat → List Nat → Prop where
-  | stop (ahead behind) : LeaseRounds ahead behind 0 []
-  | interrupted {ahead behind n calls}
-      (rest : LeaseRounds ahead behind n calls) : LeaseRounds ahead behind n calls
-  | append {ahead behind n calls} (id : Nat)
-      (rest : LeaseRounds ahead (behind ++ [id]) n calls) :
-      LeaseRounds ahead behind n calls
-  | settle {ahead behind : List Nat} {n calls} (keep : Nat → Bool)
-      (rest : LeaseRounds (ahead.filter keep) (behind.filter keep) n calls) :
-      LeaseRounds ahead behind n calls
-  | rotate {served ahead behind n calls} (unsettled : Nat → Bool)
+/-- Split the distinct pending row at a continuously registered identity.
+Indices are initial predecessors, successors, final predecessors, committed
+bypasses and newly introduced predecessors. The split is at the winning
+CAS, even if its answer is lost. A retry in place, failed prefix match,
+uncommitted write or restart leaves both lists unchanged (zero steps).
+A crossing can come from an older scan or a non-Unsettled sample. Rotating
+ahead ++ [target] ++ passed to the back puts exactly suffix before ahead. -/
+inductive LeaseRounds : List Nat → List Nat → List Nat → Nat → Nat → Prop where
+  | stop (ahead behind) : LeaseRounds ahead behind ahead 0 0
+  | append {ahead behind finalAhead n debt} (id : Nat)
+      (rest : LeaseRounds ahead (behind ++ [id]) finalAhead n debt) :
+      LeaseRounds ahead behind finalAhead n debt
+  | settle {ahead behind : List Nat} {finalAhead n debt} (keep : Nat → Bool)
+      (rest : LeaseRounds (ahead.filter keep) (behind.filter keep) finalAhead n debt) :
+      LeaseRounds ahead behind finalAhead n debt
+  | rotate {served ahead behind finalAhead n debt} (unsettled : Nat → Bool)
       (full : (List.filter unsettled served).length = 16)
-      (rest : LeaseRounds ahead (behind ++ served) n calls) :
-      LeaseRounds (served ++ ahead) behind (n + 1) calls
-  | dispatch {ahead behind} {unused : Nat} (unsettled : Nat → Bool) (atTime : Nat)
-      (room : (List.filter unsettled ahead).length < 16) :
-      LeaseRounds ahead behind (unused + 1) [atTime]
+      (rest : LeaseRounds ahead (behind ++ served) finalAhead n debt) :
+      LeaseRounds (served ++ ahead) behind finalAhead (n + 1) debt
+  | cross {ahead passed suffix finalAhead : List Nat} {n debt}
+      (rest : LeaseRounds (suffix ++ ahead) passed finalAhead n debt) :
+      LeaseRounds ahead (passed ++ suffix) finalAhead n (suffix.length + debt)
 
-theorem lease_bypass_cost {ahead behind n calls}
-    (steps : LeaseRounds ahead behind n calls) :
-    calls = [] → 16 * n ≤ ahead.length := by
+theorem lease_bypass_cost {ahead behind finalAhead n debt}
+    (steps : LeaseRounds ahead behind finalAhead n debt) :
+    finalAhead.length + 16 * n ≤ ahead.length + debt := by
   induction steps with
   | stop => simp
-  | interrupted _ ih => exact ih
   | append _ _ ih => exact ih
   | settle keep _ ih =>
-    intro missed
-    exact Nat.le_trans (ih missed) (List.length_filter_le keep _)
+    exact Nat.le_trans ih (Nat.add_le_add_right (List.length_filter_le keep _) _)
   | rotate unsettled full _ ih =>
-    intro missed
-    have remaining := ih missed
     have spent := Nat.le_trans (Nat.le_of_eq full.symm) (List.length_filter_le unsettled _)
     rw [List.length_append]
     omega
-  | dispatch => simp
-
-theorem fourth_round_attempt {ahead behind calls : List Nat}
-    (capacity : ahead.length + 1 + behind.length ≤ 64)
-    (steps : LeaseRounds ahead behind 4 calls) :
-    ∃ retry, retry ∈ calls := by
-  by_cases empty : calls = []
-  · have cost := lease_bypass_cost steps empty
+  | cross _ ih =>
+    rw [List.length_append] at ih
     omega
-  · cases calls with
-    | nil => contradiction
-    | cons first rest => exact ⟨first, by simp⟩
+
+private theorem in_budget (ahead tail : List Nat) (target limit : Nat)
+    (room : ahead.length < limit) : target ∈ (ahead ++ target :: tail).take limit := by
+  induction ahead generalizing limit with
+  | nil =>
+    cases limit with
+    | zero => omega
+    | succ n => simp
+  | cons x xs ih =>
+    cases limit with
+    | zero => omega
+    | succ n =>
+      simp only [List.length_cons] at room
+      exact List.mem_cons.mpr (.inr (ih n (by omega)))
+
+/-- The scan spends budget only on Unsettled probes. No target dispatch
+constructor or unused round credit. The tail can be completely unknown. -/
+theorem fourth_round_attempt {ahead behind finalAhead rotations debt}
+    (steps : LeaseRounds ahead behind finalAhead rotations debt)
+    (budget : ahead.length + debt < 16 * (rotations + 1))
+    (eligible : Nat → Bool) (target : Nat) (tail : List Nat) (fresh : eligible target = true) :
+    target ∈ ((finalAhead ++ target :: tail).filter eligible).take 16 := by
+  have cost := lease_bypass_cost steps
+  have bound := List.length_filter_le eligible finalAhead
+  rw [List.filter_append, List.filter_cons_of_pos fresh]
+  exact in_budget _ _ _ _ (by omega)
+
+theorem three_bypasses_suffice {ahead behind finalAhead : List Nat}
+    (capacity : ahead.length + 1 + behind.length ≤ 64)
+    (steps : LeaseRounds ahead behind finalAhead 3 0) :
+    finalAhead.length < 16 := by
+  have := lease_bypass_cost steps
+  omega
+
+/-- Only probes through the target are needed. The installed port must
+actually be polled for each budgeted item in this observed prefix. A
+returned None with no port installed cannot discharge this condition. -/
+def ServicedScan (target start : Nat) (polled : Nat → Nat → Prop) : Prop :=
+  ∃ ahead behind finalAhead rotations debt, ∃ eligible : Nat → Bool,
+    LeaseRounds ahead behind finalAhead rotations debt ∧
+    ahead.length + debt < 16 * (rotations + 1) ∧
+    eligible target = true ∧
+    ∀ id ∈ ((finalAhead ++ [target]).filter eligible).take 16,
+      ∃ retry, start ≤ retry ∧ polled id retry
+
+theorem ServicedScan.attempt {target start : Nat} {polled : Nat → Nat → Prop}
+    (scan : ServicedScan target start polled) :
+    ∃ retry, start ≤ retry ∧ polled target retry := by
+  obtain ⟨_, _, _, _, _, eligible, steps, budget, fresh, polls⟩ := scan
+  exact polls target (fourth_round_attempt steps budget eligible target [] fresh)
 
 /-- Prefix replay after cancellation, or sorting the row on each read,
 leaves the seventeenth address out on every invocation. -/
@@ -349,25 +384,22 @@ theorem scheduled_retry_samples {run : Run} {p s healed : Nat}
     (seen : observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
     (hp : p ≤ healed) (hs : s ≤ healed)
     (clean : ∀ t, healed ≤ t → (run.h t).damaged = false)
-    (ahead behind calls : Nat → List Nat) (polled : Nat → Prop)
-    (observed : ∀ start retry, retry ∈ calls start → start ≤ retry ∧ polled retry)
+    (target : Nat) (polled : Nat → Nat → Prop)
     (scans : ∀ t, healed ≤ t → Copy (run.h t).secondary (run.h t).primary →
       ∀ start, t ≤ start →
         (∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) ∨
-        ((ahead start).length + 1 + (behind start).length ≤ 64 ∧
-          LeaseRounds (ahead start) (behind start) 4 (calls start)))
+        ServicedScan target start polled)
     (service : ∀ t, healed ≤ t → Copy (run.h t).secondary (run.h t).primary →
-      ∃ start, t ≤ start ∧ ∀ retry, start ≤ retry → polled retry →
+      ∃ start, t ≤ start ∧ ∀ retry, start ≤ retry → polled target retry →
         (∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) ∨
         ∃ u, retry ≤ u ∧ Followed run retry u) :
     ∃ done, ∀ a b, done ≤ a → done ≤ b → retirementAfter run done (some (a, b)) := by
   apply fair_retry_samples seen hp hs clean
   intro t ht lag
   obtain ⟨start, afterLag, responsive⟩ := service t ht lag
-  rcases scans t ht lag start afterLag with moved | ⟨cap, window⟩
+  rcases scans t ht lag start afterLag with moved | window
   · exact moved
-  obtain ⟨retry, called⟩ := fourth_round_attempt cap window
-  obtain ⟨afterStart, actual⟩ := observed start retry called
+  obtain ⟨retry, afterStart, actual⟩ := window.attempt
   rcases responsive retry afterStart actual with moved | ⟨u, landed, followed⟩
   · exact moved
   have later := Nat.le_trans afterLag afterStart

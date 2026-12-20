@@ -253,6 +253,10 @@ rule EraseFrameDestruction {
     -- With fresh continuously Unsettled observations and a polled reconciliation port, each committed bypass moves at least 16 predecessors behind the target.
     -- At most three such bypasses precede dispatch in the next serviced scan, even with tail arrivals and removals.
     -- Failed writes, stale prefix mismatches and interruption before dispatch or rotation offer no such service credit.
+    -- A landed rotation survives a lost answer and counts once in storage order.
+    -- A crossing of a skipped target adds the unrotated suffix length to its predecessor count.
+    -- With r committed bypasses, initial rank h (zero based) and cumulative crossing cost d, h + d < 16 * (r + 1) suffices for selection on a fresh Unsettled scan.
+    -- The scan must reach that budget with an installed port for selection to yield a poll.
     -- Record the actual polled calls independently of provider outcomes.
     -- An eventual response condition on those calls gives no progress without continued scan service.
     -- Only a fresh positive regional observation after follow can replace the pending identity with a witnessed lease deadline.

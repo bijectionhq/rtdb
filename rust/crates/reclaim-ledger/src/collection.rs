@@ -4134,6 +4134,35 @@ mod tests {
     }
 
     #[test]
+    fn only_landed_rotations_survive_reopening_the_lease_row() {
+        let ids = (1..=64).map(Uuid::from_u128).collect::<Vec<_>>();
+        let mut row = RetiredKeyLeases { sealed: false, pending_segments: ids.clone(), entries: Vec::new() };
+        let budget = rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS;
+        let mut stored = serde_json::to_vec(&row).unwrap();
+        for _ in 0..4 {
+            row = RetiredKeyLeases::decode(&stored).unwrap();
+            assert_eq!(&row.pending_segments[..budget], &ids[..budget]);
+            row.rotate_served_prefix(&ids[..budget]);
+            // Process lost after the calls return, before replacement.
+        }
+        for served in ids[..48].chunks_exact(budget) {
+            row = RetiredKeyLeases::decode(&stored).unwrap();
+            row.rotate_served_prefix(served);
+            stored = serde_json::to_vec(&row).unwrap();
+        }
+        row = RetiredKeyLeases::decode(&stored).unwrap();
+        assert_eq!(&row.pending_segments[..budget], &ids[48..]);
+
+        // The last name is inaccessible. Sixteen others return, so
+        // the scanned prefix includes that name without a call to it.
+        let crossed = row.pending_segments[..=budget].to_vec();
+        row.rotate_served_prefix(&crossed);
+        assert_eq!(row.pending_segments[62], ids[63]);
+        assert!(!row.pending_segments[..budget].contains(&ids[63]));
+        assert_eq!(row.pending_segments.len(), 64);
+    }
+
+    #[test]
     fn concurrent_lease_rotation_rechecks_the_served_prefix_and_preserves_arrivals() {
         let ids = (1..=49).map(Uuid::from_u128).collect::<Vec<_>>();
         let mut leases = RetiredKeyLeases { sealed: false, pending_segments: ids[..48].to_vec(), entries: Vec::new() };
