@@ -70,9 +70,8 @@ struct MemoryKeyTombstones(Arc<logkeeper_testkit::MemorySegmentKeys>);
 impl SegmentKeyReconciliation for MemoryKeyTombstones {
     fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> BoxFuture<'_, KeyTombstone> {
         Box::pin(async move {
-            use logkeeper_contract::{SegmentKeyError, SegmentKeys};
-            let db = DbRef { db, cell: scope().cell, pool: scope().pool };
-            if matches!(self.0.get(&db, segment).await, Err(SegmentKeyError::Punctured)) {
+            use logkeeper_contract::{SegmentKeyRetirement, SegmentKeys};
+            if matches!(self.0.observe_retirement(&scope().pool.domain, db, segment).await, Ok(SegmentKeyRetirement::Retired)) {
                 KeyTombstone::Retired
             } else {
                 KeyTombstone::Pending
@@ -81,11 +80,7 @@ impl SegmentKeyReconciliation for MemoryKeyTombstones {
     }
 
     fn unretired(&self, db: logkeeper_contract::DbId) -> BoxFuture<'_, Result<Vec<SegmentId>>> {
-        Box::pin(async move {
-            use logkeeper_contract::SegmentKeys;
-            let listed = self.0.list(db).await.map_err(|_| rtdb_log::log_error(Refusal::Unreachable))?;
-            Ok(listed.into_iter().map(|key| key.segment).collect())
-        })
+        Box::pin(async move { Ok(self.0.unretired(db)) })
     }
 }
 
@@ -748,6 +743,78 @@ async fn a_committed_parked_checkpoint_reads_only_under_its_exact_quorum_fence()
     assert_eq!(handle.probe_parked_retirement(&invalid).await.unwrap_err(), Refusal::InvalidBasis);
 }
 
+/// Delay delivery of the actual Live observation until the primary, or
+/// both regions, have retired the same key used by MemoryLog::read_sealed.
+struct RacingDelete {
+    keys: Arc<logkeeper_testkit::MemorySegmentKeys>,
+    db: DbRef,
+    id: SegmentId,
+    follow: bool,
+}
+
+impl logkeeper_contract::SegmentKeys for RacingDelete {
+    fn observe_retirement<'a>(
+        &'a self, domain: &'a logkeeper_contract::DomainId, db: logkeeper_contract::DbId, id: SegmentId,
+    ) -> BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKeyRetirement, logkeeper_contract::SegmentKeyObservationError>> {
+        use logkeeper_contract::{SegmentKeyRetirement, SegmentKeys};
+        Box::pin(async move {
+            assert_eq!((domain, db, id), (&self.db.pool.domain, self.db.db, self.id));
+            let seen = self.keys.observe_retirement(domain, db, id).await?;
+            if seen == SegmentKeyRetirement::Present {
+                self.keys.mark_unsettled_retirement(&self.db, id);
+                if self.follow { self.keys.delete(&self.db, id).await.unwrap(); }
+            }
+            Ok(seen)
+        })
+    }
+
+    fn create<'a>(&'a self, _: &'a DbRef, _: SegmentId, _: HeadVersion, _: &'a logkeeper_contract::Key32)
+        -> BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> { panic!("probe created a key") }
+    fn get<'a>(&'a self, _: &'a DbRef, _: SegmentId)
+        -> BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKey, logkeeper_contract::SegmentKeyError>> { panic!("probe renewed a lease") }
+    fn delete<'a>(&'a self, _: &'a DbRef, _: SegmentId)
+        -> BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> { panic!("probe deleted a key") }
+    fn list<'a>(&'a self, _: logkeeper_contract::DbId)
+        -> BoxFuture<'a, std::result::Result<Vec<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> { panic!("probe listed keys") }
+}
+
+#[tokio::test]
+async fn sealed_read_racing_a_parked_delete_needs_the_secondary() {
+    use rtdb_log::{SegmentKeyState, SegmentRetirementProbe};
+    for (follow, injected) in [
+        (false, None), (true, None), (true, Some(Refusal::Lapsed)), (true, Some(Refusal::Trimmed { base: Lsn(2) })),
+    ] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, cold) = born(&cell, &log).await;
+        let parked = parked_with_two_rows(&cell, &handle, cold).await;
+        let cp = parked.value.checkpoint().unwrap();
+        let (keys, verifier) = log.roles();
+        let id = cp.genesis().id();
+        let raced = Arc::new(RacingDelete { keys: keys.clone(), db: cp.db.clone(), id, follow });
+        let reads = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+        if let Some(reason) = injected {
+            reads.inject(LogCall::Read, WriteError::Definite(reason));
+        }
+        let probe = rtdb_log::PoolLog::over(
+            rtdb_effects::system::monotonic(), reads.clone(), raced, verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope(),
+        ).database(DATABASE);
+        let result = probe.probe_parked_retirement(cp).await;
+        assert_eq!(reads.pending(LogCall::Read), 0);
+        if follow {
+            assert!(matches!(result, Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(s) })) if s.id == id));
+        } else {
+            assert_eq!(result, Err(Refusal::Unreachable));
+            assert_eq!(handle.segment_key_state(&cp.db, id).await, SegmentKeyState::Unsettled);
+            assert!(handle.confirm_tombstoned_segment_drop(id).await.unwrap().is_none());
+            assert!(MemoryKeyTombstones(keys.clone()).unretired(cp.db.db).await.unwrap().contains(&id));
+            logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &cp.db, id).await.unwrap();
+            assert!(matches!(probe.probe_parked_retirement(cp).await,
+                Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(s) })) if s.id == id));
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_parked_probe_propagates_failed_sealed_reads() {
     use rtdb_log::{SegmentKeyState, SegmentRetirementProbe};
@@ -762,6 +829,20 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     for refusal in [Refusal::Fenced, Refusal::Unreachable] {
         faults.inject(LogCall::Read, WriteError::Definite(refusal.clone()));
         assert_eq!(handle.probe_parked_retirement(checkpoint).await.unwrap_err(), refusal);
+    }
+    for refusal in [Refusal::Punctured, Refusal::NotFound] {
+        faults.inject(LogCall::Read, WriteError::Definite(refusal));
+        assert_eq!(handle.probe_parked_retirement(checkpoint).await, Err(Refusal::Unreachable));
+        assert_eq!(faults.pending(LogCall::Read), 0);
+    }
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
+    assert_eq!(handle.probe_parked_retirement(checkpoint).await, Err(Refusal::Busy));
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Trimmed { base: checkpoint.genesis().base }));
+    assert_eq!(handle.probe_parked_retirement(checkpoint).await, Err(Refusal::Corrupted));
+    for refusal in [Refusal::Lapsed, Refusal::Trimmed { base: Lsn(checkpoint.genesis().base.0 + 1) }] {
+        faults.inject(LogCall::Read, WriteError::Definite(refusal));
+        assert!(matches!(handle.probe_parked_retirement(checkpoint).await,
+            Ok(Some(SegmentRetirementProbe::Undropped { key: SegmentKeyState::Live, .. }))));
     }
     // Missing genesis while K_S is still live must NOT report Tombstoned; it stays Unresolved with Live key.
     faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));

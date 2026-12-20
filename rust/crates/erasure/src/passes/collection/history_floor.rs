@@ -31,25 +31,10 @@ impl ByReachability {
         if !root_serves_pruned_floor(&root, &catalog, at, raised.time).await? || meta.fork_edge().is_some() {
             return Ok(true);
         }
-        if let Some(checkpoint) = head.value.checkpoint() {
+        let barrier = if let Some(checkpoint) = head.value.checkpoint() {
             match log.probe_parked_retirement(checkpoint).await.map_err(rtdb_log::log_error)? {
-                None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {}
-                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(mut current) }) => {
-                    while matches!(current.genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. }) {
-                        match log.probe_predecessor_retirement(&current).await.map_err(rtdb_log::log_error)? {
-                            None | Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => break,
-                            Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
-                                current = older;
-                            }
-                            Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(true),
-                            Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
-                                return Err(rtdb_log::log_error(
-                                    rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref()),
-                                ));
-                            }
-                        }
-                    }
-                }
+                None => None,
+                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => Some(checkpoint),
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(true),
                 Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
                     return Err(rtdb_log::log_error(
@@ -57,9 +42,22 @@ impl ByReachability {
                     ));
                 }
             }
-        }
+        } else {
+            None
+        };
         let records = CollectionRecords::new(store);
-        Ok(!records.outstanding_segment_drops(db).await?.is_empty()
+        let retirements = records.segment_retirements(db).await?;
+        if let Some(checkpoint) = barrier {
+            // A header commits to its predecessor by digest only. Even
+            // a readable genesis can end at another parked checkpoint.
+            let header = checkpoint.genesis();
+            if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                &retirements, Uuid::from_u128(header.id().0), header.base.0, checkpoint.through.0,
+            ) {
+                return Ok(true);
+            }
+        }
+        Ok(retirements.iter().any(|(_, row)| !matches!(row.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)))
             || !records.retired_key_leases(db).await?.pending_segments.is_empty()
             || records.key_sweep_cursor(db).await?.is_some())
     }

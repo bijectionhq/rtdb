@@ -477,101 +477,9 @@ mod tests {
         assert_eq!(unreachable.code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
 
-    type ScriptedObservation = std::result::Result<
-        logkeeper_contract::SegmentKeyRetirement,
-        logkeeper_contract::SegmentKeyObservationError,
-    >;
-
-    struct ScriptedSegmentKeys {
-        inner: Arc<dyn logkeeper_contract::SegmentKeys>,
-        get_outcomes: std::sync::Mutex<std::collections::VecDeque<Option<logkeeper_contract::SegmentKeyError>>>,
-        observe_outcomes: std::sync::Mutex<std::collections::VecDeque<Option<ScriptedObservation>>>,
-    }
-
-    impl ScriptedSegmentKeys {
-        fn new(inner: Arc<dyn logkeeper_contract::SegmentKeys>) -> Self {
-            Self {
-                inner,
-                get_outcomes: std::sync::Mutex::new(std::collections::VecDeque::new()),
-                observe_outcomes: std::sync::Mutex::new(std::collections::VecDeque::new()),
-            }
-        }
-
-        fn push_get(&self, outcome: Option<logkeeper_contract::SegmentKeyError>) {
-            self.get_outcomes.lock().unwrap().push_back(outcome);
-        }
-
-        #[allow(dead_code)]
-        fn push_observe(&self, outcome: Option<ScriptedObservation>) {
-            self.observe_outcomes.lock().unwrap().push_back(outcome);
-        }
-    }
-
-    impl logkeeper_contract::SegmentKeys for ScriptedSegmentKeys {
-        fn create<'a>(
-            &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
-            expected: HeadVersion, key: &'a logkeeper_contract::Key32,
-        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
-            self.inner.create(db, segment, expected, key)
-        }
-
-        fn get<'a>(
-            &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
-        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKey, logkeeper_contract::SegmentKeyError>> {
-            if let Some(Some(error)) = self.get_outcomes.lock().unwrap().pop_front() {
-                return Box::pin(async move { Err(error) });
-            }
-            self.inner.get(db, segment)
-        }
-
-        fn delete<'a>(
-            &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
-        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
-            self.inner.delete(db, segment)
-        }
-
-        fn observe_retirement<'a>(
-            &'a self, domain: &'a logkeeper_contract::DomainId, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
-        ) -> logkeeper_contract::BoxFuture<'a, ScriptedObservation> {
-            use logkeeper_contract::{SegmentKeyError, SegmentKeyObservationError, SegmentKeyRetirement};
-
-            if let Some(scripted) = self.observe_outcomes.lock().unwrap().pop_front() {
-                if let Some(outcome) = scripted {
-                    return Box::pin(async move { outcome });
-                }
-                return self.inner.observe_retirement(domain, db, segment);
-            }
-            if let Some(legacy) = self.get_outcomes.lock().unwrap().pop_front() {
-                if let Some(error) = legacy {
-                    let mapped = match error {
-                        SegmentKeyError::Punctured => Ok(SegmentKeyRetirement::Retired),
-                        SegmentKeyError::NotFound => Ok(SegmentKeyRetirement::Absent),
-                        SegmentKeyError::Conflict => Err(SegmentKeyObservationError::Conflict),
-                        SegmentKeyError::Unavailable(m) => Err(SegmentKeyObservationError::Unavailable(m)),
-                        SegmentKeyError::Busy(m) => Err(SegmentKeyObservationError::Retry(m)),
-                        SegmentKeyError::Corrupt(m) => Err(SegmentKeyObservationError::Corrupt(m)),
-                        SegmentKeyError::Invalid(m) => Err(SegmentKeyObservationError::Invalid(m)),
-                        SegmentKeyError::Denied { operation, object } => {
-                            Err(SegmentKeyObservationError::Denied { operation, object })
-                        }
-                    };
-                    return Box::pin(async move { mapped });
-                }
-                return self.inner.observe_retirement(domain, db, segment);
-            }
-            self.inner.observe_retirement(domain, db, segment)
-        }
-
-        fn list<'a>(
-            &'a self, db: logkeeper_contract::DbId,
-        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
-            self.inner.list(db)
-        }
-    }
-
     #[tokio::test]
     async fn below_root_retirement_records_outstanding_work_on_missing_genesis_outage_missing_key_and_out_of_order_drop() {
-        use logkeeper_contract::SegmentKeyError;
+        use logkeeper_contract::{SegmentKeyObservationError, SegmentKeyRetirement};
         use logkeeper_testkit::{FaultLog, LogCall};
         use rtdb_reclaim_ledger::collection::SegmentRetirementState;
 
@@ -583,7 +491,7 @@ mod tests {
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
         let faults = Arc::new(FaultLog::new(inner));
-        let keys = Arc::new(ScriptedSegmentKeys::new(world.lock().unwrap().segment_keys()));
+        let keys = world.lock().unwrap().segment_keys();
         let log = PoolLog::over(
             rtdb_effects::system::monotonic(),
             Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
@@ -600,17 +508,7 @@ mod tests {
         let (third, _w3) = wake_as(&log, second.version).await;
         let s3 = third.value.segment().unwrap();
 
-        // H2 (concurrent tombstone race): first key check sees Live, predecessor returns Punctured,
-        // recheck sees Tombstoned -> resolves cleanly with no tail and no Pending record.
-        keys.push_get(None);
-        keys.push_get(Some(SegmentKeyError::Punctured));
-        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
-        let (root, tail) = walk(&log, store.as_ref(), &s2).await.unwrap();
-        assert_eq!(root, birth);
-        assert!(tail.is_empty());
         let records = CollectionRecords::new(store.as_ref());
-        assert!(records.outstanding_segment_drops(db).await.unwrap().is_empty());
-
         // H1 (F13-P7-8): K_{S1} still Live while predecessor returns NotFound -> does not silently
         // break; records durable Pending retirement work and lets covered-root recovery succeed.
         faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
@@ -626,7 +524,7 @@ mod tests {
         // keeps tail empty so open_writer does not fail reading S1, and records Pending work.
         let store_inaccessible = rtdb_unit_store::memory::writer();
         rtdb_fold_persisted::durable_roots::put_birth_root(store_inaccessible.as_ref(), db, &birth, None).await.unwrap();
-        keys.push_get(Some(SegmentKeyError::Unavailable("key home down".into())));
+        keys.set_observe_override(log.db.db, s1.id, Some(Err(SegmentKeyObservationError::Unavailable("key home down".into()))));
         let (root, tail) = walk(&log, store_inaccessible.as_ref(), &s2).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
@@ -637,13 +535,15 @@ mod tests {
         // H5 (Missing key = NotFound, never Tombstoned): records Pending work instead of treating absent as retired.
         let store_missing = rtdb_unit_store::memory::writer();
         rtdb_fold_persisted::durable_roots::put_birth_root(store_missing.as_ref(), db, &birth, None).await.unwrap();
-        keys.push_get(Some(SegmentKeyError::NotFound));
+        keys.set_observe_override(log.db.db, s1.id, Some(Ok(SegmentKeyRetirement::Absent)));
         let (root, tail) = walk(&log, store_missing.as_ref(), &s2).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
         let pending = CollectionRecords::new(store_missing.as_ref()).outstanding_segment_drops(db).await.unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].0, Uuid::from_u128(s1.id.0));
+
+        keys.set_observe_override(log.db.db, s1.id, None);
 
         // H3 (Out-of-order drop, C15-11(a)): K_{S2} tombstoned while S2's genesis is still readable
         // and K_{S1} is still Live -> walks past S2, keeps tail empty/contiguous, records S1 Pending.
@@ -748,6 +648,11 @@ mod tests {
         let (root, tail) = walk(&log_q, store.as_ref(), &s3).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
+        let rows = records.segment_retirements(db).await.unwrap();
+        assert!(!rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+            &rows, Uuid::from_u128(s2.id.0), s2.genesis.base.0, s3.genesis.predecessor_end().0,
+        ));
+        assert!(mem_keys.has_live(s1.id));
         assert_eq!(counted_keys.counts.get("list"), lists_before, "recovery must not scan key home on the serving path");
         assert_eq!(counted_keys.counts.get("get"), 0, "retirement observation must not call SegmentKeys::get");
     }

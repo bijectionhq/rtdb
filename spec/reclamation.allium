@@ -123,9 +123,11 @@ entity SegmentRetirement {
     -- A withdrawn extent blocks collection until fresh admission.
     -- Without coverage or after a definite refusal, reconciliation can only follow an already observed tombstone at the exact segment key object.
     -- A missing key object, keeper refusal or wrapping key failure supplies no tombstone evidence.
-    -- Writer failover recovery and parked-segment retirement share one four-way key state (Live, Missing, Inaccessible, Tombstoned) and one probe outcome (Tombstoned, Undropped, Unresolved).
+    -- Writer failover recovery and parked-segment retirement share one five-way key state (Live, Missing, Unsettled, Inaccessible, Tombstoned) and one probe outcome (Tombstoned, Undropped, Unresolved).
     -- Only a positively observed key-home tombstone (Tombstoned) proves retirement.
-    -- When keepers return NotFound, Punctured, Unreachable, Busy or no predecessor after a non-tombstoned key check, the probe rechecks the key home so a concurrent tombstone settles cleanly instead of leaving stale work or failing closed.
+    -- The key observation follows the description attempt, including NotFound, Punctured, Lapsed, Unreachable, Busy or no predecessor.
+    -- A live parked read racing retirement needs a new key observation even on a cached page or advancing trim, as well as after Punctured, NotFound or Lapsed.
+    -- A retired key settles only that segment and supplies no predecessor link.
     -- When a covered predecessor is positively tombstoned and keepers still describe its genesis, recovery continues walking older predecessors without splicing past the gap, recording any older unretired segment durably as outstanding work.
     -- When a covered predecessor or parked segment is missing, inaccessible or undescribed without a positive tombstone, recovery records durable outstanding work in SegmentRetirement (without registering a drop sender) and proceeds on the covering root instead of blocking recovery.
     -- Live retries and pending drop sweeps process SegmentRetirement rows oldest-first by extent, stop live retries behind an unsettled older segment, and require a registered drop sender before bypassing pre-drop preparation.

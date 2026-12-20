@@ -279,6 +279,43 @@ theorem every_reader_expired {primary secondary : Bool} {previous upper duration
 
 open Logkeeper.KeyHome
 
+/-- The final pair of successful reads for this path, after the keeper
+answer. A fresh primary recheck may follow the secondary. An interrupted
+observation, damaged replica or pre-answer sample cannot settle the probe. -/
+def retirementAfter (run : Run) (answer : Nat) : Option (Nat × Nat) → Prop
+  | none => False
+  | some (p, s) => answer ≤ p ∧ answer ≤ s ∧
+      observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .retired
+
+example (run : Run) (answer : Nat) : ¬ retirementAfter run answer none := by
+  simp [retirementAfter]
+
+theorem retirement_after_read {run : Run} {answer p s : Nat}
+    (seen : retirementAfter run answer (some (p, s))) :
+    answer ≤ p ∧ answer ≤ s ∧ (run.h p).primary = .retired ∧
+      bothBucketsRetired (run.h s) = true := by
+  obtain ⟨hp, hs, pair⟩ := seen
+  obtain ⟨clean, primary, secondary⟩ := (observe_retired_iff_both_retired _).mp pair
+  exact ⟨hp, hs, primary, (bothBucketsRetired_iff _).mpr
+    ⟨clean, run.secondary_retired_implies_primary_retired s secondary, secondary⟩⟩
+
+/-- A delayed primary refusal cannot release a still-live secondary. -/
+theorem partial_probe_waits {run : Run} {answer p s : Nat}
+    (partialCopy : (run.h s).secondary ≠ .retired) :
+    ¬ retirementAfter run answer (some (p, s)) := by
+  intro seen
+  exact partialCopy ((bothBucketsRetired_iff _).mp (retirement_after_read seen).2.2.2).2.2
+
+/-- The journal check consumes the ordered authenticated links through the
+barrier. Settling just the parked head cannot hide an older empty segment. -/
+theorem parked_skip_covers_older {pred : Nat → Option Nat} {parent head : Nat}
+    {full journal : List Nat} {settled : Nat → Bool}
+    (walk : reaches pred parent head full) (tile : reaches pred parent head journal)
+    (closed : (head :: journal).all settled = true) :
+    ∀ id ∈ head :: full, settled id = true := by
+  rw [same_walk walk tile]
+  exact List.all_eq_true.mp closed
+
 /-- One entry of the expansion of a sealed SwapIntent. The digest also binds
 completed puncturing passes. Identifiers stand for their full encodings. -/
 structure Target where

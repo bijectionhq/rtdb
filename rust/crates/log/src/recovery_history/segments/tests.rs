@@ -243,6 +243,18 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
     let fixture = ClosedFixture::new();
     let archive = Arc::new(Archive(MemoryRegisters::new()));
 
+    for (third, expected) in [(None, Refusal::Unreachable), (Some(SegRefusal::Busy), Refusal::Busy)] {
+        let mut replies = std::collections::HashMap::from([
+            (KeeperId(1), SegRefusal::Fenced), (KeeperId(2), SegRefusal::Fenced),
+        ]);
+        if let Some(reply) = third { replies.insert(KeeperId(3), reply); }
+        let shipper = SegmentShipper::new(Arc::new(RefusingKeeperPort { replies }), RecoveryHistory::new(archive.clone()));
+        let error = shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
+        assert_eq!(error.code, crate::log_error(expected).code);
+        let manifest = SegmentKeys::new(fixture.segment.db(), fixture.segment.id).manifest().unwrap();
+        assert!(archive.get(manifest.as_str()).await.unwrap().is_none());
+    }
+
     // Uneven trim replies report Trimmed (mapped to REFUSED_NOT_FOUND / refusal) rather than Unreachable.
     let trimmed_port = Arc::new(RefusingKeeperPort {
         replies: [

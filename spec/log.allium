@@ -370,7 +370,8 @@ entity LogTier {
 -- A seated writer can ship a fenced predecessor's original ciphertext.
 -- The installed successor's verified quorum fence binds the end and the full ciphertext chain.
 -- Recovery shipping publishes the manifest only after every chain-checked chunk is durable.
--- Recovery shipping checks both segment and successor geneses under the verifier's replication policy, and classifies keeper read refusals (PlainRootMismatch as Corrupted, quorum NotInScope, quorum Punctured, minimum Trimmed base, quorum NotFound) without masking them as Unreachable.
+-- Recovery shipping checks both segment and successor geneses under the verifier's replication policy, and classifies keeper read refusals (PlainRootMismatch as Corrupted, Busy, quorum NotInScope, minimum advancing Trimmed base, quorum NotFound) without masking them as Unreachable.
+-- A ciphertext shipper has no key-home observation and retries a keeper tombstone quorum as Unreachable.
 -- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
 -- Its selected annex commits the predecessor and the immutable incident in the same End that retains the fenced checkpoint and last genesis.
 -- A shorter prefix, missing held seal or other chain cannot authorize that transition.
@@ -383,7 +384,7 @@ entity LogTier {
 -- Successor-readable history (Phase 7 lane 09): a missing keeper slot (`NotFound`) on any segment or a punctured active segment (`newer == 0`) never guesses `Trimmed`; only a fenced predecessor whose key `K_S` is tombstoned (`Punctured`) advances to its successor's base, and callers still require a verified covering published root.
 -- A parked segment (`probe_parked_retirement`) and a below-root predecessor (`probe_predecessor_retirement` / `walk_through`) share one domain-scoped five-way key state (`SegmentKeyState`: `Live`, `Missing`, `Unsettled`, `Inaccessible`, `Tombstoned`) backed by Logkeeper's read-only `SegmentKeys::observe_retirement(domain, db, segment)` and one unified `SegmentRetirementProbe` (`Tombstoned`, `Undropped`, `Unresolved`).
 -- Only `SegmentKeyState::Tombstoned` (`SegmentKeyRetirement::Retired`, proving both key-home replicas hold the canonical tombstone without unwrapping `K_S`, validating a caller pool, or consulting/renewing any lease) proves regional retirement.
--- A one-region partial tombstone (`SegmentKeyState::Unsettled`), absence (`SegmentKeyState::Missing`), still-present live key across any pool in the domain (`SegmentKeyState::Live`), or key-home outage/denial/conflict/corruption/divergence/cross-domain refusal (`SegmentKeyState::Inaccessible`) never proves retirement; keeper silence or puncture triggers a key-home recheck for concurrent tombstones, and any non-tombstoned covered segment records durable `SegmentRetirement::Pending` work so covered-root recovery proceeds without losing the retirement obligation.
+-- A one-region partial tombstone (`SegmentKeyState::Unsettled`), absence (`SegmentKeyState::Missing`), still-present live key across any pool in the domain (`SegmentKeyState::Live`), or key-home outage/denial/conflict/corruption/divergence/cross-domain refusal (`SegmentKeyState::Inaccessible`) never proves retirement; the probe observes the exact key after the description attempt, and any non-tombstoned covered segment records durable `SegmentRetirement::Pending` work so covered-root recovery proceeds without losing the retirement obligation.
 -- Observing `SegmentKeyState::Tombstoned` proves key-home storage retirement only; downstream erasure claims still enforce rate-inflated `L_KEY` lease lapse after regional tombstone confirmation.
 -- Recovery predecessor walks map a missing or punctured required predecessor above the newest root to `rtdb/genesis-missing`, never `rtdb/unknown-database`.
 
@@ -1004,7 +1005,11 @@ invariant DeclaredLossCoversSuffix {
 -- A reader, recovering writer or retirement walk verifies continuity across a pool move by cell, domain, database and feed identity, checking each writer binding in its own pool and the prior fence against its own members.
 -- Every residual send requires the same head observation including the register tag, birth, restore evidence, cut and writer epoch even if the hot segment did not change.
 -- A destructive walk consumes every authenticated link exactly once through the barrier parent and requires keeper puncture or quorum absence at the tombstoned barrier.
--- Logkeeper's reader decides a tombstone quorum once, by the key home's Settlement verdict (`law::tombstone_cause`), and RTDB never asks the key home again.
+-- Logkeeper's reader decides a tombstone quorum once, by the key home's Settlement verdict (`law::tombstone_cause`), for history reads.
+-- Disposal independently samples the exact key again after a live parked read returns a page, advancing trim, Punctured, Lapsed or NotFound.
+-- Only a newly confirmed regional tombstone makes this race terminal.
+-- A contradictory puncture or missing page retries, preserving key-home errors, while a lapsed segment remains a drop obligation.
+-- An advancing trim or successful read does not prove retirement.
 -- `Punctured` (a retired `K_S`) proves `HistoryRelease::Dropped`, `Lapsed` (a live or absent `K_S`) reports `HistoryLossEvidence::Lapsed`, and a pending retirement arrives as retryable `Unreachable`.
 -- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::settle_row_deadline_reservation`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
 -- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.

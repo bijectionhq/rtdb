@@ -121,6 +121,9 @@ impl SegmentShipper {
                     Ok(SegReply::Refused(SegRefusal::PlainRootMismatch { .. })) => {
                         return Err(crate::log_error(Refusal::Corrupted));
                     }
+                    Ok(SegReply::Refused(SegRefusal::Busy)) => {
+                        tally.observe(next.0, MemberReadKind::Busy);
+                    }
                     Ok(SegReply::Refused(SegRefusal::NotInScope)) => {
                         tally.observe(next.0, MemberReadKind::NotInScope);
                     }
@@ -139,9 +142,9 @@ impl SegmentShipper {
             let Some(records) = page else {
                 let refusal = match tally.resolve() {
                     ReadOutcome::NotInScope => Refusal::NotInScope,
-                    // Only a non-empty extent is read here, and keepers lapse only empty segments (K6(b)): a
-                    // tombstone quorum on it is a drop, decided without asking the key home again.
-                    ReadOutcome::Tombstoned => Refusal::Punctured,
+                    // This ciphertext reader has no key-home observation. The writer
+                    // can skip a retry only from the settled journal for this extent.
+                    ReadOutcome::Tombstoned => Refusal::Unreachable,
                     ReadOutcome::Trimmed { base } => Refusal::Trimmed { base: Lsn(base) },
                     ReadOutcome::Corrupted => Refusal::Corrupted,
                     ReadOutcome::Missing => Refusal::NotFound,

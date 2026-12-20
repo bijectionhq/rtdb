@@ -91,6 +91,14 @@ pub enum SegmentRetirementProbe {
 }
 
 impl SegmentRetirementProbe {
+    fn observed(key: SegmentKeyState, opened: Option<SegmentRef>, keeper: Option<Refusal>) -> Self {
+        match (key, opened) {
+            (SegmentKeyState::Tombstoned, opened) => Self::Tombstoned { opened },
+            (key, Some(segment)) => Self::Undropped { segment, key },
+            (key, None) => Self::Unresolved { key, keeper },
+        }
+    }
+
     /// Converts an unresolved probe into a typed refusal, preserving key-home `Inaccessible`
     /// refusals and retryable keeper refusals without mapping a missing/punctured genesis with a
     /// live/missing key to `Refusal::NotFound` (`UNKNOWN_DATABASE`).
@@ -2105,101 +2113,75 @@ impl DatabaseLog {
         observe_key_state(self.segment_keys.as_ref(), &db.pool.domain, db.db, segment).await
     }
 
-    /// Probes whether `above`'s `Predecessor::Segment` is positively retired (`K_S` tombstoned),
-    /// still undropped with an openable genesis, or unresolved (not tombstoned and undescribed).
-    ///
-    /// Returns `Ok(None)` when `above.genesis.predecessor` is not a `Predecessor::Segment`.
-    /// Handles concurrent tombstone races by rechecking `segment_key_state` whenever keepers return
-    /// `Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy)`.
+    /// Sample the exact key after the description attempt, including silence.
+    /// A missing description leaves the older prefix to the retirement journal.
+    async fn retirement_after_description(
+        &self, db: &DbRef, id: SegmentId, description: ReadResult<Option<SegmentRef>>,
+    ) -> ReadResult<SegmentRetirementProbe> {
+        let (opened, keeper) = match description {
+            Ok(Some(segment)) if !segment.consistent() || segment.id != id || !segment.db().same_database(db)
+                || !segment.genesis.verify_writer_binding(self.verifier.as_ref()) => {
+                return Err(Refusal::Corrupted);
+            }
+            Ok(opened) => (opened, None),
+            Err(error @ (Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy)) =>
+                (None, Some(error)),
+            Err(error) => return Err(error),
+        };
+        let key = self.segment_key_state(db, id).await;
+        Ok(SegmentRetirementProbe::observed(key, opened, keeper))
+    }
+
+    /// Returns None only when the link does not name a segment.
     pub async fn probe_predecessor_retirement(
         &self, above: &SegmentRef,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let logkeeper_contract::Predecessor::Segment { id, .. } = &above.genesis.predecessor else {
             return Ok(None);
         };
-        let key = self.segment_key_state(&self.db, *id).await;
-        if key.is_tombstoned() {
-            // Positive retirement evidence for `*id`. Best-effort check whether keepers still hold
-            // `*id`'s genesis so callers can continue walking older predecessors in case an
-            // out-of-order drop left an older key live; keeper failures here never block recovery.
-            let opened = match self.segments.predecessor(above).await {
-                Ok(Some(older)) => Some(older),
-                Ok(None) | Err(_) => None,
-            };
-            return Ok(Some(SegmentRetirementProbe::Tombstoned { opened }));
+        if !above.consistent() || !above.db().same_database(&self.db) {
+            return Err(Refusal::InvalidBasis);
         }
-        match self.segments.predecessor(above).await {
-            Ok(Some(older)) => Ok(Some(SegmentRetirementProbe::Undropped { segment: older, key })),
-            Ok(None) => {
-                let rechecked = self.segment_key_state(&self.db, *id).await;
-                if rechecked.is_tombstoned() {
-                    Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }))
-                } else {
-                    Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: None }))
-                }
-            }
-            Err(refusal @ (Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy)) => {
-                let rechecked = self.segment_key_state(&self.db, *id).await;
-                if rechecked.is_tombstoned() {
-                    Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }))
-                } else {
-                    Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: Some(refusal) }))
-                }
-            }
-            Err(error) => Err(error),
-        }
+        let description = self.segments.predecessor(above).await;
+        self.retirement_after_description(above.db(), *id, description).await.map(Some)
     }
 
-    /// Probes whether the parked segment named by `checkpoint` is positively retired (`K_S`
-    /// tombstoned), still undropped with an openable genesis, or unresolved.
-    ///
-    /// Returns `Ok(None)` when `checkpoint` belongs to another database.
-    /// Unified with [`Self::probe_predecessor_retirement`] over [`SegmentKeyState`] and
-    /// [`SegmentRetirementProbe`]: only a positive `K_S` tombstone proves retirement.
+    /// A sealed read can race a delete after the first Live observation.
+    /// A read refusal alone never settles a regional disposal obligation.
     pub async fn probe_parked_retirement(
         &self, checkpoint: &Checkpoint,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
-        let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
+        let genesis = checkpoint.genesis();
         if !genesis.db.same_database(&self.db) {
             return Ok(None);
         }
-        let key = self.segment_key_state(&genesis.db, genesis.id()).await;
-        if key.is_tombstoned() {
-            // Positive regional retirement evidence for the parked segment. Best-effort check
-            // whether keepers still hold its genesis so callers can walk any older unretired
-            // predecessors; keeper failures here never block recovery.
-            let opened = self.segments.genesis(&genesis.db, genesis.id(), &genesis.members).await.ok();
-            return Ok(Some(SegmentRetirementProbe::Tombstoned { opened }));
-        }
-        let segment = match self.segments.genesis(&genesis.db, genesis.id(), &genesis.members).await {
-            Ok(segment) => segment,
-            Err(refusal @ (Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy)) => {
-                let rechecked = self.segment_key_state(&genesis.db, genesis.id()).await;
-                return if rechecked.is_tombstoned() {
-                    Ok(Some(SegmentRetirementProbe::Tombstoned { opened: None }))
-                } else {
-                    Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: Some(refusal) }))
-                };
-            }
-            Err(error) => return Err(error),
+        checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Refusal::InvalidBasis)?;
+        let id = genesis.id();
+        let description = self.segments.genesis(&genesis.db, id, &genesis.members).await.map(Some);
+        let probe = self.retirement_after_description(&genesis.db, id, description).await?;
+        let SegmentRetirementProbe::Undropped { segment, key } = probe else {
+            return Ok(Some(probe));
         };
         let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
-        if !matches!(key, SegmentKeyState::Live) {
+        if key != SegmentKeyState::Live {
             return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
         }
-        match self.segments.read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
-            Ok(_) | Err(Refusal::Trimmed { .. }) => {
-                Ok(Some(SegmentRetirementProbe::Undropped { segment, key }))
+        let missing = match self.segments.read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
+            Ok(_) | Err(Refusal::Lapsed) => None,
+            Err(Refusal::Trimmed { base }) => {
+                trimmed_release(segment.genesis.base, base)?;
+                None
             }
-            // The reader decided the tombstones by the key home: a retired key (a drop that raced this probe).
-            Err(Refusal::Punctured) => Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(segment) })),
-            // The keepers' lease ended under an unretired key: undropped, with the key as it stands now.
-            Err(Refusal::Lapsed) => {
-                let key = self.segment_key_state(&genesis.db, segment.id).await;
-                Ok(Some(SegmentRetirementProbe::Undropped { segment, key }))
-            }
-            Err(error) => Err(error),
+            Err(reason @ (Refusal::Punctured | Refusal::NotFound)) => Some(reason),
+            Err(error) => return Err(error),
+        };
+        // Even a successful payload can come from a cached lease. A trim
+        // or empty page need not touch the key at all.
+        let latest = self.segment_key_state(&genesis.db, id).await;
+        if missing.is_some() && !latest.is_tombstoned() {
+            return Err(SegmentRetirementProbe::unresolved_refusal(&latest, missing.as_ref()));
         }
+        Ok(Some(SegmentRetirementProbe::observed(latest, Some(segment), None)))
     }
 
     /// The writer's seal of the batch holding `at`, with its segment's genesis, classified by authentic keeper and
@@ -2832,7 +2814,6 @@ mod history_holding_tests {
         struct TestReconciler {
             keys: Arc<MemorySegmentKeys>,
             db_ref: DbRef,
-            unsettled_ids: std::sync::Mutex<Vec<SegmentId>>,
         }
         impl SegmentKeyReconciliation for TestReconciler {
             fn reconcile(&self, db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
@@ -2853,25 +2834,7 @@ mod history_holding_tests {
                 })
             }
             fn unretired(&self, db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
-                let keys = Arc::clone(&self.keys);
-                let extra = self.unsettled_ids.lock().unwrap().clone();
-                Box::pin(async move {
-                    let mut out: Vec<_> = keys
-                        .list(db)
-                        .await
-                        .map_err(segment_key_error_to_anomaly)?
-                        .into_iter()
-                        .map(|k| k.segment)
-                        .collect();
-                    for seg in extra {
-                        if !keys.is_deleted(seg) {
-                            out.push(seg);
-                        }
-                    }
-                    out.sort_unstable();
-                    out.dedup();
-                    Ok(out)
-                })
+                Box::pin(async move { Ok(self.keys.unretired(db)) })
             }
         }
 
@@ -2902,7 +2865,6 @@ mod history_holding_tests {
         let reconciler = Arc::new(TestReconciler {
             keys: Arc::clone(&custom_keys),
             db_ref: db_p.clone(),
-            unsettled_ids: std::sync::Mutex::new(vec![unsettled_seg]),
         });
         let counted_keys = logkeeper_testkit::CountingSegmentKeys::new(Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>);
         let bounded_log_no_port = DatabaseLog {
@@ -2995,19 +2957,20 @@ mod history_holding_tests {
 
         // Secondary-only partial tombstone (`Diverged`) fails closed with `Refusal::Corrupted`.
         let diverged_seg = SegmentId(1099);
+        // Keep a physical partial row discoverable while the observation reports divergence.
+        custom_keys.mark_unsettled_retirement(&db_p, diverged_seg);
         custom_keys.set_observe_override(
             db_log.db.db,
             diverged_seg,
             Some(Err(SegmentKeyObservationError::Diverged("secondary-only tombstone".into()))),
         );
-        reconciler.unsettled_ids.lock().unwrap().push(diverged_seg);
         let div_err = bounded_log
             .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
             .await
             .unwrap_err();
         assert_eq!(div_err.code, crate::errors::REFUSED_FAULT);
         custom_keys.set_observe_override(db_log.db.db, diverged_seg, None);
-        reconciler.unsettled_ids.lock().unwrap().clear();
+        custom_keys.delete(&db_p, diverged_seg).await.unwrap();
 
         // Interleaving head change AFTER authorization aborts immediately with `NO_WRITER` and zero deletes.
         let extra_pre = SegmentId(1088);
@@ -3029,16 +2992,17 @@ mod history_holding_tests {
 
         struct ListingReconciler(Arc<logkeeper_testkit::MemorySegmentKeys>);
         impl SegmentKeyReconciliation for ListingReconciler {
-            fn reconcile(&self, _db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
-                let retired = self.0.is_deleted(segment);
-                Box::pin(async move { if retired { KeyTombstone::Retired } else { KeyTombstone::Pending } })
+            fn reconcile(&self, db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
+                Box::pin(async move {
+                    let domain = DomainId::new(logkeeper_testkit::TEST_DOMAIN).unwrap();
+                    match self.0.observe_retirement(&domain, db, segment).await {
+                        Ok(SegmentKeyRetirement::Retired) => KeyTombstone::Retired,
+                        _ => KeyTombstone::Pending,
+                    }
+                })
             }
             fn unretired(&self, db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
-                let keys = Arc::clone(&self.0);
-                Box::pin(async move {
-                    let listed = keys.list(db).await.map_err(segment_key_error_to_anomaly)?;
-                    Ok(listed.into_iter().map(|k| k.segment).collect())
-                })
+                Box::pin(async move { Ok(self.0.unretired(db)) })
             }
         }
 
