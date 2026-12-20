@@ -38,7 +38,7 @@ use logkeeper_contract::{
 };
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::sync::{Notify, OnceCell};
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard, Notify};
 use uuid::Uuid;
 
 /// Where the served log is: the roles that open it and the database it is.
@@ -71,7 +71,7 @@ struct Owed {
 /// [`Self::settle_owed`] is the settler's pass that appends what is owed.
 pub struct Revocations {
     opener: Opener,
-    log: OnceCell<Arc<ServedLog>>,
+    log: AsyncMutex<Option<ServedLog>>,
     ledger: Mutex<ServedLedger>,
     owed: Mutex<Owed>,
     wake: Notify,
@@ -82,41 +82,56 @@ impl Revocations {
     pub fn over(heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, db: DbRef) -> Self {
         Self {
             opener: Opener { heads, reads, db },
-            log: OnceCell::new(),
+            log: AsyncMutex::new(None),
             ledger: Mutex::new(ServedLedger::default()),
             owed: Mutex::default(),
             wake: Notify::new(),
         }
     }
 
-    /// The served log, opened and replayed once: the ledger becomes the Fold of its records, so every incident it
+    /// The served log, replayed on opening or after an ambiguous append: the ledger becomes the Fold of its records, so every incident it
     /// raised before a restart is in the feed again, and every claim still open is owed a settlement. Answers the
     /// databases with an open claim, for the caller to read their heads.
     pub async fn open(&self) -> Result<Vec<Uuid>> {
-        self.log().await?;
+        let _turn = self.log().await?;
         Ok(self.ledger.lock().open_databases().into_iter().map(|db| Uuid::from_u128(db.0)).collect())
     }
 
-    async fn log(&self) -> Result<&Arc<ServedLog>> {
-        self.log
-            .get_or_try_init(|| async {
-                let (log, records) = ServedLog::open(
-                    Arc::clone(&self.opener.heads), Arc::clone(&self.opener.reads), self.opener.db.clone(),
-                )
-                .await
-                .map_err(served_log_error)?;
-                let replayed = ServedLedger::replay(&records);
-                for incident in replayed.incidents() {
-                    tracing::info!(
-                        db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
-                        frontier = incident.frontier.0, "Replayed a revocation incident from the served log",
-                    );
-                }
-                // Nothing is applied before the log is open (every apply follows an append), so the replay is the ledger.
-                *self.ledger.lock() = replayed;
-                Ok(Arc::new(log))
-            })
+    /// The same turn covers reading the claim, appending and folding. A
+    /// cancelled or failed append leaves no writer here. Its successor must
+    /// fence and replay before even an implied claim can be served.
+    async fn log(&self) -> Result<MutexGuard<'_, Option<ServedLog>>> {
+        let mut turn = self.log.lock().await;
+        if turn.is_none() {
+            let (log, records) = ServedLog::open(
+                Arc::clone(&self.opener.heads), Arc::clone(&self.opener.reads), self.opener.db.clone(),
+            )
             .await
+            .map_err(served_log_error)?;
+            let replayed = ServedLedger::replay(&records);
+            for incident in replayed.incidents() {
+                tracing::info!(
+                    db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
+                    frontier = incident.frontier.0, "Replayed a revocation incident from the served log",
+                );
+            }
+            *self.ledger.lock() = replayed;
+            *turn = Some(log);
+        }
+        Ok(turn)
+    }
+
+    async fn append(&self, turn: &mut MutexGuard<'_, Option<ServedLog>>, records: &[ServedRecord]) -> Result<()> {
+        let log = turn.take().expect("the turn opened and replayed the served log");
+        log.append(records).await.map_err(served_log_error)?;
+        let mut ledger = self.ledger.lock();
+        for record in records {
+            if let Some(incident) = ledger.apply(record) {
+                raise(&incident);
+            }
+        }
+        **turn = Some(log);
+        Ok(())
     }
 
     /// Keeps `claim`, about to be served by a reader of `db`'s unended `segment` (first position `base`): returns once
@@ -127,33 +142,26 @@ impl Revocations {
     /// (`ServedLedger::above_loss`, `loss_bounds_claim`).
     pub async fn serve(&self, db: Uuid, segment: SegmentId, base: Lsn, claim: ServedClaim) -> Result<()> {
         let db = DbId(db.as_u128());
-        let log = self.log().await?;
+        let mut log = self.log().await?;
         let (owed, above_loss) = {
             let ledger = self.ledger.lock();
             (ledger.claim(db, segment, base, claim.position), ledger.above_loss(db, segment, claim.position))
         };
-        let Some(record) = owed else {
-            // Implied by the standing claim, or the tail is revoked: then a position above its loss is refused
-            // without a record or a second incident (09 H11c).
-            return match above_loss {
-                Some(frontier) => Err(not_served(claim.position, segment, frontier)),
-                None => Ok(()),
-            };
-        };
-        log.append(&[record]).await.map_err(served_log_error)?;
-        if let Some(incident) = self.ledger.lock().apply(&record) {
-            // The claim is above a loss frontier already in the log: its store is revoked, so the position is not
-            // served (09 H11c). The claim's record stays, an over-approximation like any write-ahead claim.
-            raise(&incident);
-            return Err(not_served(incident.claim.position, incident.segment, incident.frontier));
+        if let Some(record) = owed {
+            self.append(&mut log, &[record]).await?;
         }
-        Ok(())
+        // Refusal is a property of the position, independent of whether
+        // this call emitted an incident or a prior observation absorbed it.
+        match above_loss {
+            Some(frontier) => Err(not_served(claim.position, segment, frontier)),
+            None => Ok(()),
+        }
     }
 
     /// Settles every open tail of `db` by `head`, a head of `db` that has passed its check: what decides a tail now is
     /// owed to the log, and a head that moved on past a tail's segment owes a walk back along its lineage. The settler
     /// ([`Self::settle_owed`]) appends both; the incident is raised when its record is in the log. The walk reads geneses
-/// of `database`, whose key home decides a tombstoned one ([`SegmentReads::genesis`]).
+    /// of `database`, whose key home decides a tombstoned one ([`SegmentReads::genesis`]).
     pub fn settle(&self, database: &DbRef, head: &Head) {
         let db = database.db;
         let mut owed = self.owed.lock();
@@ -217,18 +225,15 @@ impl Revocations {
                 }
             }
         }
-        let records = std::mem::take(&mut self.owed.lock().records);
-        if !records.is_empty() {
-            let log = self.log().await?;
-            if let Err(error) = log.append(&records).await {
-                self.owed.lock().records.extend(records);
-                return Err(served_log_error(error));
-            }
-            let mut ledger = self.ledger.lock();
-            for record in &records {
-                if let Some(incident) = ledger.apply(record) {
-                    raise(&incident);
-                }
+        if !self.owed.lock().records.is_empty() {
+            let mut turn = self.log().await?;
+            // Keep the prefix owed across cancellation. Concurrent head
+            // observations only append, and only the turn holder drains.
+            let records = self.owed.lock().records.clone();
+            if !records.is_empty() {
+                let count = records.len();
+                self.append(&mut turn, &records).await?;
+                self.owed.lock().records.drain(..count);
             }
         }
         failed.map_or(Ok(()), Err)
@@ -373,6 +378,51 @@ mod tests {
             "a second settlement raises nothing, and a serve above the loss after the revocation is refused and raises nothing",
         );
         assert_eq!(revocations.open_count(), 1, "another database's tail stays open");
+    }
+
+    #[tokio::test]
+    async fn an_implied_claim_waits_for_the_loss_append_and_is_refused() {
+        let world = world();
+        let (revocations, _) = process(&world);
+        let segment = SegmentId(5);
+        revocations.serve(DB, segment, Lsn(1), claim(4)).await.unwrap();
+        let mut turn = revocations.log().await.unwrap();
+        let pending = revocations.serve(DB, segment, Lsn(1), claim(3));
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            _ = &mut pending => panic!("a claim passed an in-flight settlement"),
+            _ = std::future::ready(()) => {}
+        }
+        let lost = ServedRecord::Revoked { db: DbId(DB.as_u128()), segment, frontier: Lsn(1) };
+        revocations.append(&mut turn, &[lost]).await.unwrap();
+        drop(turn);
+        pending.await.unwrap_err();
+        assert_eq!(revocations.raised().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_landed_loss_without_local_apply_is_replayed_before_an_implied_claim() {
+        let world = world();
+        let (revocations, _) = process(&world);
+        let segment = SegmentId(5);
+        revocations.serve(DB, segment, Lsn(1), claim(4)).await.unwrap();
+        // Interrupt after the durable append, before the in-memory fold.
+        let lost = ServedRecord::Revoked { db: DbId(DB.as_u128()), segment, frontier: Lsn(1) };
+        {
+            let mut turn = revocations.log().await.unwrap();
+            let log = turn.take().unwrap();
+            log.append(&[lost]).await.unwrap();
+        }
+        revocations.serve(DB, segment, Lsn(1), claim(3)).await.unwrap_err();
+        revocations.serve(DB, segment, Lsn(1), claim(5)).await.unwrap_err();
+        revocations.serve(DB, segment, Lsn(1), claim(1)).await.unwrap();
+        let incidents = revocations.raised();
+        assert_eq!(incidents.len(), 1);
+        assert_eq!(incidents[0].claim, claim(4));
+        let (restarted, _) = process(&world);
+        restarted.open().await.unwrap();
+        assert_eq!(restarted.raised(), incidents);
     }
 
     #[tokio::test]
