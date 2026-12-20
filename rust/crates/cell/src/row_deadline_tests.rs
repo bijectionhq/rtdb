@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
+use crate::head_access::SealedChangesReader;
 use bytes::Bytes;
 use logkeeper::{Condition, LogConfig, RegisterError, Objects, Tag};
 use logkeeper_contract::{BoxFuture, CellId, Ending, Head, Lsn, Next, NoRoots, NodeId, PoolId, Scope};
@@ -316,7 +317,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_value::timestamp::Timestamp;
 
-    use crate::{PoolLogs, databases::WriterDatabases, head_access::{HeadAccess, SealedChangesReader}, residency::Residency};
+    use crate::{PoolLogs, databases::WriterDatabases, head_access::HeadAccess, residency::Residency};
     use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
     use rtdb_cell_records::{name::DatabaseName, records::{LifecycleOutcome, Relocation, RouteClaim, RouteGeneration}};
 
@@ -637,7 +638,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
 
     use crate::{
         PoolLogs,
-        head_access::{HeadAccess, SealedChangesReader},
+        head_access::HeadAccess,
     };
 
     struct SinglePool(PoolLog);
@@ -841,7 +842,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_value::timestamp::Timestamp;
 
-    use crate::{PoolLogs, head_access::{HeadAccess, PendingRowDuesError, SealedChangesReader}};
+    use crate::{PoolLogs, head_access::{HeadAccess, PendingRowDuesError}};
     use rtdb_cell_records::restore_points::RestoreMark;
     use rtdb_cell_due::due_runner::CellDueReporter;
 

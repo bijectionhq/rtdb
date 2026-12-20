@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use rtdb_cell_records::records::{MoveAuthority, Relocation, RouteGeneration, RouteRecord};
+use rtdb_cell_records::records::{ControlFamily, MoveAuthority, Relocation, RouteGeneration, RouteRecord};
 
 use pressure::{JournalWindow, PoolPressure};
 
