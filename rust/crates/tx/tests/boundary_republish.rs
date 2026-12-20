@@ -316,6 +316,23 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     assert_eq!(state.newest_root().unwrap().at, Lsn(10));
     assert_eq!(state.transactions.head().catalog().fold().readable_from, advanced_floor);
 
+    let identity = (root_lsn.0, publish.root);
+    let coverage = |publication, root| beacon(rtdb_history::Entry::single(
+        &rtdb_fold_persisted::sections::RootCovered { through: root_lsn.0, root, publication },
+    ).unwrap());
+    assert!(!state.root_history.covers(identity));
+    assert!(state.apply(Lsn(11), coverage(9, publish.root), 0).await.is_err());
+    assert!(state.apply(Lsn(11), coverage(10, [0; 32]), 0).await.is_err());
+    assert_eq!(state.head, Lsn(10));
+    let before_coverage = Arc::clone(state.transactions.head().catalog());
+    state.apply(Lsn(11), coverage(10, publish.root), 0).await.unwrap();
+    let covered = state.root_history.clone();
+    state.apply(Lsn(12), coverage(10, publish.root), 0).await.unwrap();
+    assert_eq!(covered, state.root_history);
+    assert!(covered.covers(identity));
+    assert_eq!(state.newest_root().unwrap().at, Lsn(10));
+    assert!(Arc::ptr_eq(&before_coverage, state.transactions.head().catalog()));
+
     // Without post-cut head.meta advance, re-publishing R must ALSO keep `names_newest_root() == true`.
     let mut idle = Committed::from_root_object(database, &catalogs, window, publish.clone())
         .await

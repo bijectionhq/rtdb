@@ -123,6 +123,8 @@ pub struct Committed {
     stream_fixed: bool,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
+    /// Physical observations, including those folded into the opened catalog.
+    pub root_history: rtdb_reclaim_ledger::root_history::RootHistory,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
     pub root_publishes: Option<(Option<RootPublished>, RootPublished)>,
     /// The flush cut whose `FlushCut` is applied and whose `RootPublish` is not.
@@ -727,6 +729,7 @@ impl Committed {
             stream_fixed: fixed.is_some(),
             root,
             root_publishes,
+            root_history: Default::default(),
             cut: None,
             root_catalog,
             opened_before_publish: false,
@@ -759,13 +762,15 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Root(root) => {
-                let state = Self::from_root_object(database, catalogs, receipt_retention, root.root_publish.clone()).await?;
+                let mut state = Self::from_root_object(database, catalogs, receipt_retention, root.root_publish.clone()).await?;
+                state.root_history = root.history.resume(root.root_publish.through.0)?;
                 state.require_depth(cold)?;
                 Ok(state)
             }
             ColdRoot::Imported(imported) => {
                 let head = rtdb_fold_persisted::catalog::roots::open_imported_birth(database, imported, catalogs).await?;
                 let mut state = Self::over_published(head, catalogs, receipt_retention, imported_root(imported)).await?;
+                state.root_history = rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(imported.root_publish.root);
                 state.require_depth(cold)?;
                 Ok(state)
             }
@@ -1072,6 +1077,9 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.opened_before_publish = before_publish;
+        if let Some(birth) = imported.as_ref().and_then(|cold| cold.imported()) {
+            state.root_history = rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(birth.root_publish.root);
+        }
         // The only remaining birth at the beginning of the log is an ordinary zero-offset genesis.
         if floor == Lsn(1) && state.root.is_none() && forked.is_none() {
             state.stream_fixed = true;
@@ -1153,6 +1161,7 @@ impl Committed {
         let removed = usize::try_from(floor.0.saturating_sub(self.floor.0)).unwrap_or(usize::MAX).min(self.records.len());
         self.records.drain(..removed);
         self.entry_sections.drain(..removed);
+        self.root_history.trim(floor.0);
         self.record_charges.drain(..removed);
         self.retained_bytes = self.record_charges.iter().sum();
         self.retained_bytes_complete = true;
@@ -1615,6 +1624,8 @@ impl Committed {
         if self.prepared_census.as_ref().is_some_and(|prepared| prepared.predecessor != self.head || prepared.sections != entry.sections) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH, "The prepared census belongs to another transition"));
         }
+        let mut publication = None;
+        let mut coverage = None;
         let frame_version = resolve_version(self, lsn, &entry)?;
         self.fold_witnesses(&entry)?;
         let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
@@ -1843,11 +1854,15 @@ impl Committed {
                         self.transactions.rebase(head)?;
                     }
                 }
+                <rtdb_fold_persisted::sections::RootCovered as rtdb_value::schema::Schema>::NAME => {
+                    coverage = Some(section.decode::<rtdb_fold_persisted::sections::RootCovered>()?);
+                }
                 <rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME => {
                     let root_publish = section.decode::<rtdb_fold_persisted::sections::RootPublish>()?.0;
                     if root_publish.through.0 >= lsn.0 || root_publish.frontier != self.version_at(Lsn(root_publish.through.0))? {
                         return Err(invalid("The publication does not name a preceding cut on this stream"));
                     }
+                    publication = Some((root_publish.through.0, root_publish.root));
                     // The opened flush root's own `RootPublish` is folded into the state it opened.
                     let own = std::mem::take(&mut self.opened_before_publish)
                         && self.root.as_ref().is_some_and(|root| root.names_root_of(&root_publish));
@@ -2010,11 +2025,24 @@ impl Committed {
             Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
             Record::Beacon => {}
         }
+        // Advance the observation fold only after every fallible image/admission
+        // step. Even records already incorporated in an opened image count here.
+        if publication.is_some() || coverage.is_some() {
+            if !matches!(entry.record, Record::Beacon) || entry.sections.sections().len() != 1 {
+                return Err(invalid("Root observations require a standalone control frame"));
+            }
+            if let Some(root) = publication {
+                self.root_history.publish(lsn.0, root)?;
+            } else if let Some(record) = coverage {
+                self.root_history.cover(lsn.0, record.publication, (record.through, record.root))?;
+            }
+        }
         // Everything an unrooted record applies moves the head past the newest root, but a re-publication (an
         // observation of the root's record), a puncture log (no fold) and a floor raise (the live CutView floor).
         if !self.rooted(frame_version) && (matches!(entry.record, Record::Reservation(_))
             || entry.sections.sections().iter().any(|section| !matches!(section.family(),
                 <rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::sections::RootCovered as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::Punctured as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::HistoryFloorRaised as rtdb_value::schema::Schema>::NAME)))
         {
@@ -2606,6 +2634,7 @@ mod stream_index_tests {
         };
         let batch_seal = BatchSeal::sign_batch(&signer, genesis.id(), through, Lsn(0), chain_base(genesis.id()), [2; 32], [3; 32], through);
         let published = RootRef {
+            history: Default::default(),
             root_publish: RootPublish {
                 frontier: parent_version, through: root_lsn, root: root.digest, codec: 1, chain: batch_seal.chain,
                 fold: sealed.fold_digest(root_lsn).unwrap(), t_through: system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,

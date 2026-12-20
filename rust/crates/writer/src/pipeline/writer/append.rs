@@ -400,6 +400,7 @@ impl Authority {
         } else {
             let sections = &writes[0].entry.sections;
             if sections.section(<rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::RootCovered as rtdb_value::schema::Schema>::NAME).is_some()
                 || sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME).is_some()
                 || sections.section(<rtdb_fold_persisted::sections::Removed as rtdb_value::schema::Schema>::NAME).is_some()
                 || sections.section(<rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME).is_some()

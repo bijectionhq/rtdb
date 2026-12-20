@@ -4,8 +4,8 @@
 //! - written: an object lies under the root's key ([`put_root`]);
 //! - verified: the bytes read back name their own position and root digest;
 //! - certified: the `Checkpoint` beside them verifies, so a quorum holds the history it covers (Logkeeper's judgment);
-//! - published: the database's root register names the root live and not pending ([`PublishedCheckpoint`]). The register
-//!   is fenced by writer epoch, and a live writer promotes a root there only after its `RootPublish` landed.
+//! - published: the retained projection names the covered identity ([`PublishedCheckpoint`]).
+//!   The epoch-fenced projection comes from applied coverage or an owned seal.
 //!
 //! No stage implies the next. Logkeeper sees the first three and cannot see the fourth.
 

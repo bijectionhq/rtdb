@@ -347,7 +347,12 @@ impl DomainJobs {
     /// The catalog `root` of `db_id` names, home's or the shard's own catalog it lies in ([`JobRoot::top_page`]), reading its files
     /// through the successors `db_id` follows, as its writer's head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
-        if CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await? { return Ok(None); }
+        let records = CollectionRecords::new(self.store.as_ref());
+        if records.is_disposed(db_id).await? || !records.read_root_register(db_id).await?
+            .is_some_and(|cut| cut.root_published().any(|id| id == (root.through, root.digest)))
+        {
+            return Ok(None);
+        }
         let name = root.top_page(db_id);
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, Arc::clone(&self.store), names, Arc::clone(&self.page_cache), self.head_codec).await {
@@ -914,11 +919,7 @@ impl JobBuilder for DomainJobs {
 
     async fn build_reply(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<JobReply> {
         let db_id = Uuid::from_bytes(request.database_id);
-        let root = request.root;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        if !CollectionRecords::new(self.store.as_ref()).registered_root(db_id, root.through, root.digest).await? {
-            return Ok(JobReply::NotOffered);
-        }
         // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
         self.execute_job(db_id, request, cancellation).await
     }
@@ -1461,6 +1462,10 @@ mod tests {
         assert_eq!(indexed_cfg.cold_table_profile, crate::compact::cold_tier::ColdTableProfile::Indexed);
 
         let root1 = JobRoot::covering(2, 2, root_ref.digest, Timestamp::MIN, 1);
+        let records = CollectionRecords::new(store.as_ref());
+        records.write_root_register(database, 1, [], [(2, root_ref.digest)]).await?;
+        assert!(jobs.root_catalog(database, root1).await?.is_none());
+        records.write_root_register(database, 1, [(2, root_ref.digest)], []).await?;
         // Warm Arrow file is offered for cold graduation, not yet for cold-manifest offload.
         assert!(jobs.cold_offload_requests(database, root1).await?.is_empty());
         let compactions = jobs.compaction_requests(database, root1).await?;

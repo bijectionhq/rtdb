@@ -66,6 +66,7 @@ protoc-bin-vendored.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true

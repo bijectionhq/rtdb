@@ -104,11 +104,11 @@ prost.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 bcrypt = "=0.19.3"
 rtdb-index = { workspace = true, features = ["token-sealing"] }
 rtdb-host = { path = ".", features = ["test-support", "sim"] }
 rtdb-text-epochs.workspace = true
-rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-typed-memory.workspace = true

@@ -46,15 +46,19 @@ For a declared-loss successor of an unflushed fork, it records the lost fork's s
 
 ## Recovery and restore
 
-The live writer supplies the set of retained physical boundaries to the collection ledger.
+A hot RootPublish names the frozen image and a later RootCovered names that exact record after erase work ran or was armed.
+RootHistory folds those positions and preserves first coverage on re-publication.
+The certified RootRef contains a checkpoint through the image cut, including the last publication reference for coverage crossing the cut.
+Opening reapplies every subsequent frame, including writes between the cut and publication.
+The live writer projects this history at the newest covered cut and the retained physical boundaries.
 Each conditional register edit selects winners and pending boundary uploads from its own tagged input, since a writerless recovery may operate under the same epoch.
-A losing or uncertain publication stays withheld on the seat until a replacement succeeds.
-The register codec refuses duplicate identities, pending entries outside the live set and conflicting winners before any observation or conditional replacement.
+Only sealed observations can supplement the restored hot history on takeover or same-seat recovery.
+The register codec refuses duplicate identities, overlap between pending and covered identities and conflicting winners before any observation or conditional replacement.
 A fork checks publication or an admitted edge when projecting the selected checkpoint, at fresh birth admission and after taking a borrowed reference.
 A pending upload remains visible to collection even when a sibling wins.
 The fork and restore paths bind the database, physical through position and catalog digest to the same root register or fork edge that K11 walks.
 A parked fork chooses a published inventory entry before fetching its root object by position.
-For ordinary retirement, SegmentScan checks Committed::contains_root_publish before requesting the checkpoint and rechecks the winner before dropping.
+For ordinary retirement, SegmentScan checks Committed::contains_root_publish and RootHistory::covers before requesting the checkpoint and rechecks the winner before dropping.
 A synthetic opening can wait for the next applied boundary publication.
 Park and both restore paths take the registered identity from the installed Cold head.
 A wake uses the same decoder on the exact object that its checkpoint names.

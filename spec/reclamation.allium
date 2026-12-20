@@ -138,14 +138,16 @@ entity SegmentRetirement {
     -- Keeper byte removal is best effort.
     -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.
     -- Retrying an admission or recording settlement again preserves the first stored deadline.
-    -- C10-1, a drop rests on a published root: a live writer drop's coverage is the checkpoint carried by the object of the newest root whose RootPublish the writer applied, once the register records that root as published (durable_roots::publication::PublishedCheckpoint, read by the writer's SegmentScan).
+    -- C10-1, a drop rests on a published root: a live writer drop's coverage is the checkpoint carried by the object of the newest root whose RootPublish the writer applied and whose exact identity the replay fold covers (durable_roots::publication::PublishedCheckpoint, read by the writer's SegmentScan).
     -- An opening at the covered position has no applied control of its own.
     -- The ordinary scan requires a matching journalled RootPublish above its through position and at or below the applied tip.
     -- That evidence binds the database, the position, the root bytes and the complete RootPublish, so an overtaken twin carrying the same catalog at the same position is not it.
     -- The checkpoint a writer hands over when it rolls or reseals is held to the same rule (PublishedCheckpoint::newest_in): a writer with no published root in its segment hands over none.
-    -- The order is root object, then RootPublish, then the register promotes the root from pending to live; a crash between any two leaves the drop to a later pass.
+    -- The order is root object, RootPublish, erase coverage, RootCovered and projection.
+    -- A crash before projection leaves the committed observation available for replay.
+    -- Recheck the retained identity before sending a drop.
     -- A certified root object whose RootPublish never landed (an erase overtook it) is listed with the others, but leaves with its writer epoch's upload tag, so it covers no drop.
-    -- The dropped extent also ends at or below a predecessor end the root register records as published (live and not pending).
+    -- The dropped extent also ends at or below a predecessor end the root register records as covered.
     -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.
     -- For a drop, Logkeeper authenticates the checkpoint before lookup and checks the independently stored basis and bytes against that exact request (K6).
     -- Neither a completed miss nor an unavailable lookup authorizes a drop.

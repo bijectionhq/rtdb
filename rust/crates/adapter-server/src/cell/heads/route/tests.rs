@@ -1811,6 +1811,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let end = writer.send(Lsn(1), records).unwrap()
         .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
     let root = ColdRoot::Root(RootRef {
+        history: Default::default(),
         through: end.end(), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
         root_publish: rtdb_catalog::publish::RootPublish {
             frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1),

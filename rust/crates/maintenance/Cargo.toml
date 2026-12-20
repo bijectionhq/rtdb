@@ -45,6 +45,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-read-tiers.workspace = true
 arrow-ipc.workspace = true

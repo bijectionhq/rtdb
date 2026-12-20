@@ -530,6 +530,8 @@ impl Writes<'_> {
             seat.witnessed.settle_recovered(&confirmed, self.database.state().witnessed);
         }
         let stream = state.stream;
+        self.database.resume_root_observations().await?;
+        self.database.flush_read().register_roots(writer_epoch, None).await?;
         // catch_up already folded every frame. Reuse the same captured basis as a newly seated writer.
         let pipeline = self.database.write_view().new_pipeline()?;
         let (decided, next_lsn) = resume_position(stream, head, Version(pipeline.decided_through()))?;

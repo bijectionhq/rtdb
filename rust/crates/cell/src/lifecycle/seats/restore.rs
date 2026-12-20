@@ -35,11 +35,9 @@ impl Seats {
 
         let Some(image) = RootImage::of_cold_head(head) else { return Ok(None); };
         let cold = image.decode()?;
-        if let ColdRoot::Root(root) = &cold {
+        if let ColdRoot::Root(_) = &cold {
             let buffers = self.databases.opener().buffers();
-            let registered = RegisteredRetainedRoot::require(
-                buffers.object_store().as_ref(), db.0, Lsn(root.root_publish.through.0), root.root_publish.root,
-            ).await?;
+            let registered = RegisteredRetainedRoot::parked(buffers.object_store().as_ref(), db.0, &image).await?;
             return Ok(Some(ColdRoot::Root(registered.bind(&image)?)));
         }
         Ok(Some(cold))

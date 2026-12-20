@@ -101,8 +101,8 @@ pub async fn walk_through(
     walk_through_mode(log, store, current, through, WalkMode::WriterRecovery).await
 }
 
-/// An interrupted upload can supply a replay base. Only the register or a verified wake supplies
-/// publication authority (see `withhold_unpublished_root`). A filtered birth retains its own parent
+/// An interrupted upload can supply a replay base. Only replayed coverage or an owned seal supplies
+/// publication authority. A filtered birth retains its own parent
 /// evidence even after the parent's files have left storage.
 pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<()> {
     let invalid = || Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The replay base lacks valid checkpoint evidence");

@@ -33,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("CENSUS_FOLD_SNAPSHOT", "census.proto", "CensusFoldSnapshot"),
         ("LIVE_ROWS_SNAPSHOT", "census.proto", "LiveRowsSnapshot"),
         ("CATALOG_PUBLISH", "catalog.proto", "CatalogPublish"),
+        ("ROOT_COVERED", "catalog.proto", "RootCovered"),
         ("ROOT_PUBLISH", "catalog.proto", "RootPublish"),
         ("REMOVED", "catalog.proto", "Removed"),
         ("FLUSH_CUT", "catalog.proto", "FlushCut"),

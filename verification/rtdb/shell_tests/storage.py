@@ -240,7 +240,7 @@ class StorageShellTests(ShellCase):
         shell = "first-split-live-scan"
         for law, original, mutants in (
             ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
-             "self.live.iter().chain(self.first_split_scan.iter())", ("self.live.iter()",)),
+             ".chain(&self.pending).chain(&self.first_split_scan)", (".chain(&self.pending)",)),
             ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
              "first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),",
              ("first_split_scan: None,", "first_split_scan: current.first_split_scan,")),

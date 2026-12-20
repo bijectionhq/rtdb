@@ -465,10 +465,8 @@ impl FamilyCapture {
     async fn read_restore_base(&self, member: Uuid, base: &Head) -> Result<Committed> {
         let image = ColdImage::of_cold_head(base).ok_or_else(hold_fence::fenced)?;
         let cold = image.decode()?;
-        if let ColdRoot::Root(root) = &cold {
-            RegisteredRetainedRoot::require(
-                self.store.as_ref(), member, Lsn(root.root_publish.through.0), root.root_publish.root,
-            ).await?;
+        if let ColdRoot::Root(_) = &cold {
+            RegisteredRetainedRoot::parked(self.store.as_ref(), member, &image).await?;
         }
         Committed::from_cold(member, &self.catalogs, self.adapter_receipt_retention, &cold).await
     }

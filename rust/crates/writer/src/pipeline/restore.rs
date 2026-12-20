@@ -883,10 +883,8 @@ impl Forks<'_> {
         let image = ColdImage::of_cold_head(&head.value)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_AWAKE, "The restore needs a parked head"))?;
         let cold = image.decode()?;
-        let parked = if let ColdRoot::Root(root) = &cold {
-            let registered = RegisteredRetainedRoot::require(
-                self.database.store.as_ref(), log.database(), Lsn(root.root_publish.through.0), root.root_publish.root,
-            ).await?;
+        let parked = if let ColdRoot::Root(_) = &cold {
+            let registered = RegisteredRetainedRoot::parked(self.database.store.as_ref(), log.database(), &image).await?;
             Some(self.install_registered_root(registered, &image).await?)
         } else {
             self.install_cold(&cold).await?;

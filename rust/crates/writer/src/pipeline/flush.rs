@@ -26,7 +26,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, Retirement, RetirementWrite, WriterRoot};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, Retirement, RetirementWrite};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
@@ -189,6 +189,7 @@ impl RootImage {
 /// The immutable basis of a root. Later transactions may advance the live index
 /// while the same cut, applied catalog and preceding root remain in force.
 struct RootBasis {
+    history: rtdb_reclaim_ledger::root_history::RootCheckpoint,
     frontier: Version,
     through: Lsn,
     meta: Arc<DbHead>,
@@ -376,7 +377,9 @@ impl SegmentScan {
     /// Only a journalled control applied above the cut can support an ordinary drop.
     fn covering(state: &Committed) -> Option<RootPublish> {
         let newest = state.newest_root()?;
-        state.contains_root_publish(&newest.root_publish).then(|| newest.root_publish.clone())
+        let publish = &newest.root_publish;
+        (state.contains_root_publish(publish) && state.root_history.covers((publish.through.0, publish.root)))
+            .then(|| publish.clone())
     }
 
     pub(super) async fn prepare(self) -> Result<SegmentEvidence> {
@@ -440,7 +443,7 @@ impl RetentionPlan {
             }
         }
         let last_masking = last_masking(&self.log).await?.min(basis.through);
-        let root = RootRef { root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: Vec::new() };
+        let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: Vec::new() };
         let boundary = boundary_end(self.tip);
         let certificate = certify_root(seat, boundary, &root).await?;
         #[cfg(test)]
@@ -1269,6 +1272,7 @@ impl FlushWriter<'_> {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A root would cover rows that no file it names holds"));
         }
         let basis = RootBasis {
+            history: self.database.flush_read().root_checkpoint(state.stream.own_lsn(through)?),
             frontier: through, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
             previous: RootBasis::predecessor(state),
             erase: self.database.erasure_reader.mark(),
@@ -1368,10 +1372,8 @@ impl FlushWriter<'_> {
             && self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty())
     }
 
-    /// Appends `root_publish`, then runs the chain's erase jobs for the root it publishes. The root is withheld from the
-    /// register as published ([`super::WriterCore::withheld_root`]) from before the append, whose outcome can be
-    /// unknown, until each job ran or is armed as a due item. The `RootPublish` stands either way, so a root whose jobs
-    /// did neither stays pending: a crash then leaves the register saying they are owed, and the next root runs them.
+    /// Staging protects bytes before append. Coverage becomes durable only
+    /// after every erase ran or was armed. A lost reply replays the same fold.
     async fn append_root(
         &mut self, writer_epoch: AppendAuthority, root_publish: RootPublish, retires: bool,
         planned: Option<&rtdb_fold_core::erasure::LedgerMark>, dropped: bool, upload_expires: u64,
@@ -1383,9 +1385,6 @@ impl FlushWriter<'_> {
         }
         let root = (root_publish.through.0, root_publish.root);
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
-        if !self.database.seat.withheld_roots.contains(&root) {
-            self.database.seat.withheld_roots.push(root);
-        }
         let root_published = self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
@@ -1399,14 +1398,14 @@ impl FlushWriter<'_> {
             self.database.flush_read().arm_collect().await;
         }
         if dropped { self.database.flush_read().rerun_erasures().await; }
-        // Keep the seat withheld across a failed or ambiguous register write. Another
-        // publisher can have won this same boundary while we were covering its files.
-        let covered = self.database.flush_cut.unrooted.is_none();
-        let proposed = if covered { WriterRoot::Covered(root) } else { WriterRoot::Withheld(root) };
-        let winner = self.database.flush_read().replace_writer_roots(writer_epoch, Some(proposed), None).await?;
-        if covered && winner == Some(root) {
-            self.database.seat.withheld_roots.clear();
+        if self.database.flush_cut.unrooted.is_none() {
+            let covered = rtdb_fold_persisted::sections::RootCovered {
+                publication: root_published.0, through: root.0, root: root.1,
+            };
+            let sections = rtdb_history::Entry::single(&covered)?;
+            self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         }
+        self.database.flush_read().register_roots(writer_epoch, None).await?;
         Ok(Some(root_published))
     }
 
@@ -2209,7 +2208,7 @@ impl FlushWriter<'_> {
         let retirement = image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?;
         CollectionRecords::new(&self.database.store).write_retirement(self.database.options.database, &retirement).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed })
+        Ok(RootRef { history: self.database.flush_read().root_checkpoint(end), root_publish, through: end, last_masking, depth: meta.fork_depth(), owed })
     }
 }
 
@@ -2425,6 +2424,7 @@ impl FlushRead<'_> {
     pub fn job_root(&self) -> Option<JobRoot> {
         let writer_epoch = self.database.seat.phase.epoch()?;
         self.database.state().newest_root()
+            .filter(|root| !self.database.is_withheld((root.root_publish.through.0, root.root_publish.root)))
             .map(|root| JobRoot::covering(
                 root.root_publish.frontier.0, root.root_publish.through.0, root.root_publish.root,
                 self.compaction_horizon(), writer_epoch.epoch.0,
@@ -2515,7 +2515,7 @@ impl FlushRead<'_> {
         let boundary = self.database.state().cut.as_ref()
             .filter(|cut| cut.through() == root_publish.frontier.0)
             .and_then(|cut| boundary_end(cut.tip));
-        let root = RootRef { root_publish, through, last_masking, depth, owed: Vec::new() };
+        let root = RootRef { history: self.root_checkpoint(through), root_publish, through, last_masking, depth, owed: Vec::new() };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let checkpoint = certify_root(seat, boundary, &root).await?;
         self.store_certified(writer_epoch, &root, checkpoint, upload_expires).await
@@ -2583,22 +2583,11 @@ impl FlushRead<'_> {
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0)
     }
 
-    /// Registers the newest published root and every exact replay basis needed by the retained segment boundaries.
-    /// A cut registers its pending root before appending its `RootPublish`. A root this writer opened with and no record
-    /// shows published stays pending, beside the newest root the register publishes
-    /// ([`super::WriterCore::withhold_unpublished_root`]). A fork protects the root it reads through its edge.
-    pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<()> {
-        let registered = |publish: &RootPublish| (publish.through.0, publish.root);
-        let newest = self.database.state().newest_root().map(|newest| {
-            let root = registered(&newest.root_publish);
-            if self.database.withheld_root() == Some(root) { WriterRoot::Withheld(root) } else { WriterRoot::Covered(root) }
-        });
-        self.replace_writer_roots(writer_epoch, newest, extra.map(registered)).await.map(drop)
+    pub(super) fn root_checkpoint(&self, through: Lsn) -> rtdb_reclaim_ledger::root_history::RootCheckpoint {
+        self.database.state().root_history.checkpoint(through.0, &self.required_roots())
     }
 
-    async fn replace_writer_roots(
-        &self, writer_epoch: AppendAuthority, newest: Option<WriterRoot>, staging: Option<RegisteredRoot>,
-    ) -> Result<Option<RegisteredRoot>> {
+    fn required_roots(&self) -> BTreeSet<u64> {
         let state = self.database.state();
         let mut required = BTreeSet::from([state.log_floor.0.saturating_sub(1)]);
         if let Some(seat) = self.database.db_log.seat() {
@@ -2607,9 +2596,22 @@ impl FlushRead<'_> {
             required.extend(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
                 .map(|segment| segment.genesis.predecessor_end().0));
         }
-        CollectionRecords::new(self.database.store.as_ref()).register_writer_roots(
-            self.database.options.database, writer_epoch.epoch.0, newest, staging, &required,
-        ).await
+        required
+    }
+
+    /// Project the applied log together with exact retained segment bases.
+    pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<()> {
+        let registered = |publish: &RootPublish| (publish.through.0, publish.root);
+        let state = self.database.state();
+        let newest = state.newest_root().map(|root| registered(&root.root_publish));
+        let required = self.required_roots();
+        let winner = CollectionRecords::new(self.database.store.as_ref()).register_writer_roots(
+            self.database.options.database, writer_epoch.epoch.0, &state.root_history, newest, extra.map(registered), &required,
+        ).await?;
+        if newest.is_some_and(|root| state.root_history.covers(root) && winner != Some(root)) {
+            return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "A sealed boundary already names another catalog"));
+        }
+        Ok(())
     }
 
     /// The seal supplies the publication independently of any proposed upload.
@@ -2619,7 +2621,8 @@ impl FlushRead<'_> {
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no Cold image"))?;
         let published = image.parked_publication(db)?;
         CollectionRecords::new(self.database.store.as_ref())
-            .write_root_register(db, writer_epoch.epoch.0, [published], None).await
+            .park_checkpoint(db, writer_epoch.epoch.0, published.1, image.basis.checkpoint()
+                .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no checkpoint"))?).await
     }
 }
 
@@ -2828,7 +2831,7 @@ mod publication_tests {
 
         let registered = async |root: &JobRoot| {
             let register = CollectionRecords::new(&cell.store).read_root_register(DATABASE).await.unwrap().unwrap();
-            assert!(register.pending.is_empty());
+            assert!(register.pending().is_empty());
             assert!(register.root_published().any(|entry| entry == (root.through, root.digest)));
         };
         let root = writer.flush_read().job_root().unwrap();

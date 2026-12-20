@@ -133,6 +133,8 @@
 -- The stream-local batch file comes first, then the dirty tables in catalog name order, including receipts, local deadline edits and typed index tables.
 -- A required SketchesDropped group consumes a further position before the root.
 -- RootPublish takes a separate position and retains the covered physical end, mapped frontier and row time of the cut.
+-- RootCovered consumes a further control position naming that publication position, physical cut and catalog digest.
+-- Applying coverage leaves the transaction image and its frontier unchanged.
 -- Register edits, deadline reservations and certified object writes consume no frame.
 -- Compare two admitted orders by scoped request, selected operations and application time in order.
 -- Locate each decision by counting preceding controls and decisions in its own stream, then mapping that position through its own basis.
@@ -142,7 +144,7 @@
 -- Absorb through the frozen transaction only after every required table has a covering tail.
 -- When a successor opens the resulting checkpoint, it skips the file effects already incorporated and retains later live decisions.
 -- Even an empty keyed fallback leaves its batch time and receipt to flush at the next boundary.
--- A landed root with a missing reply consumes a position independently of whether it won registration.
+-- A landed publication or coverage with a missing reply consumes its own position independently of projection.
 -- Only the original decision uses its admission sample and resolved read round to justify the grant.
 -- Recovery never infers those inputs from a retained receipt.
 -- A missing read, unrecorded refusal or failed admission contributes no journal decision.
@@ -764,7 +766,8 @@ rule FlushOnBytesOrAge {
     -- The last retention search in the bounded retry sequence also closes fresh intake while it runs.
     -- Withdrawal stays available and the last attempt requires all the same floor and hold checks.
     -- The actor registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
-    -- After registration of the published root a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
+    -- After erase work has run or been armed the actor orders RootCovered and projects the retained inventory from replay.
+    -- After projection a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
     -- The actor checks the current segment and publication before forgetting settled segments.
     -- Each new drop also requires a protected predecessor and respects the current suspension limit.
     -- Below a covering root, writer recovery collects contiguous live predecessors into the tail and durably records missing, inaccessible, undescribed or out-of-order unretired predecessors as outstanding SegmentRetirement work without blocking covered-root recovery.

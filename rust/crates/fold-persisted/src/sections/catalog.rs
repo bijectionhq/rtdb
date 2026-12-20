@@ -18,6 +18,35 @@ use crate::{
     },
 };
 
+/// Coverage names a physical publication, even on a stream with a version offset.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RootCovered {
+    pub publication: u64,
+    pub through: u64,
+    pub root: [u8; 32],
+}
+
+impl Schema for RootCovered {
+    const NAME: &'static str = crate::schemas::ROOT_COVERED_NAME;
+    const ID: SchemaId = crate::schemas::ROOT_COVERED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        if self.through >= self.publication { return Err(invalid("Coverage requires a preceding cut")); }
+        Ok(proto::RootCovered {
+            publication: Some(self.publication), through: Some(self.through), root: Some(self.root.to_vec()),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let wire = proto::RootCovered::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let missing = || invalid("Coverage requires a publication and exact catalog identity");
+        let through = wire.through.ok_or_else(missing)?;
+        let publication = wire.publication.filter(|at| through < *at).ok_or_else(missing)?;
+        let root = wire.root.and_then(|digest| digest.try_into().ok()).ok_or_else(missing)?;
+        Ok(Self { publication, through, root })
+    }
+}
+
 /// The bytes of a [`FlushCut`]'s seal: Logkeeper's batch seal, `last ‖ previous_last ‖ previous ‖ chain ‖ commit ‖ signature`.
 pub const BATCH_SEAL_BYTES: usize = 8 + 8 + 32 + 32 + 32 + 8 + 64;
 

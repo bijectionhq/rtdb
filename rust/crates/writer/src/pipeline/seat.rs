@@ -72,10 +72,6 @@ pub(super) struct WriterState {
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`
     /// or promoting a pre-warmed reader directly into a writer during two-phase `TakeOver`.
     pub(super) opening_root: Option<OpeningRoot>,
-    /// The roots this writer may not register as published while one is its newest: the one it opened with that no record
-    /// shows published ([`super::WriterCore::withhold_unpublished_root`]), and each it appends, until the chain's erase
-    /// jobs ran or are armed for it and the register returned its exact identity as winner.
-    pub(super) withheld_roots: Vec<rtdb_reclaim_ledger::collection::RegisteredRoot>,
     /// The log position through which the most recent writer open reused a pre-warmed read-only prefix, skipping cold
     /// root hydration and replaying only `(prewarmed_through..=head]`.
     pub(super) prewarmed_through: Option<Lsn>,
@@ -101,7 +97,6 @@ impl WriterState {
             register: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
-            withheld_roots: Vec::new(),
             prewarmed_through: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
@@ -554,74 +549,42 @@ impl WriterCore {
         }
     }
 
-    /// Withholds the newest root of the state a writer opens with, `image` among its sources, when neither the root
-    /// register publishes it nor a genesis of the retained segments names it as the root its database woke from. A
-    /// failover opens from the newest certified root object listed, and an erase may have overtaken that root before its
-    /// `RootPublish`: it is a sound replay base, since the log above it replays the erase, but not a published root.
-    ///
-    /// Until a root published over it is covered, the root is registered pending beside the last root the register does
-    /// publish, and no fork starts from it. A writer registers a root only after it ran or armed the chain's erase jobs
-    /// for it, so a root the register does not publish may have missed them even where its `RootPublish` landed: they run
-    /// from the start of every ledger over the root that replaces it, which an idle database cuts for that alone.
-    ///
-    /// An imported birth root, the one root at position 0, is exempt: no erase overtakes a birth, and it alone records
-    /// the family erases the database owes, so it is never replaced for its registration.
-    async fn withhold_unpublished_root(&mut self, image: &ColdImage) -> Result<()> {
-        self.seat.withheld_roots.clear();
-        let Some(newest) = self.state().newest_root() else { return Ok(()) };
-        let (at, root) = (newest.at, (newest.root_publish.through.0, newest.root_publish.root));
-        if at == Lsn(0) { return Ok(()); }
+    /// Rebuild the skipped prefix from checkpoint evidence. The suffix was
+    /// already folded by catch_up, including coverage with a lost reply.
+    fn restore_root_history(&mut self, image: &ColdImage) -> Result<()> {
+        let database = self.options.database;
         let stand = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
-        let woken = at == image.through && stand.tail.iter().chain(std::iter::once(&stand.segment))
+        let woken = stand.tail.iter().chain(std::iter::once(&stand.segment))
             .any(|segment| crate::recovery::names(&segment.genesis.predecessor, image) == Some(true));
-        if woken { return Ok(()); }
-        let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
-            .read_root_register(self.options.database).await?;
-        if register.as_ref().is_some_and(|register| register.root_published().any(|published| published == root))
-            && !rtdb_effects::buggify!("writer.seat.withhold_newest_root", 120_000)
-        {
-            return Ok(());
+        let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        if woken && let RootBasis::Checkpoint(seal) = &image.basis {
+            let root = image.parked_publication(database)?;
+            state.root_history.observe_seal(root, seal)?;
         }
-        // Record every unpublished root in the retained log as withheld, not only the newest:
-        // if an earlier root stayed pending and was later dropped from the root register when a
-        // newer pending root superseded it, `newest_retained` must skip every unpublished root
-        // rather than falling back to one absent from the inventory.
-        let published: std::collections::BTreeSet<_> = register.iter()
-            .flat_map(rtdb_reclaim_ledger::collection::RootRegister::root_published)
-            .collect();
-        let state = self.state();
-        let unpublished: Vec<_> = state.entry_sections.iter().enumerate().filter_map(|(offset, sections)| {
-            let lsn = Lsn(state.floor.0 + offset as u64);
-            (lsn >= state.log_floor && lsn > Lsn(0)).then_some(sections)
-                .and_then(|s| s.decode_section::<rtdb_fold_persisted::sections::RootPublish>().ok().flatten())
-                .map(|rp| (rp.0.through.0, rp.0.root))
-        }).chain(state.root_publishes.iter().flat_map(|(previous, newest)| {
-            previous.iter().chain(std::iter::once(newest))
-                .filter(|rp| rp.at >= state.log_floor && rp.at > Lsn(0))
-                .map(|rp| (rp.root_publish.through.0, rp.root_publish.root))
-        })).filter(|candidate| !published.contains(candidate)).collect();
-        for candidate in unpublished {
-            if !self.seat.withheld_roots.contains(&candidate) {
-                self.seat.withheld_roots.push(candidate);
-            }
-        }
-        if !self.seat.withheld_roots.contains(&root) {
-            self.seat.withheld_roots.push(root);
-        }
-        self.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
         Ok(())
     }
 
-    /// This state's newest root, while it is withheld ([`WriterState::withheld_roots`]).
+    pub(super) async fn resume_root_observations(&mut self) -> Result<()> {
+        if let Some(register) = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
+            .read_root_register(self.options.database).await?
+        {
+            let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+            register.resume_seals(&mut state.root_history);
+        }
+        if self.withheld_root().is_some() {
+            self.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
+        }
+        Ok(())
+    }
+
     pub(super) fn withheld_root(&self) -> Option<rtdb_reclaim_ledger::collection::RegisteredRoot> {
         let newest = self.seat.phase.prefix()?.newest_root()?;
         let root = (newest.root_publish.through.0, newest.root_publish.root);
-        self.seat.withheld_roots.contains(&root).then_some(root)
+        self.is_withheld(root).then_some(root)
     }
 
-    /// Whether `root` is withheld on this writer incarnation and must not be selected as a published basis.
     pub(super) fn is_withheld(&self, root: rtdb_reclaim_ledger::collection::RegisteredRoot) -> bool {
-        self.seat.withheld_roots.contains(&root)
+        !self.state().root_history.covers(root)
     }
 }
 
@@ -1117,7 +1080,8 @@ impl SeatLifecycle<'_> {
             return Err(rtdb_log::no_writer());
         }
         self.database.owe_erases_over_replayed_files();
-        self.database.withhold_unpublished_root(&root).await?;
+        self.database.restore_root_history(&root)?;
+        self.database.resume_root_observations().await?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {

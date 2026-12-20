@@ -132,6 +132,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::CensusSnapshot>().expect("unique schema family");
     inventory.add::<crate::census::CensusHostRegister>().expect("unique schema family");
     inventory.add::<crate::sections::CatalogPublish>().expect("unique schema family");
+    inventory.add::<crate::sections::RootCovered>().expect("unique schema family");
     inventory.add::<crate::sections::RootPublish>().expect("unique schema family");
     inventory.add::<crate::sections::Removed>().expect("unique schema family");
     inventory.add::<crate::sections::FlushCut>().expect("unique schema family");
@@ -722,6 +723,7 @@ mod tests {
         let through = logkeeper_contract::Lsn(root_lsn.0);
         let image = crate::durable_roots::tests::births::certified_image(
             PARENT, crate::durable_roots::RootRef {
+                history: Default::default(),
                 root_publish: publish, through, last_masking: logkeeper_contract::Lsn(0), depth: meta.fork_depth(),
                 owed: Vec::new(),
             },

@@ -30,7 +30,7 @@
 //! of every attempt still pending, those of a stopped recovery included. Only then is the root published. No register
 //! entry claims a published root with no object, which a declared loss refuses as `rtdb/basis-unretained`. After a
 //! crash before that a retry derives the root again. Where another recovery published at `E` first, its root stays and
-//! this one stays pending, already covered (`CollectionRecords::add_root`).
+//! this one stays pending, already covered (`CollectionRecords::cover_boundary`).
 
 use std::sync::Arc;
 
@@ -41,7 +41,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_log::{DatabaseLog, segment_continuity::SegmentContinuation};
-use rtdb_reclaim_ledger::collection::{CollectionRecords, RootAddition};
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
 use rtdb_value::{
@@ -112,12 +112,12 @@ impl WriterCore {
                 .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
 
             let registered = (end.0, root.root_publish.root);
-            records.add_root(database, epoch, registered, RootAddition::Stage).await?
+            records.stage_boundary(database, epoch, registered).await?
                 .ok_or_else(|| ambiguous("A later publication overtook the boundary before staging"))?;
             if !self.erasure_work().masking_current(&masked_under).await? { continue; }
-            put_root(store.as_ref(), database, epoch, &root, checkpoint).await?;
+            put_root(store.as_ref(), database, epoch, &root, checkpoint.clone()).await?;
             self.cover_boundary().await?;
-            records.add_root(database, epoch, registered, RootAddition::Promote).await?
+            records.cover_boundary(database, epoch, registered.1, &checkpoint).await?
                 .ok_or_else(|| ambiguous("The staged boundary was retired or overtaken before promotion"))?;
             return self.published_boundary(log, hot).await?
                 .ok_or_else(|| ambiguous("The register no longer publishes a boundary checkpoint"));
@@ -231,7 +231,7 @@ impl WriterCore {
             reader_lease_floor,
             writer_history_floor: crate::pipeline::flush::history_floor_in_force(log).await?,
         };
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version)? })
+        Ok(RootRef { history: self.flush_read().root_checkpoint(end), root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version)? })
     }
 
     /// Resume K4 from the very image replay opened. Listing again can select another

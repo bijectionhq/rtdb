@@ -643,6 +643,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let root = RootRef {
+        history: Default::default(),
         root_publish: rtdb_catalog::publish::RootPublish {
             frontier: Version(7), through: CatalogLsn(7), root: [1; 32], codec: 1, chain: [0; 32], fold: [0; 32],
             t_through: Timestamp(1), reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,

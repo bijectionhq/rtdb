@@ -470,7 +470,7 @@ impl Forks<'_> {
         for child in children {
             let store = self.database.store.as_ref();
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
-            if records.disposal_admitted(child).await? || records.has_registered_root(child).await? {
+            if records.disposal_admitted(child).await? || records.has_published_root(child).await? {
                 rtdb_lineage::lineage::close_edge(store, self.database.options.database, child).await?;
                 let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
                     child: child.into(),
@@ -497,7 +497,7 @@ impl<'a> ForkHistory<'a> {
     }
 
     /// The newest retained `RootPublish` at or before `at`, and where it is in the log. The root this writer opened with
-    /// is passed over while no record shows it published ([`super::WriterCore::withhold_unpublished_root`]).
+    /// is passed over while no record shows it published ([`super::WriterCore::is_withheld`]).
     fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, RootPublish)> {
         let state = self.database.state();
         let fits = |through: u64| at.is_none_or(|at| through <= at);

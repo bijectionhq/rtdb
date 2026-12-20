@@ -1,27 +1,51 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/replay.rs"],
+      "require": {
+        "certified prefix and committed suffix share the coverage fold": "(?s)state\\.root_history = root\\.history\\.resume\\(root\\.root_publish\\.through\\.0\\)\\?;.*?publication = Some\\(\\(root_publish\\.through\\.0, root_publish\\.root\\)\\);.*?self\\.root_history\\.publish\\(lsn\\.0, root\\)\\?;.*?self\\.root_history\\.cover\\(lsn\\.0, record\\.publication, \\(record\\.through, record\\.root\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/recovery.rs"],
+      "require": {
+        "same-seat recovery projects coverage before serving": "(?s)self\\.database\\.catch_up\\(head\\)\\.await\\?;.*?self\\.database\\.resume_root_observations\\(\\)\\.await\\?;\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?self\\.database\\.seat\\.phase\\.set_mode\\(WriterMode::Serving\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/reclaim-ledger/src/root_history.rs"],
+      "require": {
+        "coverage needs the exact preceding publication": "(?s)Coverage::Log \\{ publication, covered \\} => self\\.root\\.0 < publication && publication < covered,.*?if !record\\.valid\\(\\) \\|\\| self\\.publications\\.last\\(\\) != Some\\(&\\(publication, root\\)\\) \\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}\\s+self\\.observe\\(record\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/collection.rs"],
+      "require": {
+        "the retained cut precedes pin enumeration and retains birth reach": "(?s)let mut cut = read_cut\\(store, member\\)\\.await\\?;.*?let manifest = lineage::lineage\\(store, member\\)\\.await\\?;.*?cut\\.live\\.extend\\(fork_pins\\.iter\\(\\)\\.copied\\(\\)\\);.*?if !disposed && !cut\\.has_live_roots && !records\\.has_final_retirement\\(member\\)\\.await\\? \\{\\s+match covered_image\\(store, member, &cut\\)\\.await\\?.*?cut\\.live\\.extend\\(birth\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/writer/src/pipeline/fork/boundary.rs"],
       "require": {
-        "a boundary stages before storage and reopens the winner after coverage and promotion": "records\\.add_root\\(database, epoch, registered, RootAddition::Stage\\)\\.await\\?\\s+\\.ok_or_else\\([^;]+\\)\\?;\\s+if !self\\.erasure_work\\(\\)\\.masking_current\\(&masked_under\\)\\.await\\? \\{ continue; \\}\\s+put_root\\(store\\.as_ref\\(\\), database, epoch, &root, checkpoint\\)\\.await\\?;\\s+self\\.cover_boundary\\(\\)\\.await\\?;\\s+records\\.add_root\\(database, epoch, registered, RootAddition::Promote\\)\\.await\\?\\s+\\.ok_or_else\\([^;]+\\)\\?;\\s+return self\\.published_boundary\\(log, hot\\)\\.await\\?"
+        "a boundary stages before storage and reopens the winner after coverage and promotion": "records\\.stage_boundary\\(database, epoch, registered\\)\\.await\\?\\s+\\.ok_or_else\\([^;]+\\)\\?;\\s+if !self\\.erasure_work\\(\\)\\.masking_current\\(&masked_under\\)\\.await\\? \\{ continue; \\}\\s+put_root\\(store\\.as_ref\\(\\), database, epoch, &root, checkpoint\\.clone\\(\\)\\)\\.await\\?;\\s+self\\.cover_boundary\\(\\)\\.await\\?;\\s+records\\.cover_boundary\\(database, epoch, registered\\.1, &checkpoint\\)\\.await\\?\\s+\\.ok_or_else\\([^;]+\\)\\?;\\s+return self\\.published_boundary\\(log, hot\\)\\.await\\?"
       }
     },
     {
       "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
       "require": {
-        "the register rejects invalid pending sets and competing winners on read and write": "(?s)fn validate\\(&self\\).*?if live\\.len\\(\\) != self\\.live\\.len\\(\\) \\|\\| pending\\.len\\(\\) != self\\.pending\\.len\\(\\)\\s+\\|\\| !pending\\.is_subset\\(&live\\)\\s+\\|\\| !live\\.difference\\(&pending\\)\\.all\\(\\|root\\| positions\\.insert\\(root\\.0\\)\\).*?return Err\\(Anomaly::from_code\\(crate::errors::ROOT_REGISTRY,.*?fn encode\\(&self\\) -> Result<Bytes> \\{\\s+self\\.validate\\(\\)\\?;.*?envelope\\.register\\.validate\\(\\)\\?;\\s+Ok\\(envelope\\.register\\)",
-        "writerless promotion requires the exact still protected identity at that epoch": "(?s)pub async fn add_root\\(.*?self\\.edit_roots\\(database, epoch, \\|current\\| \\{\\s+if current\\.root_published\\(\\)\\.any\\(\\|held\\| held\\.0 > root\\.0\\) \\{\\s+return \\(current\\.clone\\(\\), None\\);\\s+\\}\\s+let publish = match addition \\{\\s+RootAddition::Stage => false,\\s+RootAddition::Promote => \\{\\s+if current\\.epoch != epoch \\|\\| !current\\.live\\.contains\\(&root\\) \\{\\s+return \\(current\\.clone\\(\\), None\\);\\s+\\}\\s+true\\s+\\}\\s+RootAddition::Woken => true,\\s+\\};\\s+let \\(next, held\\) = current\\.with_root\\(epoch, root, publish\\);",
-        "each contested writer edit uses its own epoch checked register and tag": "(?s)async fn edit_roots<T>.*?loop \\{\\s+backoff\\.wait\\(\\)\\.await;\\s+let observed = self\\.store\\.get_tagged\\(&key\\)\\.await\\?;\\s+let current = root_register_at\\(database, epoch, observed\\.as_ref\\(\\)\\.map\\(\\|\\(bytes, _\\)\\| bytes\\.as_ref\\(\\)\\)\\)\\?;\\s+let \\(next, answer\\) = edit\\(&current\\);\\s+if next == current \\{ return Ok\\(answer\\); \\}\\s+let encoded = next\\.encode\\(\\)\\?;\\s+let applied = match &observed \\{.*?Some\\(\\(_, tag\\)\\) => matches!\\(self\\.store\\.replace\\(&key, tag, encoded\\)\\.await\\?, ReplaceOutcome::Replaced\\(_\\)\\),\\s+\\};\\s+if applied \\{ return Ok\\(answer\\); \\}.*?self\\.edit_roots\\(database, epoch, \\|current\\| current\\.for_writer\\(epoch, newest, staging, required\\)\\)\\.await",
-        "hot retention takes boundary winners and same epoch pending roots from that register": "(?s)fn for_writer\\(.*?let same_epoch = self\\.epoch == epoch;.*?for root in self\\.root_published\\(\\) \\{\\s+if required\\.contains\\(&root\\.0\\)\\s+\\|\\| candidate\\.is_some_and\\(\\|point\\| point\\.0 == root\\.0\\).*?next\\.live\\.push\\(root\\);.*?if same_epoch \\{\\s+next\\.pending\\.extend\\(self\\.pending\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|root\\| required\\.contains\\(&root\\.0\\)\\)\\);\\s+next\\.live\\.extend_from_slice\\(&next\\.pending\\);.*?next = next\\.with_root\\(epoch, root, covered\\)\\.0;.*?let winner = candidate\\.and_then\\(\\|point\\| next\\.root_published\\(\\)\\.find\\(\\|held\\| held\\.0 == point\\.0\\)\\);"
+        "the register rejects invalid pending sets and competing winners on read and write": "(?s)fn validate\\(&self\\).*?!record\\.valid\\(\\) \\|\\| !positions\\.insert\\(record\\.root\\.0\\)\\s+\\|\\| !identities\\.insert\\(record\\.root\\).*?self\\.pending\\.iter\\(\\)\\.any\\(\\|root\\| !identities\\.insert\\(\\*root\\)\\).*?return Err\\(Anomaly::from_code\\(crate::errors::ROOT_REGISTRY,.*?fn encode\\(&self\\) -> Result<Bytes> \\{\\s+self\\.validate\\(\\)\\?;.*?envelope\\.register\\.validate\\(\\)\\?;\\s+Ok\\(envelope\\.register\\)",
+        "writerless promotion requires the exact still protected identity at that epoch": "(?s)pub async fn cover_boundary\\(.*?let record = sealed_root\\(database, catalog, checkpoint\\)\\?;\\s+self\\.observe_boundary\\(database, epoch, record, true\\)\\.await.*?async fn observe_boundary\\(.*?if current\\.root_published\\(\\)\\.any\\(\\|held\\| held\\.0 > record\\.root\\.0\\)\\s+\\|\\| \\(requires_stage && \\(current\\.epoch != epoch \\|\\| !\\(current\\.pending\\.contains\\(&record\\.root\\)\\s+\\|\\| current\\.root_published\\(\\)\\.any\\(\\|root\\| root == record\\.root\\)\\)\\)\\)\\s+\\{\\s+return \\(current\\.clone\\(\\), None\\);.*?let winner = next\\.insert\\(record\\);",
+        "each contested writer edit uses its own epoch checked register and tag": "(?s)async fn edit_roots<T>.*?loop \\{\\s+backoff\\.wait\\(\\)\\.await;\\s+let observed = self\\.store\\.get_tagged\\(&key\\)\\.await\\?;\\s+let current = root_register_at\\(database, epoch, observed\\.as_ref\\(\\)\\.map\\(\\|\\(bytes, _\\)\\| bytes\\.as_ref\\(\\)\\)\\)\\?;\\s+let \\(next, answer\\) = edit\\(&current\\);\\s+if next == current \\{ return Ok\\(answer\\); \\}\\s+let encoded = next\\.encode\\(\\)\\?;\\s+let applied = match &observed \\{.*?Some\\(\\(_, tag\\)\\) => matches!\\(self\\.store\\.replace\\(&key, tag, encoded\\)\\.await\\?, ReplaceOutcome::Replaced\\(_\\)\\),\\s+\\};\\s+if applied \\{ return Ok\\(answer\\); \\}.*?self\\.edit_roots\\(database, epoch, \\|current\\| current\\.for_writer\\(epoch, history, newest, staging, required\\)\\)\\.await",
+        "hot retention takes boundary winners and same epoch pending roots from that register": "(?s)fn for_writer\\(.*?let same_epoch = self\\.epoch == epoch;.*?let retained = self\\.covered\\.iter\\(\\)\\.filter\\(\\|record\\| matches!\\(record\\.evidence, Coverage::Seal \\{ \\.\\. \\}\\)\\)\\s+\\.chain\\(&history\\.covered\\);.*?if Some\\(at\\) == latest \\|\\| required\\.contains\\(&at\\).*?next\\.insert\\(record\\);.*?if same_epoch \\{\\s+for &root in &self\\.pending \\{\\s+if required\\.contains\\(&root\\.0\\) \\{ next\\.protect\\(root\\); \\}.*?for root in newest\\.into_iter\\(\\)\\.chain\\(staging\\) \\{ next\\.protect\\(root\\); \\}.*?let winner = newest\\.and_then\\(\\|point\\| next\\.root_published\\(\\)\\.find\\(\\|held\\| held\\.0 == point\\.0\\)\\);"
       }
     },
     {
       "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
       "require": {
-        "ordinary retirement requires the applied control beyond the opening": "(?s)fn covering\\(state: &Committed\\) -> Option<RootPublish> \\{\\s+let newest = state\\.newest_root\\(\\)\\?;\\s+state\\.contains_root_publish\\(&newest\\.root_publish\\)\\.then\\(\\|\\| newest\\.root_publish\\.clone\\(\\)\\).*?covering: SegmentScan::covering\\(self\\.database\\.state\\(\\)\\)",
-        "park registration derives the catalog from the installed head": "(?s)async fn register_parked_root\\(.*?let image = rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head\\(&head\\.value\\).*?let published = image\\.parked_publication\\(db\\)\\?;.*?write_root_register\\(db, writer_epoch\\.epoch\\.0, \\[published\\], None\\)",
-        "the seated writer certifies a root free of inherited erases": "let root = RootRef \\{ root_publish: publish, through: basis\\.through, last_masking, depth: basis\\.meta\\.fork_depth\\(\\), owed: Vec::new\\(\\) \\};\\s+let boundary = boundary_end\\(self\\.tip\\);\\s+let certificate = certify_root\\(seat, boundary, &root\\)\\.await\\?;",
-        "the writer withholds before append and clears only for its covered winner": "(?s)async fn append_root\\(.*?if !self\\.database\\.seat\\.withheld_roots\\.contains\\(&root\\) \\{\\s+self\\.database\\.seat\\.withheld_roots\\.push\\(root\\);\\s+\\}\\s+let root_published = self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch, vec!\\[sections\\]\\)\\.await\\?;\\s+if let Err\\(error\\) = self\\.database\\.erasure_work\\(\\)\\.cover_unrooted\\(\\)\\.await .*?let covered = self\\.database\\.flush_cut\\.unrooted\\.is_none\\(\\);\\s+let proposed = if covered \\{ WriterRoot::Covered\\(root\\) \\} else \\{ WriterRoot::Withheld\\(root\\) \\};\\s+let winner = self\\.database\\.flush_read\\(\\)\\.replace_writer_roots\\(writer_epoch, Some\\(proposed\\), None\\)\\.await\\?;\\s+if covered && winner == Some\\(root\\) \\{\\s+self\\.database\\.seat\\.withheld_roots\\.clear\\(\\);"
+        "ordinary retirement requires the applied control beyond the opening": "(?s)fn covering\\(state: &Committed\\).*?let newest = state\\.newest_root\\(\\)\\?;\\s+let publish = &newest\\.root_publish;\\s+\\(state\\.contains_root_publish\\(publish\\) && state\\.root_history\\.covers\\(\\(publish\\.through\\.0, publish\\.root\\)\\)\\)\\s+\\.then\\(\\|\\| publish\\.clone\\(\\)\\).*?covering: SegmentScan::covering\\(self\\.database\\.state\\(\\)\\)",
+        "park registration derives the catalog from the installed head": "(?s)async fn register_parked_root\\(.*?let image = rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head\\(&head\\.value\\).*?let published = image\\.parked_publication\\(db\\)\\?;.*?park_checkpoint\\(db, writer_epoch\\.epoch\\.0, published\\.1, image\\.basis\\.checkpoint\\(\\)",
+        "the seated writer certifies a root free of inherited erases": "let root = RootRef \\{ history: basis\\.history\\.clone\\(\\), root_publish: publish, through: basis\\.through, last_masking, depth: basis\\.meta\\.fork_depth\\(\\), owed: Vec::new\\(\\) \\};\\s+let boundary = boundary_end\\(self\\.tip\\);\\s+let certificate = certify_root\\(seat, boundary, &root\\)\\.await\\?;",
+        "the writer withholds before append and clears only for its covered winner": "(?s)async fn append_root\\(.*?let root = \\(root_publish\\.through\\.0, root_publish\\.root\\);.*?let root_published = self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch, vec!\\[sections\\]\\)\\.await\\?;\\s+if let Err\\(error\\) = self\\.database\\.erasure_work\\(\\)\\.cover_unrooted\\(\\)\\.await .*?if self\\.database\\.flush_cut\\.unrooted\\.is_none\\(\\) \\{\\s+let covered = rtdb_fold_persisted::sections::RootCovered \\{\\s+publication: root_published\\.0, through: root\\.0, root: root\\.1,\\s+\\};\\s+let sections = rtdb_history::Entry::single\\(&covered\\)\\?;\\s+self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch, vec!\\[sections\\]\\)\\.await\\?;\\s+\\}\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?&state\\.root_history, newest, extra\\.map\\(registered\\), &required,.*?state\\.root_history\\.covers\\(root\\) && winner != Some\\(root\\)"
       }
     },
     {
@@ -60,7 +84,7 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.walked\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.roots\\.contains\\(&target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest, reference: None \\}\\)",
+        "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.protected\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.roots\\.contains\\(&target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest, reference: None \\}\\)",
         "cold selection takes a published identity from the inventory": "read_root_register\\(database\\)\\.await\\?;\\s*Ok\\(register\\.and_then\\(\\|register\\| register\\.root_published\\(\\)\\.max\\(\\)\\)",
         "an image must match the admitted physical position and catalog digest": "\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       },
@@ -80,7 +104,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "cold restore binds the checked head to a registered catalog before installation": "checked_head\\(log, &head\\.value\\)\\?;[\\s\\S]*?let registered = RegisteredRetainedRoot::require\\(\\s*self\\.database\\.store\\.as_ref\\(\\), log\\.database\\(\\), Lsn\\(root\\.root_publish\\.through\\.0\\), root\\.root_publish\\.root,\\s*\\)\\.await\\?;\\s*Some\\(self\\.install_registered_root\\(registered, &image\\)\\.await\\?\\)",
+        "cold restore binds the checked head to a registered catalog before installation": "(?s)checked_head\\(log, &head\\.value\\)\\?;.*?let registered = RegisteredRetainedRoot::parked\\(self\\.database\\.store\\.as_ref\\(\\), log\\.database\\(\\), &image\\)\\.await\\?;\\s+Some\\(self\\.install_registered_root\\(registered, &image\\)\\.await\\?\\)",
         "awake restore gets its capability from the flushed fork point": "let observed = self\\.database\\.state\\(\\)\\.stream\\.version\\(self\\.database\\.state\\(\\)\\.head\\)\\?;[\\s\\S]*?let \\(registered, _\\) = self\\.local_retained_root_covering\\(observed\\)\\.await\\?;[\\s\\S]*?Ok\\(Undo::Above\\(FlushedPoint \\{ head, registered, cap \\}\\)\\)"
       }
     },
@@ -127,7 +151,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "K11 reads the root registry before the pins and includes registered birth catalogs": "read_root_register\\(database\\)\\.await\\?[\\s\\S]*?named\\.extend\\(lineage\\(store, database\\)\\.await\\?\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\| edge\\.pinned\\(\\)\\.copied\\(\\)\\)\\);[\\s\\S]*?let birth = if self\\.storage\\.disposed\\(member\\.database\\)\\.await\\? \\{\\s*None\\s*\\} else \\{\\s*RegisteredForkBirth::current\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), member\\.database\\)\\.await\\?\\s*\\};\\s*let published = self\\.retained_roots\\(member\\.database\\)\\.await\\?;\\s*for root in birth\\.iter\\(\\)\\.map\\(\\|birth\\| birth\\.fork\\(\\)\\.catalog_root\\(\\)\\)\\.chain\\(published\\)"
+        "K11 reads the root registry before the pins and includes registered birth catalogs": "(?s)let retained = collection::current_roots_unbounded\\(\\s+self\\.storage\\.store\\(\\), member\\.database, self\\.storage\\.disposed\\(member\\.database\\)\\.await\\?,\\s+\\)\\.await\\?;\\s+for \\(owner, through, digest\\) in retained\\.cut\\.live \\{\\s+let root = root_ref\\(owner, Lsn\\(through\\), digest\\);"
       }
     },
     {
@@ -135,7 +159,7 @@
         "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "require": {
-        "cold restore prepares its frontier and resolves time through the registry check": "let cold = self\\.checked_restore_root\\(db, &observed\\.head\\.value\\)\\.await\\?;\\s*let opener = self\\.databases\\.opener\\(\\);[\\s\\S]*?else \\{\\s*opener\\.recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?[\\s\\S]*?RegisteredRetainedRoot::require\\([\\s\\S]*?registered\\.bind\\(&image\\)\\?[\\s\\S]*?self\\.checked_restore_root\\(db, &head\\.value\\)\\.await\\?;[\\s\\S]*?storage\\.reader_at_head"
+        "cold restore prepares its frontier and resolves time through the registry check": "let cold = self\\.checked_restore_root\\(db, &observed\\.head\\.value\\)\\.await\\?;\\s*let opener = self\\.databases\\.opener\\(\\);[\\s\\S]*?else \\{\\s*opener\\.recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?[\\s\\S]*?RegisteredRetainedRoot::parked\\([\\s\\S]*?registered\\.bind\\(&image\\)\\?[\\s\\S]*?self\\.checked_restore_root\\(db, &head\\.value\\)\\.await\\?;[\\s\\S]*?storage\\.reader_at_head"
       }
     },
     {

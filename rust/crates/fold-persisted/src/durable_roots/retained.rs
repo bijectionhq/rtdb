@@ -24,10 +24,19 @@ pub struct RegisteredRetainedRoot {
 }
 
 impl RegisteredRetainedRoot {
+    /// An installed Cold head is independent sealed evidence. A pending
+    /// upload alone never supplies this capability.
+    pub async fn parked(store: &UnitStore, database: Uuid, image: &ColdImage) -> Result<Self> {
+        let (through, digest) = image.parked_publication(database)?;
+        let checkpoint = image.basis.checkpoint().ok_or_else(unregistered)?;
+        if !checkpoint.names(&image.root) { return Err(unregistered()); }
+        Self::require(store, database, Lsn(through), digest).await?.at_checkpoint(checkpoint)
+    }
+
     pub async fn require(store: &UnitStore, database: Uuid, through: Lsn, digest: [u8; 32]) -> Result<Self> {
         let target = (through.0, digest);
         let register = CollectionRecords::new(store).read_root_register(database).await?;
-        if register.is_some_and(|register| register.walked().any(|root| *root == target))
+        if register.is_some_and(|register| register.protected().any(|root| *root == target))
             || lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target))
         {
             return Ok(Self { database, through, digest, reference: None });
@@ -229,7 +238,7 @@ mod tests {
             codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
-        let root = RootRef { root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
+        let root = RootRef { history: Default::default(), root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
         use crate::durable_roots::tests::births::certified_image;
         let exact = certified_image(registered.database, root.clone()).await;
         let adjacent = certified_image(registered.database, RootRef { through: Lsn(8), ..root }).await;
@@ -249,6 +258,7 @@ mod tests {
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let image = certified_image(parent, RootRef {
+            history: Default::default(),
             root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
         }).await;
         let checkpoint = image.basis.checkpoint().unwrap();

@@ -371,6 +371,7 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
     use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootRef};
     use rtdb_value::timestamp::Timestamp;
     let root = ColdRoot::Root(RootRef {
+        history: Default::default(),
         root_publish: rtdb_catalog::publish::RootPublish {
             frontier: rtdb_value::coord::Version(end.0), through: rtdb_value::coord::Lsn(end.0), root: [7; 32],
             codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(42),

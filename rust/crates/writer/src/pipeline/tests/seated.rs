@@ -4342,7 +4342,7 @@ async fn a_failover_keeps_publishing_the_published_root_it_opened_from() {
     drop(first);
     let (second, won) = fail_over(&cell, &log, [2; 32]).await;
     assert_eq!(won.root.through, published.through());
-    assert!(second.seat.withheld_roots.is_empty());
+    assert!(second.withheld_root().is_none());
 }
 
 /// The writer's reclaim port with every erase job refused; each other call goes to `inner`.
@@ -4407,7 +4407,7 @@ async fn a_root_whose_erase_jobs_neither_ran_nor_were_armed_is_not_registered_as
         } else {
             writer.options.reclaim = jobs;
             writer.erasure_work().reclaim_keys().await.unwrap();
-            assert!(writer.seat.withheld_roots.is_empty());
+            assert!(writer.withheld_root().is_none());
         }
         let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
         assert!(point.through().0 > root.0, "a covered root replaces it");
@@ -4482,7 +4482,7 @@ async fn still_holding_subject(cell: &Cell, names: &[String]) -> Vec<String> {
 
 #[tokio::test]
 async fn takeover_after_the_boundary_control_lands_before_promotion() {
-    use rtdb_reclaim_ledger::collection::{CollectionRecords, RootAddition};
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -4507,7 +4507,7 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
 
     let records = CollectionRecords::new(&cell.store);
     let before = records.read_root_register(DATABASE).await.unwrap().unwrap();
-    assert!(before.pending.contains(&point));
+    assert!(before.pending().contains(&point));
     let end = segment(&handle).await;
     let (mut third, opened) = fail_over(&cell, &log, [3; 32]).await;
     assert_eq!(opened.root.through, frozen);
@@ -4518,9 +4518,9 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
         Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx: Some(_) }) if end.0 == through.0));
     let inherited = records.read_root_register(DATABASE).await.unwrap().unwrap();
     assert!(inherited.epoch > before.epoch);
-    assert!(inherited.pending.contains(&point));
+    assert!(inherited.pending().contains(&point));
     assert_eq!(third.withheld_root(), Some(point));
-    assert_eq!(records.add_root(DATABASE, before.epoch, point, RootAddition::Promote).await.unwrap_err().code,
+    assert_eq!(records.stage_boundary(DATABASE, before.epoch, point).await.unwrap_err().code,
         rtdb_reclaim_ledger::errors::WRITER_FENCED);
     third.flush_writer().flush().await.unwrap().unwrap();
     let replacement = third.state().newest_root().unwrap();
@@ -4538,8 +4538,34 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
     let image = ColdImage::of_cold_head(&sealed.value).unwrap();
     let ColdRoot::Root(root) = image.decode().unwrap() else { panic!("parked checkpoint") };
     let final_roots = records.read_root_register(DATABASE).await.unwrap().unwrap();
-    assert_eq!(final_roots.live, [(image.through.0, root.root_publish.root)]);
-    assert!(final_roots.pending.is_empty());
+    assert_eq!(final_roots.root_published().collect::<Vec<_>>(), [(image.through.0, root.root_publish.root)]);
+    assert!(final_roots.pending().is_empty());
+}
+
+#[tokio::test]
+async fn takeover_replays_coverage_after_the_reply_and_projection_are_lost() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    let first = writer.state().newest_root().unwrap().root_publish.clone();
+    writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
+    publish_without_coverage(&mut writer).await;
+    let (through, root) = writer.withheld_root().unwrap();
+    let publication = writer.state().newest_root().unwrap().at.0;
+    let epoch = writer.authority().unwrap();
+    let cover = rtdb_fold_persisted::sections::RootCovered { publication, through, root };
+    writer.writes().append_section_group(epoch, vec![rtdb_history::Entry::single(&cover).unwrap()]).await.unwrap();
+    assert!(writer.withheld_root().is_none());
+    assert_eq!(registered_at(&cell, Lsn(through)).await.0, Vec::<[u8; 32]>::new());
+    drop(writer);
+    let (second, _) = fail_over(&cell, &log, [2; 32]).await;
+    assert!(second.state().root_history.covers((through, root)));
+    assert!(second.state().root_history.covers((first.through.0, first.root)));
+    assert_eq!(registered_at(&cell, Lsn(through)).await.0, [root]);
+    assert_eq!(super::visible_docs(&second).await, 2);
 }
 
 #[tokio::test]
@@ -4579,10 +4605,22 @@ async fn an_idle_database_replaces_a_withheld_root() {
     writer.erasure_work().reclaim_keys().await.unwrap();
     assert_eq!(root(&writer), held);
 
-    writer.seat.withheld_roots.push(held);
+    writer.apply_transaction(&put(2, 2, "withheld")).await.unwrap();
+    publish_without_coverage(&mut writer).await;
+    let held = writer.withheld_root().unwrap();
     writer.erasure_work().reclaim_keys().await.unwrap();
     assert!(root(&writer).0 > held.0);
-    assert!(writer.seat.withheld_roots.is_empty());
+    assert!(writer.withheld_root().is_none());
+}
+
+async fn publish_without_coverage(writer: &mut WriterCore) {
+    let epoch = writer.authority().unwrap();
+    let pending = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    let uploaded = pending.upload().await.unwrap();
+    let cut = writer.flush_writer().append_tables(epoch, uploaded).await.unwrap().unwrap();
+    let (publish, _, _) = writer.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap();
+    let control = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish)).unwrap();
+    writer.writes().append_section_group(epoch, vec![control]).await.unwrap();
 }
 
 #[tokio::test]
@@ -4600,21 +4638,12 @@ async fn consecutive_withheld_roots_skip_every_unpublished_root_in_newest_retain
     let r1 = current(&writer);
 
     writer.apply_transaction(&put(2, 2, "r2")).await.unwrap();
-    writer.flush_writer().flush().await.unwrap().expect("r2 flushes");
+    publish_without_coverage(&mut writer).await;
     let r2 = current(&writer);
-
     writer.apply_transaction(&put(3, 3, "r3")).await.unwrap();
-    writer.flush_writer().flush().await.unwrap().expect("r3 flushes");
-    let r3 = current(&writer);
-
-    // Simulate two consecutive roots (r2, r3) withheld while r1 remains the newest published root
-    // in the root register: `register_roots` keeps only r1 (published) and r3 (pending), evicting r2.
-    let epoch = writer.authority().unwrap();
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
-        .write_root_register(DATABASE, epoch.epoch.0, [r1], Some(r3))
-        .await
-        .unwrap();
-    writer.seat.withheld_roots = vec![r2, r3];
+    publish_without_coverage(&mut writer).await;
+    assert!(writer.is_withheld(r2));
+    assert!(writer.is_withheld(current(&writer)));
 
     let selected = writer.fork_history().newest_retained_publish(None).map(|(_, through, digest)| (through, digest));
     assert_eq!(selected, Some(r1), "newest_retained must skip every withheld root, not only the newest");
@@ -4624,7 +4653,7 @@ async fn consecutive_withheld_roots_skip_every_unpublished_root_in_newest_retain
     assert_eq!(
         second.fork_history().newest_retained_publish(None).map(|(_, through, digest)| (through, digest)),
         Some(r1),
-        "withhold_unpublished_root must withhold every unpublished root in the retained log"
+        "replay must withhold every uncovered publication"
     );
     let (through, digest) = second.forks().retained_root(None).await.unwrap();
     assert!(through >= r1.0 && digest != r2.1);
@@ -4656,7 +4685,7 @@ async fn registered_at(cell: &Cell, end: Lsn) -> (Vec<[u8; 32]>, usize) {
         .read_root_register(DATABASE).await.unwrap().expect("a root register");
     (
         register.root_published().filter(|root| root.0 == end.0).map(|root| root.1).collect(),
-        register.walked().filter(|root| root.0 == end.0).count(),
+        register.protected().filter(|root| root.0 == end.0).count(),
     )
 }
 
@@ -4826,7 +4855,7 @@ async fn a_recovery_of_a_superseded_tenure_marks_nothing() {
     assert_eq!(refused.code, crate::errors::LOSS_BOUNDARY_PENDING);
     assert_eq!(marked(&cell).await, None);
     let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap();
-    assert!(register.is_none_or(|register| register.walked().all(|root| root.0 != end.0)), "the stalled recovery registered a root");
+    assert!(register.is_none_or(|register| register.protected().all(|root| root.0 != end.0)), "the stalled recovery registered a root");
 
     let (writer, _) = fail_over(&cell, &log, [2; 32]).await;
     assert!(marked(&cell).await.is_some());
@@ -5329,15 +5358,18 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     // predecessor `S1` is unjournalled, leaving both `K_{S1}` and `K_{S2}` live.
     let publish = w3.state().newest_root().unwrap().root_publish.clone();
     let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
-    let mut register = CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap().unwrap();
+    let register = CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap().unwrap();
     let reference = published_cp.checkpoint().reference();
     assert_ne!(reference.root, publish.root);
     assert_eq!(published_cp.published_reference(&register), Some(reference.clone()));
-    register.pending.push((publish.through.0, publish.root));
-    assert_eq!(published_cp.published_reference(&register), None);
-    register.live = vec![(reference.through.0, reference.root)];
-    register.pending.clear();
-    assert_eq!(published_cp.published_reference(&register), None, "a reference digest cannot stand in for its catalog");
+    let other = rtdb_unit_store::memory::units();
+    let records = CollectionRecords::new(&other);
+    records.write_root_register(DATABASE, 1, [], Some((publish.through.0, publish.root))).await.unwrap();
+    let pending = records.read_root_register(DATABASE).await.unwrap().unwrap();
+    assert_eq!(published_cp.published_reference(&pending), None);
+    records.write_root_register(DATABASE, 1, [(reference.through.0, reference.root)], None).await.unwrap();
+    let wrong = records.read_root_register(DATABASE).await.unwrap().unwrap();
+    assert_eq!(published_cp.published_reference(&wrong), None, "a reference digest cannot stand in for its catalog");
     let roots = cell.storage.parent_roots();
     let s2_end = s3.genesis.predecessor_end();
     assert!(matches!(

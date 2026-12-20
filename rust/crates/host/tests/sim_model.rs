@@ -617,7 +617,7 @@ impl World {
             .await
             .ok()
             .flatten()
-            .map_or(0, |register| register.pending.len())
+            .map_or(0, |register| register.pending().len())
     }
 
     /// Judges what the run has done to storage so far by `support/storage_law.rs`. `quiescent` adds the collection
@@ -1293,7 +1293,7 @@ fn timestamp_literals_render_rfc3339_micros() {
 }
 
 #[test]
-fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
+fn lost_coverage_checkpoint_is_rebuilt_from_retained_publications() {
     let deterministic = sim_effects(70);
     let effects = deterministic.effects();
     deterministic.block_on(async move {
@@ -1328,24 +1328,21 @@ fn consecutive_unpublished_roots_survive_restart_and_retained_root() {
         world.sync_keeper_clock();
         let r3 = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
 
-        // Simulate r2 and r3 both remaining unpublished (e.g., cover_unrooted failed twice) so
-        // RootRegister holds only r1 (published) and r3 (pending), evicting r2.
+        // Lose the checkpoint update after both coverage records landed.
         let reg = records.read_root_register(db_id).await.unwrap().expect("root register present");
         records.write_root_register(db_id, reg.epoch, [r1], Some(r3)).await.unwrap();
 
-        // Fail over / restart: withhold_unpublished_root must withhold BOTH r2 and r3 so
-        // retained_root(None) never selects evicted r2 (which used to fail with rtdb/basis-retired).
         world.sync_keeper_clock();
         world.restart().await;
         world.sync_keeper_clock();
         let (through, _digest) = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
-        assert!(through >= r1.0);
+        assert!(through >= r3.0);
         world.placed.stop().await;
     });
 }
 
 #[test]
-fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
+fn a_stale_pending_projection_cannot_revoke_a_covered_cold_root() {
     let deterministic = sim_effects(56);
     let effects = deterministic.effects();
     deterministic.block_on(async move {
@@ -1379,15 +1376,13 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
         world.sync_keeper_clock();
         world.restart().await;
 
-        // Mark r2 pending (unpublished) in RootRegister, then restart with no writes above r2.
+        // Lose the projection of r2 while the certified image and suffix remain.
         let reg = records.read_root_register(db_id).await.unwrap().expect("root register present");
-        records.write_root_register(db_id, reg.epoch, [r2], Some(r2)).await.unwrap();
+        records.write_root_register(db_id, reg.epoch, [], Some(r2)).await.unwrap();
 
         world.sync_keeper_clock();
         world.restart().await;
         world.sync_keeper_clock();
-        // catalog_due must recognize withheld_root() even when state.root_publishes is None and
-        // state.head < state.floor, replacing the withheld cold root instead of failing basis-retired.
         let (through, _digest) = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
         assert!(through >= r2.0);
         world.placed.stop().await;
@@ -1395,12 +1390,7 @@ fn withheld_cold_root_with_empty_log_tail_is_replaced_by_retained_root() {
 }
 
 #[test]
-fn withheld_pending_root_republish_merges_existing_retirement_record() {
-    // Regression test for seed 24 (BUGGIFY): when writer epoch E1 writes `collection/retired/<db>/<at>-<root8>`
-    // and lands `RootPublish(at, root)` while crashing before `cover_unrooted` promotes `root` from `pending` to
-    // `live`, successor epoch E2 withholds `root` and republishes `(at, root)` on an idle database while the
-    // prior retirement record still exists. `RetirementWrite::record` must merge monotonically instead of failing
-    // with `rtdb.storage/immutable-object-conflict`.
+fn rebuilding_coverage_preserves_outstanding_retirement() {
     let deterministic = sim_effects(24);
     let effects = deterministic.effects();
     deterministic.block_on(async move {
@@ -1430,7 +1420,7 @@ fn withheld_pending_root_republish_merges_existing_retirement_record() {
         world.sync_keeper_clock();
         let r2 = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
 
-        // Simulate crash before `cover_unrooted` promoted `r2` from `pending` to `live`, while
+        // Lose the derived checkpoint after coverage while
         // `collection/retired/<db>/<at2>-<r2_8>` written by `r2`'s first cut is still present.
         assert!(
             !records.retirements(db_id).await.unwrap().is_empty(),
@@ -1439,15 +1429,14 @@ fn withheld_pending_root_republish_merges_existing_retirement_record() {
         let reg = records.read_root_register(db_id).await.unwrap().expect("root register present");
         records.write_root_register(db_id, reg.epoch, [r1], Some(r2)).await.unwrap();
 
-        // Fail over to a new epoch with zero new writes: `r2` is withheld and `retained_root(None)`
-        // must replace or republish it cleanly without `immutable-object-conflict`!
+        // Recover in a new epoch without a new application write.
         world.sync_keeper_clock();
         world.placed.restart(DB).await;
         world.sync_keeper_clock();
         let (through, digest) = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
         assert!(through >= r2.0);
         let reg_after = records.read_root_register(db_id).await.unwrap().expect("root register present");
-        assert!(reg_after.live.contains(&(through, digest)), "published root must be live after replacement");
+        assert!(reg_after.root_published().any(|id| id == (through, digest)), "published root must be live after replacement");
         world.run_erasure_and_reclaim().await;
         let rows = world.rows_at(None).await;
         assert_eq!(rows.len(), 2);

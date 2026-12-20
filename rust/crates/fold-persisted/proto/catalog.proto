@@ -25,6 +25,13 @@ message RootPublish {
   optional uint64 frontier = 9;
 }
 
+// Exact earlier publication whose erase coverage has completed.
+message RootCovered {
+  optional uint64 publication = 1;
+  optional uint64 through = 2;
+  optional bytes root = 3;
+}
+
 message RemovedObject {
   optional bytes database_id = 1;
   optional uint64 sequence = 2;

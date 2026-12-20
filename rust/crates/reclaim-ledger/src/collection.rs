@@ -3,7 +3,7 @@
 //! One plaintext family with one typed key codec ([`CollectionKey`]) that refuses unknown or malformed keys on every
 //! listing, and one passive IO object ([`CollectionRecords`]) exposing one writer API per record kind:
 //!
-//! - [`RootRegister`] (`collection/roots/<db>`): additive root evidence `{ epoch, live, pending }`, writer-epoch
+//! - [`RootRegister`] (`collection/roots/<db>`): positioned coverage checkpoint and physical holds, writer-epoch
 //!   fenced (stale writes refused `rtdb/writer-fenced`).
 //! - [`Retirement`] (`collection/retired/<db>/<at:020>-<root8>`): unfenced candidate list written by the
 //!   writer before `RootPublish`, naming objects through typed [`RetiredObject`], merged monotonically if the same
@@ -44,7 +44,7 @@ pub const COLLECTION_PREFIX: &str = "collection";
 pub const RETIRED_PREFIX: &str = "collection/retired";
 pub const PUNCTURES_PREFIX: &str = "collection/punctures";
 
-/// Wire format version for `RootRegister`, `Retirement`, `SegmentRetirement`, `FinalRetirement`, and retirement seal records.
+/// Wire format version for `Retirement`, `SegmentRetirement`, `FinalRetirement`, and retirement seal records.
 pub const COLLECTION_FORMAT: u8 = 1;
 
 
@@ -329,31 +329,18 @@ impl RetiredObject {
     }
 }
 
-/// A writerless boundary must still be staged at promotion. A checked parked
-/// predecessor has independent publication evidence from the wake.
-#[derive(Clone, Copy, Debug)]
-pub enum RootAddition {
-    Stage,
-    Promote,
-    Woken,
-}
+use crate::root_history::{Coverage, CoveredRoot, RootHistory};
 
-/// The writer's newest applied image. A replay basis alone cannot propose promotion.
-#[derive(Clone, Copy, Debug)]
-pub enum WriterRoot {
-    Covered(RegisteredRoot),
-    Withheld(RegisteredRoot),
-}
+const ROOT_FORMAT: u8 = 2;
 
-/// Root inventory for one database, fenced by writer epoch.
+/// A compact projection of the retained history. Staging and first-split leases
+/// protect bytes but cannot supply a publication to a reader.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RootRegister {
     pub epoch: u64,
-    pub live: Vec<RegisteredRoot>,
-    pub pending: Vec<RegisteredRoot>,
-    /// The catalog image home's first-split registration scan is still reading (R87 §8(b)).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    covered: Vec<CoveredRoot>,
+    pending: Vec<RegisteredRoot>,
     first_split_scan: Option<RegisteredRoot>,
 }
 
@@ -365,90 +352,83 @@ struct RootRegisterEnvelope {
 }
 
 impl RootRegister {
-    /// The registered roots whose `RootPublish` landed before registration.
+    /// Only writerless observations can be absent from an otherwise complete log.
+    /// A sealed winner predating the hot projection survives a racing publication.
+    pub fn resume_seals(&self, history: &mut RootHistory) {
+        for &record in &self.covered {
+            if matches!(record.evidence, Coverage::Seal { .. }) {
+                history.covered.retain(|old| old.root.0 != record.root.0);
+                history.covered.push(record);
+            }
+        }
+    }
+
     pub fn root_published(&self) -> impl Iterator<Item = RegisteredRoot> + '_ {
-        self.live.iter().copied().filter(|root| !self.pending.contains(root))
+        self.covered.iter().map(|record| record.root)
     }
 
-    /// All roots this register protects from collection (published, pending and held for the scan).
-    pub fn walked(&self) -> impl Iterator<Item = &RegisteredRoot> {
-        self.live.iter().chain(self.first_split_scan.iter())
+    pub fn protected(&self) -> impl Iterator<Item = &RegisteredRoot> {
+        self.covered.iter().map(|record| &record.root).chain(&self.pending).chain(&self.first_split_scan)
     }
 
-    /// This register at `epoch` with `root` added, pending unless `published` or already published, and the root it then
-    /// holds for `root`'s position. A position that already publishes another root keeps it: `root` stays pending, where
-    /// collection and the erase jobs still find its files, and the published one is answered.
-    fn with_root(&self, epoch: u64, root: RegisteredRoot, published: bool) -> (Self, RegisteredRoot) {
-        let mut next = self.clone();
-        next.epoch = epoch;
-        if self.epoch != epoch {
-            next.first_split_scan = None;
+    pub fn pending(&self) -> &[RegisteredRoot] { &self.pending }
+
+    fn protect(&mut self, root: RegisteredRoot) {
+        if !self.covered.iter().any(|entry| entry.root == root) && !self.pending.contains(&root) {
+            self.pending.push(root);
         }
-        let elsewhere = if self.root_published().any(|held| held == root) { None } else {
-            self.root_published().find(|held| held.0 == root.0)
-        };
-        let published = published && elsewhere.is_none();
-        if !next.live.contains(&root) {
-            next.live.push(root);
-            if !published { next.pending.push(root); }
-        } else if published {
-            next.pending.retain(|pending| *pending != root);
-        }
-        (next, elsewhere.unwrap_or(root))
     }
 
-    /// Recompute the complete hot inventory against the value whose tag we will replace.
-    /// Writerless recovery can stage and publish at the live writer's own epoch.
+    fn insert(&mut self, record: CoveredRoot) -> RegisteredRoot {
+        if let Some(winner) = self.covered.iter().find(|old| old.root.0 == record.root.0) {
+            return winner.root;
+        }
+        self.pending.retain(|held| *held != record.root);
+        self.covered.push(record);
+        record.root
+    }
+
     fn for_writer(
-        &self, epoch: u64, newest: Option<WriterRoot>, staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
+        &self, epoch: u64, history: &RootHistory, newest: Option<RegisteredRoot>,
+        staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
     ) -> (Self, Option<RegisteredRoot>) {
-        let (candidate, covered) = match newest {
-            Some(WriterRoot::Covered(root)) => (Some(root), true),
-            Some(WriterRoot::Withheld(root)) => (Some(root), false),
-            None => (None, false),
-        };
-        let latest = self.root_published().max();
         let same_epoch = self.epoch == epoch;
         let mut next = Self {
             epoch,
             first_split_scan: same_epoch.then_some(self.first_split_scan).flatten(),
             ..Self::default()
         };
-        for root in self.root_published() {
-            if required.contains(&root.0)
-                || candidate.is_some_and(|point| point.0 == root.0)
-                || staging.is_some_and(|point| point.0 == root.0)
-                || (Some(root) == latest && (!covered || candidate.is_some_and(|point| point.0 < root.0)))
+        // A writerless recovery can complete after replay, at this same epoch.
+        // Re-read that sealed observation on CAS conflict. Log evidence comes
+        // exclusively from the replay fold (including its restored prefix).
+        let retained = self.covered.iter().filter(|record| matches!(record.evidence, Coverage::Seal { .. }))
+            .chain(&history.covered);
+        let latest = retained.clone().map(|entry| entry.root.0).max();
+        for &record in retained {
+            let at = record.root.0;
+            if Some(at) == latest || required.contains(&at) || newest.is_some_and(|root| root.0 == at)
+                || staging.is_some_and(|root| root.0 == at)
             {
-                next.live.push(root);
+                next.insert(record);
             }
         }
-        // A recovery can still be between staging and coverage at a retained boundary.
-        // A higher epoch fences its promotion and may release the abandoned upload.
         if same_epoch {
-            next.pending.extend(self.pending.iter().copied().filter(|root| required.contains(&root.0)));
-            next.live.extend_from_slice(&next.pending);
+            for &root in &self.pending {
+                if required.contains(&root.0) { next.protect(root); }
+            }
         }
-        if let Some(root) = candidate {
-            next = next.with_root(epoch, root, covered).0;
-        }
-        if let Some(root) = staging {
-            next = next.with_root(epoch, root, false).0;
-        }
-        let winner = candidate.and_then(|point| next.root_published().find(|held| held.0 == point.0));
+        for root in newest.into_iter().chain(staging) { next.protect(root); }
+        let winner = newest.and_then(|point| next.root_published().find(|held| held.0 == point.0));
         (next, winner)
     }
 
     fn validate(&self) -> Result<()> {
-        let live: BTreeSet<_> = self.live.iter().copied().collect();
-        let pending: BTreeSet<_> = self.pending.iter().copied().collect();
         let mut positions = BTreeSet::new();
-        if live.len() != self.live.len() || pending.len() != self.pending.len()
-            || !pending.is_subset(&live)
-            || !live.difference(&pending).all(|root| positions.insert(root.0))
+        let mut identities = BTreeSet::new();
+        if self.covered.iter().any(|record| !record.valid() || !positions.insert(record.root.0)
+            || !identities.insert(record.root)) || self.pending.iter().any(|root| !identities.insert(*root))
         {
-            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY,
-                "The root inventory repeats an identity, omits a pending root or publishes competing catalogs"));
+            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "Invalid positioned root checkpoint"));
         }
         Ok(())
     }
@@ -456,7 +436,7 @@ impl RootRegister {
     fn encode(&self) -> Result<Bytes> {
         self.validate()?;
         let bytes = serde_json::to_vec(&RootRegisterEnvelope {
-            format: COLLECTION_FORMAT,
+            format: ROOT_FORMAT,
             register: self.clone(),
         })
         .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "Failed to encode root register"))?;
@@ -470,7 +450,7 @@ impl RootRegister {
         }
         let header: Header = serde_json::from_slice(bytes)
             .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
-        if header.format != COLLECTION_FORMAT {
+        if header.format != ROOT_FORMAT {
             return Err(Anomaly::from_code(
                 crate::errors::ROOT_REGISTRY_FORMAT,
                 format!("Root register format {} is not known to this node", header.format),
@@ -481,6 +461,18 @@ impl RootRegister {
         envelope.register.validate()?;
         Ok(envelope.register)
     }
+}
+
+fn sealed_root(database: Uuid, catalog: [u8; 32], checkpoint: &logkeeper_contract::Checkpoint) -> Result<CoveredRoot> {
+    if checkpoint.db.db.0 != database.as_u128() {
+        return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The sealed root belongs to another database"));
+    }
+    Ok(CoveredRoot { root: (checkpoint.through.0, catalog), evidence: Coverage::Seal { object: checkpoint.root } })
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn test_seal(root: RegisteredRoot) -> CoveredRoot {
+    CoveredRoot { root, evidence: Coverage::Seal { object: root.1 } }
 }
 
 fn root_register_at(database: Uuid, epoch: u64, bytes: Option<&[u8]>) -> Result<RootRegister> {
@@ -1159,28 +1151,47 @@ impl<'a> CollectionRecords<'a> {
 
     // --- RootRegister (writer-epoch fenced) ---
 
-    /// Returns the first published identity here, or the staged identity while none has won.
-    /// A later publication or lost staging returns None without reviving an abandoned root.
-    /// A takeover with a newer registered epoch refuses the entire edit.
-    pub async fn add_root(
-        &self, database: Uuid, epoch: u64, root: RegisteredRoot, addition: RootAddition,
+    pub async fn stage_boundary(&self, database: Uuid, epoch: u64, root: RegisteredRoot) -> Result<Option<RegisteredRoot>> {
+        self.edit_roots(database, epoch, |current| {
+            if current.root_published().any(|held| held.0 > root.0) { return (current.clone(), None); }
+            let mut next = current.clone();
+            if next.epoch != epoch { next.first_split_scan = None; }
+            next.epoch = epoch;
+            next.protect(root);
+            let held = next.root_published().find(|held| held.0 == root.0).unwrap_or(root);
+            (next, Some(held))
+        }).await
+    }
+
+    /// The predecessor's certified complete object binds this observation to a cut.
+    pub async fn cover_boundary(
+        &self, database: Uuid, epoch: u64, catalog: [u8; 32], checkpoint: &logkeeper_contract::Checkpoint,
+    ) -> Result<Option<RegisteredRoot>> {
+        let record = sealed_root(database, catalog, checkpoint)?;
+        self.observe_boundary(database, epoch, record, true).await
+    }
+
+    pub async fn wake_checkpoint(
+        &self, database: Uuid, epoch: u64, catalog: [u8; 32], checkpoint: &logkeeper_contract::Checkpoint,
+    ) -> Result<Option<RegisteredRoot>> {
+        self.observe_boundary(database, epoch, sealed_root(database, catalog, checkpoint)?, false).await
+    }
+
+    async fn observe_boundary(
+        &self, database: Uuid, epoch: u64, record: CoveredRoot, requires_stage: bool,
     ) -> Result<Option<RegisteredRoot>> {
         self.edit_roots(database, epoch, |current| {
-            if current.root_published().any(|held| held.0 > root.0) {
+            if current.root_published().any(|held| held.0 > record.root.0)
+                || (requires_stage && (current.epoch != epoch || !(current.pending.contains(&record.root)
+                    || current.root_published().any(|root| root == record.root))))
+            {
                 return (current.clone(), None);
             }
-            let publish = match addition {
-                RootAddition::Stage => false,
-                RootAddition::Promote => {
-                    if current.epoch != epoch || !current.live.contains(&root) {
-                        return (current.clone(), None);
-                    }
-                    true
-                }
-                RootAddition::Woken => true,
-            };
-            let (next, held) = current.with_root(epoch, root, publish);
-            (next, Some(held))
+            let mut next = current.clone();
+            if next.epoch != epoch { next.first_split_scan = None; }
+            next.epoch = epoch;
+            let winner = next.insert(record);
+            (next, Some(winner))
         }).await
     }
 
@@ -1204,43 +1215,40 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
-    /// Replaces a hot writer's roots and returns the published identity at the proposed cut, if any.
-    /// Only the writer supplies the boundary positions. The tagged register supplies their winners.
     pub async fn register_writer_roots(
-        &self, database: Uuid, epoch: u64, newest: Option<WriterRoot>, staging: Option<RegisteredRoot>,
-        required: &BTreeSet<u64>,
+        &self, database: Uuid, epoch: u64, history: &RootHistory, newest: Option<RegisteredRoot>,
+        staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
     ) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, epoch, |current| current.for_writer(epoch, newest, staging, required)).await
+        self.edit_roots(database, epoch, |current| current.for_writer(epoch, history, newest, staging, required)).await
     }
 
-    /// The committed Cold head supersedes the whole hot inventory. Hot writers use [`Self::register_writer_roots`].
-    /// Replaces `database`'s root register under `epoch`: `live` published, and each of `pending` not also in `live`
-    /// registered pending. Refuses `rtdb/writer-fenced` if a strictly newer writer
-    /// epoch has already written the register.
-    pub async fn write_root_register(
-        &self,
-        database: Uuid,
-        epoch: u64,
-        live: impl IntoIterator<Item = RegisteredRoot>,
-        pending: impl IntoIterator<Item = RegisteredRoot>,
+    pub async fn park_checkpoint(
+        &self, database: Uuid, epoch: u64, catalog: [u8; 32], checkpoint: &logkeeper_contract::Checkpoint,
     ) -> Result<()> {
-        let mut live: Vec<RegisteredRoot> = live.into_iter().collect();
-        let mut unpublished = Vec::new();
-        for root in pending {
-            if !live.contains(&root) {
-                unpublished.push(root);
-                live.push(root);
-            }
-        }
+        let record = sealed_root(database, catalog, checkpoint)?;
+        self.replace_checkpoint(database, epoch, vec![record], Vec::new()).await
+    }
+
+    async fn replace_checkpoint(
+        &self, database: Uuid, epoch: u64, covered: Vec<CoveredRoot>, pending: Vec<RegisteredRoot>,
+    ) -> Result<()> {
         self.edit_roots(database, epoch, |current| {
             let next = RootRegister {
-                epoch,
-                live: live.clone(),
-                pending: unpublished.clone(),
+                epoch, covered: covered.clone(), pending: pending.clone(),
                 first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),
             };
             (next, ())
         }).await
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn write_root_register(
+        &self, database: Uuid, epoch: u64, live: impl IntoIterator<Item = RegisteredRoot>,
+        pending: impl IntoIterator<Item = RegisteredRoot>,
+    ) -> Result<()> {
+        let covered: Vec<_> = live.into_iter().map(test_seal).collect();
+        let pending = pending.into_iter().filter(|root| !covered.iter().any(|entry| entry.root == *root)).collect();
+        self.replace_checkpoint(database, epoch, covered, pending).await
     }
 
     /// Holds this published home catalog in the collector's own root union.
@@ -1294,11 +1302,15 @@ impl<'a> CollectionRecords<'a> {
     }
 
     pub async fn registered_root(&self, database: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
-        Ok(self.read_root_register(database).await?.is_some_and(|register| register.live.contains(&(through, digest))))
+        Ok(self.read_root_register(database).await?.is_some_and(|register| register.protected().any(|held| *held == (through, digest))))
+    }
+
+    pub async fn has_published_root(&self, database: Uuid) -> Result<bool> {
+        Ok(self.read_root_register(database).await?.is_some_and(|register| register.root_published().next().is_some()))
     }
 
     pub async fn has_registered_root(&self, database: Uuid) -> Result<bool> {
-        Ok(self.read_root_register(database).await?.is_some_and(|register| !register.live.is_empty()))
+        Ok(self.read_root_register(database).await?.is_some_and(|register| register.protected().next().is_some()))
     }
 
     /// Removes the root register after a terminal decision.
@@ -3092,6 +3104,13 @@ mod tests {
         );
     }
 
+    fn logged(root: RegisteredRoot) -> RootHistory {
+        let mut history = RootHistory::default();
+        history.publish(root.0 + 1, root).unwrap();
+        history.cover(root.0 + 2, root.0 + 1, root).unwrap();
+        history
+    }
+
     #[tokio::test]
     async fn an_added_root_is_pending_until_published_and_drops_no_other_root() {
         let store = rtdb_unit_store::memory::units();
@@ -3101,15 +3120,15 @@ mod tests {
         records.write_root_register(db, 5, [held], Some(cut)).await.unwrap();
         let published = async || records.read_root_register(db).await.unwrap().unwrap().root_published().collect::<Vec<_>>();
 
-        assert!(records.add_root(db, 5, boundary, RootAddition::Stage).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, 5, boundary).await.unwrap().is_some());
         assert_eq!(published().await, vec![held], "no reader takes a root whose object has not landed for a published one");
         assert!(records.registered_root(db, boundary.0, boundary.1).await.unwrap(), "a pending root is protected from collection");
-        assert!(records.add_root(db, 5, boundary, RootAddition::Promote).await.unwrap().is_some());
-        assert!(records.add_root(db, 5, boundary, RootAddition::Stage).await.unwrap().is_some());
+        assert!(records.observe_boundary(db, 5, test_seal(boundary), true).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, 5, boundary).await.unwrap().is_some());
         assert_eq!(published().await, vec![held, boundary], "a published root never returns to pending");
         assert!(records.registered_root(db, cut.0, cut.1).await.unwrap(), "another cut's pending root stays protected");
 
-        let fenced = records.add_root(db, 4, (12, [4; 32]), RootAddition::Promote).await.unwrap_err();
+        let fenced = records.observe_boundary(db, 4, test_seal((12, [4; 32])), true).await.unwrap_err();
         assert_eq!(fenced.code.name, crate::errors::WRITER_FENCED.name);
     }
 
@@ -3124,20 +3143,20 @@ mod tests {
             let records = CollectionRecords::new(&store);
             records.write_root_register(db, 5, [below], None).await.unwrap();
             for root in [left, right] {
-                assert_eq!(records.add_root(db, 5, root, RootAddition::Stage).await.unwrap(), Some(root));
+                assert_eq!(records.stage_boundary(db, 5, root).await.unwrap(), Some(root));
             }
-            assert_eq!(records.add_root(db, 5, first, RootAddition::Promote).await.unwrap(), Some(first));
+            assert_eq!(records.observe_boundary(db, 5, test_seal(first), true).await.unwrap(), Some(first));
             for _ in 0..2 {
-                assert_eq!(records.add_root(db, 5, second, RootAddition::Promote).await.unwrap(), Some(first), "the loser continues the published root");
-                assert_eq!(records.add_root(db, 5, first, RootAddition::Promote).await.unwrap(), Some(first));
+                assert_eq!(records.observe_boundary(db, 5, test_seal(second), true).await.unwrap(), Some(first), "the loser continues the published root");
+                assert_eq!(records.observe_boundary(db, 5, test_seal(first), true).await.unwrap(), Some(first));
             }
             let register = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(register.root_published().collect::<Vec<_>>(), vec![below, first]);
-            assert!(register.walked().any(|root| *root == second), "an erase job still finds the loser's files");
+            assert!(register.protected().any(|root| *root == second), "an erase job still finds the loser's files");
 
             let parked = (15, [4; 32]);
             let selected = records.register_writer_roots(
-                db, 5, Some(WriterRoot::Covered(first)), Some(parked), &BTreeSet::from([first.0]),
+                db, 5, &logged(first), Some(first), Some(parked), &BTreeSet::from([first.0]),
             ).await.unwrap();
             assert_eq!(selected, Some(first));
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
@@ -3145,13 +3164,13 @@ mod tests {
             let staged = RootRegister::decode(&bytes).unwrap();
             assert_eq!(staged.root_published().collect::<Vec<_>>(), [first]);
             assert_eq!(staged.pending, [second, parked]);
-            assert_eq!(records.add_root(db, 5, second, RootAddition::Promote).await.unwrap(), Some(first));
+            assert_eq!(records.observe_boundary(db, 5, test_seal(second), true).await.unwrap(), Some(first));
             assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
 
             records.write_root_register(db, 5, [parked], None).await.unwrap();
-            assert_eq!(records.add_root(db, 5, second, RootAddition::Promote).await.unwrap(), None);
+            assert_eq!(records.observe_boundary(db, 5, test_seal(second), true).await.unwrap(), None);
             let cold = records.read_root_register(db).await.unwrap().unwrap();
-            assert_eq!(cold.walked().copied().collect::<Vec<_>>(), [parked]);
+            assert_eq!(cold.protected().copied().collect::<Vec<_>>(), [parked]);
             assert!(cold.pending.is_empty());
         }
     }
@@ -3164,36 +3183,41 @@ mod tests {
         let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
         let (prior, proposed, rival, staged) = ((3, [1; 32]), (9, [2; 32]), (9, [3; 32]), (9, [4; 32]));
         let required = BTreeSet::from([3, 9]);
-        let newest = Some(WriterRoot::Covered(proposed));
-        assert!(records.add_root(db, 2, proposed, RootAddition::Stage).await.unwrap().is_some());
+        let newest = Some(proposed);
+        assert!(records.stage_boundary(db, 2, proposed).await.unwrap().is_some());
         let (before, tag) = store.get_tagged(&key).await.unwrap().unwrap();
-        let (stale, selected) = RootRegister::decode(&before).unwrap().for_writer(2, newest, None, &required);
+        let (stale, selected) = RootRegister::decode(&before).unwrap().for_writer(2, &logged(proposed), newest, None, &required);
         assert_eq!(selected, Some(proposed));
         for root in [prior, rival] {
-            assert!(records.add_root(db, 2, root, RootAddition::Stage).await.unwrap().is_some());
-            assert!(records.add_root(db, 2, root, RootAddition::Promote).await.unwrap().is_some());
+            assert!(records.stage_boundary(db, 2, root).await.unwrap().is_some());
+            assert!(records.observe_boundary(db, 2, test_seal(root), true).await.unwrap().is_some());
         }
-        assert!(records.add_root(db, 2, staged, RootAddition::Stage).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, 2, staged).await.unwrap().is_some());
         assert_eq!(store.replace(&key, &tag, stale.encode().unwrap()).await.unwrap(), ReplaceOutcome::Conflict);
 
-        let selected = records.register_writer_roots(db, 2, newest, None, &required).await.unwrap();
+        let selected = records.register_writer_roots(db, 2, &logged(proposed), newest, None, &required).await.unwrap();
         assert_eq!(selected, Some(rival));
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.root_published().collect::<Vec<_>>(), [prior, rival]);
         assert_eq!(current.pending, [proposed, staged]);
-        assert_eq!(records.add_root(db, 2, proposed, RootAddition::Promote).await.unwrap(), Some(rival));
+        let mut replayed = logged(proposed);
+        current.resume_seals(&mut replayed);
+        assert!(replayed.covers(rival));
+        assert!(!replayed.covers(proposed));
+        assert_eq!(current.for_writer(2, &replayed, newest, None, &required).0, current);
+        assert_eq!(records.observe_boundary(db, 2, test_seal(proposed), true).await.unwrap(), Some(rival));
 
         let later = (11, [5; 32]);
-        let next = Some(WriterRoot::Covered(later));
-        records.register_writer_roots(db, 3, Some(WriterRoot::Withheld(proposed)), Some(later), &required).await.unwrap();
+        let next = Some(later);
+        records.register_writer_roots(db, 3, &RootHistory::default(), Some(proposed), Some(later), &required).await.unwrap();
         let takeover = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(takeover.root_published().collect::<Vec<_>>(), [prior, rival]);
         assert_eq!(takeover.pending, [proposed, later]);
-        assert_eq!(records.register_writer_roots(db, 2, newest, None, &required).await.unwrap_err().code, crate::errors::WRITER_FENCED);
-        assert_eq!(records.register_writer_roots(db, 3, next, None, &BTreeSet::from([9])).await.unwrap(), Some(later));
+        assert_eq!(records.register_writer_roots(db, 2, &logged(proposed), newest, None, &required).await.unwrap_err().code, crate::errors::WRITER_FENCED);
+        assert_eq!(records.register_writer_roots(db, 3, &logged(later), next, None, &BTreeSet::from([9])).await.unwrap(), Some(later));
         let after = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(after.root_published().collect::<Vec<_>>(), [rival, later]);
-        assert!(!after.live.contains(&prior));
+        assert!(!after.protected().any(|root| *root == prior));
     }
 
     #[tokio::test]
@@ -3202,16 +3226,15 @@ mod tests {
         let db = Uuid::from_u128(1);
         let records = CollectionRecords::new(&store);
         let (root, parked) = ((3, [1; 32]), (11, [2; 32]));
-        assert!(records.add_root(db, 2, root, RootAddition::Stage).await.unwrap().is_some());
-        records.register_writer_roots(db, 2, None, None, &BTreeSet::new()).await.unwrap();
-        assert_eq!(records.add_root(db, 2, root, RootAddition::Promote).await.unwrap(), None);
-        assert!(records.add_root(db, 2, root, RootAddition::Stage).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, 2, root).await.unwrap().is_some());
+        records.register_writer_roots(db, 2, &RootHistory::default(), None, None, &BTreeSet::new()).await.unwrap();
+        assert_eq!(records.observe_boundary(db, 2, test_seal(root), true).await.unwrap(), None);
+        assert!(records.stage_boundary(db, 2, root).await.unwrap().is_some());
         records.write_root_register(db, 2, [parked], None).await.unwrap();
-        for edit in [RootAddition::Promote, RootAddition::Stage] {
-            assert_eq!(records.add_root(db, 2, root, edit).await.unwrap(), None);
-        }
+        assert_eq!(records.stage_boundary(db, 2, root).await.unwrap(), None);
+        assert_eq!(records.observe_boundary(db, 2, test_seal(root), true).await.unwrap(), None);
         let current = records.read_root_register(db).await.unwrap().unwrap();
-        assert_eq!(current.live, [parked]);
+        assert_eq!(current.root_published().collect::<Vec<_>>(), [parked]);
         assert!(current.pending.is_empty());
     }
 
@@ -3222,15 +3245,15 @@ mod tests {
         let db = Uuid::from_u128(1);
         let (old, pending, replacement) = ((7, [1; 32]), (8, [2; 32]), (10, [3; 32]));
         let required = BTreeSet::new();
-        assert!(records.add_root(db, 1, old, RootAddition::Woken).await.unwrap().is_some());
-        assert!(records.add_root(db, 1, pending, RootAddition::Stage).await.unwrap().is_some());
-        let opened = Some(WriterRoot::Withheld(pending));
-        assert_eq!(records.register_writer_roots(db, 2, opened, Some(replacement), &required).await.unwrap(), None);
+        assert!(records.observe_boundary(db, 1, test_seal(old), false).await.unwrap().is_some());
+        assert!(records.stage_boundary(db, 1, pending).await.unwrap().is_some());
+        let opened = Some(pending);
+        assert_eq!(records.register_writer_roots(db, 2, &RootHistory::default(), opened, Some(replacement), &required).await.unwrap(), None);
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.root_published().collect::<Vec<_>>(), [old]);
         assert_eq!(current.pending, [pending, replacement]);
-        records.register_writer_roots(db, 2, Some(WriterRoot::Covered(replacement)), None, &required).await.unwrap();
-        assert_eq!(records.read_root_register(db).await.unwrap().unwrap().live, [replacement]);
+        records.register_writer_roots(db, 2, &logged(replacement), Some(replacement), None, &required).await.unwrap();
+        assert_eq!(records.read_root_register(db).await.unwrap().unwrap().root_published().collect::<Vec<_>>(), [replacement]);
     }
 
     #[tokio::test]
@@ -3238,17 +3261,17 @@ mod tests {
         let db = Uuid::from_u128(1);
         let (a, b) = ((11, [1; 32]), (11, [2; 32]));
         for (live, pending) in [
-            (vec![a, b], vec![]), (vec![a], vec![b]), (vec![a, a], vec![]), (vec![a, b], vec![b, b]),
+            (vec![a, b], vec![]), (vec![a], vec![a]), (vec![a, a], vec![]), (vec![a], vec![b, b]),
         ] {
             let store = rtdb_unit_store::memory::units();
             let records = CollectionRecords::new(&store);
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
             let bytes = Bytes::from(serde_json::to_vec(&RootRegisterEnvelope {
-                format: COLLECTION_FORMAT, register: RootRegister { epoch: 3, live, pending, first_split_scan: None },
+                format: ROOT_FORMAT, register: RootRegister { epoch: 3, covered: live.into_iter().map(test_seal).collect(), pending, first_split_scan: None },
             }).unwrap());
             let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!("fresh store") };
             assert_eq!(records.read_root_register(db).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
-            assert_eq!(records.add_root(db, 3, b, RootAddition::Promote).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
+            assert_eq!(records.observe_boundary(db, 3, test_seal(b), true).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
             assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
         }
     }
@@ -3284,12 +3307,12 @@ mod tests {
         records.hold_first_split_root(database, 1, snapshot).await.unwrap();
         records.write_root_register(database, 1, [compacted], None).await.unwrap();
         let register = records.read_root_register(database).await.unwrap().unwrap();
-        assert_eq!(register.walked().copied().collect::<Vec<_>>(), vec![compacted, snapshot]);
+        assert_eq!(register.protected().copied().collect::<Vec<_>>(), vec![compacted, snapshot]);
         assert_eq!(register.root_published().collect::<Vec<_>>(), vec![compacted]);
         assert!(records.release_first_split_root(database, 1, compacted).await.is_err());
         records.release_first_split_root(database, 1, snapshot).await.unwrap();
         let register = records.read_root_register(database).await.unwrap().unwrap();
-        assert_eq!(register.walked().copied().collect::<Vec<_>>(), vec![compacted]);
+        assert_eq!(register.protected().copied().collect::<Vec<_>>(), vec![compacted]);
 
         records.hold_first_split_root(database, 1, compacted).await.unwrap();
         records.write_root_register(database, 2, [compacted], None).await.unwrap();

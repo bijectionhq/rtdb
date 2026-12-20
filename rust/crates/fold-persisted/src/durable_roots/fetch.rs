@@ -267,6 +267,7 @@ mod tests {
         writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"), [0; 32]),
             Record::plain(Bytes::from_static(b"two"), [0; 32])]).unwrap().await.unwrap();
         let root = ColdRoot::Root(RootRef {
+            history: Default::default(),
             root_publish: rtdb_catalog::publish::RootPublish {
                 frontier: rtdb_value::coord::Version(42), through: rtdb_value::coord::Lsn(2), root: [3; 32],
                 codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),

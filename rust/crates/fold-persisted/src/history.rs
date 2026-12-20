@@ -105,7 +105,7 @@ use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
         CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryPinRequestRefused, HistoryWindow, Punctured, Removed,
-        KeyedRowAddress, RootPublish, RowAddresses, SketchesDropped, TxBatch,
+        KeyedRowAddress, RootCovered, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::ReservationRecord};
@@ -183,6 +183,7 @@ enum IndexFamily {
     LineageMask(LineageMask),
     CatalogPublish(CatalogPublish),
     RootPublish(RootPublish),
+    RootCovered,
     Removed(Removed),
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
@@ -218,6 +219,10 @@ impl IndexFamily {
             Punctured::NAME => Ok(Some(Self::Punctured(section.decode()?))),
             LineageMask::NAME => Ok(Some(Self::LineageMask(section.decode()?))),
             CatalogPublish::NAME => Ok(Some(Self::CatalogPublish(section.decode()?))),
+            RootCovered::NAME => {
+                section.decode::<RootCovered>()?;
+                Ok(Some(Self::RootCovered))
+            }
             RootPublish::NAME => Ok(Some(Self::RootPublish(section.decode()?))),
             Removed::NAME => Ok(Some(Self::Removed(section.decode()?))),
             FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
@@ -260,6 +265,7 @@ impl IndexHead {
         LineageMask::NAME,
         CatalogPublish::NAME,
         RootPublish::NAME,
+        RootCovered::NAME,
         Removed::NAME,
         FlushCut::NAME,
         SketchesDropped::NAME,
@@ -668,6 +674,8 @@ impl IndexHead {
                     .or_else(|| self.table(&sample.key.table)?.visibility.as_ref()).map(|visibility| visibility.column.clone());
                 self.text_epochs.publish_sample(&sample, visibility.as_deref())?
             }
+            // Coverage changes retention only. Catalog snapshots still name the cut of RootPublish.
+            IndexFamily::RootCovered => {}
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
             // An owner's log of a K11 completion (R60 RE5(a)): each unit it names is purged through the version it landed at.
             IndexFamily::SetGlobals(change) => {

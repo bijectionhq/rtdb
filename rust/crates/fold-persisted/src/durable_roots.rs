@@ -59,7 +59,8 @@ const FORMAT: u8 = 19;
 const OBJECT_FORMAT: u8 = 1;
 
 const EMPTY: u8 = 0;
-const ROOT: u8 = 1;
+// Tag 1 lacked the certified root-history checkpoint.
+const ROOT: u8 = 8;
 const FORK: u8 = 2;
 // Tag 3 (COVERED_BIRTH) is retired.
 const STAMPED_BIRTH: u8 = 4;
@@ -74,6 +75,7 @@ const WITNESSED_FLOOR: u8 = 7;
 /// a parked database: a writer resolves each before it cuts a root of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRef {
+    pub history: rtdb_reclaim_ledger::root_history::RootCheckpoint,
     pub root_publish: RootPublish,
     pub through: Lsn,
     pub last_masking: Lsn,
@@ -1018,6 +1020,9 @@ impl RootRef {
         bytes.extend_from_slice(&self.through.0.to_be_bytes());
         bytes.extend_from_slice(&self.last_masking.0.to_be_bytes());
         bytes.extend_from_slice(&self.depth.to_be_bytes());
+        self.history.resume(self.root_publish.through.0)?;
+        ciborium::into_writer(&self.history, &mut bytes)
+            .map_err(|_| malformed("The root history checkpoint could not be encoded"))?;
         bytes.extend_from_slice(&root_publish);
         Ok(bytes)
     }
@@ -1029,12 +1034,15 @@ impl RootRef {
         let through = Lsn(bytes.get_u64());
         let last_masking = Lsn(bytes.get_u64());
         let depth = bytes.get_u32();
+        let history: rtdb_reclaim_ledger::root_history::RootCheckpoint = ciborium::from_reader(&mut bytes)
+            .map_err(|_| malformed("The root history checkpoint is malformed"))?;
         let root_publish = crate::sections::RootPublish::try_decode(bytes)
             .map_err(|_| malformed("a root names no publication"))?.0;
         if last_masking > through {
             return Err(malformed("a root's last masking position is past its through"));
         }
-        Ok(Self { root_publish, through, last_masking, depth, owed: Vec::new() })
+        history.resume(root_publish.through.0)?;
+        Ok(Self { history, root_publish, through, last_masking, depth, owed: Vec::new() })
     }
 }
 
@@ -1288,7 +1296,7 @@ pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked
     let image = object_at(store, db, parked.through, RootNamed::Checkpoint(&parked.reference())).await?;
     let registered = image.parked_publication(db)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-        .add_root(db, epoch, registered, rtdb_reclaim_ledger::collection::RootAddition::Woken)
+        .wake_checkpoint(db, epoch, registered.1, parked)
         .await?.ok_or_else(retained::unregistered)?;
     Ok(())
 }
@@ -1683,7 +1691,11 @@ pub(crate) mod tests {
 
     #[test]
     fn cold_roots_round_trip_through_their_head_bytes() {
-        let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
+        let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
+        history.publish(4, (1, [1; 32])).unwrap();
+        history.cover(5, 4, (1, [1; 32])).unwrap();
+        history.publish(8, (6, [2; 32])).unwrap();
+        let root = ColdRoot::Root(RootRef { history: history.checkpoint(9, &BTreeSet::new()), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None,
@@ -1791,7 +1803,7 @@ pub(crate) mod tests {
 
     #[test]
     fn cold_root_time_decodes_root_time_and_propagates_decode_errors() {
-        let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
+        let root = ColdRoot::Root(RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
         let empty = ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
         assert_eq!(cold_root_time(&empty.encode().unwrap()).unwrap(), None);
@@ -1836,7 +1848,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_head_parks_on_its_committed_chain() {
-        let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: Vec::new() };
+        let root = RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: Vec::new() };
         assert!(matches!(root.park([6; 32]).unwrap(), Next::Park { chain: [6, ..], through: Lsn(10), last_masking: Lsn(8), .. }));
     }
 
@@ -1886,7 +1898,7 @@ pub(crate) mod tests {
         let db = Uuid::from_u128(1);
         let mut images = Vec::new();
         for last_masking in [Lsn(0), Lsn(3)] {
-            let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking, depth: 0, owed: Vec::new() };
+            let root = RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking, depth: 0, owed: Vec::new() };
             images.push(births::certified_image(db, root).await);
         }
         for (publisher, image) in [5, 6].into_iter().zip(&images) {
@@ -1911,7 +1923,7 @@ pub(crate) mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
-            let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
+            let root = RootRef { history: Default::default(), root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
             let image = births::certified_image(db, root).await;
             let bytes = image.object().encode().unwrap();
             root_object(db, image.through, through, &bytes).unwrap().write(store.as_ref(), bytes).await.unwrap();
@@ -1968,7 +1980,7 @@ pub(crate) mod tests {
                 codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                 reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
             };
-            let root = RootRef { root_publish: published, through: physical, last_masking: Lsn(0), depth: 0, owed: Vec::new() };
+            let root = RootRef { history: Default::default(), root_publish: published, through: physical, last_masking: Lsn(0), depth: 0, owed: Vec::new() };
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
             let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
             publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
@@ -2035,6 +2047,7 @@ pub(crate) mod tests {
         /// A root of `db`'s own at `through` over the catalog `digest`.
         fn root_at(through: u64, digest: u8) -> RootRef {
             RootRef {
+                history: Default::default(),
                 root_publish: rtdb_catalog::publish::RootPublish {
                     frontier: rtdb_value::coord::Version(through), through: rtdb_value::coord::Lsn(through), root: [digest; 32],
                     codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
@@ -2051,7 +2064,7 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn a_losing_boundary_upload_stays_protected_without_authorizing_birth() {
-            use rtdb_reclaim_ledger::collection::{CollectionRecords, RootAddition};
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
             use crate::durable_roots::retained::RegisteredRetainedRoot;
 
             let [db, child] = [1, 2].map(Uuid::from_u128);
@@ -2059,12 +2072,12 @@ pub(crate) mod tests {
             let records = CollectionRecords::new(&store);
             for digest in [3, 4] {
                 let root = root_at(7, digest);
-                records.add_root(db, 1, (7, root.root_publish.root), RootAddition::Stage).await.unwrap().unwrap();
+                records.stage_boundary(db, 1, (7, root.root_publish.root)).await.unwrap().unwrap();
                 publication::put_root(&store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
             }
             let winner = (7, [3; 32]);
             for digest in [3, 4] {
-                assert_eq!(records.add_root(db, 1, (7, [digest; 32]), RootAddition::Promote).await.unwrap(), Some(winner));
+                assert_eq!(records.cover_boundary(db, 1, [digest; 32], &certified(writer.as_ref(), &root_at(7, digest))).await.unwrap(), Some(winner));
             }
             let held = RegisteredRetainedRoot::require(&store, db, Lsn(7), [4; 32]).await.unwrap();
             let (image, _) = held.image(&store).await.unwrap();
@@ -2458,7 +2471,7 @@ pub(crate) mod tests {
     #[test]
     fn a_recovered_root_and_a_fork_of_it_carry_owed_family_erases_and_a_root_owing_none_keeps_its_bytes() {
         let debt = vec![owed(0x61, 3, 1), owed(0x62, 1, 3)];
-        let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: debt.clone() };
+        let root = RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: debt.clone() };
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1, window: DAY,
             birth_time: Timestamp(42), filtered: None, shared: None, owed: debt.clone(), custody_edep: None, witnessed_floor: None,

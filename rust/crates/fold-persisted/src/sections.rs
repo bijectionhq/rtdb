@@ -6,7 +6,7 @@ mod addresses;
 mod text_erase;
 mod text_writes;
 use rtdb_value::coord::HOME_OWNER;
-pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FlushCut, Removed, RootPublish, SketchesDropped};
+pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FlushCut, Removed, RootCovered, RootPublish, SketchesDropped};
 pub use addresses::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot};
 pub use rows::TxBatch;
 pub use text_erase::{TextEraseCorrections, TextErasePartitions, TextEraseSources};
