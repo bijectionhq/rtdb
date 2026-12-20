@@ -570,9 +570,10 @@ def IdleWake (run : Run) (db start scan : Nat) (selected : Nat → Nat) (queued 
         ((run.h (atRead i)).primary = .retired → keys i db) ∧
         Idle.firstName (keys i) (lower i) (answer i) ∧ lower (i+1) = Idle.seek (answer i)) ∧
       Idle.distance db (lower 0) < Idle.distance db (lower n) + n ∧
-      (∀ i < n, answer i = some db → fifo (atRead i) ∨
-        (∃ front rest, queued (atRead i) = front :: rest ∧ (front :: rest).Nodup ∧
-          front ≠ selected scan ∧ selected scan ∈ rest ∧ answer i = some (selected scan)))
+      (∀ i < n, answer i = some db → ∃ enqueue, atRead i ≤ enqueue ∧ enqueue ≤ scan ∧
+        (fifo enqueue ∨
+          ∃ front rest, queued enqueue = front :: rest ∧ (front :: rest).Nodup ∧
+            front ≠ selected scan ∧ selected scan ∈ rest ∧ answer i = some (selected scan)))
 
 theorem IdleWake.selected_db {run : Run} {db start scan : Nat} {selected : Nat → Nat} {queued : Nat → List Nat}
     {directory : Nat → Option (Nat × Option Nat)} (wake : IdleWake run db start scan selected queued directory)
@@ -591,10 +592,11 @@ theorem IdleWake.selected_db {run : Run} {db start scan : Nat} {selected : Nat �
   · exact serve hit ahead behind extra turn snapshot last first steps
   · by_cases hit : ∃ i < n, answer i = some db
     · obtain ⟨i, hi, found⟩ := hit
-      rcases admit i hi found with
+      obtain ⟨enqueue, _, _, branch⟩ := admit i hi found
+      rcases branch with
         ⟨ahead, behind, extra, turn, snapshot, _, _, last, first, _, steps⟩ |
         ⟨_, _, _, _, _, _, direct⟩
-      · exact serve (atRead i) ahead behind extra turn snapshot last first steps
+      · exact serve enqueue ahead behind extra turn snapshot last first steps
       · exact Option.some.inj (direct.symm.trans found)
     have decreases : ∀ i ≤ n, Idle.distance db (lower i) + i ≤ Idle.distance db (lower 0) := by
       intro i

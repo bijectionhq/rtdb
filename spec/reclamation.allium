@@ -276,7 +276,8 @@ rule EraseFrameDestruction {
     -- When final directory distance plus changes exceeds initial distance, the retained database has had a turn.
     -- Repeated crashes before installation can replay the same prefix. A deadline alone buys no segment poll.
     -- Count local directory reads through wrap and admitted FIFO turns only within one incarnation.
-    -- Observe the post-enqueue queue at the directory hit, before the first admitted turn.
+    -- Observe the post-enqueue queue under the lock after the directory hit, before the first admitted turn.
+    -- Wakes between LIST and permit acquisition can precede this enqueue and increase its rank.
     -- Each observed next queue preserves the previous tail and adds only arrivals.
     -- Sample each head under its permit and include arrivals between enqueue and the first pop.
     -- Each queue has unique database ids and each consecutive FIFO pop belongs to the same worker.
