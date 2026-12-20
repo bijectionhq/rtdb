@@ -1919,6 +1919,27 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         eprintln!("sim BUGGIFY stats:\n{}", buggify_sweep.format_summary());
     }
 
+    const REQUIRED: &[&str] = &[
+        "failover_completed",
+        "wall_ahead_keeper_excluded",
+        "unfsynced_keeper_crash_recovered",
+        "unfsynced_wal_tail_dropped",
+        "in_doubt_write_settled",
+        "runtime_partition_healed",
+        "lose_ack_injected",
+        "gray_latency_injected",
+        "network_stream_severed",
+        "network_stream_fragmented",
+        "blob_refusal_injected",
+        "register_refusal_injected",
+        "keeper_refusal_injected",
+        "simdisk_disk_fault_injected",
+        "simdisk_torn_tail_recovered",
+        "ordered_index_agreed",
+        "bitemporal_history_tiled",
+        "transfer_conserved",
+    ];
+
     if let Ok(path) = std::env::var("RTDB_SIM_RECEIPT_PATH") {
         let buggify_sites: serde_json::Map<String, serde_json::Value> = buggify_snap
             .iter()
@@ -1940,6 +1961,8 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
             "elapsed_secs": elapsed_secs,
             "seeds_per_sec": seeds_per_sec,
             "sometimes_hits": sometimes_map,
+            "coverage_min_seeds": 8,
+            "required_gates": REQUIRED,
             "simdisk_stats": {
                 "writes": disk_stats.writes,
                 "syncs": disk_stats.syncs,
@@ -1962,30 +1985,15 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         });
         std::fs::write(&path, serde_json::to_string_pretty(&receipt).unwrap())
             .unwrap_or_else(|e| panic!("failed to write sim receipt to {path}: {e}"));
+        // The fleet checks the union of shard hits against the full suite's gates.
+        if std::env::var_os("RTDB_DST_FLEET_SHARD").is_some() {
+            return;
+        }
     }
 
     // Systematic "Sometimes" coverage gates for sweeps of >= 8 seeds.
     if seeds.len() >= 8 {
-        for required in [
-            "failover_completed",
-            "wall_ahead_keeper_excluded",
-            "unfsynced_keeper_crash_recovered",
-            "unfsynced_wal_tail_dropped",
-            "in_doubt_write_settled",
-            "runtime_partition_healed",
-            "lose_ack_injected",
-            "gray_latency_injected",
-            "network_stream_severed",
-            "network_stream_fragmented",
-            "blob_refusal_injected",
-            "register_refusal_injected",
-            "keeper_refusal_injected",
-            "simdisk_disk_fault_injected",
-            "simdisk_torn_tail_recovered",
-            "ordered_index_agreed",
-            "bitemporal_history_tiled",
-            "transfer_conserved",
-        ] {
+        for &required in REQUIRED {
             assert!(
                 sometimes_map.get(required).copied().unwrap_or(0) > 0,
                 "sim Sometimes coverage gate never hit across {} seeds: {required} (observed: {sometimes_map:?})",

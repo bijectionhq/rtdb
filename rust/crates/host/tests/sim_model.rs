@@ -2034,6 +2034,30 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         eprintln!("sim_model BUGGIFY stats:\n{}", buggify_sweep.format_summary());
     }
 
+    const REQUIRED: &[&str] = &[
+        "maint_restart",
+        "maint_flush+compact+reclaim",
+        "erase_committed",
+        "rollback_refused",
+        "interactive_transfer_committed",
+        "transfer_committed",
+        "delete_committed",
+        "asof_and_live_reads_checked",
+        "in_doubt_observed",
+        "bitemporal_fork_isolated",
+        "cold_parquet_read_served",
+        "erasure_swap_floor_retried",
+    ];
+    // The boundary ledger's edges (18-ledger.md): each names the unproved integration edge a severe bug sat in, and
+    // the sweep fails when no seed crossed it, since its laws were then judged only away from that edge.
+    const EDGES: &[(&str, &str)] = &[
+        ("RT-E1", "withheld_root_crossed_restart"),
+        ("RT-E2", "maint_park-empty-wake-failover"),
+        ("RT-E5", "compaction_applied_on_paused_current_thread"),
+        ("RT-E6", "units_sealed_under_two_keyrings_judged"),
+        ("RT-E7", "erase_pass_settled_two_positions"),
+    ];
+
     if let Ok(path) = std::env::var("RTDB_SIM_MODEL_RECEIPT_PATH") {
         let buggify_sites: serde_json::Map<String, serde_json::Value> = buggify_snap
             .iter()
@@ -2048,6 +2072,7 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
                 )
             })
             .collect();
+        let required: Vec<_> = REQUIRED.iter().copied().chain(EDGES.iter().map(|&(_, gate)| gate)).collect();
         let receipt = serde_json::json!({
             "suite": "sim_model",
             "adaptive_steps": adaptive && !pinned,
@@ -2056,6 +2081,8 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             "elapsed_secs": elapsed_secs,
             "seeds_per_sec": seeds_per_sec,
             "sometimes_hits": sometimes_map,
+            "coverage_min_seeds": 8,
+            "required_gates": required,
             "buggify_compiled": rtdb_effects::buggify::is_compiled(),
             "buggify_fires": buggify_total_fires,
             "buggify_sites": buggify_sites,
@@ -2063,39 +2090,22 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         });
         std::fs::write(&path, serde_json::to_string_pretty(&receipt).unwrap())
             .unwrap_or_else(|e| panic!("failed to write sim_model receipt to {path}: {e}"));
+        // The fleet checks the union of shard hits against the full suite's gates.
+        if std::env::var_os("RTDB_DST_FLEET_SHARD").is_some() {
+            return;
+        }
     }
 
     // Systematic "Sometimes" coverage gates for sweeps of >= 8 seeds.
     if seeds.len() >= 8 {
-        for required in [
-            "maint_restart",
-            "maint_flush+compact+reclaim",
-            "erase_committed",
-            "rollback_refused",
-            "interactive_transfer_committed",
-            "transfer_committed",
-            "delete_committed",
-            "asof_and_live_reads_checked",
-            "in_doubt_observed",
-            "bitemporal_fork_isolated",
-            "cold_parquet_read_served",
-            "erasure_swap_floor_retried",
-        ] {
+        for &required in REQUIRED {
             assert!(
                 sometimes_map.get(required).copied().unwrap_or(0) > 0,
                 "sim_model Sometimes coverage gate never hit across {} seeds: {required} (observed: {sometimes_map:?})",
                 seeds.len()
             );
         }
-        // The boundary ledger's edges (18-ledger.md): each names the unproved integration edge a severe bug sat in, and
-        // the sweep fails when no seed crossed it, since its laws were then judged only away from that edge.
-        for (edge, required) in [
-            ("RT-E1", "withheld_root_crossed_restart"),
-            ("RT-E2", "maint_park-empty-wake-failover"),
-            ("RT-E5", "compaction_applied_on_paused_current_thread"),
-            ("RT-E6", "units_sealed_under_two_keyrings_judged"),
-            ("RT-E7", "erase_pass_settled_two_positions"),
-        ] {
+        for &(edge, required) in EDGES {
             assert!(
                 sometimes_map.get(required).copied().unwrap_or(0) > 0,
                 "sim_model boundary ledger edge {edge} never crossed across {} seeds: {required} (observed: {sometimes_map:?})",

@@ -6,6 +6,10 @@ Builds and executes RTDB's DST binaries (`sim`, `sim_model`, `sim_wire` for both
 `Sometimes` coverage gates, `SimDiskStats`, `BUGGIFY` site telemetry, and
 throughput (`seeds/sec`), and optionally runs the pinned regression & RAW
 bit-for-bit replay corpus.
+
+Set RTDB_DST_SHRINK=1 to minimize the first failure in each shard.
+Apply the printed seed and mask to the same standalone Rust sweep.
+The fleet always uses its CLI seed ranges.
 """
 
 from __future__ import annotations
@@ -17,15 +21,17 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def build_test_binaries(
-    release: bool,
+    profile: str,
     buggify: bool,
     build_jobs: int | None,
 ) -> dict[str, Path]:
@@ -33,6 +39,9 @@ def build_test_binaries(
         "cargo",
         "test",
         "--no-run",
+        "--locked",
+        "--profile",
+        profile,
         "--message-format=json",
         "-p",
         "rtdb-host",
@@ -43,8 +52,6 @@ def build_test_binaries(
         "--test",
         "sim_wire",
     ]
-    if release:
-        cmd.append("--release")
     if buggify:
         cmd.extend(["--features", "rtdb-effects/buggify"])
 
@@ -97,21 +104,30 @@ def run_test_filter(
     if nocapture:
         cmd.append("--nocapture")
     env = os.environ.copy()
+    # The fleet owns exact, disjoint ranges. Standalone replay pins must not override them.
+    for prefix in ("RTDB_SIM", "RTDB_SIM_MODEL", "RTDB_SIM_WIRE"):
+        env.pop(f"{prefix}_SEED", None)
+        env.pop(f"{prefix}_SHARD", None)
+    for key in ("RTDB_DST_SEED", "RTDB_DST_MASK", "RTDB_DST_FLEET_SHARD"):
+        env.pop(key, None)
     env.update(extra_env)
     t0 = time.monotonic()
-    proc = subprocess.run(
-        cmd,
-        cwd=ROOT,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    except OSError as error:
+        return False, time.monotonic() - t0, f"{binary}: {error}\n"
     elapsed = time.monotonic() - t0
     return proc.returncode == 0, elapsed, proc.stdout
 
 
-def run_regression_corpus(binaries: dict[str, Path]) -> list[dict[str, Any]]:
+def run_regression_corpus(binaries: dict[str, Path], pool: ThreadPoolExecutor) -> list[dict[str, Any]]:
     checks = [
         ("sim", "full_cluster_chaos_seed_replays_bit_for_bit_identically"),
         ("sim", "full_cluster_boundary_cut_fault_and_double_failover_dst"),
@@ -124,9 +140,9 @@ def run_regression_corpus(binaries: dict[str, Path]) -> list[dict[str, Any]]:
         ("sim_wire", "sim_wire_pinned_regression_corpus"),
     ]
     results = []
-    for bin_name, test_name in checks:
-        print(f"[dst-fleet] regression: {bin_name}::{test_name} ...", flush=True)
-        ok, elapsed, out = run_test_filter(binaries[bin_name], test_name, {})
+    futures = [pool.submit(run_test_filter, binaries[name], test, {}) for name, test in checks]
+    for (bin_name, test_name), future in zip(checks, futures):
+        ok, elapsed, out = future.result()
         status = "PASS" if ok else "FAIL"
         print(f"[dst-fleet] regression: {bin_name}::{test_name} -> {status} ({elapsed:.2f}s)", flush=True)
         if not ok:
@@ -150,128 +166,233 @@ def merge_buggify(dst: dict[str, dict[str, int]], src: dict[str, dict[str, int]]
         cur["fires"] += int(stats.get("fires", 0))
 
 
+class Suite(NamedTuple):
+    name: str
+    binary: Path
+    test: str
+    count: int
+    prefix: str
+    receipt_env: str
+
+
+class ShardResult(NamedTuple):
+    first: int
+    count: int
+    started: float
+    finished: float
+    passed: bool
+    receipt: dict[str, Any] | None
+    output: str
+
+
+def shard_ranges(first: int, count: int, shards: int) -> list[tuple[int, int]]:
+    """Return nonempty (first, count) pairs in seed order.
+
+    >>> shard_ranges(7, 8, 3)
+    [(7, 3), (10, 3), (13, 2)]
+    >>> shard_ranges(0, 2, 5)
+    [(0, 1), (1, 1)]
+    >>> shard_ranges(1, 0, 4)
+    []
+    """
+    width, extra = divmod(count, shards)
+    return [
+        (first + i * width + min(i, extra), width + int(i < extra))
+        for i in range(min(shards, count))
+    ]
+
+
+def run_shard(suite: Suite, first: int, count: int, directory: Path) -> ShardResult:
+    path = directory / f"{suite.name}-{first}.json"
+    env = {
+        f"{suite.prefix}_FIRST": str(first),
+        f"{suite.prefix}_SEEDS": str(count),
+        f"{suite.prefix}_THREADS": "1",
+        suite.receipt_env: str(path),
+        "RTDB_DST_FLEET_SHARD": "1",
+    }
+    started = time.monotonic()
+    ok, _, output = run_test_filter(suite.binary, suite.test, env, nocapture=True)
+    finished = time.monotonic()
+    data = None
+    if ok or path.exists():
+        try:
+            receipt = json.loads(path.read_text())
+            if not isinstance(receipt, dict) or receipt.get("suite") != suite.name:
+                raise ValueError("unexpected suite")
+            if receipt.get("seed_count") != count or receipt.get("seeds") != list(range(first, first + count)):
+                raise ValueError("seed range mismatch")
+            if not receipt.get("required_gates") or not receipt.get("coverage_min_seeds"):
+                raise ValueError("missing suite coverage gates")
+            if not {"sometimes_hits", "buggify_sites", "buggify_compiled", "failures"} <= receipt.keys():
+                raise ValueError("missing sweep telemetry")
+            data = receipt
+            ok = ok and not data.get("failures")
+        except (OSError, ValueError) as error:
+            ok = False
+            output += f"\nInvalid shard receipt: {error}\n"
+    return ShardResult(first, count, started, finished, ok, data, "" if ok else output)
+
+
+def summarize_suite(suite: Suite, results: list[ShardResult]) -> dict[str, Any]:
+    """Merge completed ranges in seed order and check coverage over the whole suite.
+
+    >>> suite = Suite("sim", Path("sim"), "sweep", 8, "RTDB_SIM", "RTDB_SIM_RECEIPT_PATH")
+    >>> def shard(first, started, gate):
+    ...     return ShardResult(first, 4, started, started + 3, True, {
+    ...         "seeds": list(range(first, first + 4)), "failures": [],
+    ...         "required_gates": ["a", "b"], "coverage_min_seeds": 8,
+    ...         "sometimes_hits": {gate: 1}, "simdisk_stats": {"writes": 2},
+    ...         "buggify_compiled": False, "buggify_sites": {},
+    ...     }, "")
+    >>> entry = summarize_suite(suite, [shard(1, 1, "a"), shard(5, 0, "b")])
+    [dst-fleet] sweep: sim -> PASS (8/8 seeds in 4.00s, 2.00 seeds/s)
+    >>> entry["receipt"]["simdisk_stats"]
+    {'writes': 4}
+    """
+    elapsed = max(r.finished for r in results) - min(r.started for r in results)
+    hits: Counter[str] = Counter()
+    disk: Counter[str] = Counter()
+    sites: dict[str, dict[str, int]] = {}
+    seeds: list[int] = []
+    required: set[str] = set()
+    shards = []
+    merged: dict[str, Any] = {"suite": suite.name, "failures": []}
+    for result in results:
+        shards.append({
+            "first_seed": result.first,
+            "seed_count": result.count,
+            "passed": result.passed,
+            "elapsed_secs": round(result.finished - result.started, 3),
+        })
+        if not result.passed:
+            print(f"[dst-fleet] failed: {suite.name} first={result.first} count={result.count}", file=sys.stderr)
+            sys.stderr.write(result.output)
+        data = result.receipt
+        if data is None:
+            continue
+        seeds.extend(data["seeds"])
+        hits.update(data["sometimes_hits"])
+        disk.update(data.get("simdisk_stats", {}))
+        merge_buggify(sites, data["buggify_sites"])
+        merged["failures"].extend(data["failures"])
+        merged["buggify_compiled"] = data["buggify_compiled"]
+        if "adaptive_steps" in data:
+            merged["adaptive_steps"] = data["adaptive_steps"]
+        if suite.count >= data["coverage_min_seeds"]:
+            required.update(data["required_gates"])
+        if suite.count >= 8 and data["buggify_compiled"]:
+            required.add("buggify_fired")
+
+    missing = sorted(gate for gate in required if hits[gate] == 0)
+    if missing:
+        print(f"[dst-fleet] {suite.name} missing coverage: {', '.join(missing)}", file=sys.stderr)
+    passed = all(r.passed for r in results) and not missing
+    rate = len(seeds) / max(elapsed, 1e-6)
+    print(
+        f"[dst-fleet] sweep: {suite.name} -> {'PASS' if passed else 'FAIL'} "
+        f"({len(seeds)}/{suite.count} seeds in {elapsed:.2f}s, {rate:.2f} seeds/s)",
+        flush=True,
+    )
+    merged.update(
+        seeds=seeds,
+        seed_count=len(seeds),
+        elapsed_secs=round(elapsed, 3),
+        seeds_per_sec=round(rate, 3),
+        required_gates=sorted(required),
+        sometimes_hits=dict(sorted(hits.items())),
+        buggify_sites=dict(sorted(sites.items())),
+        buggify_fires=sum(site["fires"] for site in sites.values()),
+    )
+    if disk:
+        merged["simdisk_stats"] = dict(sorted(disk.items()))
+    return {
+        "passed": passed,
+        "seed_count": suite.count,
+        "elapsed_secs": merged["elapsed_secs"],
+        "seeds_per_sec": merged["seeds_per_sec"],
+        "missing_gates": missing,
+        "shards": shards,
+        "receipt": merged,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run RTDB's unified DST fleet and aggregate receipts.")
     parser.add_argument("--sim-seeds", type=int, default=20, help="Number of full-cluster sim seeds (0 to skip)")
     parser.add_argument("--model-seeds", type=int, default=20, help="Number of sim_model seeds (0 to skip)")
     parser.add_argument("--wire-seeds", type=int, default=20, help="Number of pgwire + adapter wire seeds each (0 to skip)")
     parser.add_argument("--first-seed", type=int, default=1, help="First seed for all sweeps")
-    parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads per suite")
+    parser.add_argument("--shards", type=int, default=4, help="Maximum nonempty ranges per suite (default 4)")
+    parser.add_argument("--workers", type=int, default=4, help="Maximum concurrent test processes (default 4)")
     parser.add_argument("--build-jobs", type=int, default=4, help="CARGO_BUILD_JOBS value")
-    parser.add_argument("--release", dest="release", action="store_true", default=True, help="Build in --release mode (default)")
-    parser.add_argument("--debug", dest="release", action="store_false", help="Build in debug mode")
+    parser.add_argument("--profile", choices=("dst", "release", "dev"), default="dst", help="Cargo profile (default dst)")
     parser.add_argument("--buggify", dest="buggify", action="store_true", default=True, help="Enable rtdb-effects/buggify (default)")
     parser.add_argument("--no-buggify", dest="buggify", action="store_false", help="Disable rtdb-effects/buggify")
     parser.add_argument("--regression-corpus", action="store_true", help="Run pinned regression & RAW replay corpus")
     parser.add_argument("--receipt", type=Path, default=None, help="Write aggregated fleet receipt JSON to PATH")
     args = parser.parse_args()
 
-    binaries = build_test_binaries(args.release, args.buggify, args.build_jobs)
+    if args.shards < 1 or args.workers < 1 or args.build_jobs < 1:
+        parser.error("--shards, --workers and --build-jobs must be positive")
+    counts = (args.sim_seeds, args.model_seeds, args.wire_seeds)
+    if min(counts) < 0 or args.first_seed < 0 or args.first_seed + max(counts) >= 2**64:
+        parser.error("seed counts and ranges must fit unsigned 64-bit sweep bounds")
+
+    binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs)
     fleet_start = time.monotonic()
-
-    regression_results: list[dict[str, Any]] = []
-    any_failed = False
-
-    if args.regression_corpus:
-        regression_results = run_regression_corpus(binaries)
-        if any(not r["passed"] for r in regression_results):
-            any_failed = True
-
-    suites_spec = [
-        (
-            "sim",
-            "sim",
+    suites = [
+        Suite(
+            "sim", binaries["sim"],
             "full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity",
-            args.sim_seeds,
-            {
-                "RTDB_SIM_SEEDS": str(args.sim_seeds),
-                "RTDB_SIM_FIRST": str(args.first_seed),
-                "RTDB_SIM_THREADS": str(args.workers),
-            },
-            "RTDB_SIM_RECEIPT_PATH",
+            args.sim_seeds, "RTDB_SIM", "RTDB_SIM_RECEIPT_PATH",
         ),
-        (
-            "sim_model",
-            "sim_model",
+        Suite(
+            "sim_model", binaries["sim_model"],
             "seeded_model_workload_preserves_history_durability_and_cuts",
-            args.model_seeds,
-            {
-                "RTDB_SIM_MODEL_SEEDS": str(args.model_seeds),
-                "RTDB_SIM_MODEL_FIRST": str(args.first_seed),
-                "RTDB_SIM_MODEL_THREADS": str(args.workers),
-            },
-            "RTDB_SIM_MODEL_RECEIPT_PATH",
+            args.model_seeds, "RTDB_SIM_MODEL", "RTDB_SIM_MODEL_RECEIPT_PATH",
         ),
-        (
-            "sim_wire_pgwire",
-            "sim_wire",
+        Suite(
+            "sim_wire_pgwire", binaries["sim_wire"],
             "wire_framing_and_backpressure_seeded_dst_sweep",
-            args.wire_seeds,
-            {
-                "RTDB_SIM_WIRE_SEEDS": str(args.wire_seeds),
-                "RTDB_SIM_WIRE_FIRST": str(args.first_seed),
-                "RTDB_SIM_WIRE_THREADS": str(args.workers),
-            },
-            "RTDB_SIM_WIRE_RECEIPT_PATH",
+            args.wire_seeds, "RTDB_SIM_WIRE", "RTDB_SIM_WIRE_RECEIPT_PATH",
         ),
-        (
-            "sim_wire_adapter_flight",
-            "sim_wire",
+        Suite(
+            "sim_wire_adapter_flight", binaries["sim_wire"],
             "adapter_wire_framing_and_backpressure_seeded_dst_sweep",
-            args.wire_seeds,
-            {
-                "RTDB_SIM_WIRE_SEEDS": str(args.wire_seeds),
-                "RTDB_SIM_WIRE_FIRST": str(args.first_seed),
-                "RTDB_SIM_WIRE_THREADS": str(args.workers),
-            },
-            "RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH",
+            args.wire_seeds, "RTDB_SIM_WIRE", "RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH",
         ),
     ]
-
     suite_receipts: dict[str, Any] = {}
-    merged_sometimes: dict[str, int] = {}
+    merged_sometimes: Counter[str] = Counter()
     merged_buggify: dict[str, dict[str, int]] = {}
-    simdisk_stats: dict[str, Any] | None = None
+    simdisk_stats = None
     total_seeds = 0
 
-    with tempfile.TemporaryDirectory(prefix="rtdb-dst-fleet-") as tmpdir:
-        for suite_key, bin_name, test_name, seed_count, env_vars, receipt_env in suites_spec:
-            if seed_count <= 0:
-                continue
-            receipt_file = Path(tmpdir) / f"{suite_key}.json"
-            run_env = dict(env_vars)
-            run_env[receipt_env] = str(receipt_file)
-            print(
-                f"[dst-fleet] sweep: {suite_key} ({seed_count} seeds, first={args.first_seed}, workers={args.workers}) ...",
-                flush=True,
-            )
-            ok, elapsed, out = run_test_filter(binaries[bin_name], test_name, run_env, nocapture=True)
-            status = "PASS" if ok else "FAIL"
-            rate = seed_count / max(elapsed, 1e-6)
-            print(
-                f"[dst-fleet] sweep: {suite_key} -> {status} ({seed_count} seeds in {elapsed:.2f}s, {rate:.2f} seeds/s)",
-                flush=True,
-            )
-            if not ok:
-                any_failed = True
-                sys.stderr.write(out)
-
-            entry: dict[str, Any] = {
-                "passed": ok,
-                "seed_count": seed_count,
-                "elapsed_secs": round(elapsed, 3),
-                "seeds_per_sec": round(rate, 3),
-            }
-            if receipt_file.exists():
-                data = json.loads(receipt_file.read_text())
-                entry["receipt"] = data
-                for gate, count in data.get("sometimes_hits", {}).items():
-                    merged_sometimes[gate] = merged_sometimes.get(gate, 0) + int(count)
-                merge_buggify(merged_buggify, data.get("buggify_sites", {}))
-                if "simdisk_stats" in data:
-                    simdisk_stats = data["simdisk_stats"]
-            suite_receipts[suite_key] = entry
-            total_seeds += seed_count
+    with tempfile.TemporaryDirectory(prefix="rtdb-dst-fleet-") as tmpdir, ThreadPoolExecutor(
+        max_workers=args.workers
+    ) as pool:
+        regression_results = run_regression_corpus(binaries, pool) if args.regression_corpus else []
+        any_failed = any(not r["passed"] for r in regression_results)
+        # Submit all ranges before waiting. Workers take the next free task while summaries
+        # and failure logs are emitted in declaration order, independent of completion order.
+        pending = {
+            suite: [
+                pool.submit(run_shard, suite, first, count, Path(tmpdir))
+                for first, count in shard_ranges(args.first_seed, suite.count, args.shards)
+            ]
+            for suite in suites if suite.count
+        }
+        for suite, futures in pending.items():
+            entry = summarize_suite(suite, [future.result() for future in futures])
+            suite_receipts[suite.name] = entry
+            any_failed |= not entry["passed"]
+            data = entry["receipt"]
+            total_seeds += data["seed_count"]
+            merged_sometimes.update(data["sometimes_hits"])
+            merge_buggify(merged_buggify, data["buggify_sites"])
+            if "simdisk_stats" in data:
+                simdisk_stats = data["simdisk_stats"]
 
     fleet_elapsed = time.monotonic() - fleet_start
     fleet_rate = total_seeds / max(fleet_elapsed, 1e-6)
@@ -281,7 +402,9 @@ def main() -> int:
 
     summary = {
         "passed": not any_failed,
-        "release": args.release,
+        "cargo_profile": args.profile,
+        "shards": args.shards,
+        "workers": args.workers,
         "buggify": args.buggify,
         "total_seeds": total_seeds,
         "elapsed_secs": round(fleet_elapsed, 3),

@@ -1059,6 +1059,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
 fn write_wire_receipt(
     env_var: &str,
     suite: &str,
+    required: &[&str],
     seeds: &[u64],
     elapsed_secs: f64,
     seeds_per_sec: f64,
@@ -1087,6 +1088,8 @@ fn write_wire_receipt(
             "elapsed_secs": elapsed_secs,
             "seeds_per_sec": seeds_per_sec,
             "sometimes_hits": sometimes_map,
+            "coverage_min_seeds": 1,
+            "required_gates": required,
             "buggify_compiled": rtdb_effects::buggify::is_compiled(),
             "buggify_fires": buggify_sweep.total_fires(),
             "buggify_sites": buggify_sites,
@@ -1180,16 +1183,14 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
     write_wire_receipt(
         "RTDB_SIM_WIRE_RECEIPT_PATH",
         "sim_wire_pgwire",
+        REQUIRED,
         &seeds,
         elapsed,
         rate,
         &all_sometimes,
         &buggify_sweep,
     );
-    if std::env::var_os("RTDB_DST_MASK").is_some() {
-        return;
-    }
-    for required in [
+    const REQUIRED: &[&str] = &[
         "wire_1byte_fragment_served",
         "wire_pipelined_extended_served",
         "wire_backpressure_stall_served",
@@ -1199,7 +1200,11 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
         "wire_mid_frame_reset_clean",
         "wire_copy_mid_frame_reset",
         "wire_concurrent_pipelined_sessions",
-    ] {
+    ];
+    if std::env::var_os("RTDB_DST_MASK").is_some() || std::env::var_os("RTDB_DST_FLEET_SHARD").is_some() {
+        return;
+    }
+    for &required in REQUIRED {
         assert!(
             all_sometimes.get(required).copied().unwrap_or(0) > 0,
             "sim_wire(pgwire) Sometimes coverage gate never hit: {required}"
@@ -2079,16 +2084,14 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
     write_wire_receipt(
         "RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH",
         "sim_wire_adapter_flight",
+        REQUIRED,
         &seeds,
         elapsed,
         rate,
         &all_sometimes,
         &buggify_sweep,
     );
-    if std::env::var_os("RTDB_DST_MASK").is_some() {
-        return;
-    }
-    for required in [
+    const REQUIRED: &[&str] = &[
         "adapter_wire_1byte_fragment_served",
         "adapter_wire_backpressure_stall_served",
         "flight_wire_fragmented_query_served",
@@ -2096,7 +2099,11 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
         "adapter_wire_oversized_frame_rejected",
         "adapter_wire_mid_frame_reset_clean",
         "adapter_wire_concurrent_sessions",
-    ] {
+    ];
+    if std::env::var_os("RTDB_DST_MASK").is_some() || std::env::var_os("RTDB_DST_FLEET_SHARD").is_some() {
+        return;
+    }
+    for &required in REQUIRED {
         assert!(
             all_sometimes.get(required).copied().unwrap_or(0) > 0,
             "sim_wire(adapter+flight) Sometimes coverage gate never hit: {required}"
