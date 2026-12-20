@@ -32,6 +32,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
     schema::{Schema, SchemaId},
+    unit_digest::UnitDigest,
 };
 
 use crate::{
