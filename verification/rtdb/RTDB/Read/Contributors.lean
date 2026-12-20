@@ -53,6 +53,18 @@ theorem compare_runs (w : Row → Key → Int) (group : Key → Group)
   · simp [run, member, agree k member]
   · simp [run, member]
 
+/-- Permutations within the two signs of a covered batch produce the
+same indexed observations as rebuilding every group at the final cut. -/
+theorem consolidated_runs (w : Row → Key → Int) (group : Key → Group)
+    (fold : Group → Bag Key → Answer) (a b c : List Row) (first second batch : Delta Row)
+    (ab : Covers a b first) (bc : Covers b c second)
+    (exits : batch.removed.Perm (first.removed ++ second.removed))
+    (entries : batch.added.Perm (first.added ++ second.added)) :
+    (fun g => fold g (run group (patch w (derive w a) batch) g)) =
+    (fun g => fold g (run group (derive w c) g)) :=
+  consolidated_exact w (fun bag g => fold g (run group bag g))
+    a b c first second batch ab bc exits entries
+
 /-- A stored posting is charged once regardless of multiplicity. -/
 def charge (bytes count : Nat) := if count = 0 then 0 else bytes
 
@@ -75,8 +87,11 @@ theorem unseen_quiet (resident oldTail newTail : List Row) (k : Nat)
     (lookahead : k < resident.length) :
     (resident ++ oldTail).take k = (resident ++ newTail).take k ∧
     k < (resident ++ oldTail).length ∧ k < (resident ++ newTail).length := by
-  simp only [List.take_append_of_le_length (Nat.le_of_lt lookahead), List.length_append]
-  omega
+  constructor
+  · rw [List.take_append_of_le_length (Nat.le_of_lt lookahead),
+        List.take_append_of_le_length (Nat.le_of_lt lookahead)]
+  · simp only [List.length_append]
+    omega
 
 theorem missing_lookahead :
     ([1] ++ [2]).take 1 = ([1] ++ ([] : List Nat)).take 1 ∧

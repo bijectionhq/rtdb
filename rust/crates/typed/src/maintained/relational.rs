@@ -1898,6 +1898,36 @@ mod tests {
     }
 
     #[test]
+    fn hot_join_key_refuses_weighted_fanout_without_serving_a_partial_group() {
+        let mut relation = MaintainedRelation::new(RelationSpec {
+            steps: vec![JoinStepSpec {
+                mode: Mode::Inner,
+                keys: vec![JoinKeyPair::column(0, "k", "k")],
+                key_mode: JoinKeyMode::Standard,
+                require_present: None,
+                on_predicate: None,
+                non_equi: false,
+            }],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![],
+            measures: vec![RelationMeasure::Count],
+            empty_global: false,
+            group_limit: 1,
+            distinct_limit: 1,
+            max_bytes: 64 * 1024,
+        }).unwrap();
+        let mut seed = RelationBatch::new();
+        seed.change(0, row(&[("k", text("hot"))]), 4096).unwrap();
+        relation.apply_batch(seed).unwrap();
+        assert_eq!(relation.checked_retained_bytes(), relation.measure_retained_bytes());
+        let mut change = RelationBatch::new();
+        change.change(1, row(&[("k", text("hot"))]), 1).unwrap();
+        assert_eq!(relation.apply_batch(change), Err(Refusal::Fanout));
+        assert_eq!(relation.snapshot_groups(), Err(Refusal::Poisoned));
+        assert_eq!(relation.checked_retained_bytes(), relation.measure_retained_bytes());
+    }
+
+    #[test]
     fn semi_and_anti_joins_stay_silent_when_partner_count_drops_from_two_to_one() {
         for mode in [Mode::Semi, Mode::Anti] {
             let spec = RelationSpec {
