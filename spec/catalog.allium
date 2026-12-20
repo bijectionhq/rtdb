@@ -78,7 +78,16 @@
 -- AlreadyApplied does not establish descriptor equality or authorize collection.
 -- The bounded catalog resolves table registrations and requires resident leaves before it decides a publication.
 -- Publication ordering surfaces registry and residency failures as anomalies.
--- Merge composition requires a pending place and is idempotent for a place already composed.
+-- A candidate split copies one immutable catalog and partitions its census by one nonempty cell interval and its complement.
+-- Home keeps unplaced rows even when the interval covers all numeric cells.
+-- The two sides share one local split identity, which a second split at the same coordinates cannot reproduce.
+-- A pending return derives its mask from that identity at the next aligned version.
+-- Adoption requires the opposite side at the same predecessor, the next version after Place, matching definitions and retirement, and live admissions and mask stamps before Place.
+-- Only the recorded pair of Place and adoption versions replays without another fold.
+-- Read capture, fork projection, renaming for birth and root publication refuse either side, pending returns and composed candidates.
+-- A top page with a different logical version line from its catalog identity refuses restore even without a placement tail.
+-- The ordinary source remains independently readable under its held cut and current erasure obligations.
+-- No candidate, lost copy or absent acknowledgement permits source retirement or distributed retry.
 -- TrieCatalog presents the live published files to scans as descriptors with physical object names.
 -- Replacing a table's scan view installs exactly the files selected by the bounded catalog.
 -- A retired table contributes its retirement time and no files.

@@ -1,4 +1,4 @@
-use rtdb_format::log_record::scope::PlaceRange;
+use rtdb_domain::cell::CellRange;
 use rtdb_store::ObjectRead;
 
 use rtdb_layout::FIXED;
@@ -118,7 +118,7 @@ async fn a_pruning_frontier_requires_a_complete_rewrite_and_survives_root_instal
     let root = written(&after, &empty, &store).await;
     let installed = BoundedCatalog::install(root, store, names, PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
     assert_eq!(installed.pruned_through(&table()), Some(Timestamp(17)));
-    assert_eq!(installed.reincarnate(SpaceId([4; 32]), Version(8)).pruned_through(&table()), None);
+    assert_eq!(installed.reincarnate(SpaceId([4; 32]), Version(8)).unwrap().pruned_through(&table()), None);
 }
 
 fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {
@@ -655,7 +655,7 @@ async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own
 
     let child = SpaceId([4; 32]);
     let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
-    let forked = installed.reincarnate(child, Version(2));
+    let forked = installed.reincarnate(child, Version(2)).unwrap();
     installed.tries(&table()).await.unwrap();
     let unchanged = forked.write_delta(&forked, Lsn(2)).unwrap();
     assert_eq!(unchanged.pages.iter().map(|(name, _)| *name).collect::<Vec<_>>(), [root_name(child, Lsn(2))],
@@ -977,8 +977,7 @@ fn placed_references_without_authenticated_admission_are_refused() {
         PageCache::new(MemoryBudget::new(1 << 20)),
     );
     let base = empty.with_head_image_with(&DbHead::genesis([1; 16]), &BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
-    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }];
-    let unadmitted = base.with_places(Some(places)).unwrap();
+    let (_, unadmitted) = base.split_candidate(SpaceId([8; 32]), CellRange::ALL).unwrap();
     assert_eq!(unadmitted.top_digest(Lsn(3)).unwrap_err().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
 }
 
@@ -988,6 +987,9 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
         rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));
     let delta = empty.write_delta(&empty, Lsn(0)).unwrap();
     let bytes = &delta.pages.last().unwrap().1;
+    let mut detached = decode_top(bytes).unwrap();
+    detached.version_line = [8; 32];
+    assert_eq!(decode_top(&encode_top(&detached).unwrap()).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
     let mut masked = bytes.to_vec();
     masked[..4].copy_from_slice(&RETIRED_MASKED_FORMAT.to_le_bytes());
     assert_eq!(decode_top(&masked).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
@@ -1038,16 +1040,46 @@ fn a_birth_admits_a_shared_name_once_at_its_lower_admission_and_honours_each_lis
 }
 
 #[tokio::test]
-async fn a_birth_refuses_owners_whose_shares_overlap_or_are_empty() {
+async fn only_the_held_whole_image_survives_every_interrupted_transfer_prefix() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let home = BoundedCatalog::empty(database_id(), placed_registry(), store, rtdb_keys::memory::object_name_key(), cache)
         .step(Version(2), &flush(0, 1, 101)).unwrap();
-    let owner = home.with_catalog_id(SpaceId([7; 32]));
-    let refused = home.compose_birth(SpaceId([4; 32]), Version(5), &[(&owner, upper_cells()), (&owner, upper_cells())]).await.unwrap_err();
-    assert_eq!(refused.code.name, crate::errors::BIRTH_COMPOSE.name);
-    assert!(home.compose_birth(SpaceId([4; 32]), Version(5), &[(&owner, CellMask::default())]).await.is_err());
-    let alone = home.compose_birth(SpaceId([4; 32]), Version(5), &[]).await.unwrap();
+    let receiver = SpaceId([7; 32]);
+    let child = SpaceId([4; 32]);
+    let range = CellRange::new(7, Some(13)).unwrap();
+    assert!(home.split_candidate(database_id(), range).is_err());
+    assert!(home.split_candidate(receiver, CellRange { start: 7, end: Some(7) }).is_err());
+    let (kept, copy) = home.split_candidate(receiver, range).unwrap();
+    let (_, rival) = home.split_candidate(receiver, range).unwrap();
+    let place = Version(3);
+    let at = Version(4);
+    assert!(kept.compose_merge(at, place, &copy).is_err());
+    assert!(copy.with_pending_merge(place).is_err());
+    assert!(kept.with_pending_merge(at).is_err());
+    let pending = kept.with_pending_merge(place).unwrap();
+    assert_eq!(pending.pending_merges()[&place], CellMask::of([range]));
+    assert_eq!(pending.with_pending_merge(place).unwrap().pending_merges(), pending.pending_merges());
+    assert!(pending.with_pending_merge(at).is_err());
+    assert!(pending.compose_merge(place, place, &copy).is_err());
+    assert!(pending.compose_merge(Version(5), place, &copy).is_err());
+    assert!(pending.compose_merge(at, place, &rival).is_err());
+    let stale = copy.step(Version(3), &CatalogEvent::Advance).unwrap();
+    assert!(pending.compose_merge(at, place, &stale).is_err());
+    let skewed = copy.with_frontier(Version(1), Lsn(2));
+    assert!(pending.compose_merge(at, place, &skewed).is_err());
+    let accepted = pending.compose_merge(at, place, &copy).unwrap();
+    assert!(accepted.pending_merges().is_empty());
+    assert!(accepted.compose_merge(at, place, &copy).unwrap().merge_composed(place, at));
+    assert!(accepted.compose_merge(Version(5), place, &copy).is_err());
+    for candidate in [&kept, &copy, &pending, &accepted] {
+        assert!(candidate.require_stationary().is_err());
+        assert!(candidate.top_digest(Lsn(4)).is_err());
+        assert!(candidate.compose_birth(child, Version(5)).await.is_err());
+        assert!(candidate.empty_fork_image().is_err());
+        assert!(candidate.split_candidate(receiver, range).is_err());
+    }
+    let alone = home.compose_birth(child, Version(5)).await.unwrap();
     assert_eq!(alone.cap_floor, Version(101), "home's image alone still bounds the cap");
 }
 
@@ -1062,8 +1094,7 @@ async fn a_never_placed_catalog_writes_the_unmasked_format() {
     let delta = flushed.write_delta(&empty, Lsn(2)).unwrap();
     let (_, top) = delta.pages.last().unwrap();
     assert_eq!(decode_top(top).unwrap().format, PAGE_FORMAT, "N = 1 writes the bytes it wrote before masks");
-    assert_eq!(flushed.with_pending_merge(Version(1), CellMask::default()).top_digest(rtdb_value::coord::Lsn(0)).unwrap(), flushed.top_digest(rtdb_value::coord::Lsn(0)).unwrap(),
-        "a Place that moves no cell pends no merge");
+    assert!(flushed.with_pending_merge(Version(3)).is_err());
 }
 
 
@@ -1081,8 +1112,8 @@ async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
         outputs: vec![output(1)], drop_markers_below: None, absorbs_erase: None, horizon: None };
     let giver = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache)
         .step(Version(3), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::new(&publication, vec![file]).unwrap())).unwrap();
-    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
-    let receiver = giver.with_catalog_id(SpaceId([8; 32])).with_places(Some(places)).unwrap();
+    let range = CellRange::new(0x4000_0000_0000_0000, Some(0x6000_0000_0000_0000)).unwrap();
+    let (_, receiver) = giver.split_candidate(SpaceId([8; 32]), range).unwrap();
     let held = receiver.tries(&table()).await.unwrap();
     assert_eq!(held.files().len(), 1);
     assert_eq!(held.files()[0].descriptor.unit_filter, Some(filter), "the by-reference file keeps its filter under the receiver's places");

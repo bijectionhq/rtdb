@@ -13,6 +13,7 @@ pub enum BoundedCatalogDecision {
     UnregisteredOid(u32),
     /// The catalog holds no pending or composed merge for this place.
     MergeNotPending(Version),
+    MergeConflict(Version),
 }
 
 impl From<Decision> for BoundedCatalogDecision {
@@ -31,6 +32,8 @@ impl BoundedCatalogDecision {
                 format!("The catalog has no registration for {table:?}"))),
             Self::UnregisteredOid(oid) => Err(Anomaly::from_code(crate::errors::UNREGISTERED_TABLE,
                 format!("The catalog has no table for oid {oid}"))),
+            Self::MergeConflict(place) => Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE,
+                format!("The merge at {place:?} conflicts with its frozen source"))),
             Self::MergeNotPending(place) => Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE,
                 format!("The catalog has no pending merge for {place:?}"))),
         }

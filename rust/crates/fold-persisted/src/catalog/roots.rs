@@ -265,7 +265,7 @@ async fn open_inherited_catalog(
         return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "The fork's cut disagrees with its registered history"));
     }
     let cut = Cut { basis: selected.cut(), system_time: recorded };
-    let catalog = parent_head.catalog().reincarnate(database_id(database), Version(pin.root_lsn.0))
+    let catalog = parent_head.catalog().reincarnate(database_id(database), Version(pin.root_lsn.0))?
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
     let tx_id = i64::try_from(pin.root_lsn.0).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, evidence: pin.root };
@@ -367,7 +367,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
             birth.aggregate = meta.census_fold().aggregate().clone();
             meta = meta.with_filtered_birth_census(birth);
         }
-        catalog = catalog.reincarnate(database_id(database), Version(fork.at));
+        catalog = catalog.reincarnate(database_id(database), Version(fork.at))?;
     } else if meta.census_fold().moment_time() != fork.birth_time {
         return Err(refused("the fork root's census moment time does not match its birth time"));
     }
@@ -429,7 +429,7 @@ pub async fn open_imported_birth(
         }
         let losses: Vec<_> = losses.into_iter().map(Uuid::into_bytes).collect();
         meta = meta.imported_birth(*database.as_bytes(), *lost.as_bytes())?.sharing_imported(&losses, version);
-        catalog = catalog.reincarnate(database_id(database), version);
+        catalog = catalog.reincarnate(database_id(database), version)?;
     }
     let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: publish.t_through }), TrieConfig::default());
     if let Some(floor) = imported.witnessed_floor {

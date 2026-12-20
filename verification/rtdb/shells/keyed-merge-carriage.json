@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/head.rs"],
       "require": {
-        "the merge checkpoint composes signed addresses from the same giver as its files": "(?s)pub async fn composed_with_census.*?let catalog = catalog\\.compose_merge\\(at, place, given\\.catalog\\(\\)\\).*?own\\.catalog\\(\\)\\.pending_merges\\(\\)\\.get\\(&place\\).*?own\\.meta\\.with_merged_row_addresses\\(&given\\.meta, moved, place\\)\\?"
+        "the merge checkpoint composes signed addresses from the same giver as its files": "(?s)pub async fn composed\\(.*?census\\.readmit\\(giver\\.meta\\.census_fold\\(\\)\\)\\?;.*?let catalog = catalog\\.compose_merge\\(at, place, given\\.catalog\\(\\)\\).*?own\\.catalog\\(\\)\\.pending_merges\\(\\)\\.get\\(&place\\).*?own\\.meta\\.with_merged_row_addresses\\(&given\\.meta, moved, place\\)\\?"
       }
     },
     {

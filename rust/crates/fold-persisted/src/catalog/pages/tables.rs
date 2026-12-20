@@ -10,7 +10,6 @@ use super::{
     PageStore, TableRetirement, TableTries, WireRef, corrupt, encode, encode_table, masks::MaskPage,
 };
 use rtdb_catalog::TableCatalog;
-use super::extension::CatalogMasks;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {
@@ -169,15 +168,6 @@ impl TopTables {
         }
         Ok(())
     }
-
-    pub(super) fn masks(&self, schema: &TableCatalog) -> Result<BTreeMap<u32, CatalogMasks>> {
-        self.slots.iter().filter(|(_, slot)| slot.scalars.masked > 0).map(|(table, slot)| Ok((
-            schema.entry(table).map(|entry| entry.oid)
-                .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
-            CatalogMasks { count: slot.scalars.masked, pages: slot.masks.as_ref().clone() },
-        ))).collect()
-    }
-
 
     pub(super) fn clear_pruning_frontiers(&mut self) {
         let pruned: Vec<_> = self.slots.iter().filter_map(|(table, slot)| {

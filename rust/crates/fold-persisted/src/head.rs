@@ -483,7 +483,7 @@ impl HeadState {
 
     /// The census of the rows whose cell `keep` holds (SHARD-v2 R57 §1): a row is kept or dropped by the cell its iid
     /// starts with, `Cell::Home` for a row of a table no placement places.
-    pub fn census_for_places(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
+    fn census_for_places(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
         use rtdb_value::cell::Cell;
 
         let placed = self.snapshot().table_catalog().entries()
@@ -498,25 +498,12 @@ impl HeadState {
         Ok(self.clone().with_meta(Arc::new(meta)))
     }
 
-    pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
-        Ok(self.census_for_places(keep)?.with_zero_census_moments())
-    }
-
-    /// The census of a birth's child (SHARD-v2 R60 P1 §4, "Other head-meta at birth"): each of `listings`, home's image's head
-    /// and every `P*` owner's root's head at the birth's one `u`, gives the census of the rows of its share, those whose cell
-    /// its `keep` holds ([`Self::census_for_split_receiver`], `Cell::Home` being home's), and the child's is their sum
-    /// ([`crate::census::CensusFold::readmit`]). Shares are disjoint, so no row is counted twice. Moments start at zero: the
-    /// child starts its own at its birth time when it opens.
-    pub fn birth_census(listings: &[(&HeadState, &dyn Fn(rtdb_value::cell::Cell) -> bool)]) -> Result<crate::census::CensusFold> {
-        let mut census: Option<crate::census::CensusFold> = None;
-        for (head, keep) in listings {
-            let share = head.census_for_split_receiver(*keep)?.meta.census_fold().clone();
-            match &mut census {
-                Some(census) => census.readmit(&share)?,
-                None => census = Some(share),
-            }
-        }
-        census.ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_COMPOSE, "A birth composes at least home's image"))
+    /// Both candidate censuses derive from the same head and range, including Home exactly once.
+    pub fn split_candidate(&self, receiver: rtdb_value::coord::SpaceId, range: rtdb_domain::cell::CellRange) -> Result<(Self, Self)> {
+        let (home, copy) = self.catalog().split_candidate(receiver, range)?;
+        let kept = self.census_for_places(|cell| !range.contains(cell))?.with_catalog(Arc::new(home));
+        let moved = self.census_for_places(|cell| range.contains(cell))?.with_zero_census_moments().with_catalog(Arc::new(copy));
+        Ok((kept, moved))
     }
 
     pub fn with_zero_census_moments(&self) -> Self {
@@ -647,26 +634,15 @@ impl HeadState {
         Ok(census)
     }
 
-    /// This head after a merge's composition at its `Adopted` (SHARD-v2 R60 P1 §3), at `at`, the `Adopted`'s version, of the
-    /// merge whose `Place` at `place` this catalog holds pending, out of `giver`: the head of the giver's root the
-    /// `Adopted` names ([`HeadState::shard_root_head`]). The catalog composes every table of either ([`BoundedCatalog::compose_merge`])
-    /// and the census takes the giver's. A merge composed already, as a root's image may hold it, changes nothing, census
-    /// included, so the writer and every replay fold an `Adopted` alike and once. The giver's tail above its root comes over
-    /// as the `Adopted`'s frames.
+    /// Compose one aligned candidate. No wire interpreter supplies distributed adoption authority.
     pub async fn composed(&self, place: Version, at: Version, giver: &HeadState) -> Result<Self> {
-        if self.catalog().merge_composed(place) {
+        if self.catalog().merge_composed(place, at) {
             return Ok(self.clone());
         }
         let mut census = self.meta.census_fold().clone();
         census.readmit(giver.meta.census_fold())?;
-        self.composed_with_census(place, at, giver, census).await
-    }
-
-    /// [`HeadState::composed`] with the merged census `census`: the writer's, which joins the giver's into the census it held
-    /// before the tail.
-    pub async fn composed_with_census(&self, place: Version, at: Version, giver: &HeadState, census: crate::census::CensusFold) -> Result<Self> {
-        if self.catalog().merge_composed(place) {
-            return Ok(self.clone());
+        if self.cut() != giver.cut() || self.applied_version != giver.applied_version {
+            return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "The candidate heads disagree on their predecessor"));
         }
         let given_tables: Vec<TableRef> = giver.catalog().tables()
             .filter(|table| giver.catalog().retirement(table).is_none()).cloned().collect();
@@ -704,11 +680,8 @@ impl HeadState {
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
-    /// This head with the merge whose `Place` at `place` moves `moved` into it pending in its catalog (SHARD-v2 R60 P1 §3,
-    /// [`BoundedCatalog::with_pending_merge`]): what home folds beside the `Place` in its placement map.
-    pub fn with_pending_merge(&self, place: Version, moved: rtdb_domain::cell::CellMask) -> Self {
-        if moved.is_empty() { return self.clone(); }
-        self.clone().with_catalog(Arc::new(self.catalog().with_pending_merge(place, moved)))
+    pub fn with_pending_merge(&self, place: Version) -> Result<Self> {
+        Ok(self.clone().with_catalog(Arc::new(self.catalog().with_pending_merge(place)?)))
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.
@@ -1428,18 +1401,17 @@ mod tests {
             "planning reads the table's sketches again once its log drops them for the erase");
     }
 
-    /// SHARD-v2 R60 P1 §4 (unrun): a birth's census is each listing's share summed, moments at zero; no listing is refused.
     #[test]
-    fn a_birth_census_sums_each_listing_s_share() {
+    fn split_candidates_cannot_replace_the_held_read_or_double_count_home() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, flushed) = flushed_head(&store);
-        let all: &dyn Fn(rtdb_value::cell::Cell) -> bool = &|_| true;
-        let none: &dyn Fn(rtdb_value::cell::Cell) -> bool = &|_| false;
-        let alone = HeadState::birth_census(&[(&flushed, all)]).unwrap();
-        assert_eq!(alone.aggregate(), flushed.census_for_split_receiver(|_| true).unwrap().meta.census_fold().aggregate());
-        let joined = HeadState::birth_census(&[(&flushed, all), (&empty(&store), none)]).unwrap();
-        assert_eq!(joined.aggregate(), alone.aggregate(), "a listing whose share holds no row adds nothing");
-        assert_eq!(HeadState::birth_census(&[]).unwrap_err().code.name, crate::errors::BIRTH_COMPOSE.name);
+        let held = crate::read::read(&flushed, None, flushed.cut()).unwrap();
+        let (home, copy) = flushed.split_candidate(SpaceId([8; 32]), rtdb_domain::cell::CellRange::ALL).unwrap();
+        assert_eq!(home.meta.census_fold().aggregate(), flushed.meta.census_fold().aggregate());
+        assert!(crate::read::read(&home, None, home.cut()).is_err());
+        assert!(crate::read::read(&copy, None, copy.cut()).is_err());
+        assert_eq!(held.cut().basis, flushed.cut().basis);
+        assert!(flushed.catalog().require_stationary().is_ok());
     }
 
 

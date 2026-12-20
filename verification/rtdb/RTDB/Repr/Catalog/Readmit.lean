@@ -1,4 +1,5 @@
 import Std
+import RTDB.Read.CutView
 
 /-!
 SHARD-v1 §8: merge re-admission keeps producer-relative erase checks sound (§8 step 3, E-FD6, engine audit A43).
@@ -19,10 +20,9 @@ Source, bound in `shells/merge-readmission.json`:
     otherwise, and `carried = Some(0)` where one of the giver's revocations taints it there. `last_erase` becomes the
     later of the two (`Option::max`), and the revocations are the union, those already here kept once, less those
     that taint no live file.
-- `fold-persisted/src/pages/pages.rs`: `BoundedCatalog::readmit` calls it with this root's and the giver root's
-  database ids. `fold-persisted/src/head.rs` (`HeadState::readmitted_with_census`) skips `Empty` and `AlreadyApplied`,
-  so a replayed merge changes nothing. `tx/src/replay.rs` folds a re-admission only for a multiplexed log's `Adopted`
-  naming a merged shard's root, so at N = 1 none is folded and every decision is today's.
+- The historical readmit model below describes the table erase calculation.
+  The current candidate boundary is Masked, in catalog/pages/{retained,compose,root}.rs and head.rs.
+  No distributed Adopted interpreter or installation is assumed.
 
 Versions are naturals; `v` is the merge's version and `lowest` is the Rust `first`. `readmit` sorts the revocation list
 by version; the order is not modelled, because every taint check asks only whether some revocation in it taints. A
@@ -501,35 +501,6 @@ theorem composed_file_reads_exact_cells (own giverId : Db) (place «at» : Nat)
         change false = (false || donated moved (some entry) cell)
         simp [empty]
 
-theorem unique_file_survives_composition (own giverId : Db) (place «at» : Nat)
-    (moved : Cell → Bool) (giverErase : Option Nat) (home giver : Name → Option (Listing Db Cell))
-    (cell : Cell)
-    (placeOrdersHome : moved cell = true →
-      ∀ name entry, home name = some entry → entry.owned cell = true → admittedIn entry.life own < place)
-    (uniqueSource : ∃ name, reads (if moved cell then giver name else home name) cell = true ∧
-      ∀ other, reads (if moved cell then giver other else home other) cell = true → other = name) :
-    ∃ name, reads (composeFile own giverId place «at» moved giverErase (home name) (giver name)) cell = true ∧
-      ∀ other, reads (composeFile own giverId place «at» moved giverErase (home other) (giver other)) cell = true →
-        other = name := by
-  have exactSource (name : Name) :
-      reads (composeFile own giverId place «at» moved giverErase (home name) (giver name)) cell = true ↔
-        reads (if moved cell then giver name else home name) cell = true := by
-    rw [composed_file_reads_exact_cells]
-    cases mode : moved cell with
-    | false =>
-      cases home name <;> simp [mode, retained, donated, reads]
-    | true =>
-      cases listed : home name with
-      | none => simp [mode, donated]
-      | some entry =>
-        cases visible : entry.owned cell with
-        | false => simp [mode, visible, retained, donated]
-        | true =>
-          have before := placeOrdersHome mode name entry listed visible
-          simp [mode, visible, before, retained, donated]
-  obtain ⟨name, visible, unique⟩ := uniqueSource
-  exact ⟨name, (exactSource name).mpr visible, fun other visible => unique other ((exactSource other).mp visible)⟩
-
 theorem donated_tainted_file_needs_the_latest_erase_witness {own giverId : Db}
     {life : Life Db} {homeErase giverErase : Option Nat} {«at» : Nat}
     (tainted : eraseTaints giverErase life giverId none) :
@@ -550,22 +521,126 @@ theorem donated_tainted_file_needs_the_latest_erase_witness {own giverId : Db}
   rw [eraseTaints_some_iff, admission]
   exact ⟨And.right, fun noWitness => ⟨by omega, noWitness⟩⟩
 
-inductive MergePhase where
-  | absent | pending | composed
-  deriving DecidableEq
+/-- The immediate read, root publication and fork gate inspects the image itself. -/
+def stationary (places : Bool) (pending composed : List Nat) : Bool :=
+  !places && pending.isEmpty && composed.isEmpty
 
-/-- The guarded catalog fold consumes the pending Place exactly once. -/
-def adopt {Catalog : Type} (state : MergePhase) (current : Catalog) (compose : Catalog → Catalog) :
-    Option (MergePhase × Catalog) :=
-  match state with
-  | .absent => none
-  | .pending => some (.composed, compose current)
-  | .composed => some (.composed, current)
+theorem stationary_iff (places : Bool) (pending composed : List Nat) :
+    stationary places pending composed = true ↔ places = false ∧ pending = [] ∧ composed = [] := by
+  cases places <;> cases pending <;> cases composed <;> simp [stationary]
 
-theorem a_merge_adopts_once {Catalog : Type} (current : Catalog) (compose : Catalog → Catalog) :
-    adopt .pending current compose = some (.composed, compose current) ∧
-      adopt .composed (compose current) compose = some (.composed, compose current) ∧
-      adopt .absent current compose = none := ⟨rfl, rfl, rfl⟩
+open RTDB.Read.CutView.Historical in
+theorem split_covers_every_cell {parts : List (Nat × Nat)}
+    (accepted : covers 0 (2^64) parts = true) {cell : Nat} (inside : cell < 2^64) :
+    hits cell parts = 1 := by
+  rw [covers_exact accepted cell, if_pos ⟨Nat.zero_le _, inside⟩]
+
+/-- Census retention applies complementary predicates to the very same row.
+Home is represented by a false move predicate, including a transfer of all numeric cells. -/
+theorem split_counts_once (moves : Bool) :
+    (if !moves then 1 else 0 : Nat) + (if moves then 1 else 0) = 1 := by
+  cases moves <;> rfl
+
+/-- Independent of the selected output files, the fold inspects each live predecessor listing. -/
+def beforePlace (own : Db) (place : Nat) (entry : Option (Listing Db Cell)) : Prop :=
+  ∀ listing, entry = some listing → admittedIn listing.life own < place ∧
+    ∀ stamp, listing.maskAt = some stamp → stamp < place
+
+/-- The scan ranges over the table's live domain, never the output of the merge. -/
+theorem checked_listing_at {own : Db} {place : Nat} {live : List Name}
+    {lookup : Name → Option (Listing Db Cell)}
+    (complete : ∀ name entry, lookup name = some entry → name ∈ live)
+    (scan : ∀ name ∈ live, ∃ entry, lookup name = some entry ∧
+      admittedIn entry.life own < place ∧ ∀ stamp, entry.maskAt = some stamp → stamp < place)
+    (name : Name) : beforePlace own place (lookup name) := by
+  intro entry found
+  obtain ⟨observed, eq, checked⟩ := scan name (complete name entry found)
+  have same := Option.some.inj (eq.symm.trans found)
+  exact same ▸ checked
+
+theorem accepted_file_selects_one_side (own giverId : Db) (place adopted : Nat)
+    (moved : Cell → Bool) (giverErase : Option Nat) (home giver : Option (Listing Db Cell))
+    (cell : Cell) (checked : beforePlace own place home) :
+    reads (composeFile own giverId place adopted moved giverErase home giver) cell =
+      reads (if moved cell then giver else home) cell := by
+  rw [composed_file_reads_exact_cells]
+  cases home with
+  | none => cases h : moved cell <;> simp [donated, reads, h]
+  | some entry =>
+    have early := (checked entry rfl).1
+    cases h : moved cell <;> simp [retained, donated, reads, h, early]
+
+theorem unique_file_survives_composition (own giverId : Db) (place «at» : Nat)
+    (moved : Cell → Bool) (giverErase : Option Nat) (home giver : Name → Option (Listing Db Cell))
+    (cell : Cell)
+    (live : List Name)
+    (complete : ∀ name entry, home name = some entry → name ∈ live)
+    (scan : ∀ name ∈ live, ∃ entry, home name = some entry ∧
+      admittedIn entry.life own < place ∧ ∀ stamp, entry.maskAt = some stamp → stamp < place)
+    (uniqueSource : ∃ name, reads (if moved cell then giver name else home name) cell = true ∧
+      ∀ other, reads (if moved cell then giver other else home other) cell = true → other = name) :
+    ∃ name, reads (composeFile own giverId place «at» moved giverErase (home name) (giver name)) cell = true ∧
+      ∀ other, reads (composeFile own giverId place «at» moved giverErase (home other) (giver other)) cell = true →
+        other = name := by
+  have exactSource (name : Name) :
+      reads (composeFile own giverId place «at» moved giverErase (home name) (giver name)) cell = true ↔
+        reads (if moved cell then giver name else home name) cell = true := by
+    rw [accepted_file_selects_one_side own giverId place «at» moved giverErase (home name) (giver name) cell (checked_listing_at complete scan name)]
+  obtain ⟨name, visible, unique⟩ := uniqueSource
+  exact ⟨name, (exactSource name).mpr visible, fun other visible => unique other ((exactSource other).mp visible)⟩
+
+/-- In particular, a copy of the exact source cannot add a second contribution or
+lose a masked cell, even for an empty answer. -/
+theorem split_merge_preserves_listing (own giverId : Db) (place adopted : Nat)
+    (moved : Cell → Bool) (erase : Option Nat) (source : Option (Listing Db Cell))
+    (cell : Cell) (checked : beforePlace own place source) :
+    reads (composeFile own giverId place adopted moved erase source source) cell = reads source cell := by
+  rw [accepted_file_selects_one_side own giverId place adopted moved erase source source cell checked]
+  simp
+
+/-- Allocation identities are process-local. Equal versions alone cannot link two copies.
+The optional result of table composition includes residency, identity and lifetime refusals. -/
+def adopt {Catalog : Type} (home copy : Nat) (cut otherCut place adopted : Nat)
+    (pending : Bool) (recorded : Option Nat) (current : Catalog) (compose : Catalog → Option Catalog) :
+    Option Catalog :=
+  if recorded = some adopted then some current
+  else if recorded = none ∧ pending = true ∧ home = copy ∧ cut = otherCut ∧
+      cut + 1 = place ∧ place + 1 = adopted then compose current
+  else none
+
+theorem fresh_adoption_requires_copy_and_order {Catalog : Type} {home copy cut otherCut place adopted : Nat}
+    {pending : Bool} {current next : Catalog} {compose : Catalog → Option Catalog}
+    (ok : adopt home copy cut otherCut place adopted pending none current compose = some next) :
+    pending = true ∧ home = copy ∧ cut = otherCut ∧ cut + 1 = place ∧ place + 1 = adopted ∧
+      compose current = some next := by
+  by_cases h : pending = true ∧ home = copy ∧ cut = otherCut ∧ cut + 1 = place ∧ place + 1 = adopted
+  · have folded : compose current = some next := by simpa [adopt, h] using ok
+    obtain ⟨hp, hi, hc, hv, ho⟩ := h
+    exact ⟨hp, hi, hc, hv, ho, folded⟩
+  · simp [adopt, h] at ok
+
+theorem a_merge_adopts_once {Catalog : Type} (current : Catalog) (compose : Catalog → Option Catalog)
+    (home copy cut otherCut place adopted replay : Nat) :
+    adopt home copy cut otherCut place replay false (some adopted) current compose =
+      if adopted = replay then some current else none := by
+  simp [adopt]
+
+theorem rival_copy_at_equal_cut :
+    adopt 1 1 2 2 3 4 true none 0 (fun _ => some 1) = some 1 ∧
+    adopt 1 2 2 2 3 4 true none 0 (fun _ => some 1) = none := by
+  decide
+
+theorem no_candidate_prefix_publishes (place adopted : Nat) :
+    stationary false [] [] = true ∧ stationary true [] [] = false ∧
+    stationary true [place] [] = false ∧ stationary false [] [adopted] = false := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- Even loss of all placement tail fields cannot turn a receiver's top page into
+a single-line checkpoint. A file's inherited producer is outside this test. -/
+theorem receiver_cannot_restore_as_whole {source receiver : Nat}
+    (distinct : receiver ≠ source) :
+    (decide (source = receiver) && stationary false [] []) = false := by
+  simp [Ne.symm distinct]
 
 inductive PublicationRefusal where
   | inputMaskChanged | mergePending

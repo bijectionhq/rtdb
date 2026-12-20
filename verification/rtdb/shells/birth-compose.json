@@ -16,8 +16,20 @@
         "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
       ],
       "require": {
-        "a birth's cap reaches every listing's composed files, home's image's included (SHARD-v2 R60 P1 §4)": "for\\s+\\(listing,\\s*share\\)\\s+in\\s+&listings\\s*\\{\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(listing,\\s*share\\)\\);",
-        "home's share at a birth is every cell no owner holds, and every cell of a table placed at Home (SHARD-v2 R60 P1 §4)": "let\\s+home_share\\s*=\\s*CellMask::all\\(\\)\\.minus\\(&placed\\);[\\s\\S]*?if\\s+at_home\\s*\\{\\s*CellMask::all\\(\\)\\s*\\}\\s*else\\s*\\{\\s*home_share\\.clone\\(\\)\\s*\\}"
+        "a birth derives its cap from every active table of the stationary image": "(?s)pub async fn compose_birth\\(&self, child: SpaceId, basis: Version\\).*?let catalog = self\\.reincarnate\\(child, basis\\)\\?;.*?for table in self\\.tables\\(\\).*?let listing = self\\.loaded_cat\\(table\\)\\.await\\?;\\s*cap_floor = cap_floor\\.max\\(contributed_through\\(&listing, &CellMask::all\\(\\)\\)\\);",
+        "only opposite copies at the same aligned predecessor may compose": "(?s)Some\\(SplitSide::Home\\(home\\)\\), Some\\(SplitSide::Receiver\\(copy\\)\\).*?if !Arc::ptr_eq\\(home, copy\\) \\|\\| self\\.root\\.version_line != giver\\.root\\.version_line\\s*\\|\\| self\\.at\\(\\) != giver\\.at\\(\\).*?self\\.at\\(\\)\\.0\\.checked_add\\(1\\) != Some\\(place\\.0\\) \\|\\| place\\.0\\.checked_add\\(1\\) != Some\\(at\\.0\\).*?return Err\\(conflict\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/catalog/pages/root.rs"],
+      "require": {
+        "fork and publication refuse candidate images before changing identity or writing the top": "(?s)pub fn reincarnate\\([^\\n]*\\{\\s*self\\.require_stationary\\(\\)\\?;.*?fn top_page\\([^\\n]*\\{\\s*self\\.require_stationary\\(\\)\\?;\\s*if self\\.holds_masked_files\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/catalog/pages/retained.rs"],
+      "require": {
+        "both halves of one exact split stay outside the stationary domain": "(?s)if self\\.root\\.split\\.is_some\\(\\) \\|\\| !self\\.root\\.merges\\.is_empty\\(\\).*?return Err\\(super::extension::missing_admission\\(\\)\\);.*?!covers\\(CellRange::ALL, parts\\).*?home\\.root\\.split = Some\\(SplitSide::Home\\(Arc::clone\\(&moved\\)\\)\\);.*?copy\\.root\\.split = Some\\(SplitSide::Receiver\\(moved\\)\\);"
       }
     }
   ]

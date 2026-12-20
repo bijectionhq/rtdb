@@ -57,7 +57,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a merge composed already composes nothing again, census included (SHARD-v2 R60 P1)": "pub\\s+async\\s+fn\\s+composed\\(&self,\\s*place:\\s*Version,\\s*at:\\s*Version,\\s*giver:\\s*&HeadState\\)\\s*->\\s*Result<Self>\\s*\\{\\s*if\\s+self\\.catalog\\(\\)\\.merge_composed\\(place\\)\\s*\\{\\s*return\\s+Ok\\(self\\.clone\\(\\)\\);\\s*\\}"
+        "a merge composed already composes nothing again, census included (SHARD-v2 R60 P1)": "pub\\s+async\\s+fn\\s+composed\\(&self,\\s*place:\\s*Version,\\s*at:\\s*Version,\\s*giver:\\s*&HeadState\\)\\s*->\\s*Result<Self>\\s*\\{\\s*if\\s+self\\.catalog\\(\\)\\.merge_composed\\(place, at\\)\\s*\\{\\s*return\\s+Ok\\(self\\.clone\\(\\)\\);\\s*\\}"
       }
     }
   ]

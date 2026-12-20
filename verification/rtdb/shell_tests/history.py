@@ -1684,7 +1684,7 @@ class HistoryShellTests(ShellCase):
             ("the bounded catalog composes under its own and the giver root's database ids (SHARD-v2 R60 P1)",
              "(given, giver.root.database_id)", "(given, self.root.database_id)"),
             ("a merge composed already composes nothing again, census included (SHARD-v2 R60 P1)",
-             "        if self.catalog().merge_composed(place) {\n            return Ok(self.clone());\n        }\n        let mut census",
+             "        if self.catalog().merge_composed(place, at) {\n            return Ok(self.clone());\n        }\n        let mut census",
              "        let mut census"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -1701,12 +1701,16 @@ class HistoryShellTests(ShellCase):
              "Life { removed: None, ..life }", "Life { removed: None, producer: SpaceId([0; 32]), ..life }"),
             ("a birth admits a file whole where its cells cover its span and masks it at the birth's basis otherwise (SHARD-v2 R60 P1 §4)",
              "OwnedCells { owned: Some(owned), mask_at: basis }", "OwnedCells { owned: Some(owned), mask_at: Version(0) }"),
-            ("a birth's cap reaches every listing's composed files, home's image's included (SHARD-v2 R60 P1 §4)",
-             "for (listing, share) in &listings {", "for (listing, share) in &listings[1..] {"),
-            ("home's share at a birth is every cell no owner holds, and every cell of a table placed at Home (SHARD-v2 R60 P1 §4)",
-             "CellMask::all().minus(&placed)", "CellMask::all()"),
-            ("home's share at a birth is every cell no owner holds, and every cell of a table placed at Home (SHARD-v2 R60 P1 §4)",
-             "if at_home { CellMask::all() } else { home_share.clone() }", "home_share.clone()"),
+            ("a birth derives its cap from every active table of the stationary image",
+             "for table in self.tables() {", "for table in self.tables().skip(1) {"),
+            ("only opposite copies at the same aligned predecessor may compose",
+             "!Arc::ptr_eq(home, copy)", "home != copy"),
+            ("only opposite copies at the same aligned predecessor may compose",
+             "place.0.checked_add(1) != Some(at.0)", "at <= place"),
+            ("both halves of one exact split stay outside the stationary domain",
+             "self.root.split.is_some() || !self.root.merges.is_empty()", "self.root.split.is_some()"),
+            ("fork and publication refuse candidate images before changing identity or writing the top",
+             "self.require_stationary()?;\n        if self.holds_masked_files()", "if self.holds_masked_files()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1735,7 +1739,7 @@ class HistoryShellTests(ShellCase):
             ("the catalog routes its pending merges into every table's decide and fold, none for a table placed at Home (SHARD-v2 R60 P1 R1)",
              "MergeFence::of(&self.root.merges.pending) }", "MergeFence::NONE }"),
             ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
-             "        if self.merge_composed(place) { return Ok(self.clone()); }\n        let moved", "        let moved"),
+             "        if self.merge_composed(place, at) { return Ok(self.clone()); }\n        let moved", "        let moved"),
             ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
              ".ok_or(CatalogRefusal(BoundedCatalogDecision::MergeNotPending(place)))?", ".unwrap_or_default()"),
             ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",

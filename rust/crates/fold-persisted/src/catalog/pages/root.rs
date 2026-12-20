@@ -22,14 +22,14 @@ use super::{
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
 };
-use rtdb_format::log_record::scope::PlaceRange;
+use super::retained::SplitSide;
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry, Section};
 use rtdb_catalog::NoSuccessors;
 use crate::HeadExtension;
 use rtdb_history::admission::SchemaInventory;
 use rtdb_catalog::{TableCatalog, TableMeta};
-use super::extension::{CatalogRefs, missing_admission, required_extension, retired_layout};
+use super::extension::{missing_admission, required_extension, retired_layout};
 use rtdb_value::coord::Lsn;
 use crate::history::{DbHead, IndexHead};
 
@@ -73,8 +73,7 @@ pub(super) struct RootImage {
     pub(super) census: CensusPages,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
-    /// The places this catalog's shard owns, `None` for all of them (SHARD-v1 §8).
-    pub(super) places: Option<Vec<PlaceRange>>,
+    pub(super) split: Option<SplitSide>,
     /// On home's root, the merges pending and composed (SHARD-v2 R60 P1 §3); none on a database that never merged.
     pub(super) merges: MergeImage,
 }
@@ -84,7 +83,7 @@ impl RootImage {
         Self {
             database_id, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
-            places: None, merges: MergeImage::default(),
+            split: None, merges: MergeImage::default(),
         }
     }
 
@@ -350,7 +349,7 @@ impl InstalledImage {
         let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            head, census, schema_page, stats_page, places: None, merges: MergeImage::default(),
+            head, census, schema_page, stats_page, split: None, merges: MergeImage::default(),
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -448,16 +447,15 @@ impl BoundedCatalog {
     /// The image must be one whose pages are all stored, as an installed one's are.
     /// The child's own positions run from `basis` up, so the image stands at `basis`: the `Publish` records above the
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
-    pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Self {
+    pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Result<Self> {
+        self.require_stationary()?;
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();
-        // A child folds no merge of its parent's: the masks its files carry are theirs and come with them (SHARD-v2 R60 P1).
-        next.root.merges = MergeImage::default();
         next.root.database_id = child;
         next.root.version_line = child;
         next.root.next_page = 0;
         next.root.at = basis;
-        next
+        Ok(next)
     }
 
     pub async fn localize_fork_pages(&self) -> Result<Self> {
@@ -667,13 +665,8 @@ impl BoundedCatalog {
 
 
     fn top_page(&self, through: Lsn) -> Result<(Bytes, Digest)> {
-        let refs = CatalogRefs {
-            places: self.root.places.clone(),
-            pending: self.root.merges.pending.clone(),
-            composed: self.root.merges.composed.clone(),
-            masks: self.tables.masks(&self.schema)?,
-        };
-        if !refs.is_empty() {
+        self.require_stationary()?;
+        if self.holds_masked_files() {
             return Err(missing_admission());
         }
         let top = TopPage {

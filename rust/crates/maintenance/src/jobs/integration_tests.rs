@@ -31,7 +31,12 @@ fn file(seq: u64, level: i64, part: &[u8]) -> publication::File {
 fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let table = TableRef::new("public", "foo");
-    let mut catalog = BoundedCatalog::empty(SpaceId([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
+    let catalog = BoundedCatalog::empty(SpaceId([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
+    publish_files(catalog, files)
+}
+
+fn publish_files(mut catalog: BoundedCatalog, files: Vec<publication::File>) -> BoundedCatalog {
+    let table = TableRef::new("public", "foo");
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Version(index as u64);
         let publication = Publication { table_oid: catalog.table_catalog().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(), tail: Some((flushed, Version(flushed.0 + 1))),
@@ -367,20 +372,19 @@ async fn a_forks_own_files_are_never_capped() {
     assert!(crate::capped_files_remain(&capped, &rtdb_fold_persisted::BaseHead, 2).await.unwrap());
 }
 
-/// `catalog(files)` with its table placed by a column, after a merge moving the upper half of the cell space into it composed
-/// with a giver that lists nothing: every file admitted before the `Place` is read at its cells in the lower half (SHARD-v2
-/// R60 P1 §3). Guessed fixture: an empty giver stands for one whose files hold no row of the moved cells.
 fn masked_catalog(files: Vec<publication::File>) -> BoundedCatalog {
-    use rtdb_domain::cell::{CellMask, CellRange};
-    let home = catalog(files);
+    let home = catalog(Vec::new());
     let table = TableRef::new("public", "foo");
     let placed = home.table_catalog().as_ref().clone()
         .with_placement(&table, &rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }).unwrap();
     let home = home.with_table_catalog(Arc::new(placed));
-    let giver = home.empty_fork_image().with_catalog_id(SpaceId([2; 32]));
-    let upper = CellMask::of([CellRange::new(1 << 63, None).unwrap()]);
+    let upper = rtdb_domain::cell::CellRange::new(1 << 63, None).unwrap();
+    let (home, giver) = home.split_candidate(SpaceId([2; 32]), upper).unwrap();
+    let home = publish_files(home, files);
     let at = home.at();
-    home.with_pending_merge(Version(at.0 + 1), upper).compose_merge(Version(at.0 + 2), Version(at.0 + 1), &giver).unwrap()
+    let giver = giver.step(at, &CatalogEvent::Advance).unwrap();
+    let place = Version(at.0 + 1);
+    home.with_pending_merge(place).unwrap().compose_merge(Version(at.0 + 2), place, &giver).unwrap()
 }
 
 #[tokio::test]

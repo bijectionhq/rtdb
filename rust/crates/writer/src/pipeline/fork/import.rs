@@ -123,7 +123,7 @@ impl WriterCore {
         }
         let meta = meta.imported_birth(*replacement.as_bytes(), *source.as_bytes())?;
         let version = cut.basis.version();
-        let catalog = Arc::new(head.catalog().reincarnate(database_id(replacement), version));
+        let catalog = Arc::new(head.catalog().reincarnate(database_id(replacement), version)?);
         let mut head = head.with_catalog(catalog);
         // The projection reads the source's files under the source's caps, so a row a restore undid stays undone. The files
         // it writes are the replacement's own, and the recorded fold caps none of them.

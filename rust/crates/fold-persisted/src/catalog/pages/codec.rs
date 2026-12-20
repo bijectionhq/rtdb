@@ -326,6 +326,10 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     }
     let mut rest = bytes;
     let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    // A receiver could otherwise shed its range and reopen as a whole database.
+    if page.version_line != page.database_id {
+        return Err(super::extension::missing_admission());
+    }
     if !rest.is_empty() {
         page.tail.frontier = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
         for _ in 0..2 {

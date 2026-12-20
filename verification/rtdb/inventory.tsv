@@ -1227,7 +1227,7 @@ verification/rtdb/RTDB/Repr/Catalog/LiveContents.lean	-	lean	keep	r-w2-fold	RTDB
 verification/rtdb/RTDB/Repr/Catalog/Pages.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Catalog.Pages (Codec.encode_binds, page_refuses_wrong_digest) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Catalog/PublicationObservation.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Catalog.PublicationObservation (each_step_preserves_publication, all_finite_schedules_preserve_publication) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Catalog/RangeRefinement.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Catalog.RangeRefinement (the_legacy_point_relation_does_not_determine_masked_winners, applied_trace_has_admitted_winner_agreement) [spec/catalog.allium; rtdb-fold-persisted]	design	active
-verification/rtdb/RTDB/Repr/Catalog/Readmit.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Catalog.Readmit (readmit_merges, eraseTaints_some_iff) [spec/catalog.allium; rtdb-fold-persisted]	design	active
+verification/rtdb/RTDB/Repr/Catalog/Readmit.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Catalog.Readmit (readmit_merges, eraseTaints_some_iff, Masked.split_covers_every_cell, Masked.unique_file_survives_composition, Masked.fresh_adoption_requires_copy_and_order, Masked.no_candidate_prefix_publishes) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Catalog/Representation.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Catalog.Representation (retirement_keeps_the_files_of_every_earlier_cut, represented_partitions_into_inputs_and_remaining) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Catalog/Statistics.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Catalog.Statistics (invalidate_idempotent, invalidate_preserves_row_count) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Catalog.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Catalog (retire_preserves_applied_receipt, publish_fn_sound, Cold.replay_and_reopen, Cold.preserves_reachable_files, Cold.cannot_replace_twice, Cold.missing_manifest, Cold.replay_rejects_rival, Cold.two_links) [spec/catalog.allium; rtdb-fold-persisted]	design	active
@@ -1449,7 +1449,7 @@ verification/rtdb/shells/aws-credential-composition.json	-	shell	keep	r-w0-infra
 verification/rtdb/shells/aws-sdk-https.json	-	shell	keep	r-w0-infra	AWS SDK clients use the RTDB-owned HTTPS connector [RTDB Cargo manifests]	design	active
 verification/rtdb/shells/binding-copy-vacancy.json	-	shell	keep	r-shard-xact	UB5 the owner faults before applying a create with an occupied predecessor [rtdb-tx]	design	active
 verification/rtdb/shells/binding-cross-owner.json	-	shell	keep	r-shard-xact	UB1 the predecessor evidence agrees with the granted cut and tenure [rtdb-tx, rtdb-typed]	design	active
-verification/rtdb/shells/birth-compose.json	-	shell	keep	r-w2-fold	a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4) [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/birth-compose.json	-	shell	keep	r-w2-fold	a birth derives its cap from every active table of the stationary image, retaining per-listing mask laws [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a) [rtdb-fold-persisted, rtdb-cell]	design	active
 verification/rtdb/shells/birth-root-coordinates.json	-	shell	keep	r-shard-xact	the placed birth checks parent identity, fresh descent, version and undo bounds (§5.0) [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/both-parties-lost-unmarked.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
@@ -1574,7 +1574,7 @@ verification/rtdb/shells/first-split.json	-	shell	keep	eg-multi-route	the first 
 verification/rtdb/shells/floor-evidence.json	-	shell	keep	r-shard-xact	history boundary undo, interrupted segment follow, residual lease recovery and Ready before lease seal [rtdb-reclaim-ledger, rtdb-cell, rtdb-fold-persisted, rtdb-writer, rtdb-erasure, rtdb-unit-store]	design	active
 verification/rtdb/shells/floor-raise-normalised-over-batch-times.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/floor-raise.json	-	shell	keep	r-shard-xact	the selected fork version comes from the exact publication [rtdb-writer, rtdb-history, rtdb-fold-persisted, rtdb-tx]	design	active
-verification/rtdb/shells/floor-reads.json	-	shell	keep	r-w2-fold	a read at a version below the history floor is refused CutRetired, and a read at the floor is answered (SHARD-v2 R1) [rtdb-fold-persisted, rtdb-database]	design	active
+verification/rtdb/shells/floor-reads.json	-	shell	keep	r-w2-fold	read_prefix refuses movement after floor checks and before snapshot capture [rtdb-fold-persisted, rtdb-database]	design	active
 verification/rtdb/shells/floor-receipt-names-xact-and-tie-clamps.json	-	shell	keep	r-w11-adapter	An open Xact cap succeeds and names its coordinator [RTDB protobuf, rtdb-adapter-server]	design	active
 verification/rtdb/shells/flush-mail.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/fold-meta.json	-	shell	keep	r-w2-fold	a framed payload opens only at its current schema identity [rtdb-fold-persisted, rtdb-history, rtdb-tx, rtdb-value]	design	active
@@ -1660,7 +1660,7 @@ verification/rtdb/shells/kept-total-erasure.json	-	shell	keep	r-shard-xact	kept 
 verification/rtdb/shells/kept-versioned.json	-	shell	retire	r-w2-fold	retired Place absorption and carry (5dc3964398); former binding: a replace carry is versioned: the giver's partial is absorbed under the Place that moved it and the first carry under K2 is recorded, nothing deleted (SHARD-v2 R60 P1 K2, K-c) [rtdb-fold-persisted]	design	retired
 verification/rtdb/shells/keyed-certified-history.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/keyed-changes.json	-	shell	keep	r-shard-xact	the hosted predecessor binds declared keys from the captured deadline register (R74) [rtdb-fold-persisted, rtdb-tx, rtdb-typed-memory, rtdb-adapter-server, rtdb-typed, rtdb-writer, rtdb-index, rtdb-database]	design	active
-verification/rtdb/shells/keyed-merge-carriage.json	-	shell	keep	r-w2-fold	the merge checkpoint composes signed addresses from the same giver as its files [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/keyed-merge-carriage.json	-	shell	keep	r-w2-fold	the merge candidate composes census and signed addresses from the same giver as its files [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/keyed-placed-erasure.json	-	shell	keep	r-shard-xact	placed exact erasure routes carry the row cell, owner and marker admission at the erase version [rtdb-tx, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/keyring-lease.json	-	shell	keep	r-w3-reclaim	original range lease, active chunk opening, witnessed retirement and claim release [rtdb-unit-store, rtdb-keys, rtdb-log, rtdb-erasure, rtdb-reclaim-ledger]	design	active
 verification/rtdb/shells/lazy-mask-per-unit.json	-	shell	keep	r-w2-fold	the committed prefix and live ancestor marks fence written units [rtdb-fold-persisted]	design	active
@@ -1703,7 +1703,7 @@ verification/rtdb/shells/member-storage.json	-	shell	keep	r-w0-infra	storage mem
 verification/rtdb/shells/membership.json	-	shell	keep	eg-multi-route	a displaced agent plans no renewal write and active writes expect their own tag [rtdb-cell]	design	active
 verification/rtdb/shells/merge-drain-yields-to-fence.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/merge-fenced-at-adopted.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/merge-readmission.json	-	shell	keep	r-w2-fold	a fork starts a separate version line and persists it in the root [rtdb-fold-persisted, rtdb-fold-core, rtdb-tx]	design	active
+verification/rtdb/shells/merge-readmission.json	-	shell	keep	r-w2-fold	a fork starts a separate version line and composition replays only the recorded adoption version [rtdb-fold-persisted, rtdb-fold-core, rtdb-tx]	design	active
 verification/rtdb/shells/merge-readmit-order.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/merged-back-erase-scoped.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/model-laws.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
@@ -1718,7 +1718,7 @@ verification/rtdb/shells/one-placer.json	-	shell	keep	r-shard-xact	a typed row's
 verification/rtdb/shells/ordered-packs.json	-	shell	keep	r-w2-fold	tree verifies page length and digest before decoding [rtdb-fold-persisted, rtdb-format, rtdb-unit-store, rtdb-index]	design	active
 verification/rtdb/shells/ordered-tuple-key.json	-	shell	keep	r-shard-xact	an ordered tuple encodes the place and indexed values (R87 §5) [rtdb-typed]	design	active
 verification/rtdb/shells/own-wake.json	-	shell	retire	r-shard-xact	redundant: its one law, the COPIED_FRAME_AMBIGUOUS declaration, is bound identically by shells/copied-tail.json	design	retired
-verification/rtdb/shells/owned-mask.json	-	shell	keep	r-w2-fold	rotating mask selection and composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3) [rtdb-fold-persisted, rtdb-maintenance, rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/owned-mask.json	-	shell	keep	r-w2-fold	exact adoption replay and mask narrowing for each pre-Place file (SHARD-v2 R60 P1 §3) [rtdb-fold-persisted, rtdb-maintenance, rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/owner-archive-passive.json	-	shell	keep	eg-multi-route	OP2 a placed archive opens only the retained terminal or passive confirmed head [rtdb-cell, rtdb-database, rtdb-adapter-server]	design	active
 verification/rtdb/shells/owner-catalog-maintenance.json	-	shell	keep	r-w5-compaction	each seated planning turn reads the newest Home job root (SHARD-v2 §2, §5.1 K11) [rtdb-maintenance, rtdb-writer]	design	active
 verification/rtdb/shells/owner-census-fence.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

@@ -440,10 +440,9 @@ impl BoundedCatalog {
 
     pub(crate) fn head_codec(&self) -> &'static dyn crate::HeadExtension { self.store.codec }
 
-    pub fn empty_fork_image(&self) -> Self {
-        let mut empty = Self::empty(self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache));
-        empty.root.version_line = self.root.version_line;
-        empty
+    pub fn empty_fork_image(&self) -> Result<Self> {
+        self.require_stationary()?;
+        Ok(Self::empty(self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache)))
     }
 
     /// Seeds a fork's new table from the file built at its birth cut.
@@ -534,20 +533,6 @@ impl BoundedCatalog {
     /// The version this catalog's image covers, what image completeness compares against: the frontier its image
     /// records, or else the version of the position it folded through, which at N = 1 is that position.
     pub fn frontier(&self) -> Version { self.root.fold.frontier(Lsn(self.root.at.0)) }
-
-    /// This image named under the catalog id `database_id`: the same tables, files and fold metadata, whose next root is
-    /// written under that id. A shard split off another takes over the giver's files under its own catalog id
-    /// and no file is copied.
-    pub fn with_catalog_id(&self, database_id: SpaceId) -> Self {
-        let mut next = self.clone();
-        if next.root.database_id != database_id {
-            next.tables.clear_pruning_frontiers();
-            // The merges are the catalog's that folded their `Place` records; the masks are the files' own and carry over.
-            next.root.merges = masks::MergeImage::default();
-        }
-        next.root.database_id = database_id;
-        next
-    }
 
     /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
     pub fn with_successors(&self, successors: Arc<dyn Successors>) -> Self { Self { successors, ..self.clone() } }
