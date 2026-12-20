@@ -139,7 +139,7 @@ impl CollectionKey {
             Self::KeySweepCursor { database } => format!("key-sweep/{}", database.simple()),
             Self::RetiredKeyLeases { database } => format!("retired-key-leases/{}", database.simple()),
             Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
-            Self::HeldAnswerFloor { database } => format!("held-answer-floor/{}", database.simple()),
+            Self::HeldAnswerFloor { database } => return Ok(WitnessFence::key(*database)?),
             Self::Claim { database, claimant, ring, object } => {
                 return ClaimName::encode(*database, *claimant, *ring, object)
                     .map_err(|_| bad_key(object, "invalid or foreign upload claim"));
@@ -1132,10 +1132,11 @@ fn segment_retirement_prefix(database: Uuid) -> String {
     format!("collection/segment-drops/{}", database.simple())
 }
 
-fn held_answer_floor_at(key: &ObjectKey, bytes: Option<&[u8]>) -> Result<u64> {
-    let Some(bytes) = bytes else { return Ok(0) };
-    let floor = bytes.try_into().map_err(|_| bad_key(key, "invalid held-answer floor value"))?;
-    Ok(u64::from_be_bytes(floor))
+use rtdb_unit_store::ephemeral::WitnessFence;
+
+enum WitnessChange {
+    Raise(u64),
+    Purge,
 }
 
 impl<'a> CollectionRecords<'a> {
@@ -1146,13 +1147,13 @@ impl<'a> CollectionRecords<'a> {
     /// Per-database records that the object sweep can retire before settling the terminal log.
     /// Staged payload custody needs key puncture before removal.
     /// Segment journals are kept until the prepared completion receipt supplies their final extent and deadline.
-    pub fn sweep_prefixes(database: Uuid) -> [String; 5] {
+    pub fn sweep_prefixes(database: Uuid) -> [String; 4] {
         let id = database.simple();
         [
             format!("collection/roots/{id}"),
             Self::retired_prefix(database),
             format!("collection/final-retirement/{id}"),
-            format!("collection/held-answer-floor/{id}"),
+            // The terminal fence survives disposal. Absence would reopen generation zero.
             Self::claims_prefix(database),
         ]
     }
@@ -1169,28 +1170,30 @@ impl<'a> CollectionRecords<'a> {
         format!("collection/tombstone/{}", database.simple())
     }
 
-    /// The floor `database`'s read witnesses are judged at: a durable register, read through the witnesses' own ephemeral
-    /// custody, which can read it and never write it.
-    pub(crate) async fn held_answer_floor(custody: &rtdb_unit_store::ephemeral::EphemeralCustody, database: Uuid) -> Result<u64> {
-        let key = CollectionKey::HeldAnswerFloor { database }.encode()?;
-        let observed = custody.read_register(&key).await?;
-        held_answer_floor_at(&key, observed.as_deref())
+    pub async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
+        self.change_witness_fence(database, WitnessChange::Raise(floor)).await
     }
 
-    /// Raises `database`'s held-answer floor, the durable Settlement fact that ends every read witness below it
-    /// (`Lease.expire`), without granting the writer physical deletion. Its write is barrier-synced, unlike the witnesses'.
-    pub async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
+    pub(crate) async fn fence_purge(&self, database: Uuid) -> Result<()> {
+        self.change_witness_fence(database, WitnessChange::Purge).await
+    }
+
+    async fn change_witness_fence(&self, database: Uuid, change: WitnessChange) -> Result<()> {
         let key = CollectionKey::HeldAnswerFloor { database }.encode()?;
-        let encoded = Bytes::copy_from_slice(&floor.to_be_bytes());
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
-            let current = held_answer_floor_at(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
-            if current >= floor { return Ok(()); }
+            let mut next = WitnessFence::decode(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+            match change {
+                WitnessChange::Raise(floor) if floor <= next.floor => return Ok(()),
+                WitnessChange::Raise(floor) => next.floor = floor,
+                WitnessChange::Purge => next.generation = next.generation.checked_add(1)
+                    .ok_or_else(|| bad_key(&key, "witness generation exhausted"))?,
+            }
             let applied = match &observed {
-                None => matches!(self.store.create(&key, encoded.clone()).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded.clone()).await?, ReplaceOutcome::Replaced(_)),
+                None => matches!(self.store.create(&key, next.encode()).await?, CreateOutcome::Created(_)),
+                Some((_, tag)) => matches!(self.store.replace(&key, tag, next.encode()).await?, ReplaceOutcome::Replaced(_)),
             };
             if applied { return Ok(()); }
         }
@@ -2342,6 +2345,7 @@ impl<'a> CollectionRecords<'a> {
     // --- Tombstone (create-only, one disposal-started fact) ---
 
     pub async fn write_tombstone(&self, database: Uuid, parent: Option<Uuid>, ending: DisposalEnd) -> Result<()> {
+        self.raise_held_answer_floor(database, u64::MAX).await?;
         let bytes = serde_json::to_vec(&DisposalAdmission { parent, ending }).map(Bytes::from)
             .map_err(|_| malformed_disposal())?;
         let key = CollectionKey::Tombstone { database, version: Uuid::new_v4() }.encode()?;

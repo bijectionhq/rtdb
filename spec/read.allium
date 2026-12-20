@@ -2023,6 +2023,10 @@ entity ReadWithEpoch {
 -- A transactional read holds its answer as a read witness in ephemeral custody, without a durability barrier.
 -- The witness is a Lease fenced just past its cut: the held-answer floor ends it once it passes the cut, and so does its loss (a crash that drops or tears its unsynced body, or a purge that retired it).
 -- An ended witness is never usable, so its redemption is refused `InvalidReadWitness` and the transaction is retried from a fresh read.
--- A key holding a torn body is a witness already lost: holding the same answer again is not refused, and its redemption is refused until the floor or the erasure pass retires it.
+-- Before opening the read masks, a recording read captures the database and provider scoped purge generation.
+-- Only the handles of whole answers and fused components checked under those masks may be sealed with that admission.
+-- A pending marker carries no answer bytes and can be resumed only after fresh validation.
+-- A conflicting or torn body refuses publication and redemption as InvalidReadWitness.
+-- Embedded publication checks the captured dependencies under the shared family ledger through insertion.
 -- Linearizable head reads confirm and capture their head in a single round, bounded reads reuse their admitted head, and delivery family checks verify durable lineage masks without repeating a floor read.
 -- Flushed `sys.definitions` memos and compact `PointDirectory` cache entries bind to live `DecodedLease`s and cache fill generation so key destruction, lease expiry, unit invalidation, or cache clears force re-verification against storage.

@@ -790,7 +790,13 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
 -- The held body authenticates its source cut, and purge compares its exact version dependencies only within the prefix shared with the issuer.
 -- Hosted followers refuse retired placed held-answer manifests before opening their bodies.
 -- Held answers are in ephemeral custody, written without a barrier, and every erasure obligation still reaches them: the floor advance, the family purge and the disposal sweep all retire them through the same retirement authority, whose erase is durable.
--- A held body that no longer hashes to its address, or a manifest that no longer decodes, is a lost witness: purge retires it without judging its bytes, and the parts such a manifest named lapse with the floor.
+-- Before listing any member prefix, purge advances that member's durable generation after the erasure mask is visible.
+-- A fresh opening checks the current mask, and an older opening cannot authorize a fill after the advance.
+-- Every fill already authorized has a reservation or its replacement under the exact key that the sweep covers.
+-- Retire every matching whole body, pending reservation, torn record and unrecognized fragment, including orphan parts and manifests, independently in each member prefix.
+-- No hosted path publishes or adopts split records.
+-- A held key, missing traversal evidence, unknown erase outcome or surviving replacement prevents settlement.
+-- Tombstoning first raises the floor to its terminal value, which survives disposal to prevent generation reuse.
 
 ---- Deadline-driven removal
 

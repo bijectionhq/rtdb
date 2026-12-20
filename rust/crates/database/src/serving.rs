@@ -1501,6 +1501,10 @@ impl HostedDatabase {
         let work = &work;
         self.serve(async {
             let (inner, view) = cancellation.run_until_cancelled(async {
+                // A fresh generation must precede the family-mask opening on every route.
+                let custody = if record_answers && !strict_scan {
+                    Some(self.tokens.admit_answers().await?)
+                } else { None };
                 let (admission, captured_head) = match at {
                     TypedCut::Head => {
                         let head = self.handle.confirm_head_read_captured().await?;
@@ -1581,6 +1585,7 @@ impl HostedDatabase {
                         return Err(error);
                     }
                     let mut rows = rows?;
+                    if let Some(custody) = custody { rows.bind_answers(custody, &head)?; }
                     let position = rows.cut.basis.position();
                     if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
                         let exact = self.handle.adapter_acknowledged_cut_evidence(position).await?

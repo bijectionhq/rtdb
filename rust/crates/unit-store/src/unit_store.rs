@@ -300,7 +300,7 @@ impl UnitStore {
     /// This store's ephemeral custody: the one writer of the lease space, holding read witnesses without a barrier and
     /// naming no durable write (see [`crate::ephemeral::EphemeralCustody`]).
     pub fn ephemeral_custody(&self) -> crate::ephemeral::EphemeralCustody {
-        crate::ephemeral::EphemeralCustody::new(Arc::clone(&self.inner), self.read_ctx.clone())
+        crate::ephemeral::EphemeralCustody::new(Arc::clone(&self.inner), self.read_ctx.clone(), Arc::clone(self.keys().entropy()))
     }
 
     pub fn has_recovery_history(&self) -> bool {
@@ -1351,7 +1351,7 @@ pub(crate) struct ProviderBackend {
     units: rtdb_blob::UnitSpace,
     immutable: rtdb_blob::ImmutableSpace,
     registers: rtdb_blob::RegisterSpace,
-    leases: rtdb_blob::LeaseSpace,
+    pub(crate) leases: rtdb_blob::LeaseSpace,
 }
 
 impl ProviderBackend {
@@ -1399,14 +1399,6 @@ impl ProviderBackend {
                 let meta = self.leases.head(key, ctx).await?;
                 Ok(StoredObject { key: meta.key, size: meta.size })
             }
-        }
-    }
-
-    /// Holds a record of ephemeral custody without a barrier; a key of any durable family is refused.
-    pub(crate) async fn hold(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        match KeyFamily::of(key)?.space() {
-            FamilySpace::Lease => self.leases.hold(key, bytes).await.map(drop),
-            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Register => Err(Error::InvalidKey(key.to_string())),
         }
     }
 

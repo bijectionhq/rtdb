@@ -32,11 +32,14 @@ impl ObjectRetirement {
     /// An object under an active provider hold (`EraseOutcome::Held`) is refused as `Unavailable`
     /// so the collector never counts it as deleted and retries on the next pass.
     pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
+        let family = KeyFamily::of(key)?;
+        if family.custody() == Custody::Ephemeral {
+            return self.retire_lease(&store.ephemeral_custody(), key).await;
+        }
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
         store.forget(key).await?;
-        let family = KeyFamily::of(key)?;
         store.retire_recovery_copy(key, family).await?;
         self.erase(key, family).await?;
         Ok(store.forget(key).await?)
@@ -45,10 +48,16 @@ impl ObjectRetirement {
     /// Physically retires the lease `key` (a record in ephemeral custody) through the provider's [`RetirementHandle`]. A
     /// lease is never cached nor shipped to recovery, so nothing else holds a copy; the erase itself is durable, so a
     /// retired lease never reappears. A key in durable custody is refused: it is retired with its store.
-    pub async fn retire_lease(&self, _custody: &EphemeralCustody, key: &ObjectKey) -> Result<()> {
+    pub async fn retire_lease(&self, custody: &EphemeralCustody, key: &ObjectKey) -> Result<()> {
         let family = KeyFamily::of(key)?;
-        if family.custody() != Custody::Ephemeral { return Err(rtdb_blob::error::Error::InvalidKey(key.to_string()).into()); }
-        self.erase(key, family).await
+        if !custody.covered_by(&self.0) || family.custody() != Custody::Ephemeral { return Err(rtdb_blob::error::Error::InvalidKey(key.to_string()).into()); }
+        self.erase(key, family).await?;
+        // An all-versions scan can race a conditional fill between listing and deleting the marker.
+        match custody.head_fresh(key).await {
+            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(()),
+            Ok(_) => Err(Anomaly::from_code(OBJECT_HELD, format!("Lease {key} remains after retirement"))),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Erases `key` in its family's space, refusing an active hold as `Unavailable`.

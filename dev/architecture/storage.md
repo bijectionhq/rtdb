@@ -7,6 +7,11 @@ Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Stora
 `rtdb-blob` defines the provider-neutral `BlobStore`, `BlobRetirement`, `ProviderProfile`, and disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle` spaces.
 A record's family decides its custody (`rtdb_unit_store::unit_name::Custody`): durable records (Settlement facts) are written through a barrier, and records in ephemeral custody (read witnesses, Lease holdings) only through `EphemeralCustody::hold` into `LeaseSpace`, without one.
 The filesystem leaf mounts `LeaseSpace` over a handle that syncs neither the staged file nor its directories; object-store leaves mount it over themselves.
+A recording read samples the durable witness generation before opening its masks.
+The only write of answer bytes conditionally replaces a payload-free reservation after checking that generation and floor.
+A retry observes the marker before validating, and never derives permission from the prior caller's outcome.
+Erasing the marker revokes every outstanding send against its tag, even after cancellation.
+A marker created too late to be listed cannot carry a pre-fence payload.
 A unit publisher supplies the pager to `UnitStore`.
 `rtdb-format::ipc::pages` cuts Arrow IPC files on their own block boundaries.
 `rtdb-seal::layout` supplies the fixed pager for opaque bytes and defines the layout consumed by the sealer.

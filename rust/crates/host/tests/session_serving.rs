@@ -3471,7 +3471,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     assert_eq!(page.answers[0].answer, Answer::Count(1));
     let since = page.cut.basis.position();
     let observation = page.recorded_answers[0].as_ref().unwrap();
-    let sealed = driver.read_tokens().seal_answer(observation).await.unwrap();
+    let sealed = page.hold_answer(&driver.read_tokens(), observation).await.unwrap();
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry, guard| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
@@ -3492,7 +3492,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let Answer::Ranked(initial) = &page.answers[0].answer else { panic!("expected a ranked page"); };
     assert_eq!(initial.rows[0].0.0.place, a);
     let recorded = page.recorded_answers[0].as_ref().unwrap();
-    let ranked_seal = driver.read_tokens().seal_answer(recorded).await.unwrap();
+    let ranked_seal = page.hold_answer(&driver.read_tokens(), recorded).await.unwrap();
     let (equal, _) = submit(check(6, ranked_seal.clone().guard())).await.unwrap();
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
 
@@ -3569,7 +3569,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     let Answer::Ranked(second) = &page.answers[0].answer else { panic!("expected a ranked text continuation") };
     assert_eq!((second.rows[0].0).0.id.as_slice(), b"b");
     let observed = page.recorded_answers[0].as_ref().unwrap();
-    let sealed = driver.read_tokens().seal_answer(observed).await.unwrap();
+    let sealed = page.hold_answer(&driver.read_tokens(), observed).await.unwrap();
     let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
     let until = follower.handle().monotonic().now().saturating_add(Duration::from_secs(10));
     follower.handle().admitted_head(page.cut.basis.position(), until).await.unwrap();
@@ -3655,7 +3655,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
         }
         let (page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
         let answer = page.recorded_answers[0].as_ref().unwrap();
-        observations.push(driver.read_tokens().seal_answer(answer).await.unwrap().guard());
+        observations.push(page.hold_answer(&driver.read_tokens(), answer).await.unwrap().guard());
     }
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry, guard: &rtdb_typed::submit::Guard| {
@@ -3748,7 +3748,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
         };
         assert_eq!(valid_from, 30);
         let answer = page.recorded_answers[0].as_ref().unwrap();
-        guards.push(driver.read_tokens().seal_answer(answer).await.unwrap().guard());
+        guards.push(page.hold_answer(&driver.read_tokens(), answer).await.unwrap().guard());
     }
 
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);

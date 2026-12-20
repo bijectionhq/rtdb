@@ -1,11 +1,8 @@
 //! Immutable custody of the range evidence addressed by a recorded-answer handle.
 //!
-//! A database holds three kinds of body under its prefix. A **whole** held body is the dependency record of an answer one log
-//! served. A read across a database's owners (SHARD-v2 R42, R66) holds the same record divided into **parts**, one in each
-//! participating owner's database, and a **manifest** in home's that names each part by owner, database and address. The
-//! erasure purge (SHARD-v2 R53) judges each whole record, and a placed record only through its manifest: a part is never
-//! judged alone, and it leaves with the manifest that names it.
-//!
+//! Hosted readers issue only self-contained whole records. No writer can publish a part, a manifest or
+//! an adopted copy via a separate path. Purge removes any unrecognised fragment in the scanned scope.
+//! Publication uses a payload-free reservation followed by validation and an exact-tag replacement.
 //! Every body is a read witness in ephemeral custody (`rtdb_unit_store::unit_name::Custody::Ephemeral`): an instance of
 //! Logkeeper's `Lease` (`logkeeper_law::Lease`, Lean `Logkeeper.Lease`) fenced just past its cut. The floor advance ends
 //! it (`Lease::expire`), and so does its loss (`Lease::observe` of a decided `Lost`): a crash that drops an unsynced body,
@@ -14,7 +11,7 @@
 //! held without a barrier, while the floor that ends it is a durable Settlement fact
 //! ([`CollectionRecords::raise_held_answer_floor`]).
 
-use std::{collections::BTreeMap, fmt::Write as _};
+use rtdb_unit_store::{ephemeral::{WitnessAdmission, witness_key}, unit_store::UnitStore};
 
 use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
@@ -25,100 +22,6 @@ use crate::collection::CollectionRecords;
 use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement};
 
 const MAX_HELD_ANSWER_BYTES: usize = 256 * 1024 * 1024;
-
-/// The bytes a placed set's manifest begins with. The second format names each part's database and drops the whole-set
-/// erase certificate: redemption judges the set's own dependencies (SHARD-v2 R52).
-const MANIFEST_TAG: &[u8] = b"rtdb.held-set/manifest\x02";
-
-/// The bytes each owner's part of a placed set begins with, so that no extent of a record is ever read as a whole record or
-/// as a manifest, even the first, which begins with the record's own tag.
-const PART_TAG: &[u8] = b"rtdb.held-set/part\x01";
-
-/// Where one owner's part of a placed set lies: the database it was written to and its address there. The database is
-/// recorded, not derived from the placement, so a part stays found when its owner later moves or is retired.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeldPart {
-    pub database: Uuid,
-    pub handle: AnswerHandle,
-}
-
-/// The manifest of a placed held set (SHARD-v2 R42, R66): its cut and each owner's part, all at the one cut.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HeldManifest {
-    position: u64,
-    parts: BTreeMap<u32, HeldPart>,
-}
-
-impl HeldManifest {
-    /// A manifest of `parts`, keyed by owner shard, each addressed at `position`. A set with no part, or a part held at another
-    /// cut, is invalid.
-    pub fn new(position: u64, parts: BTreeMap<u32, HeldPart>) -> Result<Self> {
-        if parts.is_empty() || parts.values().any(|part| part.handle.position != position) {
-            return Err(AnswerReadToken::invalid());
-        }
-        Ok(Self { position, parts })
-    }
-
-    pub fn position(&self) -> u64 { self.position }
-
-    /// Each owner's part, in shard order.
-    pub fn parts(&self) -> impl Iterator<Item = (u32, HeldPart)> + '_ { self.parts.iter().map(|(shard, part)| (*shard, *part)) }
-
-    /// The part `shard` holds, if any.
-    pub fn part(&self, shard: u32) -> Option<HeldPart> { self.parts.get(&shard).copied() }
-
-    /// Whether `body` is a manifest's.
-    pub fn is_manifest(body: &[u8]) -> bool { body.starts_with(MANIFEST_TAG) }
-
-    /// The stored body of one owner's part: its tag and its extent of the record.
-    pub fn frame_part(extent: &[u8]) -> Vec<u8> { [PART_TAG, extent].concat() }
-
-    fn is_part(body: &[u8]) -> bool { body.starts_with(PART_TAG) }
-
-    /// The manifest's canonical bytes: its tag, cut and the parts in shard order.
-    pub fn body(&self) -> Vec<u8> {
-        let mut body = Vec::with_capacity(MANIFEST_TAG.len() + 8 + 4 + self.parts.len() * (4 + 16 + AnswerHandle::WIDTH));
-        body.extend_from_slice(MANIFEST_TAG);
-        body.extend_from_slice(&self.position.to_be_bytes());
-        body.extend_from_slice(&u32::try_from(self.parts.len()).unwrap_or(u32::MAX).to_be_bytes());
-        for (shard, part) in &self.parts {
-            body.extend_from_slice(&shard.to_be_bytes());
-            body.extend_from_slice(part.database.as_bytes());
-            body.extend_from_slice(&part.handle.to_bytes());
-        }
-        body
-    }
-
-    /// The 40-byte address of the whole set: what the caller holds.
-    pub fn address(&self) -> AnswerHandle { AnswerHandle::from_body(self.position, &self.body()) }
-
-    /// The manifest `body` an `address` names, or invalid where the body is not the address's, is not canonical, or names a part
-    /// at another cut.
-    pub fn decode(address: AnswerHandle, body: &[u8]) -> Result<Self> {
-        if AnswerHandle::from_body(address.position, body) != address {
-            return Err(AnswerReadToken::invalid());
-        }
-        let rest = body.strip_prefix(MANIFEST_TAG).ok_or_else(AnswerReadToken::invalid)?;
-        let (position, rest) = rest.split_first_chunk::<8>().ok_or_else(AnswerReadToken::invalid)?;
-        let (count, mut rest) = rest.split_first_chunk::<4>().ok_or_else(AnswerReadToken::invalid)?;
-        let mut parts = BTreeMap::new();
-        for _ in 0..u32::from_be_bytes(*count) {
-            let (shard, tail) = rest.split_first_chunk::<4>().ok_or_else(AnswerReadToken::invalid)?;
-            let (database, tail) = tail.split_first_chunk::<16>().ok_or_else(AnswerReadToken::invalid)?;
-            let (handle, tail) = tail.split_at_checked(AnswerHandle::WIDTH).ok_or_else(AnswerReadToken::invalid)?;
-            let part = HeldPart { database: Uuid::from_bytes(*database), handle: AnswerHandle::from_bytes(handle)? };
-            if parts.insert(u32::from_be_bytes(*shard), part).is_some() {
-                return Err(AnswerReadToken::invalid());
-            }
-            rest = tail;
-        }
-        let manifest = Self::new(u64::from_be_bytes(*position), parts)?;
-        if !rest.is_empty() || manifest.position != address.position || manifest.body() != body {
-            return Err(AnswerReadToken::invalid());
-        }
-        Ok(manifest)
-    }
-}
 
 /// How a read witness's lease ended: the floor passed its cut, or its custody lost it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,14 +40,6 @@ fn witness_usable(position: u64, floor: u64, found: bool) -> bool {
     let lease = Lease::<WitnessEnd>::pending_at(fence).expire(Some(i64::try_from(floor).unwrap_or(i64::MAX)), WitnessEnd::Lapsed);
     let lease = if found { lease } else { lease.observe(Verdict::Decided(WitnessEnd::Lost)) };
     lease.usable(Some(at))
-}
-
-/// What the purge decided for one stored body.
-enum Judged {
-    Keep,
-    Remove,
-    /// A manifest whose record the purge reached, or that no longer names a complete record: it leaves with its parts.
-    RemoveSet(HeldManifest),
 }
 
 /// A database's read witnesses, in ephemeral custody. It holds no durable write: the floor it is judged at is raised by
@@ -170,26 +65,18 @@ impl HeldAnswers {
     }
 
     fn key(&self, handle: AnswerHandle) -> Result<ObjectKey> {
-        let mut digest = String::with_capacity(2 * handle.digest.len());
-        for byte in handle.digest {
-            write!(&mut digest, "{byte:02x}").expect("writing to a String");
-        }
-        let name = ObjectKey::new(format!("{:016x}/{digest}", handle.position))?;
-        Ok(self.directory()?.join(&name)?)
+        Ok(witness_key(self.database, handle)?)
     }
 
-    /// Holds the witness `body` at `handle`, without a barrier. A witness whose lease the floor already ended is refused.
-    /// A key a crash left holding a torn body is a witness already lost: holding it again is not refused, and its redeemer
-    /// refuses it until the floor or the erasure pass retires it.
-    pub async fn hold(&self, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
-        if body.len() > MAX_HELD_ANSWER_BYTES || AnswerHandle::from_body(handle.position, &body) != handle {
+    pub async fn admit(&self) -> Result<WitnessAdmission> {
+        Ok(self.custody.admit(self.database).await?)
+    }
+
+    pub async fn hold(&self, admission: &WitnessAdmission, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
+        if body.len() > MAX_HELD_ANSWER_BYTES || !witness_usable(handle.position, self.floor().await?, true) {
             return Err(AnswerReadToken::invalid());
         }
-        if !witness_usable(handle.position, self.floor().await?, true) { return Err(AnswerReadToken::invalid()); }
-        match self.custody.hold(&self.key(handle)?, body.into()).await {
-            Ok(()) | Err(Error::ConflictingObject(_)) => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        self.custody.hold(admission, self.database, handle, body.into()).await
     }
 
     pub async fn get(&self, handle: AnswerHandle) -> Result<bytes::Bytes> {
@@ -214,28 +101,8 @@ impl HeldAnswers {
         Ok(body.filter(|_| usable))
     }
 
-    /// The whole record a placed `manifest` divides (SHARD-v2 R66): each owner's part, read in the database it was written to,
-    /// joined in shard order. Invalid where any part is gone or is not a part.
-    pub async fn join(&self, manifest: &HeldManifest) -> Result<Vec<u8>> {
-        self.try_join(manifest).await?.ok_or_else(AnswerReadToken::invalid)
-    }
-
-    async fn try_join(&self, manifest: &HeldManifest) -> Result<Option<Vec<u8>>> {
-        let mut record = Vec::new();
-        for (_, part) in manifest.parts() {
-            // Where the manifest names it or, once that owner was retired, where home adopted it.
-            let named = Self::new(self.custody.clone(), part.database).find(part.handle).await?;
-            let found = match named { Some(body) => Some(body), None => self.find(part.handle).await? };
-            let Some(body) = found else { return Ok(None) };
-            let Some(extent) = body.strip_prefix(PART_TAG) else { return Ok(None) };
-            if record.len().saturating_add(extent.len()) > MAX_HELD_ANSWER_BYTES { return Ok(None); }
-            record.extend_from_slice(extent);
-        }
-        Ok(Some(record))
-    }
-
     async fn floor(&self) -> Result<u64> {
-        CollectionRecords::held_answer_floor(&self.custody, self.database).await
+        Ok(self.custody.fence(self.database).await?.floor)
     }
 
     pub async fn collect_retired(&self, retirement: &ObjectRetirement) -> Result<usize> {
@@ -244,66 +111,29 @@ impl HeldAnswers {
         self.retire(retirement, |position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await
     }
 
-    pub async fn purge(&self, retirement: &ObjectRetirement) -> Result<()> {
-        self.retire(retirement, |_| true, None::<fn(&[u8]) -> Result<bool>>).await.map(drop)
-    }
-
-    /// Retires every record `matches` reaches (SHARD-v2 R53): each whole record, and each placed record joined from the parts its
-    /// manifest names, with the manifest and all its parts. A part is never judged alone: it leaves with its manifest, and an
-    /// orphan a crash left between part and manifest lapses with the floor. A manifest that no longer names a complete record is
-    /// unredeemable and leaves with what remains of it.
-    pub async fn purge_matching(&self, retirement: &ObjectRetirement, matches: impl Fn(&[u8]) -> Result<bool>) -> Result<()> {
+    /// Advance before the first page. Every earlier validated writer already has a listed
+    /// reservation or a body. Deleting the former also revokes a delayed conditional fill.
+    pub async fn purge_matching(
+        &self, store: &UnitStore, retirement: &ObjectRetirement, matches: impl Fn(&[u8]) -> Result<bool>,
+    ) -> Result<()> {
+        if !self.custody.same_provider(&store.ephemeral_custody()) {
+            return Err(AnswerReadToken::invalid());
+        }
+        CollectionRecords::new(store).fence_purge(self.database).await?;
         self.retire(retirement, |_| true, Some(matches)).await.map(drop)
     }
 
-    async fn judge(&self, key: &ObjectKey, size: u64, matches: &impl Fn(&[u8]) -> Result<bool>) -> Result<Judged> {
-        let size = usize::try_from(size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES).ok_or_else(AnswerReadToken::invalid)?;
+    async fn remove(&self, key: &ObjectKey, size: u64, matches: &impl Fn(&[u8]) -> Result<bool>) -> Result<bool> {
+        let Some(size) = usize::try_from(size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES) else { return Ok(true) };
         let body = match self.custody.read_exact(key, size).await {
             Ok(body) => body,
-            Err(Error::MissingObject(_)) => return Ok(Judged::Keep),
-            // Torn between its head and its read: a lost witness, retired unjudged.
-            Err(Error::CorruptUnit { .. }) => return Ok(Judged::Remove),
+            Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => return Ok(true),
             Err(error) => return Err(error.into()),
         };
-        if HeldManifest::is_part(&body) { return Ok(Judged::Keep); }
         let address = self.handle_at(key)?;
-        if !HeldManifest::is_manifest(&body) {
-            // A body that is not its address's is a lost witness (a torn unsynced write): never judged, retired.
-            if AnswerHandle::from_body(address.position, &body) != address { return Ok(Judged::Remove); }
-            return Ok(if matches(&body)? { Judged::Remove } else { Judged::Keep });
-        }
-        // A manifest that no longer decodes under its address is lost too; the parts it named lapse with the floor.
-        let Ok(manifest) = HeldManifest::decode(address, &body) else { return Ok(Judged::Remove) };
-        let Some(record) = self.try_join(&manifest).await? else { return Ok(Judged::RemoveSet(manifest)) };
-        Ok(if matches(&record)? { Judged::RemoveSet(manifest) } else { Judged::Keep })
-    }
-
-    /// Adopts every part this database holds into `home`'s, under the same address (SHARD-v2 R42): what a retired owner's
-    /// database does before its disposal sweeps its prefix, so a set that names it stays whole while its cut is retained. The
-    /// adopted copy is found where the manifest's database no longer holds it, lapses with home's floor and leaves with its
-    /// manifest. Idempotent: a repeat after a crash writes the same bytes again.
-    pub async fn adopt_parts_into(&self, home: &HeldAnswers) -> Result<()> {
-        let directory = self.directory()?;
-        let mut after = None;
-        loop {
-            let page = self.custody.list_page(&directory, after.as_ref(), 128).await?;
-            for object in page.entries {
-                let size = usize::try_from(object.size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES)
-                    .ok_or_else(AnswerReadToken::invalid)?;
-                match self.custody.read_exact(&object.key, size).await {
-                    Ok(body) if HeldManifest::is_part(&body) => {
-                        let handle = self.handle_at(&object.key)?;
-                        if witness_usable(handle.position, home.floor().await?, true) {
-                            home.hold(handle, body.to_vec()).await?;
-                        }
-                    }
-                    Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => {}
-                    Err(error) => return Err(error.into()),
-                }
-            }
-            let Some(next) = page.next else { return Ok(()) };
-            after = Some(next);
-        }
+        // Includes unfilled reservations and torn records. Never interpret unauthenticated bytes.
+        if AnswerHandle::from_body(address.position, &body) != address { return Ok(true); }
+        matches(&body)
     }
 
     /// The handle a stored key names: its cut and digest.
@@ -337,28 +167,13 @@ impl HeldAnswers {
                     .and_then(|suffix| suffix.as_str().split_once('/').and_then(|(position, _)| u64::from_str_radix(position, 16).ok()))
                     .ok_or_else(AnswerReadToken::invalid)?;
                 if retired(position) {
-                    let judged = match &matches {
-                        None => Judged::Remove,
-                        Some(matches) => self.judge(&key, object.size, matches).await?,
-                    };
-                    match judged {
-                        Judged::Keep => {}
-                        Judged::Remove => {
-                            retirement.retire_lease(&self.custody, &key).await?;
-                            deleted += 1;
-                        }
-                        // The first missing part makes the answer unredeemable. Keep the
-                        // manifest until every part is retired so a retry still names them.
-                        Judged::RemoveSet(manifest) => {
-                            for (_, part) in manifest.parts() {
-                                let owner = Self::new(self.custody.clone(), part.database);
-                                retirement.retire_lease(&self.custody, &owner.key(part.handle)?).await?;
-                                retirement.retire_lease(&self.custody, &self.key(part.handle)?).await?;
-                            }
-                            retirement.retire_lease(&self.custody, &key).await?;
-                            deleted += 1;
-                        }
+                    if let Some(matches) = &matches
+                        && !self.remove(&key, object.size, matches).await?
+                    {
+                        continue;
                     }
+                    retirement.retire_lease(&self.custody, &key).await?;
+                    deleted += 1;
                 }
             }
             let Some(next) = page.next else { return Ok(deleted) };
@@ -383,20 +198,42 @@ mod tests {
         (Arc::new(store), ObjectRetirement::new(Arc::new(retirement)))
     }
 
-    /// A torn witness (an unsynced body that no longer hashes to its address) is a lost lease: redemption refuses it,
-    /// holding it again is not refused, and the purge retires it without judging its bytes.
     #[tokio::test]
-    async fn a_torn_witness_is_refused_and_retired_unjudged() {
+    async fn a_torn_witness_is_lost_and_only_its_mount_can_retire_it() {
+        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_store::unit_name::stored_key;
+
+        let leaf = MemoryBlobStore::new("torn-witness");
+        let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        let (_, wrong) = leaf.open_with_retirement(&StorageRoot::prefixed(ObjectKey::new("other").unwrap())).unwrap();
+        let wrong = ObjectRetirement::new(Arc::new(wrong));
+        let holds = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
+        let handle = AnswerHandle::from_body(1, b"intact");
+        let key = holds.key(handle).unwrap();
+        leaf.create(&stored_key(&key).unwrap(), bytes::Bytes::from_static(b"torn")).await.unwrap();
+        assert!(holds.get(handle).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(holds.hold(&holds.admit().await.unwrap(), handle, b"intact".to_vec()).await.is_err());
+        assert!(holds.purge_matching(&store, &wrong, |_| panic!("judged torn bytes")).await.is_err());
+        assert!(store.head_fresh(&key).await.is_ok());
+        holds.purge_matching(&store, &retirement, |_| panic!("judged torn bytes")).await.unwrap();
+        assert!(matches!(store.head_fresh(&key).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn an_old_read_cannot_repopulate_a_completed_purge() {
         let (objects, retirement) = answer_store();
         let holds = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
-        let address = AnswerHandle::from_body(1, b"admitted answer");
-        let key = holds.key(address).unwrap();
-        objects.ephemeral_custody().hold(&key, bytes::Bytes::from_static(b"torn answer")).await.unwrap();
-
-        assert!(holds.get(address).await.unwrap_err().is(&AnswerReadToken::invalid().kind), "a lost lease refuses");
-        holds.hold(address, b"admitted answer".to_vec()).await.unwrap();
-        holds.purge_matching(&retirement, |_| panic!("judged an unauthenticated body")).await.unwrap();
-        assert!(matches!(objects.head_fresh(&key).await, Err(Error::MissingObject(_))));
+        let old = holds.admit().await.unwrap();
+        let address = AnswerHandle::from_body(1, b"matching");
+        holds.hold(&old, address, b"matching".to_vec()).await.unwrap();
+        holds.purge_matching(&objects, &retirement, |body| Ok(body == b"matching")).await.unwrap();
+        assert!(holds.hold(&old, address, b"matching".to_vec()).await.is_err());
+        assert!(holds.get(address).await.is_err());
+        let reopened = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
+        reopened.purge_matching(&objects, &retirement, |_| panic!("judged a reservation")).await.unwrap();
+        assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
     }
 
     /// The witness lease (`Lease::pending_at` past its cut): usable at and above the floor while held, ended by the floor
@@ -422,9 +259,10 @@ mod tests {
         let retained = AnswerHandle::from_body(2, b"range-b");
         let holds = HeldAnswers::new(objects.ephemeral_custody(), db);
         let other = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(43));
-        holds.hold(before, b"range-a".to_vec()).await.unwrap();
-        holds.hold(retained, b"range-b".to_vec()).await.unwrap();
-        other.hold(before, b"range-a".to_vec()).await.unwrap();
+        let admitted = holds.admit().await.unwrap();
+        holds.hold(&admitted, before, b"range-a".to_vec()).await.unwrap();
+        holds.hold(&admitted, retained, b"range-b".to_vec()).await.unwrap();
+        other.hold(&other.admit().await.unwrap(), before, b"range-a".to_vec()).await.unwrap();
 
         let reopened = HeldAnswers::new(objects.ephemeral_custody(), db);
         let before_key = reopened.key(before).unwrap();
@@ -432,106 +270,31 @@ mod tests {
         CollectionRecords::new(&objects).raise_held_answer_floor(db, 2).await.unwrap();
         CollectionRecords::new(&objects).raise_held_answer_floor(db, 1).await.unwrap();
         assert!(reopened.get(before).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
-        assert!(reopened.hold(before, b"range-a".to_vec()).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(reopened.hold(&admitted, before, b"range-a".to_vec()).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
         assert!(objects.head_fresh(&before_key).await.is_ok());
         assert_eq!(reopened.collect_retired(&retirement).await.unwrap(), 1);
         assert!(matches!(objects.head_fresh(&before_key).await, Err(Error::MissingObject(_))));
         assert_eq!(reopened.get(retained).await.unwrap().as_ref(), b"range-b");
-        reopened.purge(&retirement).await.unwrap();
+        reopened.purge_matching(&objects, &retirement, |_| Ok(true)).await.unwrap();
         assert!(reopened.get(retained).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
         assert_eq!(other.get(before).await.unwrap().as_ref(), b"range-a");
     }
 
-    /// Holds `record` across two owner databases under a manifest in `home`'s, the way placed custody does.
-    async fn hold_placed(objects: &Arc<UnitStore>, home: Uuid, position: u64, record: &[u8]) -> (AnswerHandle, HeldManifest) {
-        let (first, second) = record.split_at(record.len() / 2);
-        let mut parts = BTreeMap::new();
-        for (shard, extent) in [(0u32, first), (1, second)] {
-            let database = Uuid::from_u128(100 + u128::from(shard));
-            let body = HeldManifest::frame_part(extent);
-            let handle = AnswerHandle::from_body(position, &body);
-            HeldAnswers::new(objects.ephemeral_custody(), database).hold(handle, body).await.unwrap();
-            parts.insert(shard, HeldPart { database, handle });
-        }
-        let manifest = HeldManifest::new(position, parts).unwrap();
-        let address = manifest.address();
-        HeldAnswers::new(objects.ephemeral_custody(), home).hold(address, manifest.body()).await.unwrap();
-        (address, manifest)
-    }
-
-    /// SHARD-v2 R66: a manifest is canonical, names each part's database, and decodes only under its own address. Written unrun.
-    #[test]
-    fn a_manifest_is_canonical_and_decodes_only_under_its_own_address() {
-        let part = |shard: u32| HeldPart { database: Uuid::from_u128(u128::from(shard)), handle: AnswerHandle::from_body(9, &shard.to_be_bytes()) };
-        let manifest = HeldManifest::new(9, BTreeMap::from([(2, part(2)), (1, part(1))])).unwrap();
-        let address = manifest.address();
-        assert_eq!(HeldManifest::decode(address, &manifest.body()).unwrap(), manifest);
-        assert_eq!(manifest.part(2).unwrap().database, Uuid::from_u128(2));
-        let mut tampered = manifest.body();
-        *tampered.last_mut().unwrap() ^= 1;
-        assert!(HeldManifest::decode(address, &tampered).is_err(), "the digest binds the whole body");
-        assert!(HeldManifest::decode(AnswerHandle { position: 8, ..address }, &manifest.body()).is_err(), "and the cut");
-        assert!(HeldManifest::new(9, BTreeMap::new()).is_err(), "a set holds a part");
-        let elsewhere = HeldPart { database: Uuid::nil(), handle: AnswerHandle::from_body(8, b"x") };
-        assert!(HeldManifest::new(9, BTreeMap::from([(1, elsewhere)])).is_err(), "every part at the one cut");
-    }
-
-    /// SHARD-v2 R66: the parts join, in shard order, into the very record that was divided; a missing part refuses the set.
-    /// Written unrun.
     #[tokio::test]
-    async fn a_placed_record_joins_from_the_databases_its_manifest_names() {
+    async fn purge_covers_later_pages_and_orphans_without_a_manifest() {
         let (objects, retirement) = answer_store();
         let home = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(1));
-        let (_, manifest) = hold_placed(&objects, Uuid::from_u128(1), 5, b"rtdb.held-answer record").await;
-        assert_eq!(home.join(&manifest).await.unwrap(), b"rtdb.held-answer record");
-        HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(101)).purge(&retirement).await.unwrap();
-        assert!(home.join(&manifest).await.is_err(), "a set is never redeemed partly");
-    }
-
-    /// SHARD-v2 R53, R66: the purge judges a placed record whole, through its manifest, and retires only a record it reaches,
-    /// with its manifest and every part; an unrelated record and its parts are kept, and no part is judged alone, though the
-    /// first begins with the record's own bytes. Written unrun.
-    #[tokio::test]
-    async fn the_purge_retires_only_the_placed_records_it_reaches_with_their_parts() {
-        let (objects, retirement) = answer_store();
-        let home_id = Uuid::from_u128(1);
-        let home = HeldAnswers::new(objects.ephemeral_custody(), home_id);
-        let (erased, erased_manifest) = hold_placed(&objects, home_id, 5, b"erased-unit record").await;
-        let (kept, kept_manifest) = hold_placed(&objects, home_id, 5, b"unrelated record").await;
-        let single = AnswerHandle::from_body(5, b"erased-unit single");
-        home.hold(single, b"erased-unit single".to_vec()).await.unwrap();
-        let reaches = |record: &[u8]| -> Result<bool> {
-            assert!(!HeldManifest::is_part(record) && !HeldManifest::is_manifest(record), "only whole records are judged");
-            Ok(record.starts_with(b"erased-unit"))
-        };
-        for database in [home_id, Uuid::from_u128(100), Uuid::from_u128(101)] {
-            HeldAnswers::new(objects.ephemeral_custody(), database).purge_matching(&retirement, reaches).await.unwrap();
+        let owner = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(2));
+        for holds in [&home, &owner] {
+            let admission = holds.admit().await.unwrap();
+            for position in 0..130 {
+                let body = if position == 129 { b"keep".as_slice() } else { b"rtdb.held-set/part\x01orphan" };
+                holds.hold(&admission, AnswerHandle::from_body(position, body), body.to_vec()).await.unwrap();
+            }
+            holds.purge_matching(&objects, &retirement, |body| Ok(body != b"keep")).await.unwrap();
+            let remaining = objects.list(Some(&holds.directory().unwrap())).await.unwrap();
+            assert_eq!(remaining.len(), 1);
+            assert_eq!(remaining[0].key, holds.key(AnswerHandle::from_body(129, b"keep")).unwrap());
         }
-        assert!(home.get(erased).await.is_err(), "the reached manifest is retired");
-        for (_, part) in erased_manifest.parts() {
-            assert!(HeldAnswers::new(objects.ephemeral_custody(), part.database).get(part.handle).await.is_err(), "with every part");
-        }
-        assert!(home.get(single).await.is_err(), "a reached whole record is retired");
-        assert!(home.get(kept).await.is_ok(), "an unrelated set is kept");
-        assert_eq!(home.join(&kept_manifest).await.unwrap(), b"unrelated record");
-    }
-
-    /// SHARD-v2 R42: a retired owner's parts are adopted by home before its database is swept, so the set stays whole while its
-    /// cut is retained; the floor and the purge then retire the adopted copies with the set. Written unrun.
-    #[tokio::test]
-    async fn a_retired_owners_parts_are_adopted_by_home_and_leave_with_their_set() {
-        let (objects, retirement) = answer_store();
-        let home_id = Uuid::from_u128(1);
-        let home = HeldAnswers::new(objects.ephemeral_custody(), home_id);
-        let retired = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(101));
-        let (address, manifest) = hold_placed(&objects, home_id, 5, b"kept-unit record").await;
-        retired.adopt_parts_into(&home).await.unwrap();
-        retired.adopt_parts_into(&home).await.unwrap();
-        retired.purge(&retirement).await.unwrap();
-        assert_eq!(home.join(&manifest).await.unwrap(), b"kept-unit record", "joined from home's adopted copy");
-        home.purge_matching(&retirement, |record| Ok(record.starts_with(b"kept-unit"))).await.unwrap();
-        assert!(home.get(address).await.is_err(), "the reached set leaves");
-        let adopted = manifest.part(1).unwrap().handle;
-        assert!(home.get(adopted).await.is_err(), "with home's adopted copy of its part");
     }
 }

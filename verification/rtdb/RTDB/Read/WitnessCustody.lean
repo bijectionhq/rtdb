@@ -1,0 +1,79 @@
+import Logkeeper.Admission
+import Std
+
+/-!
+One history per physical mount, database and purge. Positions order provider events,
+including effects whose replies never arrived. A retry observing a pending marker is
+a new attempt. A hit on an already filled address acquires no write right.
+-/
+namespace RTDB.Read.WitnessCustody
+
+structure Attempt where
+  sample : Nat
+  marker : Nat
+  validate : Nat
+  cut : Nat
+  tag : Nat
+  touches : Prop
+
+/-- The gate after reserve or observing an interrupted reservation. -/
+def Authorized (generation floor : Nat → Nat) (a : Attempt) : Prop :=
+  generation a.sample = generation a.validate ∧ floor a.validate ≤ a.cut
+
+/-- The same traversal covers a family closure or the expired prefix of a floor raise. -/
+def Reached (floor : Nat → Nat) (advance : Nat) (a : Attempt) : Prop :=
+  a.touches ∨ a.cut < floor advance
+
+/-- Last observation of this reservation, including revocation by a concurrent pass.
+A conditional send can land only against its tag. All versions before the
+confirmed removal are erased. No later recreation can supply the old tag. -/
+structure Removal (a : Attempt) (done : Nat) (current : Nat → Option Nat)
+    (survives : Nat → Prop) where
+  removed : Nat
+  finished : removed ≤ done
+  erased : ∀ t, t < removed → ¬ survives t
+  revoked : ∀ t, removed ≤ t → current t ≠ some a.tag
+
+theorem no_surviving_fill
+    (actual : Attempt → Prop) (generation floor : Nat → Nat) (advance scan done : Nat)
+    (current : Attempt → Nat → Option Nat) (survives : Attempt → Nat → Prop)
+    (ordered : advance ≤ scan)
+    (monotoneFloor : ∀ t, advance ≤ t → floor advance ≤ floor t)
+    (rotated : ∀ a : Attempt, actual a → a.touches → a.sample < advance → advance ≤ a.validate →
+      generation a.sample ≠ generation a.validate)
+    (freshMask : ∀ a : Attempt, actual a → advance ≤ a.sample → ¬ a.touches)
+    (announced : ∀ a, actual a → Authorized generation floor a → a.marker ≤ a.validate)
+    (inventory : ∀ a, actual a → a.marker < scan → Reached floor advance a →
+      Nonempty (Removal a done (current a) (survives a)))
+    (a : Attempt) (observed : actual a) (allowed : Authorized generation floor a) (hit : Reached floor advance a)
+    (land : Nat) (cas : current a land = some a.tag) :
+    a.validate < advance ∧ land < done ∧ ¬ survives a land := by
+  let conflict := fun i => actual i ∧ Authorized generation floor i ∧ Reached floor advance i
+  let settled := fun (i : Attempt) => ∀ t, current i t = some i.tag → t < done ∧ ¬ survives i t
+  have exclude : ∀ i : Attempt, advance ≤ i.validate → ¬ conflict i := by
+    intro i late live
+    rcases live with ⟨seen, ⟨same, retained⟩, reaches | expired⟩
+    · have old : i.sample < advance := Nat.lt_of_not_ge (fun h => freshMask i seen h reaches)
+      exact rotated i seen reaches old late same
+    · exact Nat.not_lt_of_ge (Nat.le_trans (monotoneFloor _ late) retained) expired
+  have drain : ∀ i : Attempt, i.validate < advance → conflict i → settled i := by
+    intro i early live t sent
+    have listed := Nat.lt_of_le_of_lt (announced i live.1 live.2.1) (Nat.lt_of_lt_of_le early ordered)
+    obtain ⟨receipt⟩ := inventory i live.1 listed live.2.2
+    have prior : t < receipt.removed := Nat.lt_of_not_ge (fun h => receipt.revoked t h sent)
+    exact ⟨Nat.lt_of_lt_of_le prior receipt.finished, receipt.erased t prior⟩
+  have result := Logkeeper.Admission.retired (admit := Attempt.validate)
+    (conflicts := conflict) (settled := settled) (fence := advance) exclude drain a ⟨observed, allowed, hit⟩
+  exact ⟨result.1, result.2 land cas⟩
+
+/-- Validation before announcement lets the scan miss a later payload. -/
+theorem precheck_misses : ∃ validate advance scan marker land : Nat,
+    validate < advance ∧ advance ≤ scan ∧ scan < marker ∧ marker < land :=
+  ⟨0, 1, 2, 3, 4, by decide⟩
+
+/-- A constant placeholder on a content-tagged store reauthorizes the old send. -/
+theorem recreated_tag : ∃ old replacement : Nat, (some replacement = some old) ∧
+    (∀ fresh : Nat, fresh ≠ old → some fresh ≠ some old) := by
+  exact ⟨7, 7, rfl, fun _ different equal => different (Option.some.inj equal)⟩
+
+end RTDB.Read.WitnessCustody

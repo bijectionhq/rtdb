@@ -153,6 +153,10 @@ impl MemoryDatabase {
         let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
         let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
         let erasure = answer.erasure().clone();
+        // Family members share the ledger even while this evaluator holds &self across awaits.
+        let family = self.erasures.lock().expect("memory erase ledger");
+        let closed = family.closed_units(DatabaseId(self.id));
+        erasure.check(|unit| closed.contains(unit), |_, _| false)?;
         self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, erasure });
         Ok(AnswerObservation { sealed, recipe })
     }

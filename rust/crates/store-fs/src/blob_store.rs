@@ -512,9 +512,13 @@ impl BlobStore for FsBlobStore {
         let tag = tag.clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
+        let custody = self.custody;
         self.io.run(&ReadContext::foreground(), move || {
             let generation = Uuid::new_v4();
-            let (staged, _, _) = prepare_stage(&root, generation, StagePayload::Bytes(bytes), apple_sync)?;
+            let durable = match custody {
+                Custody::Durable => Some(prepare_stage(&root, generation, StagePayload::Bytes(bytes.clone()), apple_sync)?.0),
+                Custody::Ephemeral => None,
+            };
             let _guard = lock.lock()?;
             let caller = Arc::new(());
             match read_meta(&root, &key, &Arc::downgrade(&caller)) {
@@ -523,8 +527,21 @@ impl BlobStore for FsBlobStore {
                 Err(error) => return Err(error),
             }
             let dest = root.join(key.as_str());
-            staged.persist(&dest).map_err(|error| Error::io(&dest, error.error))?;
-            sync_publication_parents(&dest, &root, apple_sync)?;
+            match durable {
+                Some(staged) => {
+                    staged.persist(&dest).map_err(|error| Error::io(&dest, error.error))?;
+                    sync_publication_parents(&dest, &root, apple_sync)?;
+                }
+                None => {
+                    // Switch the reservation to a new, empty inode before writing any payload.
+                    // Even a process death with another root holder leaves no unlisted payload in .stage.
+                    let parent = dest.parent().ok_or_else(|| Error::InvalidKey(key.to_string()))?;
+                    let empty = tempfile::NamedTempFile::new_in(parent).map_err(|error| Error::io(parent, error))?;
+                    object_metadata::write(empty.as_file(), empty.path(), generation, sha256(&bytes))?;
+                    let mut file = empty.persist(&dest).map_err(|error| Error::io(&dest, error.error))?;
+                    file.write_all(&bytes).map_err(|error| Error::io(&dest, error))?;
+                }
+            }
             Ok(ReplaceOutcome::Replaced(object_metadata::tag(generation)))
         }).await
     }
@@ -573,11 +590,15 @@ impl BlobStore for FsBlobStore {
         let key = key.clone();
         let caller = Arc::new(());
         let worker = Arc::downgrade(&caller);
+        let lease_lock = (self.custody == Custody::Ephemeral).then(|| self.cas_lock.clone());
         self.io
             .run(ctx, move || {
                 let path = root.join(key.as_str());
-                let mut file = crate::member_directory::open_regular(&root, &key, &worker)?
-                    .ok_or_else(|| Error::MissingObject(key.to_string()))?;
+                let mut file = {
+                    let _guard = lease_lock.as_ref().map(|lock| lock.lock()).transpose()?;
+                    crate::member_directory::open_regular(&root, &key, &worker)?
+                        .ok_or_else(|| Error::MissingObject(key.to_string()))?
+                };
                 let length = file.metadata().map_err(|error| Error::io(&path, error))?.len();
                 let Some(range) = range else {
                     let mut buf = Vec::with_capacity(usize::try_from(length).unwrap_or(0));
@@ -1332,12 +1353,12 @@ mod tests {
         let ((units, leases), spaces) = opened.open_units(|units, _, _, leases| Ok::<_, Error>((units, leases))).unwrap();
         let retirement = cfg.open_retirement(IoRegion::new(rtdb_effects::system::monotonic()), &root).await.unwrap();
 
-        // Ephemeral custody: the same namespace, create-only and content-checked, retired by the durable erase.
+        // The reservation grants a single conditional fill on the lease mount.
         let held = ObjectKey::new("held-answers/db/0000000000000001/digest").unwrap();
         assert_eq!(leases.namespace(), units.namespace());
-        leases.hold(&held, Bytes::from_static(b"witness")).await.unwrap();
-        leases.hold(&held, Bytes::from_static(b"witness")).await.unwrap();
-        assert!(matches!(leases.hold(&held, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+        let CreateOutcome::Created(tag) = leases.reserve(&held, [1; 32]).await.unwrap() else { panic!() };
+        assert!(matches!(leases.fill(&held, &tag, Bytes::from_static(b"witness")).await.unwrap(), ReplaceOutcome::Replaced(_)));
+        assert_eq!(leases.fill(&held, &tag, Bytes::from_static(b"other")).await.unwrap(), ReplaceOutcome::Conflict);
         assert!(dir.path().join("cell-a/leases").join(held.as_str()).is_file());
         assert_eq!(retirement.erase_lease(&held).await.unwrap(), EraseOutcome::Settled);
         assert!(matches!(leases.head(&held, &ReadContext::foreground()).await, Err(Error::MissingObject(_))));

@@ -410,7 +410,13 @@ entity PublicationReceipt {
 -- A durable record is a Settlement fact (a committed root, a collection register such as the held-answer floor, an erase ledger, a unit), and losing one would move a decided verdict back to pending.
 -- A durable write is acknowledged only after its barrier: on the filesystem the staged file and every parent directory up to the root are synced (`F_FULLFSYNC` under the default Apple policy), and elsewhere the provider's PUT.
 -- A record in ephemeral custody is a Lease's holding (a read witness under `held-answers/`), and losing one only ends its lease, which its redeemer refuses.
--- Ephemeral records live in their own provider space (`leases/`), written only by `EphemeralCustody::hold`, create-only and content-checked, with no barrier: the filesystem syncs neither the staged file nor its directories.
+-- Ephemeral records live under `leases/` and are written through `EphemeralCustody::hold` without a durability barrier.
+-- The durable 16-byte fence pairs the big-endian retained floor and purge generation in one compare-and-swap register.
+-- A single-send create reserves the exact witness key with generation and fresh nonce before the writer rechecks this fence.
+-- Only a conditional replacement of the observed marker may publish the body.
+-- An occupied whole record succeeds only on exact equality.
+-- A delayed conditional send cannot match a recreated reservation, even on a content-tagged provider.
+-- Retirement requires the same namespace and root, all-version removal and a fresh observation of absence.
 -- A durable write refuses a lease key, and `EphemeralCustody` refuses a durable key and names no durable write, so a read that holds only its witness custody cannot reach a barrier.
 -- An ephemeral record is retired only through the retirement authority, whose erase is durable, so a retired lease never reappears.
 -- An inventory page fails if an in-scope entry lacks a valid name, size, or required tag or version identity.

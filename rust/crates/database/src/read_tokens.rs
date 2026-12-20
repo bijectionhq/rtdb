@@ -188,14 +188,22 @@ impl ReadTokens {
         RecordedAnswer::open_recorded(handle, &retained, &recipe)
     }
 
-    pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<AnswerObservation> {
+    pub(crate) async fn admit_answers(&self) -> Result<rtdb_unit_store::ephemeral::WitnessAdmission> {
+        self.answers.home.admit().await
+    }
+
+    pub(crate) async fn seal_answer(
+        &self, admission: &rtdb_unit_store::ephemeral::WitnessAdmission,
+        handles: &std::collections::BTreeSet<AnswerHandle>, evidence: &RecordedAnswer,
+    ) -> Result<AnswerObservation> {
         if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(AnswerReadToken::invalid());
         }
         let (handle, body, recipe) = evidence.record_parts()?;
+        if !handles.contains(&handle) { return Err(AnswerReadToken::invalid()); }
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
-        let handle = self.answers.hold(handle, body).await?;
+        self.answers.home.hold(admission, handle, body).await?;
         let sealed = issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?;
         issuer.check_readable().await?;
         Ok(AnswerObservation { sealed, recipe })

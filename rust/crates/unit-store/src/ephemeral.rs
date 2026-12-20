@@ -27,7 +27,9 @@
 //! [`Custody`]: crate::unit_name::Custody
 //! [`UnitStore`]: crate::unit_store::UnitStore
 
-use std::sync::Arc;
+use std::{fmt::Write as _, sync::{Arc, Weak}};
+use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
+use uuid::Uuid;
 
 use bytes::Bytes;
 use rtdb_blob::{ListContinuation, ListPage, ReadContextSource, error::Error, error::Result, key::ObjectKey};
@@ -44,10 +46,74 @@ use crate::unit_store::ProviderBackend;
 pub struct EphemeralCustody {
     inner: Arc<ProviderBackend>,
     read_ctx: ReadContextSource,
+    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+}
+
+/// The one durable register controlling publication and lapse. Neither coordinate may roll back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WitnessFence {
+    pub floor: u64,
+    pub generation: u64,
+}
+
+impl WitnessFence {
+    pub fn key(database: Uuid) -> Result<ObjectKey> {
+        Ok(crate::passthrough::Passthrough::collection(&format!("held-answer-floor/{}", database.simple()))?.key().clone())
+    }
+
+    pub fn decode(key: &ObjectKey, bytes: Option<&[u8]>) -> Result<Self> {
+        let Some(bytes) = bytes else { return Ok(Self::default()) };
+        let bytes: &[u8; 16] = bytes.try_into().map_err(|_| Error::CorruptUnit {
+            key: key.to_string(), reason: "invalid witness fence".into(),
+        })?;
+        let (floor, generation) = bytes.split_at(8);
+        Ok(Self {
+            floor: u64::from_be_bytes(floor.try_into().expect("eight bytes")),
+            generation: u64::from_be_bytes(generation.try_into().expect("eight bytes")),
+        })
+    }
+
+    pub fn encode(self) -> Bytes {
+        [self.floor.to_be_bytes(), self.generation.to_be_bytes()].concat().into()
+    }
+}
+
+/// Captured before opening the read's masks. A different mount cannot borrow this admission.
+#[derive(Debug)]
+pub struct WitnessAdmission {
+    provider: Weak<ProviderBackend>,
+    database: Uuid,
+    generation: u64,
+}
+
+pub fn witness_key(database: Uuid, handle: AnswerHandle) -> Result<ObjectKey> {
+    let mut name = format!("held-answers/{}/{:016x}/", database.simple(), handle.position);
+    for byte in handle.digest {
+        write!(&mut name, "{byte:02x}").expect("writing to a String");
+    }
+    ObjectKey::new(name)
 }
 
 impl EphemeralCustody {
-    pub(crate) fn new(inner: Arc<ProviderBackend>, read_ctx: ReadContextSource) -> Self { Self { inner, read_ctx } }
+    pub(crate) fn new(
+        inner: Arc<ProviderBackend>, read_ctx: ReadContextSource, entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+    ) -> Self { Self { inner, read_ctx, entropy } }
+
+    pub(crate) fn covered_by(&self, retirement: &rtdb_blob::RetirementHandle) -> bool {
+        retirement.covers_leases(&self.inner.leases)
+    }
+
+    pub fn same_provider(&self, other: &Self) -> bool { Arc::ptr_eq(&self.inner, &other.inner) }
+
+    pub async fn fence(&self, database: Uuid) -> Result<WitnessFence> {
+        let key = WitnessFence::key(database)?;
+        WitnessFence::decode(&key, self.read_register(&key).await?.as_deref())
+    }
+
+    pub async fn admit(&self, database: Uuid) -> Result<WitnessAdmission> {
+        let generation = self.fence(database).await?.generation;
+        Ok(WitnessAdmission { provider: Arc::downgrade(&self.inner), database, generation })
+    }
 
     /// The lease `key` names, refusing any key in durable custody.
     fn lease(key: &ObjectKey) -> Result<()> {
@@ -57,11 +123,47 @@ impl EphemeralCustody {
         }
     }
 
-    /// Holds `bytes` at the lease `key`, create-only and without a durability barrier; an identical existing record is a
-    /// completed retry, and other bytes are `Error::ConflictingObject`.
-    pub async fn hold(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        Self::lease(key)?;
-        self.inner.hold(key, bytes).await
+    /// Announce before validation. A retry must observe the reservation before validating again.
+    /// A random suffix distinguishes recreations on stores whose tags depend on content.
+    async fn authorize(
+        &self, admission: &WitnessAdmission, database: Uuid, handle: AnswerHandle, bytes: &[u8],
+    ) -> rtdb_value::error::Result<(ObjectKey, Option<rtdb_blob::Tag>)> {
+        if admission.database != database || !admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
+            || AnswerHandle::from_body(handle.position, bytes) != handle || handle.position >= i64::MAX as u64
+        {
+            return Err(AnswerReadToken::invalid());
+        }
+        let key = witness_key(database, handle)?;
+        let mut nonce = [0; 32];
+        nonce[..8].copy_from_slice(&admission.generation.to_be_bytes());
+        self.entropy.fill_bytes(&mut nonce[8..]).map_err(rtdb_effects::entropy_failed)?;
+        let reserved = match self.inner.leases.reserve(&key, nonce).await? {
+            rtdb_blob::CreateOutcome::Created(tag) => Some(tag),
+            rtdb_blob::CreateOutcome::Occupied => self.inner.leases.pending(&key, &self.read_ctx.current()).await?,
+        };
+        let fence = self.fence(database).await?;
+        if fence.generation != admission.generation || handle.position < fence.floor {
+            return Err(AnswerReadToken::invalid());
+        }
+        Ok((key, reserved))
+    }
+
+    pub async fn hold(
+        &self, admission: &WitnessAdmission, database: Uuid, handle: AnswerHandle, bytes: Bytes,
+    ) -> rtdb_value::error::Result<()> {
+        let (key, reserved) = self.authorize(admission, database, handle, &bytes).await?;
+        if let Some(tag) = reserved {
+            match self.inner.leases.fill(&key, &tag, bytes.clone()).await? {
+                rtdb_blob::ReplaceOutcome::Replaced(_) => return Ok(()),
+                rtdb_blob::ReplaceOutcome::Conflict => {}
+            }
+        }
+        // A concurrent winner is a completed retry only on exact equality. Never resend after conflict.
+        match self.read_exact(&key, bytes.len()).await {
+            Ok(found) if found == bytes => Ok(()),
+            Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => Err(AnswerReadToken::invalid()),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// The lease `key`'s current size, or `Error::MissingObject` once it is lost or retired.
@@ -102,16 +204,69 @@ mod tests {
     async fn ephemeral_custody_holds_only_leases_and_the_durable_store_refuses_them() {
         let store = crate::memory::units();
         let custody = store.ephemeral_custody();
-        let lease = ObjectKey::new("held-answers/db/0000000000000001/digest").unwrap();
-        let root = ObjectKey::new("db/a/roots/1").unwrap();
+        let db = Uuid::nil();
+        let lease = AnswerHandle::from_body(1, b"witness");
+        let key = witness_key(db, lease).unwrap();
+        let admission = custody.admit(db).await.unwrap();
+        let bytes = Bytes::from_static(b"witness");
+        custody.hold(&admission, db, lease, bytes.clone()).await.unwrap();
+        custody.hold(&admission, db, lease, bytes.clone()).await.unwrap();
+        assert_eq!(custody.read_exact(&key, 7).await.unwrap(), bytes);
+        assert!(custody.hold(&admission, Uuid::from_u128(1), lease, bytes.clone()).await.is_err());
+        assert!(crate::memory::units().ephemeral_custody().hold(&admission, db, lease, bytes.clone()).await.is_err());
+        assert!(matches!(store.put(&key, bytes).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(custody.read_register(&key).await, Err(Error::InvalidKey(_))));
+    }
 
-        custody.hold(&lease, Bytes::from_static(b"witness")).await.unwrap();
-        custody.hold(&lease, Bytes::from_static(b"witness")).await.unwrap();
-        assert_eq!(custody.read_exact(&lease, 7).await.unwrap(), Bytes::from_static(b"witness"));
-        assert!(matches!(custody.hold(&root, Bytes::from_static(b"root")).await, Err(Error::InvalidKey(_))),
-            "a Settlement fact is never held without its barrier");
-        assert!(matches!(store.put(&lease, Bytes::from_static(b"witness")).await, Err(Error::InvalidKey(_))),
-            "a lease is never written through a durable write");
-        assert!(matches!(custody.read_register(&lease).await, Err(Error::InvalidKey(_))));
+    #[tokio::test]
+    async fn revoked_sends_cannot_fill_a_recreated_content_tagged_key() {
+        use rtdb_blob::{ReplaceOutcome, StorageRoot, memory::MemoryBlobStore};
+        use crate::retirement::ObjectRetirement;
+
+        let leaf = MemoryBlobStore::content_tagged("witness-race");
+        let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        let db = Uuid::nil();
+        let custody = store.ephemeral_custody();
+        let bytes = Bytes::from_static(b"delayed");
+        let handle = AnswerHandle::from_body(7, &bytes);
+        let old = custody.admit(db).await.unwrap();
+        let (key, old_tag) = custody.authorize(&old, db, handle, &bytes).await.unwrap();
+        let old_tag = old_tag.unwrap();
+        let fence = WitnessFence { generation: 1, floor: 7 };
+        store.create(&WitnessFence::key(db).unwrap(), fence.encode()).await.unwrap();
+        retirement.retire_lease(&custody, &key).await.unwrap();
+
+        let reopened = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).ephemeral_custody();
+        let fresh = reopened.admit(db).await.unwrap();
+        let (_, new_tag) = reopened.authorize(&fresh, db, handle, &bytes).await.unwrap();
+        assert_ne!(new_tag.as_ref(), Some(&old_tag));
+        assert_eq!(custody.inner.leases.fill(&key, &old_tag, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
+        assert!(custody.authorize(&old, db, handle, &bytes).await.is_err());
+        reopened.hold(&fresh, db, handle, bytes.clone()).await.unwrap();
+        assert_eq!(reopened.read_exact(&key, bytes.len()).await.unwrap(), bytes);
+    }
+
+    #[tokio::test]
+    async fn floor_collection_revokes_an_authorized_but_unobserved_send() {
+        use rtdb_blob::{ReplaceOutcome, StorageRoot, memory::MemoryBlobStore};
+        use crate::retirement::ObjectRetirement;
+
+        let leaf = MemoryBlobStore::new("witness-floor");
+        let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        let db = Uuid::nil();
+        let custody = store.ephemeral_custody();
+        let bytes = Bytes::from_static(b"lost reply");
+        let handle = AnswerHandle::from_body(7, &bytes);
+        let admission = custody.admit(db).await.unwrap();
+        let (key, tag) = custody.authorize(&admission, db, handle, &bytes).await.unwrap();
+        let fence = WitnessFence { generation: 0, floor: 8 };
+        store.create(&WitnessFence::key(db).unwrap(), fence.encode()).await.unwrap();
+        retirement.retire_lease(&custody, &key).await.unwrap();
+        assert_eq!(custody.inner.leases.fill(&key, &tag.unwrap(), bytes).await.unwrap(), ReplaceOutcome::Conflict);
+        assert!(matches!(custody.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
 }

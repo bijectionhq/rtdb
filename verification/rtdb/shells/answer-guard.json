@@ -2,6 +2,62 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/blob/src/spaces.rs"
+      ],
+      "require": {
+        "the provider fill is conditional": "(?s)pub async fn fill\\(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes\\).*?self\\.0\\.store\\.replace\\(&self\\.0\\.qualify\\(key\\)\\?, tag, bytes\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/retirement.rs"
+      ],
+      "require": {
+        "lease retirement confirms absence at the same mount": "(?s)!custody\\.covered_by\\(&self\\.0\\).*?self\\.erase\\(key, family\\)\\.await\\?;.*?match custody\\.head_fresh\\(key\\)\\.await.*?Err\\(rtdb_blob::error::Error::MissingObject\\(_\\)\\) => Ok\\(\\(\\)\\).*?Ok\\(_\\) => Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/held_answers.rs"
+      ],
+      "require": {
+        "a durable purge fence precedes the first page": "(?s)if !self\\.custody\\.same_provider\\(&store\\.ephemeral_custody\\(\\)\\).*?CollectionRecords::new\\(store\\)\\.fence_purge\\(self\\.database\\)\\.await\\?;.*?self\\.retire\\(retirement, \\|_\\| true, Some\\(matches\\)\\)\\.await\\.map\\(drop\\).*?if AnswerHandle::from_body\\(address\\.position, &body\\) != address \\{ return Ok\\(true\\); \\}.*?self\\.custody\\.list_page\\(&directory, after\\.as_ref\\(\\), 128\\)\\.await\\?.*?retirement\\.retire_lease\\(&self\\.custody, &key\\)\\.await\\?;.*?after = Some\\(next\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/ephemeral.rs"
+      ],
+      "require": {
+        "reservation precedes fence validation and the only fill uses its tag": "(?s)admission\\.database != database \\|\\| !admission\\.provider\\.ptr_eq\\(&Arc::downgrade\\(&self\\.inner\\)\\).*?self\\.entropy\\.fill_bytes\\(&mut nonce\\[8\\.\\.\\]\\).*?self\\.inner\\.leases\\.reserve\\(&key, nonce\\)\\.await\\?.*?self\\.inner\\.leases\\.pending\\(&key, &self\\.read_ctx\\.current\\(\\)\\)\\.await\\?.*?let fence = self\\.fence\\(database\\)\\.await\\?;.*?if fence\\.generation != admission\\.generation \\|\\| handle\\.position < fence\\.floor.*?return Err\\(AnswerReadToken::invalid\\(\\)\\);.*?Ok\\(\\(key, reserved\\)\\).*?let \\(key, reserved\\) = self\\.authorize\\(admission, database, handle, &bytes\\)\\.await\\?;.*?if let Some\\(tag\\) = reserved.*?self\\.inner\\.leases\\.fill\\(&key, &tag, bytes\\.clone\\(\\)\\)\\.await\\?.*?Ok\\(found\\) if found == bytes => Ok\\(\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_tokens.rs"
+      ],
+      "require": {
+        "only bound handles spend a read admission": "(?s)if !handles\\.contains\\(&handle\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}.*?self\\.answers\\.home\\.hold\\(admission, handle, body\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "the admitted mask covers each held component": "(?s)self\\.recorded_answers\\.iter\\(\\)\\.chain\\(self\\.fuse_records\\.values\\(\\)\\.flatten\\(\\)\\)\\.flatten\\(\\).*?head\\.fold\\(\\)\\.check_answer_erasure\\(answer\\.erasure\\(\\)\\)\\?;.*?handles\\.insert\\(answer\\.record_parts\\(\\)\\?\\.0\\);.*?self\\.custody = Some\\(\\(admission, handles\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "recording samples custody before opening the masks": "(?s)let custody = if record_answers && !strict_scan.*?Some\\(self\\.tokens\\.admit_answers\\(\\)\\.await\\?\\).*?let \\(admission, captured_head\\) = match at.*?self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?.*?rows\\.bind_answers\\(custody, &head\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/count_contributors.rs"
       ],
       "require": {
@@ -156,7 +212,7 @@
         "rust/crates/database/src/read_tokens.rs"
       ],
       "require": {
-        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.record_parts\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;\\s*let handle = self\\.answers\\.hold\\(handle, body\\)\\.await\\?;\\s*let sealed = issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
+        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.record_parts\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;\\s*self\\.answers\\.home\\.hold\\(admission, handle, body\\)\\.await\\?;\\s*let sealed = issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
       }
     },
     {
@@ -218,7 +274,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the family purge retires held ranges before recording settlement": "(?s)for database in answer_databases \\{.*?HeldAnswers::new\\(self\\.storage\\.store\\(\\)\\.ephemeral_custody\\(\\), database\\)\\s*\\.purge_matching\\(self\\.storage\\.object_retirement\\(\\), \\|body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_recorded_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*let Some\\(\\(cut, erasure\\)\\) = RecordedAnswer::recorded_erasure_for_purge\\(body\\)\\? else \\{ return Ok\\(true\\); \\};\\s*let source = source_cuts\\.bind\\(rtdb_value::coord::SpaceId::catalog\\(cut\\.basis\\.database\\)\\)\\?;\\s*let subjects = source\\.subjects\\(&subjects\\);\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| closed_units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;.*?EraseProgress::Settled"
+        "the family purge retires held ranges before recording settlement": "(?s)for database in answer_databases \\{.*?HeldAnswers::new\\(self\\.storage\\.store\\(\\)\\.ephemeral_custody\\(\\), database\\)\\s*\\.purge_matching\\(self\\.storage\\.store\\(\\), self\\.storage\\.object_retirement\\(\\), \\|body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_recorded_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*let Some\\(\\(cut, erasure\\)\\) = RecordedAnswer::recorded_erasure_for_purge\\(body\\)\\? else \\{ return Ok\\(true\\); \\};\\s*let source = source_cuts\\.bind\\(rtdb_value::coord::SpaceId::catalog\\(cut\\.basis\\.database\\)\\)\\?;\\s*let subjects = source\\.subjects\\(&subjects\\);\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| closed_units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;.*?EraseProgress::Settled"
       }
     },
     {
@@ -380,7 +436,7 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "embedded held custody binds its address to its own unit dependencies": "(?s)fn hold_read_answer\\(&self, answer: RecordedAnswer\\) -> Result<AnswerObservation> \\{\\s*let \\(handle, body, recipe\\) = answer\\.record_parts\\(\\)\\?;\\s*let sealer = TokenSealer::new\\(self\\.id\\);\\s*let sealed = sealer\\.seal::<AnswerReadToken>\\(0, &self\\.key, &handle\\.to_bytes\\(\\)\\)\\?\\.into_bytes\\(\\);\\s*let recipe = sealer\\.seal::<AnswerRecipeToken>\\(0, &self\\.key, &recipe\\)\\?\\.into_bytes\\(\\);\\s*let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers\\.lock\\(\\)\\.expect\\([^)]*\\)\\.insert\\(handle, HeldAnswer \\{ body, erasure \\}\\);\\s*Ok\\(AnswerObservation \\{ sealed, recipe \\}\\).*?result\\.record_pages\\(\\s*&source, &mut budget, definitions, cut, self\\.state\\.incarnation, scope, queries, !options\\.omit_recorded_answers,\\s*\\|record\\| self\\.hold_read_answer\\(record\\),\\s*\\)\\.await\\?;"
+        "embedded held custody binds its address to its own unit dependencies": "(?s)fn hold_read_answer\\(&self, answer: RecordedAnswer\\) -> Result<AnswerObservation> \\{\\s*let \\(handle, body, recipe\\) = answer\\.record_parts\\(\\)\\?;\\s*let sealer = TokenSealer::new\\(self\\.id\\);\\s*let sealed = sealer\\.seal::<AnswerReadToken>\\(0, &self\\.key, &handle\\.to_bytes\\(\\)\\)\\?\\.into_bytes\\(\\);\\s*let recipe = sealer\\.seal::<AnswerRecipeToken>\\(0, &self\\.key, &recipe\\)\\?\\.into_bytes\\(\\);\\s*let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*let family = self\\.erasures\\.lock\\(\\)\\.expect\\([^)]*\\);\\s*let closed = family\\.closed_units\\(DatabaseId\\(self\\.id\\)\\);\\s*erasure\\.check\\(\\|unit\\| closed\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;\\s*self\\.answers\\.lock\\(\\)\\.expect\\([^)]*\\)\\.insert\\(handle, HeldAnswer \\{ body, erasure \\}\\);\\s*Ok\\(AnswerObservation \\{ sealed, recipe \\}\\).*?result\\.record_pages\\(\\s*&source, &mut budget, definitions, cut, self\\.state\\.incarnation, scope, queries, !options\\.omit_recorded_answers,\\s*\\|record\\| self\\.hold_read_answer\\(record\\),\\s*\\)\\.await\\?;"
       }
     },
     {

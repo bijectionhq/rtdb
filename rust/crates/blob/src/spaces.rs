@@ -554,9 +554,9 @@ impl ImmutableSpace {
 /// Passive handle covering ONLY the `leases/` prefix under [`StorageRoot`]: ephemeral custody.
 ///
 /// A record here is a Lease's holding, not a Settlement fact: losing it only ends the lease, which its redeemer observes
-/// and refuses, so its one write, [`Self::hold`], carries no durability barrier. The leaf decides what that means: the
+/// and refuses, so its payload write, [`Self::fill`], carries no durability barrier. The leaf decides what that means: the
 /// filesystem leaf mounts a handle that neither syncs the staged file nor its parent directories, while an object store's
-/// single PUT has no client barrier to drop. A record here is still create-only, content-checked on a repeat, and
+/// conditional PUT has no client barrier to drop. A filled record is immutable and
 /// retired only through [`RetirementHandle::erase_lease`], so erasure and floor advances reach it as they reach any object.
 ///
 /// Like [`UnitSpace`], it is moved only into `rtdb_unit_store::unit_store::UnitStore`, whose `EphemeralCustody` is its one
@@ -576,10 +576,21 @@ impl LeaseSpace {
         self.0.prefix()
     }
 
-    /// Holds `bytes` at `key` create-only, without a durability barrier; an identical existing record is a completed retry
-    /// and other bytes are `Error::ConflictingObject`.
-    pub async fn hold(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
-        self.0.publish(key, bytes).await
+    /// One conditional create, never retried with the same nonce on a content-tagged store.
+    pub async fn reserve(&self, key: &ObjectKey, nonce: [u8; 32]) -> Result<CreateOutcome> {
+        let marker = [b"rtdb.pending-witness\0".as_slice(), &nonce].concat();
+        self.0.create(key, marker.into()).await
+    }
+
+    /// A retry may resume an interrupted reservation, never overwrite a completed or torn record.
+    pub async fn pending(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<Tag>> {
+        let Some((bytes, tag)) = self.0.get_tagged(key, ctx).await? else { return Ok(None) };
+        Ok(bytes.strip_prefix(b"rtdb.pending-witness\0").filter(|nonce| nonce.len() == 32).map(|_| tag))
+    }
+
+    /// The only payload write. Deleting the reservation revokes this exact send.
+    pub async fn fill(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        self.0.store.replace(&self.0.qualify(key)?, tag, bytes).await
     }
 
     pub async fn read(
@@ -761,6 +772,10 @@ impl RetirementHandle {
         self.retirement.erase(&full).await
     }
 
+    pub fn covers_leases(&self, leases: &LeaseSpace) -> bool {
+        self.namespace() == leases.namespace() && &self.leases_prefix == leases.prefix()
+    }
+
     /// Exact all-versions erasure of an ephemeral record under `leases/`. The erase itself is durable: a removed lease
     /// never reappears, though its write carried no barrier.
     pub async fn erase_lease(&self, key: &ObjectKey) -> Result<EraseOutcome> {
@@ -810,7 +825,7 @@ pub struct ProviderSpaces {
 /// use rtdb_blob::{ObjectKey, OpenedProvider};
 ///
 /// async fn unbarriered_write(opened: OpenedProvider, key: &ObjectKey) {
-///     let _ = opened.leases.hold(key, Bytes::from_static(b"a root without its barrier")).await;
+///     let _ = opened.leases.reserve(key, [0; 32]).await;
 /// }
 /// ```
 pub struct OpenedProvider {
