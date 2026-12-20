@@ -654,6 +654,14 @@ class ReadShellTests(ShellCase):
 
     def test_indexed_sealed_changes_enforce_the_registry_frontier(self):
         for law, original, replacement in (
+            ("read evidence retains its selected database when projected to the wire",
+             "if cut.basis.database != database {", "if false {"),
+            ("the wire page names its own database before seal lookup and frontier comparison",
+             ".filter(|id| *id == database)", ".filter(|_| true)"),
+            ("both frontier bounds use database scoped order",
+             "after.order(cut.basis).is_none_or(std::cmp::Ordering::is_gt)", "after.position() > cut.basis.position()"),
+            ("both frontier bounds use database scoped order",
+             "cut.basis.order(self.through.basis).is_none_or(std::cmp::Ordering::is_gt)", "cut.basis.position() > self.through.basis.position()"),
             ("the first changed registry cut stops before advancing the affirmative frontier",
              "changed = Some(snapshot.pin);\n                break;",
              "changed = Some(snapshot.pin);\n                through_cut = snapshot.pin.cut;\n                break;"),

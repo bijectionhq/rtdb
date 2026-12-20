@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a capped fork checks the parent version floor before folding the child (history.allium RaisedFloor)": "if let Some\\(cut\\) = cut \\{\\s+parent\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s+\\}"
+        "a capped fork checks the parent version floor before folding the child (history.allium RaisedFloor)": "if let Some\\(cut\\) = cut \\{\\s+parent\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s+parent\\.check_not_undone\\(cut\\.basis\\.position\\(\\)\\)\\?;\\s+\\}"
       }
     }
   ]

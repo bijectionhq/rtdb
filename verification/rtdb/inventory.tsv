@@ -1449,7 +1449,7 @@ verification/rtdb/shells/binding-copy-vacancy.json	-	shell	keep	r-shard-xact	UB5
 verification/rtdb/shells/binding-cross-owner.json	-	shell	keep	r-shard-xact	UB1 the predecessor evidence agrees with the granted cut and tenure [rtdb-tx, rtdb-typed]	design	active
 verification/rtdb/shells/birth-compose.json	-	shell	keep	r-w2-fold	a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4) [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a) [rtdb-fold-persisted, rtdb-cell]	design	active
-verification/rtdb/shells/birth-root-coordinates.json	-	shell	keep	r-shard-xact	the placed birth refuses a home image beyond the root version (§5.0) [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/birth-root-coordinates.json	-	shell	keep	r-shard-xact	the placed birth checks parent identity, fresh descent, version and undo bounds (§5.0) [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/both-parties-lost-unmarked.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/bound-attribution.json	-	shell	keep	r-shard-xact	an above-bound reply records the chosen arm at its decided cut [rtdb-typed, rtdb-tx, rtdb-adapter-api]	design	active
 verification/rtdb/shells/bound-fit-condition.json	-	shell	keep	r-shard-xact	fit admission requires the admitted token to clear every target (R59) [rtdb-typed, rtdb-tx]	design	active
@@ -1856,7 +1856,7 @@ verification/rtdb/shells/scoped-grant-narrow.json	-	shell	retire	s3e	GONE-WITH-M
 verification/rtdb/shells/scoped-head-cas.json	-	shell	keep	r-w1-log-link	the ambiguous scoped head is won only on exact readback [rtdb-log]	design	active
 verification/rtdb/shells/scoped-history-hold-pin.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/seal-evidence.json	-	shell	keep	r-w1-log-link	a restore marker verifies the seal then the commitment of its frame arm [rtdb-adapter-server, rtdb-cell, rtdb-log, rtdb-writer, rtdb-history, rtdb-fold-persisted, rtdb-unit-store, rtdb-erasure, rtdb-value, RTDB protobuf, rtdb-adapter-api]	design	active
-verification/rtdb/shells/sealed-changes.json	-	shell	keep	eg-multi-holder	a terminal seal certifies merged home history at the parked version it seals [rtdb-database, rtdb-cell, rtdb-adapter-server, rtdb-writer, rtdb-host, rtdb-typed, rtdb-typed-memory, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/sealed-changes.json	-	shell	keep	eg-multi-holder	a terminal seal certifies merged home history at the parked version it seals and page identity survives the registry frontier [rtdb-database, rtdb-cell, rtdb-adapter-server, rtdb-writer, rtdb-host, rtdb-typed, rtdb-typed-memory, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/seat-candidates.json	-	shell	keep	r-shard-xact	seat candidates come from the node's followed pool membership through the writer's port (SHARD-v2 §7) [rtdb-cell, rtdb-host]	design	active
 verification/rtdb/shells/seat-roll.json	-	shell	keep	r-w1-log-link	only a definite expiry gets a single resend at the same position [rtdb-log, rtdb-writer, rtdb-cell]	design	active
 verification/rtdb/shells/seated-adopt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

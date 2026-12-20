@@ -152,11 +152,13 @@ impl BoundHeads {
         let response = match rows {
             RowChangeResponse::Page(mut page) => {
                 let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
+                let page_database = DatabaseId::from_slice(&cut.database_id)
+                    .filter(|id| *id == database).ok_or(Reason::IncompleteHistory(Empty {}))?;
                 if cut.position > 0 {
                     page.sealed = Some(exact_at(&sealed, &cut).await?);
                 }
                 if let Some((window, _memory)) = &registry {
-                    let through = TimedCut { basis: Cut::new(database.0, cut.position),
+                    let through = TimedCut { basis: Cut::new(page_database.0, cut.position),
                         system_time: cut.time_micros.map(Timestamp).unwrap_or(Timestamp::MIN) };
                     let (frontier, changed) = window.frontier(through).ok_or(Reason::IncompleteHistory(Empty {}))?;
                     let prefix = proto::IndexedSealedChangesPage { page: Some(page), registry_frontier: Some(wire_pin(frontier)) };

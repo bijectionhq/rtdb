@@ -1834,9 +1834,15 @@ class HistoryShellTests(ShellCase):
         shell = "birth-root-coordinates"
         for law, original, replacement in (
             ("the placed birth refuses a home image beyond the root version (§5.0)",
-             "head.basis.version() > root.version", "head.basis.version().0 > at.0"),
+             "head.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt)", "head.basis.version().0 > at.0"),
+            ("the placed birth refuses a home image beyond the root version (§5.0)",
+             "head.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt)", "head.basis.version() > root.version"),
+            ("the new line is distinct from the parent and ancestors",
+             "ancestor.database_id == child", "false"),
+            ("an undone position cannot become a fork cut",
+             "parent.check_not_undone(cut.basis.position())?;", ""),
             ("the placed birth refuses a cut beyond the root version (§5.0)",
-             "cut.basis.version() > root.version", "cut.basis.version().0 > at.0"),
+             "cut.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt)", "cut.basis.version().0 > at.0"),
             ("the placed birth refuses a cut beyond the line time at the root (§5.0)",
              "cut.system_time > root.time", "cut.system_time > head.system_time"),
             ("a single-root fork delegates with the aligned version and parent time (§5.0)",

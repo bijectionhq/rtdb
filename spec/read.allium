@@ -130,6 +130,9 @@
 -- Decoding rejects keys that fail to round-trip at the declared width, including alternate NaN keys.
 -- Physical binary samples retain their original payload bits.
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
+-- The adapter checks the selected database before encoding a read, generation observation or epoch refusal.
+-- An indexed sealed page retains its database identity through seal lookup and comparison with both registry bounds.
+-- A foreign cut refuses IncompleteHistory even at an equal position.
 -- A change feed clips inherited writes to the file's fork cut before slicing change rows at prior image boundaries.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- Ancestral erases keep their full valid interval in owned cells.

@@ -5,8 +5,10 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "the placed birth refuses a home image beyond the root version (\u00a75.0)": "if head\\.basis\\.version\\(\\) > root\\.version \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_PIN,",
-        "the placed birth refuses a cut beyond the root version (\u00a75.0)": "cut\\.basis\\.database_id\\(\\) != parent_id \\|\\| cut\\.basis\\.version\\(\\) > root\\.version \\|\\| cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
+        "the new line is distinct from the parent and ancestors": "if child == parent_id \\|\\| parent\\.ancestors\\(\\)\\.iter\\(\\)\\.any\\(\\|ancestor\\| ancestor\\.database_id == child\\) \\{\\s*return Err\\(",
+        "an undone position cannot become a fork cut": "parent\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s*parent\\.check_not_undone\\(cut\\.basis\\.position\\(\\)\\)\\?;",
+        "the placed birth refuses a home image beyond the root version (\u00a75.0)": "let frontier = Basis::new\\(parent_id, root\\.version\\.0\\);[\\s\\S]*?if head\\.basis\\.order\\(frontier\\)\\.is_none_or\\(std::cmp::Ordering::is_gt\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_PIN,",
+        "the placed birth refuses a cut beyond the root version (\u00a75.0)": "cut\\.basis\\.order\\(frontier\\)\\.is_none_or\\(std::cmp::Ordering::is_gt\\) \\|\\| cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
         "the placed birth refuses a cut beyond the line time at the root (\u00a75.0)": "cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
         "a cut below the birth root in time and version order caps through the root version (\u00a75.0)": "let cap = cut\\s*\\.filter\\(\\|cut\\| \\(cut\\.system_time, cut\\.basis\\.version\\(\\)\\) < \\(root\\.time, root\\.version\\) \\|\\| valid_time\\.is_some\\(\\)\\)\\s*\\.map\\(\\|cut\\| ForkCap \\{\\s*at: root\\.version\\.0,\\s*position: cut\\.basis\\.position\\(\\),\\s*system_time: effective_cap\\.unwrap_or\\(cut\\.system_time\\),\\s*valid_time,?\\s*\\}\\)",
         "a single-root fork delegates with the aligned version and parent time (\u00a75.0)": "Self::fork_child_at_root\\(parent, parent_id, child, Lsn\\(at\\), BirthRoot \\{ version: Version\\(at\\), time: parent\\.head\\(\\)\\.system_time \\}, cut, None, edge, limits\\)",

@@ -555,7 +555,7 @@ impl ReadCall {
         let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
         let (read, delivery) = self.attachment().adapter_read_global_generations(records, at, authority, &self.cancellation)
             .await.map_err(|error| read_cut_refusal(database, at, &error))?;
-        let cut = read_cut(database, &read);
+        let cut = read_cut(database, &read)?;
         let sealed = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
         let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
             .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
@@ -689,7 +689,7 @@ impl ReadCall {
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
                         let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
@@ -698,7 +698,7 @@ impl ReadCall {
                     }
                     CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
                     }
                 }
@@ -713,7 +713,7 @@ impl ReadCall {
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
                         let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
@@ -722,7 +722,7 @@ impl ReadCall {
                     }
                     CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
                     }
                 }
@@ -736,7 +736,7 @@ impl ReadCall {
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
                         let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
@@ -745,7 +745,7 @@ impl ReadCall {
                     }
                     CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
                     }
                 }
@@ -753,7 +753,7 @@ impl ReadCall {
         };
         let mut read = read;
         let page = async {
-            let cut = read_cut(database, &read);
+            let cut = read_cut(database, &read)?;
             let (mut evidence, scan_opening) = if let Some(scan) = &read.scan {
                 let (evidence, opening) = crate::protocol::pages::strict_scan_evidence(&read, scan)
                     .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;

@@ -506,12 +506,15 @@ pub fn frame_sealed_exactly(
 }
 
 /// The cut a typed read answered at, as its page names it: its time is absent at the empty prefix.
-pub fn timed_cut_to_wire(database: DatabaseId, cut: rtdb_value::coord::TimedCut) -> proto::Cut {
+pub fn timed_cut_to_wire(database: DatabaseId, cut: rtdb_value::coord::TimedCut) -> Outcome<proto::Cut> {
+    if cut.basis.database != database {
+        return Err(Reason::IncompleteHistory(proto::Empty {}));
+    }
     let position = cut.basis.position();
-    proto::Cut { database_id: to_wire(database), position, time_micros: (position > 0).then_some(cut.system_time.0) }
+    Ok(proto::Cut { database_id: to_wire(cut.basis.database), position, time_micros: (position > 0).then_some(cut.system_time.0) })
 }
 
-pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
+pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> Outcome<proto::Cut> {
     timed_cut_to_wire(database, read.cut)
 }
 
@@ -711,6 +714,17 @@ mod tests {
     use std::sync::Arc;
     use crate::protocol::interests::Admission;
     use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    #[test]
+    fn wire_read_cannot_relabel_an_equal_position() {
+        use rtdb_value::coord::{Cut, TimedCut};
+
+        let cut = TimedCut { basis: Cut::new([1; 16], 35), system_time: Timestamp(100) };
+        let wire = timed_cut_to_wire(DatabaseId([1; 16]), cut).unwrap();
+        assert_eq!(DatabaseId::from_slice(&wire.database_id), Some(cut.basis.database));
+        assert_eq!(wire.position, 35);
+        assert!(matches!(timed_cut_to_wire(DatabaseId([2; 16]), cut), Err(Reason::IncompleteHistory(_))));
+    }
 
     /// A source that records the key ranges each table's read asks for.
     #[derive(Default)]
