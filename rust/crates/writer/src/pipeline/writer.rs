@@ -1022,7 +1022,8 @@ impl WriterHandle {
         let offered = self.monotonic.now();
         work.timing = submission_time::WriteTime::offered(offered);
         send_boxed_work(slot, work);
-        let reply = result.await.map_err(|_| pipeline_closed())?;
+        // Ownership crossed the FIFO. Losing the sender can race publication.
+        let reply = result.await.map_err(|_| interrupted(pipeline_closed()))?;
         tracing::debug!(target: "rtdb::writer::commit",
             admission_to_reply_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64,
             prefetch_us = offered.saturating_duration_since(preparing).as_micros() as u64,
@@ -1236,8 +1237,13 @@ impl WriterHandle {
     }
     async fn request<T>(&self, submission: impl FnOnce(Reply<T>) -> Submission) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.input.send(submission(reply)).await.map_err(|_| pipeline_closed())?;
-        result.await.map_err(|_| pipeline_closed())?
+        let submission = submission(reply);
+        let publishes = matches!(&submission, Submission::AfterCut(control)
+            if matches!(control.as_ref(), ports::AfterCutControl::PublishParts { .. }));
+        self.input.send(submission).await.map_err(|_| pipeline_closed())?;
+        result.await.map_err(|_| {
+            if publishes { interrupted(pipeline_closed()) } else { pipeline_closed() }
+        })?
     }
 }
 
@@ -2862,7 +2868,7 @@ impl Writes<'_> {
             return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }
         let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, namespace, anchor)]);
-        self.database.refresh().await?;
+        self.database.refresh_receipts().await?;
         self.database.write_view()
             .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await.map(|(receipt, _)| receipt)
     }
@@ -2880,7 +2886,7 @@ impl Writes<'_> {
         key: &rtdb_value::retry_identity::RetryIdentity,
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
-        self.database.refresh().await?;
+        self.database.refresh_receipts().await?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?;
         // Disclosed before projection, which can move the basis off the entry that holds the evidence.
         let receipt = self.database.write_view().disclose_admission(receipt).await?;

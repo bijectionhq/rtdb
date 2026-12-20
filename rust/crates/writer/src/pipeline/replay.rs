@@ -20,6 +20,8 @@ use super::{WriterCore, seat::{Health, WriterMode}};
 enum Refresh {
     /// Withdraws the writer: a successor fenced the seat.
     Read,
+    /// A fenced local prefix cannot establish receipt absence or the current masks.
+    Receipt,
     /// Before a mutating serial transaction: a serving writer on an empty segment the head register still names keeps
     /// its seat, since `Query` cannot tell keeper expiry (`Slot::Tombstone`) from a successor's pre-CAS fence there.
     /// The upcoming append settles the cause: `Definite(Expired)` refuses `rtdb/segment-expired` without withdrawing
@@ -32,6 +34,13 @@ impl WriterCore {
         self.refresh_as(Refresh::Read).await
     }
 
+    pub(super) async fn refresh_receipts(&mut self) -> Result<()> {
+        if self.seat.phase.recovering() {
+            return Err(rtdb_log::no_writer().with_prior_use_unknown());
+        }
+        self.refresh_as(Refresh::Receipt).await.map_err(Anomaly::with_prior_use_unknown)
+    }
+
     /// Refreshes before a mutating serial transaction ([`Refresh::Write`]).
     pub(crate) async fn refresh_for_write(&mut self) -> Result<()> {
         self.refresh_as(Refresh::Write).await
@@ -39,7 +48,10 @@ impl WriterCore {
 
     async fn refresh_as(&mut self, purpose: Refresh) -> Result<()> {
         Box::pin(async move {
-        let purpose = if self.seat.phase.serving().is_some() { purpose } else { Refresh::Read };
+        let purpose = match purpose {
+            Refresh::Write if self.seat.phase.serving().is_none() => Refresh::Read,
+            Refresh::Write | Refresh::Read | Refresh::Receipt => purpose,
+        };
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
         if self.db_log.seat().is_none() && self.seat.phase.ready().is_some() {
             return self.erasure_work().refresh_ledgers().await;
@@ -47,9 +59,10 @@ impl WriterCore {
         match self.replay(None).await {
             // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
             Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.seat.phase.prefix().is_some() => {
-                if purpose == Refresh::Read || !self.seat_holds_empty_head().await {
+                if purpose != Refresh::Write || !self.seat_holds_empty_head().await {
                     self.writes().withdraw_writer();
                 }
+                if purpose == Refresh::Receipt { return Err(error); }
             }
             replayed => replayed?,
         }

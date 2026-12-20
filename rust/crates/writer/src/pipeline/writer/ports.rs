@@ -636,7 +636,7 @@ impl AfterCutControl {
                 let result = async {
                     let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
-                    db.write_view().submit_seal(receipt, seal).await.map_err(Anomaly::with_prior_use_unknown)
+                    db.write_view().submit_seal(receipt, seal).await
                 }.await;
                 finish(db, status, reply, result);
             }

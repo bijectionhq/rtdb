@@ -183,6 +183,8 @@ async fn submit(
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         match submitting.send(cancellation, || writer.transact(request.clone(), cancellation)).await? {
             Ok(receipt) => return Ok(Some(receipt)),
+            // A diagnostic reason alone cannot authorize a resend or attest a taken key.
+            Err(error) if error.prior_use_unknown() => return Err(error),
             Err(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
             Err(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
             Err(error) if is_in_doubt(&error) => {
@@ -204,7 +206,7 @@ fn is_in_doubt(error: &Anomaly) -> bool {
     // Withdrawn and Equivocated are terminal. Their effects differ, but
     // neither permits another send. Preserve any earlier uncertainty.
     matches!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded))
-        || (error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.kind.retry(), Retry::Now | Retry::Later))
+        || (error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.retry(), Retry::Now | Retry::Later))
 }
 
 fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
@@ -684,6 +686,27 @@ mod tests {
         let late = writer.transact(held, &CancellationToken::new()).await.unwrap();
         assert_eq!(late.key, client_key().ledger_key());
         assert_eq!(late.outcome, Outcome::Then);
+    }
+
+    #[tokio::test]
+    async fn unresolved_prior_use_precedes_conflict_and_retry_classification() {
+        for reason in [Anomaly::from_code(KEY_CONFLICT, "comparison unavailable"), overloaded(),
+            Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::PeerIo).code(), "lookup lost")]
+        {
+            let writer = FakeWriter::default();
+            let code = reason.code;
+            {
+                let mut state = writer.0.lock().unwrap();
+                state.scripted.push_back(reason.with_prior_use_unknown());
+                state.decisions.push_back(Outcome::Then);
+            }
+            let error = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
+            assert_eq!(error.code, code);
+            assert_eq!(error.retry(), Retry::ResolveFirst);
+            let state = writer.0.lock().unwrap();
+            assert_eq!(state.applied, 0);
+            assert_eq!(state.anchors.len(), 1);
+        }
     }
 
     #[tokio::test]

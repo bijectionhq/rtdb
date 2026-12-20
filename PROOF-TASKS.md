@@ -2412,8 +2412,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Session commit standing stays in doubt
 
-- status: todo
-- files: `rust/crates/session/src/txn.rs` (`SubmittingMachine::{on_in_doubt, on_not_decided, on_send_cancelled, on_wait_cancelled, settle, finish_cancelled, finish_budget_lapsed}`), `rust/crates/session/src/connection/write_retry.rs` (`submit`, `is_in_doubt`, `decide`, `complete_write`), `rust/crates/pgwire/src/error.rs` (`state`).
+- status: partial source, unexecuted.
+  `Writer/Outcome.lean` consumes Logkeeper worker interruption and covers dropped and non-deciding attempts.
+  `System/Multi/Restart.lean` connects the installed inquiry, stamp and exclusion of a second grant to the selected checkpoint.
+  Correspondence with Rust poll scheduling, the complete diagnostic mapping and pgwire carriage remain open.
+- files: `rust/crates/session/src/txn.rs` (`SubmittingMachine::{begin_send, on_in_doubt, on_not_decided, on_wait_cancelled, settle, finish_cancelled, finish_budget_lapsed}`), `rust/crates/session/src/connection/write_retry.rs` (`submit`, `is_in_doubt`, `decide`, `complete_write`), `rust/crates/pgwire/src/error.rs` (`state`).
 - obligation: the session instance of `DefiniteOutcome` and `RTDB.Writer.Outcome.uncertain_retry_reports_unknown` (12-matrix M17, lane 02). Model the call as a machine over replies `{decided, keyTaken, notDecided, unknown, refused}` with `standing ∈ {clean, inDoubt}`: `unknown` (a lost or interrupted send, a cancel while a send is outstanding, or a retryable reply whose effect is `MAY_HAVE_APPLIED`) sets `inDoubt`; no other reply clears it; `decided` and `keyTaken` end with the recorded answer; every other end reports `NOT_APPLIED` only from `clean`. Law: for the paired histories of 03-final §5 (an earlier send delivered after a later non-deciding reply), the reported effect is `MAY_HAVE_APPLIED` in both. Second law: `settle` preserves the reason and sets `prior_use_unknown` exactly when in doubt, and pgwire's state of such an anomaly is `40003`.
 - maps-to: `spec/transaction.allium` session commit standing sentences; `spec/rtdb.allium` `OutcomeReport` (lane 01 vocabulary); `verification/rtdb/TRACE.md` `DefiniteOutcome`.
 - mutation-controls: `on_not_decided` resetting `Clean` (the pre-M17 code, must fail the paired-history law); an unrecorded claim conflict resetting `Clean`; `is_in_doubt` without the effect clause (an `Unavailable(PeerIo)` reply then reads as not applied); `complete_write` returning `decide`'s error unsettled; pgwire deriving the state from `kind` alone (must fail the `40003` law).

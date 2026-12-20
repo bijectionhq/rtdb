@@ -1,3 +1,4 @@
+import RTDB.Writer.Outcome
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.NativeHistory
 import RTDB.System.Multi.RetirementA
@@ -1971,3 +1972,97 @@ theorem noncontiguous_survivors :
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 end RTDB.System.Multi.Chosen
+
+namespace RTDB.System.Multi.RecoveredImage
+
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Core.Resolve
+open RTDB.Repr.Catalog
+open RTDB.Writer.Outcome (Unsettled afterSend doubt_absorbing)
+
+variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+  {states : Nat → Sys Nat W B X}
+  {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
+  {store : Store A D} {ref : RootRef Nat D} {m : Material}
+  {i n j k : Nat} {xs ys : List (Chunk V A)}
+
+/-- A failed installation has no directory answer. Pending includes an
+occupied but masked key and a fingerprint conflict. Neither supplies a
+recorded refusal stamp to the submitter. -/
+theorem unanswered_inquiry (answer : Option (Retained.Observation A))
+    (pending : ∀ p d, answer ≠ some (.original p d)) (later : List Unsettled) :
+    (answer.map Retained.Observation.settlement).getD .pending = .pending ∧
+    (Unsettled.dropped :: later).foldl afterSend .clean = .inDoubt := by
+  refine ⟨?_, doubt_absorbing later⟩
+  cases answer with
+  | none => rfl
+  | some observation =>
+    cases observation with
+    | original p d => exact False.elim (pending p d rfl)
+    | _ => rfl
+
+/-- The selected checkpoint has absorbed the request. Even if material
+replay fails, no continuation of this ordered history grants that slot.
+An actual retry answer takes its stamp from the opened directory. -/
+theorem Suffix.interrupted_retry (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (request : Retained.Request) (duration : Nat) (available caughtUp : Bool)
+    (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ events xs)
+    (same : request.slot = tx.request.slot) :
+    let opened := replay src read.view ys
+    let answer := opened.map (fun p => p.2.observe (.retry request) duration available caughtUp)
+    answer ≠ some .miss ∧
+    (∀ p d, answer = some (.original p d) →
+      request = tx.request ∧ p = tx.pos ∧ d = tx.decision ∧
+      ((opened.bind fun image => image.2.lookup request.slot).map fun entry =>
+        (entry.pos, entry.time)) = some (tx.pos, tx.time)) ∧
+    ∀ (future : List (Retained.Event A)) (turn : Retained.Turn A) (next : Retained.Tx A),
+      turn.request.slot = request.slot →
+      Retained.judge (future.foldl Retained.step (Retained.project (events (xs ++ ys)))) turn ≠
+        .append next := by
+  obtain ⟨_, noMiss, origin⟩ := tail.absorbed pub binding read prior folded request duration
+    available caughtUp tx member same
+  have included : Retained.Event.tx tx ∈ events (xs ++ ys) := by
+    rw [show events (xs ++ ys) = events xs ++ events ys by simp [events, List.flatten_append]]
+    exact List.mem_append.mpr (.inl member)
+  obtain ⟨body, held, _⟩ := absorbed_row _ (tail.run prior).journal.ordered tx included
+  dsimp only
+  refine ⟨noMiss, ?_, ?_⟩
+  · intro p d hit
+    obtain ⟨req, pos, decision⟩ := origin p d hit
+    refine ⟨req, pos, decision, ?_⟩
+    rw [(tail.installed pub binding read prior folded).2.1] at hit ⊢
+    cases installed : materialize src (xs ++ ys) with
+    | none => simp [installed] at hit
+    | some _ => simp [directory, same, held, keep]
+  · intro future turn next slot appended
+    obtain ⟨_, _, req, _, _, _, _, _, fresh⟩ := Retained.judge_append _ _ _ appended
+    have used := Retained.occupied_suffix (Retained.project (events (xs ++ ys))) tx.request.slot
+      future (by simp [held])
+    have vacant := fresh.1.2
+    rw [← req, slot, same] at vacant
+    cases row : (future.foldl Retained.step (Retained.project (events (xs ++ ys)))).rows tx.request.slot <;>
+      simp [row] at used vacant
+
+/-- A later successful order after cancellation has its own new occurrence.
+An intervening writer may have occupied the key since an earlier miss, so
+derive vacancy from the actual new order, never the previous inquiry. -/
+theorem new_order_after_interruption (es : List (Retained.Event A))
+    (legal : orderedEvents (Retained.project []) es)
+    (turn : Retained.Turn A) (tx : Retained.Tx A)
+    (made : Retained.judge (Retained.project es) turn = .append tx) :
+    tx.request = turn.request ∧ turn.predecessor.pos < tx.pos ∧ tx.time = turn.assigned ∧
+    (∀ old, Retained.Event.tx old ∈ es → tx.request.slot ≠ old.request.slot) ∧
+    (∀ future : List (Retained.Event A), ¬ Retained.admissible
+      (future.foldl Retained.step (Retained.step (Retained.project es) (.tx tx))) tx.request.slot) := by
+  obtain ⟨_, _, req, _, stamp, _, _, _, fresh⟩ := Retained.judge_append _ _ _ made
+  obtain ⟨_, _, _, _, _, afterHead⟩ := Retained.ordered_read _ _ _ made
+  refine ⟨req.symm, afterHead, stamp.symm, ?_, fun future => Retained.not_fresh_again _ tx future fresh.1⟩
+  intro old member same
+  obtain ⟨body, found, _⟩ := absorbed_row es legal old member
+  have vacant := fresh.1.2
+  simp [same, found] at vacant
+
+end RTDB.System.Multi.RecoveredImage

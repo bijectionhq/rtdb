@@ -1,3 +1,4 @@
+import Logkeeper.WriterPipeline
 import RTDB.Writer.Session
 
 namespace RTDB.Writer.Outcome
@@ -104,5 +105,66 @@ theorem committed_group_waits_for_apply_and_replies_once :
     let group : Group := ⟨4, 6, by decide⟩
     advance group (begin group) [.committed false 6, .committed true 5, .applied 5,
       .applied 6, .applied 7] = [.ack] := by decide
+
+/-- A session can see the first writer poll and the delivered reply, not the
+actor's later work. Only non-deciding attempts enter the retry prefix.
+A pre-poll stop never constructs the writer future. -/
+inductive Unsettled where
+  | beforePoll
+  | dropped
+  | returned (failure : Logkeeper.WriterPipeline.Failure)
+
+inductive Standing where
+  | clean | inDoubt
+  deriving DecidableEq
+
+def afterSend (prior : Standing) : Unsettled → Standing
+  | .beforePoll | .returned .definite => prior
+  | .dropped | .returned .unknown => .inDoubt
+
+theorem doubt_absorbing (later : List Unsettled) :
+    later.foldl afterSend .inDoubt = .inDoubt := by
+  induction later with
+  | nil => rfl
+  | cons attempt later ih =>
+    cases attempt with
+    | returned failure => cases failure <;> exact ih
+    | beforePoll | dropped => exact ih
+
+open Logkeeper.WriterPipeline (abandon observe worker_interrupted)
+
+/-- With no transaction receipt, even physical commit still needs apply.
+A waiting caller can use an explicit withdrawal for this send only. -/
+def withoutReceipt : Option Logkeeper.WriterPipeline.Outcome → Unsettled
+  | none => .dropped
+  | some .definite => .returned .definite
+  | some .unknown | some .committed => .returned .unknown
+
+theorem abandoned_send {width : Nat} (nonempty : width ≠ 0) (sent : List Nat)
+    (unsent : Nat) (later : List Unsettled) :
+    let claimed := (abandon none (width :: sent) unsent).head?
+    let queued := (abandon none [] (unsent + 1)).head?
+    (withoutReceipt (observe true claimed) :: later).foldl afterSend .clean = .inDoubt ∧
+    afterSend .clean (withoutReceipt (observe true queued)) = .clean ∧
+    afterSend .inDoubt (withoutReceipt (observe true queued)) = .inDoubt ∧
+    afterSend .clean (withoutReceipt (observe false claimed)) = .inDoubt ∧
+    afterSend .clean (withoutReceipt (observe false queued)) = .inDoubt ∧
+    afterSend .clean (withoutReceipt (observe true none)) = .inDoubt := by
+  obtain ⟨held, withdrawn, _, closed, _⟩ := worker_interrupted nonempty sent unsent
+  dsimp only
+  rw [held, withdrawn, closed]
+  exact ⟨doubt_absorbing later, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The queued actor can finish either way after the caller stops polling.
+An unpolled send did not enter the queue and preserves earlier doubt. -/
+theorem dropped_reply_pair (later : List Unsettled) :
+    let group : Group := ⟨4, 6, by decide⟩
+    advance group (begin group) [.committed true 6] = [.ack] ∧
+    advance group (begin group) [.refused true] = [.refused] ∧
+    afterSend .clean .beforePoll = .clean ∧
+    afterSend .inDoubt .beforePoll = .inDoubt ∧
+    (Unsettled.dropped :: .returned .definite :: later).foldl afterSend .clean = .inDoubt := by
+  dsimp only
+  exact ⟨by decide, by decide, rfl, rfl, doubt_absorbing later⟩
 
 end RTDB.Writer.Outcome

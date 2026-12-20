@@ -383,9 +383,9 @@ pub fn decode_status_refusal(status: &Status) -> Option<Refusal> {
     (refusal.reason.is_some() && refusal.effect() != Effect::Unspecified).then_some(refusal)
 }
 
-pub fn indeterminate_submit(error: &Anomaly) -> super::SubmitResult {
+pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult {
     super::SubmitResult::Refused {
-        recorded_at: None, reason: reason_for_anomaly(error), site: None, effect: RefusalEffect::MayHaveApplied,
+        recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied,
     }
 }
 

@@ -1989,3 +1989,67 @@ async fn release_ownership_transfers_at_enqueue_and_the_close_survives_takeover(
     assert_eq!(refused.code.name, "rtdb/pin-conflict");
     assert!(next.head().meta.pin("late").is_none());
 }
+
+#[tokio::test]
+async fn closing_the_fifo_before_and_after_handoff_has_different_retry_advice() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+    use rtdb_value::error::{OutcomeEffect, Retry};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let (input, mut queue) = mpsc::channel(1);
+    let actor = std::mem::replace(&mut writer.input, input);
+    let request = put(1, 1, "interrupted");
+    let lost = async {
+        let work = queue.recv().await.unwrap();
+        drop(work);
+        drop(queue);
+    };
+    let (reply, ()) = tokio::join!(writer.transact(request.clone()), lost);
+    let unknown = reply.unwrap_err();
+    assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+    assert_eq!(unknown.retry(), Retry::ResolveFirst);
+    assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(writer.transact(request.clone()).await.unwrap_err().code, crate::errors::WRITE_PIPELINE_CLOSED);
+    writer.input = actor;
+    assert!(!writer.transact(request).await.unwrap().replayed);
+}
+
+#[tokio::test]
+async fn dropping_a_queued_caller_does_not_withdraw_its_decision() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let (input, mut queue) = mpsc::channel(1);
+    let actor = std::mem::replace(&mut writer.input, input);
+    let request = put(1, 1, "queued");
+    let queued = tokio::select! {
+        work = queue.recv() => work.unwrap(),
+        reply = writer.transact(request.clone()) => panic!("reply before dequeue: {reply:?}"),
+    };
+    writer.input = actor;
+    writer.input.send(queued).await.unwrap();
+    let original = writer.tx_status(&request.key).await.unwrap();
+    let retry = writer.transact(request).await.unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry, original);
+}
+
+#[tokio::test]
+async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
+    use crate::{pipeline::{seat::{RecoveryCause, WriterMode}, tests::put}, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut database = cell.writer(DATABASE, 1).await;
+    let key = put(1, 1, "pending").key;
+    let miss = database.writes().tx_status(&key).await.unwrap_err();
+    assert_eq!(miss.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    database.seat.phase.set_mode(WriterMode::Recovering(RecoveryCause::Other));
+    let unavailable = database.writes().tx_status(&key).await.unwrap_err();
+    assert_ne!(unavailable.code, miss.code);
+    assert!(unavailable.prior_use_unknown());
+}

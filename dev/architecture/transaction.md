@@ -61,7 +61,18 @@ Coalescing appends arguments only to identical SQL, and any unclassified operati
 Resolution still binds against the writer-confirmed catalog and seals the claim at that cut.
 A session's transaction is one `rtdb_session::session::TxnState` value (`Idle | Reading | Writing | Failed`), swapped whole: a failed transaction is its own phase holding no reads or writes, there is no closed phase (`Session::close(self)` consumes the session; pgwire's `ProtocolSession::close(self)` consumes its frontend, and Flight's `ConnectionResource` and ffi's `SessionHandle` hold `Option<Session>`, taken on close), and only a writing transaction carries a client retry key, fixed before its first statement.
 Its commit reaches the writer under that typed `RetryIdentity` (or, without one, a `Session` bounded identity minted for the commit call), whose lifetime class and optional horizon are enforced by `rtdb_value::retry_identity::RetryIdentity`, through one call-local `rtdb_session::txn::Submitting` loop that resubmits after retryable non-deciding replies or in-doubt sends within `min(statement deadline, the key's horizon)`.
-Its `Standing` turns `InDoubt` at the first send of unknown fate and stays there for the call: a non-deciding reply or an unrecorded claim conflict answers only its own send, so only a recorded receipt or `KeyConflict` ends a commit from doubt, and every other end from doubt reports `MAY_HAVE_APPLIED` (`CompletionUnknown`, or the ending refusal marked by `Submitting::settle` with `prior_use_unknown`, which pgwire reports as `40003`).
+`Submitting::send` arms doubt before polling and restores the previous standing only when the writer returns a reply to classify.
+A dropped pending future leaves that doubt with the surviving caller.
+The session cannot observe the exact enqueue point inside the writer.
+`WriterHandle::order` can distinguish a closed queue from loss of the reply sender after ownership passes to the actor.
+A closed receiver leaves the actor free to publish.
+A recovering seat or fenced receipt refresh cannot turn its last local prefix into a current negative answer.
+After replacement, compare the original principal, anchor, key and fingerprint at the installed cut before attributing an answer.
+A replay carries the original basis and time even for a recorded refusal.
+A fresh append after an unanswered send dates only that new order.
+An unrecorded conflict answers only its own send.
+After a lost send, only a matching receipt or a definite key conflict resolved at the original anchor settles the operation.
+An undecided end keeps `MAY_HAVE_APPLIED` through `CompletionUnknown` or the original diagnostic with `prior_use_unknown`, which pgwire reports as `40003`.
 Native `Transact` and `TxStatus` (`rtdb.v1.RetryKey`), Data `Submit` and `PublicationTarget` (`rtdb.data.v1.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
 In canonical ledger bytes, `RetryIdentity::Perpetual` uses a leading `0x00` tag followed by 16 to 63 non-zero payload bytes (17 to 64 bytes total), while `RetryIdentity::Bounded` uses `(horizon_be | 0x80)` followed by 16 to 56 non-zero nonce bytes (24 to 64 bytes total).
 Untagged bytes with a leading byte in `0x01..=0x7F`, negative horizons, all-zero payloads or nonces, and out-of-range lengths are refused with `INVALID_RETRY_IDENTITY` instead of silently reading as perpetual.

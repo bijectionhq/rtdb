@@ -296,10 +296,9 @@ impl SubmittingMachine {
         Ok(())
     }
 
-    /// Transitions to `InDoubt` when a cancellation fires while a send is outstanding.
-    pub fn on_send_cancelled(&mut self) -> Anomaly {
-        self.standing = Standing::InDoubt;
-        self.finish_cancelled()
+    /// Arm before polling. Destruction of the send future runs no reply handler.
+    fn begin_send(&mut self) -> Standing {
+        std::mem::replace(&mut self.standing, Standing::InDoubt)
     }
 
     /// A reply that decided nothing under the key (overload, fenced epoch, lost seat, window pending): the send it
@@ -459,20 +458,18 @@ impl Submitting {
     pub async fn send<T, F: Future<Output = T>>(
         &mut self, cancellation: &CancellationToken, start: impl FnOnce() -> F,
     ) -> Result<T> {
-        let mut started = false;
         let reply = tokio::select! {
             biased;
             _ = cancellation.cancelled() => None,
             reply = async {
-                started = true;
-                start().await
+                let prior = self.machine.begin_send();
+                let reply = start().await;
+                // The caller classifies this reply synchronously before its next await.
+                self.machine.standing = prior;
+                reply
             } => Some(reply),
         };
-        match reply {
-            Some(reply) => Ok(reply),
-            None if started => Err(self.machine.on_send_cancelled()),
-            None => Err(self.machine.finish_cancelled()),
-        }
+        reply.ok_or_else(|| self.machine.finish_cancelled())
     }
 
     /// The call ends undecided with `error`, which reports the key's outcome unknown once any send's fate was unknown.
@@ -789,6 +786,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dropping_the_send_only_arms_doubt_after_first_poll() {
+        let clock = SteppingClock::new(0);
+        let key = SubmissionKey::Session(client_key(&[4; 16], Timestamp(1_000_000)));
+        let mut sub = Submitting::new(key, Timestamp(0), None, Monotonic::now(&clock));
+        let cancel = CancellationToken::new();
+        drop(sub.send(&cancel, std::future::pending::<()>));
+        assert_eq!(sub.standing(), Standing::Clean);
+        sub.send(&cancel, || std::future::ready(())).await.unwrap();
+        assert_eq!(sub.standing(), Standing::Clean);
+        {
+            let mut outstanding = std::pin::pin!(sub.send(&cancel, std::future::pending::<()>));
+            std::future::poll_fn(|cx| {
+                assert!(outstanding.as_mut().poll(cx).is_pending());
+                std::task::Poll::Ready(())
+            }).await;
+        }
+        assert_eq!(sub.standing(), Standing::InDoubt);
+        sub.send(&cancel, || std::future::ready(())).await.unwrap();
+        cancel.cancel();
+        let ended = sub.admit(&clock, &clock, &cancel).unwrap_err();
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
+    }
+
+    #[tokio::test]
     async fn a_cancel_while_a_send_is_outstanding_is_completion_unknown() {
         let key = SubmissionKey::Session(client_key(&[2; 16], Timestamp(1_000_000)));
         let mut sub = Submitting::new(key, Timestamp(0), None, Tick::from_std(tokio::time::Instant::now().into_std()));
@@ -880,7 +902,8 @@ mod tests {
                 match next_u64(&mut rng) % 10 {
                     // Cancelled while send is outstanding -> InDoubt + CompletionUnknown.
                     0 => {
-                        let err = machine.on_send_cancelled();
+                        machine.begin_send();
+                        let err = machine.finish_cancelled();
                         assert_eq!(machine.standing(), Standing::InDoubt);
                         assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
                         assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);

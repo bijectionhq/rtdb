@@ -62,7 +62,7 @@ impl WriteView<'_> {
     /// receipt that already carries it is unchanged.
     pub(super) async fn disclose_admission(&self, receipt: rtdb_tx::transact::Receipt) -> Result<rtdb_tx::transact::Receipt> {
         if receipt.admission.is_some() { return Ok(receipt); }
-        let admission = self.committed_admission(&receipt).await?;
+        let admission = self.committed_admission(&receipt).await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(rtdb_tx::transact::Receipt { admission, ..receipt })
     }
 

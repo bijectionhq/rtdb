@@ -4193,7 +4193,9 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     let undone = reason_for_anomaly(&stale);
     assert!(matches!(&undone, Reason::Undone(details) if details.cap.as_ref().is_some_and(|cut| cut.position == 8)));
     let answers = [
-        (Ok(indeterminate_submit(&stale)), undone.clone(), Effect::MayHaveApplied),
+        (Ok(indeterminate_submit(undone.clone())), undone.clone(), Effect::MayHaveApplied),
+        (Ok(indeterminate_submit(Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }))),
+            Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }), Effect::MayHaveApplied),
         (receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
             Reason::IncarnationChanged(Empty {}), Effect::MayHaveApplied),
         (receipt_submit(database, &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
@@ -4205,7 +4207,8 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         let answer = session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
         let Some(proto::submit_reply::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
         assert_eq!(refusal.effect(), effect);
-        assert_eq!(refusal.recorded_cut.is_some(), effect == Effect::NotApplied);
+        assert_eq!(refusal.recorded_cut.as_ref().map(|cut| (cut.database_id.clone(), cut.position, cut.time_micros)),
+            (effect == Effect::NotApplied).then(|| (request.database_id.clone(), 8, Some(40))));
         assert_eq!(refusal.reason, Some(reason));
     }
 

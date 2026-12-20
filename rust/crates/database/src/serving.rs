@@ -1913,8 +1913,13 @@ impl HostedDatabase {
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader))
-                .await.ok_or_else(interrupted)?
+            let mut started = false;
+            cancellation.run_until_cancelled(async {
+                started = true;
+                self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader).await
+            }).await.ok_or_else(|| {
+                if started { interrupted().with_prior_use_unknown() } else { interrupted() }
+            })?
         }).await
     }
 
@@ -1954,8 +1959,13 @@ impl HostedDatabase {
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader))
-                .await.ok_or_else(interrupted)?
+            let mut started = false;
+            cancellation.run_until_cancelled(async {
+                started = true;
+                self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await
+            }).await.ok_or_else(|| {
+                if started { interrupted().with_prior_use_unknown() } else { interrupted() }
+            })?
         }).await
     }
 
@@ -1982,7 +1992,7 @@ impl HostedDatabase {
     ) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.recover_adapter_receipt_at(key, anchor, fingerprint))
-                .await.ok_or_else(interrupted)?
+                .await.ok_or_else(|| interrupted().with_prior_use_unknown())?
         }).await
     }
 

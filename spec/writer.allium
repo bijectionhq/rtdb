@@ -558,6 +558,11 @@ rule GroupCommitQueuedWrites {
     -- The rest of its group is unaffected.
     -- On the single-owner writer a new typed decision may emit Decided { generation, position } only after publication of a speculative head containing the decision.
     -- A serial erase publishes that head only after its append and lineage ledger settlement, before any Decided for the erase.
+    -- Before FIFO handoff a closed queue refuses this attempt without offering its work.
+    -- After handoff loss of the reply sender reports CompletionUnknown for a transaction or terminal publication.
+    -- Losing the receiver cannot cancel an enqueued decision or establish how far its batch reached.
+    -- Recovery in progress or a fenced refresh prevents receipt status from using the old prefix as a current answer.
+    -- Only a selected-history UnknownTransaction without prior uncertainty projects to an empty lookup.
     -- Decided is advisory: a later terminal reply may report a withdrawal or an unknown outcome.
     -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.
     -- A recorded Submit or Publish outcome exposes its original commit version in the cut position, including on replay and in a reconstructed paged Publish reply.

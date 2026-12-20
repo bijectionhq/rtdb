@@ -189,10 +189,12 @@ impl WriteView<'_> {
             return Ok(None);
         }
         let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
-        let seal = self.original_home_frame(receipt.basis, self.cut_lsn(receipt.basis.version())?, lookup).await
+        let at = self.cut_lsn(receipt.basis.version()).map_err(Anomaly::with_prior_use_unknown)?;
+        let seal = self.original_home_frame(receipt.basis, at, lookup).await
             .map_err(Anomaly::with_prior_use_unknown)?;
         if !receipt.replayed && seal.is_none() {
-            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit's batch has no stored seal, so its writer cannot seal it"));
+            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit's batch has no stored seal, so its writer cannot seal it")
+                .with_prior_use_unknown());
         }
         Ok(seal)
     }

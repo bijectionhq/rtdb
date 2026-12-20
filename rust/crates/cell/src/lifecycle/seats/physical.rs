@@ -111,7 +111,7 @@ impl Seats {
         match result {
             Ok(receipt) if receipt.key == key => Ok(Some(receipt)),
             Ok(_) => Err(Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT, "Receipt identity changed")),
-            Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION => Ok(None),
+            Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION && !error.prior_use_unknown() => Ok(None),
             Err(error) => Err(error),
         }
     }

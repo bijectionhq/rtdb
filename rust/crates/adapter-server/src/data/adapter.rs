@@ -1269,14 +1269,20 @@ impl WriteCall {
                 epoch, principal, submit, seal, grant,
                 visibility, turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation,
             ).await;
+        use crate::protocol::status::{indeterminate_submit, reason_for_anomaly};
         let (receipt, exact) = match result {
             Ok(answer) => answer,
             Err(error) if error.prior_use_unknown() => {
-                return Ok(crate::protocol::status::indeterminate_submit(&error));
+                return Ok(indeterminate_submit(reason_for_anomaly(&error)));
             }
             Err(error) => return Err(refusal_of(&error)),
         };
-        let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
+        // Failure to disclose an ordered receipt cannot justify refusing a pin
+        // or stamping a new refusal at the current head.
+        let mut reply = match self.submit_receipt(writer.database, &receipt, exact, kind).await {
+            Ok(reply) => reply,
+            Err(reason) => return Ok(indeterminate_submit(reason)),
+        };
         self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;
         Ok(reply)
     }
@@ -1285,7 +1291,7 @@ impl WriteCall {
         &self, epoch: u64, principal: [u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, receipt: &rtdb_typed::submit::AdapterReceipt,
         within: Option<rtdb_typed::submit::HistoryWindow>, reserve_dedicated_turn_before: Option<Timestamp>, reply: &mut SubmitResult,
     ) -> Outcome<()> {
-        let (Some(requested), SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. }) =
+        let (Some(requested), SubmitResult::Refused { recorded_at: None, reason: Reason::AssertFailed(failed), .. }) =
             (reserve_dedicated_turn_before, reply)
         else {
             return Ok(());
