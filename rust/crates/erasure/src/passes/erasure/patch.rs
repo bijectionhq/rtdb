@@ -50,6 +50,22 @@ impl Replacement {
     }
 }
 
+/// A replacement carries forward unchanged sections. Only the difference is cleanup debt.
+pub(super) struct SectionKeys(BTreeSet<ObjectKey>);
+
+impl SectionKeys {
+    pub(super) fn of(file: &publication::File) -> Result<Self> {
+        file.sections.iter().map(|section| {
+            sealed_object(section.object.as_ref())?.map(|(key, _, _)| key)
+                .ok_or_else(|| corrupt("An index section has no sealed object"))
+        }).collect::<Result<_>>().map(Self)
+    }
+
+    pub(super) fn removed_by<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = ObjectKey> + 'a {
+        self.0.difference(&next.0).cloned()
+    }
+}
+
 /// What a patch holds: re-encoded data pages, read in place of the pages that name them, or a [`MetadataPatch`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PatchKind {
@@ -358,6 +374,27 @@ async fn footer_decoder(store: &UnitStore, key: &ObjectKey, length: u64) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cross_ring_cleanup_tracks_only_sections_dropped_at_each_successor() {
+        let section = |sequence| publication::IndexSection {
+            object: Some(publication::PhysicalObject {
+                name: Some(PhysicalObjectName { database_id: Uuid::from_u128(0x00000000_0000_4000_8000_000000000001), sequence }.history_name().into()),
+                sealed: rtdb_catalog::sealed_under(Some((UnitSeal {
+                    lineage: rtdb_keys::names::LineageId([1; 16]), keyring: [2; 16], object: 1,
+                }, 1))),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let keys = |sections| SectionKeys::of(&publication::File { sections, ..Default::default() });
+        let base = keys(vec![section(1), section(2)]).unwrap();
+        let first = keys(vec![section(2), section(3)]).unwrap();
+        let second = keys(vec![section(3)]).unwrap();
+        assert_eq!(base.removed_by(&first).collect::<BTreeSet<_>>(), keys(vec![section(1)]).unwrap().0);
+        assert_eq!(first.removed_by(&second).collect::<BTreeSet<_>>(), keys(vec![section(2)]).unwrap().0);
+        assert!(keys(vec![publication::IndexSection::default()]).is_err());
+    }
 
     #[test]
     fn a_metadata_only_rewrite_identifies_the_condemning_erase() {

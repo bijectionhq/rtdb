@@ -54,6 +54,25 @@ impl RingSwap {
         Ok(Self { edits, dependencies })
     }
 
+    /// Publish metadata before removing sections on other rings, even when two rings
+    /// each carry metadata and a section replaced by the other.
+    fn ordered(
+        by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>>, after_metadata: &BTreeSet<ObjectKey>,
+        written: &BTreeMap<ObjectKey, BTreeSet<ObjectKey>>,
+    ) -> Result<Vec<(KeyringId, Self)>> {
+        let mut publish = Vec::new();
+        let mut retire = Vec::new();
+        for (ring, edits) in by_ring {
+            let (later, now): (Vec<_>, Vec<_>) = edits.into_iter().partition(|edit| {
+                after_metadata.contains(&edit.object) && edit.change.successors().is_none()
+            });
+            if !now.is_empty() { publish.push((ring, Self::new(now, written)?)); }
+            if !later.is_empty() { retire.push((ring, Self::new(later, written)?)); }
+        }
+        publish.extend(retire);
+        Ok(publish)
+    }
+
     async fn confirm_dependencies(&self, store: &UnitStore) -> Result<()> {
         let mut observed = BTreeSet::new();
         for edit in &self.edits {
@@ -73,8 +92,7 @@ impl RingSwap {
 /// erase to its next pass.
 pub(super) const MOVED_REBUILDS: usize = 3;
 
-/// Maximum lifetime of an erase-job attempt's upload claims before collection may reconcile them against
-/// live keyrings (F13-6).
+/// Maximum send window. A closed generation may require longer claim retention (F13-6).
 const ERASE_ATTEMPT_LEASE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// Admission margin only. An admitted write may still land until its generation is closed.
@@ -129,12 +147,15 @@ impl PunctureIntent<'_> {
 /// One attempt's uploads, and whether the keyring-swap phase has handled per-ring settlement.
 struct Attempt {
     uploads: UploadTag,
+    /// A peer's higher closure floor can extend claim retention, never the time allowed to send.
+    send_deadline: WitnessedDeadline,
     /// Set once `erase` enters the keyring-swap loop, which settles landed, ambiguous, and unsent rings individually.
     swapped: bool,
 }
 
 enum SwapAttempt {
     Done(EraseOutcome),
+    MarginSpent,
     /// Definite pre-commit refusal (`!sends.preserves_doubt()`) because a target ring's closed swap floor
     /// already covers this attempt's generation. Carry the maximum closed floor observed across target rings
     /// so the next attempt picks a generation strictly above it.
@@ -152,6 +173,24 @@ impl ClosedSwap {
         if closed_through > self.closed_through {
             *self = Self { key: key(), closed_through };
         }
+    }
+
+    /// Probe the whole cohort before its first send and again on a raced closure.
+    /// A failed probe supplies no floor. Each CAS still checks its own ring.
+    async fn highest(
+        units: &UnitStore, targets: &[(KeyringId, RingSwap)], generation: NonZeroU64,
+    ) -> Option<Self> {
+        let mut highest: Option<Self> = None;
+        for (ring, swap) in targets {
+            let Some(edit) = swap.edits.first() else { continue };
+            let Ok(floor) = units.keys().swap_closed_through(*ring).await else { continue };
+            if floor < generation.get() { continue; }
+            match &mut highest {
+                Some(closed) => closed.observe(floor, || edit.object.to_string()),
+                None => highest = Some(Self { key: edit.object.to_string(), closed_through: floor }),
+            }
+        }
+        highest
     }
 
     fn refusal(self) -> Anomaly {
@@ -220,6 +259,7 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
         let mut closed_retries = 0;
+        let mut margin_retries = 0;
         Ok(loop {
             let now = self.time.witness_scope().await?;
             let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
@@ -227,20 +267,25 @@ impl<'a> EraseSwap<'a> {
             } else {
                 ERASE_ATTEMPT_LEASE
             };
-            let natural_lease = u64::try_from(WitnessedDeadline::after(now, lease_duration)?.as_micros())
+            let send_deadline = WitnessedDeadline::after(now, lease_duration)?;
+            let natural_lease = u64::try_from(send_deadline.as_micros())
                 .ok().filter(|deadline| *deadline > 0)
                 .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Invalid erase lease deadline"))?;
             let lease_until = self.above_closed.lease(natural_lease);
             let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
-            let mut attempt = Attempt { uploads, swapped: false };
+            let mut attempt = Attempt { uploads, send_deadline, swapped: false };
             let done = self.erase(erased, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
-            if done.is_err() && !attempt.swapped && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await {
+            if !matches!(done, Ok(SwapAttempt::Done(_))) && !attempt.swapped
+                && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await
+            {
                 // The claims that remain keep the uploads for collection, and hold the receipts they could falsify.
                 tracing::warn!(issuer = %erased.issuer, position = erased.position, code = %error.code.name,
                     "Could not discard the uploads of a failed erase attempt");
             }
             match done {
                 Ok(SwapAttempt::Done(outcome)) => break outcome,
+                Ok(SwapAttempt::MarginSpent) if margin_retries == 0 => margin_retries += 1,
+                Ok(SwapAttempt::MarginSpent) => return Err(lease_refusal()),
                 // A decided refusal with a typed floor, not contention: the same generation is refused again, so the
                 // next attempt leases strictly above the floor. Its own retry budget, so a lost successor race and a
                 // closed floor never starve each other.
@@ -251,6 +296,7 @@ impl<'a> EraseSwap<'a> {
                 Err(moved) if can_rebuild(&moved, rebuilds) => rebuilds += 1,
                 Err(error) => return Err(error),
             }
+            content.after_swap(self.storage);
         })
     }
 
@@ -268,7 +314,7 @@ impl<'a> EraseSwap<'a> {
             // Pending: the retirement has not settled in the recovery region yet. Nothing this call wrote is in doubt.
             KeyringRegions::Behind => Err(rtdb_blob::error::Error::KeyHomeBusy {
                 key: key(),
-                message: "The recovery region has not settled the erase keyring's retirement".into(),
+                message: "The recovery region has not settled the erase keyring revision".into(),
             }.into()),
             // Decided: the keyring is live, so its retirement lost to a concurrent write and the discard is retried.
             KeyringRegions::Live => Err(rtdb_blob::error::Error::KeyHomeConflict { key: key() }.into()),
@@ -437,7 +483,8 @@ impl<'a> EraseSwap<'a> {
         let tables = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(subjects);
         let scope = PunctureScope { outside_reached: plan.outside_reach(issuer, members, &subtree, &tables).await? };
-        // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
+        let mut prior_publishers = BTreeSet::<KeyringId>::new();
+        let mut after_metadata = BTreeSet::new();
         let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
         let mut replacements = BTreeMap::new();
         let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
@@ -461,11 +508,17 @@ impl<'a> EraseSwap<'a> {
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
                     let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
                     for original in originals.files() {
-                        for object in super::audit::ErasureAudit::over(self.storage).replaced_by(issuer, &original.descriptor).await? {
-                            if !scope.may_puncture(&object) || edits.contains_key(&object) { continue; }
+                        let prior = super::audit::ErasureAudit::over(self.storage).replaced_by(issuer, &original.descriptor).await?;
+                        for object in prior.objects {
+                            if !scope.may_puncture(&object) { continue; }
+                            if edits.contains_key(&object) {
+                                prior_publishers.extend(&prior.publishers);
+                                continue;
+                            }
                             match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
                                 Ok(_) => {
                                     let seal = self.storage.units().seal_of(&object).await?;
+                                    prior_publishers.extend(&prior.publishers);
                                     add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole));
                                 }
                                 Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
@@ -557,6 +610,7 @@ impl<'a> EraseSwap<'a> {
                 add_edit(&mut edits, metadata, metadata_seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture });
                 for (object, seal) in patch.derived {
                     if let Some(puncture) = whole(&object) {
+                        if seal.ring() != metadata_seal.ring() { after_metadata.insert(object.clone()); }
                         add_edit(&mut edits, object, seal, ObjectChange::Puncture(puncture));
                     }
                 }
@@ -564,15 +618,16 @@ impl<'a> EraseSwap<'a> {
                 outcome.index_sections += patch.sections;
             }
         }
+        for ring in prior_publishers {
+            self.require_ring_settled(ring, true).await?;
+        }
         for edit in edits.into_values() {
             outcome.punctured += usize::from(edit.punctures());
             by_ring.entry(edit.seal.ring()).or_default().push(edit);
         }
         let generation = NonZeroU64::new(attempt.uploads.lease_expires())
             .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "An erase swap requires a leased attempt"))?;
-        let ring_edits = by_ring.into_iter().map(|(ring, edits)| {
-            Ok((ring, RingSwap::new(edits, &replacements)?))
-        }).collect::<Result<Vec<_>>>()?;
+        let ring_edits = RingSwap::ordered(by_ring, &after_metadata, &replacements)?;
         drop(replacements);
         intent.record(generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;
         if !ring_edits.is_empty() {
@@ -588,17 +643,19 @@ impl<'a> EraseSwap<'a> {
                 return Err(rtdb_erase_ledger::retirement::erase_retired());
             }
         }
+        if ring_edits.len() > 1
+            && let Some(closed) = ClosedSwap::highest(self.storage.units(), &ring_edits, generation).await
+        {
+            return Ok(SwapAttempt::Closed(closed));
+        }
         attempt.swapped = true;
         let mut landed = BTreeSet::new();
         let mut ambiguous = BTreeSet::new();
         for (ring, swap) in &ring_edits {
-            let admission = self.time.witness_scope().await.and_then(|now| {
-                let minimum = WitnessedDeadline::after(now, SWAP_LEASE_MARGIN)?.as_micros();
-                admit_swap(generation.get(), minimum)
-            });
-            if let Err(error) = admission {
+            let admission = self.time.witness_scope().await.and_then(|now| admit_swap(attempt.send_deadline, now.upper()));
+            if !matches!(admission, Ok(SwapAdmission::Send)) {
                 self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
-                return Err(error);
+                return admission.map(|_| SwapAttempt::MarginSpent);
             }
             match self.storage.units().erase(*ring, generation, &swap.edits).await {
                 Ok(KeyringCommit::InStep | KeyringCommit::NoEdits) => {
@@ -608,18 +665,17 @@ impl<'a> EraseSwap<'a> {
                     // A fallback read can still miss the new successor. Retain its
                     // claim until collection can close and follow before probing reach.
                     ambiguous.insert(*ring);
+                    if !after_metadata.is_empty() && !swap.dependencies.is_empty()
+                        && let Err(error) = self.require_ring_settled(*ring, true).await
+                    {
+                        self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
+                        return Err(error);
+                    }
                 }
                 Err(rtdb_blob::error::Error::SwapGenerationClosed { key, closed_through }) => {
                     let mut closed = ClosedSwap { key, closed_through };
-                    for (other, targets) in &ring_edits {
-                        if other != ring && !landed.contains(other)
-                            && let Some(target) = targets.edits.first()
-                            && let Ok(floor) = self.storage.units().keys().swap_closed_through(*other).await
-                        {
-                            // A failed probe contributes no witness. Each later send
-                            // still faces the authoritative floor at its own ring.
-                            closed.observe(floor, || target.object.to_string());
-                        }
+                    if let Some(peer) = ClosedSwap::highest(self.storage.units(), &ring_edits, generation).await {
+                        closed.observe(peer.closed_through, || peer.key);
                     }
                     self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
                     return Ok(SwapAttempt::Closed(closed));
@@ -847,9 +903,23 @@ async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanu
     assert!(!retained.contains(&ObjectKey::new(name(4).to_string()).unwrap()));
 }
 
-fn admit_swap(expires: u64, minimum: i64) -> Result<()> {
-    if i64::try_from(expires).is_ok_and(|deadline| minimum < deadline) { return Ok(()); }
-    Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Erase upload lease cannot cover the swap"))
+#[derive(Debug, PartialEq, Eq)]
+enum SwapAdmission {
+    Send,
+    Rebuild,
+}
+
+fn lease_refusal() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Erase upload lease cannot cover the swap")
+}
+
+fn admit_swap(deadline: WitnessedDeadline, upper: Timestamp) -> Result<SwapAdmission> {
+    use rtdb_value::lapse::{arm, before};
+    if !before(deadline.as_timestamp(), upper) { return Err(lease_refusal()); }
+    let minimum = arm(upper, SWAP_LEASE_MARGIN).ok_or_else(|| {
+        Anomaly::from_code(rtdb_log::errors::DEADLINE_OVERFLOW, "The swap margin exceeds the timestamp range")
+    })?;
+    Ok(if before(deadline.as_timestamp(), minimum) { SwapAdmission::Send } else { SwapAdmission::Rebuild })
 }
 
 #[test]
@@ -873,10 +943,78 @@ async fn discard_refuses_a_ring_that_also_covers_another_unit() {
 
 #[test]
 fn swap_needs_a_strict_remaining_upload_margin() {
-    assert!(admit_swap(101, 100).is_ok());
-    assert!(admit_swap(100, 100).is_err());
-    assert!(admit_swap(99, 100).is_err());
-    assert!(admit_swap(u64::MAX, 100).is_err());
+    let margin = i64::try_from(SWAP_LEASE_MARGIN.as_micros()).unwrap();
+    let deadline = WitnessedDeadline::from_micros(margin + 100);
+    assert_eq!(admit_swap(deadline, Timestamp(99)).unwrap(), SwapAdmission::Send);
+    for upper in [100, 101, margin + 99] {
+        assert_eq!(admit_swap(deadline, Timestamp(upper)).unwrap(), SwapAdmission::Rebuild);
+    }
+    for upper in [margin + 100, margin + 101, i64::MAX] {
+        assert_eq!(admit_swap(deadline, Timestamp(upper)).unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
+    }
+    let overflow = admit_swap(WitnessedDeadline::from_micros(i64::MAX), Timestamp(i64::MAX - 1)).unwrap_err();
+    assert_eq!(overflow.code, rtdb_log::errors::DEADLINE_OVERFLOW);
+}
+
+#[test]
+fn cross_ring_retirements_follow_both_publications_even_for_cyclic_placement() {
+    let mut groups = BTreeMap::new();
+    let mut later = BTreeSet::new();
+    for ring in [1, 2] {
+        let seal = UnitSeal { lineage: rtdb_keys::names::LineageId([1; 16]), keyring: [ring; 16], object: 1 };
+        let section = ObjectKey::new(format!("~objects/a/section{ring}")).unwrap();
+        later.insert(section.clone());
+        let metadata = ObjectKey::new(format!("~objects/a/metadata{ring}")).unwrap();
+        let successor = Successor { patch: format!("data/test/patches/{ring}.meta"), page: 0, scope: [1; 16], segment: 1 };
+        let change = ObjectChange::Successors {
+            successors: NonEmptySuccessors::one(PageSuccessor { page: 0, successor, over: BTreeSet::new() }),
+            puncture: Some(LeafPuncture::Whole),
+        };
+        groups.insert(seal.ring(), vec![
+            ObjectErasure::puncture(section, UnitSeal { object: 2, ..seal }, LeafPuncture::Whole),
+            ObjectErasure { object: metadata, seal, change },
+        ]);
+    }
+    let written = [1, 2].into_iter().map(|ring| {
+        (ObjectKey::new(format!("data/test/patches/{ring}.meta")).unwrap(), BTreeSet::new())
+    }).collect();
+    let swaps = RingSwap::ordered(groups, &later, &written).unwrap();
+    assert_eq!(swaps.len(), 4);
+    assert!(swaps[..2].iter().all(|(_, swap)| swap.dependencies.len() == 1));
+    assert!(swaps[2..].iter().all(|(_, swap)| swap.dependencies.is_empty()));
+    assert_eq!(swaps[2..].iter().map(|(_, swap)| swap.edits[0].object.clone()).collect::<BTreeSet<_>>(), later);
+}
+
+#[tokio::test]
+async fn skewed_rings_rebuild_above_the_highest_floor_and_recheck_a_raced_close() {
+    let units = rtdb_unit_store::memory::writer();
+    let mut targets = Vec::new();
+    for (name, floor) in [("first", 9), ("second", 25), ("third", 18)] {
+        let keys = PublicationKeys::new(Arc::clone(units.keys()), rtdb_keys::names::LineageId([1; 16]));
+        let object = ObjectKey::new(format!("~objects/a/{name}")).unwrap();
+        let seal = keys.assign(&object).await.unwrap().seal;
+        keys.publish().await.unwrap();
+        assert!(units.keys().close_swaps(seal.ring(), NonZeroU64::new(floor).unwrap()).await.unwrap().is_some());
+        let edit = ObjectErasure::puncture(object, seal, LeafPuncture::page(0));
+        targets.push((seal.ring(), RingSwap::new(vec![edit], &BTreeMap::new()).unwrap()));
+    }
+    let mut job = SwapFloor::default();
+    let closed = ClosedSwap::highest(&units, &targets, NonZeroU64::new(10).unwrap()).await.unwrap();
+    assert_eq!(closed.key, "~objects/a/second");
+    job.advance(closed, 0).unwrap();
+    let generation = NonZeroU64::new(job.lease(11)).unwrap();
+    assert_eq!(generation.get(), 26);
+    assert!(ClosedSwap::highest(&units, &targets, generation).await.is_none());
+    let (ring, swap) = &targets[0];
+    units.erase(*ring, generation, &swap.edits).await.unwrap();
+    let (ring, swap) = &targets[1];
+    units.keys().close_swaps(*ring, generation).await.unwrap().unwrap();
+    assert!(matches!(units.erase(*ring, generation, &swap.edits).await,
+        Err(rtdb_blob::error::Error::SwapGenerationClosed { closed_through: 26, .. })));
+    job.advance(ClosedSwap::highest(&units, &targets, generation).await.unwrap(), 1).unwrap();
+    for (ring, swap) in &targets {
+        units.erase(*ring, NonZeroU64::new(job.lease(12)).unwrap(), &swap.edits).await.unwrap();
+    }
 }
 
 #[test]

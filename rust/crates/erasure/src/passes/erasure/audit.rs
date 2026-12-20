@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{
     SUCCESSOR_CHAIN, condemned_by, corrupt, data_key, data_object, sealed_object,
     content::FileContent,
-    patch::read_metadata_patch,
+    patch::{SectionKeys, read_metadata_patch},
     plan::{ErasePlan, Erased, Member, SourceCut, SourceCuts, in_subtree},
 };
 use crate::ErasureStorage;
@@ -144,8 +144,8 @@ impl<'a> ContentAudit<'a> {
 
     /// Forgets what the pass read before its keyring swap, the pages it cached included: a page that held a subject
     /// then may be punctured now. What it read clean stays clean, since an object never changes.
-    pub(super) fn after_swap(&mut self, buffers: Arc<BufferPool>) {
-        self.buffers = buffers;
+    pub(super) fn after_swap(&mut self, storage: &ErasureStorage) {
+        self.buffers = storage.unshared_buffers(storage.options().buffer_bytes);
         self.held.clear();
     }
 
@@ -232,6 +232,14 @@ fn value_bearing(file: &publication::File) -> bool {
 
 pub struct ErasureAudit<'a> {
     storage: &'a ErasureStorage,
+}
+
+/// A retry must follow the metadata revisions that made these objects obsolete
+/// before it can finish a puncture on a different ring.
+#[derive(Default)]
+pub(super) struct Replaced {
+    pub(super) objects: BTreeSet<ObjectKey>,
+    pub(super) publishers: BTreeSet<rtdb_keys::names::KeyringId>,
 }
 
 impl<'a> ErasureAudit<'a> {
@@ -359,7 +367,7 @@ impl<'a> ErasureAudit<'a> {
                             }
                         }
                         if !replaced.insert((key, file.meta.object.name)) || !content.charge() { continue; }
-                        for object in self.replaced_by(erased.issuer, descriptor).await? {
+                        for object in self.replaced_by(erased.issuer, descriptor).await?.objects {
                             if !scope.may_puncture(&object) || leftover.contains(&object) { continue; }
                             if !content.charge() { break; }
                             if let AuditVerdict::Unpunctured { object } = self.audit_puncture(object).await? {
@@ -398,19 +406,19 @@ impl<'a> ErasureAudit<'a> {
     /// successor recorded on the first page of its metadata and of each metadata a patch put in its place, in any scope
     /// and read fresh, each metadata object such a patch replaced and each derived object in the catalog built over the
     /// replaced [`OwnerView`] (X8''', X8'''').
-    pub(super) async fn replaced_by(&self, issuer: Uuid, file: &publication::File) -> Result<BTreeSet<ObjectKey>> {
-        let mut replaced = BTreeSet::new();
-        let base_metadata = sealed_object(file.metadata.as_ref())?.map(|(key, _, _)| key);
+    pub(super) async fn replaced_by(&self, issuer: Uuid, file: &publication::File) -> Result<Replaced> {
+        let mut replaced = Replaced::default();
         let base_data = sealed_object(file.data.as_ref())?.map(|(key, _, _)| key);
-        let mut pending: Vec<_> = sealed_object(file.metadata.as_ref())?
-            .map(|(key, seal, _)| (key, seal, base_data)).into_iter().collect();
+        let Some((key, seal, _)) = sealed_object(file.metadata.as_ref())? else { return Ok(replaced) };
+        let base_metadata = key.clone();
+        let mut pending = vec![(key, seal, base_data, SectionKeys::of(file)?)];
         let mut seen = BTreeSet::new();
-        while let Some((metadata, seal, data)) = pending.pop() {
+        while let Some((metadata, seal, data, sections)) = pending.pop() {
             if !seen.insert(metadata.clone()) { continue; }
             if seen.len() > SUCCESSOR_CHAIN * SUCCESSOR_CHAIN {
                 return Err(corrupt(format!("{} links more than {} metadata successors", file.trie_key(), SUCCESSOR_CHAIN * SUCCESSOR_CHAIN)));
             }
-            let replaced_view = if base_metadata.as_ref() == Some(&metadata) {
+            let replaced_view = if base_metadata == metadata {
                 OwnerView::Stored
             } else {
                 OwnerView::Patched { metadata_key: metadata.to_string() }
@@ -418,23 +426,26 @@ impl<'a> ErasureAudit<'a> {
             for successor in self.storage.units().keys().fresh_successors(&metadata, seal, 0).await? {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
                 let next = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
+                let next_sections = SectionKeys::of(&patch.file)?;
                 if let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer {
+                    replaced.publishers.insert(seal.ring());
+                    replaced.objects.extend(sections.removed_by(&next_sections));
                     if next.is_some() {
-                        replaced.insert(data.clone().ok_or_else(|| corrupt("A Parquet successor has no prior data"))?);
+                        replaced.objects.insert(data.clone().ok_or_else(|| corrupt("A Parquet successor has no prior data"))?);
                     }
-                    replaced.insert(metadata.clone());
+                    replaced.objects.insert(metadata.clone());
                     if replaced_view == OwnerView::Stored {
                         for object in file.unit_set.iter().chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)) {
-                            if let Some((key, _, _)) = sealed_object(Some(object))? { replaced.insert(key); }
+                            if let Some((key, _, _)) = sealed_object(Some(object))? { replaced.objects.insert(key); }
                         }
                     }
                     for artefact in file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view) {
                         if let Some((object, _, _)) = sealed_object(artefact.object.as_ref())? {
-                            replaced.insert(object);
+                            replaced.objects.insert(object);
                         }
                     }
                 }
-                pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal, next.or_else(|| data.clone()))));
+                pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal, next.or_else(|| data.clone()), next_sections)));
             }
         }
         Ok(replaced)

@@ -895,7 +895,7 @@ impl Collector {
                 incidents.push(incident);
             }
             if !outcome.reached.is_empty() {
-                content.after_swap(self.storage.unshared_buffers(self.storage.options().buffer_bytes));
+                content.after_swap(&self.storage);
                 let audit = match auditor.audit_erased_content(&erased, &family, &mut content).await {
                     Ok(audit) => {
                         content.checkpoint().await?;
