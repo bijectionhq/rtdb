@@ -1380,6 +1380,7 @@ async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance
         let (store, mut due) = runner(exec.clone());
         due.pool = pool.clone();
         assert!(Arc::ptr_eq(&due.promotions, &PROMOTIONS));
+        assert!(Arc::ptr_eq(&due.saturation, &SATURATION));
         due.capacity = scanners.clone();
         due.promotions = promotions.clone();
         for root in DueBucket::roots() {
@@ -1676,4 +1677,56 @@ fn interrupted_acquisition_gets_a_longer_turn_but_revocation_does_not_wait_for_t
         drop(held);
         assert_eq!(due.capacity.available_permits(), 1);
     });
+}
+
+#[tokio::test(start_paused = true)]
+async fn first_saturation_survives_release_but_never_shortens_the_listing_budget() {
+    let (_, mut due) = runner(Arc::new(MockExecutor::default()));
+    due.capacity = Arc::new(Semaphore::new(1));
+    due.promotions = Arc::new(Semaphore::new(1));
+    due.saturation = Arc::new(Notify::new());
+    let first = due.capacity.try_acquire().unwrap();
+    let mut pressure = Box::pin(due.pressure(1));
+    assert!(futures::poll!(&mut pressure).is_pending());
+    drop(first);
+    tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
+    assert!(futures::poll!(&mut pressure).is_pending());
+    tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
+    assert!(futures::poll!(&mut pressure).is_ready());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_short_delivery_burst_reaches_only_registered_scanners_even_between_samples() {
+    let (_, mut due) = runner(Arc::new(MockExecutor::default()));
+    due.capacity = Arc::new(Semaphore::new(1));
+    due.promotions = Arc::new(Semaphore::new(1));
+    due.saturation = Arc::new(Notify::new());
+    for pool in [&due.capacity, &due.promotions] {
+        let mut waiting = Box::pin(due.pressure(0));
+        let mut cancelled = Box::pin(due.pressure(0));
+        assert!(futures::poll!(&mut waiting).is_pending());
+        assert!(futures::poll!(&mut cancelled).is_pending());
+        tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
+        assert!(futures::poll!(&mut waiting).is_pending());
+        let last = pool.try_acquire().unwrap();
+        due.observe_delivery(pool);
+        drop(last);
+        drop(cancelled);
+        assert!(futures::poll!(&mut waiting).is_ready());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn promotion_burst_during_initial_scan_is_retained_for_every_waiter() {
+    let (_, mut due) = runner(Arc::new(MockExecutor::default()));
+    due.capacity = Arc::new(Semaphore::new(1));
+    due.promotions = Arc::new(Semaphore::new(1));
+    due.saturation = Arc::new(Notify::new());
+    let mut scans: Vec<_> = (0..PROCESS_LIMIT).map(|_| Box::pin(due.pressure(1))).collect();
+    for scan in &mut scans { assert!(futures::poll!(scan).is_pending()); }
+    drop(due.promotion_after_join(&mut None).await);
+    assert_eq!(due.promotions.available_permits(), 1);
+    for scan in &mut scans { assert!(futures::poll!(scan).is_pending()); }
+    tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
+    tokio::time::timeout(Duration::from_secs(1), futures::future::join_all(scans)).await.unwrap();
 }

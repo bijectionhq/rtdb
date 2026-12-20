@@ -2186,8 +2186,13 @@ entity DueShardTenure {
     -- Across all directors, at most 64 independent promotion permits cover running and unjoined children.
     -- A promoted fire retains the director, its promotion charge and any admitted wake, without retaining scanner capacity.
     -- One tenure timer spans initial acquisition, all pages, split and merge, and competing foreground traffic.
-    -- Start with one five-second interval and sample again every interval after expiry while both pools have free capacity.
-    -- On observed scanner or promotion saturation drop pending reconciliation and freeze the cache even before page one returns.
+    -- Register before the first capacity sample and retain the first zero observed for either pool through that tenure.
+    -- Broadcast to registered scanners on a scanner or promotion delivery observing zero remaining permits, even before a stale pop.
+    -- A later release cannot retract this observation and a replacement cannot inherit it.
+    -- Start with one five-second interval and never interrupt for pressure before the current listing budget expires.
+    -- After expiry service a retained or new observation on the next pressure poll and sample every interval for undelivered reservations.
+    -- A burst ending before any observation earns no service credit.
+    -- On pressure drop pending reconciliation and freeze the cache even before page one returns.
     -- Cancellation drops these local futures without a sweep and cannot recall an escaped mutation.
     -- Preserve an already selected batch through split interruption and recheck rank and generation before firing.
     -- Admit no new keys or topology work during the sweep and offer at most the frozen population, ending early if none ready.

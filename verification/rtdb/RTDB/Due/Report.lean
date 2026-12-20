@@ -849,6 +849,23 @@ theorem scanner_opportunity (target : Nat) (ahead tail polls : List Nat)
   obtain ⟨t, ht, rfl⟩ := List.mem_map.mp h
   exact survives t ht
 
+/-- Use a returned topology and the pre-review deque. Neither a permit
+nor a failed read identifies an eligible prefix. Count scanner deliveries
+against the target's position after filtering and appending arrivals. -/
+theorem directory_opportunity (target : Nat) (pending directory held polls : List Nat)
+    (rank : Nat → Bool) (cut : Nat → List Nat × List Nat × List Nat)
+    (review : Nat → (Nat → Bool) × List Nat)
+    (listed : target ∈ directory) (owns : rank target = true) (free : target ∉ held)
+    (enough : ∀ before after, refreshed pending directory held rank = before ++ target :: after →
+      before.length < polls.length)
+    (survives : ∀ t ∈ polls, (review t).1 target = true)
+    (paid : ∀ t ∈ polls, fifoBudget (cut t)) :
+    target ∈ nominations (refreshed pending directory held rank) (servicedReviews cut review polls) := by
+  have queued := (review_coverage pending directory held rank target).mpr ⟨listed, owns, free⟩
+  obtain ⟨before, after, eq⟩ := List.append_of_mem queued
+  rw [eq]
+  exact scanner_opportunity target before after polls cut review (enough before after eq) survives paid
+
 /-- The oldest registered wait, with no older queue ahead of it.
 The process ledger just before the last local drop is the independent
 population. Project its actual successor, including every other escaped
@@ -879,13 +896,12 @@ theorem scanner_after_drop (slots : List (Nat × List BucketEvent)) (ticket targ
     | nil => simp [h] at member
     | cons => simp only [List.length_cons]; omega
 
-/-- Observations at actual sleep completions in one tenure.
-Elapsed time is in five-second units from the first poll.
-The two samples count free scanner and promotion permits respectively.
-No page, notice, return or review restarts the pinned sleep. -/
-def scanPressure (extra : Nat) (samples : List (Nat × Nat × Nat)) : Bool :=
-  samples.any fun p =>
-    decide (min (extra + 1) 4294967295 ≤ p.1) && (p.2.1 == 0 || p.2.2 == 0)
+/-- The list contains the free counts actually observed for either pool
+during this registration, including broadcasts at delivery and direct
+samples. A zero survives subsequent releases. Elapsed counts five-second
+intervals at a serviced pressure poll, never at an unpolled deadline. -/
+def scanPressure (extra elapsed : Nat) (samples : List Nat) : Bool :=
+  decide (min (extra + 1) 4294967295 ≤ elapsed) && samples.contains 0
 
 /-- At the interrupted first summary the empty cache requires no batches.
 More generally, debit only batches actually back at the loop.
@@ -911,19 +927,18 @@ theorem pressure_handoff (slots : List (Nat × List BucketEvent)) (ticket target
     (tail arrivals : List Nat) (keep : Nat → Bool)
     (unique : (slots.map Prod.fst).Nodup) (bound : slots.length ≤ 64)
     (held : ticket ∈ slots.map Prod.fst) (eligible : keep target = true)
-    (extra elapsed spare cached : Nat) (samples : List (Nat × Nat × Nat))
-    (due : min (extra + 1) 4294967295 ≤ elapsed) (sample : (elapsed, 0, spare) ∈ samples)
+    (extra elapsed cached : Nat) (samples : List Nat)
+    (due : min (extra + 1) 4294967295 ≤ elapsed) (sample : 0 ∈ samples)
     (ready : Bool) (batches : List Nat) (child : Option Nat)
     (drained : ready = false ∨ cached ≤ batches.sum) :
-    let result := pressureResult (scanPressure extra samples) ready cached batches child
+    let result := pressureResult (scanPressure extra elapsed samples) ready cached batches child
     result = some child ∧ scannerCut slots ticket result none = slots ∧
     target ∈ nominations (target :: tail)
       (servicedReviews (fun _ => (slots.map Prod.fst, [ticket],
         (scannerCut slots ticket result (some ticket)).map Prod.fst)) (fun _ => (keep, arrivals)) [0]) := by
-  have expired : scanPressure extra samples = true := by
-    apply List.any_eq_true.mpr
-    exact ⟨(elapsed, 0, spare), sample, by simp [due]⟩
-  have result : pressureResult (scanPressure extra samples) ready cached batches child = some child := by
+  have expired : scanPressure extra elapsed samples = true := by
+    simp [scanPressure, due, sample]
+  have result : pressureResult (scanPressure extra elapsed samples) ready cached batches child = some child := by
     rcases drained with idle | paid
     · simp [pressureResult, expired, idle]
     · have empty : cached - batches.sum = 0 := by omega
@@ -932,9 +947,9 @@ theorem pressure_handoff (slots : List (Nat × List BucketEvent)) (ticket target
   simpa [result, scannerCut] using scanner_after_drop slots ticket target tail arrivals keep unique bound held eligible
 
 theorem pressure_interrupted (slots : List (Nat × List BucketEvent)) (ticket : Nat) :
-    scanPressure 0 [] = false ∧ scanPressure 1 [(1, 0, 0)] = false ∧
-    scanPressure 1 [(1, 0, 0), (2, 0, 64)] = true ∧
-    scanPressure 0 [(1, 64, 0)] = true ∧
+    scanPressure 0 1 [] = false ∧ scanPressure 1 1 [0, 64] = false ∧
+    scanPressure 1 2 [64, 0, 64] = true ∧
+    scanPressure 1 2 [64, 64] = false ∧
     scannerCut slots ticket (pressureResult true true 1 [] none) (some ticket) = slots ∧
     scannerCut slots ticket (some none) (some (ticket + 1)) = slots := by
   refine ⟨by decide, by decide, by decide, by decide, rfl, ?_⟩
@@ -1477,6 +1492,7 @@ theorem orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.ProtectionPa
       run.h (land+1) = { run.h land with primary := .retired })
     (actual : probe = some (land+1, s)) (later : land < s) (clean : (run.h s).damaged = false) :
     path.observations + 2 ≤ 2 * path.reached + 1 ∧ (run.h land).secondary ≠ .retired ∧
+      rev (run.h land).secondary ≤ run.lagLimit (land+1) ∧
       ∀ rows headAt candidate headRead registeredAndArmed issued,
         PrimarySource run domain id (land+1) probe rows headAt candidate headRead registeredAndArmed issued := by
   have admitted : path.pageAdmits id expected head (some (now, path.installedId)) = true := by
@@ -1486,12 +1502,57 @@ theorem orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.ProtectionPa
   have closed : (run.h (land+1)).primary = .retired := by
     rw [provider listed bounded admitted (Nat.le_trans order delayed) matchesBase]
   have lag := (late_delete_cuts run land (by rw [matchesBase]; exact base)).2.2
-  refine ⟨path.turn_bound, lag, ?_⟩
+  refine ⟨path.turn_bound, lag, run.lag_limit closed land lag, ?_⟩
   intro rows headAt candidate headRead registeredAndArmed issued
   refine .inl ⟨s, actual, ?_⟩
   by_cases settled : (run.h s).secondary = .retired
   · exact .inr ((observe_retired_iff_both_retired _).mpr ⟨clean, closed, settled⟩)
   · exact .inl ((observe_unsettled_iff_primary_only _).mpr ⟨clean, closed, settled⟩)
+
+/-- Charge actual scoped link deliveries before the final suffix. A timely
+authenticated answer fits selection only under measured scheduling slack.
+The final reread, dispatch, delivery and later probe remain distinct. -/
+theorem interrupted_orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.ProtectionPath)
+    (domain id expected head now read send land s : Nat)
+    (page : List (Nat × Nat)) (probe : Option (Nat × Nat))
+    (listed : (id, expected) ∈ page) (bounded : page.length ≤ 8)
+    (cursor listing overhead response : Nat)
+    (slack : 2 * overhead < 30000000000 - cursor - listing)
+    (timely : response ≤ Sweep.wave cursor listing)
+    (cuts : List (Option (Nat × Nat × Nat))) (depth misses : Nat)
+    (valid : depth < path.reached) (limited : path.missedLinks depth cuts ≤ misses)
+    (enough : path.reached - depth - 1 + misses ≤ cuts.length)
+    (kept :
+      let tail := Logkeeper.ProtocolBasis.ProtectionPath.restart id true
+        (cuts.foldl (Logkeeper.ProtocolBasis.ProtectionPath.installLink path) depth) path
+      Logkeeper.ProtocolBasis.ProtectionPath.survives id tail.1 tail.2 = true)
+    (older : expected < head)
+    (floor : path.resume head (head - 1) ≤ expected) (version : head ≤ now)
+    (order : read ≤ send) (delayed : send ≤ land)
+    (base : (run.h read).primary ≠ .retired)
+    (matchesBase : (run.h land).primary = (run.h read).primary)
+    (provider : cursor + listing + response + overhead < 30000000000 →
+      (id, expected) ∈ page → page.length ≤ 8 →
+      path.pageAdmits id expected head (some (now, path.installedId)) = true →
+      read ≤ land → (run.h land).primary = (run.h read).primary →
+      run.h (land+1) = { run.h land with primary := .retired })
+    (actual : probe = some (land+1, s)) (later : land < s) (clean : (run.h s).damaged = false) :
+    (Logkeeper.ProtocolBasis.ProtectionPath.restart id true
+      (cuts.foldl (Logkeeper.ProtocolBasis.ProtectionPath.installLink path) depth) path).2.reached = 1 ∧
+    path.observations + 2 ≤ 2 * path.reached + 1 ∧
+    (run.h land).secondary ≠ .retired ∧ rev (run.h land).secondary ≤ run.lagLimit (land+1) ∧
+      ∀ rows headAt candidate headRead registeredAndArmed issued,
+        PrimarySource run domain id (land+1) probe rows headAt candidate headRead registeredAndArmed issued := by
+  have window := (Sweep.inspection_window cursor listing overhead slack).1
+  have fits : cursor + listing + response + overhead < 30000000000 := by omega
+  obtain ⟨projected, _, _, last⟩ :=
+    Logkeeper.ProtocolBasis.ProtectionPath.finite_interference id path cuts valid limited
+  have finalLink := last enough
+  have unnamed : path.names id = false := by
+    simpa using projected.symm.trans kept
+  exact ⟨finalLink, orphan_delivery run path domain id expected head now read send land s
+    page probe listed bounded unnamed older floor version order delayed base matchesBase
+    (provider fits) actual later clean⟩
 
 theorem stale_or_unarmed (id pool d v ceiling hot first fresh : Nat)
     (protectedIds spent : List Nat) (registered arm : Option Nat)
@@ -1597,7 +1658,9 @@ Claim admission and provider reads are separate external events.
 The returned probe prefix is independent of the follow call log.
 Use chronological scanner wait cuts for distinct acquisitions of this
 director, including stale skips. At each cut retain the net FIFO review
-since the last pop.
+since the last pop. Directory records the returned buckets, held keys
+and rank at the successful review underlying this batch. A missing
+answer cannot start this argument, even with FIFO room.
 A blocked poll can keep its charge through every review.
 A transferred standby retains a separate charge until release.
 The branch from an available offer to a claim and observed read still
@@ -1608,10 +1671,11 @@ def CollectionWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
     (history : Nat → Nat → List DemandEvent)
     (listed : Nat → List (List Nat)) (ready : Nat → List Nat) (armed : Nat → Nat → Prop) (head : Nat → Head)
     (events batch : Nat → List BucketEvent) (director : Nat → List Nat × List Nat)
+    (directory : Nat → Option (List Nat × List Nat × (Nat → Bool)))
     (scanner : Nat → List Nat × List Nat × List Nat) (review : Nat → (Nat → Bool) × List Nat)
     (promotion : Nat → Nat → Option (List Nat × List Nat × List Nat))
     (stop : Nat → BatchStop) (fired : Nat → Option (Nat × Nat × Nat)) (start finish : Nat) : Prop :=
-  ∃ (turn shard : Nat) (prior tail polls earlier rest wrapped : List Nat) (read : Nat),
+  ∃ (turn shard discovery : Nat) (pending buckets held polls earlier rest wrapped : List Nat) (owns : Nat → Bool) (read : Nat),
     start ≤ turn ∧ turn ≤ read ∧
     ((∀ u, start ≤ u → u ≤ turn → armed db u) ∨ ∃ (sweep opened : Nat) (ids : List Nat),
       start ≤ sweep ∧ sweep ≤ opened ∧ opened ≤ turn ∧
@@ -1619,9 +1683,11 @@ def CollectionWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
       (∀ d, (demandState (history sweep d)).marker ≠ none → d ∈ (listed sweep).flatten) ∧
       (∀ page ∈ listed sweep, page.length ≤ 16) ∧ row db opened = some ids ∧ key.path ∈ ids ∧
       (∀ page ∈ listed sweep, db ∈ restoreCollect page (fun d => row d opened) → armed db turn)) ∧
-    director turn = (prior ++ shard :: tail, polls) ∧ polls.Pairwise (· < ·) ∧
-    (∀ t ∈ polls, start ≤ t ∧ t ≤ turn) ∧
-    prior.length < polls.length ∧ (∀ t ∈ polls, (review t).1 shard = true) ∧
+    director turn = (pending, polls) ∧ directory discovery = some (buckets, held, owns) ∧
+    shard ∈ buckets ∧ owns shard = true ∧ shard ∉ held ∧ polls.Pairwise (· < ·) ∧
+    (∀ t ∈ polls, start ≤ t ∧ discovery ≤ t ∧ t ≤ turn) ∧
+    (∀ before after, refreshed pending buckets held owns = before ++ shard :: after →
+      before.length < polls.length) ∧ (∀ t ∈ polls, (review t).1 shard = true) ∧
     (∀ t ∈ polls, fifoBudget (scanner t)) ∧
     (armed db turn → ready turn = (earlier ++ db :: rest) ++ wrapped) ∧
     earlier.length < 64 ∧
@@ -1632,7 +1698,7 @@ def CollectionWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
     freshOffers (batch turn) ((events turn).foldl bucketStep []) ∧
     (∀ k ∈ earlier, k ∈ offeredKeys (batch turn) → releasedAt (batch turn) k = none →
       ∃ cut, promotion turn k = some cut ∧ fifoBudget cut) ∧
-    (shard ∈ nominations (director turn).1 (servicedReviews scanner review (director turn).2) →
+    (shard ∈ nominations (refreshed pending buckets held owns) (servicedReviews scanner review polls) →
       db ∈ (ready turn).take 64 → db ∉ (events turn).foldl bucketStep [] →
       offeredKeys (batch turn) = (ready turn).take (offeredKeys (batch turn)).length ∧
       stopMatches (batch turn) (ready turn) ((events turn).foldl bucketStep []) (promotion turn) (stop turn)) ∧
@@ -1649,14 +1715,15 @@ theorem CollectionWindow.scan {runs : Nat → Address → Run} {db start finish 
     {history : Nat → Nat → List DemandEvent}
     {listed : Nat → List (List Nat)} {ready : Nat → List Nat} {armed : Nat → Nat → Prop} {head : Nat → Head}
     {events batch : Nat → List BucketEvent} {director : Nat → List Nat × List Nat}
+    {directory : Nat → Option (List Nat × List Nat × (Nat → Bool))}
     {scanner : Nat → List Nat × List Nat × List Nat} {review : Nat → (Nat → Bool) × List Nat}
     {promotion : Nat → Nat → Option (List Nat × List Nat × List Nat)}
     {stop : Nat → BatchStop} {fired : Nat → Option (Nat × Nat × Nat)}
     (window : CollectionWindow runs db key row samples calls polled history listed ready armed head events batch
-      director scanner review promotion stop fired start finish) :
+      director directory scanner review promotion stop fired start finish) :
     LeaseScan runs db key row samples calls polled start finish := by
-  obtain ⟨turn, shard, prior, tail, polls, earlier, rest, wrapped, read,
-    later, opened, wake, queue, _, _, enough, survives, budgets, rank, room, unique, free, paid, fresh, reserve, service, survived, claim,
+  obtain ⟨turn, shard, discovery, pending, buckets, held, polls, earlier, rest, wrapped, owns, read,
+    later, opened, wake, _, _, found, ranked, unheld, _, _, enough, survives, budgets, rank, room, unique, free, paid, fresh, reserve, service, survived, claim,
     evidence, port⟩ := window
   have standing : armed db turn := by
     rcases wake with held | ⟨sweep, atRead, ids, _, _, _, registered, faithful,
@@ -1666,11 +1733,12 @@ theorem CollectionWindow.scan {runs : Nat → Address → Run} {db start finish 
       indexed_restored (listed sweep) db key.path (fun d => row d atRead) ids (history sweep)
         registered faithful width returned member
     exact arm page (by rw [chain]; simp) nominated
-  have grant := scanner_opportunity shard prior tail polls scanner review enough survives budgets
+  have grant := directory_opportunity shard pending buckets held polls owns scanner review
+    found ranked unheld enough survives budgets
   obtain ⟨_, promote, available, offer, _, quiet⟩ :=
     collection_release_budget (events turn) (batch turn) earlier rest wrapped db (head turn)
       room (promotion turn) fresh reserve unique free paid
-  rw [queue, rank standing] at service
+  rw [rank standing] at service
   obtain ⟨ordered, observed⟩ := service grant offer available
   have polledKey := serial_offer (batch turn) earlier rest wrapped ((events turn).foldl bucketStep [])
     db (promotion turn) (stop turn) room ordered observed paid promote

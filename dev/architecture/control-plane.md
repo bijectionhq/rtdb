@@ -815,8 +815,16 @@ A queued acquisition survives unrelated review and join events, but cancellation
 
 One pinned sleep in `run_bucket` spans the tenure including the initial summary, page continuations, splits and merges.
 The first budget is five seconds.
-At expiry and every five seconds thereafter a sample of zero free scanners or promotions starts rotation.
-This includes permits reserved for waiters and can rotate workers even without contention.
+Each scanner registers one waiter before sampling both pools.
+A delivery that observes zero remaining scanner or promotion permits broadcasts to current registrations, including on a stale scanner pop.
+An initial zero or a broadcast survives release until the first serviced pressure poll after the budget expires.
+Once the budget expires, a broadcast can also wake a scanner between periodic samples.
+A reservation may precede delivery, so the scanner samples again at expiry and every five seconds while waiting.
+A burst that disappears before any observation is invisible.
+Compare two tenures with free capacity at both periodic samples, only one of which saw the last promotion delivered and released in between.
+Only that tenure freezes on account of the burst.
+The signal neither accumulates a backlog nor crosses reacquisition.
+The process keeps at most 64 registrations and broadcasts to at most 64 waiters, with no extra tasks or permits.
 The biased selects prefer cancellation and pressure over more page work, even under continuous notices.
 Cancellation drops pending reconciliation immediately on the next serviced poll.
 Pressure drops it and freezes the cache, preserving an already selected batch across a split timeout.
@@ -893,6 +901,28 @@ Only matching authoritative evidence can distinguish those outcomes, independent
 A maintenance permit wait yields at the escalation ceiling and loses its place, so repeated saturation need not admit the writer.
 Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.
 The current writer flushes and replans under tenure, while pool-level Collect can follow an existing key decision without any writer slot.
+
+For one registered segment, `Repair.CollectionWindow.scan` starts with the pre-review deque and the returned directory, rank and held set.
+A directory acquisition, each scanner acquisition and each required promotion separately need at least max(0, n − 63) distinct older departures out of n earlier charges and waits, plus FIFO service.
+Directory room alone supplies no read, and a successful review alone supplies no page.
+After b + 1 eligible local deliveries and a sufficient listing tenure, a batch with p earlier calls and h inherited calls needs max(0, p + h − 1) matching releases plus any required promotion, continuing rank and serviced polls.
+A matching claim CAS and continued lease can then admit `NodePoolDueWork::collect`.
+The keeper wake and regional follow are independent, including when the wake is refused.
+Only an actual follow poll enters the provider budget in `joint_retirement_progress`.
+After a primary installation at P, each disjoint serviced interval that still leaves lag must either spend a loss or strictly increase the secondary revision.
+More intervals than losses plus `Run.lagLimit P` minus the initial lagging revision force closure under the provider and healing premises.
+A caller still needs a clean matching read pair after the required barrier, then the ordinary lease and generation checks.
+An answer lost after the final CAS need not become visible.
+
+The independent orphan route in `Repair.interrupted_orphan_delivery` never substitutes for writer authority.
+For Logkeeper's eight I/O permits a surviving ticket with n predecessors needs max(0, n − 7) distinct older departures and a repoll.
+After cursor and raw listing time, a yielding inspection gets half the remaining 30-second budget rounded down to nanoseconds, capped at 15 seconds.
+A timely authenticated answer fits when twice the overhead is strictly below that remainder.
+For H reachable identities, d saved links and at most m misses, H − d − 1 + m scoped link cuts leave one identity by `ProtectionPath.finite_interference`.
+Count a landed link once even on reply loss.
+Repeated loss before installation, scope changes or a never-returning final poll can defeat completion.
+The last suffix, full protection check, current installed head, dispatch and provider evaluation are separate from that count.
+Neither scanner pressure nor a cursor grants a delete.
 
 A hosted residual sweep registers each name then awaits Collect admission before the destructive call.
 An arm racing a live claim sets its re-arm bit.

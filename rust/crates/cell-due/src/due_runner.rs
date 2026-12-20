@@ -469,6 +469,7 @@ pub struct DueRunner {
     director: Arc<Semaphore>,
     capacity: Arc<Semaphore>,
     promotions: Arc<Semaphore>,
+    saturation: Arc<Notify>,
     in_memory: Mutex<InMemoryItems>,
     notice: Arc<Notify>,
     failures: TimerFailureCounters,
@@ -481,6 +482,7 @@ static DIRECTORY_READS: Semaphore = Semaphore::const_new(PROCESS_LIMIT);
 static WORKERS: std::sync::LazyLock<Arc<Semaphore>> =
     std::sync::LazyLock::new(|| Arc::new(Semaphore::new(PROCESS_LIMIT)));
 
+static SATURATION: std::sync::LazyLock<Arc<Notify>> = std::sync::LazyLock::new(|| Arc::new(Notify::new()));
 static PROMOTIONS: std::sync::LazyLock<Arc<Semaphore>> =
     std::sync::LazyLock::new(|| Arc::new(Semaphore::new(PROCESS_LIMIT)));
 
@@ -556,6 +558,7 @@ impl DueRunner {
             director: Arc::new(Semaphore::new(1)),
             capacity: Arc::clone(&WORKERS),
             promotions: Arc::clone(&PROMOTIONS),
+            saturation: Arc::clone(&SATURATION),
             in_memory: Mutex::new(InMemoryItems::default()),
             notice: Arc::new(Notify::new()),
             failures: TimerFailureCounters::default(),
@@ -743,6 +746,7 @@ impl DueRunner {
                 }
                 () = Standby::reap(&mut parked) => (),
                 Some(slot) = admission.next(), if !admission.is_empty() => {
+                    self.observe_delivery(&self.capacity);
                     let (shard, split): (DueBucket, bool) = pending.pop_front().expect("pending admission");
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                     if !self.ownership.owns(&shard.rank_key(&self.pool), now) { continue; }

@@ -42,12 +42,28 @@ impl DueRunner {
         (shard, rotation, standby, lease)
     }
 
-    /// One deadline across all pages, notices and topology calls. A surviving
-    /// FIFO waiter keeps the semaphore saturated until a permit is assigned.
-    async fn pressure(&self, extra_intervals: u32) {
+    pub(super) fn observe_delivery(&self, pool: &Semaphore) {
+        if pool.available_permits() == 0 {
+            self.saturation.notify_waiters();
+        }
+    }
+
+    /// Register before sampling so even a short observed burst survives the
+    /// initial listing budget. A later tenure starts with a fresh registration.
+    pub(super) async fn pressure(&self, extra_intervals: u32) {
+        let burst = self.saturation.notified();
+        tokio::pin!(burst);
+        burst.as_mut().enable();
+        let full = || self.capacity.available_permits() == 0 || self.promotions.available_permits() == 0;
+        let initially_full = full();
         tokio::time::sleep(BUCKET_REVIEW_EVERY * extra_intervals.saturating_add(1)).await;
-        while self.capacity.available_permits() != 0 && self.promotions.available_permits() != 0 {
-            tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
+        // A reservation can exhaust capacity before its recipient is polled.
+        while !initially_full && !full() {
+            tokio::select! {
+                biased;
+                () = &mut burst => return,
+                () = tokio::time::sleep(BUCKET_REVIEW_EVERY) => (),
+            }
         }
     }
 
@@ -61,7 +77,9 @@ impl DueRunner {
         } else {
             self.monotonic.sleep(BUCKET_REVIEW_EVERY).await;
         }
-        Arc::new(Arc::clone(&self.promotions).acquire_owned().await.expect("promotion capacity open"))
+        let charge = Arc::clone(&self.promotions).acquire_owned().await.expect("promotion capacity open");
+        self.observe_delivery(&self.promotions);
+        Arc::new(charge)
     }
 
     /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::repair_page`] publishes what its
