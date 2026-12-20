@@ -33,6 +33,12 @@ pub(crate) struct StoredReceipt {
 }
 
 impl StoredReceipt {
+    /// Abandon still needs the exact held manifest. This answers only
+    /// whether the recorded decision could have consumed that stock.
+    pub(super) fn consumed_publication(&self) -> bool {
+        self.publication_intent.is_some() && !matches!(&self.receipt.outcome, Outcome::Refused { .. })
+    }
+
     /// The row a replayed record writes, its publication intent derived from the record's canonical request.
     pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Result<Self> {
         let publication_intent = if receipt.adapter.is_some() {
@@ -290,6 +296,19 @@ pub fn require_retained_staging_release(
     Ok(())
 }
 
+/// Carry the very receipt compared by the judge into replay. Only a
+/// completed lookup can expose Proceed. Missing reads take precedence in lookup.
+pub(super) fn publication_step(row: Option<Retained<&StoredReceipt>>, intent: [u8; 32]) -> ReceiptStep<&Receipt> {
+    decide_receipt(match row {
+        None => ReceiptState::Absent,
+        Some(Retained::Body(stored)) => ReceiptState::Comparable {
+            fingerprint_matches: stored.publication_intent == Some(intent), recorded: &stored.receipt,
+        },
+        Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },
+        Some(Retained::Expired { .. }) => ReceiptState::Expired,
+    })
+}
+
 fn expired_publication() -> Anomaly {
     let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired);
     Anomaly::from_code(kind.code(), "The retained publication key expired")
@@ -321,7 +340,7 @@ impl TransactState {
             // A redacted row hides whether it recorded a refusal, so it never releases held stock.
             let stored = retained.body()?;
             // An inline Submit of the key consumed no staged part.
-            if matches!(&stored.receipt.outcome, Outcome::Refused { .. }) || stored.publication_intent.is_none() { return Ok(()); }
+            if !stored.consumed_publication() { return Ok(()); }
             let meta = &self.head().meta;
             let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
             if let Retained::Expired { .. } = Retained::Body(&stored).at_floor(key, retention, meta.effective_retry_floor()) { return Err(expired_publication()); }
@@ -335,22 +354,16 @@ impl TransactState {
         use rtdb_typed::submit::{Evidence, Refusal};
 
         lookup(set, self.head(), self.record_facts(), |reads| {
-            let Some(retained) = find_receipt(reads, key, None)? else { return Ok(None); };
+            let retained = find_receipt(reads, key, None)?;
             let meta = &self.head().meta;
             let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            let step = decide_receipt(match retained.as_ref().at_floor(key, retention, meta.effective_retry_floor()) {
-                Retained::Body(stored) => ReceiptState::Comparable {
-                    fingerprint_matches: stored.publication_intent == Some(intent), recorded: (),
-                },
-                Retained::Redacted { position, .. } => ReceiptState::Redacted { position },
-                Retained::Expired { .. } => ReceiptState::Expired,
-            });
-            let refusal = match step {
-                ReceiptStep::Replay(()) => return Ok(Some(replay(&retained.body()?.receipt))),
+            let row = retained.as_ref().map(|row| row.as_ref().at_floor(key, retention, meta.effective_retry_floor()));
+            let refusal = match publication_step(row, intent) {
+                ReceiptStep::Proceed => return Ok(None),
+                ReceiptStep::Replay(original) => return Ok(Some(replay(original))),
                 ReceiptStep::KeyConflict => Refusal::KeyConflict,
                 ReceiptStep::KeyExpired => Refusal::KeyExpired,
                 ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(position) },
-                ReceiptStep::Proceed => return Err(invalid_record()),
             };
             Ok(Some(answer(key, self.head().cut(), Evidence::Unrecorded(refusal))))
         })

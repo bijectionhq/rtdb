@@ -1304,7 +1304,7 @@ def compareBody (q : Query) (tx : Tx A) : Observation A :=
   | .retry r => if r = tx.request then .original tx.pos tx.decision else .conflict
   | .publish _ intent =>
     match tx.request.intent with
-    | none => .unverifiable tx.pos
+    | none => if tx.request.manifest.isSome then .unverifiable tx.pos else .conflict
     | some original => if original = intent then .original tx.pos tx.decision else .conflict
 
 /-- Availability here is the ability to read the row, after selecting a
@@ -1472,9 +1472,17 @@ theorem an_unopened_frame_refuses_the_recovery {V : Type} (root : State A)
 theorem a_decoded_non_owner_frame_does_not_refuse {V : Type} (root : State A) (f : Framed V) :
     installed root (fun _ => some []) [f] = some root := rfl
 
-theorem missing_intent (tx : Tx A) (intent : Digest) (missing : tx.request.intent = none) :
+/-- The typed producer unzips manifest and intent together. A known
+inline body conflicts. An incomplete Publish cannot prove a mismatch. -/
+theorem inline_conflict (tx : Tx A) (intent : Digest) (inline : tx.request.manifest = none)
+    (missing : tx.request.intent = none) :
+    compareBody (.publish tx.request.slot intent) tx = .conflict := by
+  simp [compareBody, inline, missing]
+
+theorem missing_intent (tx : Tx A) (intent : Digest) (missing : tx.request.intent = none)
+    (staged : tx.request.manifest.isSome = true) :
     compareBody (.publish tx.request.slot intent) tx = .unverifiable tx.pos := by
-  simp [compareBody, missing]
+  simp [compareBody, missing, staged]
 
 theorem different_slot (s : State A) (tx : Tx A) (other : Slot) (ne : other ≠ tx.request.slot) :
     (step s (.tx tx)).rows other = s.rows other := by

@@ -174,6 +174,30 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
 }
 
 #[test]
+fn the_same_publish_conflict_can_leave_different_stock_obligations() {
+    use super::receipts::{Retained, publication_step};
+    use rtdb_typed::judge::judge_step::ReceiptStep;
+
+    let mut row = stored(b"same-key");
+    row.receipt_namespace = None;
+    let intent = [2; 32];
+    assert_eq!(publication_step(None, intent), ReceiptStep::Proceed);
+    assert_eq!(publication_step(Some(Retained::Body(&row)), intent), ReceiptStep::KeyConflict);
+    assert!(!row.consumed_publication());
+
+    row.publication_intent = Some([1; 32]);
+    assert_eq!(publication_step(Some(Retained::Body(&row)), intent), ReceiptStep::KeyConflict);
+    assert!(row.consumed_publication());
+    row.receipt.outcome = Outcome::Refused { error: invalid_record() };
+    assert!(!row.consumed_publication());
+    assert_eq!(publication_step(Some(Retained::Body(&row)), [1; 32]), ReceiptStep::Replay(&row.receipt));
+
+    let undone = Retained::Redacted { position: 3, system_time: Timestamp(30) };
+    assert_eq!(publication_step(Some(undone), intent), ReceiptStep::RetryUnverifiable { position: 3 });
+    assert_eq!(publication_step(Some(Retained::Expired { horizon: Timestamp(130) }), intent), ReceiptStep::KeyExpired);
+}
+
+#[test]
 fn frozen_fence_families_keep_their_descriptor_ids() {
     use rtdb_fold_persisted::history::{FenceEdits, FenceFloors};
     use rtdb_value::schema::Schema;

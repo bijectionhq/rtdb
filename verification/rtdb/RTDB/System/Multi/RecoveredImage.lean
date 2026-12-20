@@ -489,6 +489,74 @@ theorem admission_by_retry (x y : Retained.State A) (duration : Nat) :
     rw [← permits_iff_miss _ tx, ← permits_iff_miss _ tx, directory_permits, directory_permits] at same
     exact same
 
+/-- Only the receipt side of Abandon at a readable predecessor. The
+writer must independently match the held manifest. A bounded lapse or
+hidden body cannot authorize release. Perpetual answer lapse alone
+does not make a recorded refusal consume stock. -/
+def Directory.unconsumed (d : Directory A) (k : Retained.Slot) : Bool :=
+  if Retained.reached d.floor k.horizon then false else
+  match d.lookup k with
+  | none => true
+  | some row =>
+    match row.body with
+    | none => false
+    | some body =>
+      match body.decision with
+      | .refused _ | .sourcesRetired => true
+      | .applied _ => body.fingerprint.intent.isNone && body.fingerprint.manifest.isNone
+
+/-- Availability, catch-up and retention belong to the observer, not
+the saved directory. The second projection asks a separate writer
+question at a readable predecessor, never inferred from a failed read. -/
+def Directory.probe (d : Directory A) (p : Retained.Query × Nat × Bool × Bool) :=
+  some (d.observe p.1 p.2.1 p.2.2.1 p.2.2.2, d.unconsumed p.1.slot)
+
+def Directory.joint (d : Directory A) :=
+  Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+    Directory.probe (some d)
+
+/-- No independent permission table or matching-path premise. It
+suffices to preserve the two readers under every left-enabled event. -/
+theorem Directory.replace_iff (x y : Directory A) :
+    x.joint = y.joint ↔
+      ∃ R : Directory A → Directory A → Prop, R x y ∧ ∀ s t, R s t →
+        (∀ p, s.probe p = t.probe p) ∧
+        ∀ e, s.permits e → R (s.step e) (t.step e) := by
+  unfold Directory.joint
+  rw [Logkeeper.Catalog.Factors.replace_iff]
+  constructor
+  · rintro ⟨R, root, closed⟩
+    exact ⟨R, root, fun s t h => ⟨(closed s t h).1, (closed s t h).2.2⟩⟩
+  · rintro ⟨R, root, closed⟩
+    refine ⟨R, root, ?_⟩
+    intro s t h
+    obtain ⟨answers, next⟩ := closed s t h
+    refine ⟨answers, ?_, next⟩
+    intro e
+    cases e with
+    | tx tx =>
+      have same := congrArg Prod.fst (Option.some.inj (answers (.retry tx.request, 0, true, true)))
+      rw [permits_iff_miss s tx 0, permits_iff_miss t tx 0]
+      exact iff_of_eq (congrArg (fun o => o = Retained.Observation.miss) same)
+    | erase _ | restore _ _ | floor _ => exact Iff.rfl
+
+theorem Directory.follow {x y actual : Directory A} (same : x.joint = y.joint)
+    {path : List (Retained.Event A)}
+    (ran : path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) x = some actual) :
+    ∃ other, path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) y = some other ∧
+      ∀ q duration available caughtUp,
+        actual.observe q duration available caughtUp = other.observe q duration available caughtUp ∧
+        actual.unconsumed q.slot = other.unconsumed q.slot := by
+  have equiv : Logkeeper.Catalog.Factors.Equivalent
+      (Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        Directory.probe) (some x) (some y) := fun q => congrFun same q
+  obtain ⟨other, reached, rest⟩ := equiv.follow ran
+  obtain ⟨R, root, closed⟩ := (Directory.replace_iff actual other).mp (funext rest)
+  refine ⟨other, reached, ?_⟩
+  intro q duration available caughtUp
+  have pair := Option.some.inj ((closed actual other root).1 (q, duration, available, caughtUp))
+  exact ⟨congrArg Prod.fst pair, congrArg Prod.snd pair⟩
+
 theorem directory_suffix (r : Retained.State A) (h : Coherent r) (es : List (Retained.Event A)) :
     es.foldl Directory.step (directory r) = directory (es.foldl Retained.step r) := by
   induction es generalizing r with
@@ -1518,6 +1586,54 @@ theorem recorded_distinctions :
     prior.observe (.publish slot a) 10 true true = .original 45 (.refused 9) ∧
     other.observe (.publish slot a) 10 true true = .conflict := by
   decide
+
+/-- Dropping the admission sample is valid for both readers together,
+including on suffixes with a different retention policy. -/
+theorem joint_ignores_sample (a b : Core.Time) :
+    (directory (Retained.project [.tx (decision a)])).joint =
+      (directory (Retained.project [.tx (decision b)])).joint := by
+  have same : directory (Retained.project [.tx (decision a)]) =
+      directory (Retained.project [.tx (decision b)]) := by
+    unfold directory
+    congr 1
+    funext k
+    by_cases h : k = request.slot <;>
+      simp [Retained.project, Retained.step, Retained.admissible, Retained.reached, decision, keep, h]
+  rw [same]
+
+/-- The same original answer and every current guard agree. Only one
+receipt depended on the erased unit. A later restore hides both bodies. -/
+theorem equal_guards_lose_debt :
+    let u : Core.Digest := Vector.replicate 32 7
+    let tx := decision 90
+    let attached := { tx with units := [u] }
+    let left := directory (Retained.project [.tx tx])
+    let right := directory (Retained.project [.tx attached])
+    (∀ e, left.permits e ↔ right.permits e) ∧
+    left.observe (.retry request) 10 true true = right.observe (.retry request) 10 true true ∧
+    left.unconsumed request.slot = true ∧ right.unconsumed request.slot = true ∧
+    (left.step (.erase u)).unconsumed request.slot = true ∧
+    (right.step (.erase u)).unconsumed request.slot = false ∧
+    (left.step (.restore 44 45)).unconsumed request.slot = false ∧
+    left.joint ≠ right.joint := by
+  dsimp only
+  refine ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  · intro e
+    rw [directory_permits, directory_permits]
+    cases e with
+    | tx next =>
+      let initial := Retained.project ([] : List (Retained.Event Nat))
+      change Retained.admissible (Retained.step initial (.tx (decision 90))) next.request.slot ↔
+        Retained.admissible (Retained.step initial (.tx { decision 90 with units := [Vector.replicate 32 7] }))
+          next.request.slot
+      rw [slot_after initial (.tx (decision 90)) ⟨rfl, rfl⟩,
+        slot_after initial (.tx { decision 90 with units := [Vector.replicate 32 7] }) ⟨rfl, rfl⟩]
+      exact Iff.rfl
+    | erase _ | restore _ _ | floor _ => exact Iff.rfl
+  · intro same
+    have differs := congrFun same ([.erase (Vector.replicate 32 7)], some (.retry request, 10, true, true))
+    have impossible : true = false := congrArg Prod.snd (Option.some.inj (Option.some.inj differs))
+    cases impossible
 
 end Witnesses
 

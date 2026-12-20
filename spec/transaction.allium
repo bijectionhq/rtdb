@@ -969,6 +969,13 @@ entity TypedSubmit {
 -- The publication's receipt key is the one an inline Submit of the same principal and retry key has in its database.
 -- An attempt therefore has one receipt whichever verb orders it: a Publish whose key an inline Submit was received under refuses KeyConflict and applies nothing.
 -- Abandon still releases the parts staged under such a key, because the inline Submit consumed none of them.
+-- A readable inline body has neither manifest nor terminal intent.
+-- A different applied Publish can return that same KeyConflict while consuming the staged stock.
+-- The receipt side of Abandon therefore observes the original outcome and intent before any perpetual answer lapse.
+-- A hidden body cannot authorize release, even when the hidden decision was a refusal.
+-- Replacement preserves both readers after every legal grant, witnessed floor, restore and erasure.
+-- A retry miss at a readable caught-up predecessor determines the slot guard.
+-- Neither an unanswered lookup nor that guard proves ownership of the exact held manifest.
 -- The receipt fingerprint includes the exact manifest as well as the ordered submission it assembled.
 -- The same receipt key with a different manifest conflicts even if the assembled operations match.
 -- The successful publication's staging transition is transaction metadata and folds with the receipt and selected effects.
