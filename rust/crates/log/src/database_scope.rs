@@ -1126,7 +1126,7 @@ impl DatabaseLog {
 
     /// Deletes at most [`MAX_TERMINAL_KEY_DELETES_PER_PASS`] keys of this ended log left in either
     /// Boundedly deletes segment keys of a checked [`EndedLog`] one lexicographic page at a time,
-    /// starting strictly after `after`, confirming two-region [`SegmentKeyState::Tombstoned`] for
+    /// starting strictly after `*attempted`, confirming two-region [`SegmentKeyState::Tombstoned`] for
     /// every retired key.
     ///
     /// Fails closed (`reconciliation_complete: false`, `saw_work: true`) when no two-region
@@ -1135,10 +1135,11 @@ impl DatabaseLog {
     pub async fn retire_remaining_keys_page(
         &self,
         ended: &EndedLog,
-        after: Option<SegmentId>,
+        attempted: &mut Option<SegmentId>,
         page_limit: usize,
         max_deletes: usize,
     ) -> Result<TerminalKeySweepPage> {
+        let after = *attempted;
         if !ended.db().same_database(&self.db) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
@@ -1173,23 +1174,17 @@ impl DatabaseLog {
             });
         }
         let mut retired = Vec::new();
-        let mut page_unfinished = segments.len() > budget;
-        let mut last_confirmed: Option<SegmentId> = after;
+        let truncated = segments.len() > budget;
         for segment in segments.into_iter().take(budget) {
+            *attempted = Some(segment);
             self.delete_segment_key(segment).await?;
             match self.segment_key_state(&self.db, segment).await {
-                SegmentKeyState::Tombstoned => {
-                    retired.push(segment);
-                    last_confirmed = Some(segment);
-                }
-                SegmentKeyState::Unsettled | SegmentKeyState::Live | SegmentKeyState::Missing => {
-                    page_unfinished = true;
-                    break;
-                }
+                SegmentKeyState::Tombstoned => retired.push(segment),
+                SegmentKeyState::Unsettled | SegmentKeyState::Live | SegmentKeyState::Missing => {}
                 SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
             }
         }
-        let next_after = if page_unfinished { last_confirmed } else { page.next_after };
+        let next_after = if truncated { *attempted } else { page.next_after };
         Ok(TerminalKeySweepPage {
             retired,
             next_after,
@@ -1205,7 +1200,7 @@ impl DatabaseLog {
         let first = self
             .retire_remaining_keys_page(
                 ended,
-                None,
+                &mut None,
                 MAX_KEY_DISCOVERY_PAGE,
                 MAX_TERMINAL_KEY_DELETES_PER_PASS,
             )
@@ -1217,7 +1212,7 @@ impl DatabaseLog {
             return Ok(true);
         }
         let verify = self
-            .retire_remaining_keys_page(ended, None, MAX_KEY_DISCOVERY_PAGE, 0)
+            .retire_remaining_keys_page(ended, &mut None, MAX_KEY_DISCOVERY_PAGE, 0)
             .await?;
         Ok(verify.reconciliation_complete && !verify.saw_work && verify.next_after.is_none())
     }
@@ -1332,7 +1327,7 @@ impl DatabaseLog {
 
     /// Boundedly retires strictly pre-barrier residual segment keys behind the positively tombstoned
     /// and keeper-purged barrier bound inside `auth`, advancing one lexicographic page starting
-    /// strictly after `after`.
+    /// strictly after `*attempted`. On error the marker identifies the last candidate visited.
     ///
     /// Safety invariants enforced on every call:
     /// 1. Every live walked segment in `auth.reachability.walked_live` across all pools of the
@@ -1352,10 +1347,11 @@ impl DatabaseLog {
         &self,
         auth: &mut PreBarrierAuthorization,
         register: impl Fn(SegmentId) -> F,
-        after: Option<SegmentId>,
+        attempted: &mut Option<SegmentId>,
         page_limit: usize,
         max_deletes: usize,
     ) -> Result<PreBarrierRetirement> {
+        let after = *attempted;
         if auth.database != self.database() || auth.domain != self.db.pool.domain {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
@@ -1417,70 +1413,60 @@ impl DatabaseLog {
         let candidates = auth
             .reachability
             .select_page_candidates(&self.db.pool.domain, ceiling, &live_page);
-        let mut page_unfinished = candidates.len() > budget;
-        let mut retired = Vec::new();
-        let mut attempts = candidates.len().min(budget);
-        for candidate in candidates.into_iter().take(budget) {
-            let key_db = DbRef { pool: candidate.pool.clone(), ..self.db.clone() };
-            register(candidate.segment).await?;
-            self.check_retirement_head(auth).await?;
-            self.delete_segment_key_for(&key_db, candidate.segment).await?;
-            match self.segment_key_state(&key_db, candidate.segment).await {
-                SegmentKeyState::Tombstoned => retired.push(candidate.segment),
-                SegmentKeyState::Unsettled | SegmentKeyState::Live | SegmentKeyState::Missing => {
-                    page_unfinished = true;
+        // A live-only prefix must not take all the slots ahead of a partial tombstone.
+        // Consume both listings in the same order as their exclusive continuation.
+        let mut work: std::collections::BTreeMap<_, _> = candidates.into_iter()
+            .map(|key| (key.segment, Some(key.pool))).collect();
+        if let Some(page) = unretired_page {
+            for id in page.segments {
+                if page_cutoff.is_none_or(|cut| id <= cut)
+                    && !auth.reachability.protected.contains(&id) && !live_page_ids.contains(&id)
+                {
+                    work.insert(id, None);
                 }
-                SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
             }
         }
-        if let (Some(port), Some(unretired)) = (&self.segment_key_reconciliation, unretired_page) {
-            for segment in unretired
-                .segments
-                .into_iter()
-                .filter(|seg| page_cutoff.is_none_or(|cut| *seg <= cut))
-            {
-                if auth.reachability.protected.contains(&segment)
-                    || retired.contains(&segment)
-                    || live_page_ids.contains(&segment)
-                {
+        let mut retired = Vec::new();
+        let mut page_unfinished = false;
+        let mut attempts = 0;
+        let mut next_after = page_cutoff;
+        for (segment, pool) in work {
+            if attempts == budget {
+                next_after = *attempted;
+                break;
+            }
+            *attempted = Some(segment);
+            let key_db = if let Some(pool) = pool {
+                let key_db = DbRef { pool, ..self.db.clone() };
+                attempts += 1;
+                register(segment).await?;
+                self.check_retirement_head(auth).await?;
+                self.delete_segment_key_for(&key_db, segment).await?;
+                key_db
+            } else {
+                match self.segment_key_state(&self.db, segment).await {
+                    SegmentKeyState::Tombstoned => continue,
+                    SegmentKeyState::Live | SegmentKeyState::Missing => {
+                        page_unfinished = true;
+                        continue;
+                    }
+                    SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
+                    SegmentKeyState::Unsettled => {}
+                }
+                attempts += 1;
+                register(segment).await?;
+                self.check_retirement_head(auth).await?;
+                let port = self.segment_key_reconciliation.as_ref().expect("unretired listing has a port");
+                if matches!(port.reconcile(self.db.db, segment).await, KeyTombstone::Pending) {
+                    page_unfinished = true;
                     continue;
                 }
-                match self.segment_key_state(&self.db, segment).await {
-                    SegmentKeyState::Unsettled => {
-                        if attempts >= budget {
-                            page_unfinished = true;
-                            break;
-                        }
-                        attempts += 1;
-                        register(segment).await?;
-                        self.check_retirement_head(auth).await?;
-                        match port.reconcile(self.db.db, segment).await {
-                            KeyTombstone::Retired => {
-                                match self.segment_key_state(&self.db, segment).await {
-                                    SegmentKeyState::Tombstoned => retired.push(segment),
-                                    SegmentKeyState::Unsettled
-                                    | SegmentKeyState::Live
-                                    | SegmentKeyState::Missing => {
-                                        page_unfinished = true;
-                                    }
-                                    SegmentKeyState::Inaccessible(refusal) => {
-                                        return Err(crate::log_error(refusal));
-                                    }
-                                }
-                            }
-                            KeyTombstone::Pending => {
-                                page_unfinished = true;
-                            }
-                        }
-                    }
-                    SegmentKeyState::Tombstoned => {}
-                    SegmentKeyState::Missing | SegmentKeyState::Live => {
-                        page_unfinished = true;
-                    }
-                    SegmentKeyState::Inaccessible(refusal) => {
-                        return Err(crate::log_error(refusal));
-                    }
-                }
+                self.db.clone()
+            };
+            match self.segment_key_state(&key_db, segment).await {
+                SegmentKeyState::Tombstoned => retired.push(segment),
+                SegmentKeyState::Unsettled | SegmentKeyState::Live | SegmentKeyState::Missing => page_unfinished = true,
+                SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
             }
         }
         let lease_deadline = if retired.is_empty() {
@@ -1488,9 +1474,8 @@ impl DatabaseLog {
         } else {
             Some(self.segment_key_lease_deadline().await?)
         };
-        let next_after = if page_unfinished { after } else { page_cutoff };
         let reconciliation_complete = has_reconciliation_port && !page_unfinished;
-        let more_remaining = page_unfinished || page_cutoff.is_some() || !has_reconciliation_port;
+        let more_remaining = page_unfinished || next_after.is_some() || !has_reconciliation_port;
         Ok(PreBarrierRetirement {
             retired,
             next_after,
@@ -2896,7 +2881,7 @@ mod history_holding_tests {
         bounded_log.check_retirement_head(&auth).await.unwrap();
 
         let partial = bounded_log.retire_pre_barrier_keys(
-            &mut auth, |_| std::future::ready(Ok(())), None, 1, 4,
+            &mut auth, |_| std::future::ready(Ok(())), &mut None, 1, 4,
         ).await.unwrap();
         assert!(partial.more_remaining && partial.retired.is_empty());
         assert_eq!(counted_keys.counts.get("inspect_live"), 1);
@@ -2905,7 +2890,7 @@ mod history_holding_tests {
         // Missing reconciliation port fails closed (`reconciliation_complete == false`, `more_remaining == true`)
         // even while bounding live deletions and witnessing an `L_KEY` deadline.
         let no_port = bounded_log_no_port
-            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), None, 8, 4)
+            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), &mut None, 8, 4)
             .await
             .unwrap();
         assert_eq!(no_port.retired.len(), 4);
@@ -2920,7 +2905,7 @@ mod history_holding_tests {
         let mut completed = false;
         for _ in 0..16 {
             let pass = bounded_log
-                .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), cursor, 8, 6)
+                .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), &mut cursor, 8, 6)
                 .await
                 .unwrap();
             total_retired += pass.retired.len();
@@ -2957,11 +2942,20 @@ mod history_holding_tests {
             diverged_seg,
             Some(Err(SegmentKeyObservationError::Diverged("secondary-only tombstone".into()))),
         );
+        let later = SegmentId(1100);
+        custom_keys.create(&db_p, later, HeadVersion(1), &key_mat).await.unwrap();
+        let mut failed_at = None;
         let div_err = bounded_log
-            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
+            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), &mut failed_at, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
             .await
             .unwrap_err();
         assert_eq!(div_err.code, crate::errors::REFUSED_FAULT);
+        assert_eq!(failed_at, Some(diverged_seg));
+        assert!(!custom_keys.is_deleted(later));
+        let suffix = bounded_log.retire_pre_barrier_keys(
+            &mut auth, |_| std::future::ready(Ok(())), &mut failed_at, MAX_KEY_DISCOVERY_PAGE, 1,
+        ).await.unwrap();
+        assert_eq!(suffix.retired, vec![later]);
         custom_keys.set_observe_override(db_log.db.db, diverged_seg, None);
         custom_keys.delete(&db_p, diverged_seg).await.unwrap();
 
@@ -2972,7 +2966,7 @@ mod history_holding_tests {
             SealEnvelope::new(&db_log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let fenced_err = bounded_log
-            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
+            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), &mut None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
             .await
             .unwrap_err();
         assert_eq!(fenced_err.code, crate::errors::NO_WRITER);
@@ -3040,7 +3034,7 @@ mod history_holding_tests {
         }
         assert!(!log_no_port.retire_remaining_keys(&ended).await.unwrap());
         let no_port_page = log_no_port
-            .retire_remaining_keys_page(&ended, None, 16, 16)
+            .retire_remaining_keys_page(&ended, &mut None, 16, 16)
             .await
             .unwrap();
         assert!(!no_port_page.reconciliation_complete);
@@ -3050,14 +3044,15 @@ mod history_holding_tests {
         let mut cursor = None;
         let mut pages = 0;
         loop {
+            let previous = cursor;
             let page = log_with_port
-                .retire_remaining_keys_page(&ended, cursor, 16, 16)
+                .retire_remaining_keys_page(&ended, &mut cursor, 16, 16)
                 .await
                 .unwrap();
             assert!(page.reconciliation_complete);
             pages += 1;
             if let Some(next) = page.next_after {
-                if let Some(prev) = cursor {
+                if let Some(prev) = previous {
                     assert!(next > prev, "terminal cursor must advance strictly");
                 }
                 cursor = Some(next);

@@ -313,3 +313,12 @@ Overlapping scans can duplicate attempts and only the winning advance counts.
 Neither an unfinished scan nor a lost CAS counts as a turn.
 A persistent listing outage, repeated interruption before CAS or an unpolled worker supplies no bound.
 Selection, fresh regional confirmation, journal acknowledgement and the caller observing settlement are separate events.
+
+Live and terminal key sweeps carry incomplete work across the exclusive segment boundary.
+A key error leaves a dirty hint and propagates the refusal.
+A listing error has no usable boundary.
+At wrap, only a new clean scan can supply namespace evidence.
+A stale tagged replace or clear loses, even when both scans named the same scope.
+A delayed first create can race disposal after its journal sweep and leave at most one inert hint per cursor family per disposed database.
+There is no atomic cross-key absence fence.
+Neither hint grants authority to reopen the database or delete a key.

@@ -98,6 +98,14 @@ theorem attempt_rank_with_arrivals {α : Type} (before arrivals : List α) (budg
   rw [List.length_append, List.length_drop]
   omega
 
+/-- Terminal saw_work and live incomplete reconciliation both accumulate by disjunction.
+    Even a suffix consisting entirely of empty pages cannot clear an earlier failure. -/
+theorem dirty_suffix_cannot_certify (pages : List Bool) :
+    pages.foldl (fun dirty page => dirty || page) true = true := by
+  induction pages with
+  | nil => rfl
+  | cons page rest ih => simpa using ih
+
 theorem fixed_prefix_starves :
     16 ∉ (List.range 17).take 16 := by decide
 

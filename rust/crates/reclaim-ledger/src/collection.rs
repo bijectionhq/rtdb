@@ -1994,16 +1994,29 @@ impl<'a> CollectionRecords<'a> {
         }
         if whole.is_none() || !self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
             let scope = KeySweepScope::Terminal { end };
-            let saved = self.key_sweep_cursor(log.database()).await?
-                .filter(|cursor| cursor.scope == scope);
+            let observed = self.key_sweep_cursor(log.database()).await?;
+            let tag = observed.as_ref().map(|(_, tag)| tag);
+            let saved = observed.as_ref().map(|(cursor, _)| cursor).filter(|cursor| cursor.scope == scope);
             let after = saved.as_ref().and_then(|cursor| cursor.after).map(|id| SegmentId(id.as_u128()));
             let prior_work = saved.as_ref().is_some_and(|cursor| cursor.saw_work);
+            let mut attempted = after;
             let page = log.retire_remaining_keys_page(
                 &ended,
-                after,
+                &mut attempted,
                 rtdb_log::MAX_KEY_DISCOVERY_PAGE,
                 rtdb_log::MAX_TERMINAL_KEY_DELETES_PER_PASS,
-            ).await?;
+            ).await;
+            let page = match page {
+                Ok(page) => page,
+                Err(error) => {
+                    if attempted != after {
+                        self.save_key_sweep_cursor(log.database(), tag, KeySweepCursor {
+                            format: COLLECTION_FORMAT, scope, after: attempted.map(|id| Uuid::from_u128(id.0)), saw_work: true,
+                        }).await?;
+                    }
+                    return Err(error);
+                }
+            };
             self.recover_segment_leases(log).await?;
             if !page.reconciliation_complete {
                 return Ok(false);
@@ -2011,7 +2024,7 @@ impl<'a> CollectionRecords<'a> {
             let saw_work = prior_work || page.saw_work;
             if let Some(next_after) = page.next_after {
                 self.save_key_sweep_cursor(
-                    log.database(),
+                    log.database(), tag,
                     KeySweepCursor {
                         format: COLLECTION_FORMAT,
                         scope,
@@ -2022,14 +2035,14 @@ impl<'a> CollectionRecords<'a> {
             } else if !self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
                 // A missing key is absent from both listings too. Revisit the
                 // namespace until the named obligation settles positively.
-                self.clear_key_sweep_cursor(log.database()).await?;
+                self.clear_key_sweep_cursor(log.database(), tag).await?;
             } else if saw_work {
                 // Single-page ended logs verify cleanliness immediately within the bounded two-page budget;
                 // multi-page domains reset the durable cursor to start a fresh verification sweep.
                 if after.is_none() {
                     let verify = log.retire_remaining_keys_page(
                         &ended,
-                        None,
+                        &mut None,
                         rtdb_log::MAX_KEY_DISCOVERY_PAGE,
                         0,
                     ).await?;
@@ -2037,16 +2050,16 @@ impl<'a> CollectionRecords<'a> {
                         // Read after the clean final listing, so it bounds a lease taken before the listing found it gone.
                         let lease_deadline = log.segment_key_lease_deadline().await?;
                         self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
-                        self.clear_key_sweep_cursor(log.database()).await?;
+                        self.clear_key_sweep_cursor(log.database(), tag).await?;
                     } else {
                         self.save_key_sweep_cursor(
-                            log.database(),
+                            log.database(), tag,
                             KeySweepCursor { format: COLLECTION_FORMAT, scope, after: None, saw_work: false },
                         ).await?;
                     }
                 } else {
                     self.save_key_sweep_cursor(
-                        log.database(),
+                        log.database(), tag,
                         KeySweepCursor { format: COLLECTION_FORMAT, scope, after: None, saw_work: false },
                     ).await?;
                 }
@@ -2054,49 +2067,39 @@ impl<'a> CollectionRecords<'a> {
                 // Complete clean two-region sweep from `None` to `None` found zero unretired keys.
                 let lease_deadline = log.segment_key_lease_deadline().await?;
                 self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
-                self.clear_key_sweep_cursor(log.database()).await?;
+                self.clear_key_sweep_cursor(log.database(), tag).await?;
             }
         }
         Ok(false)
     }
 
-    pub async fn key_sweep_cursor(&self, database: Uuid) -> Result<Option<KeySweepCursor>> {
+    pub async fn key_sweep_cursor(&self, database: Uuid) -> Result<Option<(KeySweepCursor, Tag)>> {
         let key = CollectionKey::KeySweepCursor { database }.encode()?;
-        match self.store.read_object(&key, ObjectRead::Fresh).await {
-            Ok(bytes) => {
-                let cursor: KeySweepCursor = serde_json::from_slice(&bytes).map_err(|_| malformed_retirement())?;
-                if cursor.format != COLLECTION_FORMAT {
-                    return Err(malformed_retirement());
-                }
-                Ok(Some(cursor))
-            }
-            Err(StorageError::MissingObject(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { return Ok(None) };
+        let cursor: KeySweepCursor = serde_json::from_slice(&bytes).map_err(|_| malformed_retirement())?;
+        if cursor.format != COLLECTION_FORMAT { return Err(malformed_retirement()); }
+        Ok(Some((cursor, tag)))
     }
 
-    pub async fn save_key_sweep_cursor(&self, database: Uuid, cursor: KeySweepCursor) -> Result<()> {
-        if cursor.format != COLLECTION_FORMAT {
-            return Err(malformed_retirement());
-        }
+    /// The page belongs to exactly the observation that supplied its starting position.
+    pub async fn save_key_sweep_cursor(&self, database: Uuid, tag: Option<&Tag>, cursor: KeySweepCursor) -> Result<()> {
+        if cursor.format != COLLECTION_FORMAT { return Err(malformed_retirement()); }
         let key = CollectionKey::KeySweepCursor { database }.encode()?;
         let encoded = serde_json::to_vec(&cursor).map(Bytes::from).map_err(|_| malformed_retirement())?;
-        let mut backoff = self.store.cas_backoff();
-        for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
-            backoff.wait().await;
-            let applied = match self.store.get_tagged(&key).await? {
-                None => matches!(self.store.create(&key, encoded.clone()).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.store.replace(&key, &tag, encoded.clone()).await?, ReplaceOutcome::Replaced(_)),
-            };
-            if applied {
-                return Ok(());
-            }
-        }
-        Err(rtdb_log::log_error(Refusal::Busy))
+        let applied = match tag {
+            None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
+            Some(tag) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
+        };
+        if applied { Ok(()) } else { Err(rtdb_log::log_error(Refusal::Busy)) }
     }
 
-    pub async fn clear_key_sweep_cursor(&self, database: Uuid) -> Result<()> {
-        delete_missing_ok(self.store, &CollectionKey::KeySweepCursor { database }.encode()?).await
+    pub async fn clear_key_sweep_cursor(&self, database: Uuid, tag: Option<&Tag>) -> Result<()> {
+        let Some(tag) = tag else { return Ok(()) };
+        let key = CollectionKey::KeySweepCursor { database }.encode()?;
+        match self.store.delete_tagged(&key, tag).await? {
+            rtdb_blob::DeleteOutcome::Deleted => Ok(()),
+            rtdb_blob::DeleteOutcome::Missing | rtdb_blob::DeleteOutcome::Conflict => Err(rtdb_log::log_error(Refusal::Busy)),
+        }
     }
 
     pub async fn log_keys_retired(&self, database: Uuid) -> Result<Option<LogKeysRetired>> {
@@ -4119,7 +4122,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(912);
-        assert_eq!(records.key_sweep_cursor(db).await.unwrap(), None);
+        assert!(records.key_sweep_cursor(db).await.unwrap().is_none());
 
         let scope = KeySweepScope::LivePreBarrier {
             barrier: Uuid::from_u128(2),
@@ -4139,8 +4142,9 @@ mod tests {
             after: Some(Uuid::from_u128(42)),
             saw_work: true,
         };
-        records.save_key_sweep_cursor(db, first.clone()).await.unwrap();
-        assert_eq!(records.key_sweep_cursor(db).await.unwrap(), Some(first));
+        records.save_key_sweep_cursor(db, None, first.clone()).await.unwrap();
+        let (held, tag) = records.key_sweep_cursor(db).await.unwrap().unwrap();
+        assert_eq!(held, first);
 
         let advanced = KeySweepCursor {
             format: COLLECTION_FORMAT,
@@ -4148,11 +4152,13 @@ mod tests {
             after: Some(Uuid::from_u128(99)),
             saw_work: true,
         };
-        records.save_key_sweep_cursor(db, advanced.clone()).await.unwrap();
-        assert_eq!(records.key_sweep_cursor(db).await.unwrap(), Some(advanced));
+        records.save_key_sweep_cursor(db, Some(&tag), advanced.clone()).await.unwrap();
+        assert!(records.save_key_sweep_cursor(db, Some(&tag), first).await.is_err());
+        assert!(records.clear_key_sweep_cursor(db, Some(&tag)).await.is_err());
+        assert_eq!(records.key_sweep_cursor(db).await.unwrap().unwrap().0, advanced);
 
         records.sweep_segment_journals(db).await.unwrap();
-        assert_eq!(records.key_sweep_cursor(db).await.unwrap(), None);
+        assert!(records.key_sweep_cursor(db).await.unwrap().is_none());
     }
 
     #[tokio::test]

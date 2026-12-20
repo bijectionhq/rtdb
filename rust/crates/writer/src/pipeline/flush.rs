@@ -331,26 +331,44 @@ impl ResidualSweep {
             barrier_base: barrier.base.0,
             barrier_end: barrier.end.0,
         };
-        let saved = records.key_sweep_cursor(db).await?.filter(|entry| entry.scope == scope);
-        let after = saved.as_ref().and_then(|entry| entry.after).map(|id| SegmentId(id.as_u128()));
-        let retired = log.retire_pre_barrier_keys(
+        let observed_cursor = records.key_sweep_cursor(db).await?;
+        let tag = observed_cursor.as_ref().map(|(_, tag)| tag);
+        let saved = observed_cursor.as_ref().map(|(entry, _)| entry).filter(|entry| entry.scope == scope);
+        let after = saved.and_then(|entry| entry.after).map(|id| SegmentId(id.as_u128()));
+        let mut attempted = after;
+        let page = log.retire_pre_barrier_keys(
             &mut self.auth,
             |id| records.register_segment_lease(db, id, barrier.base, drop_limit),
-            after, rtdb_log::MAX_KEY_DISCOVERY_PAGE, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
-        ).await.inspect_err(|error| {
-            if error.code == rtdb_log::errors::NO_WRITER {
+            &mut attempted, rtdb_log::MAX_KEY_DISCOVERY_PAGE, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
+        ).await;
+        let retired = match page {
+            Err(error) if error.code == rtdb_log::errors::NO_WRITER => {
                 seat.stand().mark_fenced();
+                return Err(error);
             }
-        })?;
+            Err(error) => {
+                if attempted != after {
+                    records.save_key_sweep_cursor(db, tag, KeySweepCursor {
+                        format: COLLECTION_FORMAT, scope, after: attempted.map(|id| uuid::Uuid::from_u128(id.0)),
+                        saw_work: true,
+                    }).await?;
+                }
+                return Err(error);
+            }
+            Ok(page) => page,
+        };
         records.recover_segment_leases(log).await?;
-        if retired.more_remaining || !retired.reconciliation_complete || retired.next_after.is_some() {
-            records.save_key_sweep_cursor(db, KeySweepCursor {
-                format: COLLECTION_FORMAT,
-                scope,
+        let dirty = saved.is_some_and(|entry| entry.saw_work) || !retired.reconciliation_complete;
+        if retired.next_after.is_some() || dirty || retired.more_remaining {
+            let at_end = retired.next_after.is_none();
+            records.save_key_sweep_cursor(db, tag, KeySweepCursor {
+                format: COLLECTION_FORMAT, scope,
                 after: retired.next_after.map(|id| uuid::Uuid::from_u128(id.0)),
-                saw_work: saved.is_some_and(|entry| entry.saw_work) || !retired.retired.is_empty(),
+                saw_work: !at_end && dirty,
             }).await?;
-            return Ok(true);
+            // Keep incremental reachability verification alive. At a dirty wrap give
+            // journal recovery a turn before starting another discovery round.
+            return Ok(!at_end || attempted == after && retired.more_remaining);
         }
         // Never reconstruct missing extents from key names. A subsequent
         // ordinary pass must establish the complete tile before dropping more.
@@ -362,7 +380,7 @@ impl ResidualSweep {
                 records.settle_pre_barrier_drop(log, SegmentId(id.as_u128()), rec.extent).await?;
             }
         }
-        records.clear_key_sweep_cursor(db).await?;
+        records.clear_key_sweep_cursor(db, tag).await?;
         Ok(false)
     }
 }
