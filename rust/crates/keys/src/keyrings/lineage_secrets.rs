@@ -383,7 +383,7 @@ mod tests {
         let path = format!("keys/test/{}", path(lineage));
         let primary = primary.get(&path).await.unwrap().unwrap().0;
         let secondary = secondary.get(&path).await.unwrap().unwrap().0;
-        assert_eq!(primary.as_ref(), b"RKX1\xff\xff\xff\xff\xff\xff\xff\xff");
+        assert_eq!(primary.as_ref(), b"RKX2");
         assert_eq!(secondary, primary);
         assert!(keys.retired(lineage).await.unwrap());
         assert_eq!(keys.create(lineage).await.unwrap_err(), Error::Punctured);
