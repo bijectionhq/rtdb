@@ -62,4 +62,43 @@ theorem variant_decreases (unsettled : List Name) (name : Name) (member : name �
       rw [List.filter_cons_of_pos (p := fun x => decide (x ≠ name)) kept]
       exact Nat.succ_lt_succ smaller
 
+/-- A discovery round in cursor order, before reordering the selected window for
+    oldest-first execution. No disposition or successful publication is required. -/
+theorem attempt_or_advance {α : Type} (before rest : List α) (target : α) (budget : Nat)
+    (positive : 0 < budget) :
+    target ∈ (before ++ target :: rest).take budget ∨
+      ((before ++ target :: rest).drop budget = before.drop budget ++ target :: rest ∧
+       (before.drop budget).length < before.length ∧
+       (before.drop budget).length + budget = before.length) := by
+  induction before generalizing budget with
+  | nil =>
+    cases budget with
+    | zero => omega
+    | succ n => simp
+  | cons first tail ih =>
+    cases budget with
+    | zero => omega
+    | succ n =>
+      cases n with
+      | zero => right; simp
+      | succ n =>
+        rcases ih (n + 1) (by omega) with hit | ⟨suffix, smaller, count⟩
+        · left
+          exact List.mem_cons_of_mem _ hit
+        · right
+          refine ⟨suffix, ?_, ?_⟩
+          · exact Nat.lt_trans smaller (Nat.lt_succ_self _)
+          · exact congrArg Nat.succ count
+
+/-- Failed attempts and arrivals behind the target can be appended in any order.
+    New names inserted ahead are charged explicitly against the rank decrease. -/
+theorem attempt_rank_with_arrivals {α : Type} (before arrivals : List α) (budget : Nat)
+    (full : budget ≤ before.length) (bounded : arrivals.length < budget) :
+    (before.drop budget ++ arrivals).length < before.length := by
+  rw [List.length_append, List.length_drop]
+  omega
+
+theorem fixed_prefix_starves :
+    16 ∉ (List.range 17).take 16 := by decide
+
 end RTDB.Reclaim

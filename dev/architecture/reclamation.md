@@ -280,3 +280,18 @@ These rules also cover final retirement and a claim whose position has left the 
 Audit follows successive replacements so intermediate ciphertext can be revisited after a fork releases its hold.
 A readable replacement cannot certify destruction of its predecessors.
 Purge also depends on regional key settlement and expiry of outstanding leases.
+
+### Pending segment attempts
+
+The passive collection ledger keeps one scheduling position per overflowing database until journal disposal.
+A completed scan orders pending extents by the suffix after that position followed by the wrapped prefix.
+Only the smallest 16 cyclic ranks survive selection.
+Sorting those by extent before dispatch preserves live predecessor order because the earliest omitted pending row, any earlier withdrawal and any read failure block live authority.
+The cursor cannot settle a row or witness a missing predecessor.
+With complete stable enumeration, every 16 attempted rows followed by a successful cursor CAS remove 16 predecessors from the remaining round unless the target was selected.
+Reinsertion behind the cursor waits for wrap.
+Insertions ahead add to the rank and a changed extent has a new rank.
+Overlapping scans can duplicate attempts and only the winning advance counts.
+Neither an unfinished scan nor a lost CAS counts as a turn.
+A persistent listing outage, repeated interruption before CAS or an unpolled worker supplies no bound.
+Selection, fresh regional confirmation, journal acknowledgement and the caller observing settlement are separate events.

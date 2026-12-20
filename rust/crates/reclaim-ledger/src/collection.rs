@@ -97,6 +97,7 @@ pub enum CollectionKey {
     SegmentDropSenders { database: Uuid, segment: Uuid },
     LogKeysRetired { database: Uuid },
     KeySweepCursor { database: Uuid },
+    SegmentDropCursor { database: Uuid },
     RetiredKeyLeases { database: Uuid },
     FinalRetirement { database: Uuid },
     HeldAnswerFloor { database: Uuid },
@@ -116,6 +117,7 @@ impl CollectionKey {
             | Self::SegmentDropSenders { database, .. }
             | Self::LogKeysRetired { database }
             | Self::KeySweepCursor { database }
+            | Self::SegmentDropCursor { database }
             | Self::RetiredKeyLeases { database }
             | Self::FinalRetirement { database }
             | Self::HeldAnswerFloor { database }
@@ -137,6 +139,7 @@ impl CollectionKey {
             Self::SegmentDropSenders { database, segment } => format!("segment-drop-senders/{}/{}", database.simple(), segment.simple()),
             Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
             Self::KeySweepCursor { database } => format!("key-sweep/{}", database.simple()),
+            Self::SegmentDropCursor { database } => format!("segment-drop-cursor/{}", database.simple()),
             Self::RetiredKeyLeases { database } => format!("retired-key-leases/{}", database.simple()),
             Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
             Self::HeldAnswerFloor { database } => return Ok(WitnessFence::key(*database)?),
@@ -191,6 +194,10 @@ impl CollectionKey {
             "log-keys-retired" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-log database"))?;
                 Self::LogKeysRetired { database }
+            }
+            "segment-drop-cursor" => {
+                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid segment-drop cursor database"))?;
+                Self::SegmentDropCursor { database }
             }
             "key-sweep" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid key-sweep database"))?;
@@ -1714,9 +1721,15 @@ impl<'a> CollectionRecords<'a> {
     ) -> Result<usize> {
         let prefix = ObjectKey::new(segment_retirement_prefix(log.database()))?;
         let mut dropped = Vec::new();
-        // Keep ONLY the oldest `MAX_SEGMENT_DROP_RETRIES_PER_PASS` pending rows in memory so large
-        // journals never sort or buffer settled history.
-        let mut oldest_pending: BTreeMap<(u64, u64, Uuid), SegmentRetirement> = BTreeMap::new();
+        type Position = (u64, u64, Uuid);
+        let cursor = CollectionKey::SegmentDropCursor { database: log.database() }.encode()?;
+        let observed = self.store.get_tagged(&cursor).await?;
+        let after: Option<Position> = observed.as_ref()
+            .map(|(bytes, _)| serde_json::from_slice(bytes).map_err(|_| malformed_retirement()))
+            .transpose()?;
+        // Rank the suffix before the wrapped prefix, independent of object listing order.
+        let mut window = BTreeMap::new();
+        let mut omitted: Option<Position> = None;
         let mut overflow_pending = 0_usize;
         let mut earliest_withdrawn: Option<(u64, u64)> = None;
         let mut failure = None;
@@ -1745,9 +1758,11 @@ impl<'a> CollectionRecords<'a> {
                             });
                         }
                         SegmentRetirementState::Pending => {
-                            oldest_pending.insert((retirement.extent.base, retirement.extent.end, segment), retirement);
-                            if oldest_pending.len() > MAX_SEGMENT_DROP_RETRIES_PER_PASS {
-                                oldest_pending.pop_last();
+                            let position = (retirement.extent.base, retirement.extent.end, segment);
+                            window.insert((Some(position) <= after, position), retirement);
+                            if window.len() > MAX_SEGMENT_DROP_RETRIES_PER_PASS {
+                                let ((_, skipped), _) = window.pop_last().expect("overfull window");
+                                omitted = Some(omitted.map_or(skipped, |old| old.min(skipped)));
                                 overflow_pending += 1;
                             }
                         }
@@ -1763,9 +1778,14 @@ impl<'a> CollectionRecords<'a> {
         // Process oldest-first by extent so live drop retries never tombstone a newer segment ahead
         // of an older unsettled or withdrawn one (monotone-drop order).
         let mut pending = overflow_pending;
-        let mut blocked_live_retry = false;
-        for ((base, end, segment), retirement) in oldest_pending {
-            if earliest_withdrawn.is_some_and(|withdrawn| withdrawn <= (base, end)) {
+        let mut blocked_live_retry = failure.is_some();
+        let last = window.last_key_value().map(|((_, position), _)| *position);
+        let mut selected: Vec<_> = window.into_iter().map(|((_, position), row)| (position, row)).collect();
+        selected.sort_unstable_by_key(|(position, _)| *position);
+        for ((base, end, segment), retirement) in selected {
+            if omitted.is_some_and(|older| older < (base, end, segment))
+                || earliest_withdrawn.is_some_and(|withdrawn| withdrawn <= (base, end))
+            {
                 blocked_live_retry = true;
             }
             let id = SegmentId(segment.as_u128());
@@ -1793,6 +1813,15 @@ impl<'a> CollectionRecords<'a> {
             }
         }
         forget(&dropped);
+        // Only a completed attempt window may move the hint. A competing winner already
+        // paid for a window from this tag. Never replay a stale position against its new tag.
+        if overflow_pending != 0 && let Some(last) = last {
+            let bytes = Bytes::from(serde_json::to_vec(&last).map_err(|_| malformed_retirement())?);
+            match observed {
+                None => { let _ = self.store.create(&cursor, bytes).await?; }
+                Some((_, tag)) => { let _ = self.store.replace(&cursor, &tag, bytes).await?; }
+            }
+        }
         failure.map_or(Ok(pending), Err)
     }
 
@@ -2545,6 +2574,7 @@ impl<'a> CollectionRecords<'a> {
         }
         delete_missing_ok(self.store, &CollectionKey::LogKeysRetired { database }.encode()?).await?;
         delete_missing_ok(self.store, &CollectionKey::KeySweepCursor { database }.encode()?).await?;
+        delete_missing_ok(self.store, &CollectionKey::SegmentDropCursor { database }.encode()?).await?;
         delete_missing_ok(self.store, &CollectionKey::RetiredKeyLeases { database }.encode()?).await
     }
 
@@ -2907,6 +2937,14 @@ mod tests {
             .map(|i| SegmentId(i as u128))
             .collect();
         assert_eq!(*reconciler.seen.lock().unwrap(), expected_order, "oldest-first order preserved");
+        reconciler.seen.lock().unwrap().clear();
+        let reopened = CollectionRecords::new(&store);
+        assert_eq!(reopened.reconcile_segment_drops(&log).await.unwrap(), total);
+        let seen = reconciler.seen.lock().unwrap();
+        assert_eq!(seen.len(), MAX_SEGMENT_DROP_RETRIES_PER_PASS);
+        for i in MAX_SEGMENT_DROP_RETRIES_PER_PASS + 1..=total {
+            assert!(seen.contains(&SegmentId(i as u128)));
+        }
     }
 
     #[test]
@@ -2922,6 +2960,7 @@ mod tests {
             CollectionKey::SegmentDropSenders { database: db, segment: job },
             CollectionKey::LogKeysRetired { database: db },
             CollectionKey::KeySweepCursor { database: db },
+            CollectionKey::SegmentDropCursor { database: db },
             CollectionKey::RetiredKeyLeases { database: db },
             CollectionKey::Retirement { database: db, identity: (42, [3; 32]) },
             CollectionKey::FinalRetirement { database: db },
