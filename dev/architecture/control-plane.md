@@ -787,16 +787,41 @@ The source checks the move fence before claiming, before dispatch, and before se
 An item is one chain across its generations: an arm finds the item under its own key or under the key a claim or back-off re-timed it to (same kind, same armed deadline), and re-enqueues it as it stands, so reports never add a second chain or re-time a backing-off one (`ArmJoinsTheItemsChain`).
 An arm that meets a claim marks it `rearmed`; the claim's settle then re-times the item to fire again instead of retiring it, so a report the act may have read before is never lost.
 Row-deadline reconciliation clears a deadline only by its id and armed deadline, never a claimed or backed-off successor.
-A fire's act runs to its end: the runner renews its claim every quarter of the escalation ceiling (`Attempt::Renew`, `DueRunner::run_claimed`) instead of bounding the act, and stops the act only when a renewal finds the claim retired or renewals keep failing until half the claim is left.
+`DueRunner::run_claimed` schedules renewal every quarter of the escalation ceiling (`Attempt::Renew`).
+Retirement or exhaustion of the measured lease window can stop local polling without establishing a remote outcome.
 A shard tenure checks rank before every fire, stops admitting on rank loss and drains already started work.
 
-The node agent runs one due director per pool.
-`review_buckets` retains one indexed worker per exact shard until join, even when a page, split, merge or fire never returns.
-A changed split or lost rank cancels the current grant and a new grant replaces the watch value.
-A delayed worker can observe only the latest grant and any one grant it was using.
-The director reaps completed workers before periodic review, so even reads slower than the interval cannot continually overtake a join.
-Each join reduces the finite set before another review can spawn.
+The node agent joins `DueRunner::run` for its pool.
+Concurrent calls on that runner queue at one director permit, also retained by its workers.
+Across all runners in the process, `direct` uses separate FIFO semaphores for 64 directory cycles and 64 worker slots.
+The worker budget accommodates four unsplit 16-root inventories, with larger inventories sharing turns.
+Neither limit changes the standard sixteen wake permits per runner.
+One outstanding directory future reads revisions then topology, independently of local parks, worker joins and one persistent worker acquisition.
+A slow cycle cannot indefinitely overtake a ready join or consume a worker slot.
+It can prevent discovery of new work, including re-entry of a worker that yielded.
+A failed topology read leaves the previous queue intact.
+
+`review_buckets` filters the observed map by rank, cancels changed grants, and removes every held prefix before updating pending work.
+A draining parent and two admitted children therefore cost three slots even if the parent later merges them.
+A delayed worker sees at most the latest watch value and the grant it was using.
 A grant racing worker exit can require the next successful review.
+Surviving pending prefixes keep FIFO order and the latest split bit.
+A new or returning prefix appends behind them.
+With b surviving predecessors, b + 1 local worker deliveries suffice to pop the target, counting stale pops.
+If at most q other deliveries intervene before each local delivery, (b + 1)(q + 1) deliveries suffice globally under uninterrupted queueing.
+Rank must still hold at pop and dispatch.
+A queued acquisition survives unrelated review and join events, but cancellation and an empty pending queue withdraw it.
+
+When capacity is full, an idle worker also needs to yield.
+After five seconds and the end or failure of a scan, an empty standby permits a finite sweep.
+The worker samples the cached size K once and subtracts each ready batch, including failures.
+It yields with an empty standby at zero or when nothing is ready.
+At most K nonempty batches are needed to exhaust this counter, with at most 63 extra selections in the final batch before reaching zero.
+Arrivals never refill it.
+This needs polling, advancing timers, finite scans, returning split and merge calls, and an empty standby at the rotation boundaries.
+It does not promise every cached key was offered.
+A join carries forward the last selected fire and announcement keys so rotating past a failing prefix need not restart there.
+These are hints until rank or topology loss, never authority to skip listing or claim validation.
 
 `serve_bucket` owns the standby across successive `run_bucket` calls.
 After five seconds with empty standby the same unfinished foreground future moves there, keeping its permit and claim state.
@@ -808,15 +833,24 @@ Otherwise a lookup lasting a ceiling would leave an immediately due successor ev
 A return can mean stale selection, refusal or failed settlement.
 Neither release nor a keeper wake acknowledges collection.
 
-For B distinct indexed prefixes including draining and completed workers there are at most B worker tasks, B standby tasks and 2B unfinished local fires.
-B counts removed prefixes still draining as well as current topology, bounded by the binary prefixes of lengths 4 through 32 for one runner.
-The 64-item batch, 128-entry page and node wake limit are unchanged.
-Cached keys and continuation history still scale with the scan and queue.
-This bounds neither remote work after a lost reply nor the number of retries over time.
-With one inherited stall a finite ready suffix still gets offers given polling, timer service, returning directory and shard I/O, finite predecessors and a long enough grant.
+Each granted slot covers one worker and at most one standby task, hence at most 128 unfinished local fires across all directors.
+The held entry, worker, fire future and successful task result share one charge.
+Normal shutdown stops admission, closes grant watches and joins workers alongside outstanding directory I/O without a deadline.
+A forced task drop aborts local children asynchronously.
+Their own references retain capacity through teardown, and dropping the subscription removes its receiver under the notice lock and reaps only the last channel.
+A process crash loses local timers, cursors and queue positions.
+Recovery needs the durable invitation or its successor, another successful review and the ordinary claim checks.
+An unobserved remote request may still apply after local cancellation.
+In particular `run_claimed` can drop the local act on lost authority, releasing its wake permit while `Mover::maintain` has already sent a peer request.
+Neither provider work nor retries over time have a bound from these semaphores.
+
+For N the larger of the preceding and current prefix counts, review takes O(N log(N + 1)) ordered-map work plus rank lookups and processing at most 64 held entries.
+Per director retain O(N + 64) prefix entries and at most two cursor keys per remembered prefix, plus the range revisions, local parks and reseats.
+Each worker has a 256-entry notice channel at most, a 64-item batch, 128-entry pages and caches proportional to listed keys and continuations.
+The number of runner objects and callers waiting to enter remains external.
+One inherited stall allows a finite ready suffix given polling, timer service, continued rank, returning shard I/O and finite predecessors.
 Two stuck fires, a blocked scanner, infinite insertions ahead or repeated loss before dispatch defeat that conclusion.
-Other workers do not await this shard, though wake permits, provider capacity and director service remain shared.
-Orderly shutdown waits for outstanding calls and has no deadline.
+All 64 slots held without return can prevent even the first offer on an independent shard.
 
 A maintenance permit wait yields at the escalation ceiling and loses its place, so repeated saturation need not admit the writer.
 Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.

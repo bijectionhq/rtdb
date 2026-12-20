@@ -17,7 +17,7 @@
 //!   by this runner before handing bare [`PendingRelease`] to pass F's core dispatch, X7-r'),
 
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures::{StreamExt, stream::FuturesUnordered};
 use parking_lot::Mutex;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_store::register::{Db, Millis, NodeId, Pool, RegisterRead};
@@ -124,30 +125,32 @@ pub(crate) struct LocalTimerNotices {
 impl LocalTimerNotices {
     pub(crate) fn topology(&self) -> &Notify { &self.topology }
 
-    pub(crate) fn subscribe(
-        &self, pool: &Pool, shard: &crate::due_queue::DueBucket,
-    ) -> broadcast::Receiver<(crate::due_queue::DueWork, bool)> {
-        let mut subscribers = self.subscribers.lock();
-        subscribers.entry((pool.clone(), shard.clone())).or_insert_with(|| broadcast::channel(256).0).subscribe()
-    }
-
-    /// Drops `receiver`, and the shard's channel once no runner of this node listens on it, so a shard's next owner
-    /// on this node keeps its own subscription.
-    pub(crate) fn unsubscribe(
-        &self, pool: &Pool, shard: &crate::due_queue::DueBucket, receiver: broadcast::Receiver<(crate::due_queue::DueWork, bool)>,
-    ) {
-        drop(receiver);
-        let mut subscribers = self.subscribers.lock();
+    fn subscribe(&self, pool: &Pool, shard: &DueBucket) -> Subscription<'_> {
         let key = (pool.clone(), shard.clone());
-        if subscribers.get(&key).is_some_and(|sender| sender.receiver_count() == 0) {
-            subscribers.remove(&key);
-        }
+        let receiver = self.subscribers.lock().entry(key.clone()).or_insert_with(|| broadcast::channel(256).0).subscribe();
+        Subscription { notices: self, key, receiver: Some(receiver) }
     }
 
     pub(crate) fn emit(&self, work: crate::due_queue::DueWork, armed: bool) {
         let subscribers = self.subscribers.lock();
         if let Some(sender) = subscribers.get(&(work.marker.pool.clone(), work.bucket().clone())) {
             let _ = sender.send((work, armed));
+        }
+    }
+}
+
+struct Subscription<'a> {
+    notices: &'a LocalTimerNotices,
+    key: (Pool, DueBucket),
+    receiver: Option<broadcast::Receiver<(DueWork, bool)>>,
+}
+
+impl Drop for Subscription<'_> {
+    fn drop(&mut self) {
+        let mut subscribers = self.notices.subscribers.lock();
+        drop(self.receiver.take());
+        if subscribers.get(&self.key).is_some_and(|sender| sender.receiver_count() == 0) {
+            subscribers.remove(&self.key);
         }
     }
 }
@@ -463,15 +466,37 @@ pub struct DueRunner {
     executor: Arc<dyn DueExecutor>,
     ownership: Arc<dyn ShardOwnership>,
     wake_permits: Arc<Semaphore>,
+    director: Arc<Semaphore>,
+    capacity: Arc<Semaphore>,
     in_memory: Mutex<InMemoryItems>,
     notice: Arc<Notify>,
     failures: TimerFailureCounters,
+}
+
+// Shared by every pool and node in this process, including overlapping restarts.
+const PROCESS_LIMIT: usize = 64;
+// Directory service must never wait for the very workers it can revoke.
+static DIRECTORY_READS: Semaphore = Semaphore::const_new(PROCESS_LIMIT);
+static WORKERS: std::sync::LazyLock<Arc<Semaphore>> =
+    std::sync::LazyLock::new(|| Arc::new(Semaphore::new(PROCESS_LIMIT)));
+
+// Scheduling hints only. Acquisition always rereads the shard from page one.
+#[derive(Default)]
+struct Rotation {
+    fire_after: String,
+    announcement_after: String,
+}
+
+struct WorkerLease {
+    _director: Arc<tokio::sync::OwnedSemaphorePermit>,
+    _slot: tokio::sync::OwnedSemaphorePermit,
 }
 
 /// Keep the worker indexed through rank loss until its join, including any draining fire.
 struct HeldBucket {
     grant: watch::Sender<BucketGrant>,
     task: tokio::task::Id,
+    _lease: Arc<WorkerLease>,
 }
 
 #[derive(Clone)]
@@ -494,6 +519,8 @@ impl DueRunner {
             executor,
             ownership,
             wake_permits,
+            director: Arc::new(Semaphore::new(1)),
+            capacity: Arc::clone(&WORKERS),
             in_memory: Mutex::new(InMemoryItems::default()),
             notice: Arc::new(Notify::new()),
             failures: TimerFailureCounters::default(),
@@ -597,36 +624,100 @@ impl DueRunner {
     /// changes, the shard review instant and cancellation (Pass C §1.5, §3.3). It fires no shard it does not own: each
     /// owned shard runs as one tenure, reconciled from that shard alone when it is acquired (audit 7 S8).
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
-        let mut review = tokio::time::interval(BUCKET_REVIEW_EVERY);
-        review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let (review_ranges, _) = watch::channel(RangeRevisions::new());
-        let mut range_tag = None;
-        let mut held: BTreeMap<DueBucket, HeldBucket> = BTreeMap::new();
-        let mut workers = JoinSet::new();
+        let director = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return,
+            permit = Arc::clone(&self.director).acquire_owned() => Arc::new(permit.expect("director open")),
+        };
+        futures::join!(self.direct(&cancellation, Arc::clone(&director)), self.run_local(&cancellation));
+    }
+
+    async fn run_local(&self, cancellation: &CancellationToken) {
         loop {
-            let next_idle = self
-                .in_memory
-                .lock()
-                .idle_parks
-                .values()
-                .copied()
-                .min();
+            let next_idle = self.in_memory.lock().idle_parks.values().copied().min();
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => break,
-                // Reap before a slow directory read can leave every tick ready.
-                // No replacement spawns in this branch, so this prefix is finite.
+                _ = async {
+                    match next_idle {
+                        Some(deadline) => tokio::time::sleep_until(deadline).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => (),
+                _ = self.notice.notified() => (),
+            }
+            let now = Instant::from_std(self.monotonic.now().into_std());
+            let _ = self.run_in_memory_due(now).await;
+        }
+    }
+
+    async fn direct(
+        self: &Arc<Self>, cancellation: &CancellationToken, director: Arc<tokio::sync::OwnedSemaphorePermit>,
+    ) {
+        let mut review = tokio::time::interval(BUCKET_REVIEW_EVERY);
+        review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let (review_ranges, _) = watch::channel(RangeRevisions::new());
+        let mut range_tag: Option<rtdb_blob::Tag> = None;
+        let mut held: BTreeMap<DueBucket, HeldBucket> = BTreeMap::new();
+        let mut pending = VecDeque::new();
+        let mut rotations = BTreeMap::new();
+        let mut workers = JoinSet::<(DueBucket, Rotation, Arc<WorkerLease>)>::new();
+        // Keep both futures across unrelated events. Recreating acquire loses FIFO position.
+        let mut reads = FuturesUnordered::new();
+        let mut admission = FuturesUnordered::new();
+        let mut start_review = false;
+        loop {
+            if start_review {
+                start_review = false;
+                let known = range_tag.clone();
+                reads.push(async move {
+                    let _read = tokio::select! {
+                        biased;
+                        _ = cancellation.cancelled() => return None,
+                        permit = DIRECTORY_READS.acquire() => permit.expect("directory capacity open"),
+                    };
+                    let timers = self.registers.timers();
+                    let revisions = timers.range_revisions(&self.pool, known.as_ref()).await;
+                    if cancellation.is_cancelled() { return None; }
+                    Some((revisions, timers.buckets(&self.pool).await))
+                });
+            }
+            if pending.is_empty() {
+                if !admission.is_empty() { admission.clear(); }
+            } else if admission.is_empty() {
+                admission.push(Arc::clone(&self.capacity).acquire_owned());
+            }
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => break,
                 Some(ended) = workers.join_next(), if !workers.is_empty() => {
                     match ended {
-                        Ok(shard) => { held.remove(&shard); }
+                        Ok((shard, rotation, _lease)) => {
+                            held.remove(&shard);
+                            rotations.insert(shard, rotation);
+                        }
                         Err(error) => {
                             tracing::error!(%error, "A due shard worker failed");
                             held.retain(|_, bucket| bucket.task != error.id());
                         }
                     }
                 }
-                _ = review.tick() => {
-                    match self.registers.timers().range_revisions(&self.pool, range_tag.as_ref()).await {
+                Some(slot) = admission.next(), if !admission.is_empty() => {
+                    let (shard, split): (DueBucket, bool) = pending.pop_front().expect("pending admission");
+                    let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                    if !self.ownership.owns(&shard.rank_key(&self.pool), now) { continue; }
+                    let lease = Arc::new(WorkerLease {
+                        _director: Arc::clone(&director), _slot: slot.expect("worker capacity open"),
+                    });
+                    let (grant, grants) = watch::channel(BucketGrant { split, stop: cancellation.child_token() });
+                    let task = workers.spawn(Arc::clone(self).serve_bucket(
+                        shard.clone(), grants, review_ranges.subscribe(), Arc::clone(&lease),
+                        rotations.remove(&shard).unwrap_or_default(),
+                    ));
+                    held.insert(shard, HeldBucket { grant, task: task.id(), _lease: lease });
+                }
+                Some(Some((revisions, shards))) = reads.next(), if !reads.is_empty() => {
+                    match revisions {
                         Ok(RegisterRead::Changed(observed)) => {
                             range_tag = Some(observed.tag);
                             review_ranges.send_replace(observed.value);
@@ -637,30 +728,30 @@ impl DueRunner {
                         Ok(RegisterRead::Missing | RegisterRead::Unchanged) => {}
                         Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "Could not read the due range directory"),
                     }
-                    self.review_buckets(&mut held, &mut workers, &review_ranges, &cancellation).await;
+                    match shards {
+                        Ok(shards) => self.review_buckets(shards, &held, &mut pending, &mut rotations, cancellation),
+                        Err(error) => tracing::warn!(code = %error.code.name, "Could not read the due queue's shards"),
+                    }
                 }
                 _ = async {
-                    match next_idle {
-                        Some(deadline) => tokio::time::sleep_until(deadline).await,
-                        None => std::future::pending::<()>().await,
+                    tokio::select! {
+                        _ = review.tick() => (),
+                        _ = self.registers.timer_notices().topology().notified() => (),
                     }
-                } => {
-                    let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
-                    let _ = self.run_in_memory_due(now).await;
-                }
-                _ = self.notice.notified() => {
-                    let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
-                    let _ = self.run_in_memory_due(now).await;
-                }
-                _ = self.registers.timer_notices().topology().notified() => {
-                    self.review_buckets(&mut held, &mut workers, &review_ranges, &cancellation).await;
+                }, if reads.is_empty() => {
+                    start_review = true;
                 }
             }
         }
-        // All grants are children of cancellation. Close the watches so
-        // workers waiting for another grant can finish draining.
+        drop(admission);
         drop(held);
-        while workers.join_next().await.is_some() {}
+        drop(pending);
+        drop(rotations);
+        // Keep polling a started directory read even while workers drain.
+        futures::join!(
+            async { while workers.join_next().await.is_some() {} },
+            async { let _ = reads.next().await; },
+        );
     }
 
     /// Sleeps until the wall-clock instant `at`, or forever when nothing is due.

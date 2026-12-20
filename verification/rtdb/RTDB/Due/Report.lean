@@ -434,6 +434,77 @@ theorem claim_after_move_read (start readDelay sendDelay ceiling : Nat)
     (ceiling ≤ readDelay → start + ceiling ≤ start + readDelay + sendDelay) := by
   omega
 
+/-- The directory is independent of the old queue. Project ordered map
+entries to exact prefixes after the rank test and held-worker subtraction. -/
+def refreshed (pending directory held : List Nat) (rank : Nat → Bool) : List Nat :=
+  let owned := directory.filter fun k => rank k && decide (k ∉ held)
+  pending.filter (fun k => decide (k ∈ owned)) ++ owned.filter (fun k => decide (k ∉ pending))
+
+theorem review_coverage (pending directory held : List Nat) (rank : Nat → Bool) (k : Nat) :
+    k ∈ refreshed pending directory held rank ↔
+      k ∈ directory ∧ rank k = true ∧ k ∉ held := by
+  by_cases prior : k ∈ pending <;> simp [refreshed, prior, and_assoc]
+
+/-- At the first saturated rotation boundary K is the cached size.
+An arrival does not replenish K. A batch that does not return to the loop
+cannot be counted as a completed turn for this bound. -/
+theorem rotation_exhausted (batches : List Nat) (cached : Nat)
+    (paid : cached ≤ batches.length) (nonempty : ∀ n ∈ batches, 0 < n) :
+    batches.foldl Nat.sub cached = 0 := by
+  induction batches generalizing cached with
+  | nil => simpa using paid
+  | cons n rest ih =>
+    have positive := nonempty n (by simp)
+    simp only [List.length_cons] at paid
+    exact ih (cached - n) (by omega) (fun k hk => nonempty k (List.mem_cons_of_mem _ hk))
+
+/-- The order before review comes from the pending deque, eligibility from
+the newly observed topology minus held prefixes and the membership view.
+New nominations append after every survivor, irrespective of sort order.
+A turn counts a permit delivered to this director, even on a failed rank recheck. -/
+theorem pending_turn (ahead tail arrivals : List Nat) (target turns : Nat)
+    (eligible : Nat → Bool) (survives : eligible target = true)
+    (service : ahead.length < turns) :
+    target ∈ (((ahead ++ target :: tail).filter eligible) ++ arrivals).take turns := by
+  rw [List.filter_append, List.filter_cons, if_pos survives]
+  exact suffix_before_reinsertions _ _ _ _ _ (Nat.lt_of_le_of_lt (List.length_filter_le _ _) service)
+
+/-- Each step may contain any number of reviews before the next permit.
+Combine their survivor predicates by conjunction and keep surviving arrivals
+in their actual append order. Absence of a permit contributes no step. -/
+def nominations : List Nat → List ((Nat → Bool) × List Nat) → List Nat
+  | _, [] => []
+  | pending, (keep, arrivals) :: turns =>
+    match pending.filter keep ++ arrivals with
+    | [] => []
+    | first :: rest => first :: nominations rest turns
+
+theorem pending_across_reviews (target : Nat) (turns : List ((Nat → Bool) × List Nat))
+    (ahead tail : List Nat) (room : ahead.length < turns.length)
+    (stable : ∀ t ∈ turns, t.1 target = true) :
+    target ∈ nominations (ahead ++ target :: tail) turns := by
+  induction turns generalizing ahead tail with
+  | nil => simp at room
+  | cons turn turns ih =>
+    rcases turn with ⟨keep, arrivals⟩
+    have stays : keep target = true := stable (keep, arrivals) (by simp)
+    have bound := List.length_filter_le keep ahead
+    simp only [List.length_cons] at room
+    rw [nominations, List.filter_append, List.filter_cons, if_pos stays, List.append_assoc]
+    cases h : ahead.filter keep with
+    | nil => simp
+    | cons first rest =>
+      rw [h, List.length_cons] at bound
+      exact List.mem_cons_of_mem first
+        (ih rest (tail.filter keep ++ arrivals) (by omega)
+          (fun t ht => stable t (List.mem_cons_of_mem _ ht)))
+
+theorem omitted_or_revoked :
+    7 ∉ nominations [1, 7] [(fun _ => true, [2])] ∧
+    7 ∉ nominations [1, 7] [(fun _ => true, [2]), (fun k => k != 7, [])] ∧
+    7 ∈ nominations [1, 7] [(fun _ => true, [2]), (fun _ => true, [0])] := by
+  decide
+
 /-- Outstanding exact time-index keys of one worker, newest first.
 An offer is at the rank-checked foreground branch, after selection and split.
 A lone predecessor at that branch has already moved to standby.
@@ -482,6 +553,66 @@ theorem worker_capacity (events : List BucketEvent) (live : List Nat)
           cases tail with
           | nil => by_cases same : key = old <;> simp [bucketStep, same]
           | cons => exact unique
+
+/-- Use a fresh identity per permit, across all directors. An assigned
+acquisition has an empty history until the worker starts. Directory polls,
+revocations and promotions cannot release it. Only the last local drop can.
+The trace is local and does not include work continuing at a remote provider. -/
+inductive SlotEvent where
+  | acquire (id : Nat)
+  | lastDrop (id : Nat)
+  | worker (id : Nat) (event : BucketEvent)
+  | directory
+
+def slotStep (slots : List (Nat × List BucketEvent)) : SlotEvent → List (Nat × List BucketEvent)
+  | .acquire id => if slots.length < 64 then (id, []) :: slots else slots
+  | .lastDrop id => slots.filter (fun slot => slot.1 != id)
+  | .worker id event => slots.map fun slot =>
+      if slot.1 = id then (id, slot.2 ++ [event]) else slot
+  | .directory => slots
+
+theorem process_capacity (events : List SlotEvent) (slots : List (Nat × List BucketEvent))
+    (bound : slots.length ≤ 64) :
+    (events.foldl slotStep slots).length ≤ 64 := by
+  induction events generalizing slots with
+  | nil => exact bound
+  | cons event rest ih =>
+    apply ih (slotStep slots event)
+    cases event with
+    | acquire id =>
+      simp only [slotStep]
+      split
+      · simp only [List.length_cons]; omega
+      · exact bound
+    | lastDrop => exact Nat.le_trans (List.length_filter_le _ _) bound
+    | worker => simpa [slotStep] using bound
+    | directory => exact bound
+
+theorem process_fires (events : List SlotEvent) :
+    ((events.foldl slotStep []).map (fun slot => (slot.2.foldl bucketStep []).length)).sum ≤ 128 := by
+  have localBound : ∀ ws : List (Nat × List BucketEvent),
+      (ws.map (fun slot => (slot.2.foldl bucketStep []).length)).sum ≤ 2 * ws.length := by
+    intro ws
+    induction ws with
+    | nil => simp
+    | cons slot rest ih =>
+      have single := (worker_capacity slot.2 [] (by decide) (by simp)).1
+      simp only [List.map_cons, List.sum_cons, List.length_cons]
+      omega
+  have total := localBound (events.foldl slotStep [])
+  have cap := process_capacity events [] (by decide)
+  omega
+
+theorem slow_review_does_not_release (cycles : Nat) :
+    (List.replicate cycles SlotEvent.directory).foldl slotStep
+      [(1, [.offer 2, .offer 3, .permission])] = [(1, [.offer 2, .offer 3, .permission])] ∧
+    ([SlotEvent.acquire 1, .worker 1 (.offer 2), .worker 1 (.offer 3),
+      .worker 1 .permission, .acquire 4].foldl slotStep []).length = 2 ∧
+    ([SlotEvent.acquire 1, .directory, .lastDrop 1].foldl slotStep []).length = 0 := by
+  refine ⟨?_, rfl, rfl⟩
+  induction cycles with
+  | zero => rfl
+  | succ n ih => simpa [List.replicate_succ, slotStep] using ih
 
 /-- Two held calls survive arbitrary churn. Forgetting the old worker
 would admit a third without a single return. Either return makes room. -/

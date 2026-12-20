@@ -1007,7 +1007,8 @@ async fn one_slow_claim_yields_the_shard_but_two_fill_both_slots() {
     let stop = CancellationToken::new();
     let (_review, receiver) = watch::channel(RangeRevisions::new());
     let (_grant, grants) = watch::channel(BucketGrant { split: false, stop: stop.clone() });
-    let tenure = tokio::spawn(Arc::new(runner).serve_bucket(shard, grants, receiver));
+    let lease = test_lease(&runner);
+    let tenure = tokio::spawn(Arc::new(runner).serve_bucket(shard, grants, receiver, lease, Rotation::default()));
     tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
         while exec.purposes.lock().len() < 2 { tokio::time::sleep(Duration::from_millis(50)).await; }
     }).await.unwrap();
@@ -1098,7 +1099,7 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
     let gate = exec.gate.acquire().await.unwrap();
     let (_review_ranges, review_range) = watch::channel(RangeRevisions::new());
     let (_grant, grants) = watch::channel(BucketGrant { split: false, stop: CancellationToken::new() });
-    let tenure = tokio::spawn(Arc::clone(&runner).serve_bucket(first.prefix(), grants, review_range));
+    let tenure = tokio::spawn(Arc::clone(&runner).serve_bucket(first.prefix(), grants, review_range, test_lease(&runner), Rotation::default()));
     tokio::time::timeout(Duration::from_secs(5), async {
         while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
     }).await.expect("the batch's first item fires");
@@ -1178,4 +1179,182 @@ async fn staging_wait_retimes_only_its_child_and_rejects_a_swapped_attempt() {
     assert!(timers.markers_of(&pool, b.subject()).await.unwrap().is_empty());
     assert_eq!(timers.markers_of(&pool, a.subject()).await.unwrap(), vec![pending]);
     assert_eq!(timers.markers_of(&pool, swapped.subject()).await.unwrap().len(), 1);
+}
+
+fn test_lease(runner: &DueRunner) -> Arc<WorkerLease> {
+    Arc::new(WorkerLease {
+        _director: Arc::new(Arc::clone(&runner.director).try_acquire_owned().unwrap()),
+        _slot: Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap(),
+    })
+}
+
+#[test]
+fn split_merge_and_repeated_reviews_keep_survivors_ahead_of_new_arrivals() {
+    let (_, runner) = runner(Arc::new(MockExecutor::default()));
+    let stop = CancellationToken::new();
+    let roots = DueBucket::roots();
+    let [left, right] = roots[0].children().unwrap();
+    let mut pending = VecDeque::new();
+    let mut rotations = BTreeMap::new();
+    let held = BTreeMap::new();
+    let target = roots[15].clone();
+    let parent = roots[0].clone();
+    let split = vec![(parent.clone(), true), (left.clone(), false), (right.clone(), false),
+        (target.clone(), false), (target.clone(), false)];
+    pending.push_back((target.clone(), false));
+    for _ in 0..3 {
+        runner.review_buckets(split.clone(), &held, &mut pending, &mut rotations, &stop);
+        assert_eq!(pending.len(), 4);
+        assert_eq!(pending.front(), Some(&(target.clone(), false)));
+    }
+    rotations.insert(left, Rotation::default());
+    runner.review_buckets(vec![(parent.clone(), false), (target.clone(), false)], &held, &mut pending, &mut rotations, &stop);
+    assert_eq!(pending, VecDeque::from([(target, false), (parent, false)]));
+    assert!(rotations.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn saturated_idle_roots_rotate_between_runners_and_reach_the_last_root() {
+    let capacity = Arc::new(Semaphore::new(1));
+    let stop = CancellationToken::new();
+    let mut tasks = JoinSet::new();
+    let mut observations = Vec::new();
+    for _ in 0..2 {
+        let exec = Arc::new(MockExecutor::default());
+        let (store, mut runner) = runner(exec.clone());
+        assert!(Arc::ptr_eq(&runner.capacity, &WORKERS));
+        runner.capacity = Arc::clone(&capacity);
+        let last = DueBucket::roots().pop().unwrap();
+        let marker = (1..).map(|id| DueMarker::of_db(Pool::new("p"), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
+            .find(|marker| marker.prefix() == last).unwrap();
+        store.timers().arm(&marker, "n").await.unwrap();
+        observations.push((store, exec));
+        tasks.spawn(Arc::new(runner).run(stop.clone()));
+    }
+    tokio::time::timeout(BUCKET_REVIEW_EVERY * 40, async {
+        while observations.iter().any(|(_, exec)| exec.purposes.lock().is_empty()) {
+            assert!(observations.iter().map(|(store, _)| store.timer_notices().subscribers.lock().len()).sum::<usize>() <= 1);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.unwrap();
+    stop.cancel();
+    while let Some(task) = tasks.join_next().await { task.unwrap(); }
+    assert_eq!(capacity.available_permits(), 1);
+    assert!(observations.iter().all(|(store, _)| store.timer_notices().subscribers.lock().is_empty()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelled_director_drains_both_slots_before_another_run_can_enter() {
+    let exec = Arc::new(MockExecutor::default());
+    let (store, mut runner) = runner(exec.clone());
+    runner.capacity = Arc::new(Semaphore::new(1));
+    let runner = Arc::new(runner);
+    let first = DueBucket::roots().remove(0);
+    let gate = exec.gate.acquire().await.unwrap();
+    for marker in (1..).map(|id| DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, Db(Uuid::from_u128(id))))
+        .filter(|marker| marker.prefix() == first).take(3)
+    {
+        store.timers().arm(&marker, "n").await.unwrap();
+    }
+    let stop = CancellationToken::new();
+    let task = tokio::spawn(Arc::clone(&runner).run(stop.clone()));
+    tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
+        while exec.purposes.lock().len() < 2 { tokio::time::sleep(Duration::from_millis(50)).await; }
+    }).await.unwrap();
+    stop.cancel();
+    let retry = CancellationToken::new();
+    let second = tokio::spawn(Arc::clone(&runner).run(retry.clone()));
+    tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
+    assert_eq!(runner.capacity.available_permits(), 0);
+    assert_eq!(runner.director.available_permits(), 0);
+    assert_eq!(exec.purposes.lock().len(), 2);
+    assert!(!task.is_finished());
+    retry.cancel();
+    second.await.unwrap();
+    drop(gate);
+    task.await.unwrap();
+    assert_eq!(runner.capacity.available_permits(), 1);
+    assert!(store.timer_notices().subscribers.lock().is_empty());
+}
+
+#[test]
+fn dropping_a_subscription_only_reaps_the_last_receiver() {
+    let notices = LocalTimerNotices::default();
+    let pool = Pool::new("p");
+    let shard = DueBucket::roots().remove(0);
+    let old = notices.subscribe(&pool, &shard);
+    let new = notices.subscribe(&pool, &shard);
+    drop(old);
+    assert_eq!(notices.subscribers.lock().len(), 1);
+    drop(new);
+    assert!(notices.subscribers.lock().is_empty());
+}
+
+#[test]
+fn a_slow_map_read_does_not_hold_a_completed_worker_or_its_successor() {
+    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_cell_records::records::ControlFamily;
+    use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+    let (opened, _) = MemoryBlobStore::new("due-slow-map").open_with_retirement(&StorageRoot::root()).unwrap();
+    let map = ControlFamily::DueBuckets.key("p", &["map"]).unwrap();
+    let qualified = opened.registers.qualify(&ObjectKey::new(map.as_str()).unwrap()).unwrap();
+    let delay = BUCKET_REVIEW_EVERY * 4;
+    let effects = DeterministicEffects::new(Seed(13), FaultPlan::empty().with_call_rule(CallRule {
+        process: None,
+        domain: "blob".into(),
+        operation: Some("get_tagged".into()),
+        detail: Some(qualified.to_string()),
+        occurrence: Occurrence::Every,
+        fault: CallFault::Delay(delay),
+    })).unwrap();
+    effects.block_on(async {
+        let store = DueStore::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("due")));
+        let (_, mut runner) = runner(Arc::new(MockExecutor::default()));
+        runner.registers = store.clone();
+        runner.capacity = Arc::new(Semaphore::new(1));
+        let stop = CancellationToken::new();
+        let task = tokio::spawn(Arc::new(runner).run(stop.clone()));
+        let start = Instant::now();
+        for shard in DueBucket::roots().into_iter().take(3) {
+            tokio::time::timeout(delay + BUCKET_REVIEW_EVERY, async {
+                while !store.timer_notices().subscribers.lock().contains_key(&(Pool::new("p"), shard.clone())) {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }).await.unwrap();
+        }
+        assert!(start.elapsed() >= delay && start.elapsed() < delay * 2);
+        stop.cancel();
+        task.await.unwrap();
+        assert!(store.timer_notices().subscribers.lock().is_empty());
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn abort_reaps_the_scanner_and_promoted_child_without_retiring_the_claim() {
+    let exec = Arc::new(MockExecutor::default());
+    let (store, mut runner) = runner(exec.clone());
+    runner.capacity = Arc::new(Semaphore::new(1));
+    let runner = Arc::new(runner);
+    let pool = Pool::new("p");
+    let first = DueBucket::roots().remove(0);
+    let marker = (1..).map(|id| DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(id))))
+        .find(|marker| marker.prefix() == first).unwrap();
+    let _gate = exec.gate.acquire().await.unwrap();
+    store.timers().arm(&marker, "n").await.unwrap();
+    let task = tokio::spawn(Arc::clone(&runner).run(CancellationToken::new()));
+    tokio::time::timeout(BUCKET_REVIEW_EVERY, async {
+        while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(50)).await; }
+    }).await.unwrap();
+    tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
+    assert_eq!(runner.capacity.available_permits(), 0);
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    let _director = tokio::time::timeout(BUCKET_REVIEW_EVERY, runner.director.acquire()).await.unwrap().unwrap();
+    assert_eq!(runner.capacity.available_permits(), 1);
+    assert!(store.timer_notices().subscribers.lock().is_empty());
+    let successors = store.timers().markers_of(&pool, &marker.db().unwrap().to_string()).await.unwrap();
+    assert_eq!(successors.len(), 1);
+    assert!(matches!(store.timers().invitation(&successors[0]).await.unwrap(),
+        crate::due_queue::Invitation::Armed { claim: Some(_) }));
 }
