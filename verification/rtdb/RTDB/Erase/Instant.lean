@@ -1,4 +1,5 @@
 import RTDB.Transaction.Instant
+import RTDB.Read.Instant
 
 /-!
 For one series and one instant, a slot is a row of a transaction block together
@@ -167,6 +168,36 @@ theorem checkpoint_live (t : Int) (v : Logkeeper.Catalog.CutView.View)
   change (scan v.cut (suffix.foldl (write t) _)).filter allowed =
     (scan v.cut (suffix.foldl (write t) (prefixLog.foldl (write t) []))).filter allowed at resumed
   rw [resumed, ← List.foldl_append, replay_scan t v.cut _ [] none rfl] <;> rfl
+
+/-- The admitted staged overlay is ephemeral. Its synthetic position includes it at
+the queried cut even when the durable suffix already has later commits.
+The predecessor and the next boundary use the same filtered domain. -/
+theorem staged_boundaries (v : Logkeeper.Catalog.CutView.View)
+    (prefixLog suffix : List (Commit α)) (staged : List (Op α))
+    (decoded : Int → List (Slot α)) (kept openUnit label expiry : α → Bool)
+    (monotone : ∀ row, openUnit row = true → kept row = true)
+    (installed : ∀ i, decoded i = (((prefixLog.foldl (write i) []).filter
+      (fun s => kept s.row)).map (seal v.floor)))
+    (hf : v.floor ≤ v.cut) (hh : v.cut ≤ v.head) (t x : Int) :
+    let tailLog := suffix ++ [Commit.mk v.cut staged]
+    let allowed := fun row => openUnit row && label row && expiry row
+    let stored := fun i => (scan v.cut (tailLog.foldl (write i) (decoded i))).filter allowed ≠ []
+    let logical := fun i => ∃ a, live i v (prefixLog ++ tailLog) = some a ∧
+      a.toList.filter allowed ≠ []
+    (RTDB.Read.Instant.predecessor stored t x ↔ RTDB.Read.Instant.predecessor logical t x) ∧
+    (RTDB.Read.Instant.horizon stored t x ↔ RTDB.Read.Instant.horizon logical t x) := by
+  intro tailLog allowed stored logical
+  have eq : stored = logical := by
+    funext i
+    have observed := checkpoint_live i v prefixLog tailLog (decoded i) kept openUnit label expiry
+      monotone (installed i) hf hh
+    simp only [live_at_cut i v _ hf hh, Option.map_some, Option.some.injEq] at observed
+    apply propext
+    unfold stored logical allowed
+    rw [live_at_cut i v _ hf hh, observed]
+    simp
+  rw [eq]
+  exact ⟨Iff.rfl, Iff.rfl⟩
 
 /-- Dropping an erased replacement from the edit stream would resurrect the old value. -/
 example : scan 2 ((([⟨1, [.put 7 11]⟩, ⟨2, [.put 7 22]⟩] : List (Commit Nat)).foldl

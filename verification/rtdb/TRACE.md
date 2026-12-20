@@ -755,6 +755,7 @@ It does not establish codec fidelity, crash durability or bitmap implementation 
 
 `RTDB.Erase.Instant.checkpoint_live` relates the slot projection of transaction blocks to `RTDB.Transaction.Instant.live` at each instant.
 It uses the transaction reducer, a birth version, floor bits and cut-stamped retractions.
+`staged_boundaries` applies that equality to the admitted overlay and both `RTDB.Read.Instant` boundary predicates.
 `rewrite_scan` projects rows with their bitmap columns and `resume_scan` preserves masked equivalence through the suffix.
 The Rust owners are `fold-persisted/src/persisted/timeseries_store/sample_retention.rs`, the transaction delta fold and `tx/src/replay.rs` for inherited closure.
 The theorem assumes authenticated decoding of the kept slots, monotone closure and an admitted cut.
