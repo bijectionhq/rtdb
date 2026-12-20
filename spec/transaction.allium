@@ -21,6 +21,8 @@
 -- A fence claim requires the current open's enrollment and a folded tag naming the exact lineage of its key.
 -- Fence refusals retain their typed identity across wire hops.
 -- Missing enrollment, a rebuilt or temporarily behind lineage register, and an unavailable fence register can be retried.
+-- Reload of a committed Define requires an explicit known valid mode and a definition valid for that mode.
+-- A malformed Instant sample schema is an invalid family record, even when its mode tag is known.
 -- An instant-series recorded answer binds the full visible selection at the read cut before pagination.
 -- Re-evaluate the ordered overlay and visibility at the transaction predecessor and compare sample versions as well as payloads.
 -- Refuse a series witness beyond one retained change window of 65536 positions.

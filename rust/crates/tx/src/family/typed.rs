@@ -1734,7 +1734,9 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
             let mut def = required(define.def, "a typed table definition")?;
             let visibility = def.visibility_column.take().map(|column| Visibility { column });
             let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
-            Write::Define { def: table_def_of(Some(def))?, lineage: lineage_of(define.lineage)?, visibility, uncovered_fields }
+            let def = table_def_of(Some(def))?;
+            def.validate().map_err(invalid)?;
+            Write::Define { def, lineage: lineage_of(define.lineage)?, visibility, uncovered_fields }
         }
         Kind::Drop(dropped) => Write::Drop(table_name_of(Some(dropped))?),
         Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
@@ -2201,6 +2203,37 @@ mod definition_round_trip {
     use super::*;
     use prost::Message;
     use rtdb_typed::model::legal_hold_definition;
+    #[test]
+    fn committed_mode_requires_a_known_tag_and_its_physical_schema() {
+        use rtdb_typed::model::ValidMode;
+        let mut def = legal_hold_definition();
+        def.columns = ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into();
+        def.indexes.clear();
+        def.domain = None;
+        let reload = |wire: proto::Write| {
+            let bytes = wire.encode_to_vec();
+            write_of(proto::Write::decode(bytes.as_slice()).unwrap())
+        };
+        for mode in [ValidMode::None, ValidMode::Period, ValidMode::Instant] {
+            def.valid_mode = mode;
+            let wire = write(&Write::Define {
+                def: def.clone(), lineage: Lineage::Fresh, visibility: None, uncovered_fields: BTreeSet::new(),
+            });
+            let Write::Define { def: restored, .. } = reload(wire.clone()).unwrap() else { panic!() };
+            assert_eq!(restored, def);
+            for tag in [None, Some(-1), Some(3), Some(2)] {
+                let mut damaged = wire.clone();
+                let Some(proto::write::Kind::Define(record)) = &mut damaged.kind else { panic!() };
+                let schema = record.def.as_mut().unwrap();
+                schema.valid_mode = tag;
+                if tag == Some(2) { schema.columns.pop(); }
+                assert_eq!(reload(damaged).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+            }
+        }
+    }
+
     #[test]
     fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
         let mut def = legal_hold_definition();
