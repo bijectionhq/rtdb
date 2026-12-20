@@ -206,6 +206,32 @@ pub fn judge_within(within: Option<WindowBounds>, assigned: i64) -> WindowDecisi
     }
 }
 
+/// Only a live, vacant slot may spend a reservation or settle fresh placements.
+/// Occupancy conveys no permission to disclose the retained answer.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum RetryRoute {
+    Expired,
+    Retained,
+    Fresh,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Fresh) == (!expired && !occupied),
+        (out is Retained) == (!expired && occupied),
+        (out is Expired) == expired,
+))]
+pub fn retry_route(expired: bool, occupied: bool) -> RetryRoute {
+    if expired {
+        RetryRoute::Expired
+    } else if occupied {
+        RetryRoute::Retained
+    } else {
+        RetryRoute::Fresh
+    }
+}
+
 /// Retained receipt state for `(principal, retry_key)` at the predecessor.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
 pub enum ReceiptState<R> {

@@ -14,18 +14,23 @@ impl MemoryDatabase {
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
-        self.submit_stamped(request, principal, visibility, time, None, None)
+        match self.submit_ordered(request, principal, visibility, time, &reservation::Order::default()) {
+            SubmitOrder::Settled(evidence) => Ok(evidence),
+            SubmitOrder::RecordedRefusal { cause, .. } => Ok(Evidence::Refused(cause)),
+            SubmitOrder::Refused(cause) | SubmitOrder::Conflict { refusal: cause, .. } => Err(cause),
+            SubmitOrder::Deferred { until } => Err(Refusal::ReservationDeferred { until }),
+            SubmitOrder::ReservationRefused(_) => unreachable!("an attempt without a ticket needs no reservation"),
+        }
     }
 
-    fn submit_stamped(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        cover: Option<u64>, lease: Option<&GenerationLease>,
-    ) -> Result<Evidence, Refusal> {
-        self.reservations.lapse(time);
-        match self.decide_ordered(request, principal, visibility, time, None, cover, lease)? {
-            OrderedDecision::Settled(evidence) => Ok(evidence),
-            OrderedDecision::Deferred { until } => Err(Refusal::ReservationDeferred { until }),
-        }
+    /// Probe under the same exclusive ordering owner as submit. The optional
+    /// lower bound is the incoming witness, never an assigned future commit time.
+    /// A retained key must still pass SubmitJudge's comparison and redaction.
+    pub fn retry_route(
+        &self, principal: Digest, key: &rtdb_value::retry_identity::RetryIdentity, witnessed: Option<Timestamp>,
+    ) -> RetryRoute {
+        let expired = key.expired(self.retention.witnessed_lower().max(witnessed));
+        retry_route(expired, !expired && self.receipts.contains_key(&(principal, key.clone())))
     }
 
     pub fn with_reservation_limits(mut self, limits: reservation::Limits) -> Self {
@@ -94,35 +99,31 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> SubmitOrder {
-        if self.receipts.contains_key(&(principal, request.retry_key.clone())) {
-            return match self.submit_stamped(request, principal, visibility, time, cover, lease) {
-                Ok(evidence) => SubmitOrder::Settled(evidence),
-                Err(refusal) => SubmitOrder::Refused(refusal),
-            };
-        }
-        let turn = match self.reservations.admit(self.id, principal, order.attempt, time) {
-            Ok(turn) => turn,
-            Err(refusal) => return SubmitOrder::ReservationRefused(refusal),
+        let admission = match self.retry_route(principal, &request.retry_key, None) {
+            RetryRoute::Expired => return SubmitOrder::Refused(Refusal::KeyExpired),
+            RetryRoute::Retained => Admission::Retained,
+            RetryRoute::Fresh => match self.reservations.admit(self.id, principal, order.attempt, time) {
+                Ok(turn) => Admission::Fresh { turn },
+                Err(refusal) => return SubmitOrder::ReservationRefused(refusal),
+            },
         };
-        match self.decide_ordered(request, principal, visibility, time, turn, cover, lease) {
-            Ok(OrderedDecision::Settled(evidence)) => {
-                self.reservations.finish(turn);
-                SubmitOrder::Settled(evidence)
-            }
+        let decided = self.decide_ordered(request, principal, visibility, time, admission, cover, lease);
+        if let Admission::Fresh { turn } = admission
+            && !matches!(&decided, Ok(OrderedDecision::Deferred { .. }))
+        {
+            self.reservations.finish(turn);
+        }
+        match decided {
+            Ok(OrderedDecision::RecordedRefusal { head, cause }) => SubmitOrder::RecordedRefusal { head, cause },
+            Ok(OrderedDecision::Settled(evidence)) => SubmitOrder::Settled(evidence),
             Ok(OrderedDecision::Deferred { until }) => SubmitOrder::Deferred { until },
             Err(refusal @ Refusal::AssertFailed { guard, .. }) => SubmitOrder::Conflict {
-                refusal, previous: {
-                    self.reservations.finish(turn);
-                    AfterConflict::new(
-                        self.id, principal, self.state.incarnation,
-                        self.reservation_footprint(request, guard, visibility.read_scope()),
-                    )
-                },
+                refusal, previous: AfterConflict::new(
+                    self.id, principal, self.state.incarnation,
+                    self.reservation_footprint(request, guard, visibility.read_scope()),
+                ),
             },
-            Err(refusal) => {
-                self.reservations.finish(turn);
-                SubmitOrder::Refused(refusal)
-            }
+            Err(refusal) => SubmitOrder::Refused(refusal),
         }
     }
 
@@ -133,9 +134,9 @@ impl MemoryDatabase {
     /// an unrecorded refusal that leaves prior use of the key unknown, settles nothing.
     fn decide_ordered(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
+        admission: Admission, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
-        let fresh = !self.receipts.contains_key(&(principal, request.retry_key.clone()));
+        let fresh = matches!(admission, Admission::Fresh { .. });
         if fresh && self.pin_request_refused(&principal, &request.retry_key) {
             return Err(Refusal::KeyConflict);
         }
@@ -144,9 +145,11 @@ impl MemoryDatabase {
             self.refuse_pin_request(&principal, &request.retry_key);
             return Err(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Late));
         }
-        let decided = self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
+        let decided = self.decide_unsettled(request, principal, visibility, time, admission, cover, lease);
         if fresh {
             match &decided {
+                Ok(OrderedDecision::RecordedRefusal { .. }) =>
+                    self.settle_pins(&principal, &request.retry_key, false),
                 Ok(OrderedDecision::Settled(evidence @ (Evidence::Applied { .. } | Evidence::Refused(_)))) =>
                     self.settle_pins(&principal, &request.retry_key, evidence.applied_primary()),
                 Ok(OrderedDecision::Settled(evidence)) if evidence.prior_use_unknown() => {}
@@ -161,14 +164,14 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     fn decide_unsettled(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
+        admission: Admission, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
         if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))
             || matches!(op, Mutation::SetGlobal { .. }) && *visibility.read_scope() != ReaderScope::Unrestricted) {
             return Err(Refusal::InvalidMutation { mutation });
         }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
-        if !self.receipts.contains_key(&(principal, request.retry_key.clone())) {
+        if let Admission::Fresh { .. } = admission {
             if request.retry_key.expired(Some(time)) { return Err(Refusal::KeyExpired); }
             request.require_reaction_admission(false).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
@@ -213,9 +216,14 @@ impl MemoryDatabase {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let prepared = match resolution {
+            Resolution::Replay(rtdb_typed::submit::Recorded::Refused { head, cause }) =>
+                return Ok(OrderedDecision::RecordedRefusal { head, cause }),
             Resolution::Replay(recorded) => return Ok(OrderedDecision::Settled(recorded.into())),
             Resolution::Validated { head, branch } => return Ok(OrderedDecision::Settled(Evidence::Validated { head, branch, fences: None })),
             Resolution::Append(prepared) => prepared,
+        };
+        let Admission::Fresh { turn } = admission else {
+            return Err(Refusal::EvidenceUnavailable);
         };
         let position = prepared.position().0;
         let mut state = self.state.as_ref().clone();
@@ -297,7 +305,10 @@ impl MemoryDatabase {
         }
         self.publish(position, state, effects);
         if erasing { self.settle_issued(&mut family, Version(position), time); }
-        Ok(OrderedDecision::Settled(evidence))
+        Ok(match evidence {
+            Evidence::Refused(cause) => OrderedDecision::RecordedRefusal { head, cause },
+            evidence => OrderedDecision::Settled(evidence),
+        })
     }
 
     pub(super) fn next_cut(&self, time: Timestamp) -> Result<u64> {

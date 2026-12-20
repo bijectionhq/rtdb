@@ -31,7 +31,7 @@ use rtdb_typed::{
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
     interest::{ChangeProjection, IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
-    judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
+    judge::{judge_step::{RetryRoute, retry_route}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, legal_hold_definition},
     query::{Query, Shape},
     read::{self, AdapterOrigin, ReadResult},
@@ -110,14 +110,22 @@ pub enum WitnessChanges {
 #[derive(Debug)]
 pub enum SubmitOrder {
     Settled(Evidence),
+    RecordedRefusal { head: Head, cause: Refusal },
     Conflict { refusal: Refusal, previous: AfterConflict },
     Refused(Refusal),
     ReservationRefused(reservation::Refusal),
     Deferred { until: Timestamp },
 }
 
+#[derive(Clone, Copy)]
+enum Admission {
+    Retained,
+    Fresh { turn: Option<u64> },
+}
+
 enum OrderedDecision {
     Settled(Evidence),
+    RecordedRefusal { head: Head, cause: Refusal },
     Deferred { until: Timestamp },
 }
 

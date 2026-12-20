@@ -13,6 +13,8 @@
     "proof::production::valid_between": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::judge_window": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::judge_within": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::retry_route": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::laws::route_refines_receipt": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::decide_receipt": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::next_position": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::check_unchanged_basis": "rust/crates/typed/src/judge/judge_step.rs",
@@ -44,6 +46,23 @@
     "proof::laws::a_guard_reanchored_at_the_reported_floor_is_retained": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
+    "reclaimed_key_spends_turn": {
+      "defect": "Compaction or a fork turns an expired key into an apparent miss and spends a reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "    if expired {\n        RetryRoute::Expired",
+          "replace": "    if expired && occupied {\n        RetryRoute::Expired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "retry_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "outside_falls_through": {
       "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation and an alternative arm.",
       "mutate": [

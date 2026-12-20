@@ -366,10 +366,8 @@ impl Predecessor for PredecessorView<'_> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
     }
     fn receipt(&self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal> {
-        // Judged from the key before its receipt, as the durable host does once compaction may have dropped the row.
-        if key.expired(self.db.retention.witnessed_lower()) {
-            return Ok(Some(RetainedReceipt::Expired));
-        }
+        // submit_ordered_with_erasure checked the folded horizon before constructing
+        // this view. The exclusive borrow keeps the table stable across admission.
         Ok(self.db.receipts.get(&(*principal, key.clone())).map(|receipt| {
             receipt.read(self.erased, |folded, since| self.family.reached_since(DatabaseId(self.db.id), folded, since))
         }))

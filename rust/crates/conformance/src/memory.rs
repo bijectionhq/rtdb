@@ -169,6 +169,7 @@ impl Runner for Memory {
             match db.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
                 &Order { attempt: None }, None, Some(&lease)) {
                 SubmitOrder::Settled(evidence) => Ok(evidence),
+                SubmitOrder::RecordedRefusal { cause, .. } => Ok(Evidence::Refused(cause)),
                 SubmitOrder::Refused(refusal) | SubmitOrder::Conflict { refusal, .. } => Err(refusal),
                 other => return Err(format!("unexpected memory ordering outcome {other:?}").into()),
             }

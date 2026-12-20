@@ -396,7 +396,10 @@ rule CommitTransaction {
 -- An embedded guard conflict issues reservation evidence for the common guards it judged.
 -- A signed observation supplies its authenticated dependency, including membership where present.
 -- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.
--- Embedded ordering checks a retained retry receipt before admitting the attempt's reservation ticket.
+-- Embedded ordering checks the folded retry floor before admitting a reservation ticket, even for an absent or reclaimed row.
+-- Only a live vacant slot admits a turn and settles fresh placements.
+-- A retained slot still requires the native receipt comparison under the current family erase mask.
+-- A recorded refusal returns its original head on replay, even after the response is lost and another submission advances the head.
 -- The original admitted request replays at its recorded cut, and a different request under the same retained key conflicts even after the turn lapses.
 -- A dedicated Submit or Publish can carry the database's ticket or ask for one turn on a guard conflict by a stated deadline.
 -- The ticket names the issuing database, the sequence and the lapse, and the ordering owner admits it under the submitting principal.

@@ -5,7 +5,7 @@
 // time from the caller's assignment (`SubmitJudge::judge_at`'s closure; the writer's witnessed grant over
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
-    GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, WindowBounds, WindowDecision, WindowViolation,
+    GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowViolation,
     check_unchanged_basis, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
@@ -61,6 +61,34 @@ pub fn an_inverted_window_would_admit_no_time(not_before: i64, before: i64, assi
 }
 
 // The single receipt rule over `(principal, retry_key)`.
+
+// A reservation sees only occupancy. The full decision sees the current
+// mask and fingerprint. The former may spend a fresh turn exactly when
+// the latter proceeds, never when replay discloses only a refusal cut.
+pub fn route_refines_receipt(expired: bool, occupied: bool, redacted: bool, same: bool, cut: u64) {
+    let route = retry_route(expired, occupied);
+    let state = if expired {
+        ReceiptState::Expired
+    } else if !occupied {
+        ReceiptState::Absent
+    } else if redacted {
+        ReceiptState::Redacted { position: cut }
+    } else {
+        ReceiptState::Comparable { fingerprint_matches: same, recorded: cut }
+    };
+    let step = decide_receipt(state);
+    assert((route is Fresh) == (step is Proceed));
+    assert((route is Expired) == (step is KeyExpired));
+    if route is Retained {
+        if redacted {
+            assert(step == ReceiptStep::<u64>::RetryUnverifiable { position: cut });
+        } else if same {
+            assert(step == ReceiptStep::Replay(cut));
+        } else {
+            assert(step is KeyConflict);
+        }
+    }
+}
 
 pub fn an_absent_receipt_proceeds() {
     let step = decide_receipt::<u64>(ReceiptState::Absent);

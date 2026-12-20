@@ -416,6 +416,31 @@ fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
 }
 
 #[test]
+fn a_lost_window_refusal_replays_at_its_original_cut_after_another_commit() {
+    use rtdb_typed::submit::{HistoryWindow, WindowSide};
+    let mut db = MemoryDatabase::create([1; 16], [2; 32]);
+    let principal = [4; 32];
+    let scope = DecisionVisibility::unrestricted();
+    let request = Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
+        retry_key: perpetual_key(1), guards: Vec::new(), alternative: None,
+        ops: vec![Mutation::SetGlobal { key: b"refused".to_vec(), value_digest: [1; 32] }],
+        within: Some(HistoryWindow::Before(Timestamp(10))),
+    };
+    let order = reservation::Order::default();
+    let _lost = db.submit_ordered(&request, principal, &scope, Timestamp(10), &order);
+    assert_eq!(db.head, 1);
+    assert_eq!(db.retry_route([5; 32], &request.retry_key, None), RetryRoute::Fresh);
+    apply(&mut db, 20, vec![Mutation::SetGlobal { key: b"later".to_vec(), value_digest: [2; 32] }]);
+    let SubmitOrder::RecordedRefusal { head, cause } =
+        db.submit_ordered(&request, principal, &scope, Timestamp(30), &order)
+    else { panic!("the lost answer must still occupy its slot") };
+    assert_eq!(cause, Refusal::OutsideWindow(WindowSide::Late));
+    assert_eq!((head.cut.through, head.time), (Version(1), Some(Timestamp(10))));
+    assert_eq!(db.head, 2);
+}
+
+#[test]
 fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_refused_from_there_on() {
     let mut database = MemoryDatabase::create([1; 16], [2; 32]);
     let principal = [3; 32];
@@ -4436,6 +4461,14 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let changed = Submit { ops: vec![put(1, "different request", b"unit/subject")], ..write(5) };
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(15), &early_yield),
         SubmitOrder::Refused(Refusal::KeyConflict)));
+    let bounded = Submit {
+        retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(16), [7; 16]).unwrap(),
+        ..write(13)
+    };
+    assert_eq!(db.retry_route(writer, &bounded.retry_key, Some(Timestamp(16))), RetryRoute::Expired);
+    db.witness_time(Timestamp(16));
+    assert!(matches!(db.submit_ordered(&bounded, writer, &visibility, Timestamp(17), &order),
+        SubmitOrder::Refused(Refusal::KeyExpired)));
     assert_eq!(db.cut(), predecessor);
 }
 

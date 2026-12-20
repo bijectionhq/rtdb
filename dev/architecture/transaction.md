@@ -448,3 +448,18 @@ When `x-rtdb-member-scope` is supplied, `GetFlightInfo`, `GetSchema`, and `DoGet
 In `DoGet`, `Service::redeem` and `Service::query_stream` verify the authenticated `PartitionSlice` ticket, enforce caller `reader_scope_digest`, check live erasure-mask equality (`rtdb/erased-since-basis`) and re-admit caller standing (`AnswerRelease`) before releasing every batch, push `PartitionSlice::iid_range` into `PartitionRead::confined` for single-table base scans (using `filter_confined_batch` defensively and `filter_batch` for non-base plans), and execute under an isolated analytical `MemoryBudget`.
 On `StatelessReader` nodes without pre-attached writer catalogs, `Service::admit_call`, `GetFlightInfo`, `GetSchema`, `CreatePreparedStatement`, and `DoGet` open and re-admit pool databases on demand through `Node::stateless_analytical` (`StatelessAnalyticalPort` backed by `CutViews` and `PoolReads`) and `Node::admit_analytical_statement_with`.
 `AnalyticalMode::StatelessReader` and `ServingRole::StatelessAnalytical` enforce read-only execution end to end across `rtdb-flight-sql`, `rtdb-session`, and `rtdb-database`, refusing all DML, update, transaction-begin, and bulk-ingest statements with `rtdb.session/read-only-tx`.
+
+## Embedded receipt refinement
+
+The passive MemoryDatabase maps (principal, retry identity) to the hosted adapter's scoped receipt key.
+A live MemoryReceipt maps to a comparable StoredReceipt at its original head, an undone or masked one to occupied Redacted at that position, and a reached bounded horizon to Expired even after row removal.
+The family mask is read under the family lock.
+Only Fresh from judge_step::retry_route can admit a turn or settle new pin placements.
+A fresh assignment can exceed the folded clock and refuse a vacant key, but cannot expire a retained answer.
+SubmitJudge::compare_receipt and StoredReceipt::decide both call decide_receipt.
+The adapter_submit_judge Verus area relates the admission projection to that decision for every mask and fingerprint, and embedded-reservation binds the ordering sites by source pattern.
+The correspondence assumes an accurate folded witness and scoped table lookup.
+The memory snapshot, signed guard observations, family indexes and application effects are conformance subjects.
+They do not model distributed reads, quorum publication, configured hosted perpetual-answer retention or recovery from durable media.
+An independent history must fix the first refusal's time and position before losing its reply and advancing the head.
+Agreement between two callers of decide_receipt would also hold if both projected the latest head.
