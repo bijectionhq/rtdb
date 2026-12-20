@@ -347,6 +347,14 @@ The membership table can express validity with its valid timeline and requires a
 An index-served answer binds each selector's membership section, generation, ordered interval, destination column and fixed valid window alongside its data dependency.
 The live matcher and `Guard.witnessed` invalidate on a membership change inside any selected interval, family and window.
 The selector retains its dependency when another selector admits the same member or the data range is empty.
+Hosted and embedded guard replay resolve rows once per registry table and place within the same cut, scope, owner and erase mask.
+For each section, arity, place, member column and fixed window, RegistryReplay projects those rows once and partitions ordered keys by destination family.
+Taking a key removes it only from this transient union, so overlapping selectors still hold separate witnesses.
+For P projections and I intervals, charge I ordered projection lookups, the actual histories resolved, and the sum over projections of R row visits, encoding bytes and O((R + I_p) log(R + 2)) ordered comparisons for R candidates and I_p intervals there.
+Every matching key pays for at most one removal per projection, plus destination insertion and byte comparisons.
+Scratch holds all resolved places and their projected key and member bytes until the union finishes.
+Distinct windows can still require P complete passes and a cold scan can differ only at its final grant.
+The original recording walk still observes each selector separately for custody, budget, refusal order and digest.
 On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
 Each registry selector is resolved at the line time of that frame.
 The adapter advertises the union as `typed.place-set-union` and advertises `typed.place-set-exact-destination` and `typed.place-set-interval-set` for the additional selector arms.

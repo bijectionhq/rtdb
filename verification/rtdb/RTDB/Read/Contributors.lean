@@ -257,6 +257,26 @@ theorem replayRows_exact (direct : List Nat) (intervals registry : List (Nat × 
           bounds.1 ≤ entry.1 ∧ entry.1 < bounds.2 ∧ entry.2 = place row) := by
   simp [replayRows, List.mem_filter, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true]
 
+/-- At a fixed projection and family, taking a key out of the remaining
+registry is sound precisely because replayRows uses destination union. -/
+theorem take_interval (bounds : Nat × Nat) (rest registry : List (Nat × Nat))
+    (destination : Nat) :
+    (∃ b ∈ bounds :: rest, ∃ e ∈ registry,
+      b.1 ≤ e.1 ∧ e.1 < b.2 ∧ e.2 = destination) ↔
+    (∃ e ∈ registry, bounds.1 ≤ e.1 ∧ e.1 < bounds.2 ∧ e.2 = destination) ∨
+    (∃ b ∈ rest, ∃ e ∈ registry.filter (fun k => decide (¬ (bounds.1 ≤ k.1 ∧ k.1 < bounds.2))),
+      b.1 ≤ e.1 ∧ e.1 < b.2 ∧ e.2 = destination) := by
+  constructor
+  · rintro ⟨b, hb, e, he, lo, hi, dest⟩
+    by_cases hit : bounds.1 ≤ e.1 ∧ e.1 < bounds.2
+    · exact Or.inl ⟨e, he, hit.1, hit.2, dest⟩
+    · rcases List.mem_cons.mp hb with rfl | later
+      · exact False.elim (hit ⟨lo, hi⟩)
+      · exact Or.inr ⟨b, later, e, List.mem_filter.mpr ⟨he, decide_eq_true hit⟩, lo, hi, dest⟩
+  · rintro (⟨e, he, lo, hi, dest⟩ | ⟨b, hb, e, he, lo, hi, dest⟩)
+    · exact ⟨bounds, List.mem_cons.mpr (Or.inl rfl), e, he, lo, hi, dest⟩
+    · exact ⟨b, List.mem_cons.mpr (Or.inr hb), e, (List.mem_filter.mp he).1, lo, hi, dest⟩
+
 /-- Derive the checked tuple support from the two actual traversals.
 An overflow on a disappearing key must also discard the candidate. -/
 theorem replay_counter_refusal (key : Row → Key) (before after : List Row)

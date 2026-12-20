@@ -686,22 +686,69 @@ pub(crate) fn membership_valid(registry: &MembershipRegistry, captured: Timestam
     registry.valid.unwrap_or(ValidSelect::At(captured.0))
 }
 
-/// Rechecks a held registry interval at its original valid-time window.
-pub fn replay_members<'a>(
-    def: &TableDef, generation: u64, membership: &MembershipRange, rows: impl Iterator<Item = &'a Row>,
-    access: RowAccess<'_>, visibility: Option<&str>,
-) -> Result<BTreeSet<Vec<u8>>> {
-    let columns = def.indexes.iter().find_map(|index| {
-        let IndexKind::Ordered { columns } = &index.kind else { return None; };
-        (columns.len() == membership.arity
-            && section_key(def, &index.name, generation).as_ref() == Some(&membership.section)).then_some(columns)
-    }).ok_or_else(|| invalid_predicate("No retained membership section"))?;
-    Ok(rows.filter(|row| row.place == membership.place
-        && membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))
-        && access.admits(visibility.and_then(|column| row.visibility_label(column))))
-        .filter_map(|row| index::ordered_row_key(columns, row))
-        .filter_map(|key| membership.member(&key))
-        .collect())
+type MembersByFamily = BTreeMap<Vec<u8>, BTreeMap<Vec<u8>, Vec<u8>>>;
+
+/// One destination union at a fixed cut, owner, reader scope and erase mask.
+/// An ordered key contributes at most once to this union. The caller still
+/// retains every interval in the witness, including empty and repeated ones.
+#[derive(Default)]
+pub struct RegistryReplay {
+    remaining: BTreeMap<RegistryProjection, MembersByFamily>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct RegistryProjection {
+    section: SectionKey,
+    place: Vec<u8>,
+    arity: usize,
+    member_column: usize,
+    valid: Option<rtdb_index::section::ValidSlice>,
+}
+
+impl RegistryReplay {
+    /// Returns only contributions not already handed to this union.
+    pub fn take_members<'a>(
+        &mut self, def: &TableDef, generation: u64, membership: &MembershipRange, rows: impl Iterator<Item = &'a Row>,
+        access: RowAccess<'_>, visibility: Option<&str>,
+    ) -> Result<BTreeSet<Vec<u8>>> {
+        if generation != membership.section.generation {
+            return Err(invalid_predicate("No retained membership section"));
+        }
+        let projection = RegistryProjection {
+            section: membership.section.clone(), place: membership.place.clone(), arity: membership.arity,
+            member_column: membership.member_column, valid: membership.valid,
+        };
+        let families = match self.remaining.entry(projection) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let columns = def.indexes.iter().find_map(|index| {
+                    let IndexKind::Ordered { columns } = &index.kind else { return None; };
+                    (columns.len() == membership.arity
+                        && section_key(def, &index.name, generation).as_ref() == Some(&membership.section)).then_some(columns)
+                }).ok_or_else(|| invalid_predicate("No retained membership section"))?;
+                let families = entry.insert(BTreeMap::new());
+                for row in rows.filter(|row| row.place == membership.place
+                    && membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))
+                    && access.admits(visibility.and_then(|column| row.visibility_label(column))))
+                {
+                    let Some(key) = index::ordered_row_key(columns, row) else { continue };
+                    let Some(member) = rtdb_index_witness::witness::ordered_member_value(&key, membership.member_column) else { continue };
+                    families.entry(family_of(&member).to_vec()).or_default().insert(key, member);
+                }
+                families
+            }
+        };
+        let mut members = BTreeSet::new();
+        if let Some(keys) = families.get_mut(&membership.family) {
+            let (lo, hi) = &membership.range;
+            if lo < hi {
+                while let Some(key) = keys.range::<Vec<u8>, _>(lo..hi).next().map(|(key, _)| key.clone()) {
+                    members.insert(keys.remove(&key).expect("selected registry key"));
+                }
+            }
+        }
+        Ok(members)
+    }
 }
 
 async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Timestamp) -> Result<Described> {

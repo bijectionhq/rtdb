@@ -61,6 +61,7 @@ impl<'a> PredecessorView<'a> {
         let state = db.retained(at).map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?;
         let cut = db.timed_cut(at, state);
         let mut registry_rows = BTreeMap::new();
+        let mut replay = rtdb_typed::read::RegistryReplay::default();
         let basis = IndexedGuardBasis::capture(predicate, cut, db.state.incarnation, scope, |family, operand| {
             let registry = operand.registry;
             let table = state.tables.get(&registry.table).ok_or_else(|| read::unknown_table(&registry.table))?;
@@ -73,7 +74,7 @@ impl<'a> PredecessorView<'a> {
                 table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
                     .map(|(row, _)| row).collect::<Vec<_>>()
             });
-            let members = read::replay_members(&table.def.def, table.generation, &dependency, rows.iter(), access, label)?;
+            let members = replay.take_members(&table.def.def, table.generation, &dependency, rows.iter(), access, label)?;
             Ok((members, dependency))
         }).map_err(|_| IndexedGuardError::InvalidPredicate)?;
         let registry_changed = if since.is_some() {
@@ -559,16 +560,20 @@ impl Predecessor for PredecessorView<'_> {
         let mut memberships = witness.footprint().memberships().peekable();
         let members = if memberships.peek().is_some() {
             let mut members = query.predicate.places.clone();
+            let mut registry_rows = BTreeMap::new();
+            let mut registry_replay = rtdb_typed::read::RegistryReplay::default();
             for membership in memberships {
                 let table = &membership.section.table;
                 let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict()); };
                 let Some(registry) = self.db.state.tables.get(&name) else { return Ok(conflict()); };
                 let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
-                let (lo, hi) = rtdb_typed::seek::place_rows(&membership.place);
-                let rows: Vec<_> = registry.rows.range::<Vec<u8>, _>(lo..hi)
-                    .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
-                    .map(|(row, _)| row).collect();
-                let Ok(places) = read::replay_members(&registry.def.def, registry.generation, membership, rows.iter(), self.scope.for_table(label.is_some()), label)
+                let rows = registry_rows.entry((name, membership.place.clone())).or_insert_with(|| {
+                    let (lo, hi) = rtdb_typed::seek::place_rows(&membership.place);
+                    registry.rows.range::<Vec<u8>, _>(lo..hi)
+                        .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
+                        .map(|(row, _)| row).collect::<Vec<_>>()
+                });
+                let Ok(places) = registry_replay.take_members(&registry.def.def, registry.generation, membership, rows.iter(), self.scope.for_table(label.is_some()), label)
                     else { return Ok(conflict()); };
                 members.extend(places);
             }

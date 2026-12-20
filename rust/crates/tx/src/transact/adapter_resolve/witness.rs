@@ -111,7 +111,7 @@ fn indexed_guard_basis(
     view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
     scope: &rtdb_value::labels::ReaderScope, owns: Option<OwnsTablePlace<'_>>,
 ) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
-    use rtdb_typed::read::{membership_dependency, replay_members, unknown_table};
+    use rtdb_typed::read::{membership_dependency, unknown_table};
 
     let registry_places: BTreeSet<_> = predicate.memberships().map(|(_, operand)| {
         (&operand.registry.table, &operand.registry.place)
@@ -124,6 +124,7 @@ fn indexed_guard_basis(
         Ok(((name.clone(), place.clone()), rows))
     }))?.into_iter().collect::<BTreeMap<_, _>>();
     let mut registry_rows = BTreeMap::new();
+    let mut replay = rtdb_typed::read::RegistryReplay::default();
     let captured = IndexedGuardBasis::capture(predicate, cut, view.meta().incarnation_at(view.cut.basis.position()), scope, |family, operand| {
         let registry = operand.registry;
         let table = registry.table.table_ref();
@@ -148,7 +149,7 @@ fn indexed_guard_basis(
                 slot.insert(visible)
             }
         };
-        let members = replay_members(&defined.def, generation, &dependency, rows.iter(), access, label)?;
+        let members = replay.take_members(&defined.def, generation, &dependency, rows.iter(), access, label)?;
         Ok((members, dependency))
     });
     match captured {
@@ -250,19 +251,26 @@ pub(super) fn answer_changed(
     let mut memberships = answer.witness().footprint().memberships().peekable();
     let members = if memberships.peek().is_some() {
         let mut members = query.predicate.places.clone();
+        let mut registry_rows = BTreeMap::new();
+        let mut registry_replay = rtdb_typed::read::RegistryReplay::default();
         for membership in memberships {
             let table = &membership.section.table;
             let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict(true)); };
             let Some(registry) = definitions.get(&name) else { return Ok(conflict(true)); };
-            let registry_predicate = Predicate {
-                table: name, places: BTreeSet::from([membership.place.clone()]),
-                families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+            let rows = match registry_rows.entry((name.clone(), membership.place.clone())) {
+                std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    let registry_predicate = Predicate {
+                        table: name, places: BTreeSet::from([membership.place.clone()]),
+                        families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+                    };
+                    slot.insert(sought_rows(view, registry, &registry_predicate)?)
+                }
             };
-            let registry_rows = sought_rows(view, registry, &registry_predicate)?;
             let label = view.meta().visibility(table).map(|visibility| visibility.column.as_str());
             let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
-            let Ok(places) = rtdb_typed::read::replay_members(
-                &registry.def, generation, membership, registry_rows.iter(), scope.for_table(label.is_some()), label,
+            let Ok(places) = registry_replay.take_members(
+                &registry.def, generation, membership, rows.iter(), scope.for_table(label.is_some()), label,
             ) else { return Ok(conflict(true)); };
             members.extend(places);
         }

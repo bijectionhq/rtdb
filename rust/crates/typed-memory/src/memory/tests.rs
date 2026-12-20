@@ -6657,6 +6657,24 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     let inline = db.register_positioned_witness(unsigned_seal, &scope).unwrap();
     assert_eq!(held.0.rows(), inline.0.rows());
     assert_eq!(watch.0.evidence.footprint().memberships().count(), 3);
+    let grants = &db.state.tables[&registry];
+    let mut scans = 0;
+    let mut replay = read::RegistryReplay::default();
+    let dependencies: Vec<_> = watch.0.evidence.footprint().memberships().collect();
+    let mut union = BTreeSet::new();
+    let rows = grants.rows.values().flat_map(|events| grants.visible(events, |_| false))
+        .map(|(row, _)| row).collect::<Vec<_>>();
+    for dependency in dependencies.iter().chain(&dependencies) {
+        let places = replay.take_members(&grants.def.def, grants.generation, dependency,
+            rows.iter().inspect(|_| scans += 1), RowAccess::All, None).unwrap();
+        union.extend(places);
+    }
+    assert_eq!(scans, 3);
+    assert_eq!(union, BTreeSet::from([a.to_vec(), b.to_vec()]));
+    let mut stale = (*dependencies[0]).clone();
+    stale.section.generation += 1;
+    assert!(replay.take_members(&grants.def.def, grants.generation, &stale,
+        std::iter::empty(), RowAccess::All, None).is_err());
     assert!(watch.0.evidence.selection().places.contains(exact.as_slice()));
     let direct = || IndexedSelection::new(Selection {
         table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: query.predicate.filter.clone(), projection: rtdb_typed::interest::ChangeProjection::Ids,

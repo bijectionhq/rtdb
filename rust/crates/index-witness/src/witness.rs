@@ -259,12 +259,16 @@ impl MembershipRange {
 }
 
 /// Reads the destination from an ordered membership tuple, whose column is resolved against its index declaration.
-pub fn ordered_member(key: &[u8], column: usize, family: &[u8]) -> Option<Vec<u8>> {
+pub fn ordered_member_value(key: &[u8], column: usize) -> Option<Vec<u8>> {
     let (_, mut rest) = split_ordered_place(key)?;
     for _ in 0..column { rest = skip_ordered_field(rest)?; }
     let (OrderedField::Binary(member) | OrderedField::Id(member), _) = split_ordered_field(rest)? else { return None; };
-    (!member.is_empty() && u16::try_from(member.len()).is_ok() && rtdb_value::place::family_of(&member) == family)
-        .then_some(member)
+    (!member.is_empty() && u16::try_from(member.len()).is_ok()).then_some(member)
+}
+
+pub fn ordered_member(key: &[u8], column: usize, family: &[u8]) -> Option<Vec<u8>> {
+    let member = ordered_member_value(key, column)?;
+    (rtdb_value::place::family_of(&member) == family).then_some(member)
 }
 
 /// The answer semantics a consumer supplies for a signed summary.
