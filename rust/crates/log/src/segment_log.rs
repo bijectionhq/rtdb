@@ -1611,11 +1611,11 @@ impl PacketSettlement {
         }
         packets.iter().zip(groups).all(|(packet, range)| {
             let group = &records[range];
-            let claim = packet.receipt.expectation();
-            claim.at() == group[0].0 && claim.last() == group[group.len() - 1].0
-                && claim.max_wall_us() == ceiling
-                && logkeeper_contract::plain_root(claim.at(), group.iter().map(|(_, r)| r.plain_commit))
-                    == Some(claim.plain_root())
+            // The partition establishes contiguity. Rebuild the caller's
+            // claim independently of the reply, just as at send time.
+            AppendExpectation::for_plain_commits(
+                packet.stand.segment.id, group[0].0, group.iter().map(|(_, record)| record.plain_commit), ceiling,
+            ).and_then(|prepared| prepared.refine(&packet.receipt.expectation())).is_some()
         })
     }
 }
@@ -2951,6 +2951,26 @@ mod tests {
     }
 
     #[test]
+    fn prepared_claim_uses_the_original_positions_order_and_limit() {
+        let f = VerifiedFixture::new();
+        let reply = f.verify_observation(
+            Lsn(1), Lsn(2), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, Some(21),
+        ).unwrap();
+        let packets = [reply.observe().packet];
+        let mut records = (1..=2).map(Lsn).zip(VerifiedFixture::records(Lsn(1), Lsn(2))).collect::<Vec<_>>();
+        assert!(PacketSettlement::covers(&packets, &records, Some(21)));
+        assert!(!PacketSettlement::covers(&packets, &records, Some(20)));
+        assert!(!PacketSettlement::covers(&packets, &records[..1], Some(21)));
+        records[0].0 = Lsn(2);
+        records[1].0 = Lsn(3);
+        assert!(!PacketSettlement::covers(&packets, &records, Some(21)));
+        records.swap(0, 1);
+        records[0].0 = Lsn(1);
+        records[1].0 = Lsn(2);
+        assert!(!PacketSettlement::covers(&packets, &records, Some(21)));
+    }
+
+    #[test]
     fn coverage_rejects_a_foreign_middle_even_with_matching_roots_and_endpoints() {
         let local = VerifiedFixture::new();
         let other = VerifiedFixture::new();
@@ -3053,7 +3073,10 @@ mod tests {
         let other_witness = SeatedLog { witnessed: Arc::new(crate::WitnessedTime::new()), ..seat.clone() };
         assert_eq!(other_witness.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         let retained = observed.packets[0].receipt;
+        let prepared = [(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r1"), [1; 32]))];
+        assert!(PacketSettlement::covers(&observed.packets, &prepared, None));
         observed.packets[0].stand.mark_unknown();
+        assert!(PacketSettlement::covers(&observed.packets, &prepared, None));
         assert_eq!(observed.packets[0].receipt, retained);
         assert_eq!(observed.packets[0].authority, ObservedAuthority::RolledPredecessor);
         assert_eq!(seat.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));

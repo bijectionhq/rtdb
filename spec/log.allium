@@ -986,6 +986,9 @@ invariant DeclaredLossCoversSuffix {
 -- Cancellation while rechecking the cell fence retains the sealed verified packet and prevents a resend until recovery.
 -- A resumption on the same segment starts a distinct opening even when its signed chain continues.
 -- Consecutive replies must link by chain and position or cross a direct owned roll at the exact predecessor end and digest with a fresh chain base.
+-- Each contiguous group reconstructs the pre-send claim from its sending segment, first position, ordered commitments and original ceiling.
+-- The sealed packet must refine that claim even when a tighter limit would also admit all signed times.
+-- Losing the opening can revoke settlement while preserving this immutable coverage.
 -- Prepared record coverage checks every adjacent packet under the same seat and witness before accepting even matching group roots.
 -- A missing interior reply leaves the submission unsettled even when a later seal covers it.
 -- The original verified positions identify their own released sync tickets and derive the writer fact on the sending prefix.

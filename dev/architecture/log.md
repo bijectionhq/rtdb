@@ -156,6 +156,9 @@ Recovery takes the exclusive guard and snapshots every outstanding request, incl
 Only observation removes a queued request, so dropping it after replacement adds no new obligation to a retired opening.
 A verified request must be admitted, even when an uncertain request could legitimately be excluded.
 Observation consumes the stamps and keeps a Logkeeper `VerifiedPacket` for settlement.
+`PacketSettlement::covers` partitions the positioned records and uses Logkeeper's `AppendExpectation::for_plain_commits` and `refine` for each group.
+The sending stand supplies the segment and the prepared vector supplies the start, count and ordered commitments.
+`Prepared::acknowledge` still needs `SeatedLog::require_settlement` because cancellation or replacement can invalidate the opening without changing that claim.
 A direct roll joins the old chain at its exact installed cut and starts the new chain from the successor genesis.
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
 A definite `Expired` may roll and retry an unframed Logkeeper record at the same position.
