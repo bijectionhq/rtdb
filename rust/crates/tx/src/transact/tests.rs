@@ -155,16 +155,21 @@ fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
 /// M6: every stored-receipt answer is the one receipt rule of `judge_step::decide_receipt` (unrun).
 #[test]
 fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
-    use rtdb_typed::judge::judge_step::ReceiptStep;
-
+    use super::receipts::Retained;
     let stored = stored(&[4; 16]);
-    let digest = stored.fingerprint;
-    assert!(stored.compare(digest)?, "the first recorded outcome answers a matching retry");
-    assert!(!stored.compare([0; 32])?, "another request under the key conflicts");
-    assert_eq!(stored.decide(true, Some(digest), digest), ReceiptStep::KeyExpired, "a lapsed retention refuses before comparing");
-    assert_eq!(stored.decide(false, None, digest), ReceiptStep::RetryUnverifiable { position: stored.receipt.basis.position() });
-    assert_eq!(super::receipts::decide_redacted(false, 3), ReceiptStep::RetryUnverifiable { position: 3 });
-    assert_eq!(super::receipts::decide_redacted(true, 3), ReceiptStep::KeyExpired, "a lapsed retention refuses a redacted row too");
+    let key = &stored.receipt.key;
+    let retention = std::time::Duration::from_micros(100);
+    let live = Retained::Body(&stored).at_floor(key, retention, None);
+    assert!(live.clone().body()?.compare(stored.fingerprint)?);
+    assert!(!live.clone().body()?.compare([0; 32])?);
+    let undone = Retained::<&StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
+    assert_eq!(undone.clone().at_floor(key, retention, Some(Timestamp(129))).body().unwrap_err().code,
+        crate::ledger::retry_unverifiable(3).code);
+    for row in [live, undone] {
+        let expired = row.at_floor(key, retention, Some(Timestamp(130)));
+        assert!(matches!(expired.at_floor(key, retention, Some(Timestamp(140))), Retained::Expired { horizon: Timestamp(130) }));
+    }
+    assert!(Retained::Body(&stored).at_floor(key, std::time::Duration::MAX, Some(Timestamp(i64::MAX))).body().is_ok());
     Ok(())
 }
 

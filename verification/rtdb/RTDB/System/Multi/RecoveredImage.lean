@@ -365,6 +365,26 @@ theorem directory_future (r : Retained.State A) (h : Coherent r)
     (fun s hs e _ => ⟨coherent_step hs e, directory_step s hs e⟩)
     (fun s hs q => congrArg some (observe_directory s hs q duration available caughtUp)) r h
 
+/-- Reopen at a legal cut and run the actual directory guard. The next
+reader takes its own retention, availability and catch-up observations.
+No successful directory run or coherence at the next cut is supplied. -/
+theorem directory_realization (r : Retained.State A) (h : Coherent r)
+    (es : List (Retained.Event A)) (legal : orderedEvents r es) :
+    es.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) (directory r) =
+      some (directory (es.foldl Retained.step r)) ∧
+    ∀ duration available caughtUp,
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        (fun d q => some (d.observe q duration available caughtUp))
+        (some (directory (es.foldl Retained.step r))) =
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
+        (fun s q => some (Retained.observe s q duration available caughtUp))
+        (some (es.foldl Retained.step r)) := by
+  obtain ⟨preserved, reached⟩ := Logkeeper.Catalog.Factors.guarded_realization
+    orderedOk Retained.step Directory.permits Directory.step directory Coherent
+    (fun s _ => directory_permits s)
+    (fun s hs e _ => ⟨coherent_step hs e, directory_step s hs e⟩) r h es legal
+  exact ⟨reached, directory_future _ preserved⟩
+
 theorem directory_suffix (r : Retained.State A) (h : Coherent r) (es : List (Retained.Event A)) :
     es.foldl Directory.step (directory r) = directory (es.foldl Retained.step r) := by
   induction es generalizing r with

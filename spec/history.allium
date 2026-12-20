@@ -1017,6 +1017,9 @@ rule RecordInPlaceRestore {
 }
 
 rule UndoneReceiptReadsAsRedacted {
+    -- After every replacement, Submit, Publish and exact adapter status use the same retained position and time at the selected head's effective retry floor.
+    -- A lapsed perpetual answer retains its armed deadline even if rolled back, while key-only status still observes occupancy.
+    -- Missing read evidence cannot supply a vacant slot or an ordered cancellation.
     -- A restore cap never hides a used receipt key, while a birth cap limits the transferred receipts even at identical coordinates.
     -- The checkpoint binds the restore prefix length and the birth suffix of its file caps.
     -- Materialization filters both parts at the same frontier and preserves every surviving cap's origin.

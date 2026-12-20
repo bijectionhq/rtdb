@@ -463,7 +463,10 @@ A live MemoryReceipt maps to a comparable StoredReceipt at its original head, an
 The family mask is read under the family lock.
 Only Fresh from judge_step::retry_route can admit a turn or settle new pin placements.
 A fresh assignment can exceed the folded clock and refuse a vacant key, but cannot expire a retained answer.
-SubmitJudge::compare_receipt and StoredReceipt::decide both call decide_receipt.
+Native Submit, Publish and fingerprint status use Retained::at_floor before comparing a request.
+It retains the armed deadline on lapse, including for a redacted row.
+Key-only status keeps its separate historical observation.
+SubmitJudge::compare_receipt, StoredReceipt::compare and retry_publication use decide_receipt.
 The adapter_submit_judge Verus area relates the admission projection to that decision for every mask and fingerprint, and embedded-reservation binds the ordering sites by source pattern.
 The correspondence assumes an accurate folded witness and scoped table lookup.
 The memory snapshot, signed guard observations, family indexes and application effects are conformance subjects.

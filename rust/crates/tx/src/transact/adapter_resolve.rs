@@ -47,17 +47,10 @@ pub fn adapter_receipt_retention(configured: std::time::Duration, history_window
     configured.min(history_window)
 }
 
-/// The instant a receipt, or a retry, stamped `time` stops answering: `retention` armed on `time` by the one arming rule
-/// ([`rtdb_value::lapse::arm`]), rounded up. `None` past the timestamp range: a retention never armed never lapses, so
-/// the receipt keeps answering (silence never ends a claim).
-pub(super) fn receipt_deadline(time: Timestamp, retention: std::time::Duration) -> Option<Timestamp> {
-    rtdb_value::lapse::arm(time, retention)
-}
-
-/// Whether a receipt, or a retry, stamped `time` has expired once the folded keeper-witnessed lower bound on now
-/// passes its [`receipt_deadline`]. The node's clock never decides it, so every replica of the log agrees.
-pub(super) fn receipt_expired(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> bool {
-    receipt_deadline(time, retention).is_some_and(|deadline| rtdb_value::lapse::lapsed(deadline, witnessed_lo))
+/// Keep the armed deadline only when the folded witness reaches it.
+/// An unrepresentable deadline never lapses.
+pub(super) fn expired_deadline(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> Option<Timestamp> {
+    rtdb_value::lapse::arm(time, retention).filter(|deadline| rtdb_value::lapse::lapsed(*deadline, witnessed_lo))
 }
 
 fn entity_id(id: &[u8]) -> EntityId {
