@@ -235,7 +235,12 @@ A covered subtree can be reused only when its common radix prefix stays clear of
 For example, inserting 3 after starts 0 and 2 must pair 2 with 3 before joining 0.
 The recipe retains units from all staged puts even when outside the window, superseded or withheld.
 Only unmasked visible committed runs add committed custody.
-An older uncovered cut or insufficient committed visibility evidence requires a full resolved scan through the same ordered commitment.
+On an exact index, mixed governed sample labels or a failed lifetime bound reopen the branch down to decisive children.
+A denied common label or a closed common attachment excludes the run, while one expired leaf cannot suppress its sibling.
+The ordered walk merges custody directly into the private selection and discards it on admission failure or cancellation.
+A digest already held from an admitted staged put or visible run is open under this same immutable mask.
+No decision survives into another selection.
+An uncovered cut still requires a full resolved scan through the same ordered commitment.
 The cursor restricts delivery alone, so every selected address contributes even after lookahead.
 Replay uses complete covered roots without decoding delivery rows and still consults the intervening event history.
 Only recorded observations can authorize replay.
@@ -244,10 +249,14 @@ Individual seeks cost a tree descent plus a binary search in the creation chain 
 A large block still needs a full column decode, interleaved starts can alternate blocks, and hidden runs, retracted starts, future-only chains and vacant prefixes can exhaust the addressed range.
 A homogeneous fully covered address requires one policy check per common unit and one custody merge per unit, plus delivery of at most the anchor, limit and one visible lookahead across covered addresses.
 For E staged edits, ordered reduction takes O(E log(E + 1)) map operations including removals, plus key comparisons, cloning, admission and unit hashing.
-Each of two passes walks at most E masks and descends at most 64 levels per gap boundary, plus the covered runs.
-The second pass seeks once into staged survivors and streams them in order, hashing visible staged bytes with at most 65 pending radix pieces.
+One pass walks at most E masks and descends at most 64 levels per gap boundary, plus the policy and attachment splits inside gaps.
+For R terminal runs in those gaps, binary splitting visits at most 2R nodes away from boundary paths.
+A single exceptional label or expiry in an otherwise uniform address reopens at most one path of depth 64 and its siblings.
+The walk seeks once into staged survivors and streams them in order, hashing visible staged bytes with at most 65 pending radix pieces.
 For U unit occurrences offered to custody and D distinct digests, union costs O(U log(D + 2)) comparisons and retains D digests.
-Heterogeneous attachments can require two visits to every leaf and repeated unit comparisons, with one digest charged per distinct retained unit.
+Across accepted committed runs at most D new closure lookups succeed, with no second set.
+Rejected runs may repeat all their attachment lookups and alternating policies or units can expose every index leaf.
+Staged validation, delivery and cold scans check their own candidates, including hidden rows before the next visible result.
 Index storage includes linear nodes, labels and attachment digests, with shared unchanged subtrees.
 Admission hashes sample bytes and replacements copy paths, while rewind can decode the entire retained series.
 Fallback reads every candidate in the affected window and hashes the visible sample bytes.
@@ -498,6 +507,9 @@ Packing verifies the reply size with exact seal evidence and protobuf framing an
 If the delivery cannot fit even alone, the definite page-byte refusal names its original receipt and interest.
 
 Witness work follows the indexed tables and places of signed posting ranges, routing inputs, summary contributors and memberships.
+For T touches, `Witnesses::candidates` traverses each touched table’s whole posting at most once for place touches and skips places after a definition touch.
+Quiet fanout costs the touch lookups, fresh and due enumeration and ordered insertion of the visited posting entries, retaining at most two sets of T tables and the distinct selected IDs.
+Uncertain coverage selects every live witness.
 An indexed min-heap also selects clock-due witnesses when no rows changed.
 Router transitions select the affected table and place and the evaluator seeks the lifecycle records for that table.
 An uncertain activity window calls for the ordinary witness judgment at the held cut.
@@ -572,6 +584,8 @@ A requested count must balance and an edited non-null sum input or an uncertain 
 All paths still validate the signed contributor digest and checked multiplicities before installing the new root.
 For D distinct changed tuples and G touched groups among N tuples, replay takes O(D log(D+N+1) + G log(N+1) + A) ordered operations plus decoding, comparisons, copied node bytes and measure work.
 A counts old and new tuples in uncertified runs and can span the whole selection.
+One hot group can therefore cost both full runs even for one changed winner.
+The live root retains N tuple counts including losing contributors, with transient space for changed tuples, copied paths, affected groups and their fallback aggregates.
 Opening a serialized recipe still decodes the complete bounded seed, and a fresh judgment still needs the covered history and clock boundaries since capture.
 Both reuse the complete Count's contributor digest for the live admitted occurrences.
 `ReadFootprint.aggregate_contributor_digest` carries the 32-byte digest alongside the authenticated Groups or Total witness under `typed.aggregate-contributor-witness`.

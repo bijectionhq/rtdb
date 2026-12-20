@@ -211,12 +211,8 @@ pub fn select<S: Seek>(
         for (mut lo, mut hi, reverse) in probes.into_iter().flatten() {
             let mut stream = None;
             if !point && let Some(hash) = &mut digest {
-                let cover = match source.as_ref().and_then(Seek::index) {
-                    Some(index) =>
-                        index.cover(overlay, lo, hi, time, access, visibility, place, &closed, &mut erasure, budget)?,
-                    _ => None,
-                };
-                if let Some(cover) = cover {
+                if let Some(index) = source.as_ref().and_then(Seek::index) {
+                    let cover = index.cover(overlay, lo, hi, time, access, visibility, place, &closed, &mut erasure, budget)?;
                     cover.commit(hash, &key);
                     if purpose == Purpose::Replay || more { continue; }
                 } else {
@@ -602,7 +598,7 @@ mod tests {
         assert_eq!(outside.digest, indexed.digest);
         assert_eq!(outside.erasure, indexed.erasure);
         assert_eq!(visits.get(), (0, 0));
-        assert!(calls.get() <= 2 * 64);
+        assert_eq!(calls.get(), 1);
 
         let mut staged = sample(905);
         staged.units.insert(vec![8; 8]);
@@ -630,6 +626,34 @@ mod tests {
             Timestamp(0), RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Replay)?;
         assert_eq!(replay.digest, scanned.digest);
         assert_eq!(replay.erasure, scanned.erasure);
+
+        // A single bad minimum or mixed label must not force a payload scan.
+        let mut mixed = live.clone();
+        let mut changes = Reduction::default();
+        for at in [811, 913, 920] {
+            let mut row = sample(at);
+            row.units.insert(vec![7; 8]);
+            if at == 811 { row.label = vec![2]; }
+            if at == 913 { row.expires_micros = Some(5); }
+            if at == 920 { row.expires_after_micros = Some(0); }
+            changes.push(&Op::Put(row));
+        }
+        mixed.apply(Version(2), &changes);
+        let labels = [vec![1]].into();
+        let mut plain = query(ValidSelect::All);
+        plain.staged.instant_series.push(Edit { op: Op::Point(32), ..q.staged.instant_series[0].clone() });
+        let mut account = Workspace::default();
+        visits.set((0, 0));
+        calls.set(0);
+        let refined = select(&plain, |lower| (lower <= &key).then(|| (key.clone(), Counted { live: &mixed, visits: &visits })),
+            Timestamp(5), RowAccess::Labels(&labels), Some("label"), |_| { calls.set(calls.get() + 1); false },
+            &mut account, Purpose::Replay)?;
+        assert_eq!(visits.get(), (0, 0));
+        assert_eq!(calls.get(), 1);
+        let scanned = select(&plain, |lower| (lower <= &key).then(|| (key.clone(), &mixed.rows)),
+            Timestamp(5), RowAccess::Labels(&labels), Some("label"), |_| false, &mut Workspace::default(), Purpose::Replay)?;
+        assert_eq!(refined.digest, scanned.digest);
+        assert_eq!(refined.erasure, scanned.erasure);
         Ok(())
     }
 

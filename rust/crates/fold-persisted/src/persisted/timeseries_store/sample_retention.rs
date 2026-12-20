@@ -610,8 +610,17 @@ mod tests {
         assert_eq!(recorded.erasure, replay.erasure);
         assert!(recovered.select_samples(&query, Version(2), Timestamp(1), RowAccess::All, None,
             |_| false, &mut Workspace::new(8192), Purpose::Replay).is_err());
-        assert!(history.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
-            |unit| *unit == UnitDigest::of(&[1; 8]), &mut Workspace::new(8192), Purpose::Replay).is_err());
+        let closed = |unit: &UnitDigest| *unit == UnitDigest::of(&[1; 8]);
+        let mut remaining = Workspace::new(96);
+        let restricted = recovered.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
+            closed, &mut remaining, Purpose::Replay)?;
+        assert_eq!(remaining.peak(), 96);
+        assert_ne!(restricted.digest, recorded.digest);
+        assert!(!restricted.erasure.intersects(closed, |_, _| false));
+        assert!(recovered.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
+            closed, &mut Workspace::new(95), Purpose::Replay).is_err());
+        assert!(recovered.select_samples(&query, Version(2), Timestamp(1), RowAccess::All, None,
+            closed, &mut Workspace::new(8192), Purpose::Replay).is_err());
         let mut staged = query.clone();
         staged.staged.instant_series.push(put(30, 4));
         let issued = history.select_samples(&staged, Version(3), Timestamp(1), RowAccess::All, None,
@@ -642,7 +651,8 @@ mod tests {
         masked.staged.instant_series.push(removal);
         let selected = history.select_samples(&masked, Version(3), Timestamp(1), RowAccess::All, None,
             |_| false, &mut Workspace::new(8192), Purpose::Record)?;
-        assert!(selected.digest.is_some());
+        assert_eq!(restricted.digest, selected.digest);
+        assert_eq!(restricted.erasure, selected.erasure);
         Ok(())
     }
 }

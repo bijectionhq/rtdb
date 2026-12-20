@@ -85,6 +85,10 @@ impl AnswerErasure {
         Ok(())
     }
 
+    pub(crate) fn contains_unit(&self, unit: &UnitDigest) -> bool {
+        self.units.contains(unit)
+    }
+
     pub(crate) fn contains_version(&self, table: &TableRef, version: &VersionId) -> bool {
         self.versions.get(table).is_some_and(|versions| versions.contains(version))
     }

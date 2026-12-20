@@ -247,6 +247,58 @@ theorem splice_custody (a : Int → Option α) (ops : List (Op α))
     · exact Or.inl held
     · exact Or.inr ⟨t, x, l, r, by simpa [splice, mask] using hx, hv, hu⟩
 
+/-- Resolve an ambiguous branch in signed order. Either child may be
+empty after policy. Its sibling still contributes the original sequence
+and all of its attachments, even beyond the delivery frontier. -/
+theorem refine_policy (left right : List α) (keep : α → Bool) (attached : α → Prop) :
+    (left ++ right).filter keep = left.filter keep ++ right.filter keep ∧
+    ((∃ x ∈ (left ++ right).filter keep, attached x) ↔
+      (∃ x ∈ left.filter keep, attached x) ∨ (∃ x ∈ right.filter keep, attached x)) := by
+  rw [List.filter_append]
+  refine ⟨rfl, ?_⟩
+  simpa using (page_custody (left.filter keep) (right.filter keep) [] attached)
+
+/-- A common closed attachment eliminates every member, regardless of
+the remaining policy. An expiry minimum alone gives no such witness. -/
+theorem closed_run (rows : List α) (keep : α → Bool)
+    (units : α → Nat → Prop) (common openUnit : Nat → Prop)
+    (same : ∀ x ∈ rows, units x = common)
+    (allowed : ∀ x, keep x = true → ∀ u, units x u → openUnit u)
+    (u : Nat) (member : common u) (closed : ¬ openUnit u) :
+    rows.filter keep = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro x hx kept
+  apply closed
+  apply allowed x kept u
+  rw [same x hx]
+  exact member
+
+/-- The prior union comes from the staged recipe and already visited
+visible gaps. Within the same mask only new units require a lookup.
+A failed run contributes nothing to this union. -/
+theorem reuse_open (a : Int → Option α) (ops : List (Op α)) (lo hi : Int)
+    (visible : α → Prop) (units : α → Nat → Prop) (openUnit next : Nat → Prop)
+    (recipeOpen : ∀ k x, Op.put k x ∈ ops → ∀ u, units x u → openUnit u)
+    (visibleOpen : ∀ x, visible x → ∀ u, units x u → openUnit u) :
+    let held := fun u => (∃ k x, Op.put k x ∈ ops ∧ units x u) ∨
+      depends (fun t => splice t (a t) ops) (fun x => visible x ∧ units x u) lo hi
+    (∀ u, next u → ¬ held u → openUnit u) ↔ (∀ u, held u ∨ next u → openUnit u) := by
+  intro held
+  constructor
+  · intro fresh u member
+    by_cases prior : held u
+    · rcases (splice_custody a ops lo hi visible (fun x => units x u)).mp prior with
+        ⟨k, x, put, hu⟩ | ⟨_, x, _, _, _, _, shown, hu⟩
+      · exact recipeOpen k x put u hu
+      · exact visibleOpen x shown u hu
+    · exact fresh u (member.resolve_left prior) prior
+  · intro allOpen u hu _
+    exact allOpen u (Or.inr hu)
+
+theorem expiry_minimum_is_not_uniform :
+    ([5, 6] : List Nat).filter (fun endTime => decide (5 < endTime)) = [6] := by
+  decide
+
 /-- A withheld equal-start replacement is observably different from
 discarding the replacement before masking the committed start. -/
 theorem withheld_winner :

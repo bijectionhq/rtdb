@@ -139,6 +139,11 @@ struct Node {
     children: Option<(Arc<Node>, Arc<Node>)>,
 }
 
+enum Visit {
+    Done,
+    Descend,
+}
+
 impl Node {
     fn branch(left: Arc<Self>, right: Arc<Self>) -> Arc<Self> {
         Arc::new(Self {
@@ -175,15 +180,16 @@ impl Node {
         }
     }
 
-    // Visit maximal covered nodes with a common dependency set. Mixed
-    // attachments descend to smaller runs, never to stored sample payloads.
-    fn visit(&self, window: Span, gap: Span, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<bool>) -> Result<bool> {
-        if gap.excludes(self.piece.span) { return Ok(true); }
-        if self.piece.span.intact_in(gap, window) && let Some(units) = &self.units {
-            return visit(self, units);
+    fn visit(&self, window: Span, gap: Span, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
+        if gap.excludes(self.piece.span) { return Ok(()); }
+        if self.piece.span.intact_in(gap, window) && let Some(units) = &self.units
+            && let Visit::Done = visit(self, units)?
+        {
+            return Ok(());
         }
-        let (left, right) = self.children.as_ref().expect("leaves have exact dependencies");
-        Ok(left.visit(window, gap, visit)? && right.visit(window, gap, visit)?)
+        let (left, right) = self.children.as_ref().expect("a covered leaf has exact policy and dependencies");
+        left.visit(window, gap, visit)?;
+        right.visit(window, gap, visit)
     }
 }
 
@@ -222,52 +228,59 @@ impl Index {
     // Each surviving append lies inside exactly one displaced interval.
     // Walk the complement in order, even when a mask starts before the window.
     fn gaps(&self, window: Span, overlay: &Reduction,
-        mut visit: impl FnMut(&Node, &[UnitDigest]) -> Result<bool>) -> Result<bool> {
-        let Some(root) = &self.0 else { return Ok(true) };
+        mut visit: impl FnMut(&Node, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
+        let Some(root) = &self.0 else { return Ok(()) };
         let mut lo = window.lo;
         for (first, last) in overlay.displaced() {
             if last < lo { continue; }
             if first > window.hi { break; }
-            if lo < first && !root.visit(window, Span { lo, hi: first - 1 }, &mut visit)? {
-                return Ok(false);
+            if lo < first {
+                root.visit(window, Span { lo, hi: first - 1 }, &mut visit)?;
             }
-            if last >= window.hi { return Ok(true); }
+            if last >= window.hi { return Ok(()); }
             lo = last + 1;
         }
         root.visit(window, Span { lo, hi: window.hi }, &mut visit)
     }
 
     /// The caller has already admitted every staged put and retained its units.
-    /// A failed committed policy proof leaves custody untouched for the full scan.
+    /// Custody belongs to this selection alone, under one fixed closure mask.
+    /// Admission failure discards the entire selection, including any partial union.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn cover(
         &self, overlay: &Reduction, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
         place: &[u8], closed: impl Fn(&UnitDigest) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
-    ) -> Result<Option<Stream>> {
+    ) -> Result<Stream> {
         let mut stream = Stream::default();
-        let Some(window) = Span::new(lo, hi) else { return Ok(Some(stream)) };
-        let admitted = self.gaps(window, overlay, |node, units| {
-            let label = match visibility {
-                None => None,
-                Some(PLACE) => Some(place),
-                Some(_) => node.label.as_deref(),
-            };
-            Ok(node.live && node.expires.is_none_or(|end| time.0 < end)
-                && access.admits(label) && !units.iter().any(&closed))
-        })?;
-        if !admitted { return Ok(None); }
+        let Some(window) = Span::new(lo, hi) else { return Ok(stream) };
         let mut staged = overlay.append.range(lo..=hi).map(|(_, row)| row)
             .filter(|row| super::visible(row, time, access, visibility, place, &closed)).peekable();
         self.gaps(window, overlay, |node, units| {
+            let label = match visibility {
+                None => None,
+                Some(PLACE) => Some(place),
+                Some(_) if node.label.is_none() && matches!(access, RowAccess::Labels(_)) => {
+                    return Ok(Visit::Descend);
+                }
+                Some(_) => node.label.as_deref(),
+            };
+            if !access.admits(label) { return Ok(Visit::Done); }
+            if !node.live || node.expires.is_some_and(|end| time.0 >= end) {
+                // An expired minimum only excludes the whole run at a leaf.
+                return Ok(if node.children.is_some() { Visit::Descend } else { Visit::Done });
+            }
+            if units.iter().any(|unit| !erasure.contains_unit(unit) && closed(unit)) {
+                return Ok(Visit::Done);
+            }
             while let Some(row) = staged.next_if(|row| row.at_micros < node.piece.span.lo) {
                 stream.push(Version(0), row);
             }
             for &unit in units { erasure.add_unit_digest(unit, budget)?; }
             stream.append(node.piece);
-            Ok(true)
+            Ok(Visit::Done)
         })?;
         for row in staged { stream.push(Version(0), row); }
-        Ok(Some(stream))
+        Ok(stream)
     }
 }
 
@@ -291,7 +304,7 @@ mod tests {
 
     fn cover(index: &Index, lo: i64, hi: i64) -> Stream {
         index.cover(&Reduction::default(), lo, hi, Timestamp(4), RowAccess::All, None, &[], |_| false,
-            &mut AnswerErasure::default(), &mut Workspace::unlimited()).unwrap().unwrap()
+            &mut AnswerErasure::default(), &mut Workspace::unlimited()).unwrap()
     }
 
     #[test]
@@ -315,7 +328,7 @@ mod tests {
                     for part in [a, b] {
                         index.0.as_ref().unwrap().visit(span, part, &mut |node, _| {
                             joined.append(node.piece);
-                            Ok(true)
+                            Ok(Visit::Done)
                         }).unwrap();
                     }
                     assert_eq!(digest(joined), expected);
@@ -351,7 +364,7 @@ mod tests {
         let held = index.cover(&Reduction::default(), 0, 255, Timestamp(5), RowAccess::All, None, &[], |_| {
             visits.set(visits.get() + 1);
             false
-        }, &mut AnswerErasure::default(), &mut budget).unwrap().unwrap();
+        }, &mut AnswerErasure::default(), &mut budget).unwrap();
         assert_eq!(visits.get(), 1);
         assert_eq!(budget.charged(), std::mem::size_of::<UnitDigest>() as u64);
 
@@ -369,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn unseen_closure_expiry_and_labels_require_fallback_before_custody() {
+    fn closure_expiry_and_labels_exclude_only_the_withheld_leaf() {
         let mut index = Index::default();
         index.put(Version(1), &sample(0));
         let mut last = sample(10);
@@ -382,16 +395,20 @@ mod tests {
         let mut held = AnswerErasure::default();
         let mut budget = Workspace::unlimited();
         for (now, access, close) in [(6, RowAccess::All, false), (5, RowAccess::Labels(&labels), false), (5, RowAccess::All, true)] {
-            assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,
-                &mut held, &mut budget).unwrap().is_none());
-            assert_eq!(held, AnswerErasure::default());
-            assert_eq!(budget.peak(), 0);
+            let mut custody = AnswerErasure::default();
+            let mut account = Workspace::unlimited();
+            let selected = index.cover(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,
+                &mut custody, &mut account).unwrap();
+            assert_eq!(digest(selected), digest(cover(&index, 0, 0)));
+            assert!(!custody.contains_unit(&unit));
+            assert!(custody.contains_unit(&UnitDigest::of(&[1; 8])));
+            assert_eq!(account.peak(), std::mem::size_of::<UnitDigest>() as u64);
         }
         assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
             &mut held, &mut Workspace::new(0)).is_err());
         assert_eq!(held, AnswerErasure::default());
-        assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
-            &mut held, &mut budget).unwrap().is_some());
+        index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
+            &mut held, &mut budget).unwrap();
         assert!(held.intersects(|u| *u == unit, |_, _| false));
         assert_eq!(budget.charged(), 2 * std::mem::size_of::<UnitDigest>() as u64);
     }

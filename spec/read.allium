@@ -42,6 +42,10 @@
 -- Canonical ordered branches split at the highest differing signed-key bit and suppress unary branches.
 -- A whole branch can supply its ordered commitment only when all starts pass current label, expiry and closure policy.
 -- Resolve heterogeneous attachments down to exact runs and admit every distinct unit before returning evidence.
+-- At an exact cut, descend in signed order on mixed governed labels or an inconclusive lifetime bound, omitting only proven invisible runs.
+-- A closed common attachment excludes the run, but an expired minimum cannot exclude a live sibling.
+-- Reuse an admitted unit only within this selection under its fixed closure mask.
+-- Refusal during the ordered walk discards the partial commitment and custody together.
 -- Keep the authenticated selection bounds and staged recipe even when there are no leaves.
 -- For recording and replay, exclude the union of staged extents before testing committed runs, then interleave visible staged survivors at origin zero.
 -- Reopen a branch if a staged start can enter its radix prefix, even outside its occupied extrema.
