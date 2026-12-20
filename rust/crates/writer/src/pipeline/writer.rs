@@ -204,6 +204,23 @@ impl Origin {
         }
     }
 
+    fn reply_sync(self, database: &WriterCore, result: Result<Receipt>) {
+        match self {
+            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => {
+                drop(reply.send(result.and_then(|receipt| {
+                    database.require_live_seat().map_err(interrupted)?;
+                    Ok(receipt)
+                })));
+            }
+            Self::Typed { reply, .. } => {
+                drop(reply.send(result.and_then(|receipt| {
+                    database.require_live_seat().map_err(interrupted)?;
+                    Ok((receipt, None))
+                })));
+            }
+        }
+    }
+
     /// Answers with `result`, a receipt already projected to the write's scope; a typed submit's reply carries the
     /// seal it asked for, an Exact seal being the original seal of the batch holding its own frame.
     async fn reply(self, database: &WriterCore, result: Result<Receipt>) {
@@ -751,7 +768,11 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, AdapterSubmitOptions::default()).await
+        self.adapter_submit_with_fences(
+            epoch, principal, submit, seal, grant, visibility,
+            Default::default(), None, AdapterSubmitOptions::default(),
+            Default::default(), None, None, None,
+        ).await
     }
 
     /// Carries the optional attempt and the writer's standing to the owner that decides the submission.
@@ -780,7 +801,7 @@ impl WriterHandle {
         let local = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let mut options = options;
-        let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
+        let request = Box::pin(GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_span(options.span)
             .with_fence_premises(fences)?
             .with_custody_edep(custody_edep)?
@@ -788,7 +809,7 @@ impl WriterHandle {
             .with_permit_provenance(write_admission.map(|admission| admission.provenance))?
             .with_generation_lease(options.generation_lease.take())
             .with_fence_actor(options.fence_actor.take())
-            .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
+            .open_adapter_witnesses(database, self.tokens.as_ref(), holds)).await;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
@@ -813,13 +834,13 @@ impl WriterHandle {
             let (result, progress) = logkeeper_contract::effects::join2(submitted, progress).await;
             let result = match result {
                 Err(error) if Reordering::waits_on(&error) => {
-                    self.reorder(&mut reordering, &mut applied, error).await?;
+                    Box::pin(self.reorder(&mut reordering, &mut applied, error)).await?;
                     continue;
                 }
                 result => result,
             };
             if let Ok((receipt, _)) = &result
-                && let ProbeProgress::Retry = probes.after_refusal(receipt).await?
+                && let ProbeProgress::Retry = Box::pin(probes.after_refusal(receipt)).await?
             {
                 reordering.probe_round()?;
                 continue;
@@ -924,7 +945,8 @@ impl WriterHandle {
 
 
     pub async fn transact(&self, request: GuardedWrite) -> Result<Receipt> {
-        self.submit(request, None).await
+        let claims = self.verify_claims(&request, None).await;
+        self.order(request, claims, Origin::Local).await
     }
 
     pub async fn transact_admitted(
@@ -967,7 +989,10 @@ impl WriterHandle {
 
     /// The claims `request` carries, verified here, off the writer's task.
     async fn verify_claims(&self, request: &GuardedWrite, labels: Option<&LabelScope>) -> VerifiedClaims {
-        verify_claims_in(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), request.claims(), labels).await
+        if request.claims().next().is_none() {
+            return VerifiedClaims::default();
+        }
+        Box::pin(verify_claims_in(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), request.claims(), labels)).await
     }
 
     /// Queues `request` in arrival order behind every write before it.
@@ -978,12 +1003,13 @@ impl WriterHandle {
         if let Some((_, submit)) = request.adapter_submit() {
             maintenance_authority::require_public_submit(submit)?;
         }
-        let (reply, result) = oneshot::channel();
-        let origin = origin(reply);
-        let mut work = Work { request, claims, origin, prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial };
         let started = self.monotonic.now();
         let slot = self.input.reserve().await.map_err(|_| pipeline_closed())?;
         let preparing = self.monotonic.now();
+        let (reply, result) = oneshot::channel();
+        let mut work = Box::new(Work {
+            request, claims, origin: origin(reply), prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
+        });
         if work.batchable() {
             match self.prefetch(&work).await {
                 Ok(reads) => work.prefetched = reads,
@@ -992,7 +1018,7 @@ impl WriterHandle {
         }
         let offered = self.monotonic.now();
         work.timing = submission_time::WriteTime::offered(offered);
-        slot.send(Submission::Write(work));
+        send_boxed_work(slot, work);
         let reply = result.await.map_err(|_| pipeline_closed())?;
         tracing::debug!(target: "rtdb::writer::commit",
             admission_to_reply_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64,
@@ -1059,7 +1085,7 @@ impl WriterHandle {
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
     async fn prefetch(&self, work: &Work) -> Result<Option<Prefetched>> {
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
-        work.prepare(&snapshot.decision, Some(&snapshot.seat), self.wall.as_ref(), self.write_features, &self.buffers, &self.prefetch_memory)
+        Box::pin(work.prepare(&snapshot.decision, Some(&snapshot.seat), self.wall.as_ref(), self.write_features, &self.buffers, &self.prefetch_memory))
             .await.map(Some)
     }
 
@@ -1391,6 +1417,11 @@ impl rtdb_catalog::derived::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
     }
+}
+
+#[inline(never)]
+fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Box<Work>) {
+    slot.send(Submission::Write(*work));
 }
 
 mod append;
@@ -2549,26 +2580,25 @@ impl WriteView<'_> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
         let state = self.database.durable_transactions();
-        let receipt = async {
-            if let Some(prepared) = prepared
-                && let Some(writer) = self.database.seat.phase.writer()
-                && writer.pipeline.generation() == prepared.mark.generation
-                && std::ptr::eq(state, writer.pipeline.durable())
-                && prepared.durable.cut() == state.cut()
-                && prepared.durable.contains(&key)
-                && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace)?
-            {
-                return Ok(verdict);
-            }
+        let receipt = if let Some(prepared) = prepared
+            && let Some(writer) = self.database.seat.phase.writer()
+            && writer.pipeline.generation() == prepared.mark.generation
+            && std::ptr::eq(state, writer.pipeline.durable())
+            && prepared.durable.cut() == state.cut()
+            && prepared.durable.contains(&key)
+            && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace)?
+        {
+            Ok(verdict)
+        } else {
             let state = state.clone();
             let request = request.clone();
             let buffers = Arc::clone(&self.database.buffers);
             let mut admission = Admission::read(&self.database.options.memory)?;
-            decisions::read_task(async move {
+            Box::pin(decisions::read_task(async move {
                 read_until(state.head(), &buffers, &mut admission, BTreeSet::from([key]),
                     |reads| state.retry_receipt(reads, &request, namespace)).await.map(|(receipt, _)| receipt)
-            }).await
-        }.await;
+            })).await
+        };
         if request.adapter_submit().is_some() {
             return receipt.map_err(Anomaly::with_prior_use_unknown);
         }
@@ -3248,9 +3278,9 @@ impl WriteView<'_> {
         let buffers = Arc::clone(buffers);
         let memory = Arc::clone(memory);
         let labels = labels.clone();
-        decisions::read_task(async move {
+        Box::pin(decisions::read_task(async move {
             rtdb_tx::ledger::ProjectedReceipt::project(&head, &buffers, &memory, receipt, Some(&labels)).await
-        }).await
+        })).await
     }
 
     pub(super) async fn retry_conflict(&self, receipt: Receipt, scope: Option<WriteAuthority<'_>>, request: &GuardedWrite) -> Anomaly {

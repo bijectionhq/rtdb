@@ -133,7 +133,6 @@ async fn encode_group(
     if count == 0 {
         return Ok(Vec::new());
     }
-    const MAX_WORKERS: usize = 8;
     const MIN_FRAMES_PER_WORKER: usize = 4;
     if !runtime.parallel() || count < MIN_FRAMES_PER_WORKER {
         let mut sealed = Vec::with_capacity(count);
@@ -142,6 +141,15 @@ async fn encode_group(
         }
         return Ok(sealed);
     }
+    Box::pin(encode_group_parallel(runtime, inputs, last)).await
+}
+
+async fn encode_group_parallel(
+    runtime: &dyn logkeeper_contract::effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+) -> Result<Vec<Sealed>> {
+    const MAX_WORKERS: usize = 8;
+    const MIN_FRAMES_PER_WORKER: usize = 4;
+    let count = inputs.len();
     let available = std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_WORKERS));
     let workers = (count / MIN_FRAMES_PER_WORKER).clamp(1, available);
     let chunk_size = count.div_ceil(workers);
@@ -282,7 +290,7 @@ impl Authority {
         let singleton = group_size == 1;
         let log = Arc::new(self.db_log.clone());
         let mut captures = Vec::with_capacity(group_size);
-        let mut special = None;
+        let mut special: Option<Box<Sealed>> = None;
         let mut application_batch = false;
         let mut has_reaction_edits = false;
         for (offset, mut write) in writes.into_iter().enumerate() {
@@ -309,31 +317,25 @@ impl Authority {
                 && !is_deferred
                 && (has_tx_batch || !matches!(write.entry.record, Record::Beacon))
             {
-                crate::due::arm_index_stages(reporter.as_ref(), self.db_log.database, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
-                    .await.map_err(AttemptError::Local)?;
+                let reporter = Arc::clone(reporter);
+                let db = self.db_log.database;
+                let facts = self.db_log.record_facts();
+                Box::pin(async {
+                    crate::due::arm_index_stages(reporter.as_ref(), db, &write.entry.record, &write.entry.sections, facts).await
+                })
+                .await
+                .map_err(AttemptError::Local)?;
             }
             if let Some(sample) = write.idle_time.take() {
                 if !singleton || write.genesis.is_some() {
                     return Err(AttemptError::Local(order_error("An idle Beacon occupies a singleton single-log batch")));
                 }
-                let frame = rtdb_tx::log_entry::encode_idle_beacon(
-                    &self.db_log, write.at, self.stream, &mut write.entry, sample,
-                )
-                .await
-                .map_err(|error| {
-                    if error.code == rtdb_log::errors::IDLE_BEACON_SUPERSEDED {
-                        AttemptError::BeforeAppend(error)
-                    } else {
-                        AttemptError::Local(error)
-                    }
-                })?;
-                special = Some(Sealed::new(write, frame, expected));
-            } else if let Some(genesis) = &write.genesis {
+                special = Some(Box::pin(Self::encode_idle_special(&self.db_log, self.stream, write, sample, expected)).await?);
+            } else if write.genesis.is_some() {
                 if !singleton {
                     return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));
                 }
-                let frame = self.db_log.encode_genesis(write.at, self.stream, &mut write.entry, genesis).await.map_err(AttemptError::Local)?;
-                special = Some(Sealed::new(write, frame, expected));
+                special = Some(Box::pin(Self::encode_genesis_special(&self.db_log, self.stream, write, expected)).await?);
             } else {
                 let capture = rtdb_tx::log_entry::capture_continuing(&log, write.at, self.stream, &write.entry)
                     .map_err(AttemptError::Local)?;
@@ -350,8 +352,8 @@ impl Authority {
         let (sealed, fence, reactions) = logkeeper_contract::effects::join3(
             async {
                 match special {
-                    Some(frame) => Ok(vec![frame]),
-                    None => encode_group(runtime.as_ref(), captures, expected).await,
+                    Some(frame) => Ok(vec![*frame]),
+                    None => Box::pin(encode_group(runtime.as_ref(), captures, expected)).await,
                 }
             },
             async {
@@ -361,8 +363,8 @@ impl Authority {
                 }
             },
             async {
-                if application_batch {
-                    self.open_owner_reactions().await
+                if application_batch && self.owner_reactions.is_none() {
+                    Box::pin(self.open_owner_reactions()).await
                 } else {
                     Ok(())
                 }
@@ -444,6 +446,38 @@ impl Authority {
         let witness_ceiling = writes.iter().filter_map(|write| write.witness_ceiling).min();
         let decided_wall_us = writes.iter().filter_map(|write| write.decided_wall_us).min();
         Ok(Prepared { witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
+    }
+
+    #[cold]
+    async fn encode_idle_special(
+        db_log: &SegmentLog,
+        stream: FrameCoordinates,
+        mut write: Append,
+        sample: rtdb_log::segment_log::IdleTimeSample,
+        expected: Lsn,
+    ) -> std::result::Result<Box<Sealed>, AttemptError> {
+        let frame = rtdb_tx::log_entry::encode_idle_beacon(db_log, write.at, stream, &mut write.entry, sample)
+            .await
+            .map_err(|error| {
+                if error.code == rtdb_log::errors::IDLE_BEACON_SUPERSEDED {
+                    AttemptError::BeforeAppend(error)
+                } else {
+                    AttemptError::Local(error)
+                }
+            })?;
+        Ok(Box::new(Sealed::new(write, frame, expected)))
+    }
+
+    #[cold]
+    async fn encode_genesis_special(
+        db_log: &SegmentLog,
+        stream: FrameCoordinates,
+        mut write: Append,
+        expected: Lsn,
+    ) -> std::result::Result<Box<Sealed>, AttemptError> {
+        let genesis = write.genesis.as_ref().expect("checked genesis");
+        let frame = db_log.encode_genesis(write.at, stream, &mut write.entry, genesis).await.map_err(AttemptError::Local)?;
+        Ok(Box::new(Sealed::new(write, frame, expected)))
     }
 
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
@@ -731,7 +765,7 @@ impl Writes<'_> {
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
         let armed_expiry = writes.iter().filter_map(|write| write.armed_expiry_micros).min();
         if self.database.seat.phase.prefix().is_none() {
-            self.database.catch_up(through).await?;
+            Box::pin(self.database.catch_up(through)).await?;
         }
         let stream = self.database.state().stream;
         let mut anchors = Vec::new();
@@ -781,7 +815,7 @@ impl Writes<'_> {
         for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
             if !fast && at <= state.head { continue; }
             if !fast {
-                let applied = state.apply_log(&self.database.db_log, at, entry, charge).await;
+                let applied = Box::pin(state.apply_log(&self.database.db_log, at, entry, charge)).await;
                 #[cfg(test)]
                 let applied = match self.database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
                 match applied {
@@ -827,13 +861,13 @@ impl Writes<'_> {
         // closes fenced predecessor packs (`closed = true`) and persists fork-birth evidence
         // (`ensure_durable_fork_birth`) before replying or allowing predecessor segment retirement.
         if rolled {
-            self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
+            Box::pin(self.database.write_view().keep_rolled_evidence(writer_epoch)).await?;
         }
         let full_evidence = if full {
             if defer_full_evidence {
                 self.database.write_view().prepare_full_evidence_packs(writer_epoch, through)?
             } else {
-                self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
+                Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?;
                 None
             }
         } else {

@@ -421,7 +421,7 @@ pub(super) async fn burst(
     let started = clock.now();
     let mut time = BurstTime::default();
     let before = database.write_state.unpublished.unpublished();
-    drive(database, status, input, barrier, controls, pending, revocations, first, turn, pipeline_depth, &mut time).await;
+    drive(database, status, input, barrier, controls, pending, revocations, Box::new(first), turn, pipeline_depth, &mut time).await;
     let elapsed = clock.now().saturating_duration_since(started);
     let after = database.write_state.unpublished.unpublished();
     database.flush_cut.flow.observe_turn(after.saturating_sub(before), elapsed);
@@ -436,7 +436,7 @@ async fn drive(
     controls: &mut mpsc::Receiver<Control>,
     pending: &mut Option<Control>,
     revocations: &mut RevocationPoll,
-    first: Work,
+    first: Box<Work>,
     turn: Turn<'_>,
     pipeline_depth: usize,
     time: &mut BurstTime,
@@ -450,24 +450,27 @@ async fn drive(
     // opening byte window. Only successful publication renews a resident slot.
     let resident = decision_window(database, capacity).max(1);
     let mut intake = Intake::new(resident, depth, &turn);
-    let limit = intake.limit(0);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
     let mut side = SideRefresh::default();
-    // Charge intake, including joins, immediate answers and refusals, exactly once per ordered submission.
-    let mut admitted = stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit, &mut side).await;
-    time.stage(clock.now() - deciding, admitted);
-    publish_decided(database, status, &mut staged);
+    let mut admitted = 0usize;
+    let mut pending_first: Option<(Box<Work>, usize, Tick)> = Some((first, intake.limit(0), deciding));
     let mut stage: BurstStage<Authority, Preparing, Work, AttemptError> = BurstStage::Idle;
     // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
     let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
     let mut evidence = EvidenceArchiver::default();
     let mut flight: VecDeque<InFlight> = VecDeque::new();
-    FrontierEvent::Decided.report(database, submitted(&flight));
     let mut resent = false;
     let mut input_open = true;
     let mut controls_open = true;
     loop {
+        if let Some((first, first_limit, deciding)) = pending_first.take() {
+            // Charge intake, including joins, immediate answers and refusals, exactly once per ordered submission.
+            admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, first_limit, &mut side).await;
+            time.stage(clock.now() - deciding, admitted - time.admitted);
+            publish_decided(database, status, &mut staged);
+            FrontierEvent::Decided.report(database, submitted(&flight));
+        }
         while stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|batch| batch.sent.holds))
             && database.db_log.seat().and_then(|seat| seat.log.append_capacity())
                 .is_none_or(|capacity| capacity.can_dispatch(flight.len(), flight_bytes(&flight)))
@@ -565,8 +568,7 @@ async fn drive(
             if let Some((waiters, error)) = stage.take_stopped() {
                 status.snapshot.send_replace(None);
                 withdraw_unclaimed(&mut joined, &mut unclaimed);
-                side.withdraw().await;
-                fail(database, status, &mut staged, &mut joined, waiters, error).await;
+                abort_burst(database, status, &mut staged, &mut joined, &mut flight, &mut unclaimed, &mut side, Vec::new(), waiters, error, time, clock.as_ref()).await;
                 return;
             }
             if !stage.is_preparing() && unclaimed.is_empty() && staged.is_empty() && side.is_empty() {
@@ -587,14 +589,19 @@ async fn drive(
             decision_window(database, intake.limit(admitted))
         } else { 0 };
         let waiting = clock.now();
-        let landed = tokio::select! {
+        enum BurstWake {
+            Landed(std::result::Result<Appended, AppendFailed>),
+            SideBatch(Vec<Work>, Tick),
+            Continue,
+        }
+        let wake = tokio::select! {
             biased;
             landed = async {
                 match flight.front_mut() {
                     Some(front) => (&mut front.sent).await,
                     None => std::future::pending().await,
                 }
-            } => landed,
+            } => BurstWake::Landed(landed),
             prepared = async {
                 (&mut stage.preparing_mut().expect("guarded by stage.is_preparing()").task).await
             }, if stage.is_preparing() => {
@@ -611,50 +618,35 @@ async fn drive(
                         prepare_us = clock.now().duration_since(started).as_secs_f64() * 1_000_000.0);
                 }
                 stage.finish_preparing(gate, waiters, outcome, &mut unclaimed);
-                continue;
+                BurstWake::Continue
             }
             (epoch, observation) = revocations.next(database), if pending.is_none() && barrier.is_none() => {
                 time.quorum += clock.now() - waiting;
                 *barrier = Some(Submission::RevocationPoll(epoch, observation));
-                continue;
+                BurstWake::Continue
             }
             control = controls.recv(), if controls_open && pending.is_none() => {
                 time.quorum += clock.now() - waiting;
                 controls_open = control.is_some();
                 *pending = control;
-                continue;
+                BurstWake::Continue
             }
             queued = side.ready(), if stage.allows_intake() && !side.is_empty() => {
                 let deciding = clock.now();
                 time.quorum += deciding - waiting;
                 if queued.is_empty() {
                     side.start_pending(database);
-                    continue;
+                    BurstWake::Continue
+                } else {
+                    BurstWake::SideBatch(queued, deciding)
                 }
-                stage_batch(database, &mut staged, &mut joined, queued, &mut side).await;
-                time.stage(clock.now() - deciding, 0);
-                publish_decided(database, status, &mut staged);
-                FrontierEvent::Decided.report(database, submitted(&flight));
-                continue;
             }
             submission = input.recv(), if input_open
                 && limit > 0 && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
                 let deciding = clock.now();
                 time.quorum += deciding - waiting;
-                match submission {
-                    Some(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
-                        *barrier = Some(Submission::Write(work));
-                    }
-                    Some(Submission::Write(work)) if work.batchable() => {
-                        admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, limit, &mut side).await;
-                        time.stage(clock.now() - deciding, admitted - time.admitted);
-                        publish_decided(database, status, &mut staged);
-                        FrontierEvent::Decided.report(database, submitted(&flight));
-                    }
-                    Some(submission) => *barrier = Some(submission),
-                    None => input_open = false,
-                }
-                continue;
+                classify_submission(submission, &side, barrier, &mut pending_first, limit, deciding, &mut input_open);
+                BurstWake::Continue
             }
             archived = evidence.ready(), if evidence.is_active() => {
                 time.quorum += clock.now() - waiting;
@@ -662,8 +654,19 @@ async fn drive(
                     tracing::debug!(database = %database.options.database, code = %error.code.name,
                         "Background seal evidence pack upload did not finish; a later archive pass will resume");
                 }
+                BurstWake::Continue
+            }
+        };
+        let landed = match wake {
+            BurstWake::Landed(landed) => landed,
+            BurstWake::SideBatch(queued, deciding) => {
+                stage_batch_boxed(database, &mut staged, &mut joined, queued, &mut side).await;
+                time.stage(clock.now() - deciding, 0);
+                publish_decided(database, status, &mut staged);
+                FrontierEvent::Decided.report(database, submitted(&flight));
                 continue;
             }
+            BurstWake::Continue => continue,
         };
         let landed_at = clock.now();
         // Preserve the claimed extent even when this is the last batch or a failure drains the FIFO.
@@ -679,111 +682,12 @@ async fn drive(
         let Appended { accepted, frame_digests, .. } = match landed {
             Ok(appended) => appended,
             Err(failed) => {
-                // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
-                let mut failures = vec![(waiters, failed)];
-                while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
-                    let waiting = clock.now();
-                    let failed = match sent.await {
-                        Err(failed) => failed,
-                        Ok(_) => AppendFailed::Unknown(AttemptError::Local(order_error("A batch committed behind one that failed"))),
-                    };
-                    let observed = clock.now();
-                    time.quorum += observed - waiting;
-                    time.settled(sent_at, observed);
-                    failures.push((waiters, failed));
-                }
-                let definite = failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. }));
-                if definite {
-                    FrontierEvent::Rewound.report(database, submitted(&flight));
-                } else {
-                    FrontierEvent::Unknown.report(database, claimed);
-                }
-                let wall_ahead = failures.iter().filter_map(|(_, failure)| match failure {
-                    AppendFailed::Definite {
-                        error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch,
-                    } if batch.witness_ceiling.is_some() => Some(*wall_us),
-                    _ => None,
-                }).max();
-                if definite && (wall_ahead.is_some() || !resent && !stage.is_stopped()) {
-                    stage.reopen_gate();
-                    if wall_ahead.is_none() && let Some((prep, gate)) = stage.take_preparing() {
-                        let outcome = match prep.task.await {
-                            Ok(result) => Ok(result),
-                            Err(_) => Err(AttemptError::Local(pipeline_closed())),
-                        };
-                        stage.finish_preparing(gate, prep.waiters, outcome, &mut unclaimed);
-                    }
-                    // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
-                    // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
-                    // republished keeps its higher extent, which only delays a settle.
-                    if let Some(writer) = database.seat.phase.writer()
-                        && let Some(gate) = stage.authority().and_then(|authority| authority.hold_gate.as_ref())
-                            .or(writer.hold_gate.as_ref())
-                        && let Err(error) = gate.settle_recovered(writer.acknowledged).await
-                    {
-                        tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
-                    }
-                    let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
-                        AppendFailed::Definite { batch, .. } => Some((waiters, *batch)),
-                        AppendFailed::Unknown(_) => None,
-                    }).collect();
-                    if let Some(wall_us) = wall_ahead {
-                        status.snapshot.send_replace(None);
-                        let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
-                        let first = again[0].1.writes[0].version;
-                        let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
-
-                        // Drop every seal and admission before reserving room again, in original order.
-                        let mut retry = again.into_iter().chain(unclaimed.drain(..))
-                            .flat_map(|(waiters, _)| waiters)
-                            .chain(pending_waiters)
-                            .chain(staged.drain(..).map(|item| item.work))
-                            .map(|mut work| {
-                                work.force_stamped = true;
-                                work.prefetched = None;
-                                work.preparation = Preparation::Pinned;
-                                work
-                            }).collect();
-                        tracing::debug!(target: "rtdb::writer::burst", one_rtt_wall_ahead_retries = 1u64);
-                        let rewinding = clock.now();
-                        if let Err(error) = database.writes().rewind_wall_ahead(first, decided_wall_us, wall_us).await {
-                            side.withdraw().await;
-                            fail(database, status, &mut staged, &mut joined, retry, AttemptError::BeforeAppend(error)).await;
-                            return;
-                        }
-                        status.publish(database);
-                        let retry_start = clock.now();
-                        prepare_rewound(database, &mut retry).await;
-                        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
-                            rewind_us = (retry_start - rewinding).as_micros() as u64,
-                            rebuild_reads_us = (clock.now() - retry_start).as_micros() as u64, retry_writes = retry.len());
-                        stage_batch(database, &mut staged, &mut joined, retry, &mut side).await;
-                        time.stage(clock.now() - retry_start, 0);
-                        publish_decided(database, status, &mut staged);
-                        FrontierEvent::Decided.report(database, None);
-                        continue;
-                    }
-                    resent = true;
-                    for batch in again.into_iter().rev() {
-                        unclaimed.push_front(batch);
-                    }
+                if handle_append_failure(
+                    database, status, &mut stage, &mut staged, &mut joined, &mut unclaimed, &mut flight, &mut side,
+                    waiters, failed, claimed, &mut resent, time, clock.as_ref(),
+                ).await {
                     continue;
                 }
-                let mut failures = failures.into_iter();
-                let (waiters, failed) = failures.next().expect("the batch that failed first");
-                status.snapshot.send_replace(None);
-                for (later, failed) in failures {
-                    let error = failed_behind(failed);
-                    for work in later {
-                        joined.fail(work, error.clone());
-                    }
-                }
-                for work in stage.drain_pending_waiters(|prep| prep.waiters) {
-                    joined.fail(work, withdrawn());
-                }
-                withdraw_unclaimed(&mut joined, &mut unclaimed);
-                side.withdraw().await;
-                fail(database, status, &mut staged, &mut joined, waiters, failed.into_error()).await;
                 return;
             }
         };
@@ -792,22 +696,18 @@ async fn drive(
             Err((waiters, error)) => {
                 status.snapshot.send_replace(None);
                 let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
-                abandon(&mut joined, &mut flight, &mut unclaimed, pending_waiters, time, clock.as_ref()).await;
-                side.withdraw().await;
-                fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
+                abort_burst(database, status, &mut staged, &mut joined, &mut flight, &mut unclaimed, &mut side, pending_waiters, waiters, AttemptError::Local(error), time, clock.as_ref()).await;
                 return;
             }
         };
         FrontierEvent::QuorumConfirmed(logged.writer_epoch().epoch, logged.through()).report(database, logged.claimed());
         let publishing = clock.now();
-        let (waiters, applied) = match database.writes().publish_staged_burst(logged).await {
+        let (waiters, applied) = match publish_staged_burst_boxed(database, logged).await {
             Ok(result) => result,
             Err((waiters, error)) => {
                 status.snapshot.send_replace(None);
                 let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
-                abandon(&mut joined, &mut flight, &mut unclaimed, pending_waiters, time, clock.as_ref()).await;
-                side.withdraw().await;
-                fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
+                abort_burst(database, status, &mut staged, &mut joined, &mut flight, &mut unclaimed, &mut side, pending_waiters, waiters, AttemptError::Local(error), time, clock.as_ref()).await;
                 return;
             }
         };
@@ -830,20 +730,242 @@ async fn drive(
         let replying = clock.now();
         intake.published += waiters.len();
         for (work, position) in waiters.into_iter().zip(positions) {
+            let key = work.key();
             let result = match receipts.next() {
                 Some(receipt)
                     if database.state().stream.lsn(Version(receipt.basis.position())) == Some(position)
-                        && receipt.key == work.key().key =>
+                        && receipt.key == key.key =>
                 {
                     Ok(receipt)
                 }
                 _ => Err(missing_receipt()),
             };
-            joined.answer(database, work, result).await;
+            let Work { origin, timing, .. } = work;
+            joined.answer_parts(database, key, origin, timing, result).await;
         }
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             through = through.0, reply_group_us = (clock.now() - replying).as_micros() as u64);
     }
+}
+
+#[inline(never)]
+fn publish_staged_burst_boxed<'a>(
+    database: &'a mut WriterCore,
+    logged: LoggedGroup,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = std::result::Result<(Vec<Work>, AppliedGroup), (Vec<Work>, Anomaly)>> + Send + 'a>> {
+    Box::pin(async move { database.writes().publish_staged_burst(logged).await })
+}
+
+#[inline(never)]
+fn stage_batch_boxed<'a>(
+    database: &'a mut WriterCore,
+    staged: &'a mut VecDeque<Staged>,
+    joined: &'a mut JoinedRetries,
+    queued: Vec<Work>,
+    side: &'a mut SideRefresh,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+    Box::pin(stage_batch(database, staged, joined, queued, side))
+}
+
+#[inline(never)]
+fn classify_submission(
+    submission: Option<Submission>,
+    side: &SideRefresh,
+    barrier: &mut Option<Submission>,
+    pending_first: &mut Option<(Box<Work>, usize, Tick)>,
+    limit: usize,
+    deciding: Tick,
+    input_open: &mut bool,
+) {
+    match submission {
+        Some(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
+            *barrier = Some(Submission::Write(work));
+        }
+        Some(Submission::Write(work)) if work.batchable() => {
+            *pending_first = Some((Box::new(work), limit, deciding));
+        }
+        Some(submission) => *barrier = Some(submission),
+        None => *input_open = false,
+    }
+}
+
+/// Abandons in-flight/pending/side work and fails the burst on a cold error path.
+#[cold]
+#[allow(clippy::too_many_arguments)]
+fn abort_burst<'a>(
+    database: &'a mut WriterCore,
+    status: &'a Observations,
+    staged: &'a mut VecDeque<Staged>,
+    joined: &'a mut JoinedRetries,
+    flight: &'a mut VecDeque<InFlight>,
+    unclaimed: &'a mut VecDeque<(Vec<Work>, Prepared)>,
+    side: &'a mut SideRefresh,
+    pending_waiters: Vec<Work>,
+    waiters: Vec<Work>,
+    error: AttemptError,
+    time: &'a mut BurstTime,
+    clock: &'a dyn logkeeper_contract::effects::Monotonic,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+    Box::pin(async move {
+        if !flight.is_empty() || !unclaimed.is_empty() || !pending_waiters.is_empty() {
+            abandon(joined, flight, unclaimed, pending_waiters, time, clock).await;
+        }
+        side.withdraw().await;
+        fail(database, status, staged, joined, waiters, error).await;
+    })
+}
+
+/// Handles a failed in-flight append batch: drains later in-flight batches, retries definite refusals / wall-ahead
+/// once per burst, or fails the burst cleanly. Returns `true` to continue the burst loop.
+#[cold]
+#[allow(clippy::too_many_arguments)]
+fn handle_append_failure<'a>(
+    database: &'a mut WriterCore,
+    status: &'a Observations,
+    stage: &'a mut BurstStage<Authority, Preparing, Work, AttemptError>,
+    staged: &'a mut VecDeque<Staged>,
+    joined: &'a mut JoinedRetries,
+    unclaimed: &'a mut VecDeque<(Vec<Work>, Prepared)>,
+    flight: &'a mut VecDeque<InFlight>,
+    side: &'a mut SideRefresh,
+    waiters: Vec<Work>,
+    failed: AppendFailed,
+    claimed: Option<(WriterEpoch, Lsn)>,
+    resent: &'a mut bool,
+    time: &'a mut BurstTime,
+    clock: &'a dyn logkeeper_contract::effects::Monotonic,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
+    Box::pin(async move {
+        // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
+        let mut failures = vec![(waiters, failed)];
+        while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
+            let waiting = clock.now();
+            let failed = match sent.await {
+                Err(failed) => failed,
+                Ok(_) => AppendFailed::Unknown(AttemptError::Local(order_error("A batch committed behind one that failed"))),
+            };
+            let observed = clock.now();
+            time.quorum += observed - waiting;
+            time.settled(sent_at, observed);
+            failures.push((waiters, failed));
+        }
+        let definite = failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. }));
+        if definite {
+            FrontierEvent::Rewound.report(database, submitted(flight));
+        } else {
+            FrontierEvent::Unknown.report(database, claimed);
+        }
+        let wall_ahead = failures.iter().filter_map(|(_, failure)| match failure {
+            AppendFailed::Definite {
+                error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch,
+            } if batch.witness_ceiling.is_some() => Some(*wall_us),
+            _ => None,
+        }).max();
+        if definite && (wall_ahead.is_some() || !*resent && !stage.is_stopped()) {
+            stage.reopen_gate();
+            if wall_ahead.is_none() && let Some((prep, gate)) = stage.take_preparing() {
+                let outcome = match prep.task.await {
+                    Ok(result) => Ok(result),
+                    Err(_) => Err(AttemptError::Local(pipeline_closed())),
+                };
+                stage.finish_preparing(gate, prep.waiters, outcome, unclaimed);
+            }
+            // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
+            // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
+            // republished keeps its higher extent, which only delays a settle.
+            if let Some(writer) = database.seat.phase.writer()
+                && let Some(gate) = stage.authority().and_then(|authority| authority.hold_gate.as_ref())
+                    .or(writer.hold_gate.as_ref())
+                && let Err(error) = gate.settle_recovered(writer.acknowledged).await
+            {
+                tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
+            }
+            let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
+                AppendFailed::Definite { batch, .. } => Some((waiters, *batch)),
+                AppendFailed::Unknown(_) => None,
+            }).collect();
+            if let Some(wall_us) = wall_ahead {
+                let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
+                return retry_wall_ahead(
+                    database, status, staged, joined, unclaimed, side,
+                    again, pending_waiters, wall_us, time, clock,
+                ).await;
+            }
+            *resent = true;
+            for batch in again.into_iter().rev() {
+                unclaimed.push_front(batch);
+            }
+            return true;
+        }
+        let mut failures = failures.into_iter();
+        let (waiters, failed) = failures.next().expect("the batch that failed first");
+        status.snapshot.send_replace(None);
+        for (later, failed) in failures {
+            let error = failed_behind(failed);
+            for work in later {
+                joined.fail(work, error.clone());
+            }
+        }
+        for work in stage.drain_pending_waiters(|prep| prep.waiters) {
+            joined.fail(work, withdrawn());
+        }
+        withdraw_unclaimed(joined, unclaimed);
+        side.withdraw().await;
+        fail(database, status, staged, joined, waiters, failed.into_error()).await;
+        false
+    })
+}
+
+/// Rewinds and re-stages a burst after a definite `WallAhead` refusal on a one-RTT append.
+/// Returns `true` to continue the burst loop, or `false` if rewind failed and callers were failed.
+#[cold]
+#[allow(clippy::too_many_arguments)]
+async fn retry_wall_ahead(
+    database: &mut WriterCore,
+    status: &Observations,
+    staged: &mut VecDeque<Staged>,
+    joined: &mut JoinedRetries,
+    unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
+    side: &mut SideRefresh,
+    again: Vec<(Vec<Work>, Prepared)>,
+    pending_waiters: Vec<Work>,
+    wall_us: i64,
+    time: &mut BurstTime,
+    clock: &dyn logkeeper_contract::effects::Monotonic,
+) -> bool {
+    status.snapshot.send_replace(None);
+    let first = again[0].1.writes[0].version;
+    let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
+
+    // Drop every seal and admission before reserving room again, in original order.
+    let mut retry = again.into_iter().chain(unclaimed.drain(..))
+        .flat_map(|(waiters, _)| waiters)
+        .chain(pending_waiters)
+        .chain(staged.drain(..).map(|item| item.work))
+        .map(|mut work| {
+            work.force_stamped = true;
+            work.prefetched = None;
+            work.preparation = Preparation::Pinned;
+            work
+        }).collect();
+    tracing::debug!(target: "rtdb::writer::burst", one_rtt_wall_ahead_retries = 1u64);
+    let rewinding = clock.now();
+    if let Err(error) = database.writes().rewind_wall_ahead(first, decided_wall_us, wall_us).await {
+        side.withdraw().await;
+        fail(database, status, staged, joined, retry, AttemptError::BeforeAppend(error)).await;
+        return false;
+    }
+    status.publish(database);
+    let retry_start = clock.now();
+    prepare_rewound(database, &mut retry).await;
+    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+        rewind_us = (retry_start - rewinding).as_micros() as u64,
+        rebuild_reads_us = (clock.now() - retry_start).as_micros() as u64, retry_writes = retry.len());
+    stage_batch(database, staged, joined, retry, side).await;
+    time.stage(clock.now() - retry_start, 0);
+    publish_decided(database, status, staged);
+    FrontierEvent::Decided.report(database, None);
+    true
 }
 
 /// The reply to a write whose batch was in flight behind one that failed (Logkeeper API-v1 §5.4): withdrawn when no
@@ -940,17 +1062,17 @@ async fn stage_ready(
     input: &mut mpsc::Receiver<Submission>,
     barrier: &mut Option<Submission>,
     controls: &mpsc::Receiver<Control>,
-    first: Work,
+    first: Box<Work>,
     limit: usize,
     side: &mut SideRefresh,
 ) -> usize {
     let mut budget = GroupBudget::open(database, staged);
     budget.admit(&first);
-    let mut queued = vec![first];
+    let mut queued = vec![*first];
     fill(input, barrier, &mut queued, decision_window(database, limit).max(1), side, &mut budget);
     let mut admitted = queued.len();
-    stage_batch(database, staged, joined, queued, side).await;
     let seal = loop {
+        stage_batch_boxed(database, staged, joined, queued, side).await;
         if admitted == limit { break "resident_limit"; }
         if budget.full() { break "cost_limit"; }
         if barrier.is_some() { break "barrier"; }
@@ -964,7 +1086,7 @@ async fn stage_ready(
         fill(input, barrier, &mut arrivals, window, side, &mut budget);
         if arrivals.is_empty() { break "barrier"; }
         admitted += arrivals.len();
-        stage_batch(database, staged, joined, arrivals, side).await;
+        queued = arrivals;
     };
     tracing::debug!(target: "rtdb::writer::commit", seal, ready_at_seal = input.len() as u64,
         staged_at_seal = staged.len() as u64);
@@ -1006,7 +1128,9 @@ pub(super) async fn stage_batch(
     side: &mut SideRefresh,
 ) {
     // A recovery that did not finish after an earlier failure is retried by the next write, before it is decided.
-    database.writes().recover_after_failure().await;
+    if database.seat.phase.recovering() {
+        Box::pin(database.writes().recover_after_failure()).await;
+    }
     let clock = database.monotonic();
     let deciding = clock.now();
     let drained_batch_size = queued.len();
@@ -1020,7 +1144,7 @@ pub(super) async fn stage_batch(
         work.observe_queue(deciding);
         let key = work.key();
         if keys.contains(&key) {
-            stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct), &mut deferred).await;
+            Box::pin(stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct), &mut deferred)).await;
             keys.clear();
         }
         // A staged key already passed retained-receipt lookup and stays reserved through settlement.
@@ -1220,17 +1344,7 @@ async fn stage_distinct_batch(
     deferred: &mut Deferred,
 ) {
     if queued.iter().any(|work| work.request.publication_live_until().is_some() || work.request.fence_read_count().is_some()) {
-        for mut work in queued {
-            let prefetched = work.prefetched.take();
-            let decision = database.writes().decide_one(
-                &work.request,
-                work.origin.transaction(),
-                &work.claims,
-                prefetched,
-                work.origin.premises(),
-            ).await;
-            stage(database, staged, joined, work, decision).await;
-        }
+        Box::pin(stage_distinct_batch_individual(database, staged, joined, queued)).await;
         return;
     }
     if let Some(writer) = database.seat.phase.serving() {
@@ -1269,7 +1383,9 @@ async fn stage_distinct_batch(
                 if !deferred.missed.is_empty() {
                     tracing::debug!(target: "rtdb::writer::commit", occ_bypasses = 1u64);
                 }
-                stage(database, staged, joined, work, result).await;
+                if let Some((key, origin, timing, receipt)) = stage_sync(database, staged, joined, work, result) {
+                    Box::pin(joined.answer_parts(database, key, origin, timing, Ok(receipt))).await;
+                }
             }
             decisions::GroupDecision::Missed(repair) => {
                 deferred.blocked_keys.insert(work.key());
@@ -1278,6 +1394,26 @@ async fn stage_distinct_batch(
         }
     }
     deferred.held.extend(works);
+}
+
+#[cold]
+async fn stage_distinct_batch_individual(
+    database: &mut WriterCore,
+    staged: &mut VecDeque<Staged>,
+    joined: &mut JoinedRetries,
+    queued: Vec<Work>,
+) {
+    for mut work in queued {
+        let prefetched = work.prefetched.take();
+        let decision = database.writes().decide_one(
+            &work.request,
+            work.origin.transaction(),
+            &work.claims,
+            prefetched,
+            work.origin.premises(),
+        ).await;
+        stage(database, staged, joined, work, decision).await;
+    }
 }
 
 /// Advances prefetched durable receipt reads across intervening acknowledged commits in O(H + N)
@@ -1407,20 +1543,40 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
     }
 }
 
-async fn stage(
+fn stage_sync(
     database: &WriterCore,
     staged: &mut VecDeque<Staged>,
     joined: &mut JoinedRetries,
     mut work: Work,
     decision: Result<Planned>,
-) {
+) -> Option<(TxKey, Origin, Option<submission_time::WriteTime>, Receipt)> {
     match decision {
         Ok(Planned::Append(write)) => {
             if let Some(timing) = &mut work.timing { timing.decide(database.options.monotonic.now()); }
             staged.push_back(Staged { work, write });
+            None
         }
-        Ok(Planned::Answer(receipt)) => joined.answer(database, work, Ok(receipt)).await,
-        Err(error) => joined.fail(work, error),
+        Ok(Planned::Answer(receipt)) => {
+            let key = work.key();
+            let Work { origin, timing, .. } = work;
+            Some((key, origin, timing, receipt))
+        }
+        Err(error) => {
+            joined.fail(work, error);
+            None
+        }
+    }
+}
+
+async fn stage(
+    database: &WriterCore,
+    staged: &mut VecDeque<Staged>,
+    joined: &mut JoinedRetries,
+    work: Work,
+    decision: Result<Planned>,
+) {
+    if let Some((key, origin, timing, receipt)) = stage_sync(database, staged, joined, work, decision) {
+        joined.answer_parts(database, key, origin, timing, Ok(receipt)).await;
     }
 }
 
@@ -1431,41 +1587,100 @@ impl JoinedRetries {
     #[cfg(test)]
     fn len(&self) -> usize { self.0.values().map(Vec::len).sum() }
 
+    #[cfg(test)]
     pub(super) async fn answer(&mut self, database: &WriterCore, work: Work, result: Result<Receipt>) {
+        let key = work.key();
+        let Work { origin, timing, .. } = work;
+        self.answer_parts(database, key, origin, timing, result).await;
+    }
+
+    async fn answer_parts(
+        &mut self,
+        database: &WriterCore,
+        key: TxKey,
+        origin: Origin,
+        timing: Option<submission_time::WriteTime>,
+        result: Result<Receipt>,
+    ) {
         let receipt = match result {
-            Ok(receipt) if receipt.replayed => match database.write_view().disclose_admission(receipt).await {
-                Ok(receipt) => receipt,
-                Err(error) => return self.fail(work, error),
-            },
             Ok(receipt) => receipt,
-            Err(error) => return self.fail(work, error),
+            Err(error) => return self.fail_parts(key, origin, error),
         };
-        if let Some(retries) = self.0.remove(&work.key()) {
+        let has_labels = origin.transaction().authority().and_then(|authority| authority.labels).is_some();
+        let needs_exact_seal = matches!(origin, Origin::Typed { seal: rtdb_typed::submit::SubmitSeal::Exact, .. });
+        if !receipt.replayed && !self.0.contains_key(&key) && !has_labels && !needs_exact_seal {
+            if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
+            origin.reply_sync(database, Ok(receipt));
+            return;
+        }
+        let retries = self.0.remove(&key);
+        Self::answer_parts_slow(database, retries, origin, timing, receipt).await;
+    }
+
+    #[cold]
+    fn answer_parts_slow<'a>(
+        database: &'a WriterCore,
+        retries: Option<Vec<Work>>,
+        origin: Origin,
+        timing: Option<submission_time::WriteTime>,
+        receipt: Receipt,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move {
+            let receipt = if receipt.replayed {
+                match database.write_view().disclose_admission(receipt).await {
+                    Ok(receipt) => receipt,
+                    Err(error) => {
+                        if let Some(retries) = retries {
+                            for retry in retries { retry.origin.fail(error.clone()); }
+                        }
+                        origin.fail(error);
+                        return;
+                    }
+                }
+            } else {
+                receipt
+            };
+            if let Some(retries) = retries {
+                Self::answer_joined_retries(database, retries).await;
+            }
+            let answer = database.write_view().project_receipt(receipt, origin.transaction().authority()).await
+                .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt);
+            if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
+            origin.reply(database, answer).await;
+        })
+    }
+
+    fn fail_parts(&mut self, key: TxKey, origin: Origin, error: Anomaly) {
+        if let Some(retries) = self.0.remove(&key) {
             for retry in retries {
-                use rtdb_tx::transact::RetryVerdict;
-                let view = database.write_view();
-                let scope = retry.origin.transaction().authority();
-                // Joining reserves a turn, not an outcome. The committed row at the retry's anchor
-                // decides even when a later member of the acknowledged group redacted the body.
-                let answer = async {
-                    let replayed = match view.retry_receipt(&retry.request, scope, None).await? {
-                        Some(RetryVerdict::Replay(found)) => found,
-                        Some(RetryVerdict::KeyConflict(found)) =>
-                            return Err(view.retry_conflict(found, scope, &retry.request).await),
-                        None => return Err(Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION,
-                            "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
-                    };
-                    let answer = if replayed.replayed { view.disclose_admission(replayed).await? } else { replayed };
-                    view.project_receipt(answer, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
-                }.await;
-                if let Some(timing) = retry.timing { timing.report(database.options.monotonic.now()); }
-                retry.origin.reply(database, answer).await;
+                retry.origin.fail(error.clone());
             }
         }
-        let answer = database.write_view().project_receipt(receipt, work.origin.transaction().authority()).await
-            .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt);
-        if let Some(timing) = work.timing { timing.report(database.options.monotonic.now()); }
-        work.origin.reply(database, answer).await;
+        origin.fail(error);
+    }
+
+    #[cold]
+    async fn answer_joined_retries(database: &WriterCore, retries: Vec<Work>) {
+        for retry in retries {
+            use rtdb_tx::transact::RetryVerdict;
+            let view = database.write_view();
+            let scope = retry.origin.transaction().authority();
+            // Joining reserves a turn, not an outcome. The committed row at the retry's anchor
+            // decides even when a later member of the acknowledged group redacted the body.
+            let answer = async {
+                let replayed = match view.retry_receipt(&retry.request, scope, None).await? {
+                    Some(RetryVerdict::Replay(found)) => found,
+                    Some(RetryVerdict::KeyConflict(found)) =>
+                        return Err(view.retry_conflict(found, scope, &retry.request).await),
+                    None => return Err(Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION,
+                        "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
+                };
+                let answer = if replayed.replayed { view.disclose_admission(replayed).await? } else { replayed };
+                view.project_receipt(answer, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
+            }.await;
+            if let Some(timing) = retry.timing { timing.report(database.options.monotonic.now()); }
+            retry.origin.reply(database, answer).await;
+        }
     }
 
     fn fail(&mut self, work: Work, error: Anomaly) {

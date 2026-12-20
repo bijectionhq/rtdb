@@ -174,7 +174,7 @@ impl WriteView<'_> {
         match seal {
             adapter::SubmitSeal::ReceiptOnly => Ok((receipt, None)),
             adapter::SubmitSeal::Exact => {
-                let seal = self.adapter_exact_seal(&receipt).await?;
+                let seal = Box::pin(self.adapter_exact_seal(&receipt)).await?;
                 Ok((receipt, seal))
             }
         }

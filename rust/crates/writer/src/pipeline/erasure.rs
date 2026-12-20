@@ -135,6 +135,11 @@ impl ErasureWork<'_> {
         {
             return Ok(());
         }
+        Box::pin(self.hold_family_closure_slow()).await
+    }
+
+    #[cold]
+    async fn hold_family_closure_slow(&mut self) -> Result<()> {
         self.refresh_ledgers_now().await?;
         self.resolve_family_erasures().await
     }

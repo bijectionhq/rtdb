@@ -39,7 +39,7 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
     check_future_budget(
         |(handle, req): (&WriterHandle, GuardedWrite)| handle.transact(req),
         "writer::WriterHandle::transact",
-        57_344,
+        12_288,
         &mut violations,
     );
     check_future_budget(
@@ -53,7 +53,7 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
             DecisionVisibility,
         )| handle.adapter_submit(epoch, principal, submit, seal, grant, visibility),
         "writer::WriterHandle::adapter_submit",
-        57_344,
+        18_432,
         &mut violations,
     );
     check_future_budget(
@@ -77,7 +77,7 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
             authority.prepare(writes, reserve)
         },
         "writer::append::Authority::prepare",
-        30_720,
+        8_192,
         &mut violations,
     );
     check_future_budget(
@@ -98,7 +98,7 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
             rtdb_tx::adapter::FreshPremises,
         )| writes.decide_one(request, order, claims, prefetched, premises),
         "writer::Writes::decide_one",
-        98_304,
+        8_192,
         &mut violations,
     );
     check_future_budget(
@@ -106,7 +106,7 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
             writes.decide_group(requests)
         },
         "writer::Writes::decide_group",
-        81_920,
+        14_336,
         &mut violations,
     );
     check_future_budget(
@@ -122,7 +122,7 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
             Turn<'_>,
         )| burst(database, status, input, barrier, controls, pending, revocations, first, turn),
         "writer::submission::burst",
-        143_360,
+        28_672,
         &mut violations,
     );
     assert!(violations.is_empty(), "Future-size budget violations:\n{}", violations.join("\n"));

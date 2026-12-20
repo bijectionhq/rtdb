@@ -397,17 +397,7 @@ impl Writes<'_> {
         if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
             return Ok(Planned::Answer(receipt));
         }
-        self.decide_fresh(request, order, claims, prefetched, premises).await
-    }
-
-    async fn decide_fresh(
-        &mut self,
-        request: &GuardedWrite,
-        order: TransactionOrder<'_>,
-        claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises,
-    ) -> Result<Planned> {
-        self.decide_fresh_gated(request, order, claims, prefetched, premises, None).await
+        Box::pin(self.decide_fresh_gated(request, order, claims, prefetched, premises, None)).await
     }
 
     /// Decides a fresh order; with the firing gate's definite verdict `firing`, the typed Submit is decided as that
@@ -426,7 +416,7 @@ impl Writes<'_> {
             self.database.require_keyed_turn(turn)?;
         }
         if request.uses_erasure() {
-            self.database.erasure_work().finish_owed_erasure().await?;
+            Box::pin(self.database.erasure_work().finish_owed_erasure()).await?;
         }
         let closure = self.database.erasure_work().hold_family_closure().await;
         self.database.require_fresh_premises(premises)?;
@@ -444,85 +434,51 @@ impl Writes<'_> {
         let opening = self.database.db_log.seat().map(|seat| seat.stand());
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
-        let write = if needs_erasure_admit(request) {
-            self.database.erasure().admit_erase_ancestry(request).await?
+        let mut write = if needs_erasure_admit(request) {
+            Box::new(Box::pin(self.database.erasure().admit_erase_ancestry(request)).await?)
         } else {
-            request.clone()
+            Box::new(request.clone())
         };
         let head = self.database.seat.phase.writer().map(|writer| writer.pipeline.meta())
             .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
-        let write = if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
-            self.database.authorize_fence_writes(write, head).await?
-        } else {
-            write
-        };
-        let write = if write.fence_premises().is_some_and(|premises| !premises.claims.is_empty()) {
+        if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
+            write = Box::new(Box::pin(self.database.authorize_fence_writes(*write, head)).await?);
+        }
+        if write.fence_premises().is_some_and(|premises| !premises.claims.is_empty()) {
             let head = self.database.seat.phase.writer().map(|writer| writer.pipeline.meta())
                 .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
-            self.database.with_local_fence_gate(write, head)?
-        } else {
-            write
-        };
+            write = Box::new(self.database.with_local_fence_gate(*write, head)?);
+        }
         if let Some((namespace, read_count)) = write.fence_read_count() {
             self.database.require_fence_drain_count(namespace, read_count)?;
         }
-        let kernel = Request::Write(Box::new(write));
+        let kernel = Request::Write(write);
         let write_features = if scope.and_then(|authority| authority.labels).is_some() { SCOPED_FEATURES } else { features };
-        let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
-        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
-            .with_answer_replays(&answer_replays).with_firing_refusal(firing);
         if request.validates_only() {
-            let now = match witnessed {
-                Some(time) => time.lower(),
-                None if request.window.not_before.is_some() || request.retry_horizon().is_some() => self.database.keeper_time().await?.lower(),
-                None => self.database.durable_transactions().cut().system_time,
-            };
-            let mut validating = match self.database.seat.phase.serving() {
-                Some(_) => None,
-                None => Some(self.database.write_view().new_pipeline()?),
-            };
-            let pipeline = match validating.as_mut() {
-                Some(pipeline) => pipeline,
-                None => &mut self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline,
-            };
-            // A validation answers at the durable head and takes no position.
-            let (head, keys) = pipeline.read_keys_for(&kernel, scope)?;
-            let reads = ReadRound::missing(&head, keys);
-            let frame = witnessed.map_or(Frame::at(Version(0)), |time| Frame::at(Version(0))
-                .with_witnessed_lower(time.lower()).with_census_moment(time.upper()));
-            let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write_ctx);
-            return match resolve_reads(
-                pipeline,
-                head,
-                &buffers,
-                reads,
-                admission,
-                Some(&answer_replays),
-                None,
-                &kernel,
-                context,
-                None,
-                Preparation::Pinned,
-            ).await?.pinned()?.0 {
-                SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(receipt)),
-                SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
-                SpeculationDecision::Append(_) | SpeculationDecision::NeedReads(_) | SpeculationDecision::Publication(_) => {
-                    Err(order_error("Validation produced a log decision"))
-                }
-            };
+            let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
+            let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
+                .with_answer_replays(&answer_replays).with_firing_refusal(firing);
+            return Box::pin(self.decide_validates_only(
+                request, scope, witnessed, &buffers, admission, &answer_replays, &kernel, write_ctx,
+            )).await;
         }
         let witnessed = witnessed.ok_or_else(no_writer)?;
         let now = witnessed.lower();
         let writer_epoch = self.database.authority()?;
         let census_moment = if let Some(cutoff) = request.publication_live_until() {
-            let at = self.database.publication_decision_time(witnessed.upper()).await?;
-            self.database.require_live_publication_time(at, cutoff).await?;
-            at
+            Box::pin(async {
+                let at = self.database.publication_decision_time(witnessed.upper()).await?;
+                self.database.require_live_publication_time(at, cutoff).await?;
+                Ok::<_, Anomaly>(at)
+            }).await?
         } else if request.has_generation_lease() {
-            self.database.publication_decision_time(witnessed.upper()).await?
+            Box::pin(self.database.publication_decision_time(witnessed.upper())).await?
         } else {
             self.database.census_moment_at(witnessed.upper()).await?
         };
+        let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
+        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
+            .with_answer_replays(&answer_replays).with_firing_refusal(firing);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         self.database.require_live_seat()?;
         if opening.is_none_or(|stand| !seat.stand().same_opening(&stand))
@@ -572,6 +528,59 @@ impl Writes<'_> {
         Ok(planned)
     }
 
+    #[cold]
+    #[allow(clippy::too_many_arguments)]
+    async fn decide_validates_only(
+        &mut self,
+        request: &GuardedWrite,
+        scope: Option<WriteAuthority<'_>>,
+        witnessed: Option<rtdb_log::Witnessed>,
+        buffers: &Arc<BufferPool>,
+        admission: Admission,
+        answer_replays: &Arc<rtdb_tx::transact::answer_replay::AnswerReplays>,
+        kernel: &Request,
+        write_ctx: rtdb_tx::decide::WriteContext<'_>,
+    ) -> Result<Planned> {
+        let now = match witnessed {
+            Some(time) => time.lower(),
+            None if request.window.not_before.is_some() || request.retry_horizon().is_some() => self.database.keeper_time().await?.lower(),
+            None => self.database.durable_transactions().cut().system_time,
+        };
+        let mut validating = match self.database.seat.phase.serving() {
+            Some(_) => None,
+            None => Some(self.database.write_view().new_pipeline()?),
+        };
+        let pipeline = match validating.as_mut() {
+            Some(pipeline) => pipeline,
+            None => &mut self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline,
+        };
+        // A validation answers at the durable head and takes no position.
+        let (head, keys) = pipeline.read_keys_for(kernel, scope)?;
+        let reads = ReadRound::missing(&head, keys);
+        let frame = witnessed.map_or(Frame::at(Version(0)), |time| Frame::at(Version(0))
+            .with_witnessed_lower(time.lower()).with_census_moment(time.upper()));
+        let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write_ctx);
+        match resolve_reads(
+            pipeline,
+            head,
+            buffers,
+            reads,
+            admission,
+            Some(answer_replays),
+            None,
+            kernel,
+            context,
+            None,
+            Preparation::Pinned,
+        ).await?.pinned()?.0 {
+            SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(receipt)),
+            SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
+            SpeculationDecision::Append(_) | SpeculationDecision::NeedReads(_) | SpeculationDecision::Publication(_) => {
+                Err(order_error("Validation produced a log decision"))
+            }
+        }
+    }
+
     /// Resolves `requests` in order on the speculative head, each from the reads its caller prefetched at a snapshot
     /// when it has them ([`first_reads`]), and emits [`GroupDecision`] values for the Log stage.
     /// Distinct keys can pass a miss until a pinned request closes the group.
@@ -590,10 +599,10 @@ impl Writes<'_> {
         let mut remaining = requests.into_iter();
         while !remaining.as_slice().is_empty() {
             if !missed && closure.is_ok() && remaining.len() >= 4 {
-                let installed = self.try_parallel_adapter_wave(
+                let installed = Box::pin(self.try_parallel_adapter_wave(
                     remaining.as_mut_slice(), &mut decisions, &mut deferred_drops, &mut clock,
                     features, &family_mask_read,
-                ).await;
+                )).await;
                 if installed > 0 {
                     remaining.nth(installed - 1);
                     continue;
@@ -964,6 +973,16 @@ async fn enrich_group_request(database: &WriterCore, request: &GuardedWrite) -> 
     if !needs_erasure && !needs_fences {
         return Ok(None);
     }
+    Box::pin(enrich_group_request_slow(database, request, needs_erasure, needs_fences)).await
+}
+
+#[cold]
+async fn enrich_group_request_slow(
+    database: &WriterCore,
+    request: &GuardedWrite,
+    needs_erasure: bool,
+    needs_fences: bool,
+) -> Result<Option<Request>> {
     let admitted = if needs_erasure {
         database.erasure().admit_erase_ancestry(request).await?
     } else {
@@ -1146,7 +1165,7 @@ async fn resolve_reads(
             let storage = Arc::clone(buffers);
             let answers = replay.take();
             let valid_from = rtdb_tx::decide::read_valid_from(&base, kernel);
-            (reads, admission) = read_task(async move {
+            (reads, admission) = Box::pin(read_task(async move {
                 if let Some(replays) = answers {
                     replays.read_at(&base, &storage, &mut admission).await?;
                 }
@@ -1156,7 +1175,7 @@ async fn resolve_reads(
                     deadlines.settle(&base, &mut complete, &mut admission).await?;
                 }
                 Ok((complete, admission))
-            }).await?;
+            })).await?;
         }
         match pipeline.decide_kernel(kernel, &reads, context, resident, admission.staging_room())? {
             SpeculationDecision::NeedReads(more) => {
@@ -1165,7 +1184,7 @@ async fn resolve_reads(
             }
             SpeculationDecision::Append(candidate) => {
                 if let Some(check) = reservation {
-                    order_local_candidate(&candidate, check, &reads, &head, buffers).await?;
+                    Box::pin(order_local_candidate(&candidate, check, &reads, &head, buffers)).await?;
                 }
                 drop(reads);
                 let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
@@ -1285,7 +1304,7 @@ impl WriterCore {
         let view = self.write_view();
         match view.retry_receipt(request, order.authority(), prepared).await? {
             Some(RetryVerdict::Replay(receipt)) => Ok(Some(receipt)),
-            Some(RetryVerdict::KeyConflict(receipt)) => Err(view.retry_conflict(receipt, order.authority(), request).await),
+            Some(RetryVerdict::KeyConflict(receipt)) => Err(Box::pin(view.retry_conflict(receipt, order.authority(), request)).await),
             None => {
                 self.require_unfenced(request)?;
                 self.require_fresh_premises(premises)?;
@@ -1311,7 +1330,7 @@ impl WriterCore {
             TransactionOrder::Maintenance(permit) => return permit.check(self, request),
             TransactionOrder::Typed { epoch, grant, scope, require_dedicated_turn } => {
                 if let Some(scope) = scope {
-                    self.require_scope_in_pool(scope.epoch, scope.pool.as_deref()).await.map_err(Anomaly::with_prior_use_unknown)?;
+                    Box::pin(self.require_scope_in_pool(scope.epoch, scope.pool.as_deref())).await.map_err(Anomaly::with_prior_use_unknown)?;
                 }
                 let order = match grant {
                     Some(grant) => TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },
@@ -1322,7 +1341,7 @@ impl WriterCore {
             order => (order, false),
         };
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
-            self.require_granted_scope(request, epoch, erases).await.map_err(Anomaly::with_prior_use_unknown)?;
+            Box::pin(self.require_granted_scope(request, epoch, erases)).await.map_err(Anomaly::with_prior_use_unknown)?;
             self.require_grant_unexpired(expiry).map_err(Anomaly::with_prior_use_unknown)?;
         }
         if let TransactionOrder::Bound { epoch } = order {

@@ -58,7 +58,7 @@ impl ProjectedReceipt {
     ) -> Result<Self> {
         if let Some(labels) = labels {
             let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
-            let position = rtdb_fold_persisted::persisted::projected_basis(head, buffers, memory, cut, labels).await?;
+            let position = Box::pin(rtdb_fold_persisted::persisted::projected_basis(head, buffers, memory, cut, labels)).await?;
             receipt.basis = Cut::new(receipt.basis.database_id(), position);
         }
         Ok(Self(receipt))
