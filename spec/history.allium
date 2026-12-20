@@ -724,6 +724,7 @@ rule PinAccountQuota {
     -- A live pin the asking pin's own settling submission releases (armed on its commit) is not charged against it: a replacement within one submission takes the slot over.
     -- Until that submission settles, the account holds both, so its live pins exceed its quota by at most its pending replacements.
     -- A renewal that names no account keeps the pin's account.
+    -- Settlement disarms a surviving pin and keeps its account charged until the pin ends.
     -- A change-cursor enrollment may name a quota account too (the embedded data plane's enroll_cursor account; a recorded enrollment's account on the durable fold): it is charged and refused exactly as a feed pin's, by the one account admission of every new key (history_pin admit_account), so a reader composes its cursor enrollments inside the read class as an account (Budget.quotas_compose).
     -- Lean Bijection.Laws.Lease: Register.charged, installed_admits_within_quota, acquire_refused_names_account.
     when: PinAccountAsked(account, pin, handed_over)

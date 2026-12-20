@@ -342,11 +342,12 @@ pub fn settling_key(transaction_key: &[u8]) -> [u8; 32] {
 /// `None` frees it; otherwise the pin, disarmed once its own request settled. A pin settled by another request, or by
 /// none, is unchanged. A refusal-armed pin whose request applied is recorded: it holds until a later settlement or its
 /// expiry. A commit-armed pin whose request was refused keeps holding, disarmed.
+/// In either case the surviving pin still occupies its account's slot.
 pub fn settle_pin(pin: HistoryPinState, request: &[u8; 32], committed: bool) -> Option<HistoryPinState> {
     match pin.settling {
         Some(settling) if settling.request == *request => match (settling.on, committed) {
             (SettlesOn::Refusal, false) | (SettlesOn::Commit, true) => None,
-            (SettlesOn::Refusal, true) | (SettlesOn::Commit, false) => Some(HistoryPinState { settling: None, account: None, ..pin }),
+            (SettlesOn::Refusal, true) | (SettlesOn::Commit, false) => Some(HistoryPinState { settling: None, ..pin }),
         },
         _ => Some(pin),
     }
@@ -841,6 +842,14 @@ mod tests {
         let placement = pin(Some(PinSettling { request, on: SettlesOn::Refusal, fence: Timestamp(50) }));
         assert!(fold_pin("new", placement, &released, PinLimits { read: 8, durable: 8, system: 8 }, None).is_ok(),
             "the request that releases the account's pin may place its replacement");
+        for committed in [false, true] {
+            let survivor = if committed { placement } else { released["old"] };
+            let recorded = settle_pin(survivor, &request, committed).unwrap();
+            assert_eq!(recorded, pin(None));
+            let live = BTreeMap::from([(String::from("survivor"), recorded)]);
+            let refused = fold_pin("another", pin(None), &live, PinLimits { read: 8, durable: 8, system: 8 }, None).unwrap_err();
+            assert_eq!(refused_account(&refused), Some(table.id), "the surviving pin still fills the quota");
+        }
         let elsewhere = pin(Some(PinSettling { request: settling_key(b"other"), on: SettlesOn::Refusal, fence: Timestamp(50) }));
         assert!(fold_pin("new", elsewhere, &released, PinLimits { read: 8, durable: 8, system: 8 }, None).is_err());
         let released_too = pin(Some(PinSettling { request, on: SettlesOn::Commit, fence: Timestamp(50) }));
