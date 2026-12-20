@@ -3664,7 +3664,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - `rust/crates/cell/src/node_dues.rs` (`NodePoolDueWork::hold_fence_close`, `NodeDueExecutor::{park_if_held, fire_after_erase, fire_hold_fence_close}`)
   - `rust/crates/cell/src/handoff.rs` (`LocalPreWarmTarget::pre_warm_seat`, `PreWarmedSeat::activate_after_fence`)
     The installed predecessor fixes the staged interval, and a fresh observation checks the active seat after replay.
-    `System.Multi.RecoveredImage.Election.cut` and `Suffix.second_election` derive the two sealed ends and the intervening decoded fold on a common Hot history.
+    `System.Multi.RecoveredImage.Election.cut` derives freshness from a changed Hot identity.
+    `Suffix.between_heads` derives the intervening decoded fold across a finite Hot history, including equal cuts.
+    `Suffix.successors` locates a committed occurrence inside the protected prefix and `Suffix.absorbed` excludes a miss through masking and repeated takeover.
+    `SeatStatus::opened_checkpoint` captures the hydrated catalog and physical suffix start before catch-up and reports them only after a serving open.
     Binding native packet verification, catalog contents and the scoped seat observations to those ideal steps remains a refinement obligation.
   - `rust/crates/cell/src/lifecycle/region_recovery/source.rs` (`WriterImageSource::capture`, `ResidentTenures::signer`)
   - `rust/crates/tx/src/replay.rs` (`Committed::{contains_root_publish, verify_branch_prefix}`)

@@ -133,7 +133,7 @@ theorem ReadPages.ordered (pages : ReadPages H d0 states first last after bytes 
 
 /-- A page observed earlier remains evidence up to the durable point
 of a declared loss. No assumption of identical keeper snapshots. -/
-private theorem page_at_cut (line : Log.Logkeeper.Timeline H d0 key states)
+theorem page_at_cut (line : Log.Logkeeper.Timeline H d0 key states)
     (inj : ChainInjective H) {i t : Nat} (page : Log.Logkeeper.VerifiedPage H d0 (states i))
     (later : i ≤ t)
     (keep : ∀ S L, (states t).lost S = some L → page.after + page.records.length ≤ L.through) :
@@ -161,6 +161,41 @@ private theorem page_at_cut (line : Log.Logkeeper.Timeline H d0 key states)
   intro n h
   exact (same (page.after + n + 1) (Nat.succ_pos _) (by omega)).trans
     (Log.Logkeeper.page_record_committed inj reached page n h).1
+
+/-- Locate a physical occurrence in the historical pages that built the
+checkpoint. Equal bodies on either side of a page boundary stay distinct. -/
+theorem journal_member {line : Log.Logkeeper.Timeline H d0 key states}
+    {basis : StreamBasis} {openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V)}
+    {decode : Nat → Core.Framed V → Option (List (Retained.Event A))}
+    {orders : Retained.Orders A} {i cut t p : Nat} {es group : List (Retained.Event A)}
+    {frame : Core.Framed V} {tx : Retained.Tx A}
+    (run : JournalPrefix line basis openFrame decode orders i cut es)
+    (inj : ChainInjective H) (later : i ≤ t)
+    (keep : ∀ S L, (states t).lost S = some L → cut ≤ L.through)
+    (positive : 0 < p) (covered : p ≤ cut)
+    (opened : openSlot basis openFrame (history (states t) p, p) = some frame)
+    (lowered : streamEvents basis decode frame = some group)
+    (inside : Retained.Event.tx tx ∈ group) : Retained.Event.tx tx ∈ es := by
+  induction run with
+  | empty => omega
+  | @extend i j xs page prior le frames groups read decoded legal ih =>
+    apply List.mem_append.mpr
+    by_cases earlier : p ≤ page.after
+    · exact .inl (ih (le.trans later) (fun S L lost =>
+        (Nat.le_add_right _ _).trans (keep S L lost)) earlier)
+    right
+    let offset := p - (page.after + 1)
+    have bound : offset < page.records.length := by unfold offset; omega
+    have pos : page.after + offset + 1 = p := by unfold offset; omega
+    have actual := page_at_cut line inj page later keep offset bound
+    rw [pos] at actual
+    have occurrence : (history (states t) p, p) ∈ page.records.zipIdx (page.after + 1) := by
+      refine List.mem_iff_getElem.mpr ⟨offset, by simpa using bound, ?_⟩
+      rw [List.getElem_zipIdx]
+      exact Prod.ext actual.symm (by omega)
+    unfold pageFrames at read
+    have seen := mapped_member (openSlot basis openFrame) read occurrence opened
+    exact List.mem_flatten.mpr ⟨group, mapped_member (streamEvents basis decode) decoded seen lowered, inside⟩
 
 theorem ReadPages.occurrences (pages : ReadPages H d0 states first last after bytes limit)
     (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
@@ -1469,13 +1504,160 @@ theorem Suffix.miss (tail : Suffix line src i n xs j k ys)
   | some _ =>
     simpa using retry_miss_iff _ (tail.run prior).journal.ordered request duration available caughtUp
 
+private theorem filtered_body (tx : Retained.Tx A) (body : Option (Retained.Tx A))
+    (source : body = none ∨ body = some tx) (test : Retained.Tx A → Bool) :
+    body.filter test = none ∨ body.filter test = some tx := by
+  rcases source with rfl | rfl
+  · exact .inl rfl
+  · cases h : test tx <;> simp [Option.filter_some, h]
+
+/-- The suffix can hide a body but never replace or retime the original row.
+This holds even for a replay step that ignores an inadmissible duplicate. -/
+private theorem preserve_row (tx : Retained.Tx A) (es : List (Retained.Event A))
+    (s : Retained.State A) (body : Option (Retained.Tx A))
+    (found : s.rows tx.request.slot = some ⟨tx.pos, tx.time, body⟩)
+    (source : body = none ∨ body = some tx) :
+    ∃ b, (es.foldl Retained.step s).rows tx.request.slot = some ⟨tx.pos, tx.time, b⟩ ∧
+      (b = none ∨ b = some tx) := by
+  induction es generalizing s body with
+  | nil => exact ⟨body, found, source⟩
+  | cons e es ih =>
+    rw [List.foldl_cons]
+    cases e with
+    | floor => exact ih _ body found source
+    | tx other =>
+      refine ih _ body ?_ source
+      by_cases same : tx.request.slot = other.request.slot
+      · have blocked : ¬ Retained.admissible s other.request.slot := by
+          rw [← same]
+          simp [Retained.admissible, found]
+        simp [Retained.step, blocked, found]
+      · by_cases fresh : Retained.admissible s other.request.slot <;>
+          simp [Retained.step, fresh, same, found]
+    | erase u =>
+      refine ih _ (body.filter fun item => !(item.units.contains u)) ?_ ?_
+      · simp [Retained.step, Retained.redact, found]
+      · exact filtered_body tx body source _
+    | restore cap last =>
+      refine ih _ (body.filter fun item => !(decide (cap < item.pos ∧ item.pos ≤ last))) ?_ ?_
+      · simp [Retained.step, Retained.redact, found]
+      · exact filtered_body tx body source _
+
+theorem absorbed_row (es : List (Retained.Event A)) (legal : orderedEvents (Retained.project []) es)
+    (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ es) :
+    ∃ body, (Retained.project es).rows tx.request.slot = some ⟨tx.pos, tx.time, body⟩ ∧
+      (body = none ∨ body = some tx) := by
+  obtain ⟨front, back, rfl⟩ := List.append_of_mem member
+  have rest := ((ordered_append _ front (.tx tx :: back)).mp legal).2
+  change Retained.admissible (Retained.project front) tx.request.slot ∧ _ at rest
+  have fresh := rest.1
+  rw [Retained.checkpoint, List.foldl_cons]
+  exact preserve_row tx back _ (some tx) (by simp [Retained.step, fresh]) (.inr rfl)
+
+theorem absorbed_retry (es : List (Retained.Event A)) (legal : orderedEvents (Retained.project []) es)
+    (request : Retained.Request) (duration : Nat) (available caughtUp : Bool)
+    (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ es) (same : request.slot = tx.request.slot) :
+    Retained.observe (Retained.project es) (.retry request) duration available caughtUp ≠ .miss ∧
+    ∀ p d, Retained.observe (Retained.project es) (.retry request) duration available caughtUp =
+      .original p d → request = tx.request ∧ p = tx.pos ∧ d = tx.decision := by
+  obtain ⟨body, found, source⟩ := absorbed_row es legal tx member
+  constructor
+  · intro miss
+    exact ((retry_miss_iff es legal request duration available caughtUp).mp miss).2.2.2 tx member same
+  intro p d hit
+  simp only [Retained.observe, Retained.Query.slot, same, found] at hit
+  split at hit
+  · contradiction
+  split at hit
+  · contradiction
+  split at hit
+  · contradiction
+  split at hit
+  · contradiction
+  rcases source with rfl | rfl
+  · contradiction
+  · simp only [Retained.compareBody] at hit
+    split at hit
+    · rename_i eq
+      cases hit
+      exact ⟨eq, rfl, rfl⟩
+    · contradiction
+
+/-- An original in the protected prefix need never be supplied to the
+operational suffix reader again. Failure to install supplies no observation. -/
+theorem Suffix.absorbed (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (request : Retained.Request) (duration : Nat) (available caughtUp : Bool)
+    (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ events xs)
+    (same : request.slot = tx.request.slot) :
+    let answer := (replay src read.view ys).map (fun p =>
+      p.2.observe (.retry request) duration available caughtUp)
+    answer = (materialize src (xs ++ ys)).map (fun _ =>
+      Retained.observe (Retained.project (events (xs ++ ys))) (.retry request) duration available caughtUp) ∧
+    answer ≠ some .miss ∧ ∀ p d, answer = some (.original p d) →
+      request = tx.request ∧ p = tx.pos ∧ d = tx.decision := by
+  have inside : Retained.Event.tx tx ∈ events (xs ++ ys) := by
+    rw [show events (xs ++ ys) = events xs ++ events ys by simp [events, List.flatten_append]]
+    exact List.mem_append.mpr (.inl member)
+  have result := absorbed_retry _ (tail.run prior).journal.ordered request duration available caughtUp tx inside same
+  dsimp only
+  rw [tail.observe pub binding read prior folded]
+  refine ⟨rfl, ?_⟩
+  cases materialize src (xs ++ ys) with
+  | none => simp
+  | some _ => simpa only [Option.map_some, ne_eq, Option.some.injEq] using result
+
+/-- A trusted bounded horizon is decided before row I/O. Perpetual
+lapse needs the original row time, even where the body was erased. -/
+theorem Suffix.unavailable (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (request : Retained.Request) (duration : Nat) (available caughtUp : Bool) :
+    (replay src read.view ys).map (fun p => p.2.observe (.retry request) duration available caughtUp) =
+        some .unavailable ↔
+      (materialize src (xs ++ ys)).isSome = true ∧ caughtUp = true ∧
+      Retained.reached (Retained.project (events (xs ++ ys))).floor request.slot.horizon = false ∧
+      available = false := by
+  rw [tail.observe pub binding read prior folded]
+  cases materialize src (xs ++ ys) with
+  | none => simp
+  | some _ =>
+    cases caughtUp <;> cases available <;>
+      cases h : Retained.reached (Retained.project (events (xs ++ ys))).floor request.slot.horizon <;>
+      simp [Retained.observe, Retained.Query.slot, h]
+    cases row : (Retained.project (events (xs ++ ys))).rows request.slot with
+    | none => simp
+    | some entry =>
+      cases htime : Retained.lapsed (Retained.project (events (xs ++ ys))).floor request.slot entry.time duration with
+      | true => simp [htime]
+      | false =>
+        cases b : entry.body with
+        | none => simp [htime, b]
+        | some original =>
+          by_cases eq : request = original.request <;> simp [htime, b, Retained.compareBody, eq]
+
+/-- The selected end is independent of the last delivered page.
+A usable shorter prefix still cannot answer the requested lookup. -/
+theorem Suffix.short_read (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (q : Retained.Query) (duration : Nat) (available : Bool) {target : Nat} (short : k < target) :
+    (replay src read.view ys).map (fun p => p.2.observe q duration available (decide (target ≤ k))) =
+      (materialize src (xs ++ ys)).map (fun _ => Retained.Observation.behind) := by
+  rw [tail.observe pub binding read prior folded]
+  simp [Retained.observe, Nat.not_le.mpr short]
+
 /-- A hot-to-hot CAS on this timeline. The end, certificate and successor
 genesis are outputs of the transition. A roll alone confers no new tenure. -/
 structure Election (line : Log.Logkeeper.Timeline H d0 key states) (t old new : Nat) : Prop where
   install : HistoryStep H d0 (states t) (line.prefixAt t).tenure (line.prefixAt t).sync
     (states (t+1)) (line.prefixAt (t+1)).tenure (line.prefixAt (t+1)).sync
   before : (states t).head = .hot old
-  fresh : (states t).installed new = none
+  changed : old ≠ new
   after : (states (t+1)).head = .hot new
 
 theorem Election.cut {t old new : Nat} (e : Election line t old new) (inj : ChainInjective H) :
@@ -1484,9 +1666,11 @@ theorem Election.cut {t old new : Nat} (e : Election line t old new) (inj : Chai
       Cert (states t) old sr.F sr.E ∧ Replicated (states t) old sr.E ∧
       g.base = sr.E + 1 ∧ sr.E = (states (t+1)).frontier ∧
       ∀ p, Committed (states t) old p → p ≤ sr.E := by
+  have fresh := (line.interval (Nat.le_succ t)).hot_fresh inj (line.prefixAt t).rooted.syncTrace.reachable
+    e.before e.after e.changed
   obtain ⟨_, sr, g, hs, hg, cert, rep, base, _, bound, _⟩ :=
     HistoryStep.recovered_history inj (line.prefixAt t).rooted e.install
-      (line.interval (Nat.le_refl (t+1))) e.before e.fresh e.after
+      (line.interval (Nat.le_refl (t+1))) e.before fresh e.after
   have head := (reachable_inv inj (line.prefixAt (t+1)).rooted.syncTrace.reachable).head_ok
   unfold HeadOk at head
   rw [e.after] at head
@@ -1494,6 +1678,45 @@ theorem Election.cut {t old new : Nat} (e : Election line t old new) (inj : Chai
   have same := Option.some.inj (hg.symm.trans found)
   subst other
   exact ⟨sr, g, hs, hg, cert, rep, base, Nat.succ.inj (base.symm.trans start), bound⟩
+
+/-- The timeline interval contains every intervening installation and
+may include interrupted opens. Only the final reader needs to have opened.
+Coverage compares physical positions before mapping into stream versions. -/
+theorem Suffix.successors (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    {t stop old current p : Nat} (inj : ChainInjective H)
+    (later : t ≤ stop) (seen : i ≤ stop)
+    (before : (states t).head = .hot old) (after : (states stop).head = .hot current)
+    (changed : old ≠ current) (committed : Committed (states t) old p)
+    (positive : 0 < p) (covered : p ≤ ref.through)
+    {frame : Core.Framed V} {group : List (Retained.Event A)} {tx : Retained.Tx A}
+    (opened : openSlot src.basis src.openFrame ((states t).log old p, p) = some frame)
+    (lowered : streamEvents src.basis src.codec.events frame = some group)
+    (inside : Retained.Event.tx tx ∈ group)
+    (request : Retained.Request) (duration : Nat) (available : Bool) (target : Nat)
+    (same : request.slot = tx.request.slot) :
+    let answer := (replay src read.view ys).map (fun pair =>
+      pair.2.observe (.retry request) duration available (decide (target ≤ k)))
+    p ≤ (states stop).frontier ∧ history (states stop) p = (states t).log old p ∧
+    frame.pos = p ∧ src.basis.version p = some tx.pos ∧ Retained.Event.tx tx ∈ events xs ∧
+    answer ≠ some .miss ∧ ∀ pos d, answer = some (.original pos d) →
+      request = tx.request ∧ pos = tx.pos ∧ d = tx.decision := by
+  obtain ⟨bound, bytes⟩ := (line.interval later).hot_committed inj
+    (line.prefixAt t).rooted.syncTrace.reachable before after changed committed positive
+  have pos : frame.pos = p := (openSlot_exact opened).1
+  have mapped := streamEvents_mapped lowered inside
+  rw [pos] at mapped
+  have cut : ref.through = n := by rw [pub.emitted]; exact pub.through
+  rw [cut] at covered
+  have member := journal_member prior.journal inj seen (by
+    intro S loss lost
+    have done := ((reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable).lost_ok S loss lost).1
+    rw [after] at done
+    contradiction) positive covered (by rw [bytes]; exact opened) lowered inside
+  exact ⟨bound, bytes, pos, mapped, member,
+    (tail.absorbed pub binding read prior folded request duration available (decide (target ≤ k)) tx member same).2⟩
 
 private theorem join_slots (state : Sys Nat W B X) {a b : Nat} (le : a ≤ b) :
     historySlots state 0 a ++ historySlots state a b = historySlots state 0 b := by
@@ -1572,31 +1795,31 @@ private theorem material_flat (source : Source B V A) (chunks : List (Chunk V A)
   unfold materialize advance applyChunk
   rw [List.foldl_flatten]
 
-/-- Two independent openings, possibly from different stores and with
-different flush and read boundaries. The sealed ends determine the delta.
+/-- Independent openings at any two Hot frontiers along a finite history.
+The endpoints may coincide and the intervening installs need no reader.
 The first directory may be replaced by any jointly equivalent representation.
 The guard is run on the decoded delta before comparing all future probes. -/
-theorem Suffix.second_election
-    {t u old next old' next' stop current : Nat}
-    (first : Election line t old next) (second : Election line u old' next')
-    (later : t < u) (inj : ChainInjective H)
-    (hot : (states stop).head = .hot current) (seen : u + 1 ≤ stop)
+theorem Suffix.between_heads
+    {t u firstHead secondHead stop current : Nat}
+    (first : (states t).head = .hot firstHead) (second : (states u).head = .hot secondHead)
+    (later : t ≤ u) (inj : ChainInjective H)
+    (hot : (states stop).head = .hot current) (seen : u ≤ stop)
     {i' n' j' : Nat} {xs' ys' : List (Chunk V A)} {m' : Material}
     {store' : Store A D} {ref' : RootRef Nat D}
-    (tail : Suffix line src i n xs j (states (t+1)).frontier ys)
+    (tail : Suffix line src i n xs j (states t).frontier ys)
     (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
     (binding : Binding store) (read : Opened store ref)
     (prior : Run line src i n xs) (folded : materialize src xs = some m)
-    (tail' : Suffix line src i' n' xs' j' (states (u+1)).frontier ys')
+    (tail' : Suffix line src i' n' xs' j' (states u).frontier ys')
     (pub' : Protected line src store' i' n' ⟨m', Retained.project (events xs')⟩ ref')
     (binding' : Binding store') (read' : Opened store' ref')
     (prior' : Run line src i' n' xs') (folded' : materialize src xs' = some m')
     (left : j ≤ stop) (right : j' ≤ stop) :
     ∃ frames extra,
-      (historySlots (states stop) (states (t+1)).frontier (states (u+1)).frontier).mapM
+      (historySlots (states stop) (states t).frontier (states u).frontier).mapM
         (openSlot src.basis src.openFrame) = some frames ∧
       frames.mapM (src.codec.read src.basis) = some extra ∧
-      (states (u+1)).frontier ≤ (states stop).frontier ∧
+      (states u).frontier ≤ (states stop).frontier ∧
       materialize src (xs' ++ ys') = advance src (materialize src (xs ++ ys)) extra ∧
       events (xs' ++ ys') = events (xs ++ ys) ++ events [extra] ∧
       replay src read'.view ys' = (replay src read.view ys).bind (fun base => replay src base [extra]) ∧
@@ -1605,13 +1828,8 @@ theorem Suffix.second_election
         ∃ reached, (events [extra]).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
           replacement = some reached ∧
           ((events ys').foldl Directory.step read'.view.2).joint = reached.joint := by
-  obtain ⟨sr, _, sealed, _, _, _, _, cut, _⟩ := first.cut inj
-  obtain ⟨sr', _, sealed', _, _, _, _, cut', _⟩ := second.cut inj
-  have kept := _root_.Logkeeper.Ideal.Export.steps_keeps_seal inj
-    (line.prefixAt (t+1)).rooted.syncTrace.reachable
-    (line.interval (show t+1 ≤ u+1 by omega)).steps sealed
-  have bounds := ((reachable_inv inj (line.prefixAt (u+1)).rooted.syncTrace.reachable).history_agree kept).2
-  have le : (states (t+1)).frontier ≤ (states (u+1)).frontier := by omega
+  have le := ((line.interval later).hot_prefix inj
+    (line.prefixAt t).rooted.syncTrace.reachable first).1
   obtain ⟨run, replay₁, rows⟩ := tail.installed pub binding read prior folded
   obtain ⟨run', replay₂, rows'⟩ := tail'.installed pub' binding' read' prior' folded'
   obtain ⟨frames, extra, opened, decoded, split⟩ := run.extension run' inj hot left right le
@@ -1623,10 +1841,9 @@ theorem Suffix.second_election
     rw [material_flat, material_flat, split]
     unfold advance applyChunk
     rw [List.foldl_append]
-  have lastSeal := _root_.Logkeeper.Ideal.Export.steps_keeps_seal inj
-    (line.prefixAt (u+1)).rooted.syncTrace.reachable (line.interval seen).steps sealed'
-  have bound := ((reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable).history_agree lastSeal).2
-  refine ⟨frames, extra, opened, decoded, cut'.symm.le.trans bound, mat, eq, ?_, ?_⟩
+  have bound := ((line.interval seen).hot_prefix inj
+    (line.prefixAt u).rooted.syncTrace.reachable second).1
+  refine ⟨frames, extra, opened, decoded, bound, mat, eq, ?_, ?_⟩
   · rw [replay₁, replay₂, mat, eq, Retained.checkpoint]
     cases materialize src (xs ++ ys) with
     | none => rw [advance_failed] <;> rfl
@@ -2185,6 +2402,19 @@ theorem separate_samples :
       some (.unverifiable 45) := by
   decide
 
+/-- The same hydrated bytes precede a late restore. An incomplete
+read cannot return the refusal that was visible before the restore. -/
+theorem interrupted_absorption :
+    let read := opened 90
+    read.map (fun p => p.2.observe (.retry request) 10 true (decide (48 ≤ (47 : Nat)))) =
+      some .behind ∧
+    read.map (fun p => p.2.observe (.retry request) 10 true true) = some (.original 45 (.refused 9)) ∧
+    read.map (fun p => (p.2.step (.restore 44 45)).observe (.retry request) 10 true true) =
+      some (.unverifiable 45) ∧
+    read.map (fun p => (p.2.step (.restore 44 45)).observe (.retry request) 10 false true) =
+      some .unavailable := by
+  decide
+
 /-- Equal unanswered cancellations can leave the value unchanged on
 both sides. A recorded refusal rolled back before the reply still occupies
 the key. At the bounded horizon the floor alone settles both histories. -/
@@ -2316,7 +2546,15 @@ end Witnesses
 #print axioms Suffix.miss
 #print axioms Run.physical
 #print axioms Run.extension
-#print axioms Suffix.second_election
+#print axioms Suffix.between_heads
+#print axioms journal_member
+#print axioms absorbed_row
+#print axioms absorbed_retry
+#print axioms Suffix.absorbed
+#print axioms Suffix.unavailable
+#print axioms Suffix.short_read
+#print axioms Suffix.successors
+#print axioms interrupted_absorption
 #print axioms Surviving.suffix
 #print axioms Surviving.placements
 #print axioms Published.opened

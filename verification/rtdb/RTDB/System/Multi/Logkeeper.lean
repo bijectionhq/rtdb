@@ -730,7 +730,7 @@ def transactionDecoder (basis : StreamBasis) (openFrame : Nat → B → Option (
   | [.tx tx] => some (f, tx)
   | _ => none
 
-private theorem mapped_member {α β : Type} (f : α → Option β)
+theorem mapped_member {α β : Type} (f : α → Option β)
     {xs : List α} {ys : List β} {x : α} {y : β}
     (read : xs.mapM f = some ys) (member : x ∈ xs) (opened : f x = some y) :
     y ∈ ys := by
