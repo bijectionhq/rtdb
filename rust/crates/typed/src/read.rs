@@ -2623,6 +2623,7 @@ async fn region_entries<'section, S: SectionSource>(
     const BATCH: usize = 128;
     let mut held_rows = SpatialTimelines::new();
     let mut last: Option<LeafOrder> = None;
+    let mut batch_limit = window.first_batch_len(BATCH, defined.def.valid_time());
     for leaves in probe.region_leaves() {
         let mut ranges = Vec::new();
         for range in places.iter().flat_map(|place| probe.leaf_ranges(place, leaves)) {
@@ -2638,9 +2639,17 @@ async fn region_entries<'section, S: SectionSource>(
             if let Some(entry) = entries.next() { heads.push(LeafHead { order: probe.leaf_order(entry, leaves.first)?, range, entry }); }
         }
         while !heads.is_empty() {
-            let mut batch = Vec::with_capacity(BATCH);
-            while batch.len() < BATCH {
-                let Some(LeafHead { order, range, entry }) = heads.pop() else { break };
+            let mut batch = Vec::with_capacity(batch_limit);
+            while batch.len() < batch_limit {
+                let Some(head) = heads.peek() else { break };
+                // Every range contributes its least remaining prefix. Even a
+                // masked or secondary posting bounds all later nominations.
+                let (cell, id, place) = &head.order;
+                if window.beyond_page(Rank { score: F64(0.0), cell: *cell }, id, place) {
+                    if batch.is_empty() { return Ok(None); }
+                    break;
+                }
+                let LeafHead { order, range, entry } = heads.pop().expect("peeked region head");
                 if let Some(next) = entries[range].next() {
                     heads.push(LeafHead { order: probe.leaf_order(next, leaves.first)?, range, entry: next });
                 }
@@ -2650,11 +2659,13 @@ async fn region_entries<'section, S: SectionSource>(
                 if !query.staged.edits(&key) { batch.push((order, (key, entry.version))); }
             }
             if batch.is_empty() { continue; }
+            batch_limit = BATCH;
             let keys = batch.iter().map(|(_, (key, _))| key.as_slice()).collect();
             spatial_rows(captured, defined, query.predicate.valid, keys, &mut held_rows, budget).await?;
             for (order, identity) in batch {
                 let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
                 if probe.sought_cell(&pieces[0].0) != Some(order.0) { continue; }
+                // Earlier pieces in this batch may have tightened the boundary.
                 if window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, &order.1, &order.2) { return Ok(None); }
                 if last.as_ref() != Some(&order) && !probe.spend() {
                     return Ok(last.map(|(cell, id, place)| probe.region_cut((cell, &id, &place))));

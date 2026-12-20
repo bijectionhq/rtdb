@@ -77,6 +77,9 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A distance read seeks each shape version at its first meeting and scores each admitted piece by the geodesic distance to its nearest part.
     -- The fetched row's geometry decides a shape: a region meets it, or lies within its distance; a box meets it where a position of it lies between the box's meridians and parallels, sides included. Each edge's part between the box's meridians reaches the latitudes between its ends and its plane's vertex, so no side is densified.
     -- A region's hits score zero and rank by leaf cell, so it reads its leaves from its continuation's cell, merges the postings of every place and partition tuple in leaf, ID and place order, and stops at the first entry past its lookahead.
+    -- At a region merge the least remaining posting bounds every later nomination, including when that posting itself is masked.
+    -- A strict loss to count lookahead or byte cutoff can end point reads, retaining the settled leaf and ancestor dependencies.
+    -- An equal prefix can still win by version, ordinal or valid start.
     -- A region spends its bound on visible live identities in that order before residual filtering.
     -- A cut after the last admitted identity skips that entire key, including every slice, even in a single crowded leaf.
     -- Replay uses the same order and admission, and a page may be empty with a continuation.

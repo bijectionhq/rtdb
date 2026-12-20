@@ -51,6 +51,18 @@ A cover that exceeds the spatial work bound seeks every leaf; the exact residual
 A region's hits rank by leaf cell, which is the order of the index.
 A page therefore starts at its continuation's cell, tests a geometry only for entries that can still enter the page, and stops at the first entry past its lookahead.
 `read::region_entries` merges the postings of every place and partition tuple of one leaf range into that order: cell, row ID, then place.
+Each seek has a fixed place and tuple, and an ancestor seek covers one physical leaf, so lifting that leaf to the range floor preserves ID order.
+The least heap head bounds every remaining nomination, including secondary postings and staged keys that produce no rows.
+Later ranges begin at larger leaves.
+Before fetching points, `RankedWindow::beyond_page` uses that head just as it uses the first selected text posting.
+A strict loss ends the batch, whose pending points must still be resolved before stopping.
+The window can tighten during hydration, so the read compares again before spending work on each admitted identity.
+Equal prefixes retain all versions and every surviving piece across historical gaps.
+An untimed region tries the page size plus one nomination first, capped at 128, then refills in batches of 128 on holes.
+Temporal reads keep whole batches to coalesce point histories.
+With P visited postings and R simultaneous ranges the merge takes O(P log(R + 1)) comparisons plus range setup and seeks.
+The heap holds at most R heads, in addition to the page, sought ranges, signed sections and at most 128 current point histories of unbounded length.
+A short page can visit the entire cover, and a later continuation starts fresh.
 The cursor carries the cell.
 A spatial page holds up to 4,096 hits; text, vector and fused pages hold 128.
 

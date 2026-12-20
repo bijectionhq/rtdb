@@ -1,5 +1,6 @@
 import RTDB.Read.VisibleWindow
 import RTDB.Read.Visibility
+import RTDB.Repr.Heap
 
 set_option autoImplicit false
 
@@ -766,6 +767,48 @@ theorem reload_page {δ : Type} (bound : σ → Option Nat) (keep : σ → α �
     resume (head ++ (first :: rest)) (head.foldl (scanPosting bound keep) s) =
       resume (head ++ (first :: rest)) ((head ++ (first :: rest)).foldl (scanPosting bound keep) s) := by
   rw [List.foldl_append, skip_tail bound keep _ last full first rest outside minimum]
+
+/-- Region runs include every partition and ancestor seek for this leaf
+range, with the ancestor floor already applied. Later ranges have larger
+leaves. The minimum need not hydrate to a hit. No completed drain is needed.
+Each posting can resolve to zero or many siblings at the same prefix. -/
+theorem region_tail {β : Type} (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (last : Nat) (full : bound s = some last)
+    (key : β → Nat) (runs : List (List β)) (first : β)
+    (sorted : RTDB.Repr.Heap.ordered key runs)
+    (least : RTDB.Repr.Heap.eligible key runs first) (past : last < key first)
+    (later : List β) (leaves : ∀ x ∈ later, key first ≤ key x)
+    (pieces : β → List α) (remaining : List β)
+    (order : remaining.Perm (runs.flatten ++ later)) :
+    (remaining.flatMap (fun x => (pieces x).map (fun row => (key x, some row)))).foldl
+      (scanPosting bound keep) s = s := by
+  have lower : ∀ x ∈ remaining, key first ≤ key x := by
+    intro x mem
+    rcases List.mem_append.mp (order.mem_iff.mp mem) with here | future
+    · exact RTDB.Repr.Heap.any_eligible_head_lower_bounds_the_input least sorted here
+    · exact leaves x future
+  clear order
+  induction remaining with
+  | nil => rfl
+  | cons x xs ih =>
+    have miss : ¬ key x ≤ last := Nat.not_le.mpr (Nat.lt_of_lt_of_le past (lower x (by simp)))
+    have skip (rows : List α) :
+        (rows.map (fun row => (key x, some row))).foldl (scanPosting bound keep) s = s := by
+      induction rows with
+      | nil => rfl
+      | cons row rest tail =>
+        simpa [scanPosting, scanHit, full, reachesPrefix, miss] using tail
+    rw [List.flatMap_cons, List.foldl_append, skip]
+    exact ih (fun y mem => lower y (List.mem_cons_of_mem _ mem))
+
+/-- A missing run can hide a winning piece even when every supplied head loses. -/
+theorem head_gap :
+    let step := scanPosting (fun _ : Nat => some 3) min
+    let supplied : List (List (Nat × Option Nat)) := [[], [(4, some 5)]]
+    let complete := [(2, some 1)] :: supplied
+    (RTDB.Repr.Heap.heads supplied).all (fun x => decide (3 < x.1)) = true ∧
+    (RTDB.Repr.Heap.heads complete).all (fun x => decide (3 < x.1)) = false ∧
+    supplied.flatten.foldl step 9 = 9 ∧ complete.flatten.foldl step 9 = 1 := by decide
 
 /-- The selected chunk is sorted and separates the unordered outsiders.
 Neither property alone licenses a stop at its first element. -/

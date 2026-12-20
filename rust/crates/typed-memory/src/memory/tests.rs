@@ -3086,6 +3086,51 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
 }
 
 #[test]
+fn a_region_defers_a_wide_tied_point_until_its_page_needs_it() {
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let database = |tail: &str| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+        def.indexes = vec![IndexDef {
+            name: "by_point".into(),
+            kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let points = [3, 1, 2].map(|id| {
+            let Mutation::Put { table, mut row } = put(id, if id == 3 { tail } else { "hit" }, b"unit/subject") else { unreachable!() };
+            row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(0.0), lat: F64(0.0) }));
+            Mutation::Put { table, row }
+        });
+        apply(&mut db, 2, points.into());
+        db
+    };
+    let small = database("hit");
+    let wide = database(&"x".repeat(64 << 10));
+    let mut query = Query {
+        shape: Shape::Spatial {
+            index: "by_point".into(),
+            area: SpatialArea::Within { west: F64(0.0), south: F64(0.0), east: F64(0.0), north: F64(0.0) },
+            project: Projection::All, limit: 1, after: None,
+        },
+        ..text()
+    };
+    let scope = ReaderScope::Unrestricted;
+    let budget = least_budget(&small, &query, &scope);
+    let read = complete(wide.read(&[query.clone()], None, &scope, budget, Timestamp(3), None)).unwrap();
+    let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
+    assert_eq!(page.rows[0].0.0.id, [1]);
+    let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
+    *after = Some(page.resume.clone().unwrap());
+    assert!(least_budget(&wide, &query, &scope) > budget);
+    let read = complete(wide.read(&[query], None, &scope, 1 << 22, Timestamp(3), None)).unwrap();
+    let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
+    assert_eq!(page.rows[0].0.0.id, [2]);
+    assert!(page.resume.is_some());
+}
+
+#[test]
 fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_updates_and_deletes() {
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
     use rtdb_typed::{model::F64, query::SpatialArea};
@@ -9479,6 +9524,23 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
             else { expected.push((384, Some(387))); }
             assert_eq!(page.rows.iter().map(|((row, _), _)| (row.valid.from, row.valid.to)).collect::<Vec<_>>(), expected);
             assert!(page.resume.is_none());
+
+            let mut paged = query.clone();
+            let Shape::Spatial { limit, .. } = &mut paged.shape else { unreachable!() };
+            *limit = 129;
+            let first = complete(db.read(&[paged.clone()], Some(cut), &ReaderScope::Unrestricted, 1 << 24, Timestamp(131), None)).unwrap();
+            let Answer::Ranked(first) = &first.result.answers[0].answer else { panic!("ranked page") };
+            assert_eq!(first.rows.len(), 129);
+            assert_eq!(first.resume.is_some(), cut == after);
+            if let Some(cursor) = &first.resume {
+                let Shape::Spatial { after, .. } = &mut paged.shape else { unreachable!() };
+                *after = Some(cursor.clone());
+                let next = complete(db.read(&[paged], Some(cut), &ReaderScope::Unrestricted, 1 << 24, Timestamp(131), None)).unwrap();
+                let Answer::Ranked(next) = &next.result.answers[0].answer else { panic!("ranked page") };
+                assert_eq!(next.rows.len(), 1);
+                assert_eq!(next.rows[0].0.0.valid.from, 386);
+                assert!(next.resume.is_none());
+            }
         }
     }
 }
