@@ -508,6 +508,46 @@ theorem mandatory_predecessor (m old : Mark) (rest : List Mark)
   have lower : ¬ m.cap ≤ old.cap := by omega
   simp [publish, lower]
 
+/-- A retained older interval must finish by the next cap.
+Under ordered publication this is exactly the test that the cap survives. -/
+theorem retained_ends_before_cap (m : Mark) (ms : List Mark)
+    (ordered : ∀ old ∈ ms, old.marker < m.marker) :
+    (∀ old ∈ (publish m ms).tail, old.marker ≤ m.cap) ↔ observe m.cap ms = none := by
+  simp only [publish, List.tail_cons, List.mem_filter, decide_eq_true_eq]
+  induction ms with
+  | nil => simp [observe]
+  | cons old rest ih =>
+    have earlier := ordered old (by simp)
+    have tail := ih (fun x hx => ordered x (by simp [hx]))
+    simp only [List.mem_cons, observe]
+    by_cases hit : old.cap < m.cap ∧ m.cap < old.marker
+    · simp only [if_pos hit]
+      constructor
+      · intro all
+        have := all old ⟨Or.inl rfl, by omega⟩
+        omega
+      · intro impossible
+        cases impossible
+    · rw [if_neg hit, ← tail]
+      constructor
+      · exact fun all x hx => all x ⟨Or.inr hx.1, hx.2⟩
+      · intro all x hx
+        rcases hx with ⟨same | member, kept⟩
+        · subst x
+          omega
+        · exact all x ⟨member, kept⟩
+
+/-- After any sequence of compactions a fresh cap has the same eligibility
+as on the complete sequence, including holes below the latest marker. -/
+theorem reopen_cap (future : List Mark) (ms : List Mark) (m : Mark)
+    (ordered : ∀ old ∈ future.foldl (fun s a => publish a s) ms, old.marker < m.marker) :
+    (∀ old ∈ (publish m (future.foldl (fun s a => publish a s) ms)).tail,
+      old.marker ≤ m.cap) ↔ observe m.cap (future.reverse ++ ms) = none := by
+  rw [retained_ends_before_cap m _ ordered, continuations]
+
+example : observe 4 (publish ⟨7, 9, none⟩ [⟨2, 5, none⟩]) ≠ none ∧
+    observe 5 (publish ⟨7, 9, none⟩ [⟨2, 5, none⟩]) = none := by decide
+
 /-- Same latest evidence, different answer in an earlier rollback hole. -/
 example : observe 5 (publish ⟨10, 12, none⟩ [⟨3, 8, none⟩]) ≠
     observe 5 (publish ⟨10, 12, none⟩ []) := by decide

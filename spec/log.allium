@@ -164,7 +164,10 @@
 -- A Cold move carries the parked image with no keeper I/O.
 -- A first restore has no signed predecessor.
 -- Each subsequent publication links the installed marker version and advances the physical log position.
--- Reload admits prior rollback intervals only in strictly increasing marker and cap order, bounded by the signed predecessor.
+-- Every retained rollback ends at or below the next cap, including the signed tip's cap.
+-- A cap strictly inside any older rollback is refused on publication and reload even if both endpoints increase.
+-- A cap equal to an older marker preserves that interval, while a cap at or below its start subsumes it.
+-- The latest retained prior marker cannot exceed the signed predecessor.
 -- The immediate predecessor at or below the new cap must still be present, since its own cap is strictly smaller.
 -- Completeness of earlier compressed slots depends on faithful register persistence.
 -- A later rollback can discard a contained interval because newest matching evidence wins every future query.

@@ -1172,16 +1172,15 @@ fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication
         let position = u64::from_be_bytes(*pos);
         let time = take_option(&mut next, i64::from_be_bytes).ok_or_else(corrupted)?;
         rest = next;
-        if at <= position || at > previous || (position == 0 && time.is_some())
-            || position >= last.cap_position().0
-            || prior.last().is_some_and(|older: &RestoreMark| older.at >= at || older.position >= position)
+        if at <= position || (position == 0 && time.is_some())
+            || prior.last().is_some_and(|older: &RestoreMark| older.at > position)
         {
             return Err(corrupted());
         }
         let cap = time.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
         prior.push(RestoreMark { position, cap, at });
     }
-    if !rest.is_empty() || !retains_predecessor(previous, last.cap_position().0, prior.last().map(|mark| mark.at)) {
+    if !rest.is_empty() || !valid_restore_boundary(previous, last.cap_position().0, prior.last().map(|mark| mark.at)) {
         return Err(corrupted());
     }
     Ok(Some(RestoreHeadEvidence { last, prior }))
@@ -1191,10 +1190,13 @@ fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::A
     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
 }
 
-// A predecessor at or below the new cap has a strictly smaller cap of
-// its own. Compression therefore cannot have removed it.
-fn retains_predecessor(previous: u64, cap: u64, newest_prior: Option<u64>) -> bool {
-    previous == 0 || previous > cap || newest_prior == Some(previous)
+// A surviving interval ends no later than the next cap. If the signed
+// predecessor ends above that cap it must have been subsumed entirely.
+fn valid_restore_boundary(previous: u64, cap: u64, newest_prior: Option<u64>) -> bool {
+    match newest_prior {
+        Some(at) => at <= cap && at <= previous && (previous > cap || at == previous),
+        None => previous == 0 || previous > cap,
+    }
 }
 
 // The signed version link also orders versions (RestoredControlFields::valid).
@@ -1220,7 +1222,7 @@ fn encode_restores(
     if let Some(existing) = existing {
         for mark in existing.prior.into_iter().chain(std::iter::once(existing.last.mark())) {
             // A nested restore whose cap is at or below an earlier restore's cap subsumes its interval.
-            if next.cap_position().0 <= mark.position && mark.at <= next.marker_version().0 {
+            if next.cap_position().0 <= mark.position {
                 continue;
             }
             prior.push(mark);
@@ -1766,11 +1768,16 @@ mod tests {
 
     #[test]
     fn reload_requires_the_predecessor_when_its_hole_cannot_be_subsumed() {
-        assert!(!retains_predecessor(5, 7, None));
-        assert!(!retains_predecessor(5, 5, Some(3)));
-        assert!(retains_predecessor(5, 7, Some(5)));
-        assert!(retains_predecessor(5, 2, None));
-        assert!(retains_predecessor(0, 7, None));
+        assert!(!valid_restore_boundary(5, 7, None));
+        assert!(!valid_restore_boundary(5, 5, Some(3)));
+        assert!(valid_restore_boundary(5, 7, Some(5)));
+        assert!(valid_restore_boundary(5, 2, None));
+        assert!(valid_restore_boundary(0, 7, None));
+        assert!(valid_restore_boundary(5, 5, Some(5)));
+        assert!(!valid_restore_boundary(5, 4, Some(5)));
+        assert!(!valid_restore_boundary(9, 4, Some(5)));
+        assert!(valid_restore_boundary(9, 5, Some(5)));
+        assert!(!valid_restore_boundary(0, 7, Some(5)));
     }
 
     #[test]
