@@ -45,6 +45,25 @@ def Ledger.closed (ledger : Ledger) (id : Nat) : Bool :=
 def Ledger.update (ledger : Ledger) (id : Nat) (f : Object → Object) : Ledger :=
   { ledger with objects := ledger.objects.map fun object => if object.id = id then f object else object }
 
+theorem Ledger.find_sound {l : Ledger} {id : Nat} {o : Object}
+    (found : l.find id = some o) : o ∈ l.objects ∧ o.id = id := by
+  unfold Ledger.find at found
+  have hit := List.find?_some found
+  exact ⟨List.mem_of_find?_eq_some found, eq_of_beq hit⟩
+
+theorem Ledger.closed_sound {l : Ledger} {id : Nat} (closed : l.closed id = true) :
+    ∃ o ∈ l.objects, o.id = id ∧ (o.phase = .granted ∨ o.phase = .settled) := by
+  unfold Ledger.closed at closed
+  cases found : l.find id with
+  | none => simp [found] at closed
+  | some o =>
+    obtain ⟨member, same⟩ := Ledger.find_sound found
+    exact ⟨o, member, same, by simpa [found] using closed⟩
+
+theorem Ledger.update_sound (l : Ledger) (id : Nat) (f : Object → Object) {o : Object}
+    (member : o ∈ l.objects) (other : o.id ≠ id) : o ∈ (l.update id f).objects :=
+  List.mem_map.mpr ⟨o, member, by simp [other]⟩
+
 def walk (objects : List Object) : Nat → List Nat → List Nat
   | 0, reached => reached
   | fuel + 1, reached =>
@@ -54,9 +73,19 @@ def walk (objects : List Object) : Nat → List Nat → List Nat
 private def objectName (id : Nat) : Name :=
   .obj ⟨⟨Vector.replicate 32 1⟩, id⟩
 
+private theorem objectName_sound (a b : Nat) : objectName a = objectName b ↔ a = b := by
+  simp [objectName]
+
 def objectEdges (objects : List Object) : EdgeRel := fun src dst =>
   ∃ object ∈ objects, ∃ child, object.child = some child ∧
     objectName object.id = src ∧ objectName child = dst
+
+theorem objectEdges_sound {objects : List Object} {parent child : Nat}
+    (edge : objectEdges objects (objectName parent) (objectName child)) :
+    ∃ o ∈ objects, o.id = parent ∧ o.child = some child := by
+  obtain ⟨o, member, target, points, source, dest⟩ := edge
+  obtain rfl := (objectName_sound _ _).mp dest
+  exact ⟨o, member, (objectName_sound _ _).mp source, points⟩
 
 theorem walk_sound {objects : List Object} {seeds : Names} (fuel : Nat)
     {reached : List Nat} (covered : ∀ id ∈ reached, Reach (objectEdges objects) seeds (objectName id))
@@ -86,6 +115,12 @@ def Ledger.rootNames (ledger : Ledger) : Names :=
   fun name => ledger.ended = false ∧
     ((∃ object ∈ ledger.objects, object.phase = .allocated ∧ objectName object.id = name) ∨
      (∃ root ∈ ledger.roots, root.active = true ∧ objectName root.target = name))
+
+theorem Ledger.rootNames_sound {l : Ledger} {id : Nat} (root : l.rootNames (objectName id)) :
+    l.ended = false ∧
+      ((∃ o ∈ l.objects, o.phase = .allocated ∧ o.id = id) ∨
+       (∃ r ∈ l.roots, r.active = true ∧ r.target = id)) := by
+  simpa only [Ledger.rootNames, objectName_sound] using root
 
 private theorem empty_walk (objects : List Object) (fuel : Nat) : walk objects fuel [] = [] := by
   induction fuel with
@@ -218,6 +253,56 @@ def trace (seed : Nat) : List Nat :=
 def fixtures : String :=
   String.intercalate "\n" ((List.range 4096).map fun seed =>
     String.intercalate "\t" (toString seed :: (trace seed).map toString)) ++ "\n"
+
+theorem Verdict.code_sound (a b : Verdict) : a.code = b.code ↔ a = b := by
+  cases a <;> cases b <;> decide
+
+theorem Phase.code_sound (a b : Phase) : a.code = b.code ↔ a = b := by
+  cases a <;> cases b <;> decide
+
+/-- Every refusal in the reference machine preserves the entire pre-state. -/
+theorem apply_sound (l : Ledger) (action : Action) (refused : (apply l action).2 ≠ .accepted) :
+    (apply l action).1 = l := by
+  cases action <;> simp only [apply] at refused ⊢
+  all_goals repeat' split at refused
+  all_goals first | contradiction | simp_all <;> split <;> rfl
+
+theorem actions_sound (seed : Nat) :
+    (actions seed).length = 23 ∧
+    ((actions seed).drop 13).take 4 = [.install 2, .grant 1 7, .endSession, .retain 2 0] := by
+  exact ⟨rfl, rfl⟩
+
+theorem encode_sound (l : Ledger) (a b : Verdict) :
+    encode l a = encode l b ↔ a = b := by
+  rw [← Verdict.code_sound]
+  dsimp only [encode]
+  omega
+
+theorem trace_sound (seed : Nat) : (trace seed).length = 23 := by
+  let record := fun (state : Ledger × List Nat) (action : Action) =>
+    let (next, verdict) := apply state.1 action
+    (next, encode next verdict :: state.2)
+  have size (xs : List Action) (s : Ledger × List Nat) :
+      (xs.foldl record s).2.length = s.2.length + xs.length := by
+    induction xs generalizing s with
+    | nil => rfl
+    | cons x xs ih =>
+      rw [List.foldl_cons, ih]
+      simp [record, Nat.add_comm, Nat.add_left_comm]
+  unfold trace
+  rw [List.length_reverse]
+  exact (size (actions seed) ({}, [])).trans (by simp [(actions_sound seed).1])
+
+theorem fixtures_sound :
+    ∃ lines : List String, lines.length = 4096 ∧
+      (∀ i < 4096, ∃ row : List Nat, row.length = 23 ∧ row = trace i ∧
+        lines[i]? = some (String.intercalate "\t" (toString i :: row.map toString))) ∧
+      fixtures = String.intercalate "\n" lines ++ "\n" := by
+  refine ⟨(List.range 4096).map (fun i =>
+    String.intercalate "\t" (toString i :: (trace i).map toString)), by simp, ?_, rfl⟩
+  intro i inside
+  refine ⟨trace i, trace_sound i, rfl, ?_⟩
+  simp [inside]
 
 
 namespace Observations
@@ -354,7 +439,7 @@ private theorem foundSlot {state : State} {id : Nat} {slot : Slot}
     {action : ProviderSlotAction} (allowed : action.allowed slot) : slotAllows state id action :=
   ⟨slot, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, allowed⟩
 
-private theorem updateSlot_sound {state next : State} {id : Nat} {change : Slot → Option Slot}
+theorem updateSlot_sound {state next : State} {id : Nat} {change : Slot → Option Slot}
     {action : ProviderSlotAction} (allowed : ∀ slot, (change slot).isSome → action.allowed slot)
     (accepted : updateSlot state id change = some next) : slotAllows state id action := by
   cases found : state.slots.find? (fun slot => slot.id == id) with
@@ -423,6 +508,21 @@ theorem step_fn_sound {state next : State} {event : Event}
       · have refused : step state (.dropLocal id) = none := by simp [step, found, drained]
         rw [refused] at accepted
         contradiction
+
+/-- Any event in a successful replay satisfies its admission law at
+the exact state reconstructed from the preceding observations. -/
+theorem replay_sound {prior later : List Event} {event : Event} {final : State}
+    (ok : replay (prior ++ event :: later) = some final) :
+    ∃ s, replay prior = some s ∧ ObservedStep s event := by
+  unfold replay at *
+  rw [List.foldlM_append] at ok
+  cases before : prior.foldlM step ({} : State) with
+  | none => simp [before] at ok
+  | some s =>
+    refine ⟨s, rfl, ?_⟩
+    cases accepted : step s event with
+    | none => simp [before, List.foldlM_cons, accepted] at ok
+    | some next => exact step_fn_sound accepted
 
 end Observations
 
