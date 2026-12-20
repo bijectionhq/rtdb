@@ -824,13 +824,27 @@ The current writer flushes and replans under tenure, while pool-level Collect ca
 
 A hosted residual sweep registers each name then awaits Collect admission before the destructive call.
 An arm racing a live claim sets its re-arm bit.
-A crash before the arm can leave an undiscovered name until an independent collection, maintenance pass or fresh writer sweep.
-A crash after the arm but before delete leaves a live key held until fresh authorization, even if collection runs forever.
+A missing reporter refuses that send.
+A crash after registration can leave the queue empty, just as if registration had never happened.
+`Agent::run` therefore joins a lease walk alongside the due runner on every serving node, independent of writer residency, keeper time and shard rank.
+Startup and wrap start at the first page of `collection/retired-key-leases`.
+Each five-second review tick admits one provider page of at most 16 names.
+For each valid name a fresh nonempty array and a route here (or no remaining route) nominate the ordinary Collect timer.
+A foreign route waits for its own node.
+Each row has one review interval including the route and timer operations, so a failed predecessor costs one wait at most under cooperative polling.
+A timeout can leave a late arm, which remains subject to generation and move checks.
+A page failure restarts the walk, and an insertion behind the cursor waits for wrap.
+The walk retains one opaque continuation and a page per node.
+It requires a finite faithful provider traversal through the target, an available route lookup and a successful arm within some serviced visit.
+Repeated loss before that page, a hung LIST or unbounded insertion ahead can prevent selection indefinitely.
 On restart the range directory and announcement repair recover published demand without a writer notification.
 The native keeper wake is volatile and must be offered again after restart.
 Collect reads the post-pass pending array once more and retains its invitation even if the extent journal is empty.
-A missing head routes directly to `collect_after_head` and skips the normal `collect_confirmed` reconciliation.
-A pending name in that case retains demand but supplies no normal scan credit.
+On NotFound, collection reopens residual names before `collect_after_head`.
+A refused head or move check can still defer the whole act.
+For remaining work at a Hot or Cold head with a writer route, at most 64 fresh probes seek a Live key and the first requests ordinary Maintenance.
+That invitation must acquire its own permit and tenure.
+Neither the nomination nor the Live observation grants a deletion.
 An ordinary maintenance pass also transfers observed debt to Collect before routing to the writer.
 Neither discovery nor an empty pass proves regional settlement, deadline expiry or delivery.
 

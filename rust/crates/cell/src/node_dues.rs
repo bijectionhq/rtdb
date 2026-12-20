@@ -171,6 +171,38 @@ async fn arm_member_drops(registers: &DueStore, pool: &Pool, member: Db, kinds: 
     Ok(())
 }
 
+pub(crate) async fn restore_segment_collections(
+    records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>,
+    registers: &DueStore, cell: &Cell, pool: &Pool, after: Option<&rtdb_blob::ListContinuation>,
+) -> Result<Option<rtdb_blob::ListContinuation>> {
+    let (databases, next) = records.segment_lease_page(after).await?;
+    for database in databases {
+        let db = match database {
+            Ok(database) => Db(database),
+            Err(error) => {
+                tracing::warn!(code = %error.code, "Invalid retired key lease name");
+                continue;
+            }
+        };
+        let restore = async {
+            if records.retired_key_leases(db.0).await?.pending_segments.is_empty()
+                || member_pool(registers, cell, pool, db).await?.is_some()
+            {
+                return Ok(());
+            }
+            arm_member_drops(registers, pool, db, &[DueKind::Collect]).await
+        };
+        // Only nomination is cancellable here. Even a late timer CAS is
+        // harmless: fire reopens the row under its own current claim.
+        match tokio::time::timeout(rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY, restore).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%db, code = %error.code, "Could not restore segment collection"),
+            Err(_) => tracing::warn!(%db, "Segment collection nomination timed out"),
+        }
+    }
+    Ok(next)
+}
+
 /// Production [`PoolDueWork`] wired over node storage, [`DisposalRunner`], [`PoolLog`], and [`LifecycleActs`].
 pub struct NodePoolDueWork {
     cell: Cell,
@@ -468,6 +500,17 @@ impl PoolDueWork for NodePoolDueWork {
                 Err(Refusal::NotFound) => return Ok(collected),
                 Err(error) => return Err(log_error(error)),
             };
+            if matches!(head.value, Head::Hot { .. } | Head::Cold(..)) {
+                let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref());
+                for id in records.retired_key_leases(db.0).await?.pending_segments {
+                    let segment = logkeeper_contract::SegmentId(id.as_u128());
+                    if matches!(log.segment_key_state(&log.db, segment).await, rtdb_log::SegmentKeyState::Live) {
+                        // Only the writer can reconstruct pre-barrier authority.
+                        arm_member_drops(&self.registers, &self.pool, db, &[DueKind::Maintenance]).await?;
+                        break;
+                    }
+                }
+            }
             if collection.history_writer_needed(opener, &log, &head).await? {
                 mover.prune_history_here(db, matches!(head.value, Head::Cold(..))).await?;
             }
@@ -1027,6 +1070,59 @@ mod tests {
     use rtdb_value::{coord::Version, id::{Iid, TableRef}};
 
     use super::*;
+
+    #[tokio::test]
+    async fn interrupted_registration_is_nominated_from_storage_without_a_report_or_notice() {
+        use logkeeper_contract::{Lsn, SegmentId};
+        use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+        let store = rtdb_unit_store::memory::units();
+        let registers = DueStore::in_memory();
+        let (cell, pool) = (Cell::new("cell"), Pool::new("here"));
+        let target = Db(Uuid::from_u128(17));
+        for n in 1..=17 {
+            let db = Db(Uuid::from_u128(n));
+            registers.control_records().publish_unnamed_route(&cell, &pool, db).await.unwrap();
+            let records = CollectionRecords::new(&store);
+            let entered = tokio::sync::Notify::new();
+            let registration = rtdb_writer::flush::register_segment_for_collection(
+                &records, db.0, SegmentId(n), Lsn(3), Lsn(5), async {
+                    entered.notify_one();
+                    std::future::pending().await
+                },
+            );
+            tokio::select! {
+                () = entered.notified() => {}
+                result = registration => panic!("arm returned {result:?}"),
+            }
+        }
+        let timers = registers.timers();
+        assert!(timers.markers_of(&pool, &target.to_string()).await.unwrap().is_empty());
+        for _ in 0..2 {
+            let reopened = CollectionRecords::new(&store);
+            let next = restore_segment_collections(&reopened, &registers, &cell, &pool, None).await.unwrap().unwrap();
+            assert!(restore_segment_collections(&reopened, &registers, &cell, &pool, Some(&next)).await.unwrap().is_none());
+            assert_eq!(timers.markers_of(&pool, &target.to_string()).await.unwrap(),
+                [DueMarker::of_db(pool.clone(), 0, DueKind::Collect, target)]);
+            assert_eq!(reopened.retired_key_leases(target.0).await.unwrap().pending_segments, [target.0]);
+        }
+
+        use rtdb_cell_due::due_queue::Attempt;
+        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, target);
+        let work = timers.due(&pool, &marker.prefix(), 0, 17).await.unwrap().into_iter()
+            .find(|work| work.marker == marker).unwrap();
+        let node = rtdb_store::register::NodeId::new("old");
+        let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+        let reopened = CollectionRecords::new(&store);
+        let mut after = None;
+        loop {
+            after = restore_segment_collections(&reopened, &registers, &cell, &pool, after.as_ref()).await.unwrap();
+            if after.is_none() { break; }
+        }
+        timers.settle(&claim.work, 1).await.unwrap();
+        timers.settle(&claim.work, 2).await.unwrap();
+        assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [DueMarker { at: 1, ..marker }]);
+    }
 
     /// P6-10-cross-pool-drive: a member in another pool is driven by dues of its own pool, keyed by the member. One keyed
     /// by the issuer would be held there as a database that lives elsewhere.

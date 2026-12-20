@@ -1229,6 +1229,9 @@ impl Reclamation<'_> {
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
             Err(logkeeper_contract::Refusal::NotFound) => {
+                // A missing head cannot authorize deletion. It also cannot
+                // revoke an observed regional decision for a registered key.
+                CollectionRecords::new(self.storage.store().as_ref()).recover_segment_leases(log).await?;
                 return self.collect_after_head(log.database(), false, None, Some(log)).await;
             }
             Err(error) => return Err(rtdb_log::log_error(error)),

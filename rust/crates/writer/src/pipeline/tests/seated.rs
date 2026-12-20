@@ -5749,6 +5749,14 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     assert_eq!(super::visible_docs(&w4).await, 3, "covered-root recovery serves without blocking on purged S2");
     assert!(log.holds_key(s1.id), "K_{{S1}} stays live until an active drop pass runs");
 
+    w4.options.due_reporter = None;
+    let refused = w4.flush_writer().drop_covered_segments(w4_epoch).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::FLUSH);
+    let reopened = CollectionRecords::new(cell.store.as_ref());
+    reopened.recover_segment_leases(&handle).await.unwrap();
+    assert!(reopened.retired_key_leases(DATABASE).await.unwrap().pending_segments.contains(&Uuid::from_u128(s1.id.0)));
+    assert!(log.holds_key(s1.id));
+
     // Negative control 2 (stale writer ownership): w5 takes over S5 (also deferring its empty
     // boundary drop via the closed gate so K_{S1} stays live); stale writer w4 retrying
     // drop_covered_segments on its purged-barrier stand MUST fail NO_WRITER and leave K_{S1} live.
@@ -5775,6 +5783,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     // intact, keeps `segment_collection_frontier` honestly at `Lsn(1)`, and refuses `park_cold`
     // with `PARK_TAIL_RETAINED` rather than severing the untiled barrier via ephemeral RAM state.
     let w5_epoch = w5.authority().unwrap();
+    w5.options.due_reporter = Some(Arc::new(super::DueItems::default()));
     w5.flush_writer().flush().await.unwrap();
     w5.flush_writer().drop_covered_segments(w5_epoch).await.unwrap();
     assert!(!log.holds_key(s1.id), "K_{{S1}} behind purged S2 is retired durably");
@@ -5895,6 +5904,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     handle.maintenance.drop_segment(&s2, published_cp.checkpoint()).await.unwrap();
     assert!(log.holds_key(s1.id) && !log.holds_key(s2.id) && log.holds_key(s3.id));
 
+    w3.options.due_reporter = Some(Arc::new(super::DueItems::default()));
     // Release suspension hold and park: pre-barrier retirement retires K_{S1}, settles authentic S1
     // (`begins_log: true`) + S2, tiles the predecessor prefix honestly, drops S3, and parks cleanly.
     w3.seat.admission.suspension = crate::WriterAdmission::Serving { retired_through: 0 };

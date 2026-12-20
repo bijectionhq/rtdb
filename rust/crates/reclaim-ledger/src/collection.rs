@@ -2124,6 +2124,22 @@ impl<'a> CollectionRecords<'a> {
 
     // --- RetiredKeyLeases (bounded CAS-merged L_KEY deadlines for punctured upload/image/payload keyrings) ---
 
+    /// LIST supplies names only. Reopen each row independently so an unreadable
+    /// neighbour cannot suppress a later registration on the same page.
+    pub async fn segment_lease_page(
+        &self, after: Option<&rtdb_blob::ListContinuation>,
+    ) -> Result<(Vec<Result<Uuid>>, Option<rtdb_blob::ListContinuation>)> {
+        const DIRECTORY: &str = "collection/retired-key-leases";
+        let page = self.store.list_page(&ObjectKey::new(DIRECTORY)?, after, 16).await?;
+        let databases = page.entries.into_iter().map(|entry| {
+            let database = entry.key.as_str().strip_prefix(DIRECTORY)
+                .and_then(|suffix| suffix.strip_prefix('/')).and_then(parse_simple_uuid)
+                .ok_or_else(|| bad_key(&entry.key, "invalid retired-key-leases database"))?;
+            Ok(database)
+        }).collect();
+        Ok((databases, page.next))
+    }
+
     pub async fn retired_key_leases(&self, database: Uuid) -> Result<RetiredKeyLeases> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
         match self.store.read_object(&key, ObjectRead::Fresh).await {

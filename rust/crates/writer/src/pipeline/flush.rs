@@ -296,6 +296,16 @@ pub(super) struct ResidualSweep {
     register: Option<rtdb_reclaim_ledger::collection::RootRegister>,
 }
 
+/// Register before polling the arm. A failed or cancelled arm leaves a
+/// discoverable hold and never returns permission to the deletion callback.
+pub async fn register_segment_for_collection(
+    records: &CollectionRecords<'_>, db: uuid::Uuid, id: logkeeper_contract::SegmentId,
+    barrier: Lsn, limit: Lsn, arm: impl std::future::Future<Output = Result<()>>,
+) -> Result<()> {
+    records.register_segment_lease(db, id, barrier, limit).await?;
+    arm.await
+}
+
 impl ResidualSweep {
     async fn advance(&mut self, database: &WriterCore) -> Result<bool> {
         use logkeeper_contract::SegmentId;
@@ -338,18 +348,12 @@ impl ResidualSweep {
         let mut attempted = after;
         let page = log.retire_pre_barrier_keys(
             &mut self.auth,
-            |id| {
-                let records = &records;
-                async move {
-                    records.register_segment_lease(db, id, barrier.base, drop_limit).await?;
-                    // A concurrent Collect may already have read the old row.
-                    // Absorb this demand into its claim before sending a delete.
-                    if let Some(reporter) = &database.options.due_reporter {
-                        reporter.arm_erase_collection(db).await?;
-                    }
-                    Ok(())
-                }
-            },
+            |id| register_segment_for_collection(&records, db, id, barrier.base, drop_limit, async {
+                let reporter = database.options.due_reporter.as_ref().ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::FLUSH, "Segment retirement has no collection reporter")
+                })?;
+                reporter.arm_erase_collection(db).await
+            }),
             &mut attempted, rtdb_log::MAX_KEY_DISCOVERY_PAGE, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
         ).await;
         let retired = match page {
@@ -1073,6 +1077,12 @@ impl FlushWriter<'_> {
     async fn cover_rolled(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(stand) = self.database.db_log.seat().map(|seat| seat.stand()) else { return Ok(()) };
         if stand.tail.is_empty() {
+            // A parked predecessor can still supply the covering checkpoint.
+            // Reconstruct from this seat, never from a saved sweep's scope.
+            let records = CollectionRecords::new(self.database.store.as_ref());
+            if !records.retired_key_leases(self.database.options.database).await?.pending_segments.is_empty() {
+                self.drop_covered_segments(writer_epoch).await?;
+            }
             return Ok(());
         }
         self.database.flush_read().register_roots(writer_epoch, None).await?;

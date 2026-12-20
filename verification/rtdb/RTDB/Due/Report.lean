@@ -570,6 +570,64 @@ theorem both_slots_held (rest : List (Option Nat)) :
 
 open RTDB.Cell.ReceiptRace.Clock.Quiet
 
+/-- The provider supplies names, not payment or even a current row.
+None includes failed reads. Route lookup and arming follow this selection. -/
+def restoreCollect (rows : List Nat) (pending : Nat → Option (List Nat)) : List Nat :=
+  rows.filter fun db => match pending db with
+    | some (_ :: _) => true
+    | _ => false
+
+theorem registered_restored (before after : List Nat) (db segment : Nat)
+    (pending : Nat → Option (List Nat)) (ids : List Nat)
+    (readRow : pending db = some ids) (registered : segment ∈ ids) :
+    db ∈ restoreCollect (before ++ db :: after) pending := by
+  cases ids with
+  | nil => simp at registered
+  | cons first rest => simp [restoreCollect, readRow]
+
+private theorem lease_page_cost (pages : List (List Nat))
+    (width : ∀ page ∈ pages, page.length ≤ 16) :
+    pages.flatten.length ≤ 16 * pages.length := by
+  induction pages with
+  | nil => simp
+  | cons first rest ih =>
+    have headWidth := width first (by simp)
+    have tailWidth := ih (fun page h => width page (by simp [h]))
+    simp only [List.flatten_cons, List.length_append, List.length_cons]
+    omega
+
+/-- A stable register name is covered by the provider's finite continuation
+chain (X-2). Charge one page tick per predecessor page, including empty
+pages, and one bounded nomination wait per earlier name on those pages.
+The window starts at acquisition or wrap, not at an arbitrary insertion. -/
+theorem restored_in_window (pages : List (List Nat)) (db segment : Nat)
+    (pending : Nat → Option (List Nat)) (ids : List Nat)
+    (covered : db ∈ pages.flatten) (width : ∀ page ∈ pages, page.length ≤ 16)
+    (readRow : pending db = some ids) (registered : segment ∈ ids) :
+    ∃ earlier page later, pages = earlier ++ page :: later ∧
+      earlier.length < pages.length ∧
+      earlier.flatten.length + page.length ≤ 16 * (earlier.length + 1) ∧
+      db ∈ restoreCollect page pending := by
+  obtain ⟨page, member, listed⟩ := List.mem_flatten.mp covered
+  obtain ⟨earlier, later, eq⟩ := List.append_of_mem member
+  obtain ⟨before, after, cut⟩ := List.append_of_mem listed
+  refine ⟨earlier, page, later, eq, ?_, ?_, ?_⟩
+  · rw [eq]
+    simp only [List.length_append, List.length_cons]
+    omega
+  · have cost := lease_page_cost earlier (fun p h => width p (by rw [eq]; exact List.mem_append.mpr (.inl h)))
+    have last := width page member
+    omega
+  · rw [cut]
+    exact registered_restored before after db segment pending ids readRow registered
+
+/-- At the registration cut both histories have an empty queue. Recovering
+from that queue alone cannot distinguish their outstanding obligations. -/
+theorem empty_queue_misses_registration :
+    restoreCollect [] (fun _ => some [7]) = restoreCollect [] (fun _ => none) ∧
+    restoreCollect [3] (fun _ => some [7]) ≠ restoreCollect [3] (fun _ => none) := by
+  decide
+
 /-- Project only the deleting branch of fire_work. A failed read or
 interruption supplies no count. Wait and backoff also retain the item.
 For zero work, settle uses the same generation and re-arm CAS as Quiet. -/
@@ -590,6 +648,18 @@ theorem collect_clear_iff (current : Claim) (held : Nat) (now : Int)
     obtain ⟨other, pending⟩ := pair
     cases pending <;> by_cases same : current.generation = held <;> cases armed : current.rearmed <;>
       simp [collectClears, finish, same, armed]
+
+/-- Even a successful stale empty read cannot pay a restored claim.
+If the old settlement won before restoration, the next page independently
+nominates the registered name again. -/
+theorem restored_claim_survives (current : Claim) (held : Nat) (now : Int)
+    (restored : current.rearmed = true ∨ current.generation ≠ held) :
+    ¬ collectClears current held now (some (0, [])) := by
+  intro cleared
+  obtain ⟨_, same, quiet⟩ := (collect_clear_iff _ _ _ _).mp cleared
+  rcases restored with armed | changed
+  · simp [quiet] at armed
+  · exact changed same
 
 /-- The scan may stop immediately after any port poll. Charge the actual
 length of this chronological prefix, never the unused part of the budget.

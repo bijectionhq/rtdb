@@ -535,6 +535,9 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
   See SEALREC-v1 for the public post-drop replay blocker.
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
+- Registration recovery source only.
+  `Due.Report.Repair.{registered_restored,restored_in_window,empty_queue_misses_registration,restored_claim_survives}` separates directory coverage, fresh selection and generation settlement.
+  Provider coverage, route service, polling and the exact Rust scheduling correspondence remain assumptions.
 - Interrupted drop source only. `Reclaim.Residual.interrupted_reopen` connects a primary-only observation through the original generation's follow to a post-crash lease wait.
   `fourth_round_attempt` bounds dispatch from durable prefix rotation and `scheduled_retry_samples` feeds `fair_retry_samples` under conditional copy service and readable buckets.
   `three_bypasses_suffice` and `ServicedScan.attempt` separate selection from the first poll.

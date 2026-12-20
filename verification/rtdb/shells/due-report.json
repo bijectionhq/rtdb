@@ -1,8 +1,28 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell/src/agent.rs"],
+      "require": {
+        "ordinary node startup revisits lease pages without a writer": "(?s)self\\.restore_collections\\(cancellation\\.clone\\(\\)\\),.*?async fn restore_collections.*?loop \\{.*?ticks\\.tick\\(\\)\\.await;.*?restore_segment_collections\\(\\s*&records, seats\\.registers\\(\\), seats\\.cell\\(\\), seats\\.pool\\(\\), after\\.as_ref\\(\\),.*?after = page\\.unwrap_or_else"
+      }
+    },
+    {
+      "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
+      "require": {
+        "lease discovery pages the register family": "(?s)pub async fn segment_lease_page.*?DIRECTORY: &str = \"collection/retired-key-leases\";\\s*let page = self\\.store\\.list_page\\(&ObjectKey::new\\(DIRECTORY\\)\\?, after, 16\\)\\.await\\?;.*?Ok\\(\\(databases, page\\.next\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/node_dues.rs"],
+      "require": {
+        "restore reads the lease before a bounded routed arm": "(?s)records\\.segment_lease_page\\(after\\)\\.await\\?;.*?if records\\.retired_key_leases\\(db\\.0\\)\\.await\\?\\.pending_segments\\.is_empty\\(\\)\\s*\\|\\| member_pool\\(registers, cell, pool, db\\)\\.await\\?\\.is_some\\(\\).*?arm_member_drops\\(registers, pool, db, &\\[DueKind::Collect\\]\\)\\.await.*?timeout\\(rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY, restore\\)\\.await",
+        "live pending names request a writer pass": "(?s)for id in records\\.retired_key_leases\\(db\\.0\\)\\.await\\?\\.pending_segments \\{.*?log\\.segment_key_state\\(&log\\.db, segment\\)\\.await, rtdb_log::SegmentKeyState::Live\\) \\{.*?arm_member_drops\\(&self\\.registers, &self\\.pool, db, &\\[DueKind::Maintenance\\]\\)\\.await\\?;\\s*break;"
+      }
+    },
+    {
       "paths": ["rust/crates/erasure/src/passes/collection.rs"],
       "require": {
+        "missing head still reopens registered decisions": "(?s)pub async fn collect_db.*?Err\\(logkeeper_contract::Refusal::NotFound\\) => \\{\\s*(?://[^\\n]*\\s*)*CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.recover_segment_leases\\(log\\)\\.await\\?;\\s*return self\\.collect_after_head",
         "idle collection counts the remaining segment names after recovery": "(?s)let mut collected = reclamation\\.collect_db\\(&log\\)\\.await\\?;.*?collected\\.pending \\+= records\\.retired_key_leases\\(db\\)\\.await\\?\\.pending_segments\\.len\\(\\);"
       }
     },

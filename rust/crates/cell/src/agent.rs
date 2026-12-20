@@ -493,8 +493,39 @@ impl Agent {
             mover::watch_standing(&self.mover, cancellation.clone()),
             Arc::clone(&self.due_runner).run(cancellation.clone()),
             self.run_idle_reclamation(cancellation.clone()),
+            self.restore_collections(cancellation.clone()),
             self.run_writer_tick(cancellation),
         );
+    }
+
+    /// Revisit the durable lease family even with no resident writers or
+    /// queue shards. Keeper time and timer repair must progress independently.
+    async fn restore_collections(&self, cancellation: CancellationToken) {
+        use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
+        let seats = self.seats();
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(seats.opener().store().as_ref());
+        let mut after = None;
+        let mut ticks = tokio::time::interval(BUCKET_REVIEW_EVERY);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                page = async {
+                    ticks.tick().await;
+                    if self.presence.is_draining() { return Ok(None); }
+                    crate::node_dues::restore_segment_collections(
+                        &records, seats.registers(), seats.cell(), seats.pool(), after.as_ref(),
+                    ).await
+                } => {
+                    after = page.unwrap_or_else(|error| {
+                        tracing::warn!(code = %error.code, "Could not list segment leases");
+                        None
+                    });
+                }
+            }
+        }
     }
 
     /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,

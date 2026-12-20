@@ -111,7 +111,14 @@ Each distinct key gets one fresh size probe, with absence counting zero.
 Above 256 keys it skips the probes, and overload, unreadable sizes or overflow leave the metric unknown.
 This observation spans reads and excludes unlisted successors, replica copies and lease-held caches.
 It establishes neither reclaimable space nor custody destruction.
-A collection due that finds outstanding retirement records stays armed for another pass without waking a parked database.
+A collection due that finds outstanding retirement records stays armed for another pass.
+A registered Live key can also require a writer pass after a crash between registration and deletion.
+The node restores the invitation from the lease directory as described in [control-plane.md](control-plane.md).
+Maintenance flushes under current tenure even without a new transaction.
+With no rolled tail, pending identities still lead to a seated pass that can use a verified parked predecessor.
+An incompatible sweep scope loses its saved offset.
+Absent a covering checkpoint, eligible listing, purged barrier, fresh ownership or collection reporter, the live key remains held.
+A delayed primary landing instead permits regional follow and independent confirmation by name.
 An explicit raise keeps its collection due through a park and through suspension.
 When the due still owes a pruning publication or a covered log drop, it takes an erasure-purpose writer hold and dispatches the complete-table rewrites.
 The timer returns an idle writer it woke to its parked state and continues waiting for storage and lease settlement.

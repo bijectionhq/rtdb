@@ -245,6 +245,11 @@ rule EraseFrameDestruction {
     -- An unknown link holds the live frame frontier and cannot close a tile by numeric adjacency.
     -- The predecessor and whole-log tilers require exactly one beginning in the prefix and include every empty predecessor's settlement and deadline.
     -- Writer, collection and terminal retries reopen pending residual key identities independently of listings.
+    -- A lease registration survives even if its Collect arm never started.
+    -- The node restores Collect from a fresh nonempty pending array under the current route, independent of the extent journal.
+    -- A missing head permits following a recorded primary decision by name but grants no fresh deletion authority.
+    -- A returned Live observation at a serving or parked head requests ordinary writer maintenance where routed.
+    -- Only a fresh authorized sweep may send a live pre-barrier deletion.
     -- Missing, inaccessible or half-retired keys keep their hold.
     -- Each residual recovery call can follow up to 16 primary tombstones from its at most 64 registered identities.
     -- The ordered pending array admits distinct new registrations at its tail and keeps a retried name in place.
