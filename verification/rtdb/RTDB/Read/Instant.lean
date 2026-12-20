@@ -72,6 +72,45 @@ theorem missed_seam :
     have impossible := h 0 (by decide) (by decide)
     simp at impossible
 
+/-- A nonempty run carries one exact attachment set. The stored expiry is a
+lower bound on every finite expiry. The label guard covers the whole run,
+including the unrestricted and place-governed cases. -/
+theorem admitted_run (rows : List α) (nonempty : rows ≠ [])
+    (allowed live : α → Bool) (expiry : α → Option Int)
+    (units : α → Nat → Prop) (common : Nat → Prop)
+    (now floor : Int) (before : now < floor)
+    (labels : ∀ x ∈ rows, allowed x = true)
+    (lifetimes : ∀ x ∈ rows, live x = true)
+    (bound : ∀ x ∈ rows, ∀ t, expiry x = some t → floor ≤ t)
+    (same : ∀ x ∈ rows, units x = common)
+    (openUnit : Nat → Prop) (unclosed : ∀ u, common u → openUnit u) :
+    let visible := fun x => allowed x && live x &&
+      (match expiry x with | none => true | some t => decide (now < t))
+    rows.filter visible = rows ∧
+      (∀ u, (∃ x ∈ rows.filter visible, units x u) ↔ common u) ∧
+      (∀ x ∈ rows, ∀ u, units x u → openUnit u) := by
+  intro visible
+  have keep : rows.filter visible = rows := by
+    apply List.filter_eq_self.mpr
+    intro x hx
+    cases h : expiry x with
+    | none => simp [visible, labels x hx, lifetimes x hx, h]
+    | some t =>
+      have lower := bound x hx t h
+      simp [visible, labels x hx, lifetimes x hx, h, show now < t by omega]
+  rw [keep]
+  refine ⟨rfl, ?_, ?_⟩
+  · intro u
+    constructor
+    · rintro ⟨x, hx, hu⟩
+      simpa only [same x hx] using hu
+    · intro hu
+      obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil rows nonempty
+      exact ⟨x, hx, by rw [same x hx]; exact hu⟩
+  · intro x hx u hu
+    apply unclosed u
+    simpa only [same x hx] using hu
+
 end Range
 
 /-- The order on the selected map is the order of its signed microsecond keys. -/
