@@ -410,6 +410,7 @@ rule CollectUnreachableObjects {
     -- A retained admission supplies a physical name even when the descriptor listing omits it.
     -- A definitive miss on an unlisted admission leaves history collection pending.
     -- Only a closed unpaid admission can resume retirement from that miss.
+    -- Report the first returned failure after visiting the other missing names under their own admissions.
     -- An open reservation cannot distinguish an interrupted create from a late arrival.
     -- Recovery shipping and the durable loss point select the installed seal's full root digest whenever one is recorded.
     -- A same-catalog sibling remains visible to collection but cannot replace those bytes.

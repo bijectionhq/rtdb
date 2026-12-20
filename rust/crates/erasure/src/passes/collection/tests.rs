@@ -702,7 +702,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert_eq!(super::covered_image(&store, CHILD, &family.root_set).await.unwrap(), Some(cold));
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
     let uncertain = ObjectRetirement::new(Arc::new(rtdb_blob::RetirementHandle::new(
-        Arc::new(LostEraseReply(Arc::clone(&cell.raw.0))), &StorageRoot::root(),
+        Arc::new(LostEraseReply(Arc::clone(&cell.raw.0), true.into())), &StorageRoot::root(),
     ).unwrap()));
     assert!(uncertain.retire(&store, &key).await.is_err());
     let after = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
@@ -794,7 +794,33 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
     assert!(store.admit_object(&key).await.is_err());
 }
 
-struct LostEraseReply(Arc<MemoryBlobStore>);
+#[tokio::test]
+async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let names = [1, 2, 3].map(|publisher| {
+        rtdb_fold_persisted::durable_roots::root_object(CHILD, logkeeper_contract::Lsn(7), publisher, b"root")
+            .unwrap().key().clone()
+    });
+    for key in &names {
+        store.admit_object(key).await.unwrap();
+    }
+    for key in &names[..2] {
+        assert!(RetirementProbe::begin(&store, key).await.unwrap().close(&store).await.unwrap());
+    }
+    let uncertain = ObjectRetirement::new(Arc::new(rtdb_blob::RetirementHandle::new(
+        Arc::new(LostEraseReply(Arc::clone(&cell.raw.0), true.into())), &StorageRoot::root(),
+    ).unwrap()));
+    assert!(super::root_objects::resume_missing(&store, &uncertain, &names).await.is_err());
+    let prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
+    let pending = store.unsettled_admissions(&prefix).await.unwrap();
+    assert!(pending.contains(&names[0]));
+    assert!(!pending.contains(&names[1]));
+    assert!(pending.contains(&names[2]));
+    assert!(!RetirementProbe::begin(&store, &names[2]).await.unwrap().owes_retirement());
+}
+
+struct LostEraseReply(Arc<MemoryBlobStore>, std::sync::atomic::AtomicBool);
 
 #[async_trait::async_trait]
 impl rtdb_blob::BlobRetirement for LostEraseReply {
@@ -803,8 +829,11 @@ impl rtdb_blob::BlobRetirement for LostEraseReply {
     }
 
     async fn erase(&self, key: &ObjectKey) -> rtdb_blob::Result<rtdb_blob::EraseOutcome> {
-        rtdb_blob::BlobRetirement::erase(self.0.as_ref(), key).await?;
-        Err(rtdb_blob::Error::Remote { key: key.to_string(), message: "lost erase reply".into() })
+        let outcome = rtdb_blob::BlobRetirement::erase(self.0.as_ref(), key).await?;
+        if self.1.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(rtdb_blob::Error::Remote { key: key.to_string(), message: "lost erase reply".into() });
+        }
+        Ok(outcome)
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::Result<rtdb_blob::DeleteOutcome> {
@@ -836,7 +865,7 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     assert!(!rival.close(&store).await.unwrap());
     assert!(other.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.is_err());
     let uncertain = ObjectRetirement::new(Arc::new(rtdb_blob::RetirementHandle::new(
-        Arc::new(LostEraseReply(Arc::clone(&cell.raw.0))), &StorageRoot::root(),
+        Arc::new(LostEraseReply(Arc::clone(&cell.raw.0), true.into())), &StorageRoot::root(),
     ).unwrap()));
     assert!(uncertain.retire(&store, &key).await.is_err());
     assert!(!cell.raw.holds(&key).await);

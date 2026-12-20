@@ -81,6 +81,9 @@ RootInventory reads the permanent admission directory and the descriptor directo
 The position reader uses the same two directories restricted to one cut and probes additional names before returning them.
 An unlisted name with a missing body can be an open reservation or an interrupted erase.
 Only a closed unpaid row authorizes resuming deletion with its original recovery target.
+A returned failure does not stop independent missing names from settling.
+The pass reports the first error before ranking any further roots.
+A stalled call or interruption can still prevent a complete traversal.
 An unresolved name delays history certification.
 Losing bodies retain ordinary claim, pin, fork, lease, restore and revision protections.
 Their discovery needs a completed pass over at least one source containing the name, and safe removal still requires complete protection reads.

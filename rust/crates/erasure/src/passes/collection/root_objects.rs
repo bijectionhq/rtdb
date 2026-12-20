@@ -27,6 +27,25 @@ use super::*;
 use super::history_floor::{root_identity, root_serves_pruned_floor};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
+/// Each irreversible close authorizes only its own continuation. Keep the
+/// first error for the caller without blocking unrelated closed names.
+pub(super) async fn resume_missing(
+    store: &UnitStore, retirement: &rtdb_unit_store::retirement::ObjectRetirement, missing: &[ObjectKey],
+) -> Result<()> {
+    let mut first = None;
+    for key in missing {
+        let result = match RetirementProbe::begin(store, key).await {
+            Ok(probe) if probe.owes_retirement() => retirement.retire(store, key).await,
+            Ok(_) => continue,
+            Err(error) => Err(error.into()),
+        };
+        if let Err(error) = result {
+            first.get_or_insert(error);
+        }
+    }
+    first.map_or(Ok(()), Err)
+}
+
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
 pub(super) async fn retire_root_objects(
@@ -40,13 +59,7 @@ pub(super) async fn retire_root_objects(
     let Some(registry) = records.read_root_register(db).await? else { return Ok(0) };
     let cut = retained_cut(db, Some(&registry));
     let inventory = RootInventory::read(store.as_ref(), db, &registry).await?;
-    for key in &inventory.missing {
-        // Only a prior irreversible close authorizes completion after a lost
-        // erase reply. Never close an open reservation from a negative read.
-        if RetirementProbe::begin(store, key).await?.owes_retirement() {
-            retirement.retire(store, key).await?;
-        }
-    }
+    resume_missing(store, retirement, &inventory.missing).await?;
     let Some((_, newest)) = inventory.selected() else { return Ok(0) };
     let objects = &inventory.objects;
     if records.is_disposed(db).await? {
