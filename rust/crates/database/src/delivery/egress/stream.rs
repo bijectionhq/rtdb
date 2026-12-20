@@ -31,6 +31,9 @@ impl<T> ReleasedFrames<T> {
     ) -> Result<Self> {
         let window = DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
         let cutoff = release.into_bounds().into_iter().try_fold(window, |earliest, bound| {
+            if !bound.applies_to(&monotonic) {
+                return Err(unbounded());
+            }
             let cutoff = DeliveryCutoff::from_sample(bound.sampled, bound.clock, bound.allowance, Arc::clone(&monotonic), &wall)
                 .ok_or_else(unbounded)?;
             Ok::<_, Anomaly>(earliest.earlier(&cutoff))

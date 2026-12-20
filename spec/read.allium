@@ -1348,7 +1348,10 @@ entity RelayedRead {
     -- The relay judges that witness carried forward from its own clock sample taken before it sent the request (Logkeeper WitnessedTime.Relay), and forwards it unchanged.
     -- Even with zero transit delay, uncertainty spanning the entire remaining window prevents a NotYet verdict.
     -- The opening ceiling remains separate from this delivery deadline.
-    -- The exclusive deadline is the earliest of the witness's allowance, the certificate's wall and monotonic bounds and thirty seconds from the local sample.
+    -- The same monotonic port must own the request, reply observation, release window and consuming transport.
+    -- The reply boot sample ends the inbound count and starts the outbound allowance.
+    -- Missing boot evidence or a replacement clock refuses delivery, even with numerically ordered samples.
+    -- The exclusive deadline is bounded by the carried witness, the peer credential on that witness and thirty seconds from the local sample.
     -- A missing, ambiguous, malformed or past witness cannot release a page.
     -- On a cross-pool family scan, ingress spends the target member release and the home pool release on the same client stream.
     forwarded_page: Boolean

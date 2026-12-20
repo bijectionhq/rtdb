@@ -641,17 +641,17 @@ class HistoryShellTests(ShellCase):
              "pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;",
              ("pub const HOST_SLOWEST_RATE_PPM: u32 = 0;",)),
             ("a relayed release is the carried witness's allowance counted from the hop's anchor",
-             "let counted = anchor.counted(monotonic)?;",
-             ("let counted = Duration::ZERO;",)),
+             "let (sampled, through_suspend, counted) = anchor.observe(monotonic)?;",
+             ("let (sampled, through_suspend, _) = anchor.observe(monotonic)?; let counted = Duration::ZERO;",)),
             ("a relayed cutoff is the carried witness's allowance counted from the hop's anchor",
-             "let allowance = rtdb_value::relay::hop_allowance(witness, anchor.counted(monotonic.as_ref())?)?.min(GRANT_WINDOW);",
+             "let allowance = rtdb_value::relay::hop_allowance(witness, counted)?.min(GRANT_WINDOW);",
              ("let allowance = GRANT_WINDOW;",)),
             ("an origin caps the wire deadline from the keeper floor within its own window",
              "RelayWitness::capped(floor_us, ceiling_us, u64::try_from(remaining.as_micros()).ok()?)",
              ("RelayWitness::capped(ceiling_us, ceiling_us, u64::try_from(remaining.as_micros()).ok()?)",)),
-            ("a relay anchor counts the larger of the tick and suspend-inclusive spans and refuses a lost suspend clock",
-             "Some(then) => Some(ticks.max(monotonic.through_suspend()?.checked_sub(then)?)),",
-             ("Some(_) => Some(ticks),",)),
+            ("a relay window retains the original clock allocation",
+             "Arc::ptr_eq(owner, port)",
+             ("true",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

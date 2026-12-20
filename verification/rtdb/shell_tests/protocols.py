@@ -2036,7 +2036,7 @@ class ProtocolsShellTests(ShellCase):
             ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
              "!lineage::has_child(store, parent, current).await?", "false"),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
-             "DeliveryCutoff::relayed(&witness, &anchor,", "DeliveryCutoff::relayed(&witness, &RelayAnchor::sample(self.monotonic.as_ref()),"),
+             "DeliveryCutoff::relayed(&witness, &anchor,", "DeliveryCutoff::relayed(&witness, &RelayAnchor::sample(&self.monotonic),"),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
              "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;",
              "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, None, rows_scanned, None)?;"),

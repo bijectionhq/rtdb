@@ -594,6 +594,13 @@ Its live-floor and family-closure admission also applies to the certified cut.
 The authenticated pool relay admits `Data.Read` under the caller's own credentials.
 The serving process returns a protected page's keeper witness in `x-rtdb-relay-witness` (`floor/ceiling/deadline`, µs of keeper time): a fresh keeper round of the database it read, with the deadline capped from the round's floor.
 Each relay judges that witness from its own clock sample taken before it sent the request, bounds the result by its authenticated peer's lifetime, spends it on the downstream stream before forwarding any page, and forwards the origin's witness unchanged.
+The anchor retains the issuing monotonic port through the response.
+One boot reading ends the inbound count and starts the outbound allowance.
+The hop rounds elapsed time up at its slowest permitted rate, then rounds the remaining count down.
+Every relayed window retains that port through grant, frame and stream admission.
+A replacement port can show zero elapsed after a long suspend, so mixed clocks close the window even when both readings look live.
+The final sample cannot account for a later pause by itself.
+Physical release still requires the X-5 bound through handoff, and stream admission does not time the last byte received by a client.
 
 A hosted `rtdb.data.v1.Data.Read` without a read selector is a certified head read, including when the client requests exact or covering seal evidence or supplies its writer epoch.
 The peer ReadIndex call checks the admitted database before certification and checks the returned cut before choosing a follower.

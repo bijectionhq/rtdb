@@ -65,7 +65,7 @@ impl RoutedIngress {
                     .iter()
                     .any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_))))
                 {
-                    let anchor = RelayAnchor::sample(self.effects.monotonic().as_ref());
+                    let anchor = RelayAnchor::sample(self.effects.monotonic());
                     let mut reply = root
                         .read(request)
                         .await?
@@ -88,7 +88,7 @@ impl RoutedIngress {
                     opening.recv().await.map(|frame| (frame, opening))
                 });
                 let exchange = Request::from_parts(metadata.clone(), Default::default(), opening);
-                let anchor = RelayAnchor::sample(self.effects.monotonic().as_ref());
+                let anchor = RelayAnchor::sample(self.effects.monotonic());
                 let mut steps = root
                     .family_scan(exchange)
                     .await
@@ -155,7 +155,7 @@ impl RoutedIngress {
                                 let channel = Arc::clone(&self).channel(target, hint, false).await?;
                                 let mut peer = self.data_client(channel.channel);
                                 require_family_relay(&mut peer, call.metadata()).await?;
-                                let anchor = RelayAnchor::sample(self.effects.monotonic().as_ref());
+                                let anchor = RelayAnchor::sample(self.effects.monotonic());
                                 let reply = peer.family_member_page(call).await.map_err(negotiated)?;
                                 self.forward_member_answer(reply, &channel.peer, &fence, &anchor, report_deadline)
                             })
@@ -175,7 +175,7 @@ impl RoutedIngress {
                                 let channel = Arc::clone(&self).channel(target, hint, false).await?;
                                 let mut peer = self.data_client(channel.channel);
                                 require_family_relay(&mut peer, call.metadata()).await?;
-                                let anchor = RelayAnchor::sample(self.effects.monotonic().as_ref());
+                                let anchor = RelayAnchor::sample(self.effects.monotonic());
                                 let reply = peer
                                     .descendant_binding_probe(call)
                                     .await
@@ -257,7 +257,7 @@ impl RoutedIngress {
         let channel = Arc::clone(&self).channel(target, hint, false).await?;
         let mut peer = self.data_client(channel.channel);
         require_family_relay(&mut peer, call.metadata()).await?;
-        let anchor = RelayAnchor::sample(self.effects.monotonic().as_ref());
+        let anchor = RelayAnchor::sample(self.effects.monotonic());
         let response = peer.family_member_page(call).await.map_err(negotiated)?;
         let witness = relay_witness(response.metadata()).ok_or_else(unavailable)?;
         let witness = self.fence_family_answer(&channel.peer, fence, witness, &anchor)?;

@@ -6,9 +6,9 @@
 //! after it advances, a configured account's read decision or an authenticated relay peer. The architecture record is
 //! `dev/architecture/read.md`, "Answer release authority".
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::{SuspendSample, Tick};
+use logkeeper_contract::effects::{Monotonic, SuspendSample, Tick};
 
 /// The authority to put one answer page on a client transport, bounded by each window its authorities carry.
 #[must_use = "an answer release is consumed by the handoff it authorizes"]
@@ -19,11 +19,18 @@ pub struct AnswerRelease {
 /// The transport window one consumed authority leaves: `allowance` from one scheduling tick and, read beside it, the
 /// clock that counts a host suspend ([`SuspendSample`]): the wall clock for an authority whose end is a wall-defined
 /// instant, the port's suspend-counting clock for a relayed answer, which no wall clock reads.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReleaseWindow {
     pub sampled: Tick,
     pub clock: SuspendSample,
     pub allowance: Duration,
+    pub(crate) relay_owner: Option<Arc<dyn Monotonic>>,
+}
+
+impl ReleaseWindow {
+    /// A relay count only has meaning on the port which received the reply.
+    pub fn applies_to(&self, port: &Arc<dyn Monotonic>) -> bool {
+        self.relay_owner.as_ref().is_none_or(|owner| Arc::ptr_eq(owner, port))
+    }
 }
 
 impl AnswerRelease {
@@ -50,13 +57,12 @@ impl AnswerRelease {
     #[cfg(feature = "relay")]
     pub fn relayed(
         peer: rtdb_identity::network_caps::RelayPeer, witness: &rtdb_value::relay::RelayWitness,
-        anchor: &logkeeper_contract::effects::RelayAnchor, monotonic: &dyn logkeeper_contract::effects::Monotonic,
+        anchor: &logkeeper_contract::effects::RelayAnchor, monotonic: &Arc<dyn Monotonic>,
     ) -> Option<Self> {
-        let (sampled, through_suspend) = (monotonic.now(), monotonic.through_suspend()?);
-        let counted = anchor.counted(monotonic)?;
+        let (sampled, through_suspend, counted) = anchor.observe(monotonic)?;
         let allowance = rtdb_value::relay::release_allowance(witness, counted, peer.credential_fence_us())?
             .min(Duration::from_secs(30));
-        Some(Self::bounded(ReleaseWindow { sampled, clock: SuspendSample::ThroughSuspend(through_suspend), allowance }))
+        Some(Self::bounded(ReleaseWindow { sampled, clock: SuspendSample::ThroughSuspend(through_suspend), allowance, relay_owner: Some(Arc::clone(monotonic)) }))
     }
 
     /// The release of one page that reads under both `self` and `other`, bounded by every window of each.
@@ -85,15 +91,17 @@ mod tests {
     use super::{AnswerRelease, ReleaseWindow};
 
     fn window(sampled: Tick, allowance: u64) -> ReleaseWindow {
-        ReleaseWindow { sampled, clock: SuspendSample::Wall(WallTime::from_micros(1)), allowance: Duration::from_secs(allowance) }
+        ReleaseWindow { sampled, clock: SuspendSample::Wall(WallTime::from_micros(1)), allowance: Duration::from_secs(allowance), relay_owner: None }
     }
 
     #[test]
     fn a_joint_release_keeps_every_window_of_both_authorities() {
         let at = Tick::from_std(std::time::Instant::now());
         let joint = AnswerRelease::bounded(window(at, 5)).and(AnswerRelease::for_configured_read()).and(AnswerRelease::bounded(window(at, 2)));
-        assert_eq!(joint.windows(), [window(at, 5), window(at, 2)]);
-        assert_eq!(joint.into_bounds(), vec![window(at, 5), window(at, 2)]);
+        let fields = |w: &ReleaseWindow| (w.sampled, w.clock, w.allowance);
+        let expected = [fields(&window(at, 5)), fields(&window(at, 2))];
+        assert_eq!(joint.windows().iter().map(fields).collect::<Vec<_>>(), expected);
+        assert_eq!(joint.into_bounds().iter().map(fields).collect::<Vec<_>>(), expected);
     }
 
     #[test]

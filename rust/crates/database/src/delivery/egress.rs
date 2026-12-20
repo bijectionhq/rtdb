@@ -123,6 +123,9 @@ impl EgressState {
         }
         let earliest = self.cutoff.take().map_or_else(|| cutoff.clone(), |prior| prior.earlier(&cutoff));
         self.cutoff = Some(earliest.clone());
+        if !earliest.is_live() {
+            return Err(expired());
+        }
         Ok(earliest)
     }
 }

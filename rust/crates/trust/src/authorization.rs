@@ -245,7 +245,7 @@ fn bounded_release(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall:
     if allowance.is_zero() {
         return Err(invalid_grant());
     }
-    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, clock: logkeeper_contract::effects::SuspendSample::Wall(wall), allowance }))
+    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, clock: logkeeper_contract::effects::SuspendSample::Wall(wall), allowance, relay_owner: None }))
 }
 
 pub(crate) fn authorize_footprint(

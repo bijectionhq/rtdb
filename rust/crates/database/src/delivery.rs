@@ -75,6 +75,9 @@ impl DeliveryCutoff {
     /// The cutoff a relay may report downstream, including every authority window.
     pub fn bounded_by(&self, release: &AnswerRelease) -> Option<Self> {
         release.windows().iter().try_fold(self.clone(), |cutoff, window| {
+            if !window.applies_to(cutoff.0.monotonic()) {
+                return None;
+            }
             cutoff.0.limited_to(window.sampled, window.clock, window.allowance).map(Self)
         })
     }
@@ -145,6 +148,9 @@ impl DeliveryGrant {
     /// The earliest transport deadline the windows of `release` set on this grant's clocks, consuming it.
     fn release_deadline(&self, release: AnswerRelease) -> Result<Option<DeliveryDeadline>> {
         release.into_bounds().into_iter().try_fold(None, |earliest: Option<DeliveryDeadline>, window| {
+            if !window.applies_to(self.0.monotonic()) {
+                return Err(Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The relay clock changed before delivery"));
+            }
             let deadline = self.0.release_deadline(window.sampled, window.clock, window.allowance).ok_or_else(|| {
                 Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer release window cannot bound this delivery")
             })?;

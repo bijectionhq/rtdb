@@ -409,7 +409,7 @@
         "rust/crates/trust/src/release.rs"
       ],
       "require": {
-        "a relayed release is the carried witness's allowance counted from the hop's anchor": "let counted = anchor\\.counted\\(monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::release_allowance\\(witness, counted, peer\\.credential_fence_us\\(\\)\\)\\?"
+        "a relayed release is the carried witness's allowance counted from the hop's anchor": "let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::release_allowance\\(witness, counted, peer\\.credential_fence_us\\(\\)\\)\\?"
       }
     },
     {
@@ -417,16 +417,16 @@
         "rust/crates/delivery/src/delivery.rs"
       ],
       "require": {
-        "a relayed cutoff is the carried witness's allowance counted from the hop's anchor": "let allowance = rtdb_value::relay::hop_allowance\\(witness, anchor\\.counted\\(monotonic\\.as_ref\\(\\)\\)\\?\\)\\?\\.min\\(GRANT_WINDOW\\);",
+        "a relayed cutoff is the carried witness's allowance counted from the hop's anchor": "let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(&monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::hop_allowance\\(witness, counted\\)\\?\\.min\\(GRANT_WINDOW\\);",
         "an origin caps the wire deadline from the keeper floor within its own window": "RelayWitness::capped\\(floor_us, ceiling_us, u64::try_from\\(remaining\\.as_micros\\(\\)\\)\\.ok\\(\\)\\?\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/effects/src/monotonic.rs"
+        "rust/crates/trust/src/release.rs"
       ],
       "require": {
-        "a relay anchor counts the larger of the tick and suspend-inclusive spans and refuses a lost suspend clock": "match self\\.through_suspend \\{\\s*Some\\(then\\) => Some\\(ticks\\.max\\(monotonic\\.through_suspend\\(\\)\\?\\.checked_sub\\(then\\)\\?\\)\\),"
+        "a relay window retains the original clock allocation": "self\\.relay_owner\\.as_ref\\(\\)\\.is_none_or\\(\\|owner\\| Arc::ptr_eq\\(owner, port\\)\\)"
       }
     }
   ]

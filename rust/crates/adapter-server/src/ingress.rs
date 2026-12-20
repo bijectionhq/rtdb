@@ -137,7 +137,7 @@ impl RoutedIngress {
                 return Ok(self.forward_changes(request.map(Body::new), channel, report_deadline).await);
             }
             let after_handoff = forwarded_effect(request.uri().path());
-            let anchor = RelayAnchor::sample(self.effects.monotonic().as_ref());
+            let anchor = RelayAnchor::sample(self.effects.monotonic());
             let mut response = Self::send(&mut channel.channel, request.map(Body::new), after_handoff).await?;
             self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;
             if !report_deadline {
@@ -182,7 +182,7 @@ impl RoutedIngress {
             let mut client = rtdb_adapter_api::DataClient::new(upstream.channel)
                 .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
-            let anchor = RelayAnchor::sample(monotonic.as_ref());
+            let anchor = RelayAnchor::sample(&monotonic);
             let response = client.changes(request).await?;
             let (mut metadata, mut replies, extensions) = response.into_parts();
             metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);

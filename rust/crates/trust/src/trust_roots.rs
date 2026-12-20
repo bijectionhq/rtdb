@@ -712,7 +712,9 @@ mod tests {
         let route = || DirectoryRead::Route { pool: &destination, id: [4; 16], birth_key: &[8] };
         let page = capability.authorize_directory_page("cell", route(), now).unwrap();
         let release = page.into_answer_release(sampled, now).unwrap();
-        assert_eq!(release.windows(), &[*window]);
+        let [page_window] = release.windows() else { panic!("expected one directory window") };
+        assert_eq!((page_window.sampled, page_window.clock, page_window.allowance),
+            (window.sampled, window.clock, window.allowance));
         assert!(capability.authorize_directory_page("other", route(), now).is_err());
         assert!(capability.authorize_directory_page("cell", DirectoryRead::Journal, now).is_err());
         assert!(capability.authorize_directory_page("cell", DirectoryRead::Route {

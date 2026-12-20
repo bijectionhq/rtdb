@@ -469,7 +469,7 @@ impl FamilySubjects {
                         authorized_pool: capability.pool().as_str().to_owned(),
                     }),
                 };
-                let anchor = RelayAnchor::sample(self.monotonic.as_ref());
+                let anchor = RelayAnchor::sample(&self.monotonic);
                 let result = relay.read(pool, request).await?;
                 let reply = result.page.ok_or_else(incomplete)?;
                 selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;
@@ -699,7 +699,7 @@ impl FamilySubjects {
                 let ceiling = request.ceiling;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);
-                let anchor = RelayAnchor::sample(self.monotonic.as_ref());
+                let anchor = RelayAnchor::sample(&self.monotonic);
                 let response = peer.family_member_page(request).await.map_err(|error| {
                     if error.code() == tonic::Code::Unavailable
                         || error.code() == tonic::Code::Unknown

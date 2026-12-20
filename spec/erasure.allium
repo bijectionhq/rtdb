@@ -391,7 +391,11 @@ rule FamilyReadAdmitsCommittedErase {
 -- A relayed answer carries its origin's keeper witness on the wire (Logkeeper law::RelayWitness, contract section 5.2): the floor and ceiling of a keeper round the origin joined after its release check, and a deadline capped from that floor by the time left in the origin's own window, never from the ceiling.
 -- A relay hop samples its monotonic clock before it sends the request (logkeeper_contract::effects::RelayAnchor).
 -- At every later instant it carries the witness's ceiling forward by the most true time its count since the anchor can stand for at the slowest rate X-5 admits, judges the carried witness by Logkeeper's rule, and delivers only on "not yet", for a count within the true time left (rtdb_value::relay::hop_allowance, AnswerRelease::relayed, DeliveryCutoff::relayed; Lean Logkeeper.WitnessedTime.Relay.relay_notYet_sound).
--- The witness's round began after the request was sent, so the anchor is no later than its floor and the carried ceiling is no earlier than true time; a stale anchor, an uncounted span or a floor from the future each misjudges, and each has a countermodel in Relay.
+-- The request precedes the round opening, which its ceiling bounds above.
+-- Its floor can precede the request.
+-- One boot endpoint on the retained port closes the counted span and opens the remaining allowance.
+-- X-5 must cover both phases through effective use, including suspension and any sample-to-handoff delay (Logkeeper.Lease.relay_release_before).
+-- A new port cannot inherit a pending answer even when its readings are ordered.
 -- A hop whose response carries no witness, or more than one, refuses the answer (Relay.dropped_witness_refused), so no hop re-arms its origin's window and no host wall clock judges a relayed answer, however many hops it takes: a multi-hop answer forwards the origin's witness unchanged.
 -- The relayed bound therefore rests on X-5 and the keeper's round (X-7), not on Premise ledger X-19.
 -- The answering peer's certificate is a catalog Credential, a lease pending at its not_after (Logkeeper Catalog.Credential): the hop releases only while it is live on the same carried witness, within the largest margin it is live by (Logkeeper law::RelayWitness::release_margin_us, rtdb_value::relay::release_allowance; Lean Catalog.Credential.relay_use_precedes_end), so no host wall clock reads the certificate's end either.
