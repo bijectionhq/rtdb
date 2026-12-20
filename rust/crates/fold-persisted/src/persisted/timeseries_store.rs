@@ -221,9 +221,10 @@ impl InlineEvidence {
     fn append<'a>(&mut self, entry: &PersistedTimeSeriesBlock, samples: impl Iterator<Item = (Version, &'a Sample)>) {
         self.since = self.since.max(entry.last_change());
         for (slot, (origin, sample)) in samples.enumerate() {
-            if entry.retractions.is_retracted_at(slot as u32, self.since) {
-                self.index.remove(sample.at_micros, sample.at_micros);
-            } else {
+            // Admission requires the previous incarnation masked by this
+            // creation. Its own last_change already included that mask,
+            // or incremental displacement removed it before this append.
+            if !entry.retractions.is_retracted_at(slot as u32, self.since) {
                 self.index.put(origin, sample);
             }
         }

@@ -23,6 +23,11 @@
 -- A packed block keeps the last input creation as its upper bound even when purge removes that input's rows.
 -- Each surviving origin exceeds the preceding block bound and lies at or below its own bound.
 -- Only a settled block can carry an earlier origin or a sealed inline mask.
+-- Rebuild the latest range index from unmasked starts only, preserving original versions and full policy inputs.
+-- At each collision the previous incarnation must already be masked by the newer creation.
+-- A masked slot still contributes its change position to the index boundary and its retained body to eligible capture.
+-- Below the latest creation or displacement use the cut-specific chains.
+-- Compare staged edits before delivery policy and retain every staged attachment even when a later edit cancels the put.
 -- Reopen, rewind and fork retain the floor, including when no address survives.
 -- A flush repacks through the published history floor using the same whole-manifest fold as a floor raise.
 -- Reopening requires that floor even for a manifest with no surviving starts.

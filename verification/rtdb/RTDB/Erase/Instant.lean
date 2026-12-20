@@ -744,6 +744,140 @@ theorem Replacement.exact {t : Int} {floor : Nat} {p r : List (Slot (Nat × α))
     rw [rewind_scan_min, rewind_scan_min, retained_rewind, retained_rewind]
     exact ih _ (Nat.le_min.mpr ⟨allowed, kept⟩)
 
+/-- The contribution of one signed start to InlineEvidence.since.
+Each block bounds creation and all of its sorted delta positions.
+Other starts in the same store can only raise this fence. -/
+def lastSlotChange : List (Slot α) → Nat
+  | [] => 0
+  | s :: rest => max (s.bits.foldr max s.born) (lastSlotChange rest)
+
+/-- Read the oldest-to-newest put-only rebuild from its newest end.
+A masked slot contributes no mutation, even when it is the last slot. -/
+def rebuilt : List (Slot α) → Option α
+  | [] => none
+  | s :: rest => if s.base || !s.bits.isEmpty then rebuilt rest else some s.row
+
+private theorem allBits (born cut : Nat) (bits : List Nat)
+    (bound : bits.foldr max born ≤ cut) :
+    born ≤ cut ∧ bits.any (fun v => decide (v ≤ cut)) = (!bits.isEmpty) := by
+  induction bits with
+  | nil => exact ⟨bound, rfl⟩
+  | cons v vs ih =>
+    change max v (vs.foldr max born) ≤ cut at bound
+    have bounds := Nat.max_le.mp bound
+    exact ⟨(ih bounds.2).1, by simp [bounds.1]⟩
+
+theorem rebuilt_at (ss : List (Slot α)) (cut : Nat) (bound : lastSlotChange ss ≤ cut) :
+    rebuilt ss = (scan cut ss).head? := by
+  induction ss with
+  | nil => rfl
+  | cons s rest ih =>
+    rw [lastSlotChange] at bound
+    have bounds := Nat.max_le.mp bound
+    obtain ⟨born, bits⟩ := allBits s.born cut s.bits bounds.1
+    rw [rebuilt, scan, ih bounds.2]
+    cases b : s.base <;> cases e : s.bits.isEmpty <;>
+      simp [Slot.openAt, born, bits, b, e]
+
+/-- append_registered checks the immediately preceding slot at each collision.
+The check at every link rules out fallback to *any* older incarnation. -/
+def separated : List (Slot α) → Prop
+  | newer :: older :: rest =>
+    (older.base || older.bits.any (fun v => decide (v ≤ newer.born))) = true ∧
+      separated (older :: rest)
+  | _ => True
+
+theorem no_stale_leaf (s : Slot α) (rest : List (Slot α))
+    (ok : separated (s :: rest)) : rebuilt rest = none := by
+  induction rest generalizing s with
+  | nil => rfl
+  | cons older tail ih =>
+    rw [separated] at ok
+    obtain ⟨hit, prior⟩ := ok
+    have masked : (older.base || !older.bits.isEmpty) = true := by
+      cases h : older.bits with
+      | nil => simpa [h] using hit
+      | cons => simp [h]
+    rw [rebuilt, masked, if_pos rfl]
+    exact ih older prior
+
+/-- A retained historical cut uses the cursor below the fence.
+Above it, use the index rebuilt from joined columns. Stage before applying
+delivery policy. Capture independently keeps displaced bodies at its own cut. -/
+theorem Replacement.indexed {t : Int} {floor : Nat} {p r : List (Slot (Nat × α))}
+    (history : Replacement t floor p r) (suffix : List (Commit α))
+    (cut hold : Nat) (kept : floor ≤ cut) (held : floor ≤ hold)
+    (otherChanges : Nat)
+    (staged : List (Op (Nat × α))) (allowed : Nat × α → Bool) :
+    let physical := reload (suffix.foldl (correction t) p)
+    let reference := suffix.foldl (correction t) r
+    let leaf := if max otherChanges (lastSlotChange physical) ≤ cut then rebuilt physical else (scan cut physical).head?
+    (RTDB.Read.Instant.Range.splice t leaf staged).toList.filter allowed =
+      (staged.foldl (applyOp t) (scan cut reference).head?).toList.filter allowed ∧
+    retainedRows hold physical = retainedRows hold reference := by
+  have extend (edits : List (Commit α)) {a b : List (Slot (Nat × α))}
+      (prior : Replacement t floor a b) :
+      Replacement t floor (edits.foldl (correction t) a) (edits.foldl (correction t) b) := by
+    induction edits generalizing a b with
+    | nil => exact prior
+    | cons e es ih => exact ih (prior.edit e)
+  have next := extend suffix history
+  dsimp only
+  rw [reload_slots, RTDB.Read.Instant.Range.splice_exact]
+  refine ⟨?_, (next.exact hold held).2⟩
+  split
+  · rename_i bound
+    rw [rebuilt_at _ cut (Nat.max_le.mp bound).2, (next.exact cut kept).1]
+  · rw [(next.exact cut kept).1]
+
+theorem stale_leaf_without_displacement :
+    let old : Slot Nat := ⟨7, 1, false, []⟩
+    let recent : Slot Nat := ⟨8, 2, false, [3]⟩
+    ¬ separated [recent, old] ∧ rebuilt [recent, old] = some 7 ∧
+      rebuilt [recent, retract 2 old] = none ∧
+      (scan 2 [recent, retract 2 old]).head? = some 8 := by
+  simp [separated, rebuilt, retract, scan, Slot.openAt]
+
+/-- Project one series/version/start from the reverse ordinal walk.
+The block occurrence uses zero. An edit-only occurrence uses ordinal + 1. -/
+def selectedPut (t : Int) (keep : α → Bool) : Nat × Op α → Option (Nat × α)
+  | (n, .put k row) => if t = k ∧ keep row = true then some (n + 1, row) else none
+  | (_, .point _) | (_, .span _ _) => none
+
+/-- If the reduction owes a selected block, the first selected Put in
+reverse order must be its image. Consume only that occurrence. -/
+theorem winner_occurrence (t : Int) (keep : α → Bool) (rev : List (Nat × Op α)) (row : α)
+    (winner : (reduce t (rev.reverse.map Prod.snd)).2 = some row)
+    (selected : keep row = true) :
+    ∃ n tail, rev.filterMap (selectedPut t keep) = (n + 1, row) :: tail := by
+  induction rev with
+  | nil => simp [reduce] at winner
+  | cons pair rest ih =>
+    obtain ⟨n, op⟩ := pair
+    simp only [reduce, List.reverse_cons, List.map_append, List.map_cons, List.map_nil,
+      List.foldl_append, List.foldl_cons, List.foldl_nil] at winner
+    by_cases hit : covers t op = true
+    · cases op with
+      | put k value =>
+        have same : value = row := by simpa [applyOp, hit] using winner
+        have atKey : t = k := of_decide_eq_true hit
+        subst value
+        exact ⟨n, rest.filterMap (selectedPut t keep), by simp [selectedPut, atKey, selected]⟩
+      | point => simp [applyOp, hit] at winner
+      | span => simp [applyOp, hit] at winner
+    · have skip : selectedPut t keep (n, op) = none := by
+        cases op <;> simp [covers] at hit <;> simp [selectedPut, hit]
+      rw [List.filterMap_cons, skip]
+      exact ih (by simpa [applyOp, hit, reduce] using winner)
+
+theorem duplicate_hold_distinguishes :
+    let once : List (Nat × Op Nat) := [(0, .put 7 11)]
+    let twice : List (Nat × Op Nat) := (1, .put 7 11) :: once
+    reduce 7 (once.reverse.map Prod.snd) = reduce 7 (twice.reverse.map Prod.snd) ∧
+      (once.filterMap (selectedPut 7 (fun _ => true))).tail = [] ∧
+      (twice.filterMap (selectedPut 7 (fun _ => true))).tail = [(1, 11)] := by
+  decide
+
 /-- After *any* successful ordered prefix, another correction or a retry
 at any cut can still be tested. The guard includes order, even for an
 unavailable probe. No permission to release captured bodies follows. -/

@@ -448,6 +448,85 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_index_skips_masked_slots_without_losing_hold_occurrences() -> Result<()> {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
+        };
+        use rtdb_value::labels::RowAccess;
+
+        let old = put(-8, 1);
+        let key = InstantSeriesKey::new(old.table.table_ref(), old.place.clone(), old.series_id.clone());
+        let mut expiring = put(7, 3);
+        let Op::Put(row) = &mut expiring.op else { unreachable!() };
+        row.expires_micros = Some(10);
+        let tx = |v, edits| InstantSeriesDelta::Transaction {
+            version: Version(v), registrations: vec![key.table.clone()], edits, closed_units: Default::default(),
+        };
+        let latest = put(-8, 2);
+        let source = InstantSeriesManifest::replay(&[
+            tx(1, vec![old.clone(), put(20, 4)]),
+            tx(2, vec![latest.clone(), latest, expiring]),
+            tx(3, vec![Edit { op: Op::Point(-8), ..old.clone() }]),
+        ])?;
+        let head = DbHead::genesis([1; 16]).advance(TimedCut {
+            basis: Cut::new([1; 16], 3), system_time: Timestamp(3),
+        })?.with_instant_series(source.clone());
+        let raise = crate::history::control_section(&crate::sections::HistoryFloorRaised { position: Version(2), time: 2 });
+        let packed = head.fold_control(&raise, 4)?;
+        let reopened = DbHead::restore(&packed.snapshots()?, &crate::catalog::roots::base_inventory())?;
+        let image = reopened.instant_series();
+        let capture = |manifest: &InstantSeriesManifest| {
+            let mut admission = rtdb_catalog::Admission::read(&MemoryBudget::new(1 << 20))?;
+            manifest.retained_samples(&[vec![99; 8]].into(), |_| false, &mut admission)
+        };
+        let held = capture(image)?;
+        assert_eq!(held, capture(&source)?);
+        assert_eq!(held.iter().filter(|(_, _, _, row)| row.at_micros == -8)
+            .map(|(v, _, n, _)| (v.0, *n)).collect::<Vec<_>>(), [(1, 0), (2, 0), (2, 1)]);
+
+        let mut query = Query {
+            predicate: Predicate { table: old.table.clone(), places: [vec![1]].into(), families: Default::default(),
+                valid: ValidSelect::All, filter: None },
+            shape: Shape::InstantSeries { ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let branch = image.through(Version(2))?;
+        let mut purged = branch.rewrite_excluding(&[UnitDigest::of(&[2; 8])].into())?;
+        purged.compact_through(Version(2))?;
+        let purged = InstantSeriesManifest::decode_standalone(&purged.encode_standalone()?)?;
+        purged.require_history(Version(2), 2, std::iter::empty())?;
+        assert_eq!(capture(&purged)?.len(), 3);
+        for (manifest, version, replacement) in [(image, 3, false), (&branch, 2, true), (&purged, 2, false)] {
+            let cut = Version(version);
+            let store = &manifest.series[&key];
+            assert!(store.evidence.as_ref().is_some_and(|view| view.since <= cut));
+            let live = manifest.live_samples(&key, cut, |_| false)?;
+            assert_eq!(live.get(&-8).map(|(v, _)| *v), replacement.then_some(Version(2)));
+            let mut scan = manifest.clone();
+            scan.series.get_mut(&key).unwrap().evidence = None;
+            for staged in [vec![], vec![put(20, 5), Edit { op: Op::Point(20), ..old.clone() }, put(0, 6)]] {
+                query.staged.instant_series = staged;
+                let read = |m: &InstantSeriesManifest, time, purpose| m.select_samples(&query, cut, Timestamp(time),
+                    RowAccess::All, None, |_| false, &mut Workspace::unlimited(), purpose);
+                for time in [9, 10] {
+                    let expected = read(&scan, time, Purpose::Record)?;
+                    let actual = read(manifest, time, Purpose::Replay)?;
+                    assert_eq!(actual.digest, expected.digest);
+                    assert_eq!(actual.erasure, expected.erasure);
+                    let depends = |byte| actual.erasure.intersects(|u| *u == UnitDigest::of(&[byte; 8]), |_, _| false);
+                    assert!(!depends(1));
+                    assert_eq!(depends(2), replacement);
+                    assert_eq!(depends(3), time < 10);
+                    assert_eq!(depends(4), query.staged.instant_series.is_empty());
+                    assert_eq!(depends(5), !query.staged.instant_series.is_empty());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn erased_replacement_keeps_its_point_retraction_across_checkpoint_and_fork() -> Result<()> {
         let a = put(1, 1);
         let key = InstantSeriesKey::new(a.table.table_ref(), a.place.clone(), a.series_id.clone());

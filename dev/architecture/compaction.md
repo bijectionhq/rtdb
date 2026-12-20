@@ -12,6 +12,17 @@ Repeated later touches add no visibility information because rewind discards a s
 A physical creation can exceed an origin only through the retained floor, so every admitted cut sees both creations or neither.
 After purge the upper bound can outlive its newest row.
 Rewind truncates whole blocks and suffix masks, then rebuilds evidence when the latest view no longer applies.
+The passive inline index rebuild starts empty and inserts only slots without a base bit or displacement at the block’s last change.
+At a repeated start, admission checked the preceding mask at the newer creation, so that preceding slot was already omitted.
+Incremental transactions still remove displaced ranges before appending, and late physical masks still check the tail identity.
+A replacement at 2 followed by deletion at 3 leaves no leaf, but a reader at 2 must still find the replacement.
+Consequently even an entirely masked block advances the index boundary, and an earlier cut uses the physical chains.
+An expired replacement also hides its predecessor, so expiry belongs to selection after staging and cannot restore a previous leaf.
+A staged put followed by a point can leave the same digest as the point alone while adding a closure dependency.
+Two identical puts at the same instant in one retained commit add only one leaf but owe two hold occurrences.
+The reverse edit walk consumes the winning image once and gives the earlier occurrence its original ordinal plus one.
+Equivalence requires the same admitted cuts, retained feed positions, closure and reader policy, plus sufficient resources for each walk.
+The selected pre-floor base must include masked bodies for capture even when every legal range answer would be unchanged without them.
 Packing targets 16,384 rows and 8 MiB of estimated input per run, passing larger individual blocks through with masks compacted.
 This bounds run inputs independently of the full replacement manifest, retained masks and per-block decode scratch.
 The source and replacement coexist until installation.

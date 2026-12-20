@@ -796,6 +796,14 @@ It uses the transaction reducer, a birth version, floor bits and cut-stamped ret
 It shares the guarded projection with `Packed.repacked_future`, which applies `Logkeeper.Catalog.Factors.future_guarded` to ordered corrections and exact-cut probes at a fixed floor and restore history.
 `Packed.split_capture` compares the decoded halves with the original selected occurrences under the unique series/version/start address enforced by `retained_samples`.
 `Packed.Replacement.exact` carries both visibility and masked creations across arbitrary interleavings of correction, settlement, purge and restore.
+`Packed.rebuilt_at` bounds one start by creation and every mask, including a masked last slot.
+`Packed.no_stale_leaf` uses the adjacent collision check in `append_registered` to justify skipping masked mutations in `InlineEvidence::append`.
+`Packed.stale_leaf_without_displacement` exhibits the refused overlap and the earlier cut that still needs a cursor.
+`Packed.Replacement.indexed` joins reload, the range splice and delivery policy after a correction suffix, retaining masked rows independently at a held cut.
+`Cursor::index` supplies the latest view to `Index::cover` for range replay only when the store-wide boundary permits it.
+`Packed.winner_occurrence` derives the first selected reverse match from the reduction in `require_creations`.
+`Packed.duplicate_hold_distinguishes` separates the residual edit ordinal from the block image in `retained_samples`.
+`checkpoint_index_skips_masked_slots_without_losing_hold_occurrences` compares checkpoint replay and scan across expiry, staging, rewind and purge.
 `Packed.Replacement.residual` uses Logkeeper's guarded residual after every ordered prefix, and `redeemed` separately requires the loaded body and both fence observations.
 `sealed_hold_distinguishes` rules out replacing hold history by the visible inventory.
 `repeated_run_splits_keep_capture_order_and_guard_dependencies` compares held copies, retained feed ordinals, native recording and replay.
