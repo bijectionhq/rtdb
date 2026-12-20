@@ -352,6 +352,18 @@ def check_case_list(cases):
     print(f"{len(observed)} registered Lean cases include the {len(expected)} retained original cases")
 
 
+def package_lean_path(lean):
+    """Build the pinned imports before Lean checks disposable source copies."""
+    package = ROOT / "verification/rtdb"
+    lake = Path(lean).with_name("lake")
+    env = os.environ.copy()
+    env.pop("LEAN_PATH", None)
+    subprocess.run([lake, "build", "RTDB"], cwd=package, env=env, check=True)
+    return subprocess.check_output(
+        [lake, "env", "printenv", "LEAN_PATH"], cwd=package, env=env, text=True,
+    ).strip()
+
+
 def verify_lean_case(args, scratch, case):
     name = case["name"]
     directory = scratch / case.get("directory", name)
@@ -359,9 +371,10 @@ def verify_lean_case(args, scratch, case):
         clone_file(Path(file), directory)
     for mutation in case.get("mutations", []):
         replace_once(directory / mutation["file"], mutation["find"], mutation["replace"])
-    env = None
-    if "lean_path" in case:
-        env = os.environ | {"LEAN_PATH": str(scratch / case["lean_path"])}
+    # A study that builds its own imports must never fall back to the
+    # unmodified package if one of its scratch modules is missing.
+    imports = str(scratch / case["lean_path"]) if "lean_path" in case else args.package_path
+    env = os.environ | {"LEAN_PATH": imports}
     command = [args.lean, *case["args"]]
     expect = case["expect"]
     stdout_contains = expect.get("stdout_contains")
@@ -516,6 +529,7 @@ def main():
         setattr(args, name, str(executable))
         with executable.open("rb") as handle:
             tools[name] = {"path": str(executable), "sha256": hashlib.file_digest(handle, "sha256").hexdigest()}
+    args.package_path = package_lean_path(args.lean)
     args.verus_env = os.environ | {"VERUS_Z3_PATH": args.z3}
     (args.evidence / "run.json").write_text(json.dumps({
         "revision": args.revision,
@@ -526,7 +540,12 @@ def main():
         Path(__file__).resolve(),
         ROOT / "verification/native_cases.py",
         ROOT / "verification/cases/original-list.txt",
+        ROOT / "verification/rtdb/lean-toolchain",
+        ROOT / "verification/rtdb/lakefile.lean",
+        ROOT / "verification/rtdb/lake-manifest.json",
+        ROOT / "verification/rtdb/RTDB.lean",
     }
+    source_paths.update((ROOT / "verification/rtdb/RTDB").rglob("*.lean"))
     source_paths.update((ROOT / "verification/cases").glob("*.json"))
     source_paths.update(ROOT / relative for case in cases for relative in case["files"])
     for manifest in (ROOT / "verification/verus").glob("*/area.json"):
