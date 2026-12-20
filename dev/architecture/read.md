@@ -430,6 +430,12 @@ Rows, counts and groups without a signed data plan capture a row-history depende
 The registry dependencies retain their ordered intervals and fixed valid windows.
 This route is advertised as `typed.place-set-row-witness`.
 The feed tracks the applied activity examined for witnesses independently of its row cursor, including when a row page stops inside a commit.
+The minimum stable premise in the feed's existing deadline index also wakes the applied wait when the ordered cut crosses it, even on a disjoint write.
+The candidate prefix ends at the later of ordered time and the keeper lower bound, or ordered time alone when the keeper is unavailable.
+The separate node wake only requests another judgment.
+Router activations and calibrations retain their origin until candidate selection.
+The table definition posting records whether each owner depends on routing, so an exact vector watch can share its place with a routed watch without inheriting its calibration dependency.
+A range correction still needs both signs under the original scope because an outside candidate can enter or a formerly visible candidate can disappear.
 A registry-only commit can wake a positioned interest without a matching row event.
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.

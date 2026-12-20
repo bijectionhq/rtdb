@@ -195,7 +195,7 @@ impl FeedPort {
             };
             let now = clock.stamp(cut.system_time);
             let activity = self.opened.attachment().adapter_witness_activity(head, after).await;
-            for (id, witness, scope) in interests.witness_candidates(&activity, clock.judged(), wall) {
+            for (id, witness, scope) in interests.witness_candidates(&activity, cut.system_time, clock.judged(), wall) {
                 let report = ReadReport::default();
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
                     Ok((LiveWitness::Invalidated { at }, dependency)) => {
@@ -467,7 +467,7 @@ impl ChangeFeedPort for FeedPort {
         let watch = read.interests.applied_watch();
         let through = read.open.through.into_iter().chain(read.drain_through).min();
         match self.opened.attachment().adapter_wait_applied(
-            read.after, witnessed, through, watch, family, &self.opened.cancellation,
+            read.after, witnessed, through, read.interests.next_witness_premise(), watch, family, &self.opened.cancellation,
         ).await.map_err(|error| refusal_of(&error))? {
             FeedAdvance::Applied => Ok(()),
             FeedAdvance::FamilyMaskAdvanced => Err(Reason::IncompleteHistory(proto::Empty {})),

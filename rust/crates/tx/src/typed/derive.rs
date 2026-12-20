@@ -2042,6 +2042,33 @@ mod tests {
     }
 
     #[test]
+    fn a_rank_correction_or_label_grant_can_enter_an_empty_prefix_and_leave_again() {
+        use rtdb_index_witness::{footprint::{Effect, Use}, witness::DerivedFootprint};
+
+        let mut defined = parts();
+        defined.def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+        let section = section_key(&defined.def, "by_part", 0).unwrap();
+        let boundary = |part: &[u8]| ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap().0;
+        let footprint = DerivedFootprint::ranges(section, vec![(boundary(b"a"), boundary(b"c"))]);
+        let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let labels = BTreeSet::from([b"open".to_vec()]);
+        let image = |version, part: &[u8], label: &[u8]| {
+            let mut item = row(b"same", part);
+            item.columns.insert("label".into(), Value::Binary(label.to_vec()));
+            put(1, version, &item)
+        };
+        for (part, label) in [(b"c", b"open"), (b"b", b"shut")] {
+            let changes = witness_commits(
+                &defined, 0, vec![image(3, part, label), image(2, b"b", b"open"), image(1, part, label)],
+                at, None, RowAccess::Labels(&labels), Some("label"), &footprint,
+            ).unwrap();
+            let mut matcher = footprint.matcher(Use::Live);
+            assert_eq!(matcher.commit(&changes[&2], |_, _| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&changes[&3], |_, _| true, |_| true), Effect::Recheck);
+        }
+    }
+
+    #[test]
     fn ordered_witnesses_match_committed_valid_slices_at_the_selected_instant() {
         use rtdb_typed::filter::ValidSelect;
         use rtdb_index_witness::witness::DerivedFootprint;

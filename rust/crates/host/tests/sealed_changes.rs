@@ -671,8 +671,12 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
         .await.unwrap();
     let watch = rtdb_database::read_progress::FeedWatch::default();
+    let reached = attachment.placed().adapter_wait_applied(
+        stale.cut().basis.position(), None, None, Some(stale.cut().system_time), &watch, None, &cancellation,
+    ).await.unwrap();
+    assert!(matches!(reached, FeedAdvance::Applied));
     let advanced = attachment.placed().adapter_wait_applied(
-        stale.cut().basis.position(), None, None, &watch, Some(&feed), &cancellation,
+        stale.cut().basis.position(), None, None, Some(stale.cut().system_time), &watch, Some(&feed), &cancellation,
     ).await.unwrap();
     assert!(matches!(advanced, FeedAdvance::FamilyMaskAdvanced));
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));

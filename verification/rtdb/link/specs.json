@@ -237,6 +237,7 @@
   },
   "witness_selection": {
     "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs": {
+      "deadline_selected_spec": "RTDB.Read.Changes.judgmentStamp",
       "premise_selected_spec": "Logkeeper.WitnessedTime.Witness.passed"
     }
   },

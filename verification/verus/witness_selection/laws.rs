@@ -1,7 +1,20 @@
-use crate::production::premise_selected;
+use crate::production::{deadline_selected, premise_selected};
 use vstd::prelude::*;
 
 verus! {
+
+pub fn ordered_progress_without_a_keeper(ordered: i64, premise: i64) {
+    let selected = deadline_selected(ordered, None, premise);
+    assert(selected == (premise <= ordered));
+}
+
+pub fn selection_is_a_prefix(ordered: i64, lower: Option<i64>, first: i64, later: i64)
+    requires first <= later,
+{
+    let earlier = deadline_selected(ordered, lower, first);
+    let selected = deadline_selected(ordered, lower, later);
+    assert(selected ==> earlier);
+}
 
 // LAW T6: no keeper answer selects no premise; the node clock never stands in for it.
 pub fn silence_selects_nothing(premise: i64) {

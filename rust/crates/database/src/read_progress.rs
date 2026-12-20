@@ -234,6 +234,10 @@ pub(crate) struct AppliedFeedWatch<'a> {
 impl AppliedFeedWatch<'_> {
     pub(crate) fn watches_router(&self) -> bool { !self.watch.router_tables.is_empty() }
 
+    pub(crate) fn observes_router(&self, table: &TableRef, place: Iid) -> bool {
+        self.watch.watches_router_table(table) && self.observes(table, Some(place))
+    }
+
     pub(crate) fn observes(&self, table: &rtdb_value::id::TableRef, place: Option<rtdb_value::id::Iid>) -> bool {
         self.watch.tables.get(table).is_some_and(|places| places.observes(self.keys, table, place))
     }
@@ -290,6 +294,7 @@ fn activity_uncertain(head: &HeadState, after: u64) -> bool {
 pub enum FeedTouch {
     Table(rtdb_value::id::TableRef),
     Place(rtdb_value::id::TableRef, rtdb_value::id::Iid),
+    Router(TableRef, Iid),
 }
 
 #[derive(Default)]
@@ -459,6 +464,13 @@ fn withdrawal_preserves_shadowed_shared_and_translated_postings() {
     let mut watch = FeedWatch::default();
     watch.place(table.clone(), b"home", Register);
     assert!(sees(&watch, home));
+    let routed = |watch: &FeedWatch| AppliedFeedWatch { watch, keys: &keys }.observes_router(&table, home);
+    watch.router_table(TableRef::new("app", "other"), Register);
+    assert!(!routed(&watch));
+    watch.router_table(table.clone(), Register);
+    assert!(routed(&watch));
+    watch.router_table(table.clone(), Withdraw);
+    assert!(!routed(&watch) && sees(&watch, home));
     watch.whole(table.clone(), Register);
     watch.place(table.clone(), b"away", Register);
     watch.place(table.clone(), b"home", Register);

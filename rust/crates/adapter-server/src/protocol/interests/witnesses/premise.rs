@@ -1,5 +1,5 @@
-//! Which stable witness premises a hosted feed judges in a round: exactly those the keeper-witnessed lower bound has
-//! passed (X-7). The node clock never selects a premise; it only schedules the next round.
+//! Ordered cuts and keeper lower bounds independently reach stable witness deadlines.
+//! Only the keeper component answers the physical time question (X-7).
 //!
 //! Lean: `Logkeeper.WitnessedTime.Witness.passed` on a floor-only witness (RTDB Link area `witness_selection`).
 //! Bijection proves this selection is the `Past` verdict of its one judgement
@@ -12,6 +12,13 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+pub open spec fn deadline_selected_spec(ordered: i64, lower: Option<i64>, premise: i64) -> bool {
+    match lower {
+        Some(lo) => premise <= ordered || premise <= lo,
+        None => premise <= ordered,
+    }
+}
 
 pub open spec fn premise_selected_spec(lower: Option<i64>, premise: i64) -> bool {
     match lower {
@@ -29,6 +36,12 @@ pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {
         Some(lo) => premise <= lo,
         None => false,
     }
+}
+
+/// Select the same prefix the held cut's non-folding judgment stamp reaches.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == deadline_selected_spec(ordered, lower, premise)))]
+pub fn deadline_selected(ordered: i64, lower: Option<i64>, premise: i64) -> bool {
+    premise <= ordered || premise_selected(lower, premise)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

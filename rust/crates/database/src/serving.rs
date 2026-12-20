@@ -1744,7 +1744,7 @@ impl HostedDatabase {
                         let keys = head.snapshot().lineage_keys();
                         for (table, place) in places {
                             let place = keys.change_place(&table, &place);
-                            activity.record(FeedTouch::Place(table, place));
+                            activity.record(FeedTouch::Router(table, place));
                         }
                     }
                     Err(_) => activity.require_judgment(),
@@ -1810,7 +1810,7 @@ impl HostedDatabase {
 
     /// Waits for a watched applied touch, a progress boundary, or a new ancestor mask.
     pub async fn adapter_wait_applied(
-        &self, observed: u64, witnessed: Option<u64>, through: Option<u64>, watch: &FeedWatch,
+        &self, observed: u64, witnessed: Option<u64>, through: Option<u64>, next_premise: Option<Timestamp>, watch: &FeedWatch,
         family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
     ) -> Result<FeedAdvance> {
         cancellation.run_until_cancelled(async {
@@ -1827,6 +1827,10 @@ impl HostedDatabase {
                 let head = self.current_head().await?;
                 let local = head.cut().basis.position();
                 let fold = head.state();
+                // An unrelated commit can cross a stable witness deadline before its node-clock wake.
+                if next_premise.is_some_and(|at| at <= head.cut().system_time) {
+                    return Ok(FeedAdvance::Applied);
+                }
                 if local > observed && (
                     control_progress || through.is_some_and(|through| local >= through)
                         || head.raised_floor().is_some_and(|floor| observed < floor.position)
@@ -1850,7 +1854,7 @@ impl HostedDatabase {
             return false;
         }
         self.feed_router_places(head, after, through).await.map_or(true, |places| places.into_iter().any(|(table, place)| {
-            watch.observes(&table, Some(head.snapshot().lineage_keys().change_place(&table, &place)))
+            watch.observes_router(&table, head.snapshot().lineage_keys().change_place(&table, &place))
         }))
     }
 

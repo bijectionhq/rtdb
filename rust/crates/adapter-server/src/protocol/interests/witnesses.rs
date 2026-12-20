@@ -18,11 +18,11 @@ mod premise;
 pub struct WatchedWitness {
     pub interest: WitnessInterest,
     dependencies: BTreeMap<TableRef, Places>,
-    router_tables: BTreeSet<TableRef>,
 }
 
 #[derive(Default)]
 struct Places {
+    router: bool,
     whole: bool,
     exact: BTreeSet<Iid>,
 }
@@ -44,7 +44,7 @@ impl WatchedWitness {
     fn amend_watch(&self, watch: &mut FeedWatch, change: WatchChange) {
         for (table, places) in &self.dependencies {
             watch.witness_table(table.clone(), change);
-            if self.router_tables.contains(table) { watch.router_table(table.clone(), change); }
+            if places.router { watch.router_table(table.clone(), change); }
             if places.whole { watch.whole(table.clone(), change); }
             for &place in &places.exact { watch.place_digest(table.clone(), place, change); }
         }
@@ -94,8 +94,10 @@ impl WatchedWitness {
                 dependencies.entry(section.table.clone()).or_default().include(keys, &section.table, None);
             }
         }
-        let router_tables = footprint.router_sections().map(|section| section.table.clone()).collect();
-        Self { interest, dependencies, router_tables }
+        for section in footprint.router_sections() {
+            dependencies.entry(section.table.clone()).or_default().router = true;
+        }
+        Self { interest, dependencies }
     }
 }
 
@@ -103,7 +105,8 @@ impl WatchedWitness {
 /// selects its place and the table-wide witnesses. An unlocated address selects the whole table.
 #[derive(Default)]
 struct TableWitnesses {
-    all: BTreeSet<InterestId>,
+    // Definition posting, with each owner's router dependency on this table.
+    all: BTreeMap<InterestId, bool>,
     whole: BTreeSet<InterestId>,
     places: HashMap<Iid, BTreeSet<InterestId>>,
 }
@@ -123,7 +126,7 @@ impl Witnesses {
         self.fresh.insert(id);
         for (table, places) in &witness.dependencies {
             let watchers = self.tables.entry(table.clone()).or_default();
-            watchers.all.insert(id);
+            watchers.all.insert(id, places.router);
             if places.whole { watchers.whole.insert(id); }
             for &place in &places.exact {
                 watchers.places.entry(place).or_default().insert(id);
@@ -154,22 +157,34 @@ impl Witnesses {
     pub(super) fn is_empty(&self) -> bool { self.live.is_empty() }
 
     /// The witnesses a page must judge: fresh ones, those its activity touched, every one whose premise the keeper
-    /// lower bound `judged` has passed, and every one whose wake the node clock `woken` has passed. The node clock only
-    /// selects for rescheduling: the judgment itself is made at `judged`, or at the cut when no keeper answered.
-    pub(super) fn candidates(&self, activity: &FeedActivity, judged: Option<Timestamp>, woken: WallTime) -> BTreeSet<InterestId> {
+    /// lower bound `judged` or the ordered cut has passed, and every one whose wake the node clock `woken` has passed. The node clock only
+    /// selects for rescheduling: the judgment uses the later of ordered time and the keeper bound.
+    pub(super) fn candidates(&self, activity: &FeedActivity, ordered: Timestamp, judged: Option<Timestamp>, woken: WallTime) -> BTreeSet<InterestId> {
         if activity.is_uncertain() { return self.live.clone(); }
         let mut ids = self.fresh.clone();
-        self.rechecks.due(judged, woken, &mut ids);
+        self.rechecks.due(ordered, judged, woken, &mut ids);
         // A definition touch already selects every place in that table.
         // Each other table pays for its whole-table posting only once.
         let mut all = BTreeSet::new();
         let mut whole = BTreeSet::new();
+        let mut routed = BTreeSet::new();
         for touch in activity.touches() {
             match touch {
                 FeedTouch::Table(table) => {
                     if let Some(watchers) = self.tables.get(table) {
                         all.insert(table);
-                        ids.extend(&watchers.all);
+                        ids.extend(watchers.all.keys().copied());
+                    }
+                }
+                FeedTouch::Router(table, place) => {
+                    if all.contains(table) { continue; }
+                    let Some(watchers) = self.tables.get(table) else { continue; };
+                    let depends = |id: &&InterestId| watchers.all.get(*id) == Some(&true);
+                    if !whole.contains(table) && routed.insert(table) {
+                        ids.extend(watchers.whole.iter().filter(depends).copied());
+                    }
+                    if let Some(matches) = watchers.places.get(place) {
+                        ids.extend(matches.iter().filter(depends).copied());
                     }
                 }
                 FeedTouch::Place(table, place) => {
@@ -189,6 +204,10 @@ impl Witnesses {
         if self.live.contains(&id) && let Some(recheck) = recheck {
             self.rechecks.insert(id, recheck);
         }
+    }
+
+    pub(super) fn next_premise(&self) -> Option<Timestamp> {
+        self.rechecks.by_premise.first().map(|&(at, _)| at)
     }
 
     /// The node-clock instant at which the feed next asks the keepers whether a premise has passed.
@@ -228,12 +247,14 @@ impl Rechecks {
 
     fn next_wake(&self) -> Option<WallTime> { self.by_wake.first().map(|&(at, _)| at) }
 
-    /// The premises a keeper lower bound has passed, which must be judged, and the wakes the node clock has passed,
+    /// The premises ordered time or a keeper lower bound has passed, which must be judged, and the wakes the node clock has passed,
     /// which must be rescheduled.
-    fn due(&self, judged: Option<Timestamp>, woken: WallTime, ids: &mut BTreeSet<InterestId>) {
-        // `premise_selected` is monotone in the premise, so the selected premises are a prefix of the premise order.
+    fn due(&self, ordered: Timestamp, judged: Option<Timestamp>, woken: WallTime, ids: &mut BTreeSet<InterestId>) {
+        // `deadline_selected` is monotone in the premise, so the selected premises are a prefix of the premise order.
         let lower = judged.map(|lower| lower.0);
-        ids.extend(self.by_premise.iter().take_while(|&&(premise, _)| premise::premise_selected(lower, premise.0)).map(|&(_, id)| id));
+        ids.extend(self.by_premise.iter().take_while(|&&(premise, _)| {
+            premise::deadline_selected(ordered.0, lower, premise.0)
+        }).map(|&(_, id)| id));
         ids.extend(self.by_wake.iter().take_while(|&&(wake, _)| wake <= woken).map(|&(_, id)| id));
     }
 }
@@ -282,11 +303,11 @@ mod tests {
 
         let mut page = FeedActivity::default();
         page.record(FeedTouch::Place(data.clone(), keys.change_place(&data, b"home")));
-        assert_eq!(witnesses.candidates(&page, None, WallTime::from_micros(20)), BTreeSet::from([1]));
+        assert_eq!(witnesses.candidates(&page, Timestamp(10), None, WallTime::from_micros(20)), BTreeSet::from([1]));
 
         let mut membership = FeedActivity::default();
         membership.record(FeedTouch::Place(registry.clone(), keys.change_place(&registry, b"roster")));
-        assert_eq!(witnesses.candidates(&membership, None, WallTime::from_micros(20)), BTreeSet::from([1]));
+        assert_eq!(witnesses.candidates(&membership, Timestamp(10), None, WallTime::from_micros(20)), BTreeSet::from([1]));
     }
 
     #[test]
@@ -308,11 +329,11 @@ mod tests {
             page.record(FeedTouch::Place(data.clone(), keys.change_place(&data, place)));
         }
         let now = WallTime::from_micros(20);
-        assert_eq!(witnesses.candidates(&page, None, now), BTreeSet::from([1, 2, 3, 5]));
+        assert_eq!(witnesses.candidates(&page, Timestamp(10), None, now), BTreeSet::from([1, 2, 3, 5]));
         witnesses.remove(1, &wide, &mut watch);
-        assert_eq!(witnesses.candidates(&page, None, now), BTreeSet::from([2, 3, 5]));
+        assert_eq!(witnesses.candidates(&page, Timestamp(10), None, now), BTreeSet::from([2, 3, 5]));
         page.record(FeedTouch::Table(data));
-        assert_eq!(witnesses.candidates(&page, None, now), BTreeSet::from([2, 3, 4, 5]));
+        assert_eq!(witnesses.candidates(&page, Timestamp(10), None, now), BTreeSet::from([2, 3, 4, 5]));
     }
 
     #[test]
@@ -332,17 +353,21 @@ mod tests {
         witnesses.remove(10, &witness, &mut watch);
         assert_eq!(witnesses.next_wake(), Some(WallTime::from_micros(45)));
         let idle = FeedActivity::default();
-        assert!(witnesses.candidates(&idle, None, WallTime::from_micros(44)).is_empty());
-        assert_eq!(witnesses.candidates(&idle, Some(Timestamp(35)), WallTime::from_micros(44)), BTreeSet::from([8]),
+        assert!(witnesses.candidates(&idle, Timestamp(10), None, WallTime::from_micros(44)).is_empty());
+        assert_eq!(witnesses.candidates(&idle, Timestamp(10), Some(Timestamp(35)), WallTime::from_micros(44)), BTreeSet::from([8]),
             "a premise the keeper bound passed is judged although the node clock has not reached its wake");
-        assert_eq!(witnesses.candidates(&idle, None, WallTime::from_micros(50)), BTreeSet::from([7]),
+        assert_eq!(witnesses.candidates(&idle, Timestamp(10), None, WallTime::from_micros(50)), BTreeSet::from([7]),
             "a passed wake with no keeper answer is rescheduled, judged at the cut");
-        assert_eq!(witnesses.candidates(&idle, Some(Timestamp(45)), WallTime::from_micros(46)), BTreeSet::from([7, 8]));
+        assert_eq!(witnesses.candidates(&idle, Timestamp(10), Some(Timestamp(45)), WallTime::from_micros(46)), BTreeSet::from([7, 8]));
+        assert_eq!(witnesses.next_premise(), Some(Timestamp(30)));
+        assert_eq!(witnesses.candidates(&idle, Timestamp(30), None, WallTime::from_micros(0)), BTreeSet::from([8]));
+        assert_eq!(witnesses.candidates(&idle, Timestamp(40), Some(Timestamp(35)), WallTime::from_micros(0)), BTreeSet::from([8]));
         witnesses.observed(7, None);
         witnesses.observed(8, None);
+        assert_eq!(witnesses.next_premise(), Some(Timestamp(70)));
         assert_eq!(witnesses.next_wake(), Some(WallTime::from_micros(70)));
-        assert!(witnesses.candidates(&idle, Some(Timestamp(69)), WallTime::from_micros(69)).is_empty());
-        assert_eq!(witnesses.candidates(&idle, Some(Timestamp(70)), WallTime::from_micros(0)), BTreeSet::from([9]));
+        assert!(witnesses.candidates(&idle, Timestamp(10), Some(Timestamp(69)), WallTime::from_micros(69)).is_empty());
+        assert_eq!(witnesses.candidates(&idle, Timestamp(10), Some(Timestamp(70)), WallTime::from_micros(0)), BTreeSet::from([9]));
     }
 
     #[test]
@@ -371,11 +396,21 @@ mod tests {
         witnesses.remove(3, &approx_witness, &mut watch);
         assert!(watch.watches_router_table(&approx_table));
 
-        // Calibration activity routed to (approx_table, home) selects the approximate vector watcher.
+        let same_table = SectionKey { table: approx_table.clone(), identity: [2; 32], generation: 1 };
+        let exact = witnessed(&keys, "approx_vecs", b"home", DerivedFootprint::exact_vector_ranges(
+            same_table, vec![prefix_range(ordered_place(b"home"))],
+        ));
+        witnesses.insert(4, &exact, &mut watch);
+        witnesses.observed(4, None);
         let mut calibration = FeedActivity::default();
+        calibration.record(FeedTouch::Router(approx_table.clone(), keys.change_place(&approx_table, b"away")));
+        assert!(witnesses.candidates(&calibration, Timestamp(10), None, WallTime::from_micros(20)).is_empty());
+        calibration.record(FeedTouch::Router(approx_table.clone(), keys.change_place(&approx_table, b"home")));
+        assert_eq!(witnesses.candidates(&calibration, Timestamp(10), None, WallTime::from_micros(20)), BTreeSet::from([2]));
         calibration.record(FeedTouch::Place(approx_table.clone(), keys.change_place(&approx_table, b"home")));
-        assert_eq!(witnesses.candidates(&calibration, None, WallTime::from_micros(20)), BTreeSet::from([2]));
+        assert_eq!(witnesses.candidates(&calibration, Timestamp(10), None, WallTime::from_micros(20)), BTreeSet::from([2, 4]));
         witnesses.remove(2, &approx_witness, &mut watch);
+        assert_eq!(witnesses.candidates(&calibration, Timestamp(10), None, WallTime::from_micros(20)), BTreeSet::from([4]));
         assert!(!watch.watches_router_table(&approx_table));
     }
 }

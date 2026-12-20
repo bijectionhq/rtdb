@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "an applied ordered deadline wakes before skipping a disjoint window": "(?s)pub async fn adapter_wait_applied.*?next_premise\\.is_some_and\\(\\|at\\| at <= head\\.cut\\(\\)\\.system_time\\) \\{\\s*return Ok\\(FeedAdvance::Applied\\);.*?scanned = scanned\\.max\\(local\\);",
+        "the activity producer preserves router origin and refuses to skip uncertainty": "(?s)match self\\.feed_router_places.*?activity\\.record\\(FeedTouch::Router\\(table, place\\)\\);.*?Err\\(_\\) => activity\\.require_judgment\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/interests/witnesses.rs"
+      ],
+      "require": {
+        "router postings select their own owners before ordinary place matching": "(?s)watchers\\.all\\.insert\\(id, places\\.router\\);.*?FeedTouch::Router\\(table, place\\) =>.*?watchers\\.all\\.get\\(\\*id\\) == Some\\(&true\\).*?watchers\\.whole\\.iter\\(\\)\\.filter\\(depends\\).*?matches\\.iter\\(\\)\\.filter\\(depends\\).*?FeedTouch::Place\\(table, place\\) =>.*?ids\\.extend\\(matches\\);",
+        "stable deadlines use the ordered and keeper prefix independently of wake scheduling": "(?s)by_premise\\.iter\\(\\)\\.take_while.*?premise::deadline_selected\\(ordered\\.0, lower, premise\\.0\\).*?by_wake\\.iter\\(\\)\\.take_while"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-api/src/typed/changes.rs"
       ],
       "require": {

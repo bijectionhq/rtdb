@@ -189,6 +189,53 @@ theorem ranged_withdrawal (left right : List Nat) (owner : Nat) (explicit : Nat 
       left.filter explicit ++ (if explicit owner then [owner] else []) ++ right.filter explicit := by
   cases h : explicit owner <;> simp [List.filter_append, h]
 
+/-- The non-folding stamp used by the hosted judge. A missing keeper
+answer leaves the ordered cut intact. -/
+def judgmentStamp (ordered : Int) : Option Int → Int
+  | none => ordered
+  | some lower => max lower ordered
+
+theorem deadline_selection (ordered premise : Int) (lower : Option Int) :
+    premise ≤ judgmentStamp ordered lower ↔
+      premise ≤ ordered ∨ ∃ bound, lower = some bound ∧ premise ≤ bound := by
+  cases lower with
+  | none => simp [judgmentStamp]
+  | some bound => simp [judgmentStamp] <;> omega
+
+/-- The first entry in the premise index suffices for the applied wait.
+The row cursor and the node wake need not have advanced. -/
+theorem ordered_wake (ordered first : Int) (rest : List Int)
+    (earliest : ∀ p ∈ rest, first ≤ p) :
+    first ≤ ordered ↔ ∃ p ∈ first :: rest, p ≤ judgmentStamp ordered none := by
+  constructor
+  · intro h
+    exact ⟨first, by simp, h⟩
+  · rintro ⟨p, member, due⟩
+    rcases List.mem_cons.mp member with same | tail
+    · subst p
+      exact due
+    · exact Int.le_trans (earliest p tail) due
+
+theorem deadline_without_touch :
+    judgmentStamp 9 none < 10 ∧ 10 ≤ judgmentStamp 10 none := by decide
+
+/-- Selection for one table and place after a complete activity window.
+A router posting contributes only on behalf of its own registration. -/
+def posted (data router : Bool) (depends : Nat → Bool) (owners : List Nat) : List Nat :=
+  owners.filter fun id => data || (router && depends id)
+
+theorem router_candidates (owners : List Nat) (depends : Nat → Bool) (id : Nat) :
+    id ∈ posted false true depends owners ↔ id ∈ owners ∧ depends id = true := by
+  simp [posted]
+
+theorem correction_dominates_router (owners : List Nat) (depends : Nat → Bool) (router : Bool) :
+    posted true router depends owners = owners := by
+  simp [posted]
+
+theorem router_only_distinguishes_equal_pages :
+    posted false true (· == 2) [1, 2] = [2] ∧ posted true true (· == 2) [1, 2] = [1, 2] := by
+  decide
+
 theorem partial_delivery_excludes_last (last : Nat) (positive : 0 < last) :
     ∀ version : Nat, version ≤ last - 1 ↔ version < last := by
   intro version

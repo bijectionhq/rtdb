@@ -1353,12 +1353,16 @@ entity TypedChangeFeed {
     -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.
     -- A stable judgment names the first instant at which time alone can invalidate the witness, its recheck_at; the hosted driver and the embedded engine (`MemoryDatabase::witness_verdict`) name it from the same footprint clock, so an idle feed wakes at its earliest interest recheck_at with no commit.
     -- A clock-due witness is judged at the non-folding stamp max(ordered time, witnessed now): the witnessed clock never advances the ordered time.
-    -- A hosted feed's witnessed now is a fresh keeper witness's lower bound, taken when a stable witness's recheck_at is due, never the node's clock (X-7); with no keeper answer it judges at the cut alone, lapses nothing, and asks again after one second.
+    -- A hosted feed's witnessed now is a fresh keeper witness's lower bound, taken when a stable witness's recheck_at is due, never the node's clock (X-7); with no keeper answer it judges at the cut alone and schedules a retry after one second for a still-due wake.
     -- The hosted feed sleeps on its node clock until it reads recheck_at plus the lead the node clock held over that lower bound, so a premise is rejudged once the keeper bound is expected to reach it.
-    -- The keeper bound alone selects which premises are due: every stable witness whose recheck_at is at or below the bound is judged in that round, whether or not its node-clock wake has arrived.
-    -- The selection is `premise_selected`, Logkeeper's `Witness.passed` on the bound (Link and Verus area `witness_selection`); with no keeper answer it selects nothing.
-    -- The node clock only schedules: a witness whose wake has passed but whose recheck_at the bound has not reached is judged at the bound, stays stable, and is rescheduled under the round's lead.
+    -- An applied cut reaching the earliest recheck_at wakes the feed even if every changed place is disjoint and the node wake is later.
+    -- Selection includes every premise reached by ordered time at the held cut, independently of any keeper round.
+    -- For time beyond the cut the keeper bound alone selects which premises are due: every stable witness whose recheck_at is at or below the bound is judged in that round, whether or not its node-clock wake has arrived.
+    -- The keeper component is `premise_selected`, Logkeeper's `Witness.passed` on the bound (Link and Verus area `witness_selection`); with no keeper answer it selects nothing.
+    -- The node clock only schedules: a witness whose wake has passed but whose recheck_at neither source has reached is judged at the non-folding stamp and rescheduled if stable.
     -- A table-scoped router transition or calibration can select a router-dependent witness without a data-row touch.
+    -- A router-only touch selects the router-dependent owners of that table and place, even when an exact watch shares the same posting.
+    -- A data correction at the same place still selects both owners, including a previously hidden row or an entry crossing a page boundary.
     -- A calibration committed after a router-dependent vector witness invalidates it like an activation, in live and ordered judgments alike, because it changes how many cells an approximate read opens.
     -- Explicitly exact vector reads and label-scoped vector reads never consult a learned router, so their footprints omit router sections and stay quiet on router-only commits.
     -- If the activity window is uncertain the driver judges all live witnesses at the held cut.

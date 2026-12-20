@@ -1,5 +1,5 @@
 {
-  "summary": "A hosted feed judges a stable witness premise exactly when the keeper-witnessed lower bound has passed it; the node clock only schedules.",
+  "summary": "Ordered time and the keeper floor select a prefix of stable deadlines. The node clock only schedules.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -8,6 +8,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::production::deadline_selected": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+    "proof::laws::ordered_progress_without_a_keeper": "verification/verus/witness_selection/laws.rs",
+    "proof::laws::selection_is_a_prefix": "verification/verus/witness_selection/laws.rs",
     "proof::production::premise_selected": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
     "proof::laws::silence_selects_nothing": "verification/verus/witness_selection/laws.rs",
     "proof::laws::a_later_floor_keeps_the_selection": "verification/verus/witness_selection/laws.rs",

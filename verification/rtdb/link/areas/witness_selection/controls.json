@@ -1,5 +1,12 @@
 [
   {
+    "name": "disjoint_cut_misses_deadline",
+    "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+    "find": "None => premise <= ordered,",
+    "replace": "None => premise < ordered,",
+    "theorem": "link_deadline_selected_spec"
+  },
+  {
     "name": "node_clock_ceiling_selects",
     "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
     "find": "pub open spec fn premise_selected_spec(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo,",

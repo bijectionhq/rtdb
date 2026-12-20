@@ -405,13 +405,15 @@ impl<A> InterestIndex<A> {
     /// The node-clock instant at which the feed next asks the keepers whether a witness's premise has passed.
     pub fn next_witness_wake(&self) -> Option<WallTime> { self.witnesses.next_wake() }
 
-    /// The witnesses a page judges. `judged` is the keeper-witnessed lower bound the page judges at, when a keeper
+    pub fn next_witness_premise(&self) -> Option<rtdb_value::timestamp::Timestamp> { self.witnesses.next_premise() }
+
+    /// The witnesses a page judges at the ordered cut. `judged` is the keeper-witnessed lower bound the page judges at, when a keeper
     /// answered; `woken` is the node clock, which selects only witnesses whose recheck must be rescheduled.
     pub fn witness_candidates<'a>(
         &'a self, activity: &rtdb_database::read_progress::FeedActivity,
-        judged: Option<rtdb_value::timestamp::Timestamp>, woken: WallTime,
+        ordered: rtdb_value::timestamp::Timestamp, judged: Option<rtdb_value::timestamp::Timestamp>, woken: WallTime,
     ) -> impl Iterator<Item = (InterestId, &'a rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &'a ReaderScope)> + use<'a, A> {
-        self.witnesses.candidates(activity, judged, woken).into_iter().map(move |id| {
+        self.witnesses.candidates(activity, ordered, judged, woken).into_iter().map(move |id| {
             let registered = &self.interests[&id];
             let Target::Witnessed(witness) = &registered.target else { unreachable!("the witness index names a witness") };
             (id, &witness.interest.evidence, &self.held_admission(registered).scope)
