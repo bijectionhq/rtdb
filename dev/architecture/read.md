@@ -1524,7 +1524,9 @@ A posting with an unresolved origin cannot settle a tied position.
 A byte exclusion inside the spatial work cut resumes at the last delivered hit, while a later exclusion leaves the work cursor intact.
 A nonmatching document can change BM25 scores, so expired or unavailable epoch evidence requires the admitted corpus, including staged replacements.
 The ordered witness does not replace text stability or epoch evidence, spatial settled ranges or vector router dependencies.
-The exact model excludes recall-only answers and assumes correct position encoding, hydration, scoring, byte charges and the early byte frontier.
+Oversized hits and cumulative evictions both call `RankedWindow::tighten_byte_cutoff`.
+For every work cut the retained minimum answers whether any exclusion fell inside, without keeping the exclusion history.
+The exact model excludes recall-only answers and assumes correct position encoding, hydration, scoring, byte charges and individual eviction decisions.
 It establishes no completeness claim about an unpublished object or a missing catalog descriptor.
 
 `Query::fuse_rank_bounded` consumes ordered text and vector windows before combining their projection evidence.

@@ -398,11 +398,50 @@ theorem best_is_prefix (order : Order α) (count : Nat) (xs : List α) :
           (((List.mergeSort_perm xs order.le).cons x).trans (List.mergeSort_perm _ _).symm)
     rw [retainBest, ih, insert_prefix, step]
 
+/-- Newest exclusion first. The list is the event history, never retained
+by the reader. Both oversized admissions and cumulative evictions feed
+the same one-position reduction. -/
+def byteFrontier (order : Order α) : List α → Option α
+  | [] => none
+  | x :: xs =>
+    match byteFrontier order xs with
+    | none => some x
+    | some prior => if order.le prior x then some prior else some x
+
+/-- For every possible spatial stop, the one retained position answers
+whether any byte exclusion requires a continuation inside that stop. -/
+theorem frontier_at_cut (order : Order α) (cut : Option α) (losses : List α) :
+    let within := fun x => cut.all (order.le x)
+    (byteFrontier order losses).any within = losses.any within := by
+  induction losses with
+  | nil => rfl
+  | cons x xs ih =>
+    dsimp only at ih ⊢
+    rw [byteFrontier, List.any_cons, ← ih]
+    cases h : byteFrontier order xs with
+    | none => simp
+    | some prior =>
+      cases cut with
+      | none => cases before : order.le prior x <;> simp [before]
+      | some stop =>
+        cases before : order.le prior x with
+        | true =>
+          cases inside : order.le x stop with
+          | false => simp [before, inside]
+          | true => simp [before, inside, order.trans prior x stop before inside]
+        | false =>
+          have reverse : order.le x prior = true := by
+            simpa [before] using order.total prior x
+          cases inside : order.le prior stop with
+          | false => simp [before, inside]
+          | true => simp [before, inside, order.trans x prior stop reverse inside]
+
 /-- The order-independent count window suffices even for the final
 byte trim and spatial work cursor. The byte frontier is a full position.
 Only positions before that frontier compete for retained image slots. -/
 theorem ranked_eval (order : Order α) (resolved : List α)
-    (image cursor : α → Nat) (fixed limit bytes : Nat) (workCut byteCut : Option α) :
+    (image cursor : α → Nat) (fixed limit bytes : Nat) (workCut : Option α) (losses : List α) :
+    let byteCut := byteFrontier order losses
     let competitive := resolved.filter (fun x => byteCut.all (fun endPos => !order.le endPos x))
     finishRanked order image cursor fixed limit bytes workCut byteCut
         (retainBest order (limit + 1) competitive) =

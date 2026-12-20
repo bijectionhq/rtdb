@@ -604,12 +604,16 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         )
     }
 
-    fn record_byte_cutoff(&mut self, candidate: RankedPosition, budget: &mut impl Admission) {
+    fn tighten_byte_cutoff(&mut self, candidate: RankedPosition) {
         let tighter = self.byte_cutoff.as_ref()
             .is_none_or(|existing| self.compare_positions(&candidate, existing).is_lt());
         if tighter {
             self.byte_cutoff = Some(candidate);
         }
+    }
+
+    fn record_byte_cutoff(&mut self, candidate: RankedPosition, budget: &mut impl Admission) {
+        self.tighten_byte_cutoff(candidate);
         if let Some(cutoff) = &self.byte_cutoff {
             while let Some(worst) = self.best.peek() {
                 if self.compare_positions(&worst.position, cutoff).is_lt() {
@@ -648,11 +652,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             let evicted = self.best.pop().expect("non-empty heap");
             self.kept_page_bytes = self.kept_page_bytes.saturating_sub(evicted.page_bytes);
             budget.release(evicted.bytes);
-            let tighter = self.byte_cutoff.as_ref()
-                .is_none_or(|existing| self.compare_positions(&evicted.position, existing).is_lt());
-            if tighter {
-                self.byte_cutoff = Some(evicted.position);
-            }
+            self.tighten_byte_cutoff(evicted.position);
         }
     }
 
@@ -1153,6 +1153,31 @@ mod tests {
             assert_eq!(window.page_boundary().unwrap().id, b"b");
             let page = window.finish_bounded(None, None, None, 0).unwrap();
             assert_eq!(page.rows[0].0.0.id, b"a");
+            assert_eq!(page.resume.unwrap().position.id, b"a");
+        }
+    }
+
+    #[test]
+    fn oversized_and_cumulative_byte_exclusions_keep_the_earliest_tied_position() {
+        let project = Projection::All;
+        let footprint = ReadFootprint::from(&Predicate {
+            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            valid: crate::filter::ValidSelect::All, filter: None,
+        });
+        for ids in [["d", "b", "a"], ["b", "a", "d"], ["a", "d", "b"]] {
+            let mut window = RankedWindow::new(
+                RankOrder::Descending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 3, footprint.clone(),
+            ).unwrap().with_max_page_bytes(Some(16 << 10));
+            let mut budget = Workspace::unlimited();
+            for id in ids {
+                let mut hit = row("p", id, 0);
+                let bytes = if id == "d" { 32 << 10 } else { 9 << 10 };
+                hit.columns.insert("body".into(), Value::Utf8("x".repeat(bytes)));
+                window.add(&hit, &(), F64(1.0), &mut budget).unwrap();
+            }
+            assert_eq!(window.byte_cutoff.as_ref().unwrap().id, b"b");
+            let page = window.finish_bounded(None, None, None, 0).unwrap();
+            assert_eq!(page.rows.len(), 1);
             assert_eq!(page.resume.unwrap().position.id, b"a");
         }
     }
