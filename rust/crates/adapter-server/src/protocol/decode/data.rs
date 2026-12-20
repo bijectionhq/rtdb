@@ -506,6 +506,12 @@ pub struct DecodedRead {
 }
 
 impl DecodedRead {
+    pub fn records_all_place_series(&self) -> bool {
+        self.record_answers && self.queries.as_ref().is_ok_and(|queries| {
+            queries.iter().any(|query| query.query.is_all_place_series())
+        })
+    }
+
     pub fn strict_scan(&self) -> bool {
         self.queries.as_ref().is_ok_and(|queries| {
             matches!(queries.as_slice(), [query] if query.query.is_strict_scan())
@@ -1642,7 +1648,18 @@ mod tests {
             record_answers: true,
             ..Default::default()
         };
-        assert!(DecodedRead::try_from(&transactional_req).unwrap().record_answers);
+        let mut read = DecodedRead::try_from(&transactional_req).unwrap();
+        assert!(read.record_answers);
+        assert!(!read.records_all_place_series());
+        read.queries.as_mut().unwrap()[0].query.shape = rtdb_typed::query::Shape::InstantSeries {
+            ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
+        };
+        assert!(read.records_all_place_series());
+        read.record_answers = false;
+        assert!(!read.records_all_place_series());
+        read.record_answers = true;
+        read.queries.as_mut().unwrap()[0].query.predicate.places.insert(vec![1]);
+        assert!(!read.records_all_place_series());
 
         let contributors_query = proto::Query {
             predicate: Some(proto::Predicate {

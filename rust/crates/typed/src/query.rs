@@ -317,6 +317,11 @@ impl Query {
 
     pub fn is_describe(&self) -> bool { matches!(self.shape, Shape::Describe) }
 
+    /// Only this all-place selection has a complete native series replay.
+    pub fn is_all_place_series(&self) -> bool {
+        matches!(self.shape, Shape::InstantSeries { .. }) && self.predicate.every_place()
+    }
+
     pub fn is_strict_scan(&self) -> bool { matches!(self.shape, Shape::StrictScan { .. }) }
 
     /// A physical fragment continues its own operator. A row keyset can

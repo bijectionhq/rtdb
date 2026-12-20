@@ -666,6 +666,9 @@ entity TypedRead {
     erased_versions_answered: Integer
     index_seek_answer_digest: String
     place_seek_answer_digest: String
+    -- Only a committed writer can issue a hosted all-place InstantSeries answer.
+    -- Opening the sealed selection for a decision also requires a writer-bound submit.
+    every_place_series_receipts: Integer
     every_place_queries: Integer
     bound_to_current_writer_epoch: Boolean
     unrestricted_read: Boolean
@@ -719,6 +722,10 @@ entity TypedRead {
         -- A sweep or replacement changes the visible version at its own cut.
         -- expired_rows_answered counts expired rows answered with a declared column.
         expired_rows_answered == 0 and erased_versions_answered == 0
+    }
+
+    invariant EveryPlaceSeriesReceiptRequiresWriter {
+        every_place_series_receipts > 0 implies bound_to_current_writer_epoch
     }
 
     invariant EveryPlaceRequiresWriterEpochOrUnrestrictedRead {

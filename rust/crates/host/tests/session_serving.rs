@@ -4983,3 +4983,67 @@ fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
         assert_eq!(projection(&read(None).await.unwrap().0), expected);
     });
 }
+
+#[tokio::test]
+async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_place() {
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_typed::{
+        filter::ValidSelect,
+        instant::{Edit, Op, Sample},
+        model::{ColumnDef, ColumnType},
+        query::Shape,
+        recorded_answer::RecordedAnswer,
+        submit::{Evidence, Mutation, Refusal, SubmitSeal},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = AtomicI64::new(100);
+    let cell = HostedCell::new(Arc::new(move || Timestamp(clock.fetch_add(1, Ordering::SeqCst))));
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.instant_series = true;
+    def.valid_time = true;
+    def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).collect();
+    let defined = submit_typed!(&writer, epoch, 1, vec![Mutation::Define(def)]);
+    assert!(matches!(defined.adapter, Some(Evidence::Applied { .. })));
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), cell.memory.clone());
+    let cancel = CancellationToken::new();
+    let mut query = notes_query(Shape::InstantSeries {
+        ids: [b"tick".to_vec()].into(), prefix: None, limit: 1, after: None,
+    });
+    query.predicate.places.clear();
+    query.predicate.valid = ValidSelect::At(10);
+    assert!(!RecordedAnswer::can_record(&rtdb_typed::query::Query { shape: Shape::Count, ..query.clone() }));
+    let (page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
+        &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
+    let held = page.hold_answer(&driver.read_tokens(), page.recorded_answers[0].as_ref().unwrap()).await.unwrap();
+    let check = |retry, is_writer_bound| {
+        let mut submit = typed_submit(driver.database_id(), retry, Vec::new());
+        submit.guards.push(held.clone().guard());
+        driver.adapter_submit_ordered(epoch, [4; 32], submit, SubmitSeal::ReceiptOnly, None,
+            DecisionVisibility::unrestricted(), Default::default(), None,
+            rtdb_tx::adapter::AdapterSubmitOptions { is_writer_bound, ..Default::default() },
+            Default::default(), None, None, None, &cancel)
+    };
+    let (unbound, _) = check(2, false).await.unwrap();
+    assert!(matches!(unbound.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness))));
+    let (same, _) = check(3, true).await.unwrap();
+    assert!(matches!(same.adapter, Some(Evidence::Validated { .. })));
+    let put = Mutation::InstantSeries(Edit {
+        table: notes(), place: b"new".to_vec(), series_id: b"tick".to_vec(), key_payload: b"tick".to_vec(),
+        label: b"new".to_vec(), op: Op::Put(Sample {
+            at_micros: 10, value: vec![1], label: b"new".to_vec(), units: BTreeSet::new(),
+            expires_micros: None, accepted_micros: None, expires_after_micros: None,
+        }),
+    });
+    let (written, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 4, vec![put]),
+        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
+    let (changed, _) = check(5, true).await.unwrap();
+    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))));
+}

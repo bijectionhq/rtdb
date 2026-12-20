@@ -462,7 +462,8 @@ impl WriterCore {
             .with_permit_provenance(write_admission.map(|admission| admission.provenance))?
             .with_generation_lease(generation_lease)
             .with_binding_adoption(adoption)
-            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
+            // Publish always binds the writer epoch, including a terminal-only publication.
+            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, true).await
             .with_turn(turn);
         pages.finish().await?;
         let resolved = self.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await.map_err(publish_order_failure)?;

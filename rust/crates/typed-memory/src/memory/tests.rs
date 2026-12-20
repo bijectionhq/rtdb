@@ -8735,6 +8735,11 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
 
 #[test]
 fn series_empty_and_partial_answer_guards_cover_transient_phantoms_and_the_next_page() {
+    series_answer_guards(false);
+    series_answer_guards(true);
+}
+
+fn series_answer_guards(every_place: bool) {
     use rtdb_typed::instant::{Edit, Op, Sample};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -8755,6 +8760,9 @@ fn series_empty_and_partial_answer_guards_cover_transient_phantoms_and_the_next_
     let mut query = text();
     query.shape = Shape::InstantSeries { ids: Default::default(), prefix: Some(vec![7]), limit: 1, after: None };
     query.predicate.valid = ValidSelect::Present(1);
+    if every_place {
+        query.predicate.places.clear();
+    }
     let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
         &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
     let check = |db: &mut MemoryDatabase, time, held: AnswerObservation| {

@@ -207,7 +207,7 @@ impl RecordedAnswer {
     }
 
     fn can_record_selection(query: &Query, indexed: bool) -> bool {
-        !query.predicate.every_place() && query.admits_section()
+        (!query.predicate.every_place() || query.is_all_place_series()) && query.admits_section()
             && match &query.shape {
                 Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
                 | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => true,

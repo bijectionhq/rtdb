@@ -627,6 +627,13 @@ impl ReadCall {
 
         let database = self.database_id();
         let at = request.at;
+        // A whole-table series receipt requires a committed writer view,
+        // even for a principal allowed to scan every place.
+        if request.records_all_place_series()
+            && (self.writer_epoch.is_none() || self.database.catalog().is_none() || at == typed_wire::ReadAt::Speculative)
+        {
+            return Err(Reason::Unauthorized(Default::default()).into());
+        }
         let expect_epochs = request.epochs;
         let queries = request.queries?;
         if queries.iter().any(|query| query.query.is_describe()) {
@@ -1222,6 +1229,7 @@ impl WriteCall {
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
         let options = rtdb_tx::adapter::AdapterSubmitOptions {
+            is_writer_bound: self.writer_epoch.is_some(),
             serving_scope: (basis_generation.is_some() || self.writer_epoch.is_some()).then(|| rtdb_tx::adapter::SubmitScope {
                 epoch: writer.epoch.0,
                 pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),

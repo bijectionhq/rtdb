@@ -46,6 +46,8 @@ impl FreshPremises {
 /// Fresh admission, basis and progress of one typed adapter submit.
 #[derive(Default)]
 pub struct AdapterSubmitOptions {
+    /// The caller bound the writer epoch. Speculative generation alone does not grant this authority.
+    pub is_writer_bound: bool,
     pub serving_scope: Option<SubmitScope>,
     pub require_dedicated_turn: bool,
     pub span: bool,

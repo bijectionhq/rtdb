@@ -809,7 +809,7 @@ impl WriterHandle {
             .with_permit_provenance(write_admission.map(|admission| admission.provenance))?
             .with_generation_lease(options.generation_lease.take())
             .with_fence_actor(options.fence_actor.take())
-            .open_adapter_witnesses(database, self.tokens.as_ref(), holds)).await;
+            .open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         let mut probes = ProbeRound::new(descendant_reader);
         loop {

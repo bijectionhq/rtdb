@@ -107,7 +107,7 @@ pub async fn open_adapter_answer(
 /// Open only the guards needed by the ordered round, or every submitted guard for eager admission.
 async fn open_adapter_guards(
     adapter: &mut AdapterSubmission, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-    answers: &dyn AnswerHolds, round: Option<GuardRound>,
+    answers: &dyn AnswerHolds, round: Option<GuardRound>, is_writer_bound: bool,
 ) {
     use rtdb_typed::submit::{Branch, Guard};
     use rtdb_unit_store::crypt::tokens;
@@ -132,7 +132,15 @@ async fn open_adapter_guards(
             Guard::Answer { sealed, recipe } => {
                 let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
                 if !adapter.answers.contains_key(&key) {
-                    let opened = open_adapter_answer(database, keys, answers, sealed, recipe).await;
+                    // Guard::Answer is opaque at wire admission. Recheck the
+                    // authenticated selection before it can enter any deciding arm.
+                    let opened = open_adapter_answer(database, keys, answers, sealed, recipe).await.and_then(|answer| {
+                        use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+                        if answer.query().is_all_place_series() && !is_writer_bound {
+                            return Err(AnswerReadToken::invalid());
+                        }
+                        Ok(answer)
+                    });
                     if let Some(work) = &adapter.work { work.witness_checked(); }
                     adapter.answers.insert(key, opened);
                 }
@@ -239,10 +247,10 @@ impl GuardedWrite {
 
     pub async fn open_adapter_witnesses(
         mut self, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-        answers: &dyn AnswerHolds,
+        answers: &dyn AnswerHolds, is_writer_bound: bool,
     ) -> Self {
         if let Some(adapter) = &mut self.adapter {
-            open_adapter_guards(adapter, database, keys, answers, None).await;
+            open_adapter_guards(adapter, database, keys, answers, None, is_writer_bound).await;
         }
         self
     }

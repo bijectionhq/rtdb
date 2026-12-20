@@ -329,7 +329,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                         super::super::OwnerJudgment::Invalid => WitnessCheck::Invalid,
                         super::super::OwnerJudgment::Checked { first, expiry } => WitnessCheck::Checked { first, expiry },
                     },
-                    Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,
+                    Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
                     _ => WitnessCheck::Invalid,

@@ -53,9 +53,9 @@ fn first_recheck(
 pub(super) fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope,
-    aggregate_page: bool,
+    answer: Option<&RecordedAnswer>,
 ) -> Result<WitnessCheck> {
-    Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, None, aggregate_page)? {
+    Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, None, answer)? {
         None => WitnessCheck::Invalid,
         Some(part) => {
             let expiry = if part.conflict.is_some() { None } else { part.expiry };
@@ -96,7 +96,7 @@ pub(super) fn indexed_guard_selection(
         Err(error) => return Ok(Err(error)),
     };
     let registry_changed = if since.is_some() {
-        match witnessed_changes(view, definitions, &basis.registry, scope, false)? {
+        match witnessed_changes(view, definitions, &basis.registry, scope, None)? {
             WitnessCheck::Checked { first, .. } => first,
             WitnessCheck::Invalid => return Ok(Err(History(ChangeError::Unavailable))),
         }
@@ -206,7 +206,7 @@ pub(super) fn answer_changed(
     let check = match judged {
         Some(super::OwnerJudgment::Invalid) => WitnessCheck::Invalid,
         Some(super::OwnerJudgment::Checked { first, expiry }) => WitnessCheck::Checked { first, expiry },
-        None => witnessed_changes(view, definitions, answer.witness(), scope, answer.is_aggregate_page())?,
+        None => witnessed_changes(view, definitions, answer.witness(), scope, Some(answer))?,
     };
     let WitnessCheck::Checked { first, expiry } = check else { return Ok(WitnessCheck::Invalid); };
     let query = answer.query();
@@ -363,7 +363,7 @@ pub(super) fn answer_changed(
 /// its own, so the cut is judged by the caller's pinned cut ([`judge_witness_parts`]).
 fn witness_part_at(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<OwnsTablePlace<'_>>, aggregate_page: bool,
+    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<OwnsTablePlace<'_>>, answer: Option<&RecordedAnswer>,
 ) -> Result<Option<WitnessPart>> {
     let part = owns.is_some();
     let head = view.cut;
@@ -429,8 +429,10 @@ fn witness_part_at(
         }));
     }
     let predicate = witness.selection().predicate();
-    // Every-place selection requires a separate writer-epoch admission.
-    if predicate.every_place() {
+    // Only the authenticated, writer-bound series answer is reselected
+    // over the whole manifest. A raw witness, live match or shard part
+    // cannot use that admission.
+    if predicate.every_place() && !answer.is_some_and(|answer| answer.query().is_all_place_series()) {
         return Ok(None);
     }
     let table = predicate.table.table_ref();
@@ -512,7 +514,7 @@ fn witness_part_at(
         } else {
             BTreeMap::new()
         };
-        let valid = (!aggregate_page).then_some(predicate.valid);
+        let valid = (!answer.is_some_and(RecordedAnswer::is_aggregate_page)).then_some(predicate.valid);
         let mut commits = crate::typed::derive::witness_commits(defined, generation, histories, at, valid, access, label, witness.footprint())?;
         if let Some(section) = folded_group {
             for entries in commits.values_mut().filter_map(|writes| writes.get_mut(section)) {
@@ -787,7 +789,7 @@ pub async fn witness_part_for_tables(
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, use_as, Some(owns), false)
+            witness_part_at(view, &definitions(view)?, witness, scope, use_as, Some(owns), None)
         })
     }).await?;
     part.ok_or_else(|| {
@@ -888,7 +890,7 @@ pub async fn live_witness(
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, false)
+            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, None)
         })
     }).await?;
     let Some(part) = part else {

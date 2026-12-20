@@ -1243,7 +1243,7 @@ impl DataService {
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let speculative = request.at == ReadAt::Speculative;
         let scoped_exact = request.writer_epoch.is_some() && request.at.exact().is_some();
-        let writer_only = speculative || request.describes;
+        let writer_only = speculative || request.describes || request.records_all_place_series();
         let eligible = !writer_only && (request.at == ReadAt::Head || scoped_exact);
         let (reading, held) = if writer_only {
             let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
