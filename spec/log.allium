@@ -25,6 +25,7 @@
 -- Between calls maintenance precedes append injection. Only a matching segment and sealed record span consume the arm.
 -- The first attempt records ordered commitments even on refusal. Only the disk reports a reached barrier.
 -- A scheduled checkpoint turn requires the current member and may do no publication work.
+-- Polling for a reached append cut preserves the observation until taken, even before a client reply.
 -- Neither observation proves a quorum decision or an application identity.
 -- In-process clients and their disk-backed keeper stores share the selected monotonic and entropy ports.
 -- Fresh media draw feed and owner generations from that source. Reopening reuses the recorded generations.

@@ -57,6 +57,13 @@ impl KeeperSet {
         true
     }
 
+    /// Observe the physical interruption before waiting for a client outcome.
+    /// A matched refusal without I/O leaves this false.
+    pub fn has_append_cut(&self) -> bool {
+        let KeeperBackend::Simulated(sim) = &self.backend else { return false };
+        matches!(&*sim.schedule.lock(), Schedule::Observed(attempt) if attempt.hit.is_some())
+    }
+
     /// Disarm even on a miss, so a later retry cannot satisfy this inquiry.
     pub fn take_append_cut(&self) -> Option<AppendCut> {
         let KeeperBackend::Simulated(sim) = &self.backend else { return None };
