@@ -506,6 +506,8 @@ impl PoolDueWork for NodePoolDueWork {
                     let segment = logkeeper_contract::SegmentId(id.as_u128());
                     if matches!(log.segment_key_state(&log.db, segment).await, rtdb_log::SegmentKeyState::Live) {
                         // Only the writer can reconstruct pre-barrier authority.
+                        #[cfg(feature = "test-support")]
+                        self.databases.collection().observed_live_registration(db.0, segment);
                         arm_member_drops(&self.registers, &self.pool, db, &[DueKind::Maintenance]).await?;
                         break;
                     }
