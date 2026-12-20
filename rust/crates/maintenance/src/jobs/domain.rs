@@ -1237,6 +1237,7 @@ mod tests {
         let jobs = available_jobs_purging(&catalog, &rtdb_fold_persisted::BaseHead, Some(Arc::clone(&erased)),
             None, &hits, behind.reprioritized()).await?;
         let compactor = SegmentCompactor::new(Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic())?;
+        let prior = catalog.clone();
         let mut rewritten = Vec::new();
         for job in jobs.into_iter().filter(|job| job.purge_deadline().is_some()) {
             let rewrite = compactor.execute(&job, &CancellationToken::new()).await?;
@@ -1248,6 +1249,10 @@ mod tests {
         let live = catalog.tries(&table).await?.files().len();
         let (indexed, unindexed) = purge.registered(&catalog, &table);
         assert_eq!((indexed + unindexed, unindexed), (live, 0), "the rewritten inputs are pruned and the outputs indexed by their sets");
+
+        assert_eq!(purge.scan(&prior, &erased, &store, &memory, witnessed).await?, hits);
+        assert_eq!(purge.registered(&catalog, &table), (live, 0));
+        assert!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await?.is_empty());
 
         let mut cleared = LineageErasures::default();
         cleared.close_units([], Timestamp(10 * DAY));

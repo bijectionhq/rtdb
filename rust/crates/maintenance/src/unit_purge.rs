@@ -112,7 +112,7 @@ enum Standing {
 /// evidence of the rest.
 #[derive(Default)]
 struct TableSegments {
-    /// The newest catalog version the table was reconciled at: an older snapshot registers what it reaches and retires nothing.
+    /// The newest catalog version the table was reconciled at: an older snapshot judges misses privately.
     at: Option<Version>,
     files: BTreeMap<ObjectName, Registered>,
     units: UnitSegmentIndex,
@@ -122,7 +122,11 @@ struct TableSegments {
 impl TableSegments {
     /// Whether `file` is registered under evidence its current `descriptor` still carries.
     fn holds(&self, file: &ObjectName, descriptor: &Arc<publication::File>) -> bool {
-        self.files.get(file).is_some_and(|held| Arc::ptr_eq(&held.descriptor, descriptor) || held.descriptor.same_unit_evidence(descriptor))
+        self.files.get(file).is_some_and(|held| Arc::ptr_eq(&held.descriptor, descriptor) || (
+            held.descriptor.same_unit_evidence(descriptor)
+                && (!self.unindexed.contains_key(file) || held.descriptor.unit_filter == descriptor.unit_filter)
+                && held.descriptor.data.as_ref().and_then(|data| data.length) == descriptor.data.as_ref().and_then(|data| data.length)
+        ))
     }
 
     fn register(&mut self, file: ObjectName, descriptor: Arc<publication::File>, bytes: u64, standing: Standing) {
@@ -167,7 +171,12 @@ impl TableSegments {
         }
         for (file, erase_by) in earliest {
             let bytes = self.files.get(&file).map_or(0, |held| held.bytes);
-            hits.insert(file, Hit { rewrite_deadline: policy.rewrite_deadline(erase_by), erase_by, bytes });
+            let hit = Hit { rewrite_deadline: policy.rewrite_deadline(erase_by), erase_by, bytes };
+            hits.entry(file).and_modify(|previous| {
+                previous.bytes = previous.bytes.max(bytes);
+                previous.erase_by = previous.erase_by.min(erase_by);
+                previous.rewrite_deadline = previous.rewrite_deadline.min(hit.rewrite_deadline);
+            }).or_insert(hit);
         }
         Ok(())
     }
@@ -223,24 +232,33 @@ impl UnitPurge {
         Ok(UnitHits(hits))
     }
 
-    /// Reconciles `table`'s index with `catalog` and adds the table's files that hold a `due` unit to `hits`. The sets of the
-    /// files the index does not hold yet are read outside the lock; reconciling and judging happen under it, against the
-    /// files this catalog holds.
+    /// Judge cache hits before releasing the lock. A compaction or cache eviction
+    /// during sidecar I/O can no longer withdraw evidence from this scan.
     async fn scan_table_into(
         &self, catalog: &BoundedCatalog, table: &TableRef, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
         hits: &mut BTreeMap<ObjectName, Hit>,
     ) -> Result<()> {
         let database = catalog.database_id();
         let tries = catalog.tries(table).await?;
-        let live: BTreeSet<ObjectName> = tries.files().iter().map(|file| file.meta.object.name).collect();
-        let unheld: Vec<_> = {
+        let mut live = BTreeSet::new();
+        let mut missing = BTreeSet::new();
+        let mut unheld = Vec::new();
+        {
             let indexes = self.indexes();
             let held = indexes.get(&database).and_then(|tables| tables.get(table));
-            tries.files().iter()
-                .filter(|file| !held.is_some_and(|held| held.holds(&file.meta.object.name, &file.descriptor)))
-                .map(|file| (file.meta.object.name, Arc::clone(&file.descriptor)))
-                .collect()
-        };
+            for file in tries.files() {
+                let name = file.meta.object.name;
+                if held.is_some_and(|segments| segments.holds(&name, &file.descriptor)) {
+                    live.insert(name);
+                } else {
+                    missing.insert(name);
+                    unheld.push((name, Arc::clone(&file.descriptor)));
+                }
+            }
+            if let Some(segments) = held && !live.is_empty() {
+                segments.judge(&live, due, &self.policy, hits)?;
+            }
+        }
         let mut registered = Vec::with_capacity(unheld.len());
         for (file, descriptor) in unheld {
             descriptor.require_held_unit_evidence(table)?;
@@ -257,12 +275,18 @@ impl UnitPurge {
         }
         let mut indexes = self.indexes();
         let segments = indexes.entry(database).or_default().entry(table.clone()).or_default();
-        for (file, descriptor, bytes, standing) in registered { segments.register(file, descriptor, bytes, standing); }
-        if segments.at.is_none_or(|at| at <= catalog.at()) {
+        let mut private = TableSegments::default();
+        let target = if segments.at.is_some_and(|at| at > catalog.at()) {
+            &mut private
+        } else {
+            live.extend(&missing);
             segments.retire_absent(&live);
             segments.at = Some(catalog.at());
-        }
-        segments.judge(&live, due, &self.policy, hits)
+            segments
+        };
+        for (file, descriptor, bytes, standing) in registered { target.register(file, descriptor, bytes, standing); }
+        if !missing.is_empty() { target.judge(&missing, due, &self.policy, hits)?; }
+        Ok(())
     }
 
     /// The number of files `catalog`'s index holds for `table`, indexed and unindexed: what a test of the pass's
@@ -609,6 +633,23 @@ mod tests {
         let mut builder = SegmentUnits::default();
         for &seed in units { builder.observe_unit(unit(seed), &memory).unwrap(); }
         publication::File { unit_filter: Some(builder.finish().unwrap().filter), ..Default::default() }
+    }
+
+    #[test]
+    fn eviction_during_a_miss_cannot_withdraw_a_cached_hit_or_relax_a_shared_deadline() {
+        let mut segments = TableSegments::default();
+        let mut hits = BTreeMap::new();
+        let descriptor = Arc::new(publication::File::default());
+        let due = [(unit(1).0, Timestamp(7 * DAY)), (unit(2).0, Timestamp(9 * DAY))];
+        segments.register(name(1), descriptor.clone(), 20, Standing::Indexed(UnitSet::of_units([unit(1)])));
+        segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits).unwrap();
+        segments.retire_absent(&BTreeSet::new());
+        segments.register(name(2), descriptor.clone(), 10, Standing::Unindexed(FailSafe::Unbounded));
+        segments.judge(&BTreeSet::from([name(2)]), &due, &policy(), &mut hits).unwrap();
+        assert_eq!(hits.len(), 2);
+        segments.register(name(1), descriptor, 15, Standing::Indexed(UnitSet::of_units([unit(2)])));
+        segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits).unwrap();
+        assert_eq!((hits[&name(1)].erase_by, hits[&name(1)].bytes), (Timestamp(7 * DAY), 20));
     }
 
     #[test]

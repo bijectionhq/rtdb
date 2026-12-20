@@ -36,4 +36,25 @@ theorem exact_retirement_matches_provider (selected : ObjectVersion) (publicatio
         atVersion.symm.trans (congrArg ObjectVersion.version same)⟩
     exact ⟨publication, List.mem_filter.mpr ⟨member, decide_eq_true retained⟩, atKey, atVersion⟩
 
+/-- A scan partitions the catalog itself before sidecar I/O.
+    Cached verdicts have already been copied when the shared index can change. -/
+theorem scan_partition {α : Type} (catalog : List α) (held : α → Bool)
+    (due : α → Prop) (file : α) :
+    (file ∈ catalog.filter held ∧ due file) ∨
+      (file ∈ catalog.filter (fun f => !(held f)) ∧ due file) ↔
+      file ∈ catalog ∧ due file := by
+  cases h : held file <;> simp [List.mem_filter, h]
+
+theorem shared_deadline (first second bound : Nat) :
+    min first second ≤ bound ↔ first ≤ bound ∨ second ≤ bound := by
+  omega
+
+/-- Looking up a skipped file again after eviction loses the only hit. -/
+theorem eviction_counterexample :
+    let catalog := [1, 2]
+    let misses := catalog.filter (fun n => n != 1)
+    let afterEviction := ([] : List Nat)
+    1 ∈ catalog ∧ 1 ∉ afterEviction ++ misses := by
+  decide
+
 end RTDB.Reclaim.PhysicalRetirement
