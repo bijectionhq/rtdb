@@ -186,7 +186,7 @@ fn frozen_fence_families_keep_their_descriptor_ids() {
 fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     let units = BTreeSet::from([b"subject-unit".to_vec(), b"tenant-unit".to_vec()]);
     let expected_key = test_key(&[4; 16]);
-    let row = stored(expected_key.as_bytes()).row(Some([1; 32]), &units).unwrap();
+    let row = stored(expected_key.as_bytes()).row(&units).unwrap();
     let id = row.id();
     assert_eq!(id, receipt_id(Some([1; 32]), expected_key.as_bytes()));
     let cells = row.cells();
@@ -200,6 +200,31 @@ fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     assert_eq!(crate::erased_units::row_units(cells.get(RECEIPT_UNITS)), units.iter().cloned().collect::<Vec<_>>(),
         "the receipt row attaches the units it depends on, so the family mask redacts it");
     assert_eq!(ReceiptRow::from_cells(&cells).unwrap().units, units);
+}
+
+#[test]
+fn an_unarmable_receipt_does_not_expire_at_the_maximum_floor() {
+    use super::receipts::Retained;
+    let key = RetryIdentity::perpetual(vec![4; 16]).unwrap();
+    let row = Retained::<&StoredReceipt>::Redacted { position: 3, system_time: Timestamp(i64::MAX - 1) };
+    let floor = Some(Timestamp(i64::MAX));
+    assert!(matches!(row.clone().at_floor(&key, std::time::Duration::from_micros(1), floor),
+        Retained::Expired { horizon: Timestamp(i64::MAX) }));
+    assert!(matches!(row.at_floor(&key, std::time::Duration::from_micros(2), floor),
+        Retained::Redacted { position: 3, .. }));
+}
+
+#[test]
+fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
+    let mut body = stored(&[4; 16]);
+    for namespace in [None, Some([1; 32]), Some([2; 32])] {
+        body.receipt_namespace = namespace;
+        let row = body.row(&BTreeSet::new())?;
+        let decoded = StoredReceipt::decode(&row.encoded, row.anchor, &rtdb_format::log_record::AlignedRecordFacts)?;
+        assert_eq!(row.namespace, decoded.receipt_namespace);
+        assert_eq!(row.id(), receipt_id(namespace, body.receipt.key.as_bytes()));
+    }
+    Ok(())
 }
 
 #[test]
@@ -2071,7 +2096,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
             publication_intent: None,
             anchor: Place::Home,
         };
-        let row = stored.row(None, &BTreeSet::new())?;
+        let row = stored.row(&BTreeSet::new())?;
         let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
             head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
         )?;
@@ -2091,7 +2116,9 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     let reads = prefetch(&head, &buffers, &first, original.cut(), &mut admission).await?;
     let status = |digest| original.anchored_tx_status(&reads, &live_key, None, Place::Home, ReceiptMatch::AdapterFingerprint(digest));
     let Lookup::Found(answer) = status(fingerprint)? else { panic!("prefetched receipt") };
-    assert_eq!(answer.basis.position(), 1);
+    assert_eq!(answer.basis, Basis::new(database, 1));
+    let Lookup::Found(repeated) = status(fingerprint)? else { panic!("second retry lost the receipt") };
+    assert_eq!(repeated, answer);
     assert!(answer.replayed && retired_sources_evidence(&answer).is_some());
     assert!(!answer.names_committed_entry());
     assert_eq!(status([8; 32]).err().unwrap().code, crate::errors::IDEMPOTENCY_KEY);
@@ -2101,6 +2128,20 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
         position: 1, cap: Timestamp(30), marker_commit: Some(Timestamp(50)), at: 3, through: 2,
         root: [0; 32], kept: None, scope_change: None, previous_marker: None,
     })?;
+    let rollback = HeadState::from_parts(
+        (**head.catalog()).clone(), Arc::new(restored_meta.clone()), head.live().clone(), head.snapshot().lineage_keys().clone(),
+    )?;
+    let rollback = TransactState::new(rollback, Arc::clone(&budget))
+        .with_adapter_receipt_retention(std::time::Duration::from_micros(100));
+    let before_lapse = BTreeSet::from([
+        TransactState::receipt_read_key(&undone_key, None),
+        TransactState::receipt_read_key(&absent_key, None),
+    ]);
+    let reads = prefetch(rollback.head(), &buffers, &before_lapse, rollback.cut(), &mut admission).await?;
+    let retry = |key| rollback.anchored_tx_status(&reads, key, None, Place::Home, ReceiptMatch::AdapterFingerprint(fingerprint));
+    assert_eq!(retry(&undone_key).err().unwrap().code, crate::ledger::retry_unverifiable(2).code);
+    assert_eq!(retry(&absent_key).err().unwrap().code, crate::errors::UNKNOWN_TRANSACTION);
+
     let meta = Arc::new(restored_meta.witnessed(Timestamp(1_000_000)));
     head = HeadState::from_parts((**head.catalog()).clone(), meta, head.live().clone(), head.snapshot().lineage_keys().clone())?;
 
@@ -2154,7 +2195,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
         },
         fingerprint, receipt_namespace: None, publication_intent: None, anchor: Place::Home,
     };
-    let row = stored.row(None, &BTreeSet::new())?;
+    let row = stored.row(&BTreeSet::new())?;
     let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
         base.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
     )?;

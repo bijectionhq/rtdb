@@ -80,10 +80,10 @@ impl StoredReceipt {
         })
     }
 
-    /// The receipt's row under `namespace`, at the anchor place its request named, attached to the erasure `units` its
+    /// The receipt's row under its encoded namespace, at the anchor place its request named, attached to the erasure `units` its
     /// transaction depends on ([`ResolvedTransact::receipt_units`]).
-    pub(super) fn row(&self, namespace: Option<[u8; 32]>, units: &BTreeSet<Vec<u8>>) -> Result<ReceiptRow> {
-        Ok(ReceiptRow { namespace, key: self.receipt.key.clone(), encoded: self.encode()?, anchor: self.anchor, units: units.clone() })
+    pub(super) fn row(&self, units: &BTreeSet<Vec<u8>>) -> Result<ReceiptRow> {
+        Ok(ReceiptRow { namespace: self.receipt_namespace, key: self.receipt.key.clone(), encoded: self.encode()?, anchor: self.anchor, units: units.clone() })
     }
 
     /// Compare only a body that survived the caller's retention policy.

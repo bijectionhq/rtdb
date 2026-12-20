@@ -1,5 +1,6 @@
 import RTDB.Core.Fold
 import Logkeeper.Settlement
+import Logkeeper.WitnessedTime
 
 namespace RTDB.Core.Resolve
 
@@ -1254,7 +1255,13 @@ def reached (lo deadline : Option Time) : Bool :=
 
 def lapsed (lo : Option Time) (k : Slot) (recorded : Time) (duration : Nat) : Bool :=
   k.horizon.isNone && k.principal.isSome &&
-    reached lo (some (min tMax (recorded + min tMax (Int.ofNat duration))))
+    reached lo (Logkeeper.WitnessedTime.Witness.arm ⟨none, some recorded⟩ duration)
+
+/-- A failed arm supplies no deadline, even at the largest witnessed floor. -/
+theorem overflow_holds (lo : Option Time) (k : Slot) (recorded : Time) (duration : Nat)
+    (past : ¬ recorded + (duration : Int) ≤ Logkeeper.DurableTime.i64Max) :
+    lapsed lo k recorded duration = false := by
+  cases lo <;> simp [lapsed, Logkeeper.WitnessedTime.Witness.arm, past, reached]
 
 def admissible (s : State A) (k : Slot) : Prop :=
   reached s.floor k.horizon = false ∧ (s.rows k).isNone = true

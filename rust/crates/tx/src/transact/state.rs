@@ -2132,7 +2132,7 @@ impl TransactState {
         let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
         let stored = StoredReceipt::of(receipt.clone(), tx)?;
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
-        let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace, tx.receipt_units())?) };
+        let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_units())?) };
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions and hold address.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
@@ -2330,7 +2330,7 @@ pub(crate) fn prepare(
             // redacts its body (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
             tx.bind_receipt_units(set)?;
             let stored = StoredReceipt::new(tx.receipt.clone(), &tx, typed.and_then(|typed| typed.publication_intent));
-            let row = stored.row(tx.receipt_namespace, tx.receipt_units())?;
+            let row = stored.row(tx.receipt_units())?;
             let floor = head.catalog().fold().read_floor();
             let mut keys = set.reaction_keys().cloned().unwrap_or_default();
             if let Some(submit) = submit.filter(|submit| submit.has_reaction_edits())

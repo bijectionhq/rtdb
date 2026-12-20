@@ -384,6 +384,84 @@ theorem directory_realization (r : Retained.State A) (h : Coherent r)
     (fun s _ => directory_permits s)
     (fun s hs e _ => ⟨coherent_step hs e, directory_step s hs e⟩) r h es legal
   exact ⟨reached, directory_future _ preserved⟩
+/-- The caught-up, readable retry probe recovers precisely the slot
+guard. Neither absence of a reply nor absence of a body is a miss. -/
+theorem permits_iff_miss (d : Directory A) (tx : Retained.Tx A) (duration : Nat) :
+    d.permits (.tx tx) ↔ d.observe (.retry tx.request) duration true true = .miss := by
+  let r := annotate d (Retained.project [])
+  change Retained.admissible r tx.request.slot ↔
+    Retained.observe r (.retry tx.request) duration true true = .miss
+  refine ⟨?_, Retained.miss_vacant r tx.request duration⟩
+  rintro ⟨live, empty⟩
+  cases found : r.rows tx.request.slot <;>
+    simp [Retained.observe, Retained.Query.slot, live, found] at empty ⊢
+
+private theorem slot_after (r : Retained.State A) (e : Retained.Event A)
+    (enabled : orderedOk r e) (k : Retained.Slot) :
+    Retained.admissible (Retained.step r e) k ↔ Retained.admissible r k ∧
+      match e with
+      | .tx tx => k ≠ tx.request.slot
+      | .floor t => Retained.reached (some t) k.horizon = false
+      | _ => True := by
+  cases e with
+  | tx tx =>
+    change Retained.admissible r tx.request.slot at enabled
+    by_cases same : k = tx.request.slot <;>
+      simp only [Retained.step, if_pos enabled] <;> simp [Retained.admissible, same]
+  | erase _ | restore _ _ =>
+    cases row : r.rows k <;> simp [Retained.step, Retained.admissible, Retained.redact, row]
+  | floor t =>
+    cases lo : r.floor <;> cases deadline : k.horizon <;>
+      simp [Retained.step, Retained.admissible, Retained.reached, lo, deadline,
+        Int.not_le, Int.max_lt, and_assoc, and_left_comm, and_comm]
+
+/-- Every admissibility difference has a singleton witness. Conversely
+agreement survives each permitted grant, erase, rollback or floor advance.
+The transaction is only a slot probe here, independent of turn authority. -/
+theorem admission_minimal (x y : Retained.State A) :
+    Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
+        (fun _ (_ : Empty) => (none : Option Unit)) (some x) =
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
+        (fun _ (_ : Empty) => (none : Option Unit)) (some y) ↔
+      ∀ k, Retained.admissible x k ↔ Retained.admissible y k := by
+  have stable : ∀ r s : Retained.State A, (∀ e, orderedOk r e ↔ orderedOk s e) →
+      ∀ e, orderedOk r e → orderedOk s e →
+      ∀ a, orderedOk (Retained.step r e) a ↔ orderedOk (Retained.step s e) a := by
+    intro r s agree e hr hs a
+    cases a with
+    | tx tx =>
+      simp only [orderedOk, slot_after r e hr, slot_after s e hs]
+      exact and_congr (agree (.tx tx)) Iff.rfl
+    | erase _ | restore _ _ | floor _ => exact Iff.rfl
+  rw [Logkeeper.Catalog.Factors.guard_minimal orderedOk Retained.step stable]
+  constructor
+  · intro agree k
+    exact agree (.tx ⟨⟨k, [], none, none, none, [], none, none⟩, 1, 0, .sourcesRetired, [], 0⟩)
+  · intro agree e
+    cases e with
+    | tx tx => exact agree tx.request.slot
+    | erase _ | restore _ _ | floor _ => exact Iff.rfl
+
+/-- The minimal admission state can be read back from actual retry
+answers at the current cut. No independent permission table is needed. -/
+theorem admission_by_retry (x y : Retained.State A) (duration : Nat) :
+    Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
+        (fun _ (_ : Empty) => (none : Option Unit)) (some x) =
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
+        (fun _ (_ : Empty) => (none : Option Unit)) (some y) ↔
+      ∀ tx : Retained.Tx A,
+        (directory x).observe (.retry tx.request) duration true true = .miss ↔
+        (directory y).observe (.retry tx.request) duration true true = .miss := by
+  rw [admission_minimal]
+  constructor
+  · intro h tx
+    rw [← permits_iff_miss _ tx, ← permits_iff_miss _ tx, directory_permits, directory_permits]
+    exact h tx.request.slot
+  · intro h k
+    let tx : Retained.Tx A := ⟨⟨k, [], none, none, none, [], none, none⟩, 1, 0, .sourcesRetired, [], 0⟩
+    have same := h tx
+    rw [← permits_iff_miss _ tx, ← permits_iff_miss _ tx, directory_permits, directory_permits] at same
+    exact same
 
 theorem directory_suffix (r : Retained.State A) (h : Coherent r) (es : List (Retained.Event A)) :
     es.foldl Directory.step (directory r) = directory (es.foldl Retained.step r) := by
@@ -1315,6 +1393,64 @@ theorem separate_samples :
     (opened 90).map (fun p => p.2.observe (.retry request) 10 false true) = some .unavailable ∧
     (opened 90).map (fun p => (p.2.step (.restore 44 45)).observe (.retry request) 10 true true) =
       some (.unverifiable 45) := by
+  decide
+
+/-- Equal unanswered cancellations can leave the value unchanged on
+both sides. A recorded refusal rolled back before the reply still occupies
+the key. At the bounded horizon the floor alone settles both histories. -/
+theorem cancellation_and_floor :
+    let bounded := { request with slot := { request.slot with horizon := some 150 } }
+    let tx := { decision 90 with request := bounded }
+    let cancelled := directory (Retained.project ([] : List (Retained.Event Nat)))
+    let rolled := directory (Retained.project [.tx tx, .restore 44 45])
+    cancelled.observe (.retry bounded) 10 false true = rolled.observe (.retry bounded) 10 false true ∧
+    cancelled.permits (.tx tx) ∧ ¬ rolled.permits (.tx tx) ∧
+    cancelled.observe (.retry bounded) 10 true true = .miss ∧
+    rolled.observe (.retry bounded) 10 true true = .unverifiable 45 ∧
+    ¬ (cancelled.step (.floor 150)).permits (.tx tx) ∧
+    (cancelled.step (.floor 150)).observe (.retry bounded) 10 false true = .expired ∧
+    (rolled.step (.floor 150)).observe (.retry bounded) 10 true true = .expired := by
+  decide
+
+/-- Neither the current status nor the application value identifies the
+original comparison input, dependencies or recorded time. Probe the old
+incarnation, erase the unit, or advance to the earlier deadline. -/
+theorem retained_distinctions :
+    let owner := { request with slot := { request.slot with principal := some (Vector.replicate 32 1) },
+      fences := [1] }
+    let tx := { decision 90 with request := owner }
+    let u : Core.Digest := Vector.replicate 32 7
+    let base := directory (Retained.project [.tx tx])
+    let changed := directory (Retained.project [.tx { tx with request := { owner with fences := [2] } }])
+    let attached := directory (Retained.project [.tx { tx with units := [u] }])
+    let later := directory (Retained.project [.tx { tx with time := 121 }])
+    base.observe (.status owner.slot) 10 true true = changed.observe (.status owner.slot) 10 true true ∧
+    base.observe (.retry owner) 10 true true = .original 45 (.refused 9) ∧
+    changed.observe (.retry owner) 10 true true = .conflict ∧
+    (base.step (.erase u)).observe (.retry owner) 10 true true = .original 45 (.refused 9) ∧
+    (attached.step (.erase u)).observe (.retry owner) 10 true true = .unverifiable 45 ∧
+    (base.step (.floor 130)).observe (.retry owner) 10 true true = .expired ∧
+    (later.step (.floor 130)).observe (.retry owner) 10 true true = .original 45 (.refused 9) := by
+  decide
+
+/-- The same slot and time can record a different branch or position.
+Rollback hides the branch but preserves its position. A terminal retry
+also compares its intent even when the status reader sees the same answer. -/
+theorem recorded_distinctions :
+    let a : Core.Digest := Vector.replicate 32 1
+    let b : Core.Digest := Vector.replicate 32 2
+    let slot := { request.slot with publication := true }
+    let tx := { decision 90 with request := { request with slot := slot, intent := some a } }
+    let prior := directory (Retained.project [.tx tx])
+    let moved := directory (Retained.project [.tx { tx with pos := 46 }])
+    let applied := directory (Retained.project [.tx { tx with decision := .applied 9 }])
+    let other := directory (Retained.project [.tx { tx with request := { tx.request with intent := some b } }])
+    prior.observe (.status slot) 10 true true = .original 45 (.refused 9) ∧
+    applied.observe (.status slot) 10 true true = .original 45 (.applied 9) ∧
+    (prior.step (.restore 44 46)).observe (.status slot) 10 true true = .unverifiable 45 ∧
+    (moved.step (.restore 44 46)).observe (.status slot) 10 true true = .unverifiable 46 ∧
+    prior.observe (.publish slot a) 10 true true = .original 45 (.refused 9) ∧
+    other.observe (.publish slot a) 10 true true = .conflict := by
   decide
 
 end Witnesses

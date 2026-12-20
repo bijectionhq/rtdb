@@ -21,7 +21,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "publish stages the receipt row only where the receipt is not elsewhere": "let\\s+row\\s*=\\s*if\\s+tx\\.receipt_elsewhere\\(\\)\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*Some\\(stored\\.row\\(tx\\.receipt_namespace\\)\\?\\)\\s*\\};"
+        "publish stages the receipt row only where the receipt is not elsewhere": "let\\s+row\\s*=\\s*if\\s+tx\\.receipt_elsewhere\\(\\)\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*Some\\(stored\\.row\\(tx\\.receipt_units\\(\\)\\)\\?\\)\\s*\\};"
       }
     },
     {

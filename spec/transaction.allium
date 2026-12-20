@@ -7,6 +7,12 @@
 -- The decoder cannot substitute the retry head or interpret damaged evidence as key conflict.
 -- The recorded adapter head comes from the original receipt database, version and time for either outcome.
 -- Scoped evidence can be ordered only within its log.
+-- The staged decision and record replay both derive the row identity from the stored receipt namespace, key and anchor.
+-- On read the independently persisted key and namespace must agree with the decoded body.
+-- For ordered slot admission alone every future guard follows from current admissibility.
+-- A grant closes its slot, a floor closes reached horizons, and restore and erase reopen none.
+-- A perpetual adapter deadline beyond the timestamp carrier cannot arm, so even the maximum floor cannot expire it.
+-- Retry readers additionally distinguish expiry, absence, redacted occupancy and the original recorded decision.
 -- A retained receipt body must belong to this history before any fingerprint comparison, including Publish and adapter replay.
 -- Session commit diagnostics measure each resolution and decision attempt separately from the outer submission.
 -- Timing events contain durations and counts without SQL, keys, values or caller identity.

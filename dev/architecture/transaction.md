@@ -229,6 +229,21 @@ The members that create one row must agree on its erasure units.
 The receipt attributes the condition's committed deltas to `Applied.condition_adds` by group index, and the selected arm's deltas to `Applied.adds` by mutation index.
 A false condition contributes no deltas to that receipt.
 Retained receipts replay the recorded results at the original cut.
+Both prepare and replay call `StoredReceipt::row` with the erasure units alone.
+The stored namespace determines the row address alongside its key and anchor.
+The persisted body and addressed cells are separately readable, so `find_receipt_at` still checks their agreement and the original basis against the selected history.
+A write cancelled before ordering and a rolled-back refusal can leave the same application value and no reply.
+Only the former leaves the slot vacant before expiry.
+For a bounded ticket the witnessed horizon then makes either history expired even without a row.
+For a perpetual adapter ticket a later recorded time can keep an otherwise identical refusal live across the earlier deadline.
+An unarmable deadline never lapses.
+`RecoveredImage.admission_minimal` covers the ordered slot guard only.
+`permits_iff_miss` recovers it from a readable caught-up retry, while `retained_distinctions` separates comparison input, dependency membership and time for full answers.
+Unit ordering is immaterial and the writer stores a set.
+A live recorded refusal and a success at the same position return different decisions, while moving the refusal by one position changes even its redacted answer.
+A matching terminal publication intent replays and a different intent conflicts.
+The proof's symbolic request represents commitment equality and its slot is the map index.
+It does not establish injectivity of production fingerprints or authenticate an issuer.
 Receipts recorded before the condition-result field was introduced retain their original contents.
 A refusal from the add condition or selected mutation arm identifies its list in `SubmitReply.refusal_site`, with the existing typed reason and index.
 A refusal to read a protected row discloses no condition or branch.
