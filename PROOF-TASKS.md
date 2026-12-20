@@ -81,6 +81,10 @@ Ledger rules:
 
 ## P6 Erase applies at most once per key, and re-issue is safe
 
+The recovery sources `RecoveredImage.restored_slot` and `Restart.masked_replacement` cover restored occupancy after replay and another directory replacement.
+`Restart.surviving_order` and `queue_order` separate authenticated order from unit membership.
+The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` and `WriterCore::unresolved_birth_erases` remains unverified.
+
 - status: written 8baea3172f
 - files: the adapter erase path in db (`erase-ledger/attempts`, frame records) (`15c90516d1`, `65a2b858f1`)
 - obligation: under one retry key at most one erase commits; a retry with no receipt erases only when no attempt under the key committed, else refuses `key_expired`; re-issuing under a new key always ends with the rows erased.

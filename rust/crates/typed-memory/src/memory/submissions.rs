@@ -329,7 +329,9 @@ impl MemoryDatabase {
         } else {
             false
         };
-        {
+        let receipt = if erasing && !evidence.acknowledges_only(request) {
+            MemoryReceipt::Redacted { position: Version(position) }
+        } else {
             // The receipt depends on every row it writes and every row its decision read (`spec/erasure.allium`
             // ReceiptsRedactWhatErasureCovers): an erase closing any of their units redacts it ([`MemoryReceipt::read`]).
             // An erase's own receipt keeps an answer that only acknowledges it, and any other is withheld from its first retry.
@@ -346,15 +348,11 @@ impl MemoryDatabase {
                 }).flatten());
             }
             units.retain(|unit| !own_closed.contains(unit));
-            let retained = if erasing && !evidence.acknowledges_only(request) {
-                RetainedReceipt::Redacted { position: Version(position) }
-            } else {
-                RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded }
-            };
-            self.receipts.insert((principal, request.retry_key.clone()), MemoryReceipt {
-                retained, position: Version(position), units, folded, since: family.erase_epoch(),
-            });
-        }
+            MemoryReceipt::Comparable {
+                fingerprint: *prepared.fingerprint(), recorded, units, folded, since: family.erase_epoch(),
+            }
+        };
+        self.receipts.insert((principal, request.retry_key.clone()), receipt);
         self.publish(position, state, effects);
         if erasing { self.settle_issued(&mut family, Version(position), time); }
         Ok(match evidence {

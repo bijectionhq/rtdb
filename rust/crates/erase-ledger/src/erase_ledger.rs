@@ -35,7 +35,7 @@ use rtdb_keys::{
     family_head::{
         FamilyAddress,
         erase_seal::{AppendGroup, EraseActivation, FamilyErase, SealMaterial, SealPreparation, SealRefusal, SourceIssuance},
-        recovery::family_state::{FamilyEraseEffect, FamilyHeads},
+        recovery::{family_state::{FamilyEraseEffect, FamilyHeads}, image::AppliedClosure},
     },
 };
 use rtdb_blob::key::ObjectKey;
@@ -806,39 +806,8 @@ impl ExactMasking for ExactMaskWitness {
 struct LedgerCache {
     ledgers: BTreeMap<Uuid, Arc<CapturedLedger>>,
     current: Option<Arc<LineageErasures>>,
-    /// The family erases the database owes from its birth, and their masks, which every merge holds.
-    birth: Vec<BirthOwedErase>,
+    /// The opening root owns the ordered jobs. Refresh only merges this projection.
     birth_masks: LineageErasures,
-}
-
-/// A family erase by unit a database owes from its birth, which no ledger of its lineage chain in this storage domain
-/// records: one a regional replacement's imported birth root carries (RG-833), committed to the family head after the
-/// certified base by an issuer whose ledger stayed in the lost Cell.
-/// It holds what the issuer's ledger entry holds for a member: the issuer and its position, the erase's admission time
-/// and in-flight bound, its legal deadline and the digests of the units it closed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BirthOwedErase {
-    pub issuer: [u8; 16],
-    pub position: u64,
-    pub t_e: Timestamp,
-    pub erase_by: Timestamp,
-    pub inflight_micros: u64,
-    pub units: BTreeSet<[u8; 32]>,
-}
-
-impl BirthOwedErase {
-    /// Reads this erase into `erased` as [`Entry::read_into`] reads an issuer's own erase by unit.
-    fn read_into(&self, erased: &mut LineageErasures) -> Result<()> {
-        if self.units.is_empty() {
-            return Err(corrupt("A family erase owed from birth closes no unit"));
-        }
-        let deadline = EraseInflight::recorded(Duration::from_micros(self.inflight_micros))?.deadline(self.t_e);
-        erased.record_inflight_until(self.t_e, deadline);
-        erased.close_units(self.units.iter().copied(), deadline);
-        erased.due_units(self.units.iter().copied(), self.erase_by);
-        erased.issue_family(self.issuer, self.position, self.units.iter().copied());
-        Ok(())
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -868,18 +837,24 @@ impl ErasureReader {
         Self { store, domain, own, marks, cache: std::sync::Mutex::new(LedgerCache::default()) }
     }
 
-    /// Holds `owed`, the family erases this database owes from its birth, in every later refresh: each reads as an erase
-    /// by unit another database of the chain issued, so reads admit it under the family mask, a write of one of its units
-    /// is refused, and the database owes its resolution until its own ledger records one, whose entry then keeps the
-    /// units closed. A change drops the merged erasures, so the next refresh merges them again.
-    pub fn owe_from_birth(&self, owed: &[BirthOwedErase]) -> Result<()> {
+    /// Fold the selected root before publishing any change. An equal projection preserves
+    /// the merged capture. The cache holds no independent sequence of jobs.
+    /// Only the root can answer which original closures a boundary must carry forward.
+    pub fn owe_from_birth(&self, owed: &[AppliedClosure]) -> Result<()> {
         let mut masks = LineageErasures::default();
-        for erase in owed {
-            erase.read_into(&mut masks)?;
+        for closure in owed {
+            let erase = &closure.erase;
+            if erase.units.is_empty() {
+                return Err(corrupt("A family erase owed from birth closes no unit"));
+            }
+            let deadline = EraseInflight::recorded(Duration::from_micros(erase.inflight_micros))?.deadline(erase.t_e);
+            masks.record_inflight_until(erase.t_e, deadline);
+            masks.close_units(erase.units.iter().copied(), deadline);
+            masks.due_units(erase.units.iter().copied(), erase.erase_by);
+            masks.issue_family(closure.issuer.into_bytes(), closure.position, erase.units.iter().copied());
         }
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if cache.birth != owed {
-            cache.birth = owed.to_vec();
+        if cache.birth_masks != masks {
             cache.birth_masks = masks;
             cache.current = None;
         }
@@ -1476,6 +1451,39 @@ mod tests {
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
         assert_eq!(err.code.name, "rtdb.multi/erase-ledger");
+    }
+
+    #[tokio::test]
+    async fn birth_masks_reuse_only_the_complete_projection_and_reject_partial_replacement() -> Result<()> {
+        let member = Uuid::from_u128(1);
+        let reader = ErasureReader::new(rtdb_unit_store::memory::writer(), "test".into(), member, None);
+        let closure = |issuer, unit| AppliedClosure {
+            issuer: Uuid::from_u128(issuer), position: 17,
+            erase: FamilyEraseEffect {
+                t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [[unit; 32]].into(),
+            },
+        };
+        let a = closure(2, 7);
+        let b = closure(5, 8);
+        reader.owe_from_birth(&[a.clone(), b.clone()])?;
+        let first = reader.refresh(&[member], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await?;
+        reader.owe_from_birth(&[a, b.clone()])?;
+        assert!(Arc::ptr_eq(&first, &reader.current()));
+        let mut invalid = b.clone();
+        invalid.erase.units.clear();
+        assert!(reader.owe_from_birth(&[closure(4, 7), invalid]).is_err());
+        assert!(Arc::ptr_eq(&first, &reader.current()));
+        let mut changed = closure(4, 7);
+        reader.owe_from_birth(&[changed.clone(), b.clone()])?;
+        assert!(reader.captured_masks().is_none());
+        let next = reader.refresh(&[member], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await?;
+        assert!(next.inherited_unit_masks_advanced_since(&first));
+        changed.erase.erase_by = Timestamp(49);
+        reader.owe_from_birth(&[changed, b])?;
+        assert!(reader.captured_masks().is_none());
+        let final_masks = reader.refresh(&[member], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await?;
+        assert!(final_masks.closed_due().any(|pair| pair == ([7; 32], Timestamp(49))));
+        Ok(())
     }
 
     #[tokio::test]

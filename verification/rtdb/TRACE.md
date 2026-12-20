@@ -224,6 +224,10 @@ P6 covers an erase as an ordinary typed submit under one principal-scoped retry 
 `ordered_application` counts every application of a key in a serialized history, erases included.
 Compaction drops a receipt row only below a floor that every reader of its output has folded, which is the premise of `expired_without_row`.
 A redacted or undone receipt keeps its key occupied, by `Retained.erased`, `Retained.restored` and `Retained.not_fresh_again`.
+`RecoveredImage.restored_slot` and `Restart.masked_replacement` project a covered decision onto its slot, position and persisted time through replay, settlement and the next guarded suffix.
+`MemoryReceipt::position` uses the recorded head until permanent masking.
+`Restart.surviving_order` and `queue_order` separate mask membership from the order retained by `unresolved_birth_erases`.
+The membership law covers neither cache pointer identity nor the implementation of deadline minima.
 No single theorem composes a fresh key with the mask of its erase.
 The correspondence to the storage and log ports is by source review.
 

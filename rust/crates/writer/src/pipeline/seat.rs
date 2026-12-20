@@ -632,15 +632,7 @@ impl WriterCore {
     /// recovered from its history without a writer and a fork born on that root. A root a writer cut owes none, its own
     /// ledger recording every resolution.
     pub(super) fn hold_birth_erases(&self, root: &ColdRoot) -> Result<()> {
-        let owed: Vec<_> = root.owed().iter().map(|owed| rtdb_erase_ledger::erase_ledger::BirthOwedErase {
-            issuer: owed.issuer.into_bytes(),
-            position: owed.position,
-            t_e: owed.erase.t_e,
-            erase_by: owed.erase.erase_by,
-            inflight_micros: owed.erase.inflight_micros,
-            units: owed.erase.units.clone(),
-        }).collect();
-        self.erasure_reader.owe_from_birth(&owed)
+        self.erasure_reader.owe_from_birth(root.owed())
     }
 
     pub(super) async fn prepare_birth_append(

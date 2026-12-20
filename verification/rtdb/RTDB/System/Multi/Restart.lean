@@ -703,6 +703,62 @@ theorem delayed_payment (v : View R A) :
     (settle (seen 49) (settle (seen 48) right)).owed = [other] := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
+/-- Start with a covered application or refusal at a fresh slot.
+Rebuild its occupancy directly, replay the next tape and settle the
+independent queue. Even after another successful election suffix the
+replacement retains all residual probes, including unreadable ones.
+Slot legality here does not certify packet admission or material pages. -/
+theorem masked_replacement (v : View R A) (s : Retained.State A) (tx : Retained.Tx A)
+    (cap last : Core.Pos) (fresh : Retained.admissible s tx.request.slot)
+    (undo : cap < tx.pos ∧ tx.pos ≤ last) (decode : R → Option (Retained.Tx A))
+    (delta : Tape R) (ledger : Ledger) (path : List (Retained.Event A)) :
+    let full := { v with rows := directory (Retained.step (Retained.step s (.tx tx)) (.restore cap last)) }
+    let prior := directory (Retained.step s (.restore cap last))
+    let small := { v with rows := { prior with lookup := fun k =>
+      if k = tx.request.slot then some ⟨tx.pos, tx.time, none⟩ else prior.lookup k } }
+    let replay := fun w => settle ledger (extend decode w delta)
+    Logkeeper.Fold.guarded Directory.permits Directory.step full.rows (receipts decode delta) →
+      Logkeeper.Fold.guarded Directory.permits Directory.step small.rows (receipts decode delta) ∧
+      (replay full).owed = (replay small).owed ∧
+      ∀ actual, path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        (replay full).rows = some actual →
+        ∃ other, path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+          (replay small).rows = some other ∧ actual.joint = other.joint := by
+  intro full prior small replay legal
+  have rows : full.rows = small.rows := restored_slot s tx cap last fresh undo
+  obtain ⟨allowed, same, debts⟩ := (retry_and_debt full small rfl decode).mpr
+    ⟨congrArg Directory.joint rows, rfl⟩ delta ledger legal
+  exact ⟨allowed, debts, fun _ ran => Directory.follow_joint same ran⟩
+
+/-- The selected root already orders issuer and position strictly.
+Filtering across a boundary preserves surviving order without an
+additional sequence number or a second queue in the mask reader. -/
+theorem surviving_order (db through : Nat) (ledger : Ledger)
+    (before after : List Closure) (job : Closure)
+    (unpaid : ledger.entries.any (pays db through ledger job) = false) :
+    outstanding db through ledger (before ++ job :: after) =
+      outstanding db through ledger before ++ job :: outstanding db through ledger after := by
+  simp [outstanding, List.filter_append, unpaid]
+
+/-- Both roots have strictly increasing issuer keys. After the same
+local payment, the same units remain covered but different issuers
+supply the first surviving job. -/
+theorem queue_order (v : View R A) :
+    let paid : Closure := ⟨2, 10, 90, 130, 1, [Vector.replicate 32 6]⟩
+    let a : Closure := ⟨3, 17, 100, 150, 5, [Vector.replicate 32 7]⟩
+    let b := { a with issuer := 4, units := [Vector.replicate 32 8] }
+    let c := { a with issuer := 5 }
+    let ledger : Ledger := ⟨fun _ => some 49, [⟨1, 49, [(2, 10)]⟩]⟩
+    let jobs := fun xs => (settle ledger { v with head := 49, owed := xs }).owed
+    (∀ unit, unit ∈ (jobs [paid, a, b]).flatMap Closure.units ↔
+      unit ∈ (jobs [paid, b, c]).flatMap Closure.units) ∧
+    (jobs [paid, a, b]).head? = some a ∧ (jobs [paid, b, c]).head? = some b := by
+  refine ⟨?_, rfl, rfl⟩
+  intro unit
+  change unit ∈ [Vector.replicate 32 7, Vector.replicate 32 8] ↔
+    unit ∈ [Vector.replicate 32 8, Vector.replicate 32 7]
+  simp [or_comm]
+
 def recover (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=
   resume decode emptyLedger (issue row (frozen row decode))
 

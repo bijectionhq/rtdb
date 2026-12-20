@@ -38,7 +38,7 @@ use rtdb_typed::{
     reservation::{self, AfterConflict},
     submit::{
         ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
-        IndexedGuardSelection, Mutation, Predecessor, Refusal, RetainedReceipt,
+        IndexedGuardSelection, Mutation, Predecessor, Recorded, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
         reaction::{ReactionRegistry, require_read_scope},
     },
@@ -168,14 +168,16 @@ pub struct MemoryDatabase {
 /// A retained receipt with the erasure units it depends on: the units of every row its decision wrote or read, as the
 /// persisted host attaches them to its `rtdb$receipts` row (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
 #[derive(Clone)]
-struct MemoryReceipt {
-    retained: RetainedReceipt,
-    position: Version,
-    units: BTreeSet<UnitDigest>,
-    /// The folds its decision read, and the family's erase epoch then: a later erase that reached a table they fold
-    /// redacts it, since the rows they folded cannot be listed.
-    folded: Folded,
-    since: usize,
+enum MemoryReceipt {
+    Comparable {
+        fingerprint: Digest,
+        recorded: Recorded,
+        units: BTreeSet<UnitDigest>,
+        /// A later erase reaching a folded table covers rows we cannot enumerate.
+        folded: Folded,
+        since: usize,
+    },
+    Redacted { position: Version },
 }
 
 /// The tables whose rows a decision read as a fold: a bound's ledger rows or a count of occupied places.
@@ -191,13 +193,20 @@ impl Folded {
 }
 
 impl MemoryReceipt {
-    /// The receipt as a retry reads it under the family's `closed` units and the erases it issued since an epoch: once an
-    /// erase closes a unit it depends on, or reaches a table it folded, it answers its position only and still occupies its
-    /// key, never its recorded outcome.
-    fn read(&self, closed: &BTreeSet<UnitDigest>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt {
-        if self.units.is_disjoint(closed) && !reached_since(&self.folded, self.since) { self.retained.clone() } else {
-            RetainedReceipt::Redacted { position: self.position }
+    fn position(&self) -> Version {
+        match self {
+            Self::Comparable { recorded: Recorded::Applied { head, .. } | Recorded::Refused { head, .. }, .. } => head.cut.through,
+            Self::Redacted { position } => *position,
         }
+    }
+
+    fn read(&self, closed: &BTreeSet<UnitDigest>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt {
+        if let Self::Comparable { fingerprint, recorded, units, folded, since } = self
+            && units.is_disjoint(closed) && !reached_since(folded, *since)
+        {
+            return RetainedReceipt::Comparable { fingerprint: *fingerprint, recorded: recorded.clone() };
+        }
+        RetainedReceipt::Redacted { position: self.position() }
     }
 }
 
@@ -806,8 +815,9 @@ impl MemoryDatabase {
     /// below the cap survives.
     fn undo_receipts(&mut self, cap: u64) {
         for receipt in self.receipts.values_mut() {
-            if receipt.position.0 > cap && matches!(receipt.retained, RetainedReceipt::Comparable { .. }) {
-                receipt.retained = RetainedReceipt::Redacted { position: receipt.position };
+            let position = receipt.position();
+            if position.0 > cap {
+                *receipt = MemoryReceipt::Redacted { position };
             }
         }
     }

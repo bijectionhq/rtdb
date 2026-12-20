@@ -850,6 +850,21 @@ theorem directory_restart (past warm delta : List (Retained.Event A)) :
   rw [← Logkeeper.Fold.machine_checkpoint, List.append_assoc, Retained.checkpoint past,
     directory_suffix _ (coherent past)]
 
+/-- Materialize only the occupancy of a covered decision.
+Other slots still undergo the entire restore interval.
+The persisted observer also needs the original time for perpetual lapse. -/
+theorem restored_slot (s : Retained.State A) (tx : Retained.Tx A) (cap last : Core.Pos)
+    (fresh : Retained.admissible s tx.request.slot) (undo : cap < tx.pos ∧ tx.pos ≤ last) :
+    directory (Retained.step (Retained.step s (.tx tx)) (.restore cap last)) =
+      { directory (Retained.step s (.restore cap last)) with
+        lookup := fun k => if k = tx.request.slot then some ⟨tx.pos, tx.time, none⟩
+          else (directory (Retained.step s (.restore cap last))).lookup k } := by
+  simp only [directory, Retained.step, if_pos fresh, Retained.redact]
+  congr 1
+  funext k
+  by_cases hit : k = tx.request.slot <;>
+    simp [Retained.step, fresh, Retained.redact, hit, keep, Option.filter_some, undo.1, undo.2]
+
 /-- A second installation cannot turn an unanswered original into a fresh
     slot. The two suffixes may erase or roll back the recorded decision. -/
 theorem occupied_restart (past warm delta : List (Retained.Event A))
@@ -1921,6 +1936,21 @@ theorem recorded_distinctions :
     (moved.step (.restore 44 46)).observe (.status slot) 10 true true = .unverifiable 46 ∧
     prior.observe (.publish slot a) 10 true true = .original 45 (.refused 9) ∧
     other.observe (.publish slot a) 10 true true = .conflict := by
+  decide
+
+/-- The same masked ticket in another native namespace is no evidence
+of occupation here. A perpetual adapter still needs the recorded time
+even when neither body remains readable. -/
+theorem masked_distinctions :
+    let scoped := { request.slot with «namespace» := some (Vector.replicate 32 1) }
+    let adapter := { request.slot with principal := some (Vector.replicate 32 1) }
+    let hidden := fun slot time => directory (Retained.project
+      [.tx { decision 90 with request := { request with slot := slot }, time := time },
+       .restore 44 45, .floor 130])
+    (hidden scoped 120).observe (.status scoped) 10 true true = .unverifiable 45 ∧
+    (hidden request.slot 120).observe (.status scoped) 10 true true = .miss ∧
+    (hidden adapter 120).observe (.retry { request with slot := adapter }) 10 true true = .expired ∧
+    (hidden adapter 121).observe (.retry { request with slot := adapter }) 10 true true = .unverifiable 45 := by
   decide
 
 /-- Dropping the admission sample is valid for both readers together,

@@ -1026,6 +1026,9 @@ rule RecordInPlaceRestore {
 }
 
 rule UndoneReceiptReadsAsRedacted {
+    -- A comparable embedded decision takes its position from the recorded head, including the enclosing head of a refusal.
+    -- Permanent masking releases the embedded comparison body and its unit and fold dependencies while preserving the original scoped key and position.
+    -- This discards no independent family job and grants no right to drop a persisted row time used to arm a deadline.
     -- After every replacement, Submit, Publish and exact adapter status use the same retained position and time at the selected head's effective retry floor.
     -- A lapsed perpetual answer retains its armed deadline even if rolled back, while key-only status still observes occupancy.
     -- Missing read evidence cannot supply a vacant slot or an ordered cancellation.

@@ -444,6 +444,8 @@ fn a_lost_window_refusal_replays_at_its_original_cut_after_another_commit() {
     assert_eq!(cause, Refusal::OutsideWindow(WindowSide::Late));
     assert_eq!((head.cut.through, head.time), (Version(1), Some(Timestamp(10))));
     assert_eq!(db.head, 2);
+    db.restore(0, Timestamp(40)).unwrap();
+    assert_eq!(db.submit(&request, principal, &scope, Timestamp(50)), Err(Refusal::RetryUnverifiable { position: Version(1) }));
 }
 
 #[test]
@@ -469,6 +471,28 @@ fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_re
     assert_eq!(database.submit(&request(100, 1), principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
     assert_eq!(database.submit(&request(100, 2), principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
     assert_eq!(database.head, head);
+}
+
+#[test]
+fn restored_slots_keep_the_original_position_without_erase_dependencies() {
+    let mut db = MemoryDatabase::create([1; 16], [2; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let at = db.cut().basis.position();
+    let principal = [4; 32];
+    let key = perpetual_key(7);
+    let operation = put(1, "body", b"subject");
+    assert!(matches!(apply(&mut db, 7, vec![operation]), Evidence::Applied { .. }));
+    let used = db.cut().basis.version();
+    let slot = (principal, key);
+    assert_eq!(db.receipts[&slot].position(), used);
+    assert!(matches!(&db.receipts[&slot], MemoryReceipt::Comparable { units, .. } if !units.is_empty()));
+    db.restore(at, Timestamp(8)).unwrap();
+    let masked = &db.receipts[&slot];
+    assert!(matches!(masked, MemoryReceipt::Redacted { position } if *position == used));
+    assert_eq!(masked.read(&BTreeSet::new(), |_, _| panic!("masked slot consulted family history")),
+        RetainedReceipt::Redacted { position: used });
+    db.undo_receipts(at);
+    assert_eq!(db.receipts[&slot].position(), used);
 }
 
 #[test]

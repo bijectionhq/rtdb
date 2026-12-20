@@ -147,7 +147,11 @@ A declared-loss successor or a fork born on that root inherits it as `ForkRoot::
 A restore of a parked database seats no writer, so the root it cuts carries the debt of the root it opened.
 A read that loads a parked root without a seat holds its debt too.
 On a clean wake `SeatLifecycle::open_writer` installs the opening obligations before starting the parallel ledger read.
-Changing them invalidates the merged mask in `ErasureReader::owe_from_birth`, and this preload can be the only refresh before genesis.
+This preload can be the only refresh before genesis.
+`ErasureReader::owe_from_birth` folds the borrowed closures before taking the cache lock and invalidates the merged capture on a change to the full birth mask.
+An invalid closure leaves the previous capture intact and fails opening.
+The root codec requires strict issuer and position order, so no additional queue ordinal is needed.
+`WriterCore::unresolved_birth_erases` still filters the opening root in its original order, preserving individual deadlines even where the mask records only a minimum.
 The first mask closes the units even if the writer stops there.
 After a local resolution the mask still closes them, and `resolved_by` leaves the obligation outstanding at earlier cuts.
 A root a seated writer cuts owes nothing, so its bytes are unchanged.

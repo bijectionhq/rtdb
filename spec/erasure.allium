@@ -347,6 +347,9 @@ rule MemberResolvesFamilyEraseInOrder {
     -- The member's ledger entry names the original erase, the digests and the exact versions reached on its own line.
     -- Inherited ledger entries mask inherited data and only an entry in the member's own ledger evidences its local resolution.
     -- Boundary recovery carries each original birth closure until the committed local ledger names its issuer and issuer position at or below the recovered version.
+    -- The opening root supplies strict issuer and position order, preserved by filtering without a second queue ordinal.
+    -- The reader may reuse a merged capture across equal birth masks, including issuer positions, units and deadline maps, only under the existing ledger and retirement checks.
+    -- An invalid closure refuses the entire replacement before any cached mask changes.
     -- A prepared entry, a sibling member's resolution and an empty mask cache cannot discharge it.
     -- Its legal deadline runs from the resolution, and its own erase job records the physical progress.
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
