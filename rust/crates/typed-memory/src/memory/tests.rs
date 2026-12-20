@@ -3508,7 +3508,7 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
     let mut query = Query {
         shape: Shape::Vector {
             index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(mode),
-            project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 1, after: None, within: None,
+            project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 1, after: None, within: Some(rtdb_typed::model::F64(1.0)),
         },
         ..text()
     };
@@ -3516,12 +3516,14 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
     let first = read(&db, query.clone());
     let Answer::Nearest { page, served } = &first.result.answers[0].answer else { panic!("expected an exact vector page") };
     assert!(served.exact);
+    assert_eq!((served.examined, served.beyond), (3, 1));
     assert_eq!(served.mode, mode);
     if mode != Nearness::Exact {
         assert!(complete(db.read(&[query.clone()], Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
             .unwrap().recorded_answers[0].is_some());
     }
     assert_eq!((page.rows[0].0).0.id, vec![1]);
+    let first_guard = first.recorded_answers[0].clone().unwrap().guard();
     let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
     *after = page.resume.clone();
     assert!(after.is_some());
@@ -3540,8 +3542,16 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
     };
     apply(&mut db, 3, vec![vector(1, 2.0, 0.0), vector(2, 0.0, 2.0)]);
     assert!(matches!(judge(&mut db, 4), Ok(Evidence::Validated { .. })));
-    apply(&mut db, 5, vec![vector(3, 1.0, 1.0)]);
-    assert!(matches!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
+    // Tie behind id 2. Only the exclusion count on the first page changes.
+    apply(&mut db, 5, vec![vector(3, 0.0, 1.0)]);
+    let request = Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(6),
+        guards: vec![first_guard], ops: Vec::new(), alternative: None, within: None,
+    };
+    assert!(matches!(db.submit(&request, [4; 32], &visibility, Timestamp(6)),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
+    apply(&mut db, 7, vec![vector(3, 1.0, 1.0)]);
+    assert!(matches!(judge(&mut db, 8), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
 fn scoped_vector_table(visibility: &str) -> Mutation {

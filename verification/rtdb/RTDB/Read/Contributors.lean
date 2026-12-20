@@ -353,4 +353,24 @@ theorem omitted_shared_window :
     bindWindows [1, 1] [(1, ([] : List Nat)), (1, [7])] = some [[], [7]] := by
   decide
 
+/-- Scoring sees a candidate before applying the closed ceiling or the page
+limit. The input is the admitted, scored stream in rank order. -/
+def vectorWindow (limit ceiling : Nat) (scores : List Nat) :=
+  ((scores.filter (· ≤ ceiling)).take limit, scores.length,
+    (scores.filter (ceiling < ·)).length)
+
+/-- A suffix behind a full page can be omitted from winner selection.
+Its contribution to both counters is still required. -/
+theorem vector_tail (limit ceiling : Nat) (front tail : List Nat)
+    (full : limit ≤ (front.filter (· ≤ ceiling)).length) :
+    vectorWindow limit ceiling (front ++ tail) =
+      ((front.filter (· ≤ ceiling)).take limit, front.length + tail.length,
+        (front.filter (ceiling < ·)).length + (tail.filter (ceiling < ·)).length) := by
+  simp only [vectorWindow, List.filter_append, List.length_append, List.take_append_of_le_length full]
+
+theorem off_page_ceiling :
+    vectorWindow 1 1 [0, 1, 2] = ([0], 3, 1) ∧
+    vectorWindow 1 1 [0, 1, 1] = ([0], 3, 0) := by
+  decide
+
 end RTDB.Read.Contributors

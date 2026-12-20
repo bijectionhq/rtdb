@@ -1447,3 +1447,8 @@ Equal selections and overlays allow one record, while each leg still supplies it
 `ReadResult::record_pages` checks the executed input slots before invoking retention.
 A later budget refusal can leave retained bodies without delivering any page.
 `RecordedAnswer::staged_dependencies` takes the common overlay directly for custody and expiry, including pre-residual corpus inputs.
+A possible vector change follows the authenticated query into the same signed rank evaluator as fusion, including exact flat reads.
+The logical report retains mode, exactness, distance bound, examined count and beyond-ceiling count.
+The execution route is diagnostic.
+For a one-hit page with distances 0, 1 and 2 and ceiling 1, moving the third candidate to 1 can preserve the winner and continuation while removing one exclusion.
+The evidence still needs complete signed inputs at the predecessor and the original custody check before any equality shortcut.

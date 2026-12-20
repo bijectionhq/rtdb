@@ -625,17 +625,6 @@ impl Query {
             budget: if mode.requires_exact() { vector::VectorBudget::Exact } else { vector::VectorBudget::Flat },
         }))
     }
-
-    pub(crate) fn exact_vector_replay<'q>(&'q self, def: &'q TableDef, cut: Cut) -> Option<VectorRanking<'q, ()>> {
-        let Shape::Vector { index, vector, near, project, limit, after, within } = &self.shape else { return None; };
-        let Some(IndexKind::Vector { column, recall, .. }) = def.index(index).map(|index| &index.kind) else { return None; };
-        let mode = Nearness::resolve(*near, *recall);
-        let window = RankedWindow::replay(RankOrder::Ascending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid);
-        Some(VectorRanking {
-            column, probe: rtdb_index::router::CosineProbe::new(vector), predicate: &self.predicate, mode,
-            window, examined: 0, within: *within, beyond: 0, budget: vector::VectorBudget::Exact,
-        })
-    }
 }
 
 /// The live multiplicity of one admitted prefix: positive and, with every

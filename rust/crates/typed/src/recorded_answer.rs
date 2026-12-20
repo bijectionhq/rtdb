@@ -31,7 +31,6 @@ pub struct RecordedAnswer {
     spans_places: bool,
     erasure: AnswerErasure,
     aggregate_page: bool,
-    signed_vector: bool,
     live_summary: Option<(SectionKey, SummaryWitness)>,
 }
 
@@ -139,9 +138,8 @@ impl AnswerObservation {
     }
 }
 
-const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x03";
-const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x03";
-const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x03";
+const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x04";
+const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x04";
 const LIVE_AGGREGATE_ENCODING: &[u8] = b"rtdb.held-answer.live-aggregate\x01";
 const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-attachments\x01";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
@@ -151,7 +149,6 @@ const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x01";
 enum RecordedKind {
     Ordinary,
     AggregatePage,
-    SignedVector,
     LiveAggregate,
 }
 
@@ -170,12 +167,10 @@ enum AnswerValue<'a> {
     Total { count: u64, sums: &'a [i128] },
     Spatial { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>> },
     SectionRows { rows: Vec<Row>, position: &'a SectionPosition },
-    ExactVector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, examined: u64 },
-    ScopedFlatVector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, recall: F64, bound: F64, examined: u64 },
+    Vector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, served: VectorReport },
     AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
-    ApproximateVector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, mode: Nearness, bound: F64, examined: u64 },
     Fused { rows: Vec<(&'a TableName, Row, F64, &'a [Option<u32>])>,
-        resume: Option<&'a crate::query::RankedPosition>, served: Vec<Option<(Nearness, bool, F64, u64)>>, truncated: &'a [bool] },
+        resume: Option<&'a crate::query::RankedPosition>, served: Vec<Option<VectorReport>>, truncated: &'a [bool] },
 }
 
 /// Observations in query order, including component observations for fused pages.
@@ -301,11 +296,7 @@ impl RecordedAnswer {
         {
             return Ok(None);
         }
-        let access = scope.for_table(answer.visibility_column.is_some());
         let indexed = query.predicate.has_membership();
-        let signed_vector = matches!(query.shape, Shape::Vector { near, .. }
-            if answer.def.valid_time() || (access == RowAccess::All && near != Some(Nearness::Exact)));
-        if !signed_vector && !Self::admits_vector_mode(query, access) { return Ok(None); }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
         if aggregate_page && (!Self::admits_aggregate_page(query, indexed) || footprint.is_place_selection()) { return Ok(None); }
@@ -335,7 +326,7 @@ impl RecordedAnswer {
         } else {
             AnswerErasure::default()
         };
-        Ok(Some(Self { witness, query, digest, spans_places, erasure, aggregate_page, signed_vector, live_summary }))
+        Ok(Some(Self { witness, query, digest, spans_places, erasure, aggregate_page, live_summary }))
     }
 
     pub fn witness(&self) -> &WitnessEvidence<WitnessSelection, SummaryWitness> { &self.witness }
@@ -468,7 +459,7 @@ impl RecordedAnswer {
     }
 
     pub fn requires_local_signed_replay(&self) -> bool {
-        self.aggregate_page || self.signed_vector || matches!(self.query.shape, Shape::Text { .. } | Shape::Fuse { .. })
+        self.aggregate_page || matches!(self.query.shape, Shape::Vector { .. } | Shape::Text { .. } | Shape::Fuse { .. })
     }
 
     fn admits_aggregate_page(query: &Query, indexed: bool) -> bool {
@@ -482,13 +473,6 @@ impl RecordedAnswer {
 
     pub fn agrees_signed_answer(&self, answer: &Answer<crate::read::AdapterRow>) -> Result<bool> {
         Ok(digest(answer)? == Some(self.digest))
-    }
-
-    fn admits_vector_mode(query: &Query, access: RowAccess<'_>) -> bool {
-        match query.shape {
-            Shape::Vector { near, .. } => matches!(near, Some(Nearness::Exact)) || matches!(access, RowAccess::Labels(_)),
-            _ => true,
-        }
     }
 
     /// Ordering advances an implicit or moving clock. A fixed frame keeps its read-time clock.
@@ -530,9 +514,7 @@ impl RecordedAnswer {
         if matches!(self.query.shape, Shape::Spatial { .. }) {
             return self.agrees_spatial(def, rows, time, access, visibility);
         }
-        if matches!(self.query.shape, Shape::Vector { .. }) {
-            return self.agrees_exact_vector(def, rows, time, access, visibility);
-        }
+        if self.requires_local_signed_replay() { return Err(AnswerReadToken::invalid()); }
         if let Some(plan) = self.ordered_rows(def, access, visibility) {
             return Ok(self.replay_ordered_rows(def, &plan, rows)? == self.digest);
         }
@@ -624,20 +606,6 @@ impl RecordedAnswer {
         Ok(digest(&Answer::Ranked(page))? == Some(self.digest))
     }
 
-    fn agrees_exact_vector<'a>(
-        &'a self, def: &'a TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
-        access: RowAccess<'a>, visibility: Option<&'a str>,
-    ) -> Result<bool> {
-        if def.valid_time() || !Self::admits_vector_mode(&self.query, access) { return Ok(false); }
-        let Some(mut rank) = self.query.exact_vector_replay(def, self.witness.cut().basis) else { return Ok(false); };
-        let mut state = Workspace::unlimited();
-        let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
-        for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
-            rank.add(row, &(), None, &mut state)?;
-        }
-        Ok(digest(&rank.finish())? == Some(self.digest))
-    }
-
     /// Rebuild the same signed contribution over the selected current slices.
     /// The carry source reads at the predecessor's cut, independently of the total's expiry clock.
     #[allow(clippy::too_many_arguments)]
@@ -711,7 +679,6 @@ impl RecordedAnswer {
         };
         let mut bytes = if held.reads_held_images() { HELD_ERASURE_PREMISE.to_vec() } else { Vec::new() };
         bytes.extend_from_slice(if self.aggregate_page { AGGREGATE_PAGE_ENCODING }
-            else if self.signed_vector { SIGNED_VECTOR_ENCODING }
             else if self.live_summary.is_some() { LIVE_AGGREGATE_ENCODING }
             else { HELD_ENCODING });
         witness_encoding().serialize_into(&mut bytes, &held).map_err(|_| AnswerReadToken::invalid())?;
@@ -722,7 +689,7 @@ impl RecordedAnswer {
     /// Recognizes the envelope of a stored answer body.
     pub fn is_recorded_body(body: &[u8]) -> bool {
         let body = body.strip_prefix(HELD_ERASURE_PREMISE).unwrap_or(body);
-        [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, SIGNED_VECTOR_ENCODING, LIVE_AGGREGATE_ENCODING].iter().any(|tag| body.starts_with(tag))
+        [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, LIVE_AGGREGATE_ENCODING].iter().any(|tag| body.starts_with(tag))
     }
 
     pub fn open_recorded(handle: AnswerHandle, body: &[u8], recipe: &[u8]) -> Result<Self> {
@@ -731,7 +698,6 @@ impl RecordedAnswer {
         }
         let (held, kind) = RecordedBody::open(handle, body)?;
         let aggregate_page = kind == RecordedKind::AggregatePage;
-        let signed_vector = kind == RecordedKind::SignedVector;
         if held.recipe != recipe_digest(recipe) {
             return Err(AnswerReadToken::invalid());
         }
@@ -754,9 +720,8 @@ impl RecordedAnswer {
         {
             return Err(AnswerReadToken::invalid());
         }
-        if signed_vector && !matches!(query.shape, Shape::Vector { .. }) { return Err(AnswerReadToken::invalid()); }
         Ok(Self {
-            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasure: held.erasure, aggregate_page, signed_vector, live_summary,
+            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasure: held.erasure, aggregate_page, live_summary,
         })
     }
 
@@ -824,12 +789,19 @@ fn decode_tagged_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKin
     let (body, kind) = [
         (HELD_ENCODING, RecordedKind::Ordinary),
         (AGGREGATE_PAGE_ENCODING, RecordedKind::AggregatePage),
-        (SIGNED_VECTOR_ENCODING, RecordedKind::SignedVector),
         (LIVE_AGGREGATE_ENCODING, RecordedKind::LiveAggregate),
     ].into_iter().find_map(|(tag, kind)| body.strip_prefix(tag).map(|body| (body, kind)))
         .ok_or_else(AnswerReadToken::invalid)?;
     let held: RecordedBody = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
     Ok((held, kind))
+}
+
+// The execution route is physical. A distance exclusion is observable even
+// when the winner, continuation and total candidate count all stay fixed.
+type VectorReport = (Nearness, bool, F64, u64, u64);
+
+fn vector_report(served: crate::query::VectorServed) -> VectorReport {
+    (served.mode, served.exact, served.bound, served.examined, served.beyond)
 }
 
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
@@ -852,24 +824,14 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
             rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
             resume: logical_rank_resume(page),
         },
-        Answer::Nearest { page, served } if served.exact && served.mode == Nearness::Exact => {
-            let rows = page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect();
-            let resume = logical_rank_resume(page);
-            AnswerValue::ExactVector { rows, resume, examined: served.examined }
-        }
-        Answer::Nearest { page, served } if served.exact => {
-            let Nearness::Approximate { recall } = served.mode else { return Ok(None); };
-            let rows = page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect();
-            AnswerValue::ScopedFlatVector { rows, resume: logical_rank_resume(page), recall, bound: served.bound, examined: served.examined }
-        }
-        Answer::Nearest { page, served } => AnswerValue::ApproximateVector {
+        Answer::Nearest { page, served } => AnswerValue::Vector {
             rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
-            resume: logical_rank_resume(page), mode: served.mode, bound: served.bound, examined: served.examined,
+            resume: logical_rank_resume(page), served: vector_report(*served),
         },
         Answer::Fused { page, served, truncated, .. } => AnswerValue::Fused {
             rows: page.rows.iter().map(|(hit, score)| (&hit.table, projected(&hit.row.0), *score, hit.ranks.as_slice())).collect(),
             resume: page.resume.as_ref().map(|cursor| &cursor.position),
-            served: served.iter().map(|served| served.map(|report| (report.mode, report.exact, report.bound, report.examined))).collect(),
+            served: served.iter().map(|served| served.map(vector_report)).collect(),
             truncated,
         },
         _ => return Ok(None),
@@ -920,7 +882,7 @@ mod tests {
         let answer = RecordedAnswer {
             witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, selection, footprint, cut.system_time),
             query, digest: [1; 32], spans_places: false, erasure: AnswerErasure::default(),
-            aggregate_page: false, signed_vector: false, live_summary: None,
+            aggregate_page: false, live_summary: None,
         };
         let (handle, body, recipe) = answer.record_parts().unwrap();
         assert_eq!(RecordedAnswer::open_recorded(handle, &body, &recipe).unwrap(), answer);
@@ -969,7 +931,7 @@ mod tests {
                 witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, (&query.predicate).into(),
                     DerivedFootprint::place_selection(), system_time),
                 query: query.clone(), spans_places: false, digest: [0; 32], erasure: AnswerErasure::default(),
-                aggregate_page: false, signed_vector: false, live_summary: None,
+                aggregate_page: false, live_summary: None,
             }
         };
         assert!(!observation(Timestamp(39)).staged_expired_at(Timestamp(39), RowAccess::All, None));

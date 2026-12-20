@@ -47,7 +47,7 @@
         "rust/crates/typed/src/recorded_answer.rs"
       ],
       "require": {
-        "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{\\s*let Some\\(erasure\\) = answer\\.row_erasure\\.clone\\(\\) else \\{ return Ok\\(None\\); \\};\\s*erasure\\s*\\} else \\{\\s*AnswerErasure::default\\(\\)\\s*\\};\\s*Ok\\(Some\\(Self \\{ witness, query, digest, spans_places, erasure, aggregate_page, signed_vector, live_summary \\}\\)\\).*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"
+        "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{\\s*let Some\\(erasure\\) = answer\\.row_erasure\\.clone\\(\\) else \\{ return Ok\\(None\\); \\};\\s*erasure\\s*\\} else \\{\\s*AnswerErasure::default\\(\\)\\s*\\};\\s*Ok\\(Some\\(Self \\{ witness, query, digest, spans_places, erasure, aggregate_page, live_summary \\}\\)\\).*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"
       }
     }
   ]
