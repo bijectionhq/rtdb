@@ -21,7 +21,7 @@ enum Refresh {
     /// Withdraws the writer: a successor fenced the seat.
     Read,
     /// A fenced local prefix cannot establish receipt absence or the current masks.
-    Receipt,
+    Current,
     /// Before a mutating serial transaction: a serving writer on an empty segment the head register still names keeps
     /// its seat, since `Query` cannot tell keeper expiry (`Slot::Tombstone`) from a successor's pre-CAS fence there.
     /// The upcoming append settles the cause: `Definite(Expired)` refuses `rtdb/segment-expired` without withdrawing
@@ -35,10 +35,15 @@ impl WriterCore {
     }
 
     pub(super) async fn refresh_receipts(&mut self) -> Result<()> {
+        self.refresh_current().await.map_err(Anomaly::with_prior_use_unknown)
+    }
+
+    /// Neither a receipt lookup nor held delivery can use a prefix left behind by a fence.
+    pub(super) async fn refresh_current(&mut self) -> Result<()> {
         if self.seat.phase.recovering() {
-            return Err(rtdb_log::no_writer().with_prior_use_unknown());
+            return Err(rtdb_log::no_writer());
         }
-        self.refresh_as(Refresh::Receipt).await.map_err(Anomaly::with_prior_use_unknown)
+        self.refresh_as(Refresh::Current).await
     }
 
     /// Refreshes before a mutating serial transaction ([`Refresh::Write`]).
@@ -50,7 +55,7 @@ impl WriterCore {
         Box::pin(async move {
         let purpose = match purpose {
             Refresh::Write if self.seat.phase.serving().is_none() => Refresh::Read,
-            Refresh::Write | Refresh::Read | Refresh::Receipt => purpose,
+            Refresh::Write | Refresh::Read | Refresh::Current => purpose,
         };
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
         if self.db_log.seat().is_none() && self.seat.phase.ready().is_some() {
@@ -62,7 +67,7 @@ impl WriterCore {
                 if purpose != Refresh::Write || !self.seat_holds_empty_head().await {
                     self.writes().withdraw_writer();
                 }
-                if purpose == Refresh::Receipt { return Err(error); }
+                if purpose == Refresh::Current { return Err(error); }
             }
             replayed => replayed?,
         }
