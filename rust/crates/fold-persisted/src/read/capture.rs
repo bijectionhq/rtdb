@@ -6,7 +6,6 @@
 //! 2. After binding and `ScanKeys`, the cell's `open` produces a principal-free [`DatabaseCapture`] holding
 //!    the filtered Home read. Query assigns scan shares.
 
-use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -32,8 +31,7 @@ use crate::snapshot::Snapshot;
 pub struct Partition {
     pub read: Read,
     pub share: PartitionShare,
-    /// The evidence that the history this partition reads is held (SHARD-v2 ix-cut): [`PartitionPin::Whole`] for a read of one
-    /// shard, which needs none.
+    /// A reported lease cannot widen the authority of the filtered read.
     pub pin: PartitionPin,
 }
 
@@ -46,37 +44,22 @@ impl Partition {
         Self { read, share: PartitionShare::Whole, pin: PartitionPin::Whole }
     }
 
-    /// This partition reading under `pin`, the evidence its owner holds the cut.
+    /// A lease observation cannot retarget the filtered read or its visibility labels.
     pub fn pinned(mut self, pin: PartitionPin) -> Self {
-        if let PartitionPin::Owner(owner) = &pin {
-            let columns = super::label_columns_at(&self.read.head.meta, owner.cut.basis.version());
-            let snapshot = self.read.snapshot().clone().with_label_columns(columns);
-            self.read.head = self.read.head.clone().with_snapshot(snapshot);
-        }
         self.pin = pin;
         self
     }
 
-    /// Refuses unless the partition's owner demonstrably holds the history a scan of `table` reads (SHARD-v2 ix-cut): the
-    /// scan of a placed table's SQL sections reads every owner at the one cut the read was admitted at, so it needs each
-    /// owner's pin, held and not past the cut. A partition of a read of one shard needs none; a partition of a read
-    /// across shards that carries none refuses `rtdb.shard/pin-missing` for a placed table and reads as before for a home
-    /// table; a pin the owner's lease lapsed on refuses as the lease does (`rtdb/cut-retired`).
+    /// An owner lease can expire, but even a live lease cannot establish which
+    /// cells the owner held at the selected predecessor. Only Home serves the whole log.
     pub fn require_pinned(&self, table: &TableRef) -> Result<()> {
-        match &self.pin {
-            PartitionPin::Whole => Ok(()),
-            PartitionPin::Missing(_) if self.read.snapshot().placement(table).is_home() => Ok(()),
-            PartitionPin::Missing(shard) => Err(Anomaly::from_code(crate::errors::PIN_MISSING,
-                "A placed table's SQL scan reads an owner whose pin at the read's cut is missing")
-                .with_context("shard", (*shard).into())),
-            PartitionPin::Owner(owner) => {
-                if self.read.cut().basis.position() > owner.cut.basis.position() {
-                    return Err(Anomaly::from_code(crate::errors::PIN_MISSING, "An owner's part reads above the cut its pin holds")
-                        .with_context("shard", owner.shard.into()));
-                }
-                owner.held.require_held()
-            }
+        match (&self.share, &self.pin) {
+            (PartitionShare::Whole, PartitionPin::Whole) => return Ok(()),
+            (_, PartitionPin::Owner(owner)) => owner.held.require_held()?,
+            (_, PartitionPin::Missing(_)) | (PartitionShare::Shard { .. }, PartitionPin::Whole) => {}
         }
+        Err(Anomaly::from_code(crate::errors::PIN_MISSING,
+            format!("No historical ownership evidence for a partial read of {table}")))
     }
 
     pub fn read(&self) -> &Read {
@@ -105,24 +88,11 @@ impl Partition {
 }
 
 impl Partition {
-    /// The cut this partition's read is judged at (SHARD-v2 ix-cut): the pinned cut of an owner of a read across shards, the one
-    /// version and system time (`PinnedCut::time`, home's time of the version line) every owner is read at; the read's own cut
-    /// for a read of one shard. Expiry, visibility, declarations in force, label epochs and a router's calibration are all
-    /// decided at it, never at an owner head's later time.
-    pub fn cut(&self) -> ReadCut {
-        match &self.pin {
-            PartitionPin::Owner(owner) => ReadCut { basis: owner.cut.basis, recorded_time: Some(owner.cut.system_time) },
-            PartitionPin::Whole | PartitionPin::Missing(_) => self.read.cut(),
-        }
-    }
+    /// Only the read selected by the basis opener supplies the predecessor.
+    pub fn cut(&self) -> ReadCut { self.read.cut() }
 
-    /// The table incarnation at the same admitted cut as its declarations.
     pub fn definition(&self, table: &TableRef) -> Option<&crate::meta::BranchTable> {
-        match &self.pin {
-            PartitionPin::Owner(_) => self.read.head().meta.definition_at_version(table, self.cut().basis.version())
-                .filter(|definition| !definition.dropped),
-            PartitionPin::Whole | PartitionPin::Missing(_) => self.read.definition(table),
-        }
+        self.read.definition(table)
     }
 
     /// The shard this partition's pin names, `None` for a read of one shard.
@@ -134,10 +104,7 @@ impl Partition {
         }
     }
 
-    /// The SQL declarations of `table` in force at the cut (SHARD-v2 ix-cut): for an owner of a read across shards, those of
-    /// its pinned head at [`Self::cut`], resolved by the one path the typed definitions resolve through
-    /// ([`crate::index::declarations_at`]), never a declaration a later version changed; a read of one shard reads its own
-    /// definition as before.
+    /// The SQL declarations in force at the filtered read's cut.
     pub fn declarations(&self, table: &TableRef) -> Vec<rtdb_format::derived::IndexDeclaration> {
         self.definition(table).map(|definition| definition.side_indexes.values().cloned().collect()).unwrap_or_default()
     }
@@ -153,11 +120,7 @@ impl Partition {
     }
 
     fn index_basis(&self) -> rtdb_value::coord::Cut {
-        let meta = self.read.meta();
-        match &self.pin {
-            PartitionPin::Owner(_) => rtdb_value::coord::Cut::new(meta.head().basis.database_id(), self.cut().basis.position()),
-            PartitionPin::Whole | PartitionPin::Missing(_) => meta.lookup_basis(self.read.cut().basis),
-        }
+        self.read.meta().lookup_basis(self.read.cut().basis)
     }
 }
 
@@ -498,7 +461,7 @@ mod tests {
     impl HeldOwner for Lease {
         fn require_held(&self) -> Result<()> {
             if self.0.load(std::sync::atomic::Ordering::Acquire) { return Ok(()); }
-            Err(Anomaly::from_code(crate::errors::PIN_MISSING, "lapsed"))
+            Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "lapsed"))
         }
     }
 
@@ -513,59 +476,89 @@ mod tests {
         Partition::whole(crate::read::read(head, None, head.cut()).unwrap()).pinned(pin)
     }
 
-    /// SHARD-v2 ix-cut (unrun, guessed fixture): a SQL scan of a placed table needs each owner's pin at the one cut.
     #[test]
-    fn a_placed_table_scan_refuses_a_partition_with_no_owner_pin_and_a_home_table_scan_does_not() {
+    fn only_a_whole_single_log_read_supplies_the_partition() {
         let (head, _storage, table) = placed_head();
+        let whole = partition_of(&head, PartitionPin::Whole);
+        whole.require_pinned(&table).unwrap();
+        let shard = Partition::new(whole.read.clone(), PartitionShare::Shard { placed: None, home: true });
         let missing = partition_of(&head, PartitionPin::Missing(1));
-        let refused = missing.require_pinned(&table).unwrap_err();
-        assert_eq!(refused.code.name, crate::errors::PIN_MISSING.name);
-        missing.require_pinned(&TableRef::new("public", "plain")).unwrap();
-        partition_of(&head, PartitionPin::Whole).require_pinned(&table).unwrap();
+        for part in [shard, missing] {
+            for name in [&table, &TableRef::new("public", "plain")] {
+                assert_eq!(part.require_pinned(name).unwrap_err().code, crate::errors::PIN_MISSING);
+            }
+        }
     }
 
     #[test]
-    fn a_pinned_partition_reads_while_its_pin_is_held_and_refuses_once_it_lapsed() {
+    fn neither_a_live_nor_a_lapsed_pin_can_move_the_predecessor() {
         let (head, _storage, table) = placed_head();
         let lease = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
-        let pins = CapturePins::new(head.cut(), BTreeMap::from([(1, Arc::clone(&lease) as Arc<dyn HeldOwner>)]));
-        let part = partition_of(&head, pins.of(1));
-        part.require_pinned(&table).unwrap();
-        let capped = part.with_system_time_cap(None).unwrap();
-        capped.require_pinned(&table).unwrap();
-        lease.0.store(false, std::sync::atomic::Ordering::Release);
-        assert!(capped.require_pinned(&table).is_err());
-        let absent = partition_of(&head, pins.of(2));
-        assert!(matches!(absent.pin, PartitionPin::Missing(2)), "an owner the read holds no pin of is missing evidence");
-        assert!(absent.require_pinned(&table).is_err());
-    }
-
-    /// SHARD-v2 ix-cut (unrun, guessed fixture): an owner's partition is judged at the pinned cut and a read of one shard at its own.
-    #[test]
-    fn an_owner_partition_takes_its_cut_and_time_from_the_pin_and_a_whole_partition_from_its_read() {
-        let (head, _storage, _table) = placed_head();
-        let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
-        let later = Cut { basis: head.cut().basis, system_time: Timestamp(head.cut().system_time.0 + 7) };
-        let pins = CapturePins::new(later, BTreeMap::from([(1, lease)]));
-        let owner = partition_of(&head, pins.of(1));
-        assert_eq!(owner.cut().recorded_time, Some(later.system_time), "an owner is judged at the pinned cut's time");
-        assert_eq!(owner.owner(), Some(1));
         let whole = partition_of(&head, PartitionPin::Whole);
-        assert_eq!(whole.cut().recorded_time, None);
-        assert_eq!(whole.owner(), None);
+        let later = Cut { basis: head.cut().basis, system_time: Timestamp(7) };
+        let pins = CapturePins::new(later, BTreeMap::from([(1, Arc::clone(&lease) as Arc<dyn HeldOwner>)]));
+        let part = whole.clone().pinned(pins.of(1)).with_system_time_cap(None).unwrap();
+        assert_eq!(part.cut(), whole.cut());
+        assert_eq!(part.declarations(&table), whole.declarations(&table));
+        assert_eq!(part.require_pinned(&table).unwrap_err().code, crate::errors::PIN_MISSING);
+        lease.0.store(false, std::sync::atomic::Ordering::Release);
+        assert_eq!(part.require_pinned(&table).unwrap_err().code, crate::errors::CUT_RETIRED);
     }
 
     #[test]
-    fn an_owner_partition_resolves_its_declarations_at_the_pinned_version() {
-        let (head, _storage, table) = placed_head();
-        let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
-        let pins = CapturePins::new(head.cut(), BTreeMap::from([(1, lease)]));
-        let owner = partition_of(&head, pins.of(1));
-        assert_eq!(owner.declarations(&table), crate::index::declarations_at(&head.meta, head.cut().basis.version())
-            .into_iter().filter(|declaration| declaration.table == table).collect::<Vec<_>>());
-        assert!(owner.declaration(&table, "absent").is_none());
+    fn a_retired_admission_in_either_fold_refuses_before_reading() {
+        let (head, _storage) = empty_head();
+        let retired = Arc::new(crate::history::test_admission::admit_retired_family(&head.meta).unwrap());
+        let suffix = crate::read::Suffix { writes: &[], meta: &retired };
+        let read = crate::read::read;
+        assert_eq!(read(&head, Some(suffix), head.cut()).unwrap_err().code, crate::errors::CROSS_SHARD);
+        let moved = head.clone().with_meta(retired);
+        assert_eq!(read(&moved, None, moved.cut()).unwrap_err().code, crate::errors::CROSS_SHARD);
+        let suffix = crate::read::Suffix { writes: &[], meta: &head.meta };
+        assert_eq!(read(&moved, Some(suffix), moved.cut()).unwrap_err().code, crate::errors::CROSS_SHARD);
     }
 
+    #[test]
+    fn a_staged_extension_needs_one_database_and_restore_line() -> Result<()> {
+        let (head, _storage) = empty_head();
+        let at = |version| Cut { basis: rtdb_value::coord::Cut::new([7; 16], version), system_time: Timestamp(100) };
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+        let table = TableRef::new("public", "orders");
+        let stage = |snapshot: Snapshot, id| -> Result<_> {
+            let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(100) };
+            let mut tx = TransactionBuffer::new(snapshot, key, Arc::clone(&memory))?;
+            tx.put(table.clone(), rtdb_value::ordered::StructFields::from([
+                ("_id".into(), rtdb_value::value::Value::I64(id)),
+            ]), rtdb_value::time::Interval::ALL)?;
+            tx.stage()
+        };
+        let first = stage(head.snapshot().clone(), 3)?;
+        let snapshot = head.snapshot().with_applied(&first)?;
+        let root = head.with_snapshot(snapshot).with_meta(Arc::new(DbHead::genesis([7; 16]).advance(at(3))?));
+        let advanced = root.meta.advance(at(9))?;
+        let restored = advanced.restored(crate::history::restore::Restore {
+            position: 3, cap: Timestamp(100), marker_commit: Some(Timestamp(1100)), at: 10, through: 9,
+            root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        })?;
+        let write = Arc::new(stage(root.snapshot().clone(), 9)?);
+        let repeated = [Arc::clone(&write), Arc::clone(&write)];
+        let tip = Arc::new(advanced.clone());
+        let duplicate = crate::read::Suffix { writes: &repeated, meta: &tip };
+        assert_eq!(crate::read::read(&root, Some(duplicate), root.cut()).unwrap_err().code, crate::errors::OVERLAY_ORDER);
+        let omitted = crate::read::Suffix { writes: &[], meta: &tip };
+        assert_eq!(crate::read::read(&root, Some(omitted), root.cut()).unwrap_err().code, crate::errors::SUFFIX_CUT);
+        let extend = |meta: DbHead| {
+            let meta = Arc::new(meta);
+            crate::read::read(&root, Some(crate::read::Suffix { writes: std::slice::from_ref(&write), meta: &meta }), root.cut())
+        };
+        assert_eq!(extend(advanced.advance(at(11))?).unwrap_err().code, crate::errors::SUFFIX_CUT);
+        let held = Partition::whole(extend(advanced)?);
+        assert_eq!(held.cut().basis, at(3).basis);
+        assert_eq!(extend(DbHead::genesis([8; 16])).unwrap_err().code, crate::errors::FOREIGN_BASIS);
+        assert_eq!(extend(DbHead::genesis([7; 16])).unwrap_err().code, crate::errors::UNKNOWN_BASIS);
+        assert_eq!(extend(restored).unwrap_err().code, crate::errors::SUFFIX_CUT);
+        held.require_pinned(&table)
+    }
 
     #[test]
     fn admitted_cut_and_database_capture_construct_at_genesis() {

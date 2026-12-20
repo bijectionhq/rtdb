@@ -11,6 +11,33 @@ An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Historical partition ownership
+
+The [transaction boundary](transaction.md) retires the split interpreter.
+The [catalog](catalog.md) and its authenticated admissions determine whether the aligned Home log can supply a historical read.
+For a surviving database cut the single owner covers Home separately and every cell in [0, 2^64).
+A logical placement column changes the row key but creates no additional ordering authority.
+A proposed split must tile an independently known source range in recorded order.
+`read::partition_share::covers` advances one wide endpoint per piece, using constant space and rejecting duplicates before any mask union can hide them.
+
+`read_prefix` checks the root database and rejects retired admissions on both sides of a speculative read.
+`stage_decided` compares the actual predecessor metadata by reference and checks the transaction basis before queueing.
+`speculative` takes the remaining queue after its cached prefix and the metadata of the last decision.
+`require_extension` compares database, version, the last restore marker (including an evicted one) and the last staged transaction key.
+`Snapshot::with_staged` checks each predecessor against the visible basis.
+A restore to the original version can preserve that version while changing the masks, so a staged continuation across its marker refuses.
+No historical copy of the owner's map is stored.
+Admission scans the schema inventory and the extension adds constant work to the existing staged traversal.
+
+`Partition::require_pinned` serves only the whole filtered read, including for Home tables and empty scans.
+Consider two candidate histories where owner 2 holds a cell today, either continuously or after taking it from owner 1.
+The same current lease and range give different owners at the earlier cut.
+An epoch-bound publication at that predecessor and continuing protection of its files would be necessary to select a moved share.
+No such producer exists here.
+The pin cannot relabel a read or change its cut, and a lease error remains observable.
+An interrupted candidate grants no new read or retirement authority.
+A held read retains its captured metadata and masks, subject to the existing floor, erasure, storage and delivery checks.
+
 ## Tenure fences
 
 `Data.ReadFences` routes Read to the current writer and captures the committed register at a single head.

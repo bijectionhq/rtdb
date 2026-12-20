@@ -94,6 +94,8 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Resu
 
 fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Result<Read> {
     let snapshot = root.snapshot().clone().with_read_floor(root.catalog().fold().read_floor());
+    partition_share::require_single_log_meta(&root.meta)?;
+    root.meta.require_database_id(cut.basis)?;
     let reads_suffix = suffix.is_some();
     let (snapshot, meta) = match suffix {
         None => {
@@ -109,7 +111,10 @@ fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Re
             };
             (snapshot, Arc::clone(&root.meta))
         },
-        Some(suffix) => (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta)),
+        Some(suffix) => {
+            partition_share::require_extension(&root.meta, suffix)?;
+            (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta))
+        }
     };
     let masks = Arc::clone(snapshot.lineage_erasures());
     let label_version = if reads_suffix { meta.head().basis.version() } else { cut.basis.version() };

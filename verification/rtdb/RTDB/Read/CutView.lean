@@ -180,6 +180,144 @@ theorem undo_reply_exact {W : Type} (floor head : Nat) (left right : Nat → Opt
   · rintro rfl p
     rfl
 
+namespace Historical
+
+/-- Streaming adjacency in recorded order. The empty suffix must finish
+exactly at the independent upper bound, including the wide endpoint 2^64. -/
+def chain (start stop : Nat) : List (Nat × Nat) → Bool
+  | [] => decide (start = stop)
+  | (lo, hi) :: rest =>
+    decide (lo = start ∧ start < hi ∧ hi ≤ stop) && chain hi stop rest
+
+def covers (start stop : Nat) (parts : List (Nat × Nat)) : Bool :=
+  decide (start < stop) && chain start stop parts
+
+/-- Count occurrences, so even identical repeated intervals count twice. -/
+def hits (cell : Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (lo, hi) :: rest => (if lo ≤ cell ∧ cell < hi then 1 else 0) + hits cell rest
+
+private theorem chain_exact {start stop : Nat} {parts : List (Nat × Nat)}
+    (h : chain start stop parts = true) (cell : Nat) :
+    hits cell parts = if start ≤ cell ∧ cell < stop then 1 else 0 := by
+  induction parts generalizing start with
+  | nil =>
+    simp [chain] at h
+    subst start
+    simp only [hits]
+    split <;> omega
+  | cons part rest ih =>
+    obtain ⟨lo, hi⟩ := part
+    simp only [chain, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨same, advances, bounded⟩, tail⟩ := h
+    subst lo
+    rw [hits, ih tail]
+    by_cases first : start ≤ cell ∧ cell < hi <;>
+      by_cases later : hi ≤ cell ∧ cell < stop <;>
+      by_cases inside : start ≤ cell ∧ cell < stop <;>
+      simp [first, later, inside] <;> omega
+
+theorem covers_exact {start stop : Nat} {parts : List (Nat × Nat)}
+    (h : covers start stop parts = true) (cell : Nat) :
+    hits cell parts = if start ≤ cell ∧ cell < stop then 1 else 0 := by
+  simp only [covers, Bool.and_eq_true] at h
+  exact chain_exact h.2 cell
+
+/-- The selected database supplies one ordering authority through the
+admitted schema inventory. Home also holds the separate non-cell tables. -/
+def singleLog (placed : Bool) : Option Nat := if placed then none else some 0
+
+theorem singleLog_iff (placed : Bool) (owner : Nat) :
+    singleLog placed = some owner ↔ placed = false ∧ owner = 0 := by
+  cases placed <;> simp [singleLog, eq_comm]
+
+/-- At the writer's durable row root, staged writes can extend the line
+only without changing database or the latest retained restore marker. -/
+structure Prefix where
+  database : Nat
+  position : Nat
+  time : Int
+  marker : Option Nat
+  placed : Bool
+  deriving DecidableEq
+
+def extension (root suffix : Prefix) (last : Option (Nat × Int)) : Bool :=
+  decide (singleLog root.placed = some 0 ∧ singleLog suffix.placed = some 0 ∧
+    root.database = suffix.database ∧ root.position < suffix.position ∧ root.marker = suffix.marker ∧
+    last = some (suffix.position, suffix.time))
+
+theorem extension_iff (root suffix : Prefix) (last : Option (Nat × Int)) :
+    extension root suffix last = true ↔
+      root.placed = false ∧ suffix.placed = false ∧ root.database = suffix.database ∧
+      select (root.position + 1) suffix.position suffix.position = .admitted ∧
+      root.marker = suffix.marker ∧ last = some (suffix.position, suffix.time) := by
+  have step : root.position + 1 ≤ suffix.position ↔ root.position < suffix.position := by omega
+  simp [extension, singleLog_iff, select_admitted_iff, step]
+
+/-- The owner's cut is an observation, never a replacement predecessor.
+Lease expiry may refine the refusal reason but cannot yield a partition. -/
+inductive Pin where
+  | whole
+  | missing (owner : Nat)
+  | observed (owner : Nat) (atCut : Prefix) (held : Bool)
+
+def partition (selected : Prefix) (database : Nat) (whole : Bool) (pin : Pin) :
+    Option Prefix :=
+  match pin with
+  | .whole =>
+    if singleLog selected.placed = some 0 ∧ selected.database = database ∧ whole = true
+    then some selected else none
+  | .missing _ | .observed .. => none
+
+theorem partition_iff (selected result : Prefix) (database : Nat) (whole : Bool) (pin : Pin) :
+    partition selected database whole pin = some result ↔
+      selected.placed = false ∧ selected.database = database ∧ whole = true ∧
+      pin = .whole ∧ selected = result := by
+  cases pin with
+  | whole =>
+    by_cases clear : selected.placed = false <;>
+      by_cases same : selected.database = database <;>
+      cases whole <;> simp [partition, singleLog_iff, clear, same]
+  | missing => simp [partition]
+  | observed => simp [partition]
+
+theorem whole_exact (selected : Prefix) (h : selected.placed = false)
+    (cell : Nat) (inside : cell < 2 ^ 64) :
+    partition selected selected.database true .whole = some selected ∧
+    hits cell [(0, 2 ^ 64)] = 1 := by
+  refine ⟨(partition_iff selected selected selected.database true .whole).mpr ⟨h, rfl, rfl, rfl, rfl⟩, ?_⟩
+  have full : covers 0 (2 ^ 64) [(0, 2 ^ 64)] = true := by decide
+  simpa [inside] using covers_exact full cell
+
+/-- Even when the original cut survives a restore, its staged extension
+cannot use the new fold. The old selection itself remains unchanged. -/
+theorem restore_separates (root suffix : Prefix) (last : Option (Nat × Int))
+    (clear : root.placed = false) (changed : root.marker ≠ suffix.marker) :
+    partition root root.database true .whole = some root ∧ extension root suffix last = false := by
+  refine ⟨(partition_iff root root root.database true .whole).mpr
+    ⟨clear, rfl, rfl, rfl, rfl⟩, ?_⟩
+  simp [extension, changed]
+
+/-- At position 3 the cell either belonged to 1 until the handoff at 5,
+or belonged to 2 throughout. Observing owner 2 at 6 and its live lease
+cannot distinguish the two histories. These are candidate histories only. -/
+theorem moved_owner_hidden (observe : Nat → Bool → Nat) :
+    let moved := fun p : Nat => if p < 5 then 1 else 2
+    let stayed := fun _ : Nat => 2
+    ¬ (observe (moved 6) true = moved 3 ∧ observe (stayed 6) true = stayed 3) := by
+  change ¬ (observe 2 true = 1 ∧ observe 2 true = 2)
+  omega
+
+theorem refusal_controls :
+    covers 0 8 [(0, 3), (3, 8)] = true ∧ covers 0 8 [] = false ∧
+    covers 0 8 [(0, 3)] = false ∧ covers 0 8 [(3, 8), (0, 3)] = false ∧
+    covers 0 8 [(0, 3), (0, 3), (3, 8)] = false ∧
+    extension ⟨1, 3, 100, none, false⟩ ⟨1, 10, 100, some 10, false⟩ (some (10, 100)) = false ∧
+    partition ⟨1, 3, 100, none, false⟩ 1 true (.observed 0 ⟨1, 3, 100, none, false⟩ true) = none := by
+  decide
+
+end Historical
+
 namespace Controls
 
 theorem undone_marker :

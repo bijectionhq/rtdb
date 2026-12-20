@@ -1731,6 +1731,18 @@ entity FollowedRead {
     }
 }
 
+-- Historical ownership for ReferenceAnswer and ExactCut (RTDB.Read.CutView.Historical).
+-- The admitted database and surviving version identify the predecessor, including the recorded time when present.
+-- The filtered Home read covers Home and all cells exactly once, including when a logical PlaceBy table has no hits.
+-- A proposed subdivision runs in recorded order from the original start to the original exclusive end, with positive length and exact adjacency at each step.
+-- A geometric cover grants no ownership, transfer or retirement authority.
+-- A retired placement admission in the root or speculative fold refuses before constructing the read.
+-- A staged extension advances the same database without changing the last restore marker and ends at the fold's version and time.
+-- Each staged predecessor follows the previous visible transaction, beginning at the captured snapshot.
+-- Only a whole share with a whole pin serves SQL sections.
+-- Neither a live lease nor a current owner identifies the owner before movement.
+-- Missing, lapsed and partial observations cannot substitute a different cut, declaration or label set.
+
 entity CutView {
     -- One read of a database at a fixed cut, opened by the node's one opener (`CutViews::open_cut_view`) for an analytical statement or any other one-off cut read.
     -- The opener takes a head selector: Latest (the live head, after the pool, head scope and standing are checked), Observed (a live head version the caller already read, under the same check), Recorded (a family member's recorded head), Sealed (a confirmed sealed hold's terminal head) or Ended (an ended member's head).
