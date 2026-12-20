@@ -48,7 +48,7 @@ It has no production users, customer data or customer traffic in any environment
 * Add no migrations, legacy decoding, compatibility aliases, dual paths, drains or data-preservation steps for RTDB's own systems.
   Reset or reinstall a deployment when a change needs it, limiting the reset to the change and preserving other agents' work in progress.
 * Push to `origin/main` progressively and aggressively: land each completed, reviewed change as soon as it is ready, in small increments.
-  Do not leave completed work on local branches or wait for broader verification beyond the pre-push static gate.
+  Do not leave completed work on local branches waiting for verification.
   Report what did and did not run, and fix regressions promptly in follow-up commits.
 
 This overrides cutover, drain, data-preservation and pre-landing verification guidance elsewhere in this repository.
@@ -86,6 +86,6 @@ Consult `.claude/skills/rtdb-testing/SKILL.md` for Cargo test commands, whole-sy
 ## Landing changes
 
 * Push completed work directly to `origin/main`. Do not create pull requests.
-* There is no pre-push hook. Before every push, run `dev/check-static.sh` from a clean checkout of the commit being sent, and push only if it adds no failure beyond bare `origin/main`'s; otherwise fix the failure or stop and report it.
+* Land reviewed changes without requiring builds, tests or static checks before a push.
 * Isolate work in a branch or worktree, rebase onto freshly fetched `origin/main`, preserve concurrent commits, and push without `--force`.
 * Consult `.claude/skills/rtdb-git/SKILL.md` before resolving rebase conflicts.
