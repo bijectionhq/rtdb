@@ -54,7 +54,8 @@ impl rtdb_writer::reclaim::SuccessorSource for NoCollection {
 #[async_trait::async_trait]
 impl rtdb_writer::reclaim::DomainReclaim for NoCollection {
     async fn admit_pending(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
-        unreachable!("the comparison engine does not collect")
+        // The writer registers every pending root, even on this non-retiring memory store.
+        Ok(())
     }
 
     async fn collect(
