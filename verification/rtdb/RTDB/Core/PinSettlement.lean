@@ -497,6 +497,24 @@ theorem clock_keeps_settled (s : State) (t : Time) (p : Pin) (hp : p ∈ s.pins)
   foldl_keeps (armedPast { s with lo := max s.lo t }) { s with lo := max s.lo t } p hp
     (fun _ _ on e => by rw [settled] at e; cases e)
 
+/-- Feed admission before the register fold (require_feed_owner).
+The lookup is over live pins in the authenticated principal's namespace. -/
+def feedOwner (held : Option Pin) (asked : Pin) : Bool :=
+  match asked.settling, held with
+  | none, _ => true
+  | some (_, side), none => side == .refusal
+  | some arm, some h => h.settling.isNone || (h.settling == some arm && h.fence == asked.fence)
+
+theorem release_owns_first_arm (p : Pin) (r : Req) (h : Option Pin)
+    (release : p.settling = some (r, .commit)) (ok : feedOwner h p = true) :
+    ∃ old, h = some old ∧ (old.settling = none ∨
+      (old.settling = some (r, .commit) ∧ old.fence = p.fence)) := by
+  cases h with
+  | none => simp [feedOwner, release] at ok
+  | some old =>
+    refine ⟨old, rfl, ?_⟩
+    simpa [feedOwner, release] using ok
+
 /-- A late duplicate of a placement never re-arms a pin its request already settled. -/
 theorem place_never_rearms_a_placement (s : State) (p h : Pin) (r : Req) (hfind : s.pins.find? (·.name == p.name) = some h)
     (settled : h.settling = none) (asked : p.settling = some (r, .refusal)) : (placed s p).settling = none := by

@@ -571,6 +571,8 @@ async fn a_published_attempt_settles_the_pins_armed_on_its_retry_key() {
         let cut = writer.head().cut();
         let request = settling_key(rtdb_typed::submit::receipt_key(&id.principal, &id.key).as_bytes());
         let fence = Timestamp(cut.system_time.0 + 30_000_000);
+        writer.forks().pin_feed("released", cut.basis.position(), Timestamp(cut.system_time.0 + 60_000_000),
+            PinClass::Durable, PinTerms::default()).await.unwrap();
         for (name, on) in [("placed", SettlesOn::Refusal), ("released", SettlesOn::Commit)] {
             writer.forks().pin_feed(name, cut.basis.position(), Timestamp(cut.system_time.0 + 60_000_000), PinClass::Durable,
                 PinTerms { settling: Some(PinSettling { request, on, fence }), account: None }).await.unwrap();

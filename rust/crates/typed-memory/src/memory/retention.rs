@@ -227,6 +227,11 @@ impl MemoryDatabase {
         self.retention.expire();
     }
 
+    /// The same live register that settles submissions owns feed read admission.
+    pub fn live_feed_pin(&self, principal: &[u8], client_id: u64) -> Option<HistoryPinState> {
+        self.retention.live_pin(&feed_pin_name(principal, client_id))
+    }
+
     /// This database's pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members,
     /// and each asked quota account's, at its folded witness, the same value the durable fold answers with
     /// ([`PinRegister::read`]).
@@ -363,7 +368,8 @@ impl MemoryDatabase {
             return Err(refused_request_refusal(&name));
         }
         let after = request.after.0;
-        let held = self.retention.holds.get(&name).copied();
+        let held = self.live_feed_pin(principal, request.client_id);
+        rtdb_history::history_pin::require_feed_owner(&name, held, terms)?;
         let basis_time = match held {
             Some(held) => {
                 if feed_renewal(&name, held, after, request.until, request.class, terms)?.is_none() {

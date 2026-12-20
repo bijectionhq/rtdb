@@ -696,6 +696,9 @@ rule PinReceiptSettlement {
     -- Every staging of a record settles the pins it arms (rtdb_history::history_pin::settle_pin), so the writer, its followers and every replay settle alike.
     -- A definite refusal that folds no receipt settles by PinRefusalFence: an answered refusal, or an error refusal the adapter fixes as not applied.
     -- An ambiguous error (MayHaveApplied) settles nothing: the pins wait for a definite answer to a retry under the same key, or the arm's fence (PinFenceSettlement), never their expiry.
+    -- Feed admission refuses PinConflict for a commit arm without a live predecessor or an outstanding arm differing in key, side or fence.
+    -- A delayed release cannot recreate a predecessor after settlement, and a competing request cannot mistake the first request's arm for its own.
+    -- Embedded feed reads consult this same live membership after settlement.
     -- A renewal keeps a held pin's first arming until its own request settles it, so no second request re-arms it; a renewal that arms nothing keeps it too. A pin is never disarmed by a request.
     -- A held pin its request already settled may be armed afresh only on commit (the release a later request asks for), never on refusal: a delayed duplicate of its placement never re-arms a pin its request's receipt recorded (rtdb_history::history_pin::renewed_arming).
     -- Unarmed pins settle only as before.

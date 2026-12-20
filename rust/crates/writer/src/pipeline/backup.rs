@@ -242,6 +242,7 @@ impl Forks<'_> {
             return Err(rtdb_history::history_pin::refused_request_refusal(name));
         }
         let existing = self.database.head().meta.pin(name);
+        rtdb_history::history_pin::require_feed_owner(name, existing, terms)?;
         let held = match existing {
             Some(held) => {
                 if let Some(expires) = feed_renewal(name, held, after, until, class, terms)? {

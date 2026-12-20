@@ -8421,6 +8421,13 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
 
     let mut release = armed(4);
     release.settling.as_mut().unwrap().on = SettlesOn::Commit;
+    assert!(db.pin_feed(hold(9), b"holder", release, Timestamp(2)).is_err());
+    db.pin_feed(hold(1), b"holder", release, Timestamp(2)).unwrap();
+    let mut competing = release;
+    competing.settling.as_mut().unwrap().fence = Timestamp(49);
+    assert!(db.pin_feed(hold(1), b"holder", competing, Timestamp(2)).is_err());
+    competing.settling.as_mut().unwrap().request = settling_key(b"other");
+    assert!(db.pin_feed(hold(1), b"holder", competing, Timestamp(2)).is_err());
     db.pin_feed(hold(1), b"holder", release, Timestamp(2)).unwrap();
     db.pin_feed(hold(3), b"holder", armed(4), Timestamp(2)).unwrap();
     let absent = Guard::Absent { predicate: Predicate {

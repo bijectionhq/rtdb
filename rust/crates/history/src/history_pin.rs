@@ -427,6 +427,21 @@ fn require_same_account(name: &str, held: HistoryPinState, asked: Option<PinAcco
     Ok(())
 }
 
+/// A release is a renewal of a live record. Never recreate the predecessor
+/// on a delayed retry after the deciding receipt already removed it.
+pub fn require_feed_owner(name: &str, held: Option<HistoryPinState>, terms: PinTerms) -> Result<()> {
+    if let Some(asked) = terms.settling {
+        match held {
+            None if asked.on == SettlesOn::Commit => (),
+            Some(pin) if pin.settling.is_some_and(|first| first != asked) => (),
+            _ => return Ok(()),
+        }
+        return Err(Anomaly::from_code(CONFLICT, "The settling request does not own this hold")
+            .with_context("pin", name.into()));
+    }
+    Ok(())
+}
+
 /// A live feed hold keeps its original cut, class and account. Record only a longer hold or a new arming.
 pub fn feed_renewal(
     name: &str, held: HistoryPinState, after: u64, until: Timestamp, class: PinClass, terms: PinTerms,
