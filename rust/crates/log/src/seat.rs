@@ -332,6 +332,17 @@ impl Stand {
         self.tail.first().unwrap_or(&self.segment).genesis.base
     }
 
+    /// Re-evaluate the retained certificate at use. Ownership survives eviction,
+    /// but the predecessor end cannot be recovered from a later successor.
+    fn prior_roll(&self, from: SegmentId) -> WriteResult<Lsn> {
+        if self.fence_seen() { return Err(Refusal::Fenced.into()); }
+        match self.rolled_end(from) {
+            Some(end) => Ok(end),
+            None if self.owns_segment(from) => Err(WriteError::unknown(UnknownCause::Append)),
+            None => Err(Refusal::Fenced.into()),
+        }
+    }
+
     /// The end of `from` that this seat's own roll off `from` recovered, derived strictly from
     /// an authentic owned successor segment naming `from` as its `Predecessor::Segment`.
     /// Returns `None` if `from` is unrelated to this seat, is still active, or its immediate
@@ -1106,15 +1117,11 @@ impl Seat {
         let stand = self.stand();
         // Every call on `from` has drained under this lock, so a `Fenced` or `Unknown` answer that came back after the
         // caller's `unfenced` check is seen here, and refuses the roll in place.
+        if stand.segment.id != from {
+            return stand.prior_roll(from);
+        }
         if stand.fence_seen() {
             return Err(WriteError::Definite(Refusal::Fenced));
-        }
-        if stand.segment.id != from {
-            return match stand.rolled_end(from) {
-                Some(end) => Ok(end),
-                None if stand.owns_segment(from) => Err(WriteError::unknown(UnknownCause::Append)),
-                None => Err(WriteError::Definite(Refusal::Fenced)),
-            };
         }
         if stand.unknown_seen() {
             return Err(WriteError::unknown(UnknownCause::Append));
@@ -1167,18 +1174,19 @@ impl Seat {
         }
         if stand.segment.id != from {
             self.require_live_authority(log, &stand, &stand.segment, epoch).await?;
-            return match stand.rolled_end(from) {
-                Some(end) => Ok(Some(Recovered::Rolled { end })),
-                None if stand.owns_segment(from) => Err(WriteError::unknown(UnknownCause::Append)),
-                None => Err(Refusal::Fenced.into()),
-            };
+            // The capability lock excludes rolls, but forget can trim the tail across the await.
+            let end = self.stand().prior_roll(from)?;
+            return Ok(Some(Recovered::Rolled { end }));
         }
         if !stand.unknown_seen() {
             return Ok(None);
         }
         let claims = stand.retained_claims();
         if let LivePath::Resumed(through) = self.settle_live(log, &mut held, &stand, epoch, &claims).await? {
-            *lock(&self.stand) = Arc::new(stand.resumed());
+            // Replace the opening with its latest retained tail, atomically with forget.
+            let mut published = lock(&self.stand);
+            if published.fence_seen() { return Err(Refusal::Fenced.into()); }
+            *published = Arc::new(published.resumed());
             return Ok(Some(Recovered::Resumed { through }));
         }
         let mut backoff = crate::retry::Backoff::new();
@@ -4051,6 +4059,71 @@ mod tests {
         stand.mark_unknown_claim(foreign);
         assert!(stand.unknown_seen());
         assert_eq!(stand.retained_claims(), vec![RetainedClaim::Uncertain(later), RetainedClaim::Uncertain(earlier)]);
+    }
+
+    #[tokio::test]
+    async fn recovery_cannot_use_or_reinstall_a_successor_forgotten_during_the_authority_read() {
+        #[derive(Default)]
+        struct Pause {
+            armed: AtomicBool,
+            entered: tokio::sync::Notify,
+            release: tokio::sync::Notify,
+        }
+        impl crate::database_scope::CellWriteFence for Pause {
+            fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> {
+                Box::pin(async move {
+                    if self.armed.swap(false, Ordering::AcqRel) {
+                        self.entered.notify_one();
+                        self.release.notified().await;
+                    }
+                    Ok(())
+                })
+            }
+        }
+
+        let (world, handle, capability) = hot_writer().await;
+        let log = database_log(&world, handle, capability.segment().db());
+        let fence = Arc::new(Pause::default());
+        let seat = Seat::new(capability, Vec::new(), std::time::Instant::now)
+            .with_cell_write_fence(Some(fence.clone()));
+        let mut segments = Vec::new();
+        for _ in 0..3 {
+            let segment = seat.segment();
+            seat.append(segment.genesis.base, record(), AppendKind::Other, identities(&world)).await.unwrap();
+            seat.roll(segment.id, None).await.unwrap();
+            segments.push(segment.id);
+        }
+        let current = seat.segment();
+        seat.append(current.genesis.base, record(), AppendKind::Other, identities(&world)).await.unwrap();
+        for (from, dropped) in [(segments[0], &segments[..2]), (current.id, &segments[2..])] {
+            if from == current.id { seat.stand().mark_unknown(); }
+            fence.armed.store(true, Ordering::Release);
+            let mut recovery = Box::pin(seat.recover_append(&log, from, 1));
+            tokio::select! {
+                result = &mut recovery => panic!("recovery passed the suspended fence: {result:?}"),
+                () = fence.entered.notified() => {}
+            }
+            if from == current.id {
+                drop(recovery);
+                assert!(seat.stand().unknown_seen());
+                assert_eq!(seat.roll(from, None).await, Err(WriteError::unknown(UnknownCause::Append)));
+                fence.armed.store(true, Ordering::Release);
+                recovery = Box::pin(seat.recover_append(&log, from, 1));
+                tokio::select! {
+                    result = &mut recovery => panic!("retry passed the suspended fence: {result:?}"),
+                    () = fence.entered.notified() => {}
+                }
+            }
+            seat.forget(dropped);
+            fence.release.notify_one();
+            if from == current.id {
+                assert_eq!(recovery.await, Ok(Some(Recovered::Resumed { through: current.genesis.base })));
+            } else {
+                assert_eq!(recovery.await, Err(WriteError::unknown(UnknownCause::Append)));
+            }
+        }
+        assert!(seat.stand().tail.is_empty());
+        assert_eq!(seat.roll(segments[1], None).await, Err(WriteError::unknown(UnknownCause::Append)));
     }
 
     #[tokio::test]
