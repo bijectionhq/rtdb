@@ -152,6 +152,40 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY), revision)
         self.assertEqual(locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock"), revision)
         self.assertEqual(release.proof_logkeeper_ref(release.REPOSITORY), revision)
+        self.assertEqual(release.persisted_logkeeper_ref(release.REPOSITORY), revision)
+
+    def test_a_matching_last_revision_cannot_hide_a_conflicting_first_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = Path(directory)
+            ledger = repository / release.PERSISTED
+            ledger.parent.mkdir(parents=True)
+            ledger.write_text('{"revision": "' + REVISION + '", "revision": "' + LOGKEEPER + '"}')
+            with self.assertRaisesRegex(ValueError, "duplicate.*revision"):
+                release.persisted_logkeeper_ref(repository)
+
+            proof = repository / "verification/rtdb"
+            proof.mkdir(parents=True)
+            upstream = release.REPOSITORY / "verification/rtdb"
+            (proof / "lakefile.lean").write_bytes((upstream / "lakefile.lean").read_bytes())
+            manifest = (upstream / "lake-manifest.json").read_text()
+            (proof / "lake-manifest.json").write_text(manifest.replace('"rev":', '"rev": "' + REVISION + '", "rev":', 1))
+            with self.assertRaisesRegex(ValueError, "duplicate.*rev"):
+                release.proof_logkeeper_ref(repository)
+
+    def test_an_inherited_or_duplicated_package_cannot_supply_the_direct_import(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = Path(directory)
+            proof = repository / "verification/rtdb"
+            proof.mkdir(parents=True)
+            upstream = release.REPOSITORY / "verification/rtdb"
+            (proof / "lakefile.lean").write_bytes((upstream / "lakefile.lean").read_bytes())
+            manifest = json.loads((upstream / "lake-manifest.json").read_bytes())
+            keeper = next(package for package in manifest["packages"] if package["name"] == "logkeeper")
+            for packages in ([], [dict(keeper, inherited=True)], [keeper, keeper]):
+                with self.subTest(packages=packages):
+                    (proof / "lake-manifest.json").write_text(json.dumps(dict(manifest, packages=packages)))
+                    with self.assertRaisesRegex(ValueError, "proof declaration and manifest"):
+                        release.proof_logkeeper_ref(repository)
 
     def test_the_proof_pin_checks_both_the_declaration_and_lock(self):
         with tempfile.TemporaryDirectory() as directory:

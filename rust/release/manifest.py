@@ -30,6 +30,7 @@ PLATFORM = "linux/arm64"
 RTDB_MODULES = "git::https://github.com/bijectionhq/rtdb.git"
 MODULES = {"cell": "aws/terraform/rtdb-cell", "pool": "aws/terraform/rtdb-pool"}
 LOGKEEPER_MODULE = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster"
+PERSISTED = "tools/crate-graph/logkeeper-persisted.json"
 POOL_CLASSES = "pool-classes.json"
 
 
@@ -127,10 +128,24 @@ def composed_logkeeper_ref(repository):
     return match[1]
 
 
+def unique_pin_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError(f"duplicate Logkeeper selection field {key!r}")
+        fields[key] = value
+    return fields
+
+
+def persisted_logkeeper_ref(repository):
+    ledger = json.loads((repository / PERSISTED).read_bytes(), object_pairs_hook=unique_pin_fields)
+    return ledger["revision"]
+
+
 def proof_logkeeper_ref(repository):
     """The Logkeeper source that the RTDB proof package imports."""
     proof = repository / "verification/rtdb"
-    manifest = json.loads((proof / "lake-manifest.json").read_bytes())
+    manifest = json.loads((proof / "lake-manifest.json").read_bytes(), object_pairs_hook=unique_pin_fields)
     requirements = re.findall(
         r'^require\s+logkeeper\s+from\s+git\s+"https://github\.com/bijectionhq/logkeeper"\s*'
         r'@\s*"([0-9a-f]{40})"\s*/\s*"verification/lean"\s*$',
@@ -143,6 +158,7 @@ def proof_logkeeper_ref(repository):
         if (package.get("type") == "git"
                 and package.get("url") == "https://github.com/bijectionhq/logkeeper"
                 and package.get("subDir") == "verification/lean"
+                and package.get("inherited") is False
                 and requirements == [revision]
                 and revision == package.get("inputRev")):
             return revision
@@ -207,6 +223,8 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
     logkeeper = selected_logkeeper_revision(repository)
     if composed_logkeeper_ref(repository) != logkeeper:
         raise ValueError("the keeper fleet is based on another Logkeeper revision than Cargo.lock pins")
+    if persisted_logkeeper_ref(repository) != logkeeper:
+        raise ValueError("the persisted-name declaration pins another Logkeeper revision than Cargo.lock")
     if proof_logkeeper_ref(repository) != logkeeper:
         raise ValueError("the RTDB proof manifest pins another Logkeeper revision than Cargo.lock")
     capabilities = declared_capabilities(repository / "rust/release/capabilities.json")

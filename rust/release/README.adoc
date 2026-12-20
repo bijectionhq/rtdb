@@ -103,7 +103,9 @@ Use the manifest's `logkeeper.revision` to select the keeper contract for the ce
 The effective issuer-backed keeper fleet is part of the recorded cell module tree.
 The node image label and release manifest both require one workspace Logkeeper revision and a matching product lock entry for each declared package.
 The observer lock covers its own dependency subset at the same revision.
-The release manifest also requires the RTDB proof manifest to import Logkeeper at the revision in `Cargo.lock`.
+The persisted-name declaration and the direct Logkeeper dependency in the Lake declaration and manifest must select that same revision.
+Assembly rejects duplicate JSON fields in either input.
+Agreement identifies source only and says nothing about proof execution or the completeness of the recorded format names.
 It writes `rtdb-release-manifest-<hex>.json` and prints the digest; assembling it publishes nothing.
 
 [source,shell]
