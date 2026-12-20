@@ -385,6 +385,11 @@ entity TypedRead {
     -- The Arrow input includes all residual fields, evaluates the mask in slice order and nulls unrequested declared fields only after selection.
     -- A selected sparse null retains its row identity and origin, unlike a vacant key.
     -- A matching lookahead enters the evidence prefix but never the projected page.
+    -- The residual mask determines both the last emitted slice and the end of the observation, including intervening failures.
+    -- A direct columnar read with recording disabled supplies no erasure record, even on exhaustion.
+    -- Equal pages do not imply equal observed versions across access paths.
+    -- Returned ordered positions append ascending id, place for cross-place or temporal reads, and valid start on temporal tables.
+    -- An authored bound may skip all ties at its precision, while a returned cursor preserves every required tie.
     -- A sweep at changing head cuts can reflect inserts and deletes between pages.
     -- A continuation names an admitted returned row, and an unresolved empty matching prefix is refused.
     -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.

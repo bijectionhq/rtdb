@@ -438,6 +438,21 @@ pub struct PrimaryColumnarPlan<'a> {
     project: &'a Projection,
 }
 
+/// One decision over a resolved batch. The output excludes the lookahead,
+/// while the observation includes it and all preceding negative tests.
+pub struct PrimaryPrefix {
+    pub output_end: usize,
+    pub examined_end: usize,
+    pub mask: Option<BooleanBuffer>,
+    progress: PrimaryProgress,
+}
+
+impl PrimaryPrefix {
+    pub fn finish(self, erasure: Option<AnswerErasure>) -> (Option<Keyset>, Option<AnswerErasure>) {
+        self.progress.parts(erasure)
+    }
+}
+
 impl<'a> PrimaryColumnarPlan<'a> {
     /// Returns `Some(plan)` when `query` can run end-to-end on the direct columnar Arrow path.
     pub fn try_new(
@@ -500,7 +515,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
     }
 
     /// Computes the primary resume `Keyset` directly from row `index` of a wire-schema `RecordBatch`.
-    pub fn resume_keyset(&self, batch: &RecordBatch, index: usize) -> Result<Keyset> {
+    fn resume_keyset(&self, batch: &RecordBatch, index: usize) -> Result<Keyset> {
         let ids = batch
             .column_by_name(ID)
             .and_then(|c| c.as_any().downcast_ref::<BinaryArray>())
@@ -523,20 +538,33 @@ impl<'a> PrimaryColumnarPlan<'a> {
         Ok(position_keyset(key, start))
     }
 
-    /// Resolves `(resume, has_complete_erasure)` for a columnar primary window, matching `PrimaryProgress`.
-    pub fn finish_progress(
-        more_keys: bool,
-        truncated_at_limit: bool,
-        last: Option<Keyset>,
-    ) -> Result<(Option<Keyset>, bool)> {
-        if truncated_at_limit {
-            return Ok((Some(last.expect("a full page has a last row")), true));
-        }
-        match PrimaryProgress::end_of_window(more_keys, last)? {
-            PrimaryProgress::Exhausted => Ok((None, true)),
-            PrimaryProgress::Successor(cursor) => Ok((Some(cursor), true)),
-            PrimaryProgress::Partial(cursor) => Ok((Some(cursor), false)),
-        }
+    /// Compute the last emitted ordinal and first extra match in one traversal.
+    /// Key counts come from the storage seek, before temporal and residual selection.
+    pub fn prefix(&self, batch: &RecordBatch, candidates: usize) -> Result<PrimaryPrefix> {
+        let mask = self.predicate.row_filter()
+            .map(|filter| eval_filter_buf(batch, &self.defined.def, filter)).transpose()?;
+        let (last, successor) = match &mask {
+            Some(bits) => {
+                let mut hits = bits.set_indices();
+                let last = hits.by_ref().take(self.limit).last();
+                (last, hits.next())
+            }
+            None => (batch.num_rows().min(self.limit).checked_sub(1),
+                (batch.num_rows() > self.limit).then_some(self.limit)),
+        };
+        let output_end = successor.unwrap_or(batch.num_rows());
+        let examined_end = output_end + usize::from(successor.is_some());
+        let progress = if successor.is_none() && candidates <= self.limit {
+            PrimaryProgress::Exhausted
+        } else {
+            let cursor = last.map(|index| self.resume_keyset(batch, index)).transpose()?;
+            if successor.is_some() {
+                PrimaryProgress::Successor(cursor.ok_or_else(|| unbounded("A matching successor requires a page position"))?)
+            } else {
+                PrimaryProgress::end_of_window(true, cursor)?
+            }
+        };
+        Ok(PrimaryPrefix { output_end, examined_end, mask, progress })
     }
 
     /// Records a columnar candidate's version and units into `erasure` without materializing row columns.
@@ -875,12 +903,16 @@ impl PrimaryProgress {
         ))
     }
 
-    fn project(self, rows: Vec<AdapterRow>, erasure: AnswerErasure) -> (Answer<AdapterRow>, Option<AnswerErasure>) {
-        let (resume, evidence) = match self {
-            Self::Exhausted => (None, Some(erasure)),
-            Self::Successor(cursor) => (Some(cursor), Some(erasure)),
+    fn parts(self, erasure: Option<AnswerErasure>) -> (Option<Keyset>, Option<AnswerErasure>) {
+        match self {
+            Self::Exhausted => (None, erasure),
+            Self::Successor(cursor) => (Some(cursor), erasure),
             Self::Partial(cursor) => (Some(cursor), None),
-        };
+        }
+    }
+
+    fn project(self, rows: Vec<AdapterRow>, erasure: AnswerErasure) -> (Answer<AdapterRow>, Option<AnswerErasure>) {
+        let (resume, evidence) = self.parts(Some(erasure));
         (Answer::Rows { rows, resume }, evidence)
     }
 }
@@ -982,6 +1014,26 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
         Filter::Compare { column: Column::Field("n".into()), op: Compare::Ge, value: Value::Int64(20) },
         Filter::Not(Box::new(Filter::IsNull(Column::Field("flag".into())))),
     ]);
+    let query = Query {
+        predicate: Predicate {
+            table: def.table.clone(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            valid: crate::filter::ValidSelect::All, filter: Some(f1.clone()),
+        },
+        shape: Shape::PrimaryRows { project: Projection::Columns(BTreeSet::new()), limit: 1, after: None },
+        staged: Default::default(), section_after: None,
+    };
+    let defined = Defined::fresh(def.clone());
+    let plan = PrimaryColumnarPlan::try_new(&query, &defined, false, None).unwrap();
+    let prefix = plan.prefix(&batch, 4).unwrap();
+    assert_eq!((prefix.output_end, prefix.examined_end), (3, 4));
+    let cursor = position_keyset(row_key(b"p", b"b"), Some(100));
+    assert_eq!(prefix.finish(None), (Some(cursor.clone()), None));
+    let partial = plan.prefix(&batch.slice(0, 2), 2).unwrap();
+    assert_eq!(partial.finish(Some(AnswerErasure::default())), (Some(cursor), None));
+    assert!(plan.prefix(&batch.slice(0, 0), 2).is_err());
+    let empty = plan.prefix(&batch.slice(0, 0), 0).unwrap();
+    assert_eq!(empty.finish(None), (None, None));
+
     let filtered = filter_columnar_batch(&batch, &def, &f1).unwrap().unwrap();
     assert_eq!(filtered.num_rows(), 2);
     let ids = filtered.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();

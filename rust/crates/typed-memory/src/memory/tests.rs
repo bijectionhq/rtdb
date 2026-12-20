@@ -1620,8 +1620,14 @@ fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
     assert_eq!(key, row_key(b"z", &[3]));
     assert_eq!(resume, Some(Keyset(vec![Value::Binary(key)])));
     apply(&mut db, 3, vec![with_place(0, b"z"), with_place(4, b"z")]);
-    assert_eq!(read(&db, Some(cut), resume.clone()).1, row_key(b"z", &[5]));
-    assert_eq!(read(&db, None, resume).1, row_key(b"z", &[4]));
+    let pinned = read(&db, Some(cut), resume.clone());
+    assert_eq!(pinned.1, row_key(b"z", &[5]));
+    assert_eq!(read(&db, None, resume.clone()).1, row_key(b"z", &[4]));
+    let marker = db.restore(cut, Timestamp(4)).unwrap();
+    let restored = read(&db, None, resume);
+    assert_eq!(restored.0, marker.basis.position());
+    assert_ne!(restored.0, pinned.0);
+    assert_eq!((restored.1, restored.2), (pinned.1, pinned.2));
 }
 
 #[test]

@@ -3085,29 +3085,14 @@ async fn eval_primary_columnar(
     source.record_zone_map_stats(local_stats);
     source.record_base_table_access(local_stats.pages_decoded, slices.len() as u64, !slices.is_empty());
 
-    let more_keys = candidates_count > plan.limit();
     slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
     slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
 
     let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols)?;
 
-    // Vectorized filter evaluation over the Arrow RecordBatch.
-    let mask = match predicate.row_filter() {
-        Some(filter) => Some(
-            read::evaluate_filter_mask(&batch, &defined.def, filter)
-                .expect("plan verified vectorized filter support")?,
-        ),
-        None => None,
-    };
-
-    // The first extra match belongs to the evidence prefix, never to the output.
-    let successor = match &mask {
-        Some(bits) => bits.set_indices().nth(plan.limit()),
-        None => (slices.len() > plan.limit()).then_some(plan.limit()),
-    };
-    let truncated_at_limit = successor.is_some();
-    let output_end = successor.unwrap_or(slices.len());
-    let examined_end = output_end + usize::from(truncated_at_limit);
+    let window = plan.prefix(&batch, candidates_count)?;
+    let output_end = window.output_end;
+    let examined_end = window.examined_end;
     let examined = examined_end as u64;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
     if track_erasure {
@@ -3117,7 +3102,7 @@ async fn eval_primary_columnar(
     }
 
     let prefix = batch.slice(0, output_end);
-    let limited = match mask.map(|bits| bits.slice(0, output_end)) {
+    let limited = match window.mask.as_ref().map(|bits| bits.slice(0, output_end)) {
         Some(bits) if bits.count_set_bits() != output_end => {
             let filter = arrow_array::BooleanArray::new(bits, None);
             arrow_select::filter::filter_record_batch(&prefix, &filter)
@@ -3126,11 +3111,7 @@ async fn eval_primary_columnar(
         _ => prefix,
     };
     let projected = mask_unprojected_columns(limited, &defined.def, plan.project())?;
-    let last = (projected.num_rows() > 0)
-        .then(|| plan.resume_keyset(&projected, projected.num_rows() - 1))
-        .transpose()?;
-    let (resume, has_evidence) = read::PrimaryColumnarPlan::finish_progress(more_keys, truncated_at_limit, last)?;
-    let row_erasure = has_evidence.then_some(erasure);
+    let (resume, row_erasure) = window.finish(track_erasure.then_some(erasure));
     Ok((read::ColumnarRows { batch: projected, resume }, row_erasure, examined))
 }
 
@@ -6239,6 +6220,12 @@ mod columnar_read_tests {
         assert_eq!(direct.answers[0].answer, reference.answers[0].answer);
         assert_eq!(direct.answers[0].row_erasure, reference.answers[0].row_erasure);
 
+        let unrecorded = AdapterRows::read_typed_columnar(
+            &head_v3, &files, &requests, None, &ReaderScope::Unrestricted, false, ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(unrecorded.columnar_answers[&0], direct.columnar_answers[&0]);
+        assert!(unrecorded.answers[0].row_erasure.is_none());
+
         let mut descending = q_place_b.clone();
         descending.predicate.filter = Some(Filter::Not(Box::new(Filter::IsNull(Column::Field("amount".into())))));
         descending.shape = Shape::Rows {
@@ -6252,6 +6239,8 @@ mod columnar_read_tests {
             let direct = AdapterRows::read_typed_columnar(
                 &head_v3, &files, queries, None, &ReaderScope::Unrestricted, true, ReadReport::default(),
             ).await.unwrap();
+            let unpruned = read_typed(&head_v1, &files, queries, None, &ReaderScope::Unrestricted, ReadReport::default()).await.unwrap();
+            assert_eq!(unpruned.answers[0].answer, reference.answers[0].answer);
             let page = &direct.columnar_answers[&0];
             assert_eq!(direct.answers[0].answer, reference.answers[0].answer);
             assert_eq!(direct.answers[0].row_erasure, reference.answers[0].row_erasure);

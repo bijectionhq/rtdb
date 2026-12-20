@@ -110,6 +110,10 @@ Signed derivation still visits each held version, binary searches its ordered sl
 Folded expiry tests the predecessor end once per intersected version when required, even across multiple folded targets.
 Charge every derived entry, payload byte and surviving edge separately.
 The direct path resolves coverage before discarding hidden or expired winners, orders surviving slices with `primary_cmp`, and evaluates the residual over `Projection::input_columns`.
+`PrimaryColumnarPlan::prefix` takes the last emitted ordinal and first extra match from one residual mask.
+`PrimaryProgress::parts` releases only collected evidence for exhausted or known-successor windows.
+A page with disabled recording can have the same continuation without carrying an empty substitute record.
+`Keyset::precedes_position` compares at the authored bound's precision, while `is_page_position` requires all returned ties for the definition and scope.
 Only the selected prefix is projected, with unrequested fields null in the full Arrow schema.
 A sparse null keeps its row and origin while a vacancy contributes no row.
 Staged queries use the typed path, where an edited key suppresses its committed timeline even if no staged row passes visibility.

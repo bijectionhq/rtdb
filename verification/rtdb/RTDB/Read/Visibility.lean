@@ -252,6 +252,152 @@ theorem primary_masked_page (allows : Label → Bool) (residual : Version → Bo
     simp [projectWinner, project, visible]), masked_rows_eq]
   simp only [List.map_take, List.map_drop]
 
+/-! Primary windows over resolved winners.
+The key is the length-prefixed place followed by the id, represented here
+by its three comparison components on the string fragment.
+A continuation compares valid starts ascending in both directions. -/
+namespace Primary
+
+structure Position where
+  place : String
+  id : String
+  start : Int
+  deriving DecidableEq, BEq
+
+def keyBefore (x y : Position) : Bool :=
+  decide (x.place.utf8ByteSize < y.place.utf8ByteSize) ||
+    (x.place.utf8ByteSize == y.place.utf8ByteSize &&
+      (decide (x.place < y.place) || (x.place == y.place && decide (x.id < y.id))))
+
+def before (descending : Bool) (x y : Position) : Bool :=
+  (if descending then keyBefore y x else keyBefore x y) ||
+    (x.place == y.place && x.id == y.id && decide (x.start < y.start))
+
+def ordered {A : Type} (pos : A → Position) (descending : Bool)
+    (afterKey : Option Position) (rows : List A) : List A :=
+  let suffix := rows.filter fun row => afterKey.all fun bound => before descending bound (pos row)
+  suffix.mergeSort fun x y => !(before descending (pos y) (pos x))
+
+inductive Valid where
+  | all
+  | instant (time : Int)
+  | overlaps (lo : Int) (hi : Option Int)
+
+def Valid.admits (start : Int) (stop : Option Int) : Valid → Bool
+  | .all => true
+  | .instant t => decide (start ≤ t) && stop.all (fun endTime => decide (t < endTime))
+  | .overlaps lo hi => hi.all (fun endTime => decide (start < endTime)) &&
+      stop.all (fun endTime => decide (lo < endTime))
+
+inductive Scalar where
+  | number (value : Int)
+  | binary (bytes : List Nat)
+  | identifier (bytes : List Nat)
+  | geometry (bytes : List Nat)
+  deriving DecidableEq, BEq
+
+inductive Test where
+  | isNull
+  | equal (rhs : Option Scalar)
+  | oneOf (values : List (Option Scalar))
+  | bytesPrefix (bytes : List Nat)
+  | negate (inner : Test)
+  | both (left right : Test)
+  | either (left right : Test)
+
+def Test.eval (cell : Option Scalar) : Test → Bool
+  | .isNull => cell.isNone
+  | .equal rhs => cell.isSome && cell == rhs
+  | .oneOf values => cell.isSome && values.contains cell
+  | .bytesPrefix bytes => match cell with
+    | some (.binary value) | some (.identifier value) => value.take bytes.length == bytes
+    | _ => false
+  | .negate inner => !(inner.eval cell)
+  | .both l r => l.eval cell && r.eval cell
+  | .either l r => l.eval cell || r.eval cell
+
+/-- An empty unresolved prefix has no portable position and refuses.
+A known successor or an unresolved tail resumes at the last output. -/
+def finish {A : Type} (pos : A → Position) (limit : Nat) (more : Bool)
+    (hits : List A) : Option (List A × Option Position) :=
+  let page := hits.take limit
+  if more || !(hits.drop limit).isEmpty then
+    page.getLast?.map fun last => (page, some (pos last))
+  else some (page, none)
+
+/-- Physical evidence includes failed residuals through the first extra match. -/
+def observed {A : Type} (test : A → Bool) : Nat → List A → List A
+  | _, [] => []
+  | n, x :: xs => x :: (if test x then
+      match n with
+      | 0 => []
+      | k + 1 => observed test k xs
+    else observed test n xs)
+
+theorem observed_matches {A : Type} (test : A → Bool) (n : Nat) (rows : List A) :
+    (observed test n rows).filter test = (rows.filter test).take (n + 1) := by
+  induction rows generalizing n with
+  | nil => simp [observed]
+  | cons x xs ih =>
+    cases h : test x with
+    | false => simp [observed, h, ih]
+    | true => cases n <;> simp [observed, h, ih]
+
+def evidence {A : Type} (test : A → Bool) (limit : Nat) (more : Bool)
+    (rows : List A) : Option (List A) :=
+  if more && ((rows.filter test).drop limit).isEmpty then none
+  else some (observed test limit rows)
+
+theorem masked_window {A B : Type} (test : A → Bool) (pick : A → B)
+    (pos : B → Position) (limit : Nat) (more : Bool) (rows : List A) :
+    finish pos limit more (maskedRows test pick rows) =
+      finish pos limit more ((rows.filter test).map pick) := by
+  rw [masked_rows_eq]
+
+/-- The scan counts contributing keys before residual evaluation.
+The same sorted candidate prefix supplies the answer and the evidence.
+The latter is withheld while a possible successor remains unresolved. -/
+def window {A B : Type} (pos : B → Position) (test : A → Bool) (pick : A → B)
+    (limit : Nat) (groups : List (List A)) :=
+  let more := decide (limit < groups.length)
+  let rows := groups.flatten
+  (finish pos limit more (maskedRows test pick rows), evidence test limit more rows)
+
+theorem window_answer {A B : Type} (pos : B → Position) (test : A → Bool) (pick : A → B)
+    (limit : Nat) (groups : List (List A)) :
+    (window pos test pick limit groups).1 =
+      finish pos limit (decide (limit < groups.length)) ((groups.flatten.filter test).map pick) :=
+  masked_window test pick pos limit (decide (limit < groups.length)) groups.flatten
+
+theorem same_answer_different_evidence :
+    let a : Position := ⟨"p", "a", 5⟩
+    let b : Position := ⟨"p", "a", 9⟩
+    let test := fun x : Position => decide (5 ≤ x.start)
+    let primary : List Position := [⟨"p", "a", 1⟩, a, b]
+    let indexed := [a, b]
+    (window id test id 1 [primary]).1 = (window id test id 1 [indexed]).1 ∧
+      (window id test id 1 [primary]).2 ≠ (window id test id 1 [indexed]).2 := by decide
+
+theorem resume_control :
+    let a : Position := ⟨"p", "k", 5⟩
+    let b : Position := ⟨"p", "k", 9⟩
+    before true a b = true ∧ before true b a = false ∧
+    finish id 1 true [a] = some ([a], some a) ∧
+    evidence (fun _ => true) 1 true [a] = none ∧
+    finish id 1 true ([] : List Position) = none ∧ finish id 1 false ([] : List Position) = some ([], none) := by decide
+
+example : Test.eval none (.negate (.equal none)) = true ∧
+    Test.eval (some (.geometry [1, 2])) (.bytesPrefix [1]) = false ∧
+    Test.eval (some (.identifier [1, 2])) (.bytesPrefix [1]) = true ∧
+    Valid.admits 4 (some 9) (.instant 9) = false := by decide
+
+end Primary
+
+#print axioms Primary.observed_matches
+#print axioms Primary.window_answer
+#print axioms Primary.same_answer_different_evidence
+#print axioms Primary.resume_control
+
 theorem incomplete_mask_loses_winner :
     let rows : List (Winner Nat Nat) := [.put 1 7, .put 1 8]
     projectState (· == 1) (rows.filter (fun row => decide (row = .put 1 8))) ≠ projectState (· == 1) rows := by decide

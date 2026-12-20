@@ -95,10 +95,30 @@ impl Keyset {
     }
 
     pub fn of_page(order: &[OrderKey], row: &Row, include_place: bool, include_valid: bool) -> Self {
-        let mut key = Self::of(order, row);
-        if include_place || include_valid { key.0.push(Value::Binary(row.place.clone())); }
-        if include_valid { key.0.push(Value::Timestamp(row.valid.from)); }
-        key
+        Self::of(order, row).with_ties(&row.place, row.valid.from, include_place, include_valid)
+    }
+
+    /// Extend the order values and id. Neither tie follows the direction of a sort column.
+    pub fn with_ties(mut self, place: &[u8], start: i64, include_place: bool, include_valid: bool) -> Self {
+        if include_place || include_valid { self.0.push(Value::Binary(place.to_vec())); }
+        if include_valid { self.0.push(Value::Timestamp(start)); }
+        self
+    }
+
+    /// A returned continuation must retain every distinction the producer uses.
+    /// Authored lower bounds can deliberately exclude an entire group of ties.
+    pub fn is_page_position(&self, order: &[OrderKey], spans_places: bool, temporal: bool) -> bool {
+        self.0.len() == order.len() + 1 + usize::from(spans_places || temporal) + usize::from(temporal)
+            && self.place(order).is_some() == (spans_places || temporal)
+            && self.valid_start(order).is_some() == temporal
+            && matches!(self.0.get(order.len()), Some(Value::Id(_)))
+    }
+
+    /// Compare a complete position with an authored bound at the bound's precision.
+    pub fn precedes_position(&self, order: &[OrderKey], position: &Self) -> bool {
+        let len = order.len() + 1 + usize::from(self.place(order).is_some()) + usize::from(self.valid_start(order).is_some());
+        len == self.0.len() && len <= position.0.len()
+            && Self::compare_values(order, len, |i| &position.0[i], self).is_gt()
     }
 
     pub fn valid_start(&self, order: &[OrderKey]) -> Option<i64> {
@@ -111,7 +131,7 @@ impl Keyset {
     /// Tests the exclusive page bound using exactly the tie-break fields it carries.
     pub fn precedes_row(&self, order: &[OrderKey], row: &Row) -> bool {
         let next = Self::of_page(order, row, self.place(order).is_some(), self.valid_start(order).is_some());
-        Self::compare(order, self, &next).is_lt()
+        self.precedes_position(order, &next)
     }
 
     pub fn place(&self, order: &[OrderKey]) -> Option<&[u8]> {
@@ -121,7 +141,7 @@ impl Keyset {
         }
     }
 
-    fn from_columns(order: &[OrderKey], value: &impl Fn(&Column) -> Value) -> Self {
+    pub fn from_columns(order: &[OrderKey], value: &impl Fn(&Column) -> Value) -> Self {
         Self(order.iter().map(|key| value(&key.column)).chain([value(&Column::Id)]).collect())
     }
 
@@ -612,16 +632,22 @@ pub struct Predicate {
 
 impl Predicate {
     pub fn matches(&self, row: &Row) -> bool {
-        self.admits_place(&row.place) && self.valid.admits(&row.valid) && self.row_filter().is_none_or(|filter| {
-            if !self.table.is_legal_hold() { return filter.matches(row); }
-            let units = std::cell::OnceCell::new();
-            filter.matches_columns(&|column| match column {
-                Column::Units => Cow::Borrowed(units.get_or_init(|| {
-                    Value::List(crate::erase::row_units(&self.table, row).iter().cloned().map(Value::Binary).collect())
-                })),
-                _ => column.read(row),
-            })
+        let units = std::cell::OnceCell::new();
+        self.matches_columns(&row.place, &row.valid, &|column| match column {
+            Column::Units if self.table.is_legal_hold() => Cow::Borrowed(units.get_or_init(|| {
+                Value::List(crate::erase::row_units(&self.table, row).iter().cloned().map(Value::Binary).collect())
+            })),
+            _ => column.read(row),
         })
+    }
+
+    /// The caller exposes logical units and has already resolved visibility.
+    /// Routing a membership does not establish membership at the held cut.
+    pub fn matches_columns<V: Borrow<Value>>(
+        &self, place: &[u8], valid: &ValidTime, read: &impl Fn(&Column) -> V,
+    ) -> bool {
+        self.admits_place(place) && self.valid.admits(valid)
+            && self.row_filter().is_none_or(|filter| filter.matches_columns(read))
     }
 
     /// All tables this selection depends on, including registry reads.
@@ -872,6 +898,22 @@ mod tests {
         every.places.insert(b"p".to_vec());
         assert!(!every.every_place());
         assert_eq!(every.pinned_keys(), Some(BTreeSet::from([row_key(b"p", b"a")])));
+    }
+
+    #[test]
+    fn descending_equal_values_resume_with_ascending_identity_and_slice_ties() {
+        let order = [OrderKey { column: Column::Field("n".into()), descending: true }];
+        let mut first = row(b"a", b"p", 5);
+        first.valid = ValidTime { from: 4, to: Some(9) };
+        let cursor = Keyset::of_page(&order, &first, true, true);
+        let short = Keyset::of(&order, &first);
+        assert!(cursor.is_page_position(&order, true, true));
+        assert!(!short.is_page_position(&order, true, true));
+        for (place, start, follows) in [(b"p", 4, false), (b"p", 9, true), (b"q", 2, true)] {
+            let position = short.clone().with_ties(place, start, true, true);
+            assert_eq!(cursor.precedes_position(&order, &position), follows);
+            assert!(!short.precedes_position(&order, &position));
+        }
     }
 
     #[test]

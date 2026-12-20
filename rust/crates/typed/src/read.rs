@@ -79,7 +79,7 @@ pub struct ReadIndexScope {
 }
 
 pub use primary::{
-    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan,
+    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan, PrimaryPrefix,
     RowRange, RowWindow, arrow_data_type, arrow_field, arrow_read_schema, empty_columnar_batch,
     evaluate_filter_mask, filter_columnar_batch, filter_supports_vectorized, primary_cmp, primary_keyset, primary_order, primary_position, require_primary_ranges,
 };
