@@ -207,6 +207,74 @@ theorem round_trip_time_basis (times : List (Option WireTime)) :
       times.map (fun time => if time = some epoch then none else time) := by
   simp [List.map_map, Function.comp_def, round_trip_time]
 
+theorem mergePositions_sound (xs ys : List Int) (aligned : xs.length = ys.length) :
+    (mergePositions xs ys).length = xs.length := by
+  simp [mergePositions, aligned]
+
+theorem epoch_sound (t : WireTime) : decodeTime t = none ↔ t = epoch := by
+  by_cases h : t = epoch <;> simp [decodeTime, h]
+
+theorem encodeTime_sound {t : Option WireTime} :
+    encodeTime t = epoch ↔ t = none ∨ t = some epoch := by
+  cases t <;> simp [encodeTime]
+
+theorem decodeTime_sound (wire : WireTime) : encodeTime (decodeTime wire) = wire := by
+  by_cases same : wire = epoch <;> simp [decodeTime, encodeTime, same]
+
 end LegacyBasis
+
+theorem query_clock_sound (observed cut bound : Int) :
+    query_clock observed cut ≤ bound ↔ observed ≤ bound ∧ cut ≤ bound := by
+  unfold query_clock
+  omega
+
+theorem point_sound {p t : Int} : (point t).mem p ↔ p = t ∧ t < tMax := by
+  simp only [point, Span.mem, Int.lt_min]
+  constructor
+  · rintro ⟨le, bounded, hi⟩
+    exact ⟨Int.le_antisymm (Int.lt_add_one_iff.mp hi) le, Int.lt_of_le_of_lt le bounded⟩
+  · rintro ⟨rfl, bounded⟩
+    exact ⟨Int.le_refl _, bounded, by omega⟩
+
+theorem dimension_sound (fallback lo hi p : Int) :
+    (dimension fallback (.between lo hi)).mem p ↔ lo ≤ p ∧ p ≤ hi ∧ p < tMax := by
+  simp only [dimension, Span.mem]
+  split
+  · rename_i reversed
+    constructor
+    · exact fun ⟨h, rest⟩ => False.elim (Int.not_lt_of_ge h rest)
+    · exact fun ⟨h, rest, _⟩ => False.elim (Int.not_lt_of_ge (Int.le_trans h rest) reversed)
+  · rw [Int.lt_min]
+    constructor <;> rintro ⟨a, b, c⟩ <;> exact ⟨a, by omega, by omega⟩
+
+theorem capSystem_sound (requested : Span) (cut : Int) :
+    (capSystem cut requested).hi ≤ min tMax (cut + 1) := by
+  unfold capSystem
+  split
+  · exact Int.le_refl _
+  · exact Int.min_le_left ..
+
+theorem systemWindowCap_sound (cut lo hi p : Int) (h : p < systemWindowCap cut lo hi) :
+    p ≤ cut ∧ p < tMax := by
+  have cap := Int.le_min.mp (capSystem_sound ⟨lo, hi⟩ cut)
+  unfold systemWindowCap at h
+  omega
+
+theorem window_sound (cut clock : Int) (system valid : Sel) (clamp : Bool) (t : Int)
+    (visible : (window cut clock system valid clamp).system.mem t) :
+    t ≤ cut ∧ t < tMax := by
+  have cap := Int.le_min.mp (capSystem_sound (dimension cut system) cut)
+  simp only [window, Span.mem] at visible
+  omega
+
+/-- A common reading frontier exists exactly for mergeable tokens. -/
+theorem mergeTokens_sound (left right : Cut) :
+    (mergeTokens left right).isSome = true ↔ ∃ applied, Covers applied left ∧ Covers applied right := by
+  constructor
+  · intro h
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp h
+    exact ⟨m, (merge_tokens_covers hm).mp (covers_reflexive _)⟩
+  · rintro ⟨_, l, r⟩
+    simp [mergeTokens, l.1.symm.trans r.1]
 
 end RTDB.Core.Temporal

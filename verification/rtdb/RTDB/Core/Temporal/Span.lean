@@ -49,6 +49,19 @@ theorem adjacent (a b c t : Int) (ordered : a ≤ b ∧ b ≤ c) :
 
 theorem all_mem : all.mem t ↔ Addressable t := Iff.rfl
 
+theorem nonempty_sound (s : Span) : s.nonempty = true ↔ ∃ t, s.mem t := by
+  simp only [nonempty, decide_eq_true_eq, mem]
+  exact ⟨fun h => ⟨s.lo, Int.le_refl _, h⟩, fun ⟨_, lo, hi⟩ => Int.lt_of_le_of_lt lo hi⟩
+
+theorem inter_sound (s t : Span) :
+    (s.inter t).nonempty = true ↔ ∃ p, s.mem p ∧ t.mem p := by
+  simp only [nonempty_sound, mem_inter]
+
+theorem all_sound {s : Span} (bounded : ∀ t, s.mem t → Addressable t) (p : Int) :
+    (s.inter all).mem p ↔ s.mem p := by
+  rw [mem_inter, all_mem]
+  exact ⟨And.left, fun h => ⟨h, bounded p h⟩⟩
+
 end RTDB.Core.Span
 
 namespace RTDB.Core.Temporal
@@ -76,5 +89,29 @@ def project (window : Window) (row : Row Key Value) : Option (Row Key Value) :=
   if valid.nonempty && (row.system.inter window.system).nonempty then
     some (if window.clampValid then { row with valid } else row)
   else none
+
+/-- Both dimensions need a common point with the request. Clamping changes
+    only the projected valid interval, never the identity or system time. -/
+theorem project_sound (w : Window) (r : Row Key Value) :
+    (project w r).isSome = true ↔
+      (∃ t, r.valid.mem t ∧ w.valid.mem t) ∧ (∃ t, r.system.mem t ∧ w.system.mem t) := by
+  rw [← Span.inter_sound, ← Span.inter_sound]
+  unfold project
+  dsimp only
+  split <;> simp_all
+
+theorem Row.time_sound {w : Window} {r out : Row Key Value} (h : project w r = some out) :
+    out.time = r.time ∧ out.system = r.system := by
+  dsimp only [project] at h
+  split at h
+  · split at h <;> cases h <;> exact ⟨rfl, rfl⟩
+  · contradiction
+
+theorem Row.ordinal_sound {w : Window} {r out : Row Key Value} (h : project w r = some out) :
+    out.ordinal = r.ordinal ∧ out.iid = r.iid ∧ out.value = r.value := by
+  dsimp only [project] at h
+  split at h
+  · split at h <;> cases h <;> exact ⟨rfl, rfl, rfl⟩
+  · contradiction
 
 end RTDB.Core.Temporal

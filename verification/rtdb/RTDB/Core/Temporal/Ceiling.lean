@@ -32,4 +32,12 @@ theorem clip_exact {cell window : Span} {point : Int} :
     (cell.inter window).mem point ↔ cell.mem point ∧ window.mem point :=
   Span.mem_inter
 
+theorem initial_sound {t : Int} (addressable : RTDB.Core.Addressable t) :
+    t < initial t := addressable.2
+
+theorem overwrite_sound (ceiling : Ceiling) (left right : Span) (first last p : Int) :
+    overwrite (overwrite ceiling left first) right last p =
+      if right.mem p then last else if left.mem p then first else ceiling p := by
+  simp only [overwrite_spec]
+
 end RTDB.Core.Temporal
