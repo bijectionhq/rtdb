@@ -150,6 +150,62 @@ theorem retry_after_cut (visited : List Nat) (read : Nat → Option (Gate × Boo
   rw [row, unpaid]
   simp [paidAt, canRetire, and_assoc]
 
+/-- On a closed name, retain the exact outstanding destination, including
+local-only work. The outer none is the permanent settled fence. -/
+def outstanding (target : Option Nat) (paid : Bool) : Option (Option Nat) :=
+  if paid then none else some target
+
+/-- The selected never-versioned bucket either acknowledged a conditional
+empty write or returned the empty payload. No read, a missing key and
+a live payload cannot substitute for either observation. -/
+def remoteReceipt (readback : Option (Option (List UInt8))) (putAck : Bool) : Bool :=
+  putAck || decide (readback = some (some []))
+
+/-- After an actual transfer admission, losing the destination in the
+register requires all physical observations and the final installation.
+The transfer may never have reached its destination. -/
+theorem forget_transfer_iff (state : Nat → Gate × Option Nat)
+    (steps : ∀ t, CustodyChange (state t) (state (t + 1)))
+    {t finish bucket : Nat} (sent : registerTransfer bucket (state t) = some (state (t + 1)))
+    (later : t + 1 ≤ finish) (closed : (state finish).1 = .closed)
+    (mounted : Option Nat) (readback : Option (Option (List UInt8))) (putAck erased absent installed : Bool) :
+    outstanding (state finish).2 (paidAt (state finish) mounted (remoteReceipt readback putAck) erased absent installed) = none ↔
+      mounted = some bucket ∧ (putAck = true ∨ readback = some (some [])) ∧
+      erased = true ∧ absent = true ∧ installed = true := by
+  have finalRow : state finish = (.closed, some bucket) :=
+    Prod.ext closed (transfer_retained state steps sent later)
+  have cleared (p : Bool) : outstanding (some bucket) p = none ↔ p = true := by
+    cases p <;> simp [outstanding]
+  rw [finalRow]
+  change outstanding (some bucket) _ = none ↔ _
+  rw [cleared]
+  simp [paidAt, canRetire, remoteReceipt, and_assoc]
+
+/-- A fresh local head returns unknown, present or absent. A settled
+retry can acknowledge only the last. No such input restores erase work.
+The second component is the complete list of fresh absence decisions. -/
+def closedReplay (target : Option Nat) (paid : Bool) (heads : List (Option Bool)) :=
+  (outstanding target paid, heads.map fun absent => paid && (absent == some true))
+
+/-- Equality of the outstanding work is exactly equivalence under every
+future sequence of replay reads, even with a different recovery mount. -/
+theorem replay_equivalent_iff (a b : Option Nat) (p q : Bool) :
+    (∀ heads, closedReplay a p heads = closedReplay b q heads) ↔
+      (p = true ∧ q = true) ∨ (p = false ∧ q = false ∧ a = b) := by
+  constructor
+  · intro same
+    have work := congrArg Prod.fst (same [])
+    cases p <;> cases q <;> simp [closedReplay, outstanding] at work ⊢ <;> exact work
+  · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩) heads <;> rfl
+
+theorem stale_replay_control :
+    closedReplay (some 7) true [none, some false, some true] = (none, [false, false, true]) ∧
+    remoteReceipt none false = false ∧ remoteReceipt (some none) false = false ∧
+    remoteReceipt (some (some [1])) false = false ∧ remoteReceipt (some (some [])) false = true ∧
+    outstanding (some 7) false ≠ outstanding (some 8) false ∧
+    outstanding none false ≠ outstanding none true ∧
+    closeAt 4 (.available 5 0) = false := by decide
+
 theorem failed_prefix (earlier later : List Nat) (key : Nat)
     (read : Nat → Option (Gate × Bool)) (due : read key = some (.closed, false)) :
     key ∈ attempts (earlier ++ (key :: later)) read ∧

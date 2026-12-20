@@ -509,6 +509,10 @@ rule CollectUnreachableObjects {
     -- Each disposed directory includes the union of listed objects and every open or unpaid closed name from its mirrored directory.
     -- Read failure or disappearance of a listed register refuses the observation.
     -- Only a CAS on the closed tag after required remote retirement, all-version local erase and fresh absence records settlement.
+    -- Settlement replaces the destination with a permanent fence that refuses all new sends and transfers.
+    -- A retry observing settlement drops its local cache and requires fresh primary absence without dispatching either erase.
+    -- A contradictory body or failed read refuses acknowledgement and supplies no new authority.
+    -- An in-flight attempt that already read the unpaid tag still relies on idempotent retirement at its original destination.
     -- A lost reply before this mark leaves the entire name owed even with no visible object or claim.
     -- A registered bucket is owed even if execution stopped before the first send.
     -- Retirement requires the original bucket's permanent tombstone before local deletion.

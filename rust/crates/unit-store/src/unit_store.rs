@@ -1983,6 +1983,7 @@ mod tests {
         replica.unavailable.store(true, Ordering::Relaxed);
         assert!(retirement.retire(&store, &key).await.is_err());
         assert_eq!(replica.get(&key), sealed);
+        assert_eq!(store.retirement_state(&key).await.unwrap(), crate::retirement::RetirementState::Owed);
         assert!(store.read_object(&key, ObjectRead::Whole).await.is_ok());
 
         replica.unavailable.store(false, Ordering::Relaxed);
@@ -1990,6 +1991,9 @@ mod tests {
         assert!(replica.get(&key).is_empty());
         assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
         assert!(matches!(replica.ship(&key, sealed).await, Err(Error::ErasedUnderView)));
+        replica.unavailable.store(true, Ordering::Relaxed);
+        retirement.retire(&store, &key).await.unwrap();
+        assert_eq!(store.retirement_state(&key).await.unwrap(), crate::retirement::RetirementState::Settled);
     }
 
     #[tokio::test]
@@ -2031,6 +2035,12 @@ mod tests {
         retirement.retire(&original, &key).await.unwrap();
         assert!(history.get(&key).is_empty());
         assert!(matches!(original.head_fresh(&key).await, Err(Error::MissingObject(_))));
+        for store in [&reopened, &wrong] {
+            retirement.retire(store, &key).await.unwrap();
+            assert!(store.register_transfer(&key, history.bucket_name()).await.is_err());
+            assert!(store.begin_create(&key).await.is_err());
+        }
+        assert!(replacement.copies.lock().is_empty());
     }
 
     #[tokio::test]
@@ -2081,8 +2091,13 @@ mod tests {
         let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
         let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         assert!(reopened.put(&key, body.clone()).await.is_err());
-        assert!(reopened.create(&key, body).await.is_err());
+        assert!(reopened.create(&key, body.clone()).await.is_err());
         assert!(matches!(reopened.head_fresh(&key).await, Err(Error::MissingObject(_))));
+
+        // A provider contradicting the permanent fence cannot turn replay into authority.
+        reopened.inner.create(&key, body.clone()).await.unwrap();
+        assert_eq!(retirement.retire(&reopened, &key).await.unwrap_err().code, crate::retirement::OBJECT_HELD);
+        assert_eq!(reopened.read_fresh(&key).await.unwrap(), body);
     }
 
     #[tokio::test]

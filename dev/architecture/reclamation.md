@@ -102,6 +102,26 @@ A repeatedly failing scan, a permanent send debt or a continuously held reader g
 For A historical admission rows and N distinct listed or outstanding names in scope, a pass reads A rows and uses O(A + N log(N+1)) work plus object bytes and provider pagination.
 It retains O(A + N) transient names including listing buffers, plus decoded images.
 The permanent fence remains one row per physical name after settlement.
+Only the final tagged replacement forgets the bucket, after its permanent tombstone, primary erase and fresh absence.
+A retry observing that fence evicts local cached bytes and needs fresh absence to acknowledge, even if discovery saw an unpaid name.
+A contradictory body stays untouched.
+A concurrent attempt already carrying the old tag still needs idempotent providers and cannot overwrite the fence.
+A lost replacement reply requires rereading the row.
+
+Consider the erase closure `data/d/erase-ledger/a/0000000000000001` at issuer a, position 1 in domain d, shipped to `history`.
+`RecoveryArchive` delegates to `RecoveryHistory::retire` on a never-versioned bucket.
+Each of at most 16 rounds needs an empty payload read or a confirmed conditional empty write to finish.
+Missing keys require a conditional create, and an ambiguous last write leaves the name owed until another call.
+A late fork acquiring the same name changes its admission revision or encounters the closed fence.
+Claims and registered reach must still cover every earlier acquisition.
+The transfer registration survives lost publication and a replacement mount cannot pay it.
+Settlement discharges only this physical name in this storage root.
+Bijection’s `generation_purge` still needs the issuer, erase position and signed member settlement.
+Its Copy ledger retains separate incarnation and disclosure obligations under the kernel erasure contract (RG-123 through RG-125, RG-673 and RG-951).
+Logkeeper independently preserves detached readers before filename reuse (AdvanceSnapshot.preserve_readers).
+WalCheckpoint.publish rereads the manifest and checks the named successor against the pinned file and predecessor seal before unlinking.
+A repaired branch with the same numeric cut supplies neither identity nor authority over this object.
+Each inventory requires independent evidence.
 
 A retirement delta can be recorded before publication or disappear before coverage, so collection starts from writer claims and tests membership in the covered catalogs.
 Claim transfer names the stored unit on its sealing ring before releasing the claim.

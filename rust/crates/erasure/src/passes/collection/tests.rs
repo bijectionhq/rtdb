@@ -911,11 +911,13 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     assert!(pass.reserve(RetirementProbe::begin(&store, &key).await.unwrap()).await.unwrap());
     assert!(!rival.close(&store).await.unwrap());
     assert!(other.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.is_err());
+    let provider = Arc::new(LostEraseReply(Arc::clone(&cell.raw.0), true.into()));
     let uncertain = ObjectRetirement::new(Arc::new(rtdb_blob::RetirementHandle::new(
-        Arc::new(LostEraseReply(Arc::clone(&cell.raw.0), true.into())), &StorageRoot::root(),
+        provider.clone(), &StorageRoot::root(),
     ).unwrap()));
     assert!(uncertain.retire(&store, &key).await.is_err());
     assert!(!cell.raw.holds(&key).await);
+    assert_eq!(store.retirement_state(&key).await.unwrap(), RetirementState::Owed);
     drop(pass);
 
     let restart = CollectionRecords::new(&store);
@@ -928,6 +930,10 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     pass.collect_db(&cell.observer(CHILD)).await.unwrap();
     assert!(!lost.finish().await.unwrap());
     assert!(restart.retirements(CHILD).await.unwrap().is_empty());
+    assert_eq!(store.retirement_state(&key).await.unwrap(), RetirementState::Settled);
+    provider.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    uncertain.retire(&store, &key).await.unwrap();
+    assert!(provider.1.load(std::sync::atomic::Ordering::SeqCst));
     assert!(store.admit_object(&key).await.is_err());
     let tag = UploadTag::erase_job(Arc::clone(&store), CHILD, 2);
     let (_, writer) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(*CHILD.as_bytes())).publication(tag);

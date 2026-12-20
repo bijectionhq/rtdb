@@ -42,10 +42,18 @@ impl ObjectRetirement {
         // Never sample a new revision here. The collector must close the
         // revision it observed before checking reachability and claims.
         let (target, unpaid) = if family.requires_close() {
-            let Some((Admission::Closed { target, settled }, tag)) = Admission::read(store, &admission_key(key)?).await? else {
-                return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no settled retirement reservation")));
-            };
-            (target, (!settled).then_some(tag))
+            match Admission::read(store, &admission_key(key)?).await? {
+                Some((Admission::Closed { target }, tag)) => (target, Some(tag)),
+                Some((Admission::Settled, _)) => {
+                    // Another collector may have paid since discovery. A contradictory
+                    // fresh object needs investigation, never a new erase.
+                    store.forget(key).await?;
+                    return require_absence(store, key).await;
+                }
+                None | Some((Admission::Open { .. }, _)) => {
+                    return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no closed retirement reservation")));
+                }
+            }
         } else {
             (RecoveryTarget::Local, None)
         };
@@ -58,18 +66,11 @@ impl ObjectRetirement {
         }
         self.erase(key, family).await?;
         store.forget(key).await?;
-        if family.requires_close() {
-            match store.head_fresh(key).await {
-                Err(Error::MissingObject(_)) => {}
-                Ok(_) => return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} remains after retirement"))),
-                Err(error) => return Err(error.into()),
-            }
-        }
-        // The provider may have erased the last listed copy before a crash.
-        // Only this final CAS removes the name from the independent sweep.
         if let Some(tag) = unpaid {
+            require_absence(store, key).await?;
+            // Only the final tagged write discharges the destination.
             let register = admission_key(key)?;
-            let bytes = Admission::Closed { target, settled: true }.encode(&register)?;
+            let bytes = Admission::Settled.encode(&register)?;
             if store.admission_mount().replace(&register, &tag, bytes).await? == ReplaceOutcome::Conflict {
                 return Err(Error::ConflictingObject(key.to_string()).into());
             }
@@ -115,6 +116,14 @@ impl ObjectRetirement {
     }
 }
 
+async fn require_absence(store: &UnitStore, key: &ObjectKey) -> Result<()> {
+    match store.head_fresh(key).await {
+        Err(Error::MissingObject(_)) => Ok(()),
+        Ok(_) => Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} remains after retirement"))),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// These registers outlive every collection record and database sweep.
 pub(crate) fn protect_fence(key: &ObjectKey) -> StorageResult<()> {
     if key.as_str().starts_with("collection/object-admission/") || key.as_str().starts_with("collection/held-answer-floor/") {
@@ -141,7 +150,8 @@ enum RecoveryTarget {
 #[serde(deny_unknown_fields)]
 enum Admission {
     Open { revision: u64, sends: u64, target: RecoveryTarget },
-    Closed { target: RecoveryTarget, settled: bool },
+    Closed { target: RecoveryTarget },
+    Settled,
 }
 
 impl Admission {
@@ -192,9 +202,9 @@ impl RetirementProbe {
             return Err(Error::InvalidKey(self.object.to_string()));
         }
         match self.observed {
-            (Admission::Closed { .. }, _) => Ok(true),
+            (Admission::Closed { .. } | Admission::Settled, _) => Ok(true),
             (Admission::Open { sends: 0, target, .. }, tag) => {
-                let bytes = Admission::Closed { target, settled: false }.encode(&self.register)?;
+                let bytes = Admission::Closed { target }.encode(&self.register)?;
                 Ok(matches!(mount.replace(&self.register, &tag, bytes).await?, ReplaceOutcome::Replaced(_)))
             }
             (Admission::Open { .. }, _) => Ok(false),
@@ -237,8 +247,8 @@ impl UnitStore {
             .ok_or_else(|| Error::MissingObject(register.to_string()))?;
         Ok(match state {
             Admission::Open { .. } => RetirementState::Open,
-            Admission::Closed { settled: false, .. } => RetirementState::Owed,
-            Admission::Closed { settled: true, .. } => RetirementState::Settled,
+            Admission::Closed { .. } => RetirementState::Owed,
+            Admission::Settled => RetirementState::Settled,
         })
     }
 
@@ -307,7 +317,7 @@ impl UnitStore {
             backoff.wait().await;
             let (revision, sends, target, tag) = match Admission::read(self, &key).await? {
                 None => (0, 0, RecoveryTarget::Local, None),
-                Some((Admission::Closed { .. }, _)) => return Err(conflict()),
+                Some((Admission::Closed { .. } | Admission::Settled, _)) => return Err(conflict()),
                 Some((Admission::Open { revision, sends, target }, tag)) => (revision, sends, target, Some(tag)),
             };
             let (sends, target) = match change {
@@ -333,7 +343,7 @@ impl UnitStore {
 
     pub(crate) async fn require_open_name(&self, object: &ObjectKey) -> StorageResult<()> {
         let key = admission_key(object)?;
-        if let Some((Admission::Closed { .. }, _)) = Admission::read(self, &key).await? {
+        if let Some((Admission::Closed { .. } | Admission::Settled, _)) = Admission::read(self, &key).await? {
             return Err(Error::ConflictingObject(object.to_string()));
         }
         Ok(())
