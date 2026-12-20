@@ -51,6 +51,8 @@ struct Trace {
     successor_outside_bound: Mutex<bool>,
     quarantine_after_roll: Mutex<Option<Quarantine>>,
     replace_after_roll: Mutex<bool>,
+    lose_roll_reply: Mutex<bool>,
+    installed_roll: Mutex<Option<u64>>,
 }
 
 impl DueReporter for Trace {
@@ -340,7 +342,18 @@ impl HeadAuthority for Trace {
         }
         let verified_through = self.verified_bound.lock().unwrap();
         assert_eq!(self.standing.lock().0, expected_version);
+        if let Some(revision) = *self.installed_roll.lock() {
+            assert_eq!(revision, expected_version);
+            self.events.lock().push(format!("reopen-successor:v{revision}"));
+            return Ok(revision);
+        }
         self.events.lock().push(format!("install-successor:@{verified_through}"));
+        let revision = expected_version + 1;
+        self.standing.lock().0 = revision;
+        *self.installed_roll.lock() = Some(revision);
+        if std::mem::take(&mut *self.lose_roll_reply.lock()) {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "lost roll reply"));
+        }
         if let Some(replacement) = self.quarantine_after_roll.lock().take() {
             let mut state = self.standing.lock();
             state.2 = state.2.step(StandingEvent::ClearQuarantine).unwrap()
@@ -350,7 +363,7 @@ impl HeadAuthority for Trace {
         if *self.replace_after_roll.lock() {
             self.standing.lock().0 += 1;
         }
-        Ok(expected_version)
+        Ok(revision)
     }
 
     async fn head_view(&self, _db: Db) -> Result<Option<HeadView>> {
@@ -982,7 +995,7 @@ async fn accepting_a_quarantine_verifies_the_held_bound_installs_its_successor_t
     assert_eq!(cleared, LifecycleOutcome::QuarantineCleared { database: db });
     assert_eq!(
         *trace.events.lock(),
-        vec!["verify-bound", "install-successor:@10", "seal:v6", "exact:v6", "hygiene", "seat:v7:e1", "exact:v7", "hygiene"],
+        vec!["verify-bound", "install-successor:@10", "seal:v7", "exact:v7", "hygiene", "seat:v8:e1", "exact:v8", "hygiene"],
         "a verified bound is recorded once; the quarantine clears only after its successor is installed"
     );
     assert!(!trace.standing.lock().2.is_quarantined());
@@ -990,6 +1003,25 @@ async fn accepting_a_quarantine_verifies_the_held_bound_installs_its_successor_t
     trace.events.lock().clear();
     assert_eq!(acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap(), cleared);
     assert!(trace.events.lock().is_empty(), "a retry after the clearance replays it");
+}
+
+#[tokio::test]
+async fn lost_roll_reply_reopens_the_installed_revision_before_clearance() {
+    let db = Db(Uuid::from_u128(57));
+    let (trace, acts, _) = quarantined_harness(&quarantine_evidence(db)).await;
+    *trace.verified_bound.lock() = Some(10);
+    *trace.lose_roll_reply.lock() = true;
+    let lost = acts.clear_quarantine(db, &[2]).await.unwrap_err();
+    assert_eq!(lost.code, rtdb_log::errors::LOG_UNKNOWN);
+    assert_eq!(trace.standing.lock().0, 6);
+    assert!(trace.standing.lock().2.is_quarantined());
+    assert_eq!(*trace.events.lock(), vec!["verify-bound", "seal:v5", "install-successor:@10"]);
+    trace.events.lock().clear();
+
+    assert_eq!(acts.clear_quarantine(db, &[2]).await.unwrap(), LifecycleOutcome::QuarantineCleared { database: db });
+    assert_eq!(*trace.events.lock(), vec![
+        "verify-bound", "reopen-successor:v6", "seal:v7", "exact:v7", "hygiene", "seat:v8:e1", "exact:v8", "hygiene",
+    ]);
 }
 
 #[tokio::test]
