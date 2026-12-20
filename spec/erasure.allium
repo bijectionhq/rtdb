@@ -757,6 +757,8 @@ entity ReceiptOfAnErase {
 -- A legacy overlay without exact membership cannot acquire a partial index from patched pages.
 -- Following a metadata successor exposes only derived files built for the resolved view.
 -- A sealed metadata replacement carries its authenticated successor key into the reader and builder's resolved view.
+-- A metadata replacement also carries the exact Arrow page overlay whose patched pages match its `PageDirectory` digests, and multi-ring swaps commit metadata-replacement rings before data-only rings while advancing the job's swap floor past each landed generation so consecutive erasures and partial multi-ring swaps never pair a patched directory with unpatched data pages.
+-- When following a file's successors under leased keyring reads observes a metadata or page successor, both the metadata chain and data page overlay are re-resolved fresh so a stale leased keyring cannot pair a patched directory with unpatched data pages or vice versa.
 -- The audit still checks the original view's replaced objects for physical reachability.
 -- Audit and patch planning inspect a late-published derived object still held in the original catalog after the followed view hides it.
 -- The erase pass punctures that stale object where the subtree has sole custody and preserves the followed metadata view.

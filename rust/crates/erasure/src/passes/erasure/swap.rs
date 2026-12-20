@@ -7,7 +7,7 @@ use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
 use rtdb_unit_store::page_view::PageView;
-use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
+use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRead, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
@@ -227,6 +227,16 @@ impl SwapFloor {
         }
         self.0 = self.0.max(closed.closed_through + 1);
         Ok(())
+    }
+
+    /// A ring that committed at `generation` closed its swap floor through `generation`; advance
+    /// the job-wide floor strictly past it so a later erase (or retry) spanning both that ring and
+    /// another ring never commits one ring at `generation` before hitting `SwapGenerationClosed` on
+    /// the already-closed ring.
+    fn observe_landed(&mut self, generation: u64) {
+        if generation < i64::MAX as u64 {
+            self.0 = self.0.max(generation + 1);
+        }
     }
 }
 
@@ -462,7 +472,7 @@ impl<'a> EraseSwap<'a> {
     /// The metadata and sections of each view still need their own reach test even if another root shares its data.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
-        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        &mut self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt,
     ) -> Result<SwapAttempt> {
         let plan = ErasePlan::over(&self.storage);
@@ -558,6 +568,35 @@ impl<'a> EraseSwap<'a> {
                         let file_subjects = with_held.as_ref().unwrap_or(&subjects);
                         let reached = footprint(&Site::File { table, file: descriptor }, file_subjects, &index).await?;
                         let data = reached.iter().find(|object| object.kind == PageKind::Data);
+                        let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
+                        if !overlay.is_empty() && scope.may_puncture(&original) {
+                            // If a prior partial multi-ring swap landed its metadata replacement
+                            // (carrying `overlay`) before puncturing `original`'s data ring, finish
+                            // installing those missing base-page successors/punctures now.
+                            let existing = self.storage.units().keys()
+                                .page_successors(&original, seal, sealed_pages, &follows, KeyringRead::Fresh)
+                                .await?;
+                            for (&page, target) in &overlay {
+                                if !existing.contains_key(&page) {
+                                    let over = successors_over(self.storage.units(), &original, seal, page, &follows).await?;
+                                    let puncture = puncture(&scope, &original, BTreeSet::from([page]), false);
+                                    let successor = PageSuccessor {
+                                        page,
+                                        successor: Successor {
+                                            patch: target.patch.to_string(),
+                                            page: target.page,
+                                            scope: *issuer.as_bytes(),
+                                            segment: erased.position,
+                                        },
+                                        over,
+                                    };
+                                    add_edit(&mut edits, original.clone(), seal, ObjectChange::Successors {
+                                        successors: NonEmptySuccessors::one(successor),
+                                        puncture,
+                                    });
+                                }
+                            }
+                        }
                         if data.is_none() && !routed && erased.held(descriptor, &reached)?.is_empty()
                             && content.index_sections(self.storage.store().as_ref(), table, descriptor, source, file_subjects).await? == Read::Clean
                         {
@@ -570,7 +609,6 @@ impl<'a> EraseSwap<'a> {
                             Some(Reach::Whole) => (0..header.page_count()).collect(),
                             Some(Reach::Untouched) | None => BTreeSet::new(),
                         };
-                        let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
                         let lost: BTreeSet<u32> = self.storage.units().keys().lost_pages(&original, seal, sealed_pages).await?.into_iter()
                             .filter(|page| reached_pages.contains(page) && !overlay.contains_key(page)).collect();
                         if !lost.is_empty() {
@@ -657,6 +695,7 @@ impl<'a> EraseSwap<'a> {
             }
             match self.storage.units().erase(*ring, generation, &swap.edits).await {
                 Ok(KeyringCommit::InStep | KeyringCommit::NoEdits) => {
+                    self.above_closed.observe_landed(generation.get());
                     landed.extend(swap.dependencies.iter().cloned());
                 }
                 Ok(KeyringCommit::Behind) => {

@@ -23,30 +23,47 @@ use crate::ErasureStorage;
 use rtdb_erase_ledger::erase_ledger;
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
-/// replace the metadata a successor names it on.
+/// replace the metadata a successor names it on, together with the exact Arrow page overlay whose page digests that
+/// replacement's `PageDirectory` commits to.
 #[derive(Serialize, Deserialize)]
 struct MetadataPatch {
     file: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overlay: Option<BTreeMap<u32, (String, u32)>>,
 }
 
 /// A metadata patch as read.
 pub(super) struct Replacement {
     /// The file holding only the replacing metadata object and run index.
     pub(super) file: publication::File,
+    /// When present, the exact base-page overlay whose patched pages match `file.metadata`'s `PageDirectory`.
+    pub(super) overlay: Option<BTreeMap<u32, PatchPage>>,
 }
 
 impl Replacement {
     fn decode(key: &ObjectKey, bytes: &[u8]) -> Result<Self> {
-        let MetadataPatch { file } = ciborium::from_reader(bytes).map_err(corrupt)?;
+        let MetadataPatch { file, overlay } = ciborium::from_reader(bytes).map_err(corrupt)?;
         let file = publication::File::decode_descriptor_body(&file)?;
         if file.metadata.is_none() { return Err(corrupt(format!("{key} names no metadata object"))) }
-        Ok(Self { file })
+        let overlay = overlay.map(|pages| {
+            pages.into_iter().map(|(base_page, (patch, page))| {
+                Ok((base_page, PatchPage { patch: ObjectKey::new(patch)?, page }))
+            }).collect::<Result<BTreeMap<_, _>>>()
+        }).transpose()?;
+        Ok(Self { file, overlay })
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
         let mut record = Vec::new();
-        ciborium::into_writer(&MetadataPatch { file: self.file.descriptor_body() }, &mut record).map_err(corrupt)?;
+        let overlay = self.overlay.as_ref().map(|pages| {
+            pages.iter().map(|(&base_page, page)| (base_page, (page.patch.to_string(), page.page))).collect()
+        });
+        ciborium::into_writer(&MetadataPatch { file: self.file.descriptor_body(), overlay }, &mut record).map_err(corrupt)?;
         Ok(record)
+    }
+
+    pub(super) fn overlay_keys(&self) -> impl Iterator<Item = &ObjectKey> {
+        self.overlay.iter().flat_map(|pages| pages.values().map(|page| &page.patch))
     }
 }
 
@@ -113,7 +130,10 @@ pub(super) async fn published_dependencies(
     if rtdb_store::sha256(&bytes) != digest {
         return Err(corrupt(format!("Published metadata differs from the written patch {key}")));
     }
-    Replacement::decode(key, &bytes)?.file.physical_keys().collect()
+    let replacement = Replacement::decode(key, &bytes)?;
+    let mut dependencies: BTreeSet<ObjectKey> = replacement.file.physical_keys().collect::<Result<_>>()?;
+    dependencies.extend(replacement.overlay_keys().cloned());
+    Ok(dependencies)
 }
 
 /// Writes, through `sealing`, a metadata patch at `key` replacing a file's metadata with `file`'s.
@@ -121,7 +141,7 @@ pub(super) async fn published_dependencies(
 pub async fn put_metadata_patch(
     sealing: &UnitStore, key: ObjectKey, file: publication::File,
 ) -> Result<()> {
-    let record = Replacement { file }.encode()?;
+    let record = Replacement { file, overlay: None }.encode()?;
     Ok(erase_ledger::put_unit(sealing, key, Bytes::from(record)).await?)
 }
 
@@ -197,7 +217,7 @@ impl<'a> Patcher<'a> {
     pub(super) async fn patch_file(
         &self, site: &FileView<'_>, subjects: &ErasedSubjects, source: super::plan::SourceCut, routers: &BTreeSet<[u8; 32]>,
         sealing: &UnitStore, (issuer, position): (Uuid, u64),
-        leaves: &mut BTreeMap<(ObjectKey, u32), (super::plan::SourceCut, Vec<Value>, [u8; 32])>,
+        leaves: &mut BTreeMap<(ObjectKey, u32), (super::plan::SourceCut, Vec<Value>, [u8; 32], PatchPage)>,
     ) -> Result<WrittenPatch> {
         let store = self.storage.store().as_ref();
         let memory = &self.storage.options().memory;
@@ -218,6 +238,7 @@ impl<'a> Patcher<'a> {
         let blooming = blooming_blocks(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)?;
         let mut pages = Vec::new();
         let mut data = None;
+        let mut next_overlay = site.overlay.clone();
         let rebuilt = if parquet {
             use rtdb_format::parquet::{PARQUET_FILE, ParquetEventFile, ParquetWriteOptions, write_parquet_pages};
             let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
@@ -253,7 +274,7 @@ impl<'a> Patcher<'a> {
             }
             let bytes = write_parquet_pages(reader.full_schema().as_ref(), &batches, ParquetWriteOptions::indexed_cold())?;
             let _output = memory.reserve(bytes.len())?;
-            let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
+            let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
             let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, Bytes::from(bytes)).await?;
             data = Some(publication::PhysicalObject {
                 sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
@@ -274,9 +295,10 @@ impl<'a> Patcher<'a> {
                     Some(patch) => (patch.patch.clone(), patch.page),
                     None => (site.original.clone(), page),
                 };
-                if let Some((previous, values, digest)) = leaves.get(&leaf) {
+                if let Some((previous, values, digest, target)) = leaves.get(&leaf) {
                     if *previous != source { return Err(corrupt("A shared page has conflicting source cuts")); }
                     blocks.insert(block, (values.clone(), *digest));
+                    next_overlay.insert(page, target.clone());
                     continue;
                 }
                 let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
@@ -288,18 +310,24 @@ impl<'a> Patcher<'a> {
                 let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
                 let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
                 blocks.insert(block.block, (block.leaf.clone(), block.digest));
-                leaves.insert(leaf.clone(), (source, block.leaf.clone(), block.digest));
-                patched.push((leaf, seal, over, block));
+                patched.push((page, leaf, seal, over, block));
             }
             pages.reserve(patched.len());
-            if let Some(schema) = patched.first().map(|(_, _, _, block)| Arc::clone(&block.schema)) {
+            if let Some(schema) = patched.first().map(|(_, _, _, _, block)| Arc::clone(&block.schema)) {
                 let (leaves_of, prepared): (Vec<_>, Vec<_>) = patched.into_iter()
-                    .map(|(leaf, seal, over, block)| ((leaf, seal, over), (block.bytes, block.metadata_length, block.body_length))).unzip();
+                    .map(|(data_page, leaf, seal, over, block)| {
+                        let meta = (data_page, leaf, seal, over, block.leaf, block.digest);
+                        let prep = (block.bytes, block.metadata_length, block.body_length);
+                        (meta, prep)
+                    }).unzip();
                 let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
                 let patch = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
                 sealing.put_unit(&UnitName::new(patch.clone())?, &ARROW_FILE, Bytes::from(bytes)).await?;
-                for (((object, page), seal, over), patch_page) in leaves_of.into_iter().zip(patch_pages) {
-                    pages.push(PatchedLeaf { object, seal, page, over, patch: patch.clone(), patch_page });
+                for ((data_page, leaf, seal, over, values, digest), patch_page) in leaves_of.into_iter().zip(patch_pages) {
+                    let target = PatchPage { patch: patch.clone(), page: patch_page };
+                    next_overlay.insert(data_page, target.clone());
+                    leaves.insert(leaf.clone(), (source, values, digest, target));
+                    pages.push(PatchedLeaf { object: leaf.0, seal, page: leaf.1, over, patch: patch.clone(), patch_page });
                 }
             }
             patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?
@@ -328,7 +356,7 @@ impl<'a> Patcher<'a> {
                 sections.push(held.clone());
                 continue;
             }
-            let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
+            let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
             let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(kept.encode())).await?;
             sections.push(publication::IndexSection {
                 object: Some(publication::PhysicalObject {
@@ -343,7 +371,7 @@ impl<'a> Patcher<'a> {
             replaced_sections.push((key, seal));
         }
         let pager: &'static dyn Paging = if parquet || rebuilt.run_index.is_some() { &FIXED } else { &ARROW_FILE };
-        let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
+        let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, pager, rebuilt.bytes).await?;
         let replacement = publication::File {
             data,
@@ -358,7 +386,8 @@ impl<'a> Patcher<'a> {
             sections,
             ..publication::File::default()
         };
-        let record = Replacement { file: replacement }.encode()?;
+        let overlay = (!parquet && !next_overlay.is_empty()).then_some(next_overlay);
+        let record = Replacement { file: replacement, overlay }.encode()?;
         let record_digest = rtdb_store::sha256(&record);
         let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
         erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
@@ -420,10 +449,16 @@ mod tests {
     fn a_metadata_patch_encodes_only_the_replacing_file_and_refuses_missing_metadata() {
         let file = publication::File { metadata: Some(publication::PhysicalObject::default()), ..publication::File::default() };
         let key = ObjectKey::new("data/test/patches/p/0000000000000001-x.meta").unwrap();
-        let encoded = Replacement { file: file.clone() }.encode().unwrap();
-        assert_eq!(Replacement::decode(&key, &encoded).unwrap().file.metadata, file.metadata);
+        let overlay = BTreeMap::from([(1, PatchPage {
+            patch: ObjectKey::new("data/test/patches/p/0000000000000001-y.pages").unwrap(),
+            page: 2,
+        })]);
+        let encoded = Replacement { file: file.clone(), overlay: Some(overlay.clone()) }.encode().unwrap();
+        let decoded = Replacement::decode(&key, &encoded).unwrap();
+        assert_eq!(decoded.file.metadata, file.metadata);
+        assert_eq!(decoded.overlay, Some(overlay));
 
-        let missing = Replacement { file: publication::File::default() }.encode().unwrap();
+        let missing = Replacement { file: publication::File::default(), overlay: None }.encode().unwrap();
         assert!(Replacement::decode(&key, &missing).is_err(), "a metadata patch must name a replacing metadata object");
     }
 }

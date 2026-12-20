@@ -159,18 +159,18 @@ impl LineageSuccessors {
     }
 
     /// The successor the reading database follows on page `page` of `object`.
-    async fn successor(&self, object: &ObjectKey, seal: UnitSeal, page: u32) -> Result<Option<Successor>> {
+    async fn successor(&self, object: &ObjectKey, seal: UnitSeal, page: u32, read: KeyringRead) -> Result<Option<Successor>> {
         let lineage = self.lineage().await?;
-        self.leased(object, self.units.keys().successor(object, seal, page, lineage, self.read).await).await
+        self.leased(object, self.units.keys().successor(object, seal, page, lineage, read).await).await
     }
 
     /// Each page of `object` the reading database reads from a patch, with the patch page it reads in its place:
     /// the page its successor names, followed through every successor recorded on that patch page in turn.
-    async fn overlay(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<BTreeMap<u32, PatchPage>> {
+    async fn overlay(&self, object: &ObjectKey, seal: UnitSeal, pages: u32, read: KeyringRead) -> Result<BTreeMap<u32, PatchPage>> {
         let lineage = self.lineage().await?;
         let mut seals: BTreeMap<ObjectKey, UnitSeal> = BTreeMap::new();
         let mut overlay = BTreeMap::new();
-        for (page, successor) in self.leased(object, self.units.keys().page_successors(object, seal, pages, lineage, self.read).await).await? {
+        for (page, successor) in self.leased(object, self.units.keys().page_successors(object, seal, pages, lineage, read).await).await? {
             let mut at = patch_page(&successor)?;
             for link in 0.. {
                 if link == SUCCESSOR_CHAIN {
@@ -184,7 +184,7 @@ impl LineageSuccessors {
                         seal
                     }
                 };
-                match self.successor(&at.patch, seal, at.page).await? {
+                match self.successor(&at.patch, seal, at.page, read).await? {
                     Some(next) => at = patch_page(&next)?,
                     None => break,
                 }
@@ -192,6 +192,64 @@ impl LineageSuccessors {
             overlay.insert(page, at);
         }
         Ok(overlay)
+    }
+
+    async fn follow_with(&self, file: &Arc<publication::File>, read: KeyringRead) -> Result<Option<publication::File>> {
+        let mut followed: Option<publication::File> = None;
+        let mut patch_overlay: Option<BTreeMap<u32, PatchPage>> = None;
+        let mut metadata = sealed_object(file.metadata.as_ref())?;
+        let mut links = 0;
+        while let Some((key, seal, _)) = metadata.as_ref() {
+            let Some(successor) = self.successor(key, *seal, 0, read).await? else { break };
+            links += 1;
+            if links > SUCCESSOR_CHAIN {
+                return Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))));
+            }
+            let patch = read_metadata_patch(self.store.as_ref(), &successor).await?;
+            if patch.overlay.is_some() {
+                patch_overlay = patch.overlay;
+            }
+            let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
+            if let Some(data) = patch.file.data {
+                replaced.data = Some(data);
+                replaced.cold_unit = None;
+                replaced.pair_sha256 = None;
+                replaced.dir_commitment = None;
+                patch_overlay = None;
+            }
+            replaced.metadata = patch.file.metadata;
+            replaced.run_index = patch.file.run_index;
+            // The patch carries the file's whole index section set, each section an erased version's entries reached
+            // rewritten without them.
+            replaced.sections = patch.file.sections;
+            replaced.unit_set = None;
+            replaced.unit_count = None;
+            replaced.index_backfills.clear();
+            metadata = sealed_object(replaced.metadata.as_ref())?;
+            if metadata.is_none() { return Err(corrupt(format!("{} names an unsealed metadata object", successor.patch))) }
+        }
+        if let Some(replaced) = &mut followed {
+            let (key, _, _) = metadata.ok_or_else(|| corrupt("A followed metadata view has no final object"))?;
+            let view = rtdb_format::derived::OwnerView::Patched { metadata_key: key.to_string() };
+            // Derived files belong to the metadata view they were built from.
+            replaced.artefacts.retain(|artefact| {
+                artefact.metadata.as_ref().is_some_and(|record| record.typed_owner_view() == view)
+            });
+        }
+        let current = followed.as_ref().unwrap_or(file.as_ref());
+        if let Some((key, seal, pages)) = sealed_object(current.data.as_ref())? {
+            let overlay = match patch_overlay {
+                Some(overlay) => overlay,
+                None => self.overlay(&key, seal, pages, read).await?,
+            };
+            if !overlay.is_empty() {
+                let view = PageView::new(key, overlay)?;
+                let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
+                let sealed = replaced.data.as_mut().and_then(|data| data.sealed.as_mut()).ok_or_else(|| corrupt("a patched data object is unsealed"))?;
+                sealed.overlay = Some(rtdb_catalog::page_overlay(&view));
+            }
+        }
+        Ok(followed)
     }
 }
 
@@ -237,53 +295,17 @@ impl std::fmt::Debug for LineageSuccessors {
 #[async_trait::async_trait]
 impl Successors for LineageSuccessors {
     async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
-        let mut followed: Option<publication::File> = None;
-        let mut metadata = sealed_object(file.metadata.as_ref())?;
-        let mut links = 0;
-        while let Some((key, seal, _)) = metadata.as_ref() {
-            let Some(successor) = self.successor(key, *seal, 0).await? else { break };
-            links += 1;
-            if links > SUCCESSOR_CHAIN {
-                return Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))));
-            }
-            let patch = read_metadata_patch(self.store.as_ref(), &successor).await?;
-            let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
-            if let Some(data) = patch.file.data {
-                replaced.data = Some(data);
-                replaced.cold_unit = None;
-                replaced.pair_sha256 = None;
-                replaced.dir_commitment = None;
-            }
-            replaced.metadata = patch.file.metadata;
-            replaced.run_index = patch.file.run_index;
-            // The patch carries the file's whole index section set, each section an erased version's entries reached
-            // rewritten without them.
-            replaced.sections = patch.file.sections;
-            replaced.unit_set = None;
-            replaced.unit_count = None;
-            replaced.index_backfills.clear();
-            metadata = sealed_object(replaced.metadata.as_ref())?;
-            if metadata.is_none() { return Err(corrupt(format!("{} names an unsealed metadata object", successor.patch))) }
-        }
-        if let Some(replaced) = &mut followed {
-            let (key, _, _) = metadata.ok_or_else(|| corrupt("A followed metadata view has no final object"))?;
-            let view = rtdb_format::derived::OwnerView::Patched { metadata_key: key.to_string() };
-            // Derived files belong to the metadata view they were built from.
-            replaced.artefacts.retain(|artefact| {
-                artefact.metadata.as_ref().is_some_and(|record| record.typed_owner_view() == view)
-            });
-        }
-        let current = followed.as_ref().unwrap_or(file.as_ref());
-        if let Some((key, seal, pages)) = sealed_object(current.data.as_ref())? {
-            let overlay = self.overlay(&key, seal, pages).await?;
-            if !overlay.is_empty() {
-                let view = PageView::new(key, overlay)?;
-                let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
-                let sealed = replaced.data.as_mut().and_then(|data| data.sealed.as_mut()).ok_or_else(|| corrupt("a patched data object is unsealed"))?;
-                sealed.overlay = Some(rtdb_catalog::page_overlay(&view));
-            }
-        }
-        Ok(followed.map_or_else(|| Arc::clone(file), Arc::new))
+        let followed = self.follow_with(file, self.read).await?;
+        // A file's metadata object and data object may sit on different keyrings or expire across
+        // lease boundaries; once leased reads observe any metadata or page successor, re-resolve
+        // both chains fresh so a stale leased keyring never pairs a patched PageDirectory with
+        // unpatched data pages (or vice versa).
+        let resolved = if followed.is_some() && self.read != KeyringRead::Fresh {
+            self.follow_with(file, KeyringRead::Fresh).await?
+        } else {
+            followed
+        };
+        Ok(resolved.map_or_else(|| Arc::clone(file), Arc::new))
     }
 }
 
@@ -358,6 +380,12 @@ async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<Objec
                         if seen.insert(object.clone()) {
                             all.push(object.clone());
                             pending.push(object);
+                        }
+                    }
+                    for object in replacement.overlay_keys() {
+                        if seen.insert(object.clone()) {
+                            all.push(object.clone());
+                            pending.push(object.clone());
                         }
                     }
                 }
