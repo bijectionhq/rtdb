@@ -141,7 +141,8 @@ struct StagedNode {
 
 #[async_trait]
 impl PartnerNode for StagedNode {
-    async fn open_writer(&self, replacement: Uuid, root: [u8; 32]) -> Result<()> {
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<()> {
+        assert_eq!(source, TimedCut { basis: Cut::new(SOURCE.into_bytes(), 10), system_time: Timestamp(13) });
         assert_eq!(root, <[u8; 32]>::from(Sha256::digest(replacement.as_bytes())));
         Ok(())
     }
@@ -288,11 +289,17 @@ async fn a_replacement_serves_nothing_before_it_is_admitted() {
     assert!(fixture.records.binding(&cell, Db(REPLACEMENT)).await.unwrap().is_none(), "a born replacement has no binding");
     assert!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().is_none());
 
-    assert!(fixture.history.admit(REPLACEMENT, &proof([0; 32])).await.is_err(), "another birth digest is refused");
+    let mut changed = point(&image).cut;
+    changed.system_time = Timestamp(14);
+    assert!(fixture.history.admit(changed, &proof(digest)).await.is_err());
+    changed = point(&image).cut;
+    changed.basis = Cut::new(SOURCE.into_bytes(), 5);
+    assert!(fixture.history.admit(changed, &proof(digest)).await.is_err());
+    assert!(fixture.history.admit(point(&image).cut, &proof([0; 32])).await.is_err(), "another birth digest is refused");
     assert!(fixture.records.binding(&cell, Db(REPLACEMENT)).await.unwrap().is_none());
 
-    fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
-    fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
+    fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
+    fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&cell, Db(REPLACEMENT)).await.unwrap().expect("an admitted replacement is bound");
     assert_eq!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap().value.pool, Pool::new("partner"));
     assert!(binding.birth.inherits_founder(), "the replacement succeeds its source within the inherited family");
@@ -304,7 +311,7 @@ async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() 
     let fixture = fixture().await;
     let image = image(ImageClass::Data, restricted()).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
-    fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
+    fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap();
     let ImageAccess::Restricted { ceilings: source, .. } = restricted() else { unreachable!() };
     let ceilings = binding.access.explicit_ceilings();
@@ -344,7 +351,7 @@ async fn a_replacement_re_establishes_its_family_founder_bound_from_the_certifie
     assert_eq!(founder.founder(), *FOUNDER.as_bytes());
     fixture.bear(birth(&image), &intent()).await.unwrap();
     assert_eq!(fixture.records.founder_authority(&cell, Db(FOUNDER)).await.unwrap(), founder, "a retry keeps the entry");
-    fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
+    fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     let read = fixture.records.member_founder_authority(&cell, &fixture.units, Db(REPLACEMENT)).await.unwrap();
     assert_eq!(read, founder, "ReadStaleWorkBound resolves the replacement to its inherited founder here");
 }
@@ -416,7 +423,7 @@ async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_da
     let fixture = fixture().await;
     let image = image(ImageClass::Data, ImageAccess::Closed).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
-    fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
+    fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().expect("admitted");
     assert_eq!(binding.birth.class, DatabaseClass::Data);
     assert_eq!(binding.birth.birth_access, None, "a Cell-pool database serves no tenant before or after recovery");

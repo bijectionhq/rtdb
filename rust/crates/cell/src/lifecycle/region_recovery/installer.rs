@@ -36,7 +36,7 @@ pub trait ReplacementHistory: Send + Sync {
     async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]>;
 
     /// Let the born replacement serve once its signed receipt is durable. Idempotent.
-    async fn admit(&self, replacement: Uuid, proof: &DeclaredLossBirth) -> Result<()>;
+    async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()>;
 }
 
 /// One birth in the designated recovery node's storage plane.
@@ -109,10 +109,9 @@ impl RegionImports {
     }
 
     /// Restore follows the immutable replacement claim back to the signed Control record.
-    pub async fn restore_birth(&self, birth: rtdb_history::lineage::ForkedBirth) -> Result<Option<DeclaredLossBirth>> {
+    pub async fn restore_birth(&self, birth: rtdb_history::lineage::ForkedBirth) -> Result<DeclaredLossBirth> {
         let replacement = birth.child().uuid();
-        let Some(claim) = self.claims.read(&self.claim_key(replacement)?).await? else { return Ok(None); };
-        let claim = claim.value;
+        let claim = self.claims.read(&self.claim_key(replacement)?).await?.ok_or_else(unsettled)?.value;
         let key = self.import_key(&claim.source_cell, claim.source)?;
         let proof = self.imports.read(&key).await?.and_then(|record| record.value.installed()).ok_or_else(unsettled)?;
         let binding = &proof.binding;
@@ -124,7 +123,7 @@ impl RegionImports {
         {
             return Err(another_import());
         }
-        Ok(Some(proof))
+        Ok(proof)
     }
 
     /// The import record of this intent's source database, refusing one bound to any other import.
@@ -189,7 +188,12 @@ impl RegionalReplacementInstaller {
         }
         // ImportedHistory compares the signed digest with the independently recorded birth.
         proof.verify(cut, view, &self.imports.cell, intent.replacement, digest, self.signer.public_key())?;
-        self.history.admit(intent.replacement, &proof).await?;
+        let certified = cut.database(intent.source)?;
+        let source = rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new(intent.source.into_bytes(), certified.covered_version),
+            system_time: certified.covered_time,
+        };
+        self.history.admit(source, &proof).await?;
         Ok(proof)
     }
 

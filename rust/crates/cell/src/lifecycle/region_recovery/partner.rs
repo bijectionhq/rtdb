@@ -52,7 +52,7 @@ pub trait PartnerNode: Send + Sync {
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
 
-    async fn open_writer(&self, replacement: Uuid, root: [u8; 32]) -> Result<()>;
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<()>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -134,7 +134,7 @@ impl From<FounderBound> for PartnerFounder {
 pub enum PartnerRequest {
     ReadCertificate(PartnerCertificateRequest),
     Bear(PartnerBirthRequest),
-    OpenWriter { replacement: Uuid, root: [u8; 32] },
+    OpenWriter { replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32] },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -271,16 +271,26 @@ impl PartnerRecovery {
                 Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
             }),
             PartnerRequest::Bear(request) => self.bear(&request).await.map(PartnerAnswer::Born),
-            PartnerRequest::OpenWriter { replacement, root } => {
+            PartnerRequest::OpenWriter { replacement, source, root } => {
+                let expected = rtdb_history::lineage::ForkedBirth::imported(
+                    replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root,
+                )?;
                 let log = node.seats().pool_log().database(replacement);
                 let current = log.observe_head().await.map_err(rtdb_log::log_error)?;
                 if let Some(birth) = current.birth(&log.db).map_err(rtdb_log::log_error)? {
-                    require_genesis(&birth, root)?;
-                } else if let logkeeper_contract::Head::Cold(cold) = &current.head.value
-                    && (logkeeper_contract::root_digest(&cold.root) != root
-                        || !matches!(cold.basis, logkeeper_contract::RootBasis::Empty))
-                {
-                    return Err(fault("The parked replacement no longer names the installed root"));
+                    require_genesis(&birth, &log.db, expected)?;
+                } else {
+                    // A wake may have installed the first segment before publishing its singleton.
+                    // It may finish that attempt, but cannot publish a route without the post-wake opening.
+                    match &current.head.value {
+                        logkeeper_contract::Head::Cold(cold)
+                            if logkeeper_contract::root_digest(&cold.root) == root
+                                && matches!(cold.basis, logkeeper_contract::RootBasis::Empty) => {}
+                        logkeeper_contract::Head::Hot { genesis, .. }
+                            if genesis.db == log.db && genesis.base == logkeeper_contract::Lsn(1)
+                                && matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty) => {}
+                        _ => return Err(fault("The replacement has no matching parked root or initial segment")),
+                    }
                 }
                 let (verdict, _hold) = node.wake(replacement.into(), crate::agent::residency::WakeKind::Demand).await?;
                 if !matches!(verdict, crate::peer::Verdict::Accept { .. }) {
@@ -289,7 +299,7 @@ impl PartnerRecovery {
                 let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
                 let birth = observed.birth(&log.db).map_err(rtdb_log::log_error)?
                     .ok_or_else(|| recovery_unavailable("The replacement has no committed genesis"))?;
-                require_genesis(&birth, root)?;
+                require_genesis(&birth, &log.db, expected)?;
                 Ok(PartnerAnswer::Opened)
             }
         }
@@ -397,12 +407,14 @@ impl PartnerRecovery {
     }
 }
 
-fn require_genesis(birth: &rtdb_log::sealed_frame::SealedBirth, root: [u8; 32]) -> Result<()> {
+fn require_genesis(
+    birth: &rtdb_log::sealed_frame::SealedBirth, db: &logkeeper_contract::DbRef, expected: rtdb_history::lineage::ForkedBirth,
+) -> Result<()> {
     let genesis = &birth.witness.genesis;
     let coordinates = birth.frame.opening.header.coordinates()?;
     let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts)?;
-    if !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-        || !fork.is_some_and(|fork| fork.imported_root() == Some(root) && fork.opens_import(genesis.base.0, coordinates))
+    if &genesis.db != db || !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+        || fork != Some(expected) || !expected.opens_import(genesis.base.0, coordinates)
     {
         return Err(fault("The observed replacement genesis disagrees with the installed root"));
     }

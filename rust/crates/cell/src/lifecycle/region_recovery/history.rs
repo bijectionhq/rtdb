@@ -136,11 +136,13 @@ impl ReplacementHistory for ImportedHistory {
         Ok(record.committed_birth_digest)
     }
 
-    async fn admit(&self, replacement: Uuid, proof: &DeclaredLossBirth) -> Result<()> {
+    async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()> {
+        let replacement = proof.binding.replacement_database;
         let born = self.births.read(&self.birth_key(replacement)?).await?
             .ok_or_else(|| fault("Only a born replacement can be admitted"))?.value;
         let binding = &proof.binding;
-        if binding.replacement_database != replacement || binding.source_database != born.source
+        if binding.source_database != born.source || source.basis.database_id() != born.source.into_bytes()
+            || source.basis.version().0 != born.version || binding.covered_version != born.version || source.system_time != born.time
             || binding.replacement_birth_digest != born.committed_birth_digest
         {
             return Err(another_birth());
@@ -159,7 +161,7 @@ impl ReplacementHistory for ImportedHistory {
                 return Err(another_birth());
             }
         }
-        self.partner.open_writer(replacement, born.committed_birth_digest).await?;
+        self.partner.open_writer(replacement, source, born.committed_birth_digest).await?;
         self.records.publish_unnamed_route(&self.cell, &self.founders.pool, db).await
     }
 }

@@ -615,6 +615,11 @@ mod tests {
         let bytes = birth([3; 32]).canonical_bytes();
         assert_eq!(Birth::try_decode(&bytes).unwrap(), birth([3; 32]));
         assert_ne!(bytes, birth([4; 32]).canonical_bytes());
+        let signed = birth([3; 32]).forked().unwrap();
+        let aligned = crate::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(0), point.cut.basis.version()).unwrap();
+        assert!(signed.opens_import(1, aligned));
+        assert!(!signed.opens_import(2, aligned));
+        assert!(!signed.opens_import(1, crate::frame_header::FrameCoordinates::default()));
         point.filter = Some(FilterDigest([5; 32]));
         assert!(ForkedBirth::imported(child, lost, point, [3; 32]).is_err());
         point.filter = None;

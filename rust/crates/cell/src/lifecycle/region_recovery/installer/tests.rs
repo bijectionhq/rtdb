@@ -103,8 +103,10 @@ impl ReplacementHistory for History {
         Ok(Sha256::digest(intent.replacement.as_bytes()).into())
     }
 
-    async fn admit(&self, replacement: Uuid, proof: &DeclaredLossBirth) -> Result<()> {
-        self.admitted.lock().push((replacement, proof.clone()));
+    async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()> {
+        assert_eq!(source.basis, rtdb_value::coord::Cut::new(SOURCE.into_bytes(), 11));
+        assert_eq!(source.system_time, Timestamp(14));
+        self.admitted.lock().push((proof.binding.replacement_database, proof.clone()));
         Ok(())
     }
 }
@@ -131,7 +133,9 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     };
     let genesis = |root| rtdb_history::lineage::ForkedBirth::imported(REPLACEMENT.into(), SOURCE.into(), point, root).unwrap();
     let opened = installer.imports.restore_birth(genesis(first.binding.replacement_birth_digest)).await.unwrap();
-    assert_eq!(opened.as_ref(), Some(&first));
+    assert_eq!(opened, first);
+    let absent = RegionImports::new(RegisterStore::in_memory(), "partner".into());
+    assert!(absent.restore_birth(genesis(first.binding.replacement_birth_digest)).await.is_err());
     assert!(installer.imports.restore_birth(genesis([8; 32])).await.is_err());
     assert_eq!(first.binding.fence.generation.get(), 5, "bound to the lost writer generation plus one");
     assert!(history.admitted.lock().is_empty());

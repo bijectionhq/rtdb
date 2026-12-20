@@ -1,3 +1,4 @@
+import Logkeeper.SealPlan
 import RTDB.System.Multi.Record
 
 set_option autoImplicit false
@@ -218,10 +219,42 @@ def source : ImageBinding := ⟨2, 2, digest 20, digest 21, 40, 40, 0, [(3, 5, d
 
 def installed : ImportedRoot := ⟨source, digest 30⟩
 
-/-- The authenticated genesis token also identifies its origin.
-    The logical claim is the projection of that singleton. -/
+/-- Empty is an observed Logkeeper predecessor, distinct from an absent
+    opening. The singleton carries the coordinates, independently of the
+    certified version used to compute the expected alignment. -/
+def openSingleton (predecessor : Option _root_.Logkeeper.SealPlan.Predecessor)
+    (position : Nat) (header : Option FrameCoordinates) (frontier : Nat)
+    (signed : Option Birth) : Option Birth :=
+  if predecessor = some .empty ∧ position = 1 ∧ header.isSome ∧
+      header = (StreamBasis.alignedAt 0 frontier).map StreamBasis.coordinates
+  then signed else none
+
+theorem opened_predecessor {pred pos header frontier signed birth}
+    (hit : openSingleton pred pos header frontier signed = some birth) :
+    pred = some .empty ∧ pos = 1 ∧ header.isSome ∧
+    header = (StreamBasis.alignedAt 0 frontier).map StreamBasis.coordinates ∧ signed = some birth := by
+  unfold openSingleton at hit
+  split at hit
+  · rename_i valid
+    exact ⟨valid.1, valid.2.1, valid.2.2.1, valid.2.2.2, hit⟩
+  · contradiction
+
+/-- X-1 supplies the packet opening dictionary. A bare root publication
+    or a missing genesis observation cannot supply the predecessor. -/
 def birthAt (d : Core.Digest) : Option Birth :=
-  if d = digest 1 then some (.succeedsLoss 2 ⟨⟨1, 2, 40, some 0⟩, none⟩ installed) else none
+  if d = digest 1 then
+    openSingleton (some .empty) (batch1 Record.ExampleA.row).last (coordinates d) source.version
+      (some (.succeedsLoss 2 ⟨⟨1, 2, 40, some 0⟩, none⟩ installed))
+  else none
+
+theorem interrupted_import :
+    let signed := birthAt (digest 1)
+    openSingleton none 1 (coordinates (digest 1)) 40 signed = none ∧
+    openSingleton (some .empty) 1 none 40 signed = none ∧
+    openSingleton (some .empty) 1 (coordinates (digest 1)) 41 signed = none ∧
+    openSingleton (some .empty) 1 (coordinates (digest 1)) 40 none = none ∧
+    openSingleton (some .empty) 1 (coordinates (digest 1)) 40 signed = signed :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 open Record.ExampleA
 

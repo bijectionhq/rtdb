@@ -588,9 +588,8 @@ impl LifecycleApi {
             let imports = rtdb_cell::lifecycle::region_recovery::installer::RegionImports::new(
                 self.desk.records().store().clone(), self.desk.cell().as_str().to_owned(),
             );
-            if let Some(proof) = imports.restore_birth(fork).await? {
-                return Ok(Proof::DeclaredLossBirth(rtdb_adapter_api::evidence::recovery_certificate::encode_birth(&proof)));
-            }
+            let proof = imports.restore_birth(fork).await?;
+            return Ok(Proof::DeclaredLossBirth(rtdb_adapter_api::evidence::recovery_certificate::encode_birth(&proof)));
         }
         Ok(Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&birth)?))
     }
