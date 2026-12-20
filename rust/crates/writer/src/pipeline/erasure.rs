@@ -379,9 +379,7 @@ impl ErasureView<'_> {
     async fn record_owed_entry(
         &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, epoch: AppendAuthority, position: u64,
     ) -> Result<()> {
-        if !ledger.listed().await?.contains(&position) {
-            self.write_ledger_entry(ledger, epoch, position).await?;
-        }
+        self.write_ledger_entry(ledger, epoch, position).await?;
         self.arm_after_erase(position).await
     }
 
@@ -391,12 +389,11 @@ impl ErasureView<'_> {
 
     /// Writes the ledger entry the erase this writer committed at `position` owes, sealed as a publication of its own in
     /// the database's fork family, and advances the database's masking mark to it; nothing where it owes none. A
-    /// retry rewrites the same entry.
+    /// retry adopts the create-only winner and resumes publication.
     pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
         if self.database.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == position) {
             let ledger = self.database.erase_ledger();
-            self.write_ledger_entry(&ledger, self.seated_epoch()?, position).await?;
-            self.arm_after_erase(position).await?;
+            self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;
             self.publish_mask(&ledger, position).await?;
         }
         Ok(())
@@ -463,14 +460,13 @@ impl ErasureView<'_> {
     ) -> Result<()> {
         let owed = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
             .ok_or_else(|| Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))?;
+        let database = self.database.options.database;
+        let publication = self.database.flush_read().publications_under(epoch).publication();
+        rtdb_lineage::lineage_secrets::require_recovery_bucket(publication.store.as_ref(), database).await?;
+        let Some(scope) = ledger.scope_to_seal(position).await? else { return Ok(()) };
         let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
             return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
         };
-        let (store, database) = (self.database.store.as_ref(), self.database.options.database);
-        let scope: Vec<uuid::Uuid> = std::iter::once(database)
-            .chain(rtdb_lineage::lineage::descendants(store, database).await?).collect();
-        let publication = self.database.flush_read().publications_under(epoch).publication();
-        rtdb_lineage::lineage_secrets::require_recovery_bucket(publication.store.as_ref(), database).await?;
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             erase_ordinals: owed.erase_ordinals().clone(),
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),

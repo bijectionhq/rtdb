@@ -65,6 +65,40 @@ fn within(subjects: usize, limit: u64) -> Result<()> {
     Ok(())
 }
 
+// Keep UUID boundaries without one CBOR integer per octet.
+mod packed_scope {
+    use serde::{Deserializer, Serializer, de::{Error, Visitor}};
+
+    pub fn serialize<S: Serializer>(scope: &[[u8; 16]], serializer: S) -> Result<S::Ok, S::Error> {
+        if scope.is_empty() || scope.len() > 2 * rtdb_lineage::lineage::MAX_CLOSURE_MEMBERS {
+            return Err(serde::ser::Error::custom("Invalid custody scope length"));
+        }
+        serializer.serialize_bytes(scope.as_flattened())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<[u8; 16]>, D::Error> {
+        struct Scope;
+
+        impl Visitor<'_> for Scope {
+            type Value = Vec<[u8; 16]>;
+
+            fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                out.write_str("a nonempty byte string of complete custody identities")
+            }
+
+            fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+                let (scope, rest) = bytes.as_chunks::<16>();
+                if !rest.is_empty() || scope.is_empty() || scope.len() > 2 * rtdb_lineage::lineage::MAX_CLOSURE_MEMBERS {
+                    return Err(E::invalid_length(bytes.len(), &self));
+                }
+                Ok(scope.to_vec())
+            }
+        }
+
+        deserializer.deserialize_bytes(Scope)
+    }
+}
+
 /// One erase: the tables it removed subjects from, each with how many pages of them the entry holds, and its scope:
 /// the issuer and every historical descendant reached through permanent custody edges.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -75,6 +109,7 @@ pub struct Entry {
     pub tables: Vec<(TableRef, u32)>,
     pub t_e: Timestamp,
     pub erase_by: Timestamp,
+    #[serde(with = "packed_scope")]
     pub scope: Vec<[u8; 16]>,
     /// A later opener without the original recovery mount cannot certify this erase.
     pub recovery_bucket: Option<String>,
@@ -754,6 +789,17 @@ impl EraseLedger {
         listed(self.store.as_ref(), &self.domain, self.database).await
     }
 
+    /// Only a new proposal needs a walk. A winner already freezes its own
+    /// scope, even when the create reply was lost before key publication.
+    /// The caller still owes publication and must hold the committed notice.
+    pub async fn scope_to_seal(&self, position: u64) -> Result<Option<Vec<Uuid>>> {
+        if written_entry(&self.store, &self.domain, self.database, position).await?.is_some() {
+            return Ok(None);
+        }
+        let descendants = rtdb_lineage::lineage::descendants(&self.store, self.database).await?;
+        Ok(Some(std::iter::once(self.database).chain(descendants).collect()))
+    }
+
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
@@ -1353,6 +1399,54 @@ mod tests {
         assert!(!reader.closes_any(issuer, &BTreeSet::from([[8; 32]]), SUBJECT_BYTES).await.unwrap());
     }
 
+    #[test]
+    fn custody_scope_is_one_byte_string_and_refuses_partial_identities() {
+        use ciborium::value::Value;
+
+        #[derive(Serialize, Deserialize)]
+        struct Frozen(#[serde(with = "packed_scope")] Vec<[u8; 16]>);
+
+        let scope = vec![[0xff; 16], [0; 16]];
+        let encoded = Value::serialized(&Frozen(scope.clone())).unwrap();
+        assert_eq!(encoded, Value::Bytes(scope.as_flattened().to_vec()));
+        let open = |value: &Value| {
+            let mut bytes = Vec::new();
+            ciborium::into_writer(value, &mut bytes).unwrap();
+            ciborium::from_reader::<Frozen, _>(bytes.as_slice())
+        };
+        assert_eq!(open(&encoded).unwrap().0, scope);
+        for malformed in [Value::Bytes(vec![]), Value::Bytes(vec![0; 31]), Value::serialized(&scope).unwrap()] {
+            assert!(open(&malformed).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn replacement_adopts_only_the_exact_seal_and_later_claims_still_walk() {
+        let memory = rtdb_unit_store::memory::MemoryUnits::new();
+        let store = Arc::clone(memory.writer());
+        let (issuer, child, later) = (Uuid::from_u128(40), Uuid::from_u128(41), Uuid::from_u128(42));
+        let probe = rtdb_blob::probe::Probe::new();
+        let ledger = || {
+            let reader = memory.reader(|leaf| probe.decorate(leaf));
+            EraseLedger::new(Arc::new(reader.clone()), reader, "test".into(), issuer, None)
+        };
+        let history = ObjectKey::new(format!("{}/lineage/{}/history", rtdb_blob::REGISTER_SPACE_PREFIX, issuer.simple())).unwrap();
+        rtdb_lineage::lineage::hold_disposing_child(&store, issuer, child).await.unwrap();
+        let scope = ledger().scope_to_seal(5).await.unwrap().unwrap();
+        assert_eq!(scope, [issuer, child]);
+        write(&store, "test", issuer, 5, Timestamp(50), Timestamp(90), &[], &[], &[], &[], &scope, None, EraseInflight::DEFAULT)
+            .await.unwrap();
+        rtdb_lineage::lineage::hold_disposing_child(&store, child, later).await.unwrap();
+        let before = probe.reads_under(&history);
+        assert!(before > 0);
+        assert_eq!(ledger().scope_to_seal(5).await.unwrap(), None);
+        assert_eq!(probe.reads_under(&history), before);
+        assert_eq!(entry(&store, "test", issuer, 5).await.unwrap().scope(), scope);
+        assert_eq!(ledger().scope_to_seal(6).await.unwrap().unwrap(), [issuer, child, later]);
+        assert!(probe.reads_under(&history) > before);
+        assert_eq!(ledger().publish_and_mark(5).await.unwrap(), 5);
+    }
+
     #[tokio::test]
     async fn a_racing_entry_write_adopts_the_entry_sealed_first() {
         let (_raw, units) = sealed_store().await;
@@ -1413,6 +1507,7 @@ mod tests {
             ciborium::into_writer(&Value::Map(body), &mut bytes).unwrap();
             put_unit(sealing.as_ref(), entry_key("test", issuer, at).unwrap(), Bytes::from(bytes)).await.unwrap();
             keys.publish().await.unwrap();
+            assert_eq!(ledger.scope_to_seal(at).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
             assert_eq!(ledger.publish_and_mark(at).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         }
     }

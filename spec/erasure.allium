@@ -1037,6 +1037,11 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The disposal hold also registers that identity before unlink.
 -- Split reservations are forks of the verified source, moves keep the database identity and router detachment never removes a custody edge.
 -- The create-only entry freezes the issuer and recursive custody closure, including a child released before the first observation.
+-- Seal the ordered scope as one nonempty byte string of complete 16-byte identities, issuer first.
+-- For an owed committed notice, reopen its exact issuer and position between retirement checks before proposing an entry.
+-- A readable winner skips proposal discovery even after a lost reply, but still requires arming, key publication and marking.
+-- A missing winner requires a complete new pass under the notice and commissioned medium.
+-- A later worker claim must discover current registrations independently of that frozen scope.
 -- Record each distinct child once by create or tag CAS on the permanent parent head.
 -- Before rolling a full 128-child head forward, publish its exact bytes at its immutable ordinal.
 -- A stopped rollover leaves the full head authoritative until the successful CAS binds its digest.
@@ -1045,6 +1050,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Authentic linearizable point reads, durable registrations and stable object identities place the common cut at the end of discovery.
 -- Use zero historical LIST calls and yield after 128 tagged reads when another read remains.
 -- Keep at most 524288 distinct identities including the root across pending and observed, independently of cumulative read count.
+-- A child stamped with the current parent visit has already occurred in this page chain, even across yields.
+-- A stamp from another visit permits convergence without enqueuing the identity again.
 -- Exhaustion, changed generations, malformed, missing or unreadable evidence refuse the whole pass.
 -- A suspended pass belongs to its original future, store and issuer and cancellation or replacement restarts at the root.
 -- No partial scope can seal an entry or establish absence and a complete scope grants no disposal authority.

@@ -3304,10 +3304,9 @@ class ControlPlaneShellTests(ShellCase):
         shell = "erase-follow-up-dues"
         for law, original, mutants in (
             ("a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)",
-             "        }\n        self.arm_after_erase(position).await?;\n",
-             ("        }\n",)),
+             "        self.arm_after_erase(position).await\n", ("        Ok(())\n",)),
             ("a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)",
-             "            self.arm_after_erase(position).await?;\n            self.publish_mask", ("            self.publish_mask",)),
+             "            self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n            self.publish_mask", ("            self.publish_mask",)),
             ("router retirement is one due per issuer and erase",
              "Self::AfterErase(after) => DueKey::AfterErase(after.clone())",
              ("Self::AfterErase(after) => DueKey::ResolveFamily { position: after.position }",)),

@@ -95,16 +95,34 @@ After discovery it rereads every head, including absent leaves, and refuses a ch
 Each matching interval contains the end of discovery, so the accepted closure is exact there.
 A registration after its parent's validation can affect a later pass and the inherited mask still applies.
 Only the complete sorted vector excluding the root escapes to the writer or loss-aware worker.
-Cancellation destroys the continuation, and a replacement needs a new complete pass.
+Cancellation destroys the continuation.
+The committed notice supplies the issuer and position independently of which ledger keys a listing happens to return.
+Under the commissioned medium, `EraseLedger::scope_to_seal` opens that exact key between retirement checks.
+Before entry creation, even a completed graph walk or landed subject pages leave replacement owing a full pass.
+After creation, including a lost reply, the winner fixes the original scope and a replacement spends zero traversal reads on that proposal.
+An unreadable or retired entry refuses, and racing creators still adopt the first seal.
+Arming, key publication, marking and the acknowledgement deadline remain separate obligations.
+The worker always walks from the current loss root.
+For example a new edge below a previously reached child leaves the frozen entry unchanged but adds a discharge to the next claim.
 
 For N reached identities and outdegrees d(p), a successful pass issues zero LISTs and exactly R = 2N + Σ max(0, ceil(d(p)/128) − 1) UnitStore tagged reads.
 Provider retries and physical transport requests remain external.
 A cooperative turn issues at most 128 reads and decodes at most 16384 children.
 For fixed returning reads and resumed polling the pass needs ceil(R/128) such batches, independent of I/O suspensions.
 For example 524287 leaves need 4096 root pages and 524287 leaf probes before validation, exceeding the former 524288-call limit.
-The identity ceiling remains 524288 including the root, with one observed generation per reached parent, one current parent's duplicate set and O(N) total transient storage plus provider tag bytes.
+The identity ceiling remains 524288 including the root, with one transient map key per identity across pending and observed, plus one generation per observed parent.
+A visit number starts at one and strictly increases with the observed count.
+Each identity stores the last visit that named it, initially zero for the root.
+Equality detects a repeated edge across pages, while an older stamp admits a cycle or shared child without scheduling it twice.
+This replaces a duplicate tree of up to N extra keys with one machine word per identity, trading space on narrow walks for less peak storage at high fan-out.
+Page scratch is bounded independently of N and total scratch remains O(N) plus provider tag bytes.
 For E distinct edges the local cost is O((N + E) log(N + 1)), including ordered result construction, with E at most N squared.
-Persistent storage holds O(E) edge data plus the existing ledger and archive evidence.
+Permanent registrations retain O(E) edge data because a later walk can start at any parent.
+Two histories with identical issuer closure but different immediate parents can disagree on a descendant-issued erase.
+The entry retains only one CBOR byte string of 16N payload bytes for the scope, replacing nested arrays of individually encoded octets.
+The issuer precedes the sorted descendants, so scope order and every individual discharge obligation survive packing.
+Opening that entry still costs linear scope bytes, in addition to its other fields, and publication still opens its subject pages.
+Skipping an absent leaf probe on a fresh walk would miss a first registration there.
 A limit refusal, failed read or concurrent change yields no scope.
 Permanent stalls, repeated changes or cancellations have no cumulative completion bound.
 Selection and completed discovery cannot settle a disposal, replace a lease review or acknowledge an erase.

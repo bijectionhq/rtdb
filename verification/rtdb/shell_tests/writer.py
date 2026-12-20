@@ -783,11 +783,8 @@ class WriterShellTests(ShellCase):
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;\n                }\n                self.refresh_ledgers_now().await",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;"),
             ("new ledger entries are written before publishing and marking",
-             "self.write_ledger_entry(&ledger, position).await?;\n            self.arm_after_erase(position).await?;\n            self.publish_mask(&ledger, position).await?;",
-             "self.publish_mask(&ledger, position).await?;\n            self.write_ledger_entry(&ledger, position).await?;\n            self.arm_after_erase(position).await?;"),
-            ("new ledger entries are written before publishing and marking",
-             "            self.arm_after_erase(position).await?;\n            self.publish_mask(&ledger, position).await?;",
-             "            self.publish_mask(&ledger, position).await?;"),
+             "self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n            self.publish_mask(&ledger, position).await?;",
+             "self.publish_mask(&ledger, position).await?;\n            self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;"),
             ("a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)",
              "self.database.family_capture().settle_subtree(issuer, &instance).await?;\n        let marked = ledger.publish_and_mark(position).await?;",
              "let marked = ledger.publish_and_mark(position).await?;\n        self.database.family_capture().settle_subtree(issuer, &instance).await?;"),
@@ -1748,7 +1745,7 @@ class WriterShellTests(ShellCase):
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "a recovered erase writes any missing entry and always re-drives key publication and its masking mark"
         for original, replacement in (
-            ("if !ledger.listed().await?.contains(&position) {", "if false {"),
+            ("self.write_ledger_entry(ledger, epoch, position).await?;", ""),
             ("self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n        self.publish_mask(&ledger, position).await?;", ""),
             ("self.arm_after_erase(position).await\n    }", "Ok(())\n    }"),
         ):

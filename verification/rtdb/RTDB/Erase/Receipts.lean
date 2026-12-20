@@ -247,7 +247,7 @@ theorem a_new_ledger_entry_requires_masking_an_unrooted_publication {newest mask
 
 /-- The durable effects of a ledger attempt: written entries, published entry keys and the database's masking mark. -/
 structure LedgerStore where
-  listed : List Nat
+  written : Nat → Bool
   published : List Nat
   mark : Option Nat
 
@@ -259,7 +259,7 @@ def raiseMark : Option Nat → Nat → Nat
 /-- The notice is recovered by folding the committed log, independently of the listing.
 An adjacent timed entry neither pays this notice nor supplies the held reader’s deadline. -/
 def recordOwed (store : LedgerStore) (position : Nat) : LedgerStore :=
-  if position ∈ store.listed then store else { store with listed := store.listed ++ [position] }
+  { store with written := fun atPos => decide (atPos = position) || store.written atPos }
 
 inductive PublicationCut where
   | beforeEntry | prepared | keys | marked
@@ -286,20 +286,19 @@ theorem raise_mark_covers (mark : Option Nat) (position : Nat) : position ≤ ra
 
 theorem stopped_publication_keeps_mark (store : LedgerStore) (position : Nat) (cut : PublicationCut)
     (early : cut ≠ .marked) : (interrupt store position cut).mark = store.mark := by
-  cases cut <;> by_cases h : position ∈ store.listed <;> simp [interrupt, recordOwed, h] at *
+  cases cut <;> simp [interrupt, recordOwed] at *
 
 theorem recovery_after_a_stop_before_the_mark_raises_it (store : LedgerStore) (position : Nat)
     (cut : PublicationCut) :
     let resumed := interrupt (interrupt store position cut) position .marked
-    position ∈ resumed.listed ∧ position ∈ resumed.published ∧ masks resumed.mark position := by
+    resumed.written position = true ∧ position ∈ resumed.published ∧ masks resumed.mark position := by
   let disk := interrupt store position cut
-  have listed : position ∈ (recordOwed disk position).listed := by
-    by_cases h : position ∈ disk.listed <;> simp [recordOwed, h]
-  exact ⟨listed, List.mem_cons_self .., _, rfl, raise_mark_covers (recordOwed disk position).mark position⟩
+  have landed : (recordOwed disk position).written position = true := by simp [recordOwed]
+  exact ⟨landed, List.mem_cons_self .., _, rfl, raise_mark_covers (recordOwed disk position).mark position⟩
 
 theorem adjacent_entry_cannot_pay_new_notice :
-    let disk : LedgerStore := ⟨[7], [7], some 7⟩
-    ¬ masks (interrupt disk 8 .keys).mark 8 ∧ 8 ∈ (recordOwed disk 8).listed := by
+    let disk : LedgerStore := ⟨fun p => decide (p = 7), [7], some 7⟩
+    ¬ masks (interrupt disk 8 .keys).mark 8 ∧ (recordOwed disk 8).written 8 = true := by
   simp [interrupt, masks, recordOwed]
 
 theorem raising_a_mark_keeps_its_masks {mark : Option Nat} {entry : Nat} (position : Nat)
@@ -733,6 +732,58 @@ theorem custody_reservation {cut : List CustodyEvent} {pending seen scope : List
     simp only [List.length_append, List.length_cons] at lengths ih ⊢
     omega
 
+/-- After a successful fenced lookup, only an absent seal requires another
+walk. The cost excludes opening the entry, key publication and marking. -/
+def proposalReads (disk : LedgerStore) (position walkReads : Nat) : Nat :=
+  if disk.written position then 0 else walkReads
+
+theorem replacement_custody_reads (disk : LedgerStore) (position : Nat) (cut : PublicationCut) :
+    let stopped := interrupt disk position cut
+    ((∀ cost, proposalReads stopped position cost = 0) ↔
+      disk.written position = true ∨ cut ≠ .beforeEntry) ∧
+    masks (interrupt stopped position .marked).mark position := by
+  refine ⟨?_, (recovery_after_a_stop_before_the_mark_raises_it disk position cut).2.2⟩
+  constructor
+  · intro allZero
+    have one := allZero 1
+    cases cut <;> cases h : disk.written position <;>
+      simp [proposalReads, interrupt, recordOwed, h] at one ⊢
+  · intro sealedEntry cost
+    cases cut <;> cases h : disk.written position <;>
+      simp [proposalReads, interrupt, recordOwed, h] at sealedEntry ⊢
+
+theorem unsealed_custody_reads (disk : LedgerStore) (position : Nat)
+    (absent : disk.written position = false)
+    {history : List CustodyEvent} {issuer cost : Nat} {scope : List Nat}
+    (walk : Walk history [issuer] [] scope cost) :
+    2 * scope.length ≤ proposalReads disk position cost := by
+  simpa [proposalReads, absent] using (custody_reservation walk).2.1
+
+/-- A child stamp starts below this visit, even if a different parent
+already reached the child. Pending-to-observed transfer keeps the stamp. -/
+def stampChild (visit child stamp edge : Nat) : Nat :=
+  if edge = child then visit else stamp
+
+theorem custody_stamp_exact (visit child stamp : Nat) (earlier : stamp < visit)
+    (edges : List Nat) :
+    edges.foldl (stampChild visit child) stamp = visit ↔ child ∈ edges := by
+  have stamped (xs : List Nat) : xs.foldl (stampChild visit child) visit = visit := by
+    induction xs with
+    | nil => rfl
+    | cons edge rest ih =>
+      rw [List.foldl_cons, show stampChild visit child visit edge = visit by simp [stampChild]]
+      exact ih
+  induction edges with
+  | nil => simp [Nat.ne_of_lt earlier]
+  | cons edge rest ih =>
+    rw [List.foldl_cons, List.mem_cons]
+    by_cases same : edge = child
+    · subst edge
+      rw [show stampChild visit child stamp child = visit by simp [stampChild], stamped]
+      simp
+    · rw [show stampChild visit child stamp edge = stamp by simp [stampChild, same]]
+      simpa [Ne.symm same] using ih
+
 /-- A batch counts only reads which actually returned. Restarting a
 different walk cannot carry a batch across the generation boundary. -/
 def remainingReads (reads : Nat) : Nat → Nat
@@ -924,6 +975,28 @@ theorem historical_member_reviewed {history later : List CustodyEvent} {issuer c
     (removed : retireCovered ledger scope members reviewed sealedRecovery mounted replica winner = some kept) :
     child ∈ members ∧ child ∈ reviewed := by
   exact (retirement_covers_entry removed).1 child ((custody_interval scan).1 child path)
+
+/-- The sealed proposal need only retain the identities. A subsequent
+claim still owes every path registered before its own discovery, including
+edges added below an already visited member after the seal. -/
+theorem replacement_reviews_late_child {history during later currentEvents : List CustodyEvent}
+    {issuer parent child : Nat} {ledger original current members reviewed : List Nat}
+    {sealedRecovery mounted : Option Nat} {replica : Bool} {winner kept : Archive}
+    (firstScan : Scanned history during issuer original) (known : parent ∈ original)
+    (late : CustodyEvent.registered parent child ∈ later)
+    (claim : Scanned (history ++ during ++ later) currentEvents issuer current)
+    (removed : retireCovered ledger (original ++ current) members reviewed
+      sealedRecovery mounted replica winner = some kept) :
+    parent ∈ members ∧ parent ∈ reviewed ∧ child ∈ members ∧ child ∈ reviewed := by
+  have reached := (custody_interval firstScan).2.1 parent known
+  have extended : Descends (history ++ during ++ later) issuer parent := by
+    clear known late
+    induction reached with
+    | root => exact .root
+    | step _ edge ih => exact .step ih (List.mem_append.mpr (.inl edge))
+  have found := (custody_interval claim).1 child (.step extended (List.mem_append.mpr (.inr late)))
+  obtain ⟨prior, fresh⟩ := current_scope_requires_discharge removed
+  exact ⟨(prior parent known).1, (prior parent known).2, fresh child found⟩
 
 theorem child_survives_unlink (issuer child restored : Nat) (later : List CustodyEvent) :
     Descends ([.registered issuer child, .registered child restored,

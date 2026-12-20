@@ -2,7 +2,7 @@
 //! Only a full page can become a predecessor, so racing rollovers publish
 //! identical bytes at the same ordinal, even if neither helper wins the CAS.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, object::sha256};
@@ -116,25 +116,33 @@ pub(super) async fn scope(store: &UnitStore, root: Uuid) -> Result<Vec<Uuid>> {
 
 async fn bounded_scope(store: &UnitStore, root: Uuid, capacity: usize) -> Result<Vec<Uuid>> {
     if capacity == 0 { return Err(reach_limit()); }
-    let mut pending = BTreeSet::from([root]);
-    let mut observed = BTreeMap::<Uuid, Option<Tag>>::new();
+    // The last parent visit that named each identity doubles as the
+    // duplicate check across all pages of that parent. Zero means no edge.
+    let mut pending = BTreeMap::from([(root, 0usize)]);
+    let mut observed = BTreeMap::<Uuid, (Option<Tag>, usize)>::new();
     let mut remaining = READS_PER_TURN;
-    while let Some(parent) = pending.pop_first() {
+    while let Some((parent, last)) = pending.pop_first() {
         charge(&mut remaining).await;
         let Some((bytes, tag)) = store.get_tagged(head(parent)?.key()).await? else {
-            observed.insert(parent, None);
+            observed.insert(parent, (None, last));
             continue;
         };
-        observed.insert(parent, Some(tag));
+        observed.insert(parent, (Some(tag), last));
+        let visit = observed.len();
         let mut page = Page::open(parent, &bytes)?;
-        let mut edges = BTreeSet::new();
         loop {
             for &child in page.children.iter().rev() {
-                if !observed.contains_key(&child) && !pending.contains(&child) {
-                    if pending.len() + observed.len() == capacity { return Err(reach_limit()); }
-                    pending.insert(child);
-                }
-                if !edges.insert(child) { return Err(malformed()); }
+                let stamp = if let Some((_, stamp)) = observed.get_mut(&child) {
+                    stamp
+                } else if let Some(stamp) = pending.get_mut(&child) {
+                    stamp
+                } else {
+                    if pending.len() + visit == capacity { return Err(reach_limit()); }
+                    pending.insert(child, visit);
+                    continue;
+                };
+                if *stamp == visit { return Err(malformed()); }
+                *stamp = visit;
             }
             if page.ordinal == 0 { break; }
             charge(&mut remaining).await;
@@ -144,7 +152,7 @@ async fn bounded_scope(store: &UnitStore, root: Uuid, capacity: usize) -> Result
     // All intervals overlap at the end of discovery. Even a leaf's absent
     // register must still be absent at its second read.
     let mut result = Vec::with_capacity(observed.len() - 1);
-    for (parent, generation) in observed {
+    for (parent, (generation, _)) in observed {
         charge(&mut remaining).await;
         if store.get_tagged(head(parent)?.key()).await?.map(|(_, tag)| tag) != generation {
             return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
@@ -209,6 +217,35 @@ mod tests {
         assert!(futures::poll!(&mut interrupted).is_pending());
         drop(interrupted);
         assert!(scope(&store, root).await.unwrap().contains(&later));
+    }
+
+    #[tokio::test]
+    async fn duplicate_across_authenticated_pages_refuses_even_at_capacity() {
+        let store = units();
+        let root = Uuid::nil();
+        let children = (1..=CHILD_PAGE_SIZE as u128).map(Uuid::from_u128).collect();
+        let full = Page { ordinal: 0, previous: [0; 32], children }.encode(root);
+        let tail = Page { ordinal: 1, previous: super::sha256(&full), children: vec![Uuid::from_u128(1)] };
+        block(root, 0).unwrap().write(&store, full).await.unwrap();
+        head(root).unwrap().write(&store, tail.encode(root)).await.unwrap();
+        assert!(bounded_scope(&store, root, CHILD_PAGE_SIZE + 1).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn final_validation_refuses_a_changed_nonempty_head_after_the_root_matched() {
+        let store = units();
+        let root = Uuid::nil();
+        let last = Uuid::from_u128(80);
+        for id in 1..=80 {
+            register(&store, root, Uuid::from_u128(id)).await.unwrap();
+        }
+        register(&store, last, root).await.unwrap();
+        let mut scan = Box::pin(scope(&store, root));
+        assert!(futures::poll!(&mut scan).is_pending());
+        let late = Uuid::from_u128(81);
+        register(&store, last, late).await.unwrap();
+        assert!(scan.await.is_err());
+        assert_eq!(bounded_scope(&store, root, 82).await.unwrap().last(), Some(&late));
     }
 
     #[tokio::test]
