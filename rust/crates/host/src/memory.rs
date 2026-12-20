@@ -414,6 +414,11 @@ pub struct SimulatedKeyReader {
 
 #[cfg(feature = "sim")]
 impl SimulatedKeyReader {
+    /// Start a separate lease while the named fixture key is still live.
+    pub async fn reopen(&self, media: &MemoryMedia) -> Result<Self> {
+        media.lease_orphan(&self.db, self.segment).await
+    }
+
     pub async fn remaining(&self) -> Result<Option<Duration>> {
         match self.keys.leased_segment_key(self.db.pool.name.as_str(), self.db.db.0, self.segment.0).await {
             Ok((_, remaining)) => Ok(Some(remaining)),
