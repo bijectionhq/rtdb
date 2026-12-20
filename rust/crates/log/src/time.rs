@@ -678,6 +678,7 @@ mod tests {
                 keepers.identities(),
                 Arc::new(MemorySegmentKeys::new()),
                 Arc::new(NoRoots),
+                crate::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
             let scope = Scope { cell, pool: pool.clone() };
@@ -728,6 +729,7 @@ mod tests {
                 keepers.identities(),
                 Arc::new(MemorySegmentKeys::new()),
                 Arc::new(NoRoots),
+                crate::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
             let scope = Scope { cell, pool };
@@ -880,6 +882,7 @@ mod tests {
                 keepers.identities(),
                 Arc::new(MemorySegmentKeys::new()),
                 Arc::new(NoRoots),
+                crate::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
             let scope = Scope { cell, pool };

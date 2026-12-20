@@ -825,6 +825,7 @@ mod tests {
                 rtdb_log::keeper::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell_id.clone(), pool.clone()), Placement::Static(keepers.members())),
                 raw.clone(), cell_id.clone(), pool, 1_000,
                 LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+                rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
             ).unwrap();
             PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
                 .with_scoped_heads(tier.scoped_heads())
@@ -942,6 +943,7 @@ mod tests {
             store.clone(), cell.clone(), pool.clone(), 1_000,
             logkeeper::LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(),
             Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap();
         let db = Db(uuid::Uuid::from_u128(21));
         let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell, pool })

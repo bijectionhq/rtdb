@@ -120,6 +120,7 @@ mod tests {
                 keepers.verifier(),
                 Arc::new(MemorySegmentKeys::new()),
                 Arc::new(logkeeper_contract::NoRoots),
+                crate::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
             let log = tier.log().unwrap();

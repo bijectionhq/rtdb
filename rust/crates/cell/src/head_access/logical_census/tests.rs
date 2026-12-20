@@ -412,6 +412,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
             raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         let handle = tier.log().unwrap();
         let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());

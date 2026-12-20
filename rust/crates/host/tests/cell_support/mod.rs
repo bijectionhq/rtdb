@@ -618,7 +618,7 @@ impl Cell {
         let tier = LogTier::new(
             rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Static(self.keepers.members())),
             self.head_registers(), cell.clone(), pool, LIMITS.quiet_ms(), config,
-            self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
+            self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>, rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()))
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
@@ -849,6 +849,7 @@ impl Cell {
             port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms)),
             logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
             self.keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).map_err(|error| Anomaly::from_code(WITNESS_2, error))?;
         let witnessed = log.witness(&logkeeper_contract::Scope { cell, pool }).await
             .map_err(|error| Anomaly::from_code(WITNESS, format!("{error:?}")))?;

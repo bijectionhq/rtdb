@@ -734,7 +734,7 @@ impl ScopedLogs {
                 rtdb_log::keeper::KeeperBoundary::standard(port, Placement::Static(self.keepers.members())),
                 heads.clone(),
                 cell, pool_id, QUIET.as_millis() as u64, logkeeper::LogConfig::new(QUIET), self.keepers.identities(),
-                self.keys.clone(), storage.roots.clone()).unwrap();
+                self.keys.clone(), storage.roots.clone(), rtdb_log::keeper::node_ports(&rtdb_effects::system::effects())).unwrap();
             let log = tier.log().unwrap();
             let pool_log = PoolLog::new(Arc::clone(&log), self.keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
                 .with_scoped_heads(tier.scoped_heads());

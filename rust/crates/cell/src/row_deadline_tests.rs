@@ -70,6 +70,7 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
             rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
             Arc::new(logkeeper::MemoryRegisters::new()), cell, scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
             .with_scoped_heads(tier.scoped_heads());
@@ -137,6 +138,7 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
             rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
             raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), keys.clone(), Arc::new(NoRoots),
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
             .with_scoped_heads(tier.scoped_heads());
@@ -241,6 +243,7 @@ fn a_refused_home_table_shapes_no_fired_deadline_page_or_token() {
                 rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
                 raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
                 keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+                rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
             ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
             let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
                 .with_scoped_heads(tier.scoped_heads());
@@ -370,6 +373,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
             rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
             raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads())
     };
@@ -585,6 +589,7 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
         rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
         keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
         .with_scoped_heads(tier.scoped_heads());
@@ -653,6 +658,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
         rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
         keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+        rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let pool_log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
         .with_scoped_heads(tier.scoped_heads());
@@ -862,6 +868,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
         rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
         keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+        rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let pool_log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
         .with_scoped_heads(tier.scoped_heads());
@@ -1091,6 +1098,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
         rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
         keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
         .with_scoped_heads(tier.scoped_heads());

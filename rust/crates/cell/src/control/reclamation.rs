@@ -1079,6 +1079,7 @@ mod tests {
                 keepers.identities(),
                 Arc::new(MemorySegmentKeys::new()),
                 Arc::new(NoRoots),
+                rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
             let scope = Scope { cell: cell_id, pool: lk_pool };

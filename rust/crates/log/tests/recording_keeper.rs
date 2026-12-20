@@ -95,9 +95,10 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
             keepers.verifier(),
             Arc::new(MemorySegmentKeys::new()),
             Arc::new(NoRoots),
+            rtdb_log::keeper::node_ports(&effects),
         )
         .unwrap();
-        let log = tier.log().unwrap().as_ref().clone().with_wall_clock(Arc::clone(effects.wall()));
+        let log = tier.log().unwrap();
 
         // Witnessing sends only Witness RPCs, never Append.
         let _ = log.witness(&scope).await.unwrap();

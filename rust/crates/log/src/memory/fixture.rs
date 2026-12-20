@@ -253,9 +253,12 @@ impl KeeperCell {
             config,
             self.verifier(),
             roots,
+            logkeeper::NodePorts {
+                entropy: rtdb_effects::system::entropy(),
+                wall: Arc::new(rtdb_effects::manual::SharedWall::over(wall)),
+            },
         )
         .expect("the keeper cell's log configuration is valid")
-        .with_wall_clock(Arc::new(rtdb_effects::manual::SharedWall::over(wall)))
     }
 
     /// Route one atomic append and the subsequent fence independently.

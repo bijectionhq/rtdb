@@ -313,7 +313,6 @@ impl LogkeeperLogs {
             Some(log as Arc<dyn HeadReads>)
         });
         let parent_roots = Arc::new(ParentRoots::reading(logs, Arc::clone(&verifier)));
-        let wall = Arc::clone(effects.wall());
         let config = scale.log_config(LogConfig::new(limits.quiet()));
         let pipeline_depth = config.pipeline_depth;
         let tier = LogTier::new(
@@ -326,13 +325,12 @@ impl LogkeeperLogs {
             Arc::clone(&verifier),
             segment_keys,
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
+            rtdb_log::keeper::node_ports(effects),
         )
         .map_err(|refusal| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, refusal.to_string()))?
         .with_frame_facts(frame_facts)
         .with_feed_key_lookup(Arc::new(BirthFeedKeys::new(feed_keys.clone())))
-        .with_root_time(cold_root_time)
-        .with_wall(wall)
-        .with_entropy(Arc::clone(effects.entropy()));
+        .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
         // What this node serves from unended tails is kept in its own served log, the same database across restarts.

@@ -1945,6 +1945,7 @@ mod tests {
                 crate::keeper::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
                 registers.clone(), cell.clone(), pool, 1_000,
                 logkeeper::LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+                crate::keeper::node_ports(&rtdb_effects::system::effects()),
             ).unwrap();
             PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, scope)
                 .with_scoped_heads(tier.scoped_heads())

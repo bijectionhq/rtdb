@@ -2020,6 +2020,7 @@ mod tests {
                 keepers.port([node; 32], NodeId(node.into()), scope.cell.clone(), scope.pool.clone()),
                 attempts.clone(), keys.clone(), KeeperSet::new(keepers.members()), scope.cell.clone(),
                 scope.pool.clone(), LogConfig::new(TAKEOVER_QUIET), keepers.identities(), Arc::new(NoRoots),
+                crate::keeper::node_ports(&rtdb_effects::system::effects()),
             ).unwrap());
             judge.bind_log(&log, scope.clone(), Some(|_| Ok(None)));
             let db = crate::PoolLog::new(log, keepers.identities(), crate::CellLimits::TEST_DEFAULT, scope.clone())

@@ -239,6 +239,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
         Arc::new(logkeeper::MemoryRegisters::new()), cell, own,
         LIMITS.quiet_ms(), logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms())), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
+        rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap();
     assert_eq!(tier.refresh_keepers().await.unwrap(), live.len(),
         "the live hints of the cell's zones, and no expired hint, stray object, other zone or other cell");
@@ -268,6 +269,7 @@ async fn a_configured_zone_no_keeper_provisioned_fails_the_refresh_instead_of_re
         Arc::new(logkeeper::MemoryRegisters::new()), cell, own,
         LIMITS.quiet_ms(), logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms())), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
+        rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap();
     assert_eq!(tier.refresh_keepers().await, Err(Refusal::Corrupted));
 }

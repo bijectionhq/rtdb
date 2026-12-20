@@ -393,6 +393,7 @@ async fn private_restore_retry() {
             memory.port([node; 32], NodeId(u128::from(node)), cell_id(), pool_id()),
             registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), pool_id(),
             LogConfig::new(Q), memory.identities(), roots,
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap());
         registers.bind_log(&log, scope.clone(), None);
         let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);

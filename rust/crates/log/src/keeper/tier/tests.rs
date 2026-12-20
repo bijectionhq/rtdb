@@ -51,6 +51,7 @@ fn tier_with_roots(
         keepers.identities(),
         Arc::new(MemorySegmentKeys::new()),
         roots,
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
     )
     .unwrap()
 }
@@ -85,6 +86,7 @@ fn a_tier_whose_writer_silence_is_not_the_cells_q_refuses_to_open() {
         super::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
         Arc::new(MemoryRegisters::new()),
         cell.clone(), pool.clone(), quiet_ms, LogConfig::new(Q), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
     );
     assert!(open(1000).is_ok());
     assert_eq!(open(500).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 500 }), "another writer silence");
@@ -112,6 +114,7 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
         keepers.identities(),
         Arc::new(MemorySegmentKeys::new()),
         Arc::new(NoRoots),
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
     );
     assert!(matches!(refused, Err(TierRefusal::Config(_))), "Logkeeper bounds the pipeline depth at 1024");
 }
@@ -124,6 +127,7 @@ fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() 
         super::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
         Arc::new(MemoryRegisters::new()),
         cell.clone(), pool.clone(), 1000, LogConfig { call_timeout, ..LogConfig::new(Q) }, keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
     );
     assert_eq!(MAX_CALL_TIMEOUT, Duration::from_secs(10));
     assert!(open(MAX_CALL_TIMEOUT).is_ok(), "the bound itself is accepted");
@@ -191,6 +195,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
         super::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
         registers.clone(), cell.clone(), pool.clone(),
         1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_root_time(|_| Ok(None));
     let tier = open(1, &pool);
     let log = tier.log().unwrap();
@@ -245,6 +250,7 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
         super::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
         registers.clone(), cell.clone(), pool.clone(),
         1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap();
     let database = uuid::Uuid::from_u128(41);
     let at = |tier: &LogTier, pool: &PoolId| PoolLog::new(
@@ -679,6 +685,7 @@ async fn an_annex_raise_refused_after_an_unknown_send_stays_unknown() {
             ),
             store.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
             Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+            crate::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap();
         let log = PoolLog::new(
             tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT,
@@ -1066,6 +1073,7 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
         super::KeeperBoundary::standard(port.clone(), Placement::Hints(directory)),
         registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
         keys.clone(), Arc::new(NoRoots),
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
     )
     .unwrap();
     tier.refresh_keepers().await.unwrap();
@@ -1163,6 +1171,7 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
             super::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
             registers.clone(), cell.clone(), pool,
             1_000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+            crate::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap()
     };
     let source = logkeeper_testkit::test_pool("source");

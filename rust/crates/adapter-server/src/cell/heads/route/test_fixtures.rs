@@ -327,6 +327,7 @@ impl Fixture {
         let log = Arc::new(Log::new(
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch,
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap());
         scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, Some(|_| Ok(None)));
         let feed = Arc::new(rtdb_pool_feed::PoolFeed::new(source));
@@ -364,7 +365,7 @@ impl Fixture {
             rtdb_log::keeper::KeeperBoundary::standard(port, Placement::Static(self.memory.members())),
             self.head_registers.clone(),
             cell.clone(), pool.clone(), Q.as_millis() as u64, LogConfig::new(Q), self.memory.identities(),
-            Arc::new(MemorySegmentKeys::new()), self.roots.clone()).unwrap();
+            Arc::new(MemorySegmentKeys::new()), self.roots.clone(), rtdb_log::keeper::node_ports(&rtdb_effects::system::effects())).unwrap();
         let log = PoolLog::new(tier.log().unwrap(), self.memory.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell, pool })
             .with_scoped_heads(tier.scoped_heads());
         assert!(self.destination.set(log.clone()).is_ok());

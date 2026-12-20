@@ -11,7 +11,7 @@ use std::{
 };
 
 use logkeeper::{
-    KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, Objects,
+    KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
 };
 use logkeeper_contract::{CellId, IdentityVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, Refusal, Replication, RootFetch, Scope, SegmentKeys, Zone};
 
@@ -159,15 +159,20 @@ pub struct LogTier {
     segment_keys: Arc<dyn SegmentKeys>,
     /// What every client fetches a checkpoint's root through when it verifies one.
     roots: Arc<dyn RootFetch>,
-    wall: Option<Arc<dyn logkeeper_contract::effects::WallClock>>,
-    entropy: Option<Arc<dyn logkeeper_contract::effects::Entropy>>,
+    /// The effects every client of this tier is constructed with.
+    ports: NodePorts,
     client: Mutex<Option<Arc<Log>>>,
+}
+
+/// The Logkeeper client's effects drawn from a node's `effects`: its entropy and its wall clock.
+pub fn node_ports(effects: &rtdb_effects::Effects) -> NodePorts {
+    NodePorts { entropy: Arc::clone(effects.entropy()), wall: Arc::clone(effects.wall()) }
 }
 
 impl LogTier {
     /// Segments through `keepers`, heads in `registers`, written under `config`, fence certificates checked
     /// under `verifier` ([`ca_verifier`] in production), segment keys in `segment_keys`, and checkpoint roots fetched
-    /// through `roots`. `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero, and
+    /// through `roots`, every client constructed with `ports` ([`node_ports`]). `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero, and
     /// `config.call_timeout` at most [`MAX_CALL_TIMEOUT`]; otherwise the tier is refused with its [`TierRefusal`].
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -180,6 +185,7 @@ impl LogTier {
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
         roots: Arc<dyn RootFetch>,
+        ports: NodePorts,
     ) -> Result<Self, TierRefusal> {
         if config.quiet.as_millis() != u128::from(quiet_ms) || quiet_ms == 0 {
             return Err(TierRefusal::Quiet { quiet: config.quiet, quiet_ms });
@@ -200,7 +206,7 @@ impl LogTier {
         };
         Ok(Self {
             keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys, roots,
-            root_time: None, wall: None, entropy: None, client: Mutex::default(),
+            root_time: None, ports, client: Mutex::default(),
         })
     }
 
@@ -225,16 +231,6 @@ impl LogTier {
         self
     }
 
-    pub fn with_wall(mut self, wall: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
-        self.wall = Some(wall);
-        self
-    }
-
-    pub fn with_entropy(mut self, entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
-        self.entropy = Some(entropy);
-        self
-    }
-
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
         Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").facts = facts;
         self
@@ -254,7 +250,7 @@ impl LogTier {
         if let Some(log) = stored.as_ref() {
             return Ok(Arc::clone(log));
         }
-        let mut client = match &self.keepers {
+        let client = match &self.keepers {
             KeeperBoundary::Standard { port, placement } => {
                 let keepers = KeeperSet::new(match placement {
                     Placement::Static(members) => members.clone(),
@@ -263,19 +259,14 @@ impl LogTier {
                 Log::new(
                     Arc::clone(port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
                     self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
+                    self.ports.clone(),
                 )
             }
             KeeperBoundary::LocalSingleKeeper { identity, directory } => Log::new_local_single_keeper(
                 identity.clone(), directory.discovery().clone(), self.registers.clone(), Arc::clone(&self.segment_keys),
-                KeeperSet::new(Vec::new()), self.config.clone(), Arc::clone(&self.roots),
+                KeeperSet::new(Vec::new()), self.config.clone(), Arc::clone(&self.roots), self.ports.clone(),
             ),
         }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-        if let Some(wall) = &self.wall {
-            client = client.with_wall_clock(Arc::clone(wall));
-        }
-        if let Some(entropy) = &self.entropy {
-            client = client.with_entropy(Arc::clone(entropy));
-        }
         let client = Arc::new(client);
         self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time);
         *stored = Some(Arc::clone(&client));

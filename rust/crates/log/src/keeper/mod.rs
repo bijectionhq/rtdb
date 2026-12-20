@@ -5,7 +5,7 @@
 //! `logkeeper_net`); RTDB's database addressing, limits and refusal mapping are `rtdb_log`'s.
 
 pub use directory::KeeperDirectory;
-pub use tier::{KeeperBoundary, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
+pub use tier::{KeeperBoundary, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones, node_ports};
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod faulty;

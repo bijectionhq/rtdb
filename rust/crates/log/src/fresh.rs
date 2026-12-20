@@ -219,6 +219,7 @@ mod tests {
             Arc::new(MemoryRegisters::new()), scope.cell, scope.pool, QUIET_MS,
             LogConfig::new(Duration::from_millis(QUIET_MS)), keepers.verifier(), Arc::new(MemorySegmentKeys::new()),
             Arc::new(NoRoots),
+            crate::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap();
         Keepers { log: tier.log().unwrap(), verifier: keepers.verifier(), _tier: tier, _keepers: keepers }
     }
