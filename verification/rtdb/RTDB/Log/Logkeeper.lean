@@ -2,6 +2,8 @@ import RTDB.Log.Port
 import RTDB.Log.Settle
 import RTDB.Writer.Safety
 import Logkeeper.Ideal.Durability
+import Logkeeper.Keeper.DoubleBuffer
+import Logkeeper.WalNamespace
 import Logkeeper.Composition
 import Logkeeper.QuorumDurability
 import Logkeeper.Ideal.Theorems
