@@ -796,6 +796,29 @@ def verifyLiveHead (rs : RS) (e : Entry) : Bool := verifyWith RS.acceptsLiveHead
 def admit (v : RS → Entry → Bool) (rs : RS) (e : Entry) : Option RS :=
   if v rs e then some (absorb rs e) else none
 
+/-- Physical suffix for one fresh publication, with no rival or installed
+seal at that cut. The digest comes from the authenticated publication.
+In tx/replay.rs RootCovered is a standalone Beacon section. Only its
+validated reference licenses advancing over that frame. -/
+def coveredSuffix (rs : RS) (r : Root) (digest : Nat) (first second : Decision)
+    (target : RootId) (reference : Nat) : Option RS := do
+  let published ← admit verify rs (.publish r)
+  let between ← admit verify published (.tx first)
+  if acceptsCoverage ⟨r.through, digest⟩ published.lsn (between.lsn + 1) target reference then
+    let covered ← admit verify between .beacon
+    admit verify covered (.tx second)
+  else none
+
+theorem coveredSuffix_positions (rs : RS) (r : Root) (digest : Nat) (first second : Decision)
+    (ready : rs.owed = false) (accepted : rs.accepts r = true) :
+    (coveredSuffix rs r digest first second ⟨r.through, digest⟩ (rs.lsn + 1)).map RS.lsn =
+      some (rs.lsn + 4) := by
+  have guardOk := (coverage_after_publish accepted digest (rs.lsn + 3)
+    ⟨r.through, digest⟩ (rs.lsn + 1)).2 ⟨rfl, rfl, by omega⟩
+  change acceptsCoverage ⟨r.through, digest⟩ (rs.lsn + 1) (rs.lsn + 3)
+    ⟨r.through, digest⟩ (rs.lsn + 1) = true at guardOk
+  simp [coveredSuffix, admit, verify, verifyWith, ready, accepted, absorb, Nat.add_assoc, guardOk]
+
 /-- Replay is the refusing state machine of `admit` (`Logkeeper.Fold.machineM`): it refuses permanently at the
     first entry its verifier rejects, and a refused prefix refuses every extension. Its checkpoint law is
     `Logkeeper.Fold.machineM_checkpoint (admit v)`; no private induction restates it. -/
@@ -2631,6 +2654,19 @@ theorem positioned_duplicate :
   have observed : rs.accepts opening = true := rfl
   exact ⟨observed, (coverage_after_publish observed 37 9 id 8).2 ⟨rfl, rfl, by decide⟩,
     rfl, rfl, rfl⟩
+
+/-- Publication 8, write 9, coverage 10, write 11. Dropping the
+coverage shifts the final write. Changing its reference refuses the suffix. -/
+theorem interleaved_coverage :
+    let rs := (exec fixed init [.claim opening 0, .boundaryCut, tx]).rs
+    let d := Decision.at .sibling 0
+    let id : RootId := ⟨5, 37⟩
+    (coveredSuffix rs opening 37 d d id 8).map RS.lsn = some 11 ∧
+    (replay verify rs [.publish opening, .tx d, .tx d]).map RS.lsn = some 10 ∧
+    coveredSuffix rs opening 37 d d id 7 = none ∧
+    coveredSuffix rs opening 37 d d ⟨5, 38⟩ 8 = none := by
+  intro rs d id
+  exact ⟨coveredSuffix_positions rs opening 37 d d rfl rfl, rfl, rfl, rfl⟩
 
 theorem refused_emissions :
     submitLog init twoCuts = none ∧
