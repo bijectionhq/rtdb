@@ -483,4 +483,82 @@ theorem bypassing_recovery_acknowledges_an_unmasked_erase (store : LedgerStore) 
   rintro ⟨through, marked, _⟩
   simp [stoppedBeforeMark, unmarked] at marked
 
+namespace Inventory
+
+/-- Each new physical destination has its own identity, even when it carries identical logical bytes.
+    A repeated registration of the same destination adds no new discharge obligation. -/
+inductive Origin where
+  | create | copy | compact | snapshot | transfer | restore
+  deriving DecidableEq
+
+structure Birth (α : Type) where
+  kind : Origin
+  identity : α
+  deriving DecidableEq
+
+variable {α : Type} [DecidableEq α]
+
+/-- Open the frozen scope independently of the reports. Repeated evidence is refused before projection. -/
+def admit (history : List (Birth α)) (report : List α) : Bool :=
+  decide report.Nodup &&
+    (history.all fun event => decide (event.identity ∈ report)) &&
+    (report.all fun id => decide (id ∈ history.map Birth.identity))
+
+theorem covered_birth {history : List (Birth α)} {report : List α} {event : Birth α}
+    (accepted : admit history report = true) (born : event ∈ history) : event.identity ∈ report := by
+  unfold admit at accepted
+  have covers := (Bool.and_eq_true.mp (Bool.and_eq_true.mp accepted).1).2
+  exact of_decide_eq_true (List.all_eq_true.mp covers event born)
+
+theorem exact_inventory {history : List (Birth α)} {report : List α}
+    (accepted : admit history report = true) :
+    report.Nodup ∧ ∀ id, id ∈ report ↔ id ∈ history.map Birth.identity := by
+  have parts := Bool.and_eq_true.mp accepted
+  refine ⟨of_decide_eq_true (Bool.and_eq_true.mp parts.1).1, ?_⟩
+  intro id
+  constructor
+  · intro reported
+    exact of_decide_eq_true (List.all_eq_true.mp parts.2 id reported)
+  · intro present
+    obtain ⟨event, born, rfl⟩ := List.mem_map.mp present
+    exact covered_birth accepted born
+
+/-- The sealed journal is newest first. The semantic history is in publication order. -/
+def reload (journal : List (Birth α)) : List (Birth α) := journal.reverse
+
+theorem persist_reload (journal : List (Birth α)) (event : Birth α) :
+    reload (event :: journal) = reload journal ++ [event] := by
+  simp [reload]
+
+/-- The lost reply gives no permission to forget a possible destination.
+    The same future report must survive either durable prefix and every later registration. -/
+inductive Crash (journal : List (Birth α)) (event : Birth α) : List (Birth α) → Prop where
+  | before : Crash journal event journal
+  | after : Crash journal event (event :: journal)
+
+theorem crash_continuations {journal disk : List (Birth α)} {event : Birth α}
+    (stop : Crash journal event disk) (later : List (Birth α)) (report : List α) :
+    admit (reload (later.reverse ++ disk)) report =
+      admit (reload journal ++ later) report ∨
+    admit (reload (later.reverse ++ disk)) report =
+      admit (reload journal ++ [event] ++ later) report := by
+  cases stop with
+  | before => left; simp [reload]
+  | after => right; simp [reload, List.append_assoc]
+
+theorem restored_copy_reopens {history : List (Birth α)} {report : List α} {id : α}
+    (missing : id ∉ report) :
+    admit (history ++ [⟨.restore, id⟩]) report = false := by
+  cases h : admit (history ++ [⟨.restore, id⟩]) report with
+  | false => rfl
+  | true => exact False.elim (missing (covered_birth (event := ⟨.restore, id⟩) h (by simp)))
+
+theorem equal_count_omits_sibling_ordinal :
+    let history : List (Birth (Nat × Nat)) := [⟨.snapshot, (9, 7)⟩, ⟨.transfer, (9, 8)⟩]
+    let report := [(9, 7), (9, 7)]
+    history.length = report.length ∧ admit history report = false ∧
+      admit history [(9, 8), (9, 7)] = true := by decide
+
+end Inventory
+
 end RTDB.Erase.Receipts
