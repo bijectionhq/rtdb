@@ -2474,6 +2474,39 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
 }
 
 #[test]
+fn a_counter_recreated_after_expiry_restores_the_count_but_changes_the_contributor() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
+    def.indexes = vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let add = |delta, expires| Mutation::Add(rtdb_typed::submit::BoundedAdd {
+        table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
+        delta, min: 0, max: i64::MAX, overflow: rtdb_index::total::Overflow::Clamp, expires,
+        units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
+    });
+    apply(&mut db, 2, vec![add(i64::MAX, Some(6))]);
+    let query = Query { shape: Shape::Count, ..text() };
+    let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+    assert_eq!(read.result.answers[0].answer, Answer::Count(1));
+    let count = read.recorded_answers[0].clone().unwrap().guard();
+    let contributor = Guard::Witnessed { sealed: read.witnesses[0].clone().unwrap() };
+    let judge = |db: &mut MemoryDatabase, time: u8, guards| db.submit(&Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+        guards, ops: Vec::new(), alternative: None, within: None,
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
+
+    apply(&mut db, 3, vec![add(1, Some(6))]);
+    assert!(matches!(judge(&mut db, 4, vec![count.clone(), contributor.clone()]), Ok(Evidence::Validated { .. })));
+    assert!(matches!(judge(&mut db, 6, vec![count.clone()]), Err(Refusal::AssertFailed { guard: 0, .. })));
+    apply(&mut db, 7, vec![add(1, None)]);
+    assert!(matches!(judge(&mut db, 8, vec![count.clone()]), Ok(Evidence::Validated { .. })));
+    assert!(matches!(judge(&mut db, 9, vec![count, contributor]), Err(Refusal::AssertFailed { guard: 1, .. })));
+}
+
+#[test]
 fn answer_guard_compares_the_count_after_a_matching_write() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
