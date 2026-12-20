@@ -72,6 +72,18 @@ run_cmd liftTermElabM do
     let name := privateToUserName decl
     if name.isInternalDetail || env.isProjectionFn decl || isNoncomputable env decl ||
         (← Meta.isInstance decl) then continue
+    -- Generated eliminators and deriving helpers are definitions in the
+    -- environment too. Identify their owner, never exempt a name alone.
+    if isAuxRecursor env decl || isNoConfusion env decl then continue
+    if let .str parent suffix := decl then
+      if env.isConstructor parent && ["elim", "noConfusion"].contains suffix then continue
+      if let some (.inductInfo _) := env.find? parent then
+        if ["ctorIdx", "ctorElim"].contains suffix then continue
+        if suffix == "ofNat" && (← isEnumType parent) then continue
+      if suffix == "splitter" &&
+          (Meta.isMatcherCore env parent || Meta.isMatcherCore env (privateToUserName parent)) then continue
+      if ["repr", "beq", "decEq", "fromJson", "toJson"].contains suffix &&
+          (← Meta.isInstance parent) then continue
     let executable ← Meta.forallTelescope info.type fun _ result => do
       return !result.isSort && !(← Meta.isProp result) &&
         !#[`IO, `BaseIO, `EIO].any result.getAppFn.isConstOf
@@ -243,6 +255,11 @@ class FenceTests(unittest.TestCase):
             path.parent.mkdir()
             path.write_text("""
 namespace StepSoundness
+inductive Example where
+  | left | right
+  deriving DecidableEq, Repr, BEq
+def Handwritten.splitter (a : Nat) := a
+def Handwritten.repr (a : Nat) := a
 def relation (a b : Nat) : Prop := b = a + 1
 def step (a : Nat) : Nat := a + 1
 theorem step_fn_sound (a : Nat) : relation a (step a) := rfl
@@ -258,6 +275,10 @@ end StepSoundness
             diagnostic = result.stdout + result.stderr
             self.assertNotEqual(result.returncode, 0, diagnostic)
             self.assertIn("StepSoundness.missing has no _sound or _fn_sound theorem", diagnostic)
+            self.assertIn("StepSoundness.Handwritten.splitter has no", diagnostic)
+            self.assertIn("StepSoundness.Handwritten.repr has no", diagnostic)
+            self.assertNotIn("StepSoundness.Example.", diagnostic)
+            self.assertNotIn("StepSoundness.inst", diagnostic)
             self.assertIn("StepSoundness.vacuous has no _sound or _fn_sound theorem", diagnostic)
             self.assertNotIn("StepSoundness.step has no", diagnostic)
             self.assertNotIn("StepSoundness.relation has no", diagnostic)

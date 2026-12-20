@@ -87,6 +87,16 @@ private def eraseRewrite (seed : Nat) : Publication :=
   let first := 1 + seed * 8
   { compaction 5 [first + 1, first + 2] [file (first + 3) 3 3] with absorbsErase := some 8 }
 
+private theorem eraseRewrite_sound (seed : Nat) :
+    let rewrite := eraseRewrite seed
+    rewrite.base = 5 ∧ rewrite.absorbsErase = some 8 ∧
+      rewrite.inputs.length = 2 ∧ rewrite.inputs.Nodup ∧
+      ∃ output, rewrite.outputs = [output] ∧ output.name ∉ rewrite.inputs ∧
+        output.first = 3 ∧ output.last = 3 := by
+  refine ⟨rfl, rfl, rfl, ?_, file (1 + seed * 8 + 3) 3 3, rfl, ?_, rfl, rfl⟩
+  · simp [eraseRewrite, compaction]
+  · simp [eraseRewrite, compaction, file]
+
 def catalogScenario (seed : Nat) : List (Pos × Record) :=
   let first := 1 + seed * 8
   let second := first + 1
@@ -116,7 +126,7 @@ def catalogObservations (seed : Nat) : List Observation :=
   let late := step installed 17 (.publication (eraseRewrite seed))
   prior.2 ++ [observe installed 16 .applied, observe late.1 17 late.2, observe (retire late.1 18) 18 .applied]
 
-theorem catalogObservations_positions (seed : Nat) :
+theorem catalogObservations_sound (seed : Nat) :
     (catalogObservations seed).map Observation.position = List.range' 4 15 := by
   have observed := (run_fn_sound {} (catalogScenario seed)).2
   rw [catalogScenario_sound] at observed
@@ -179,7 +189,7 @@ theorem catalogFixture_sound (seeds : Nat) :
   let lines := (List.range seeds).flatMap fun seed =>
     (catalogObservations seed).map (renderObservation seed)
   have traceSize (seed : Nat) : (catalogObservations seed).length = 15 := by
-    have trace := congrArg List.length (catalogObservations_positions seed)
+    have trace := congrArg List.length (catalogObservations_sound seed)
     simpa only [List.length_map, List.length_range'] using trace
   have count (indices : List Nat) :
       (indices.flatMap fun seed => (catalogObservations seed).map

@@ -85,6 +85,51 @@ def step (state : State) (event : Event) : Except Refusal State :=
 def verify (events : List Event) : Except Refusal State :=
   events.foldlM step {}
 
+theorem verdictName_sound (v : Verdict) :
+    verdictName v = "writable" ↔ ∃ cut, v = .writable cut := by
+  cases v <;> simp [verdictName]
+
+/-- Every successful transition retains the acknowledged prefix. Installation
+can rewind the replay cut, but cannot go below any prior acknowledgement. -/
+theorem step_fn_sound {before after : State} {event : Event}
+    (covered : before.acked ≤ before.cut) (applied : before.cut ≤ before.head)
+    (accepted : step before event = .ok after) :
+    before.acked ≤ after.acked ∧ after.acked ≤ after.cut ∧ after.cut ≤ after.head := by
+  cases event <;> simp only [step, mayAcknowledge, decide_eq_true_eq] at accepted
+  all_goals
+    repeat' split at accepted
+    all_goals cases accepted <;> (try simp only) <;> omega
+
+private theorem replay_preserves_acks (events : List Event) {before after : State}
+    (covered : before.acked ≤ before.cut) (applied : before.cut ≤ before.head)
+    (accepted : events.foldlM step before = .ok after) :
+    before.acked ≤ after.acked ∧ after.acked ≤ after.cut ∧ after.cut ≤ after.head := by
+  induction events generalizing before with
+  | nil =>
+    change Except.ok before = Except.ok after at accepted
+    cases accepted
+    exact ⟨Nat.le_refl _, covered, applied⟩
+  | cons event rest ih =>
+    rw [List.foldlM_cons] at accepted
+    cases one : step before event with
+    | error refusal =>
+      rw [one] at accepted
+      contradiction
+    | ok next =>
+      rw [one] at accepted
+      obtain ⟨kept, current, valid⟩ := step_fn_sound covered applied one
+      obtain ⟨later, finalCut, finalHead⟩ := ih current valid accepted
+      exact ⟨Nat.le_trans kept later, finalCut, finalHead⟩
+
+theorem verify_sound {initial suffix : List Event} {past final : State}
+    (prior : verify initial = .ok past) (complete : verify (initial ++ suffix) = .ok final) :
+    past.acked ≤ final.acked ∧ final.acked ≤ final.cut ∧ final.cut ≤ final.head := by
+  unfold verify at prior complete
+  obtain ⟨_, covered, applied⟩ :=
+    replay_preserves_acks initial (before := {}) (by decide) (by decide) prior
+  rw [List.foldlM_append, prior] at complete
+  exact replay_preserves_acks suffix covered applied complete
+
 def run (input : String) : IO Unit := do
   if input.trimAscii.isEmpty then
     throw (IO.userError "the trace needs recovery events")
