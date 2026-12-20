@@ -67,6 +67,7 @@ pub fn select(
         live.retain(|_, (_, sample)| {
             let label = visibility.map(|column| if column == PLACE { place.as_slice() } else { sample.label.as_slice() });
             access.admits(label) && !sample.is_erased(&closed) && sample.expires_micros.is_none_or(|end| time.0 < end)
+                && sample.expires_after_micros.is_none_or(|offset| offset > 0)
         });
         for at in selected_times(&live, query.predicate.valid) {
             let (version, sample) = live.remove(&at).expect("selected sample");
@@ -225,6 +226,18 @@ mod tests {
             RowAccess::All, None, |_| false, &mut Workspace::default()).unwrap();
         assert_eq!(first.rows[0].0, second.rows[0].0);
         assert_ne!(first.digest, second.digest);
+    }
+
+    #[test]
+    fn immediately_expired_staged_replacement_still_retracts_the_previous_value() {
+        let mut query = query(ValidSelect::At(10));
+        let mut replacement = sample(10);
+        replacement.expires_after_micros = Some(0);
+        query.staged.instant_series.push(Edit {
+            table: query.predicate.table.clone(), place: vec![1], series_id: vec![3],
+            op: Op::Put(replacement), key_payload: vec![], label: vec![1],
+        });
+        assert_eq!(select_at(&query, &[5, 10]).rows[0].0.valid.from, 5);
     }
 
     #[test]

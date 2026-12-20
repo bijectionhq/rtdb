@@ -8772,7 +8772,8 @@ fn series_empty_and_partial_answer_guards_cover_transient_phantoms_and_the_next_
     assert!(matches!(check(&mut db, 4, empty), Err(Refusal::AssertFailed { guard: 0, .. })));
     apply(&mut db, 5, vec![put(0), put(20)]);
     let page = read(&db);
-    assert!(matches!(&page.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) } if rows[0].0.valid.from == 0));
+    assert!(matches!(&page.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) }
+        if rows[0].0.valid.from == 0 && !rows[0].0.columns.contains_key("accepted_micros")));
     let held = page.recorded_answers[0].clone().unwrap();
     apply(&mut db, 6, vec![put(21)]);
     assert!(matches!(check(&mut db, 7, held.clone()), Ok(Evidence::Validated { .. })));

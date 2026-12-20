@@ -1285,7 +1285,14 @@ async fn answer_at<S: SectionSource>(
             for &(number, query) in &selected {
                 let selection = captured.instant_selection(query, admission)?;
                 series_digests.insert(number, selection.digest);
-                let (answer, erasure) = selection.page(query, &page_cut)?;
+                let (mut answer, erasure) = selection.page(query, &page_cut)?;
+                if defined.def.column("accepted_micros").is_none()
+                    && let Answer::Rows { rows, .. } = &mut answer
+                {
+                    for (row, _) in rows {
+                        row.columns.remove("accepted_micros");
+                    }
+                }
                 check_materialized_answer_bytes(&answer, max_page_bytes)?;
                 row_erasures.insert(number, erasure);
                 section_answers.insert(number, (answer, Some(ReadFootprint::from(&query.predicate))));

@@ -25,6 +25,8 @@
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.
 -- Instant series reads use the authorized places, families or whole table and either an exact id set or a byte prefix at one retained cut.
 -- Apply ordered staged edits, then exclude closed, expired and label-inaccessible samples before seeking.
+-- A staged replacement with a nonpositive relative lifetime retracts the previous sample without contributing a live start.
+-- Return accepted_micros only when declared, with null for an uncommitted sample.
 -- At selects the greatest remaining start at or before the probe per series, including a non-equal predecessor.
 -- Present also selects the least strictly later start, even when no predecessor exists.
 -- Overlaps selects sample starts inside its half-open interval.
