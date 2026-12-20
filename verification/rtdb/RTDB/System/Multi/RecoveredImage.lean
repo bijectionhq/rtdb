@@ -1609,6 +1609,36 @@ theorem Suffix.absorbed (tail : Suffix line src i n xs j k ys)
   | none => simp
   | some _ => simpa only [Option.map_some, ne_eq, Option.some.injEq] using result
 
+/-- On a live, complete read the retained row determines the answer in
+both directions. The original decision includes recorded refusals.
+An erasure or undo keeps its position and time but suppresses comparison. -/
+theorem Suffix.retained (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (request : Retained.Request) (duration : Nat)
+    (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ events xs)
+    (same : request.slot = tx.request.slot)
+    (bounded : Retained.reached (Retained.project (events (xs ++ ys))).floor tx.request.slot.horizon = false)
+    (live : Retained.lapsed (Retained.project (events (xs ++ ys))).floor tx.request.slot tx.time duration = false) :
+    let answer := (replay src read.view ys).map (fun p => p.2.observe (.retry request) duration true true)
+    let rows := (events ys).foldl Directory.step read.view.2
+    (rows.lookup request.slot = some ⟨tx.pos, tx.time, none⟩ ∧
+      answer = (materialize src (xs ++ ys)).map (fun _ => .unverifiable tx.pos)) ∨
+    (rows.lookup request.slot = some ⟨tx.pos, tx.time, some ⟨tx.request, tx.decision, tx.units⟩⟩ ∧
+      answer = (materialize src (xs ++ ys)).map (fun _ => Retained.compareBody (.retry request) tx)) := by
+  have inside : Retained.Event.tx tx ∈ events (xs ++ ys) := by
+    rw [show events (xs ++ ys) = events xs ++ events ys by simp [events, List.flatten_append]]
+    exact List.mem_append.mpr (.inl member)
+  obtain ⟨body, found, source⟩ := absorbed_row _ (tail.run prior).journal.ordered tx inside
+  dsimp only
+  rw [tail.observe pub binding read prior folded, (tail.installed pub binding read prior folded).2.2]
+  rcases source with rfl | rfl
+  · left
+    simp [directory, same, found, keep, Retained.observe, Retained.Query.slot, bounded, live]
+  · right
+    simp [directory, same, found, keep, Retained.observe, Retained.Query.slot, bounded, live]
+
 /-- A trusted bounded horizon is decided before row I/O. Perpetual
 lapse needs the original row time, even where the body was erased. -/
 theorem Suffix.unavailable (tail : Suffix line src i n xs j k ys)
@@ -1637,7 +1667,8 @@ theorem Suffix.unavailable (tail : Suffix line src i n xs j k ys)
         cases b : entry.body with
         | none => simp [htime, b]
         | some original =>
-          by_cases eq : request = original.request <;> simp [htime, b, Retained.compareBody, eq]
+          simp only [htime, b, Retained.compareBody, Bool.false_eq_true, ite_false]
+          split <;> simp
 
 /-- The selected end is independent of the last delivered page.
 A usable shorter prefix still cannot answer the requested lookup. -/
@@ -2551,6 +2582,7 @@ end Witnesses
 #print axioms absorbed_row
 #print axioms absorbed_retry
 #print axioms Suffix.absorbed
+#print axioms Suffix.retained
 #print axioms Suffix.unavailable
 #print axioms Suffix.short_read
 #print axioms Suffix.successors
