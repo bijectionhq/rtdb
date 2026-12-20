@@ -13,7 +13,7 @@ use uuid::Uuid;
 async fn adapter_evidence_is_sealed_by_its_publication() {
     let raw = MemoryBlobStore::new("ns-adapter-evidence");
     let (opened, _) = raw.open_with_retirement(&StorageRoot::root()).unwrap();
-    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let (store, _) = UnitStore::open_provider(opened, keys.clone(), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let database = Uuid::from_u128(1);
     let retry = [7; 32];

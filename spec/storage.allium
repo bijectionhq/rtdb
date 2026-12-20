@@ -357,6 +357,8 @@ entity PublicationReceipt {
 -- A chunk requires a live lease before deriving its key even on a cached page, and the synchronous opener checks again before returning plaintext.
 -- Expiry during opening refuses the read and supplies no evidence of puncture.
 -- A shared cache hit checks the clock under the read lock and preserves the original lease deadline.
+-- Memory homes complete both unversioned-bucket checks in one poll. A pending check refuses open
+-- without entering an executor. The general provider open awaits both checks.
 -- The key home fixes entropy and the scheduler for every reopened publication and segment service.
 -- A refused write identity or nonce cannot issue its put. After an unknown CAS, a refused retry draw
 -- preserves the unsettled outcome. Only the original suspend-aware lease deadline authorizes key use.

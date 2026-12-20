@@ -3,6 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
+use futures::FutureExt;
 use keyhome::{BootClock, Key32, MemoryKeyBucket, MemoryKms};
 use crate::keyrings::{LineageSecrets, PublicationKeyHome};
 use logkeeper_proto::Bucket;
@@ -150,18 +151,22 @@ pub fn register_bucket(name: &str) -> Arc<dyn Bucket> {
 }
 
 /// Keyrings in an in-memory key home under an in-memory KMS.
-pub async fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitKeyrings>> {
-    memory_keyrings_on(clock, &rtdb_effects::system::effects()).await
+pub fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitKeyrings>> {
+    memory_keyrings_on(clock, &rtdb_effects::system::effects())
 }
 
 /// Explicit simulation ports for a memory key home.
-pub async fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effects::Effects) -> BlobResult<Arc<UnitKeyrings>> {
+pub fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effects::Effects) -> BlobResult<Arc<UnitKeyrings>> {
     let (primary, secondary): (Arc<dyn Bucket>, Arc<dyn Bucket>) = (
         Arc::new(MemoryKeyBucket::new("primary")),
         Arc::new(MemoryKeyBucket::new("secondary")),
     );
+    // MemoryKeyBucket::versioning is an immediate read. Poll the ordinary
+    // validated open once, including inside a driven task, without starting
+    // another executor or silently accepting a pending validation.
     let home = PublicationKeyHome::open("memory", primary, secondary, crate::keyrings::key_runtime(effects))
-        .await
+        .now_or_never()
+        .ok_or_else(|| Error::Task("Memory key home validation unexpectedly suspended".into()))?
         .map_err(|error| Error::Task(format!("The memory key home does not open: {error}")))?;
     let key = Key32::draw(effects.entropy().as_ref()).map_err(|error| Error::Task(error.to_string()))?;
     let kms = Arc::new(MemoryKms::new(key, effects.entropy().clone()));
@@ -175,7 +180,7 @@ pub async fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effec
 
 /// Opens [`memory_keyrings`] on the boot clock for synchronous callers.
 pub fn boot_clock_keyrings() -> Arc<UnitKeyrings> {
-    futures::executor::block_on(memory_keyrings(Arc::new(BootClock)))
+    memory_keyrings(Arc::new(BootClock))
         .expect("a key home in memory opens")
 }
 
@@ -231,6 +236,15 @@ impl LeaseClock for ManualLeaseClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_open_needs_no_inner_executor() {
+        // A second futures executor on this thread would reject nested entry.
+        futures::executor::block_on(async {
+            let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+            assert_eq!(keys.now(), std::time::Duration::ZERO);
+        });
+    }
 
     #[test]
     fn a_manual_lease_clock_moves_only_when_advanced() {

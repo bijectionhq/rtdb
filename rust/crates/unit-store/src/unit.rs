@@ -680,7 +680,7 @@ mod tests {
         use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 
         let clock = Arc::new(ManualLeaseClock::default());
-        let keyrings = memory_keyrings(clock.clone()).await.unwrap();
+        let keyrings = memory_keyrings(clock.clone()).unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         publication.assign(&ObjectKey::new("~objects/f/0").unwrap()).await.unwrap();
         let object = ObjectKey::new("~objects/f/1").unwrap();

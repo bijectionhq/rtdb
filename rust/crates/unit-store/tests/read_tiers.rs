@@ -128,7 +128,7 @@ struct Domain { provider: Arc<Provider>, keys: Arc<UnitKeyrings>, clock: Arc<Man
 impl Domain {
     async fn new() -> Self {
         let clock = Arc::new(ManualLeaseClock::default());
-        let keys = rtdb_keys::memory::memory_keyrings(clock.clone()).await.unwrap();
+        let keys = rtdb_keys::memory::memory_keyrings(clock.clone()).unwrap();
         Self { provider: Provider::new(), keys, clock, memory: MemoryBudget::new(1 << 30) }
     }
 

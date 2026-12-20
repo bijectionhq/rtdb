@@ -198,7 +198,7 @@ impl Placed {
             move || Timestamp(clock.now().as_micros())
         });
         let cell = match (simulated_effects, merge_config) {
-            (Some(effects), config) => HostedCell::simulated(clock_fn, effects, memory_bytes, config).await,
+            (Some(effects), config) => HostedCell::simulated(clock_fn, effects, memory_bytes, config),
             (None, Some(config)) => HostedCell::with_merge_config(clock_fn, memory_bytes, config),
             (None, None) => HostedCell::with_memory(clock_fn, memory_bytes),
         };

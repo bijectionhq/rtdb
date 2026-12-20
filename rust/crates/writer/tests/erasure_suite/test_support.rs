@@ -236,7 +236,7 @@ pub struct Cell {
 
 /// Keyrings in memory, leased on `clock`.
 fn leased_keyrings(clock: &Arc<ManualLeaseClock>) -> Arc<UnitKeyrings> {
-    futures::executor::block_on(rtdb_keys::memory::memory_keyrings(clock.clone())).expect("a key home in memory opens")
+    rtdb_keys::memory::memory_keyrings(clock.clone()).expect("a key home in memory opens")
 }
 
 impl Cell {

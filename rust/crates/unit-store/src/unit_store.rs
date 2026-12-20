@@ -1759,9 +1759,9 @@ mod tests {
         let draw = |seed| {
             let runtime = DeterministicEffects::new(Seed(seed), FaultPlan::empty()).unwrap();
             let effects = runtime.effects();
-            let keys = runtime.block_on(rtdb_keys::memory::memory_keyrings_on(
+            let keys = rtdb_keys::memory::memory_keyrings_on(
                 Arc::new(ManualLeaseClock::default()), &effects,
-            )).unwrap();
+            ).unwrap();
             let next = || PublicationKeys::new(keys.clone(), LINEAGE).ring().unwrap().keyring;
             (next(), next())
         };
@@ -1778,7 +1778,7 @@ mod tests {
         let effects = runtime.effects();
         runtime.block_on(async {
             let lease = Arc::new(ManualLeaseClock::default());
-            let keys = rtdb_keys::memory::memory_keyrings_on(lease, &effects).await.unwrap();
+            let keys = rtdb_keys::memory::memory_keyrings_on(lease, &effects).unwrap();
             let (_, store) = open_at_root(keys.clone(), PlaintextTier::Off);
             let (_, other) = open_at_root(keys.clone(), PlaintextTier::Off);
             let mut first = store.cas_backoff();
@@ -1797,7 +1797,7 @@ mod tests {
 
     async fn store() -> (Raw, UnitStore, Arc<ManualLeaseClock>) {
         let clock = Arc::new(ManualLeaseClock::default());
-        let keys = memory_keyrings(clock.clone()).await.unwrap();
+        let keys = memory_keyrings(clock.clone()).unwrap();
         let (raw, store) = open_at_root(keys, PlaintextTier::Off);
         (raw, store, clock)
     }
@@ -1827,7 +1827,7 @@ mod tests {
     async fn provider_store() -> (Arc<rtdb_blob::memory::MemoryBlobStore>, UnitStore, rtdb_blob::ProviderSpaces, rtdb_blob::RetirementHandle) {
         let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-unit-store");
         let (opened, retirement) = blob.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
-        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
         let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
         (blob, store, spaces, retirement)
     }
@@ -2317,7 +2317,7 @@ mod tests {
             fn unlock(&self, _: &[u8]) {}
         }
         let clock = Arc::new(ManualLeaseClock::default());
-        let keys = memory_keyrings(clock.clone()).await.unwrap();
+        let keys = memory_keyrings(clock.clone()).unwrap();
         let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
         let tier = PlaintextTier::On { config, budget: MemoryBudget::new(1 << 20), page_lock: Arc::new(Granted) };
         let (raw, store) = open_at_root(keys, tier);
@@ -2414,7 +2414,7 @@ mod tests {
         let raw = MemoryBlobStore::new("ns-provider-confined");
         let (opened, _retirement) = raw.open_with_retirement(&StorageRoot::parse("data/test").unwrap()).unwrap();
         let clock = Arc::new(ManualLeaseClock::default());
-        let keys = memory_keyrings(clock).await.unwrap();
+        let keys = memory_keyrings(clock).unwrap();
         let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
 
         // Sealed unit writes go strictly through Sealer into `units/` as ciphertext.

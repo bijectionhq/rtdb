@@ -166,7 +166,7 @@ impl FakeStorage {
                 hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
             };
             let lease = Arc::new(ManualLeaseClock::default());
-            let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease))
+            let keyrings = rtdb_keys::memory::memory_keyrings(lease)
                 .expect("in-memory keyrings open");
             let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
                 .open_with_retirement(&rtdb_blob::StorageRoot::root())

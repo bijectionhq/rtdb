@@ -35,7 +35,7 @@ pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> Uni
 /// Source sealed references are translated only on this reader, against the digests the image certifies.
 pub async fn stage_recovery_image(image: &CertifiedImage, lineage: LineageId) -> rtdb_value::error::Result<Arc<UnitStore>> {
     let source = image.database();
-    let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await?;
+    let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default()))?;
     let staged = units_of(&MemoryBlobStore::new("recovery-image"), keyrings).confined_to(lineage);
     let (keys, writer) = staged.publication(UploadTag::writer(staged.store(), source, WriterEpoch::GENESIS));
     let mut digests = HashMap::with_capacity(image.base().units.len());

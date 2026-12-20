@@ -79,7 +79,7 @@ impl HostedCell {
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         let (opened, retirement) = MemoryBlobStore::new("test")
             .open_with_retirement(&StorageRoot::root())
             .expect("a memory leaf opens at its root");

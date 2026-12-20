@@ -271,7 +271,7 @@ impl DifferentialCell {
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).await.expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         let (opened, _retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
             .open_with_retirement(&rtdb_blob::StorageRoot::root())
             .expect("a memory leaf opens at its root");

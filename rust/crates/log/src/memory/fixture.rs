@@ -117,14 +117,19 @@ impl KeeperCell {
         };
         let quiet_ms = u64::try_from(quiet.as_millis()).expect("the keepers' quiet period fits in milliseconds");
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let node_ports = logkeeper::NodePorts {
+            monotonic,
+            entropy,
+            wall: rtdb_effects::manual::SharedWall::over(wall.clone()),
+        };
         let sim = SimulatedKeepers::open(
             scope.cell.clone(),
             CELL_KEEPERS,
             CELL_KEEPERS,
             quiet_ms,
             logkeeper_contract::ClockBounds::DEFAULT,
-            monotonic.clone(),
-            rtdb_effects::manual::SharedWall::over(Arc::clone(&wall)),
+            node_ports.monotonic.clone(),
+            node_ports.wall.clone(),
             |keeper| {
                 let mut seed = [0; 32];
                 seed[..16].copy_from_slice(&keeper.0.to_be_bytes());
@@ -136,11 +141,7 @@ impl KeeperCell {
         let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
         Ok(Self {
             shared: Arc::new(CellShared {
-                node_ports: logkeeper::NodePorts {
-                    monotonic,
-                    entropy,
-                    wall: Arc::new(rtdb_effects::manual::SharedWall::over(wall.clone())),
-                },
+                node_ports,
                 keepers,
                 ports,
                 scope,
@@ -166,13 +167,18 @@ impl KeeperCell {
         };
         let quiet_ms = u64::try_from(quiet.as_millis()).expect("the keepers' quiet period fits in milliseconds");
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let node_ports = logkeeper::NodePorts {
+            wall: rtdb_effects::manual::SharedWall::over(wall.clone()),
+            ..logkeeper::NodePorts::host()
+        };
         let (keepers, ports) = open_keepers(
             scope.cell.clone(),
             CELL_KEEPERS,
             CELL_KEEPERS,
             quiet_ms,
             logkeeper_contract::ClockBounds::DEFAULT,
-            rtdb_effects::manual::SharedWall::over(Arc::clone(&wall)),
+            node_ports.wall.clone(),
+            node_ports.monotonic.clone(),
             |keeper| {
                 let mut seed = [0; 32];
                 seed[..16].copy_from_slice(&keeper.0.to_be_bytes());
@@ -182,10 +188,7 @@ impl KeeperCell {
         let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
         Ok(Self {
             shared: Arc::new(CellShared {
-                node_ports: logkeeper::NodePorts {
-                    wall: Arc::new(rtdb_effects::manual::SharedWall::over(wall.clone())),
-                    ..logkeeper::NodePorts::host()
-                },
+                node_ports,
                 keepers,
                 ports,
                 scope,

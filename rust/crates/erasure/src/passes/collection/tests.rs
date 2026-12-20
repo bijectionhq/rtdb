@@ -195,7 +195,7 @@ impl Fixture {
 
 fn fixture() -> (Fixture, Arc<UnitStore>) {
     let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-    let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease)).unwrap();
+    let keyrings = rtdb_keys::memory::memory_keyrings(lease).unwrap();
     fixture_with_keyrings(keyrings)
 }
 
@@ -1473,7 +1473,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     }
 
     let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-    let keyrings = rtdb_keys::memory::memory_keyrings(lease).await.unwrap();
+    let keyrings = rtdb_keys::memory::memory_keyrings(lease).unwrap();
     let world = MemoryLog::world(Duration::from_millis(100));
     world.lock().unwrap().set_time(1_000_000);
 

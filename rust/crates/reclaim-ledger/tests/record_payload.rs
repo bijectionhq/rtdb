@@ -45,7 +45,7 @@ async fn salt(
 
 #[tokio::test]
 async fn record_keys_return_only_plaintext_and_punctured_ciphertext_stops_opening() {
-    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
     let position = FrameAddress { stream: 0, version: rtdb_value::coord::Version(1), ordinal: 0 };
     let plain = b"record".as_slice();
@@ -74,7 +74,7 @@ fn a_frame_unit_names_its_database_stream_version_and_ordinal_and_never_its_log_
 #[tokio::test]
 async fn a_payload_sealed_at_one_address_refuses_to_open_at_another_version_stream_ordinal_or_database() {
     use rtdb_value::coord::Version;
-    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let database = uuid::Uuid::from_u128(1);
     let sealed_at = FrameAddress { stream: 0, version: Version(7), ordinal: 0 };
     let keys = RecordKeys::new(keyrings.clone(), LINEAGE, database);
@@ -97,7 +97,7 @@ async fn a_payload_sealed_at_one_address_refuses_to_open_at_another_version_stre
 #[tokio::test]
 async fn puncturing_one_home_frame_spares_the_other_frame_in_its_keyring() {
     use rtdb_value::coord::Version;
-    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
     let first = FrameAddress { stream: 0, version: Version(5), ordinal: 0 };
     let second = FrameAddress { version: Version(6), ..first };
@@ -127,7 +127,7 @@ async fn puncturing_one_home_frame_spares_the_other_frame_in_its_keyring() {
 
 #[tokio::test]
 async fn puncturing_the_birth_record_also_erases_the_staged_filter() {
-    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let database = uuid::Uuid::from_u128(2);
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), database);
     let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private account").unwrap();
@@ -145,7 +145,7 @@ async fn puncturing_the_birth_record_also_erases_the_staged_filter() {
 
 #[tokio::test]
 async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor_commitments() {
-    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let database = uuid::Uuid::from_u128(1);
     let keys = RecordKeys::new(keyrings.clone(), LINEAGE, database);
     let successor = RecordKeys::new(keyrings.clone(), LINEAGE, database);
@@ -197,7 +197,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
 
 #[tokio::test]
 async fn valid_ciphertext_that_opens_a_different_commitment_is_refused() {
-    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let database = uuid::Uuid::from_u128(1);
     let keys = RecordKeys::new(keyrings.clone(), LINEAGE, database);
     let address = FrameAddress::birth(Lsn(1));
@@ -213,7 +213,7 @@ async fn valid_ciphertext_that_opens_a_different_commitment_is_refused() {
 async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_reveal_record_salt() {
     use rtdb_history::frame_facts::RestoreCommitment;
 
-    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let database = uuid::Uuid::from_u128(1);
     let keys = RecordKeys::new(keyrings.clone(), LINEAGE, database);
     let plain = b"kept=secret-tenant-name;tenant_row=do-not-leak";

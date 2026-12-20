@@ -169,7 +169,7 @@ impl Fixture {
 
 async fn fixture() -> Fixture {
     let (opened, _) = MemoryBlobStore::new("partner").open_with_retirement(&StorageRoot::root()).unwrap();
-    let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default()))).unwrap();
+    let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).unwrap();
     let records = ControlRecords::new(opened.registers.clone());
     let (units, _) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).unwrap();
     let units = Arc::new(units);

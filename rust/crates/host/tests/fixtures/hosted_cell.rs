@@ -49,7 +49,7 @@ impl HostedCell {
 
     pub fn with_memory(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory_bytes: usize) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         Self::configured(clock, lease, keyrings, None, memory_bytes, None)
     }
 
@@ -59,19 +59,19 @@ impl HostedCell {
         merge_config: rtdb_maintenance::MergeConfig,
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         Self::configured(clock, lease, keyrings, None, memory_bytes, Some(merge_config))
     }
 
     /// Virtual-clock deterministic cell backed by `KeeperCell::simulated` (zero OS threads, zero real-time clock drift).
-    pub async fn simulated(
+    pub fn simulated(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
         effects: &rtdb_effects::Effects,
         memory_bytes: usize,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), effects).await.expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), effects).expect("a key home in memory opens");
         Self::configured_with_monotonic(clock, Arc::clone(effects.monotonic()), true, lease, keyrings, None, memory_bytes, merge_config)
     }
 
@@ -87,7 +87,7 @@ impl HostedCell {
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Arc<dyn rtdb_writer::FenceRegisters>,
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         Self::configured(clock, lease, keyrings, Some(registers), DEFAULT_MEMORY_BYTES, None)
     }
 
@@ -151,7 +151,7 @@ impl HostedCell {
     pub fn placed(clock: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
         let start = clock.now().as_micros();
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         let settings = DatabaseSettings::placed(
             rtdb_effects::system::monotonic(), clock, MemoryBudget::new(rtdb_budget::memory::DEFAULT_EXECUTION_MEMORY_BYTES),
             Arc::new(rtdb_keys::memory::FixedLineageSecret), rtdb_fold_core::erasure::EraseInflight::DEFAULT,

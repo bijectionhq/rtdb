@@ -1010,7 +1010,7 @@ async fn retired_keyring_refuses_recreation_through_the_key_home() {
     }
 
     for seed in seeds() {
-        let keys = memory_keyrings(std::sync::Arc::new(ManualLeaseClock::default())).await.unwrap();
+        let keys = memory_keyrings(std::sync::Arc::new(ManualLeaseClock::default())).unwrap();
         let ring = KeyringId { lineage: LineageId([1; 16]), keyring: (u128::from(seed) + 1).to_be_bytes() };
         let mut watch = storage_law::KeyringWatch::default();
         keys.ensure_keyring(ring).await.unwrap();

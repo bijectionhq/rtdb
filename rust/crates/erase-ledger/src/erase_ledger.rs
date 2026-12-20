@@ -1301,7 +1301,7 @@ mod tests {
     async fn sealed_store() -> (Raw, Arc<rtdb_unit_store::unit_store::UnitStore>) {
         let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-erase-ledger");
         let (opened, _) = blob.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
-        let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await.unwrap();
+        let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).unwrap();
         let (units, _) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
         (Raw(blob), Arc::new(units))
     }
