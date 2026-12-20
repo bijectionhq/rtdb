@@ -233,7 +233,7 @@ impl Manifest {
                         "A placed founder still has children or open fork edges"));
                 }
                 let tombstone = Lineage { placed_ever: true, unlinked: true, ..Lineage::default() };
-                if self.swap(store, &observed, encode(&tombstone)?).await? { return Ok(()); }
+                if self.swap(store, &observed, encode(store.keys().entropy().as_ref(), &tombstone)?).await? { return Ok(()); }
                 continue;
             }
             if store.delete_tagged(&key, tag).await?.is_absent() { return Ok(()); }
@@ -266,8 +266,12 @@ fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {
     Ok(decoded.lineage)
 }
 
-fn encode(lineage: &Lineage) -> Result<bytes::Bytes> {
-    let envelope = EncodedManifest { write: Uuid::new_v4(), lineage };
+fn fresh_uuid(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Uuid> {
+    rtdb_effects::entropy::uuid_from(entropy).map(Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
+}
+
+fn encode(entropy: &dyn logkeeper_contract::effects::Entropy, lineage: &Lineage) -> Result<bytes::Bytes> {
+    let envelope = EncodedManifest { write: fresh_uuid(entropy)?, lineage };
     Ok(framed(FORMAT, &serde_json::to_vec(&envelope).map_err(|_| malformed())?))
 }
 
@@ -397,7 +401,7 @@ impl ForkRootPin {
         }
         edge.roots.push(self.root);
         edge.newest = edge.roots.first().copied();
-        self.manifest.swap(store, &self.observed, encode(&self.lineage)?).await
+        self.manifest.swap(store, &self.observed, encode(store.keys().entropy().as_ref(), &self.lineage)?).await
     }
 
     /// Releases the failed candidate if the same revision still holds it.
@@ -408,7 +412,7 @@ impl ForkRootPin {
         if edge.newest.is_none() {
             self.lineage.edges.remove(&self.child);
         }
-        self.manifest.swap(store, &self.observed, encode(&self.lineage)?).await?;
+        self.manifest.swap(store, &self.observed, encode(store.keys().entropy().as_ref(), &self.lineage)?).await?;
         Ok(())
     }
 }
@@ -424,7 +428,7 @@ pub async fn begin_fork_root_pin(
     store: &UnitStore, parent: Uuid, child: Uuid, now: i64, root: (u64, [u8; 32]),
 ) -> Result<ForkRootPin> {
     let child = edge_key(child);
-    let fallback_attempt = Uuid::new_v4();
+    let fallback_attempt = fresh_uuid(store.keys().entropy().as_ref())?;
     let fallback_expires = now.saturating_add(DEFAULT_BIRTH_EDGE_MICROS);
     edit(store, parent, |lineage| {
         if lineage.is_placed_tombstone() { return Err(unlinked()); }
@@ -922,9 +926,9 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
             }
             return Ok(());
         }
-        let pending = ChildEdit { id: Uuid::new_v4(), child, change };
+        let pending = ChildEdit { id: fresh_uuid(store.keys().entropy().as_ref())?, child, change };
         current.child_edit = Some(pending);
-        if register.swap(store, &observed, encode(&current)?).await? {
+        if register.swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await? {
             finish_child_edit(store, parent, pending).await?;
             return Ok(());
         }
@@ -970,7 +974,7 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
             }
         }
         current.child_edit = None;
-        if register.swap(store, &observed, encode(&current)?).await? { return Ok(()); }
+        if register.swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await? { return Ok(()); }
     }
 }
 
@@ -987,7 +991,7 @@ async fn edit(store: &UnitStore, database: Uuid, mut change: impl FnMut(&mut Lin
         let observed = manifest.read(store).await?;
         let mut lineage = decode(observed.bytes.as_ref())?;
         if !change(&mut lineage)? { return Ok(()); }
-        if manifest.swap(store, &observed, encode(&lineage)?).await? { return Ok(()); }
+        if manifest.swap(store, &observed, encode(store.keys().entropy().as_ref(), &lineage)?).await? { return Ok(()); }
     }
 }
 
@@ -1145,6 +1149,28 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn manifest_revisions_replay_from_the_injected_stream_and_refuse_missing_entropy() {
+        use logkeeper_contract::effects::{Entropy, EntropyFailed};
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+        let revisions = |seed| {
+            let runtime = DeterministicEffects::new(Seed(seed), FaultPlan::empty()).unwrap();
+            let effects = runtime.effects();
+            [(); 2].map(|_| encode(effects.entropy().as_ref(), &Lineage::default()).unwrap())
+        };
+        let pair = revisions(7);
+        assert_ne!(pair[0], pair[1]);
+        assert_eq!(pair, revisions(7));
+        assert_ne!(pair, revisions(8));
+
+        struct Refuse;
+        impl Entropy for Refuse {
+            fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), EntropyFailed> { Err(EntropyFailed) }
+        }
+        assert_eq!(encode(&Refuse, &Lineage::default()).unwrap_err().code, rtdb_effects::errors::ENTROPY);
+    }
+
     const FORK: Birth = Birth::Fork { at: 7, as_of: None };
 
     #[tokio::test]
@@ -1278,7 +1304,7 @@ mod tests {
         assert_eq!(decode(Some(&framed(6, &old_body))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
         let nil_write = serde_json::to_vec(&EncodedManifest { write: Uuid::nil(), lineage: &Lineage::default() }).unwrap();
         assert_eq!(decode(Some(&framed(FORMAT, &nil_write))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
-        let valid = encode(&Lineage::default()).unwrap();
+        let valid = encode(rtdb_effects::system::entropy().as_ref(), &Lineage::default()).unwrap();
         assert_eq!(decode(Some(&valid)).unwrap(), Lineage::default());
     }
 
@@ -1376,7 +1402,7 @@ mod tests {
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         record_loss(&store, parent, child, 7, None).await.unwrap();
         edit(&store, parent, |manifest| {
-            manifest.child_edit = Some(ChildEdit { id: Uuid::new_v4(), child, change: ChildChange::Unlink });
+            manifest.child_edit = Some(ChildEdit { id: Uuid::from_u128(4), child, change: ChildChange::Unlink });
             Ok(true)
         }).await.unwrap();
         delete_child_entries(&store, parent, child).await.unwrap();
@@ -1400,7 +1426,7 @@ mod tests {
         }).await.unwrap();
         edit(&store, parent, |manifest| {
             manifest.live_children = 1;
-            manifest.child_edit = Some(ChildEdit { id: Uuid::new_v4(), child: first, change: ChildChange::Link(born) });
+            manifest.child_edit = Some(ChildEdit { id: Uuid::from_u128(4), child: first, change: ChildChange::Link(born) });
             Ok(true)
         }).await.unwrap();
         let (retry, other) = futures::join!(record_child(&store, parent, first, FORK, None), record_child(&store, parent, second, FORK, None));
@@ -1416,7 +1442,7 @@ mod tests {
         let register = manifest(Uuid::from_u128(1));
         let observed = register.read(&store).await.unwrap();
         assert_eq!(observed.bytes, None);
-        let [first, second, third] = [2, 3, 4].map(|database| encode(&Lineage {
+        let [first, second, third] = [2, 3, 4].map(|database| encode(store.keys().entropy().as_ref(), &Lineage {
             born_of: Some(Parent { database: Uuid::from_u128(database), birth: FORK, source_through: 7, t_birth_hi: None }),
             ..Lineage::default()
         }).unwrap());

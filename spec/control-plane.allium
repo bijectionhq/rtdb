@@ -1,4 +1,6 @@
 -- allium: 3
+-- Cache lifetime creation and fork attempts use the process and storage entropy ports respectively.
+-- Reopening a valid cache lifetime consumes no entropy.
 -- Cancellation wins a simultaneous wake in membership, handoff, due, route and region recovery loops.
 -- A due runner reviews ranges and reaps completed tenures before consuming new notices.
 -- A held route returns an empty page when the deadline and a page notification become ready together.

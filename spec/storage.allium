@@ -1,4 +1,8 @@
 -- allium: 3
+-- Opening a family fence binds the handle to one store-supplied nonce across retries.
+-- Recovering an existing instance adopts its exact identity, and replacing a hold with a publication requires a fresh nonce.
+-- Each lineage manifest revision, standalone birth attempt and child edit draws a fresh UUID from the store entropy port.
+-- A refused draw aborts that write before compare-and-swap.
 -- A sealed fork file carries its private spool and the final digest and byte count from the same completed seal.
 -- Admission and transfer use this ciphertext identity, never the source length or a second asynchronous file scan.
 -- A swap at or below the inclusive floor refuses GenerationBelowFloor and retains closed_through for the erase retry.

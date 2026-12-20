@@ -200,7 +200,7 @@ mod tests {
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
-        let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), PoolAddress::new("cell", pool.as_str()).unwrap());
+        let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(99)).unwrap(), PoolAddress::new("cell", pool.as_str()).unwrap());
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
         let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(rtdb_net::NetAddress::memory("node.test:7000")).await.unwrap();

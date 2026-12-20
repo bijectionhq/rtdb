@@ -1294,7 +1294,7 @@ mod handoff_tests {
             PoolLog::new(Arc::new(handle), keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, keepers.scope())
         };
         let (old, successor) = (node(old_key), node(new_key));
-        let db = Db(uuid::Uuid::new_v4());
+        let db = Db(uuid::Uuid::from_u128(99));
         let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
         let created = old_db.create(Bytes::from_static(b"empty")).await.expect("create");
         let woken = old.heads.seal(logkeeper_contract::SealEnvelope::new(&old_db.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("wake");

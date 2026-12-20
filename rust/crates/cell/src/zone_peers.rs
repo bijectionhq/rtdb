@@ -27,7 +27,7 @@ const CACHE_LIFETIME: &str = ".rtdb-cache-id";
 /// outlives the process whenever the cache directory does, and `rank` orders members by it, so a restart that keeps
 /// its NVMe cache keeps its place in every placement and peer order. Call it only with the cache open: the cache's
 /// exclusive lock on `root` keeps a second process from advertising the same id.
-pub fn cache_lifetime(root: &Path) -> Result<NodeId> {
+pub fn cache_lifetime(root: &Path, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<NodeId> {
     let path = root.join(CACHE_LIFETIME);
     match std::fs::read_to_string(&path) {
         Ok(text) => {
@@ -39,7 +39,8 @@ pub fn cache_lifetime(root: &Path) -> Result<NodeId> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(io(error)),
     }
-    let id = NodeId::new(Uuid::new_v4())?;
+    let bytes = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
+    let id = NodeId::new(Uuid::from_bytes(bytes))?;
     let staged = root.join(format!("{CACHE_LIFETIME}.tmp"));
     {
         use std::io::Write;
@@ -78,3 +79,21 @@ impl ZonePeers for RosterPeers {
 }
 
 fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::PEER_CACHE, error.to_string()) }
+
+#[cfg(test)]
+#[test]
+fn cache_identity_draws_only_when_the_directory_has_no_valid_lifetime() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    let entropy = || DeterministicEffects::new(Seed(13), FaultPlan::empty()).unwrap().effects().entropy().clone();
+    let source = entropy();
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let id = cache_lifetime(first.path(), source.as_ref()).unwrap();
+    assert_eq!(cache_lifetime(first.path(), source.as_ref()).unwrap(), id);
+    let next = cache_lifetime(second.path(), source.as_ref()).unwrap();
+    let replay = entropy();
+    let draw = || Uuid::from_bytes(rtdb_effects::entropy::uuid_from(replay.as_ref()).unwrap());
+    assert_eq!(id.as_uuid(), draw());
+    assert_eq!(next.as_uuid(), draw());
+    assert_ne!(id, next);
+}

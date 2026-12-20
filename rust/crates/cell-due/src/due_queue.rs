@@ -1812,7 +1812,7 @@ mod tests {
         assert!(timers.buckets(&pool).await.unwrap().iter().all(|(shard, _)| shard != &child));
 
         let key = subject_key(&pool, marker.subject()).unwrap();
-        let stale = IndexedMarker { generation: uuid::Uuid::new_v4(), ..old };
+        let stale = IndexedMarker { generation: uuid::Uuid::from_u128(99), ..old };
         let index = MarkerIndex::from([(marker.index_key(), stale.clone())]);
         cas_env(timers.store, &key, None, &index, DUE_FORMAT).await.unwrap().applied().unwrap();
         assert_eq!(timers.enqueue(&marker, stale).await.unwrap(), Some(root.clone()));
@@ -1923,7 +1923,7 @@ mod tests {
         let (home, shard, other) = (db(1), db(2), db(3));
         let cell = rtdb_store::register::Cell::new("c1");
         let records = registers.control_records();
-        let order = rtdb_cell_records::records::Relocation::Balance(uuid::Uuid::new_v4());
+        let order = rtdb_cell_records::records::Relocation::Balance(uuid::Uuid::from_u128(99));
         records.publish_unnamed_route(&cell, &from, home).await.unwrap();
         let rtdb_cell_records::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
             &cell, &from, &to, home, rtdb_cell_records::records::RouteGeneration::FIRST, &order,
@@ -2005,7 +2005,7 @@ mod tests {
         let first = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let subject = subject_key(&pool, marker.subject()).unwrap();
         let mut observed = read_env::<MarkerIndex>(timers.store, &subject, DUE_FORMAT).await.unwrap().unwrap();
-        let generation = uuid::Uuid::new_v4();
+        let generation = uuid::Uuid::from_u128(99);
         let later = marker.retimed(40, generation);
         let work = DueWork { shard: later.prefix(), marker: later, generation };
         let mut entry = observed.value.remove(&marker.index_key()).unwrap();

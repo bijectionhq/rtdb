@@ -312,7 +312,10 @@ pub enum HoldOpen {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HoldFence {
     family: Uuid,
-    identity: FenceIdentity,
+    issuer: Uuid,
+    request_id: [u8; 32],
+    attempt: FreezeAttempt,
+    nonce: std::sync::Arc<std::sync::OnceLock<[u8; 16]>>,
     held: HeldUnits,
 }
 
@@ -323,16 +326,33 @@ impl HoldFence {
         captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>,
     ) -> Self {
         let held = captures.into_iter().flat_map(|(_, units)| units).collect();
-        Self { family, identity: fresh_identity(issuer, request_id, attempt), held: HeldUnits::Units(held) }
+        Self { family, issuer, request_id, attempt, nonce: Default::default(), held: HeldUnits::Units(held) }
     }
 
     /// The publication of `issuer`'s masks through ledger position `mark`, gating every unit (H.16.1).
     pub fn publication(family: Uuid, issuer: Uuid, mark: u64) -> Self {
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 0, h: mark };
-        Self { family, identity: fresh_identity(issuer, [0; 32], attempt), held: HeldUnits::All }
+        Self { family, issuer, request_id: [0; 32], attempt, nonce: Default::default(), held: HeldUnits::All }
     }
 
-    pub fn identity(&self) -> FenceIdentity { self.identity }
+    /// Bind once before attempting the first slot CAS. A lost reply or cancelled open must reuse the nonce.
+    fn bind(&self, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<FenceIdentity> {
+        if self.nonce.get().is_none() {
+            let nonce = super::fresh_uuid(entropy)?.into_bytes();
+            self.nonce.get_or_init(|| nonce);
+        }
+        self.identity()
+    }
+
+    fn identity(&self) -> Result<FenceIdentity> {
+        let instance = *self.nonce.get().ok_or_else(fenced)?;
+        Ok(FenceIdentity { issuer: self.issuer, request_id: self.request_id, attempt: self.attempt, instance })
+    }
+
+    fn recovered(family: Uuid, identity: FenceIdentity, held: HeldUnits) -> Self {
+        let FenceIdentity { issuer, request_id, attempt, instance } = identity;
+        Self { family, issuer, request_id, attempt, nonce: std::sync::Arc::new(instance.into()), held }
+    }
 
     pub fn family(&self) -> Uuid { self.family }
 
@@ -350,10 +370,11 @@ impl HoldFence {
         &self, store: &UnitStore, subtree: Vec<Uuid>, coordinator: Option<(u32, u64)>, ticket: Option<(u64, u64)>,
         now_micros: impl Fn() -> i64,
     ) -> Result<HoldOpen> {
-        let issuer = self.identity.issuer;
-        let request = self.identity.request_id;
+        let identity = self.bind(store.keys().entropy().as_ref())?;
+        let issuer = identity.issuer;
+        let request = identity.request_id;
         let (open, slot) = SlotRecord::update(store, self.family, SlotDuty::Admission, |slot| {
-            if slot.instance(&self.identity).is_some() {
+            if slot.instance(&identity).is_some() {
                 return Ok(SlotEdit::Keep(None));
             }
             let own = |instance: &FenceInstance| instance.identity.issuer == issuer && instance.identity.request_id == request;
@@ -395,22 +416,23 @@ impl HoldFence {
                 slot.hold_queue.remove(0);
             }
             slot.instances.push(FenceInstance {
-                identity: self.identity, added_at: 0, phase: FencePhase::Arming, held: self.held.clone(),
+                identity, added_at: 0, phase: FencePhase::Arming, held: self.held.clone(),
                 subtree: subtree.clone(), coordinator, ticket,
             });
             Ok(SlotEdit::Write(None))
         }).await?;
         match open {
             Some(open) => Ok(open),
-            None => slot.instance(&self.identity).cloned().map(HoldOpen::Opened).ok_or_else(fenced),
+            None => slot.instance(&identity).cloned().map(HoldOpen::Opened).ok_or_else(fenced),
         }
     }
 
     /// Records the turn this instance now runs in (H.15.4): `false` once the instance is gone or past `Captured`, when the
     /// coordinator re-opens a new instance and captures again.
     pub async fn follow_ticket(&self, store: &UnitStore, ticket: (u64, u64)) -> Result<bool> {
+        let identity = self.identity()?;
         let (followed, _) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
-            let Some(instance) = slot.instances.iter_mut().find(|instance| instance.identity == self.identity) else {
+            let Some(instance) = slot.instances.iter_mut().find(|instance| instance.identity == identity) else {
                 return Ok(SlotEdit::Keep(false));
             };
             if !matches!(instance.phase, FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured) {
@@ -437,9 +459,10 @@ impl HoldFence {
     /// Removes this instance only while it is below `Granted` (H.2.2): every non-grant exit of a turn. A `Granted { v }`
     /// instance outlives the turn until `v` is decided (HC2).
     pub async fn close_ungranted(&self, store: &UnitStore) -> Result<()> {
+        let identity = self.identity()?;
         SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
             let before = slot.instances.len();
-            slot.instances.retain(|instance| !(instance.identity == self.identity
+            slot.instances.retain(|instance| !(instance.identity == identity
                 && matches!(instance.phase, FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured)));
             Ok(if slot.instances.len() == before { SlotEdit::Keep(()) } else { SlotEdit::Write(()) })
         }).await?;
@@ -450,21 +473,26 @@ impl HoldFence {
     /// one CAS removes it and adds a fresh `Publishing { mark }` instance of the same issuer and request, gating every unit,
     /// so the gating is never absent in between (H.19 U5). `true` once that publication stands; `false` if neither does.
     pub async fn publish_hold(&self, store: &UnitStore, from: impl Fn(&FencePhase) -> bool, mark: u64) -> Result<bool> {
+        let identity = self.identity()?;
         let publishing = FencePhase::Publishing { mark };
-        let issuer = self.identity.issuer;
-        let request = self.identity.request_id;
+        let issuer = identity.issuer;
+        let request = identity.request_id;
         let (replaced, _) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
             if slot.instances.iter().any(|instance| instance.identity.issuer == issuer
                 && instance.identity.request_id == request && instance.phase == publishing)
             {
                 return Ok(SlotEdit::Keep(true));
             }
-            let Some(at) = slot.instances.iter().position(|instance| instance.identity == self.identity && from(&instance.phase)) else {
+            let Some(at) = slot.instances.iter().position(|instance| instance.identity == identity && from(&instance.phase)) else {
                 return Ok(SlotEdit::Keep(false));
             };
             let hold = slot.instances.remove(at);
             slot.instances.push(FenceInstance {
-                identity: fresh_identity(issuer, request, hold.identity.attempt), added_at: 0, phase: publishing,
+                identity: FenceIdentity {
+                    instance: super::fresh_uuid(store.keys().entropy().as_ref())?.into_bytes(),
+                    ..hold.identity
+                },
+                added_at: 0, phase: publishing,
                 held: HeldUnits::All, subtree: hold.subtree, coordinator: None, ticket: None,
             });
             Ok(SlotEdit::Write(true))
@@ -524,35 +552,37 @@ impl HoldFence {
     /// Adds this publication's instance beside whatever stands (H.18), or resumes the issuer's instance publishing the
     /// same mark, which a stopped publisher left (acc6f0928c's recovery, kept).
     pub async fn open_publication(&mut self, store: &UnitStore, subtree: Vec<Uuid>) -> Result<FenceInstance> {
+        let identity = self.bind(store.keys().entropy().as_ref())?;
         let FencePhase::Publishing { .. } = self.phase() else { return Err(malformed()) };
         let wanted = self.phase();
         let (identity, slot) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
             if let Some(standing) = slot.instances.iter()
-                .find(|instance| instance.identity.issuer == self.identity.issuer && instance.phase == wanted)
+                .find(|instance| instance.identity.issuer == identity.issuer && instance.phase == wanted)
             {
                 return Ok(SlotEdit::Keep(standing.identity));
             }
             slot.instances.push(FenceInstance {
-                identity: self.identity, added_at: 0, phase: wanted, held: HeldUnits::All,
+                identity, added_at: 0, phase: wanted, held: HeldUnits::All,
                 subtree: subtree.clone(), coordinator: None, ticket: None,
             });
-            Ok(SlotEdit::Write(self.identity))
+            Ok(SlotEdit::Write(identity))
         }).await?;
-        self.identity = identity;
+        *self = Self::recovered(self.family, identity, HeldUnits::All);
         slot.instance(&identity).cloned().ok_or_else(fenced)
     }
 
     fn phase(&self) -> FencePhase {
         match self.held {
-            HeldUnits::All => FencePhase::Publishing { mark: self.identity.attempt.h },
+            HeldUnits::All => FencePhase::Publishing { mark: self.attempt.h },
             HeldUnits::Units(_) => FencePhase::Arming,
         }
     }
 
     /// Moves this instance from a phase `from` admits to `to`, by CAS. `false` once the instance is gone or elsewhere.
     pub async fn advance(&self, store: &UnitStore, from: impl Fn(&FencePhase) -> bool, to: FencePhase) -> Result<bool> {
+        let identity = self.identity()?;
         let (moved, _) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
-            let Some(instance) = slot.instances.iter_mut().find(|instance| instance.identity == self.identity) else {
+            let Some(instance) = slot.instances.iter_mut().find(|instance| instance.identity == identity) else {
                 return Ok(SlotEdit::Keep(false));
             };
             if instance.phase == to {
@@ -577,9 +607,10 @@ impl HoldFence {
 
     /// Removes exactly this instance (H.12, H.19.0); nothing if it is already gone.
     pub async fn close(&self, store: &UnitStore) -> Result<()> {
+        let identity = self.identity()?;
         SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
             let before = slot.instances.len();
-            slot.instances.retain(|instance| instance.identity != self.identity);
+            slot.instances.retain(|instance| instance.identity != identity);
             Ok(if slot.instances.len() == before { SlotEdit::Keep(()) } else { SlotEdit::Write(()) })
         }).await?;
         Ok(())
@@ -594,7 +625,7 @@ impl HoldFence {
     async fn left_by(store: &UnitStore, family: Uuid, issuer: Uuid, epoch: impl Fn(u64) -> bool) -> Result<Option<Self>> {
         Ok(SlotRecord::current(store, family).await?.instances.into_iter()
             .find(|instance| instance.is_hold() && instance.identity.issuer == issuer && epoch(instance.identity.attempt.epoch))
-            .map(|instance| Self { family, identity: instance.identity, held: instance.held }))
+            .map(|instance| Self::recovered(family, instance.identity, instance.held)))
     }
 
     /// Removes `issuer`'s publications whose marks at or below `through` already landed: recovery's release of a
@@ -608,10 +639,6 @@ impl HoldFence {
         }).await?;
         Ok(())
     }
-}
-
-fn fresh_identity(issuer: Uuid, request_id: [u8; 32], attempt: FreezeAttempt) -> FenceIdentity {
-    FenceIdentity { issuer, request_id, attempt, instance: *Uuid::new_v4().as_bytes() }
 }
 
 pub fn fenced() -> Anomaly {
@@ -775,7 +802,7 @@ mod tests {
     fn instance(added_at: u64) -> FenceInstance {
         let fence = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 }, BTreeSet::new());
         FenceInstance {
-            identity: fence.identity(), added_at, phase: FencePhase::Arming, held: HeldUnits::Units(BTreeSet::new()),
+            identity: fence.bind(rtdb_effects::system::entropy().as_ref()).unwrap(), added_at, phase: FencePhase::Arming, held: HeldUnits::Units(BTreeSet::new()),
             subtree: Vec::new(), coordinator: None, ticket: None,
         }
     }
@@ -922,13 +949,13 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         for placed in [false, true] {
-            let family = Uuid::new_v4();
-            let abandoned_issuer = Uuid::new_v4();
+            let family = Uuid::from_u128(if placed { 1 } else { 2 });
+            let abandoned_issuer = Uuid::from_u128(3);
             let coordinator = placed.then_some((1, 1));
             let ticket = placed.then_some((1, 1));
             let hold = HoldFence::hold(family, family, [1; 32], attempt, BTreeSet::new());
             let abandoned = HoldFence::hold(family, abandoned_issuer, [2; 32], attempt, BTreeSet::new());
-            let next = HoldFence::hold(family, Uuid::new_v4(), [3; 32], attempt, BTreeSet::new());
+            let next = HoldFence::hold(family, Uuid::from_u128(4), [3; 32], attempt, BTreeSet::new());
             assert!(matches!(
                 hold.open_hold(&store, Vec::new(), coordinator, ticket, || 0).await.unwrap(),
                 HoldOpen::Opened(_),
@@ -978,7 +1005,7 @@ mod tests {
         superseded.close_ungranted(&store).await.unwrap();
         assert!(!superseded.follow_ticket(&store, (2, 8)).await.unwrap());
         let slot = SlotRecord::current(&store, family).await.unwrap();
-        assert_eq!(slot.instance(&superseded.identity()).unwrap().phase, FencePhase::Granted { v: Version(9) },
+        assert_eq!(slot.instance(&superseded.identity().unwrap()).unwrap().phase, FencePhase::Granted { v: Version(9) },
             "a non-grant close never removes Granted{{v}} (HC2)");
         let retry = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
         assert_eq!(retry.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Wait { v: Version(9) });
@@ -989,7 +1016,7 @@ mod tests {
         let publishing = &slot.instances[0];
         assert_eq!((publishing.phase, publishing.held.clone(), publishing.added_at), (FencePhase::Publishing { mark: 9 }, HeldUnits::All, before + 1),
             "one CAS replaces the hold by a fresh Publishing instance gating every unit (H.19 G4, U5)");
-        assert_ne!(publishing.identity, superseded.identity());
+        assert_ne!(publishing.identity, superseded.identity().unwrap());
         assert!(superseded.publish_hold(&store, |_| true, 9).await.unwrap(), "the loser of the replace finds its request publishing");
         assert_eq!(retry.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Wait { v: Version(9) });
     }
@@ -999,7 +1026,14 @@ mod tests {
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         let first = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], attempt, BTreeSet::new());
         let second = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], attempt, BTreeSet::new());
-        assert_ne!(first.identity(), second.identity());
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let runtime = DeterministicEffects::new(Seed(5), FaultPlan::empty()).unwrap();
+        let effects = runtime.effects();
+        let entropy = effects.entropy().as_ref();
+        let retry = first.clone();
+        let identity = first.bind(entropy).unwrap();
+        assert_eq!(identity, retry.bind(entropy).unwrap());
+        assert_ne!(identity, second.bind(entropy).unwrap());
     }
 
     #[test]

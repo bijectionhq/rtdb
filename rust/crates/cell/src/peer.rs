@@ -982,7 +982,7 @@ mod tests {
         ).unwrap();
         let cell = PoolAddress::new("cell-a", "pool-a").unwrap();
         let identity = NodeIdentity::obtain(
-            &authority.caller(rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::new_v4()).unwrap(), cell.clone())),
+            &authority.caller(rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(99)).unwrap(), cell.clone())),
             authority.trust(), wall.now().to_system_time().unwrap(),
         ).await.unwrap();
         let clock = rtdb_effects::system::monotonic();

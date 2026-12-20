@@ -457,7 +457,7 @@ mod tests {
         let key = records.member_key(&pool, &node).unwrap();
         let current = records.members().read(&key).await.unwrap().unwrap();
         let mut hijacked = current.value.clone();
-        hijacked.instance = uuid::Uuid::new_v4();
+        hijacked.instance = uuid::Uuid::from_u128(99);
         hijacked.zone = "z-other".into();
         records.members().cas(&key, Some(&current.tag), &hijacked).await.unwrap();
 

@@ -132,7 +132,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     let mut routes = vec![crate::jobs::route(job_endpoint, jobs, cancellation.clone())];
     let (mut cache, mut serves_cache) = (None, false);
     if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
-        let lifetime = zone_peers::cache_lifetime(&settings.path)?;
+        let lifetime = zone_peers::cache_lifetime(&settings.path, effects.entropy().as_ref())?;
         cache = Some(lifetime.as_uuid().hyphenated().to_string());
         let peer = PeerCache {
             network: network.clone(),

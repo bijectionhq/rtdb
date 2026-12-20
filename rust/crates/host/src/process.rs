@@ -949,7 +949,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     agent_options.client = client.as_ref()
         .map(|client| advertised(&client.local_addr(), settings.advertise_host.as_deref())).transpose()?;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
-        let lifetime = zone_peers::cache_lifetime(&root)?;
+        let lifetime = zone_peers::cache_lifetime(&root, effects.entropy().as_ref())?;
         agent_options.cache = Some(lifetime.as_uuid().hyphenated().to_string());
         let peer = PeerCache {
             network: settings.network.clone(),
@@ -1435,7 +1435,7 @@ async fn stateless_analytical_node(
         None => advertised(&peer_address, settings.advertise_host.as_deref())?,
     };
     let cache = match (server.disk_cache(), cache_root) {
-        (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root)?.as_uuid().hyphenated().to_string()),
+        (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root, effects.entropy().as_ref())?.as_uuid().hyphenated().to_string()),
         _ => None,
     };
     let Supervision { mut driver, commands, lifecycle: host_lifecycle } = supervision;

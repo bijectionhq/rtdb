@@ -564,12 +564,12 @@ mod tests {
         }
     }
 
-    async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>) -> NodeIdentity {
+    async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, wall: &dyn WallClock, id: u128) -> NodeIdentity {
         let subject = rtdb_identity::NodeSubject::member(
-            rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(id)).unwrap(),
             rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
         );
-        NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
+        NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
     }
 
     fn member(identity: &NodeIdentity, addr: String, expires_at_millis: i64) -> MemberRecord {
@@ -597,7 +597,7 @@ mod tests {
     async fn handoff_releases_the_pinned_frame_only_to_the_authenticated_rank_successor() {
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
-        let (old, successor, other) = (certified(&authority).await, certified(&authority).await, certified(&authority).await);
+        let (old, successor, other) = (certified(&authority, wall.as_ref(), 1).await, certified(&authority, wall.as_ref(), 2).await, certified(&authority, wall.as_ref(), 3).await);
         let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
         let addr = listener.local_addr().to_string();
@@ -641,7 +641,7 @@ mod tests {
 
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
-        let (source, target, other) = (certified(&authority).await, certified(&authority).await, certified(&authority).await);
+        let (source, target, other) = (certified(&authority, wall.as_ref(), 1).await, certified(&authority, wall.as_ref(), 2).await, certified(&authority, wall.as_ref(), 3).await);
         let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
         let addr = listener.local_addr().to_string();
