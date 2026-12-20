@@ -53,7 +53,7 @@ pub(in crate::transact) fn check_record(
         || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })
         || (local_predecessor && frame.predecessor().time != (head.basis.position() > 0).then_some(head.system_time))
         || frame.predecessor().time.is_some_and(|time| time > receipt.system_time)
-        || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
+        || applied != crate::transact::outcome::evidence_head(receipt.basis, receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
     {
         return Err(invalid_record());

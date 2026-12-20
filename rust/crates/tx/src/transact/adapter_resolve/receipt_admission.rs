@@ -9,14 +9,13 @@ pub(in crate::transact) fn retry_adapter(
     use crate::transact::receipts::Retained;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let submit = &adapter.submit;
-    let log = LogId::of(rtdb_value::coord::DatabaseId(cut.basis.database_id()));
     let retention = adapter_receipt_retention(configured_retention, meta.readable_window());
     let retained = match stored.as_ref() {
         row if row.expired(&request.key, retention, meta.effective_retry_floor()) => RetainedReceipt::Expired,
         Retained::Expired { .. } => RetainedReceipt::Expired,
         // A row whose body a family erase redacted answers its position only (`spec/erasure.allium`).
         Retained::Redacted { position, .. } => RetainedReceipt::Redacted { position: Version(position) },
-        Retained::Body(stored) => retained(stored, log)?,
+        Retained::Body(stored) => retained(stored)?,
     };
     let compared = check_slot(cut, adapter, &request.key).and_then(|()| {
         SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))
@@ -32,11 +31,10 @@ pub(in crate::transact) fn retry_adapter(
 }
 
 /// A stored receipt body as the adapter retains it. A redacted row has no body and answers its position only.
-fn retained(stored: &StoredReceipt, db_log: LogId) -> Result<RetainedReceipt> {
+fn retained(stored: &StoredReceipt) -> Result<RetainedReceipt> {
     let receipt = &stored.receipt;
-    let position = Version(receipt.basis.position());
     let fingerprint = stored.fingerprint;
-    let head = Head { cut: LogCut { log: db_log, through: position }, time: Some(receipt.system_time) };
+    let head = crate::transact::outcome::evidence_head(receipt.basis, receipt.system_time);
     let evidence = receipt.adapter.clone().or_else(|| retired_sources_evidence(receipt));
     let recorded = evidence.and_then(|evidence| evidence.recorded(head)).ok_or_else(crate::transact::receipts::conflicting_key)?;
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })

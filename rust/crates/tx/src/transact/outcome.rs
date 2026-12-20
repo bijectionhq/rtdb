@@ -365,7 +365,7 @@ fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     Ok(proto::AdapterEvidence { kind: Some(kind) })
 }
 
-fn evidence_head(basis: rtdb_value::coord::Cut, system_time: Timestamp) -> Head {
+pub(super) fn evidence_head(basis: rtdb_value::coord::Cut, system_time: Timestamp) -> Head {
     Head {
         cut: LogCut { log: LogId::of(DatabaseId(basis.database_id())), through: LogVersion(basis.position()) },
         time: Some(system_time),

@@ -1736,7 +1736,7 @@ fn scoped_unique_fits<V: Predecessor>(
     overlay.view.visibility.require(true, Some(scope.scope())).map_err(|_| Refusal::ConstraintAboveWriter)?;
     let predecessor = overlay.view.view;
     let through = predecessor.head().cut;
-    if held.log != through.log || held.through > through.through
+    if held.order(through).is_none_or(std::cmp::Ordering::is_gt)
         || predecessor.global_generation(&crate::submit::GlobalRef::Definition(table.clone()))
             .is_none_or(|generation| generation > held.through)
     {

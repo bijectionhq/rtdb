@@ -143,10 +143,17 @@ pub enum Src {
 }
 
 /// A submitted predecessor or result on one database log.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct LogCut {
     pub log: LogId,
     pub through: Version,
+}
+
+impl LogCut {
+    /// Log identifiers are opaque. An equal version in another log is incomparable.
+    pub fn order(self, other: Self) -> Option<std::cmp::Ordering> {
+        (self.log == other.log).then(|| self.through.cmp(&other.through))
+    }
 }
 
 /// The head version installed by a database writer.
@@ -295,6 +302,15 @@ mod tests {
             ord: 1,
         };
         assert!(earlier < first && first < second);
+    }
+
+    #[test]
+    fn log_identity_precedes_any_version_comparison() {
+        let cut = |id, version| super::LogCut { log: LogId::from_bytes([id; 32]), through: Version(version) };
+        assert_eq!(cut(1, 35).order(cut(1, 35)), Some(std::cmp::Ordering::Equal));
+        for position in [23, 35, 40] {
+            assert_eq!(cut(1, 35).order(cut(2, position)), None);
+        }
     }
 
     #[test]

@@ -3,6 +3,9 @@
 -- Missing or unknown class evidence never authorizes selecting a default class.
 -- A positive unit key absence stops retry of that read, while an unsettled write remains unknown even if it names a missing key.
 -- A swap below the inclusive closure uses GenerationBelowFloor without fabricating a row mutation or wrapping.
+-- The recorded adapter head comes from the original receipt database, version and time for either outcome.
+-- Scoped evidence can be ordered only within its log.
+-- A retained receipt body must belong to this history before any fingerprint comparison, including Publish and adapter replay.
 -- Session commit diagnostics measure each resolution and decision attempt separately from the outer submission.
 -- Timing events contain durations and counts without SQL, keys, values or caller identity.
 -- A session write on a live seated writer may resolve optimistically against its locally published durable head without a pre-write quorum round, refreshing family erasure masks whenever the database has ancestors.
