@@ -252,7 +252,7 @@ fn within((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi
 #[derive(Debug)]
 struct SectionData {
     entries: Vec<SignedEntry>,
-    blocks: Vec<OnceLock<SummaryBlock>>,
+    blocks: Vec<EntryBlock>,
     zone_map: OnceLock<([u8; 32], crate::zone_map::SectionZoneMap)>,
     read_bytes: u64,
 }
@@ -366,7 +366,7 @@ fn entry_read_bytes(entry: &SignedEntry) -> usize {
 
 fn entries_read_bytes(entries: &[SignedEntry], entries_cap: usize, blocks_cap: usize) -> u64 {
     let structures = entries_cap.saturating_mul(std::mem::size_of::<SignedEntry>())
-        .saturating_add(blocks_cap.saturating_mul(std::mem::size_of::<OnceLock<SummaryBlock>>()));
+        .saturating_add(blocks_cap.saturating_mul(std::mem::size_of::<EntryBlock>()));
     entries.iter().fold(structures, |bytes, entry| bytes.saturating_add(entry_read_bytes(entry))) as u64
 }
 
@@ -380,8 +380,8 @@ impl Section {
         if entries.is_empty() {
             return Self::default();
         }
-        let blocks: Vec<OnceLock<SummaryBlock>> =
-            std::iter::repeat_with(OnceLock::new).take(entries.len().div_ceil(SUMMARY_BLOCK_ENTRIES)).collect();
+        let blocks: Vec<EntryBlock> =
+            entries.chunks(SUMMARY_BLOCK_ENTRIES).map(EntryBlock::new).collect();
         let read_bytes = entries_read_bytes(&entries, entries.capacity(), blocks.capacity());
         let window = 0..entries.len();
         Self {
@@ -586,14 +586,27 @@ impl Section {
         start..start + length
     }
 
+    /// Clip to the view before yielding either end of a run. A whole-block exclusion
+    /// also excludes any fragment of that block, including a partial key group.
+    fn candidates<'a>(&'a self, range: &KeyRange, cut: u64, selection: Selection) -> impl DoubleEndedIterator<Item = &'a SignedEntry> + use<'a> {
+        let span = self.indexes_in_range(range);
+        let blocks = span.start / SUMMARY_BLOCK_ENTRIES..span.end.div_ceil(SUMMARY_BLOCK_ENTRIES);
+        blocks.filter(move |&i| self.data.blocks[i].may_contribute(cut, selection)).flat_map(move |i| {
+            let start = i * SUMMARY_BLOCK_ENTRIES;
+            &self.data.entries[start.max(span.start)..(start + SUMMARY_BLOCK_ENTRIES).min(span.end)]
+        })
+    }
+
     fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
         let range = self.indexes_in_range(range);
         if range.is_empty() { return; }
+        let selection = window.map_or(Selection::All, |(window, now)| Selection::Valid { window, now });
         for index in range.start / SUMMARY_BLOCK_ENTRIES..=(range.end - 1) / SUMMARY_BLOCK_ENTRIES {
+            if !self.data.blocks[index].may_contribute(read.cut, selection) { continue; }
             let start = index * SUMMARY_BLOCK_ENTRIES;
             let end = (start + SUMMARY_BLOCK_ENTRIES).min(self.data.entries.len());
             if range.start <= start && end <= range.end {
-                let block = self.data.blocks[index].get_or_init(|| SummaryBlock::new(&self.data.entries[start..end]));
+                let block = self.data.blocks[index].summary.get_or_init(|| SummaryBlock::new(&self.data.entries[start..end]));
                 if read.mask.erased.is_disjoint(&block.versions)
                     && read.admitted.is_none_or(|admitted| block.versions.is_subset(admitted)) {
                     block.add_at(read.cut, window, total);
@@ -658,6 +671,65 @@ impl CutSummary {
         let end = self.0.partition_point(|(at, _)| *at <= cut);
         if end > 0 {
             *total = total.add(&self.0[end - 1].1);
+        }
+    }
+}
+
+/// The same selection supplies the necessary block conditions and exact leaf weight.
+#[derive(Clone, Copy)]
+enum Selection {
+    All,
+    Valid { window: ValidSlice, now: i64 },
+    Bitemporal { window: ValidSlice, now: i64, system: ValidSlice },
+}
+
+impl Selection {
+    fn weight(self, entry: &SignedEntry) -> i128 {
+        match self {
+            Self::All => 1,
+            Self::Valid { window, now } => valid_weight(entry, window, now),
+            Self::Bitemporal { window, now, system } => {
+                let first = entry.version.system_from.max(system.from);
+                if first < system.to && entry.time <= first { valid_weight(entry, window, now) } else { 0 }
+            }
+        }
+    }
+}
+
+/// Immutable extrema include both signs. A zero signed total would not suffice:
+/// a retraction and an unrelated replacement can cancel in the total alone.
+#[derive(Debug)]
+struct EntryBlock {
+    first_at: u64,
+    valid: ValidSlice,
+    last_expiry: i64,
+    summary: OnceLock<SummaryBlock>,
+}
+
+impl EntryBlock {
+    fn new(entries: &[SignedEntry]) -> Self {
+        let mut block = Self {
+            first_at: u64::MAX,
+            valid: ValidSlice { from: i64::MAX, to: i64::MIN },
+            last_expiry: i64::MIN,
+            summary: OnceLock::new(),
+        };
+        for entry in entries {
+            block.first_at = block.first_at.min(entry.at);
+            if let Some((slice, expiry)) = temporal_bounds(entry) {
+                block.valid.from = block.valid.from.min(slice.from);
+                block.valid.to = block.valid.to.max(slice.to);
+                block.last_expiry = block.last_expiry.max(expiry);
+            }
+        }
+        block
+    }
+
+    fn may_contribute(&self, cut: u64, selection: Selection) -> bool {
+        self.first_at <= cut && match selection {
+            Selection::All => true,
+            Selection::Valid { window, now } | Selection::Bitemporal { window, now, .. } =>
+                now < self.last_expiry && self.valid.within(window) > 0,
         }
     }
 }
@@ -1135,7 +1207,7 @@ impl<'a> IndexRead<'a> {
     pub fn entries<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.entries_by(range, direction, |key| key, |_| 1)
+        self.entries_by(range, direction, |key| key, Selection::All)
     }
 
     /// The ranked entries live at the cut and valid in `window`. The time slice follows the version in the key,
@@ -1157,7 +1229,7 @@ impl<'a> IndexRead<'a> {
     pub fn entries_valid_slices<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, window: ValidSlice, now: i64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.entries_by(range, direction, |key| key, move |entry| valid_weight(entry, window, now))
+        self.entries_by(range, direction, |key| key, Selection::Valid { window, now })
     }
 
     /// Short-circuits at the first live, non-erased, non-expired entry in `range`.
@@ -1215,7 +1287,7 @@ impl<'a> IndexRead<'a> {
     pub fn entries_valid<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, window: ValidSlice, now: i64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.entries_by(range, direction, valid_key, move |entry| valid_weight(entry, window, now))
+        self.entries_by(range, direction, valid_key, Selection::Valid { window, now })
     }
 
     /// Produces each version visible during both requested windows, up to the captured cut.
@@ -1231,22 +1303,15 @@ impl<'a> IndexRead<'a> {
         now: i64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
         let valid = ValidSlice { from: bounds.valid_time.lower().0, to: bounds.valid_time.upper().0 };
-        let system_from = bounds.system_time.lower().0;
-        let system_to = bounds.system_time.upper().0;
-        self.entries_by(range, direction, valid_key, move |entry| {
-            let first = entry.version.system_from.max(system_from);
-            if first < system_to && entry.time <= first {
-                valid_weight(entry, valid, now)
-            } else {
-                0
-            }
-        })
+        let system = ValidSlice { from: bounds.system_time.lower().0, to: bounds.system_time.upper().0 };
+        self.entries_by(range, direction, valid_key, Selection::Bitemporal { window: valid, now, system })
     }
 
-    fn entries_by<'read, W: Fn(&SignedEntry) -> i128 + 'read>(
-        &'read self, range: &KeyRange, direction: ScanDirection, key_of: fn(&[u8]) -> &[u8], weight: W,
-    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read, W> {
-        let mut entries = MergedRuns::new(self.active_sections().map(|section| section.in_range(range).iter()), direction).peekable();
+    fn entries_by<'read>(
+        &'read self, range: &KeyRange, direction: ScanDirection, key_of: fn(&[u8]) -> &[u8], selection: Selection,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        let runs = self.active_sections().map(|section| section.candidates(range, self.cut, selection));
+        let mut entries = MergedRuns::new(runs, direction).peekable();
         let same_version = move |left: &SignedEntry, right: &SignedEntry| {
             left.version == right.version && key_of(&left.key) == key_of(&right.key)
         };
@@ -1257,7 +1322,7 @@ impl<'a> IndexRead<'a> {
                 let mut assertion = None;
                 while let Some(entry) = next {
                     if self.counted(entry) {
-                        let amount = weight(entry);
+                        let amount = selection.weight(entry);
                         net += amount * i128::from(entry.sign.factor());
                         if amount > 0 && entry.sign == Sign::Plus {
                             assertion = Some(entry);
@@ -1426,6 +1491,74 @@ mod tests {
         assert_eq!(read(&sections, 9, &mask).summary(&all, 1), WideSummary::zero(1));
         let erased_first = EraseMask::new([VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 }]);
         assert_eq!(read(&sections, 6, &erased_first).summary(&all, 1), WideSummary::zero(1));
+    }
+
+    #[test]
+    fn candidate_blocks_skip_only_impossible_signed_inputs_in_both_directions() {
+        let window = ValidSlice { from: 4, to: 5 };
+        let selection = Selection::Valid { window, now: 7 };
+        let posting = |key: u8, at, slice: ValidSlice, expiry: i64| {
+            let mut item = entry(&[key], key, at, Sign::Plus, 0);
+            item.version.encode(&mut item.key);
+            slice.append(&mut item.key);
+            item.payload = expiry.to_be_bytes().to_vec();
+            item
+        };
+        let mut items = Vec::new();
+        for group in 0..4 {
+            for id in 0..SUMMARY_BLOCK_ENTRIES {
+                let mut item = match group {
+                    0 => posting(0, 3, window, 8),
+                    1 => posting(1, 1, ValidSlice { from: 0, to: 4 }, 8),
+                    2 => posting(2, 1, window, 7),
+                    _ => posting(3, 1, window, 8),
+                };
+                item.key.insert(1, id as u8);
+                items.push(item);
+            }
+        }
+        let section = Section::decode(&Section::new(items).encode()).unwrap();
+        let all = (vec![], vec![]);
+        let view = section.view(&(vec![0, 10], vec![3, 11]));
+        let expected = view.entries().iter().filter(|e| e.at <= 2 && valid_weight(e, window, 7) > 0);
+        assert_eq!(view.candidates(&all, 2, selection).count(), 11);
+        assert!(view.candidates(&all, 2, selection).eq(expected.clone()));
+        assert!(view.candidates(&all, 2, selection).rev().eq(expected.rev()));
+        assert_eq!(section.candidates(&all, 3, selection).count(), 2 * SUMMARY_BLOCK_ENTRIES);
+        assert_eq!(section.candidates(&all, 2, Selection::All).count(), 3 * SUMMARY_BLOCK_ENTRIES);
+        let mask = EraseMask::default();
+        let held = [section];
+        let index = read(&held, 2, &mask);
+        assert_eq!(index.summary_valid(&all, window, 7).rows, SUMMARY_BLOCK_ENTRIES as i128);
+        assert!(held[0].data.blocks[..3].iter().all(|block| block.summary.get().is_none()));
+    }
+
+    #[test]
+    fn zero_totals_can_replace_a_winner_and_expiry_cannot_resurrect_it() {
+        let all = (vec![], vec![]);
+        let window = ValidSlice { from: 4, to: 5 };
+        let mut old = entry(b"a", 1, 1, Sign::Plus, 0);
+        old.version.encode(&mut old.key);
+        window.append(&mut old.key);
+        old.payload = 9_i64.to_be_bytes().to_vec();
+        let mut replacement = entry(b"b", 2, 2, Sign::Plus, 0);
+        replacement.version.encode(&mut replacement.key);
+        window.append(&mut replacement.key);
+        replacement.payload = 8_i64.to_be_bytes().to_vec();
+        let retract = SignedEntry { at: 2, sign: Sign::Minus, ..old.clone() };
+        let sections = [Section::new(vec![old.clone()]), Section::new(vec![retract, replacement.clone()])];
+        let mask = EraseMask::default();
+        let current = read(&sections, 2, &mask);
+        assert_eq!(read(&sections[1..], 2, &mask).summary_valid(&all, window, 7).rows, 0);
+        for direction in [ScanDirection::Forward, ScanDirection::Reverse] {
+            assert!(current.entries_valid(&all, direction, window, 7).eq([&replacement]));
+            assert!(current.entries_valid(&all, direction, window, 8).next().is_none());
+            assert!(read(&sections, 1, &mask).entries_valid(&all, direction, window, 7).eq([&old]));
+        }
+        let admitted = BTreeSet::from([old.version]);
+        assert!(current.with_admitted_versions(Some(&admitted)).scan_valid(&all, window, 7).next().is_none());
+        let erased = EraseMask::new([replacement.version]);
+        assert!(read(&sections, 2, &erased).scan_valid(&all, window, 7).next().is_none());
     }
 
     #[test]

@@ -155,3 +155,65 @@ theorem show_newest_needs_the_order :
 end Controls
 
 end RTDB.Read.Sections
+
+namespace RTDB.Read.Sections.Posting
+
+/- The signed occurrence itself is retained, including duplicates and payload.
+   Missing temporal decoding has empty extent and cannot supply temporal weight.
+   The extra predicate includes clipping, system history, labels and erasures. -/
+structure Bounds where
+  first : Nat
+  lo : Int
+  hi : Int
+  expiry : Int
+
+def join (a b : Bounds) : Bounds :=
+  ⟨min a.first b.first, min a.lo b.lo, max a.hi b.hi, max a.expiry b.expiry⟩
+
+structure Query where
+  cut : Nat
+  window : Option (Int × Int × Int)
+
+def possible (q : Query) (b : Bounds) : Prop :=
+  b.first ≤ q.cut ∧ match q.window with
+  | none => True
+  | some (l, h, clock) => clock < b.expiry ∧ max l b.lo < min h b.hi
+
+theorem widen (q : Query) (a b : Bounds)
+    (h : possible q a ∨ possible q b) : possible q (join a b) := by
+  rcases q with ⟨cut, _ | ⟨l, u, clock⟩⟩ <;> simp only [possible, join] at * <;> omega
+
+variable {α : Type}
+
+theorem covers (q : Query) (bounds : α → Bounds) (seed : Bounds)
+    (xs : List α) (x : α) (member : x ∈ xs) (hit : possible q (bounds x)) :
+    possible q (xs.foldr (fun y acc => join (bounds y) acc) seed) := by
+  induction xs with
+  | nil => simp at member
+  | cons y ys ih =>
+    simp only [List.foldr_cons]
+    apply widen
+    rcases List.mem_cons.mp member with rfl | tail
+    · exact Or.inl hit
+    · exact Or.inr (ih tail)
+
+/-- Every downstream operation sees the same admitted sequence in its original order.
+The seed is arbitrary, so an overestimate from outside a clipped view is safe. -/
+theorem skip (q : Query) (bounds : α → Bounds) (seed : Bounds)
+    (xs : List α) (keep : α → Bool)
+    (necessary : ∀ x ∈ xs, keep x = true → possible q (bounds x))
+    (miss : ¬ possible q (xs.foldr (fun y acc => join (bounds y) acc) seed)) :
+    xs.filter keep = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro x member kept
+  exact miss (covers q bounds seed xs x member (necessary x member kept))
+
+/-- The expiry and intersecting slice can come from different postings. -/
+theorem mixed_extrema :
+    let q : Query := ⟨2, some (4, 5, 7)⟩
+    let a : Bounds := ⟨1, 0, 4, 9⟩
+    let b : Bounds := ⟨2, 4, 5, 7⟩
+    possible q (join a b) ∧ ¬ possible q a ∧ ¬ possible q b := by
+  simp only [possible, join] <;> omega
+
+end RTDB.Read.Sections.Posting

@@ -40,6 +40,15 @@ value RowVersion {
 -- A reader rebuilds every slot of a visited block into at most 64 bytes of scratch, but copies out and admits only selected slots.
 -- A fork that clips valid keys selects its range after clipping.
 -- An erasure rewrite encodes survivors anew with no references to the replaced object.
+-- Each immutable run partitions its signed stream into consecutive blocks of at most 128 entries.
+-- Every block includes both signs in its earliest commit and encloses all decoded slices and expiries.
+-- At the pinned cut a reader may omit a block wholly after the cut.
+-- A temporal reader may also omit it if the enclosing slice misses the half-open window or its latest expiry is at or before the clock.
+-- An absent temporal suffix has zero temporal weight and still participates in an untimed scan.
+-- Otherwise merge the clipped entries in scan order with exact admission, erase, history and slice checks before netting.
+-- A zero total cannot exclude a block that replaces an earlier winner.
+-- These exclusions apply only to this read and leave footprint ranges, erasure dependencies and future refill obligations intact.
+-- The same rule precedes ordered traversal, text statistics and scoring, vector probes and spatial residual checks.
 value SignedEntry {
     key: Bytes
     version: Bytes
