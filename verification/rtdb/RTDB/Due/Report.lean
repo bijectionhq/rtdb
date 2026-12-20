@@ -905,7 +905,7 @@ theorem frozen_sweep (batches : List Nat) (cached : Nat) :
   | nil => simp
   | cons n rest ih =>
     simp only [List.foldl_cons, List.sum_cons, ih]
-    omega
+    exact Nat.sub_sub cached n rest.sum
 
 theorem pressure_handoff (slots : List (Nat × List BucketEvent)) (ticket target : Nat)
     (tail arrivals : List Nat) (keep : Nat → Bool)

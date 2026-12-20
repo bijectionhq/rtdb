@@ -134,8 +134,7 @@ theorem registered_history_protects_generations {before held : State} {epoch : O
       · contradiction
       · rename_i fresh
         have unreleased : before.released id = none := by
-          by_contra used
-          exact fresh (Or.inr used)
+          exact Classical.byContradiction fun used => fresh (Or.inr used)
         split at drafted
         · contradiction
         · split at drafted

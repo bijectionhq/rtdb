@@ -232,7 +232,7 @@ def delta (run : Run (machine backend)) (db : DatabaseId) (t : Nat) :=
 including controls, holes and repeated payloads. -/
 theorem indexed_join (xs ys : List (Database.Slot V)) :
     indexed 0 xs ++ indexed xs.length (xs ++ ys) = indexed 0 (xs ++ ys) := by
-  simp [indexed, List.zipIdx_append, List.drop_left]
+  simp [indexed, List.zipIdx_append]
 
 theorem indexed_iff (prior : Nat) (history : List (Database.Slot V)) (i : Nat)
     (slot : Database.Slot V) :
@@ -379,7 +379,11 @@ theorem escrow_once (table : Core.TableRef) (time : Core.Time)
     unfold Core.Intake.watermarks Core.fold at fresh ⊢
     rw [List.foldl_append, List.foldl_cons, List.foldl_nil, Core.applyEntry]
     simp only [Core.Intake.machine, original] at fresh ⊢
-    simp [fresh, Core.Intake.advance]
+    rw [ite_eq_left fresh]
+    change Core.Intake.advance (Core.Intake.watermarks logical prior) id id.src = some id.coord
+    change Core.Intake.admissible (Core.Intake.watermarks logical prior) id = true at fresh
+    unfold Core.Intake.advance
+    rw [ite_eq_left fresh, ite_eq_left rfl]
   obtain ⟨latest, stored, later⟩ :=
     Core.Intake.intake_monotone logical (prior ++ [.batch first]) intervening id.src id.coord installed
   have blocked : ¬ latest < id.coord := by
@@ -390,7 +394,9 @@ theorem escrow_once (table : Core.TableRef) (time : Core.Time)
   apply escrow_retry table time _ retry id again
   change Core.Intake.admissible
     (Core.Intake.watermarks logical (prior ++ [.batch first] ++ intervening)) id = false
-  simp [Core.Intake.admissible, stored, blocked]
+  unfold Core.Intake.admissible
+  rw [stored]
+  simp [blocked]
 
 /-- Refusal maintenance may put or delete ledger rows but cannot
 publish application cells. Inspect the targets of the actual writes. -/

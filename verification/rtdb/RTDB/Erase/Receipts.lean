@@ -645,7 +645,7 @@ theorem registered_mem (parent child : Nat) (history : List CustodyEvent) (initi
     | registered owner member =>
       by_cases same : owner = parent
       · subst owner
-        simp [registerEdge, List.mem_insert_iff, or_assoc, or_left_comm, or_comm]
+        simp [registerEdge, List.mem_insert_iff, or_assoc, or_left_comm]
       · simp [registerEdge, same, Ne.symm same]
     | detached | released => simp [registerEdge]
 
@@ -863,7 +863,7 @@ theorem custody_interval {history later : List CustodyEvent} {issuer : Nat} {sco
     (∀ db ∈ scope, Descends (history ++ later) issuer db) ∧ scope.length ≤ 524288 := by
   obtain ⟨during, after, cost, rfl, walk⟩ := scan
   obtain ⟨queued, _, closed⟩ := walk_closed walk
-  refine ⟨?_, ?_, (custody_reservation walk).2.2 (by decide)⟩
+  refine ⟨?_, ?_, (custody_reservation walk).2.2 (by simp)⟩
   · intro db path
     induction path with
     | root => exact queued issuer (by simp)

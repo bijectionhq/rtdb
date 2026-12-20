@@ -510,7 +510,9 @@ theorem native_hit_exact (t : Int) (owns : NativeEdit α → Bool) (mask : List 
   | nil => rfl
   | cons x xs ih =>
     cases h : keep x with
-    | false => simpa [h] using ih
+    | false =>
+      rw [List.filter_cons, List.any_cons, h]
+      exact ih
     | true => simp [h]
 
 /-- None requests document fallback. An empty analyzed conjunction has
@@ -533,12 +535,12 @@ theorem text_hit_exact (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask :
          | none => True
          | some terms => terms ≠ [] ∧ ∀ term ∈ terms, term ∈ tokens) := by
   cases required with
-  | none => simp [textHit, native_hit_exact, winner, assertedAt, ordinary, put, List.contains_iff_mem]
+  | none => simp [textHit, native_hit_exact, winner, assertedAt, ordinary, put]
   | some terms =>
     cases terms with
     | nil => simp [textHit]
     | cons term terms =>
-      simp [textHit, native_hit_exact, winner, assertedAt, ordinary, put, List.all_eq_true, List.contains_iff_mem]
+      simp [textHit, native_hit_exact, winner, assertedAt, ordinary, put, List.all_eq_true]
       <;> grind
 
 /-- The order-sensitive phrase residual implies every sought term.
@@ -605,11 +607,12 @@ theorem native_residual (t : Int) (owns : NativeEdit α → Bool) (mask : List N
   apply List.filter_congr
   intro x member
   cases h : (!mask.contains x.1 && residual x.2) with
-  | false => simp [h]
+  | false => simp
   | true =>
     have hit : nativeHit t owns mask x.1 posts newest = true := by
       rw [native_hit_exact]
-      obtain ⟨visible, matchesRow⟩ := Bool.and_eq_true.mp h
+      rw [Bool.and_eq_true] at h
+      obtain ⟨visible, matchesRow⟩ := h
       refine List.any_eq_true.mpr ⟨x, member, ?_⟩
       change (x.1 == x.1 && !mask.contains x.1 && posts x.2) = true
       rw [visible, conservative _ matchesRow]
@@ -628,13 +631,14 @@ theorem spatial_refinement (t : Int) (owns : NativeEdit α → Bool) (mask : Lis
     let exact := fun x : Nat × α => !mask.contains x.1 && matchesArea x.2
     (rows.filter (fun x => nativeHit t owns mask x.1 posts newest)).filter exact =
       rows.filter exact := by
-  refine native_residual t owns mask newest
-    (fun d => ((cover d).map (fun keys => keys.any sought)).getD true) matchesArea ?_
-  intro d matched
-  change ((cover d).map (fun keys => keys.any sought)).getD true = true
-  cases h : cover d with
-  | none => rfl
-  | some keys => exact List.any_eq_true.mpr (geometry d keys h matched)
+  let posts := fun d => ((cover d).map (fun keys => keys.any sought)).getD true
+  have candidate : ∀ d, matchesArea d = true → posts d = true := by
+    intro d matched
+    unfold posts
+    cases h : cover d with
+    | none => rfl
+    | some keys => exact List.any_eq_true.mpr (geometry d keys h matched)
+  exact native_residual t owns mask newest posts matchesArea candidate
 
 /-- The flat probe visits numeric cells and both exception ranges.
 A calibrated partial probe cannot use this exhaustive split. -/

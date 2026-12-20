@@ -178,8 +178,8 @@ theorem filtered_fold_exact_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key
   rw [fold_eq_rows basis window (ordered.filter (fun e => candidate e.iid)), scopedAnswer basis window candidate ordered]
   cases ready with
   | error failure => simp [completeRead, Except.map]
-  | ok unit =>
-    cases unit
+  | ok issued =>
+    cases issued
     have commute (rows : List (Row Key Value)) (keep : Row Key Value → Bool) :
         (rows.filter fun r => candidate r.iid).filter keep =
           (rows.filter keep).filter (fun r => candidate r.iid) := by
@@ -188,7 +188,7 @@ theorem filtered_fold_exact_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key
       commute _ (selected scope visible predicate)]
     constructor
     · intro same
-      exact ⟨rfl, List.filter_eq_self.mp same⟩
+      exact ⟨trivial, List.filter_eq_self.mp same⟩
     · intro h
       exact List.filter_eq_self.mpr h.2
 
@@ -251,7 +251,7 @@ theorem grouped_filter (source : Handle → Nat) (pages : List Nat) (resolved : 
       clear unique covered
       induction pages with
       | nil => exact List.Perm.refl _
-      | cons page pages ih => simpa [byPage] using ih
+      | cons page pages ih => simp [byPage]
     | cons row rest ih =>
       exact (groupCons source pages row rest unique (covered row (by simp))).trans
         ((ih (fun r hr => covered r (by simp [hr]))).cons row)
@@ -292,7 +292,45 @@ theorem superseding_nonmatch_masks_the_old_match :
       (read [old]).filter (fun _ => false) = [] ∧
       ((read [newer, old]).filter matchSeven) = [] ∧
       (read [newer, old]).map Row.value = [8] := by
-  decide
+  let old : Event Nat Nat := ⟨1, ⟨1, 0⟩, .put 7 ⟨0, 5⟩⟩
+  let newer : Event Nat Nat := ⟨1, ⟨2, 0⟩, .put 8 ⟨0, 5⟩⟩
+  have two : (liveAdmitted [newer, old] ⟨2, 2, 3⟩).mergeSort newestFirst = [newer, old] := by
+    change [newer, old].mergeSort newestFirst = _
+    rw [List.mergeSort_pair]
+    rfl
+  have run (later : List (Event Nat Nat)) (shape : later = [] ∨ later = [newer]) :
+      canonicalCeiling ⟨0, 5⟩ later = [(⟨0, 5⟩, sysTo later 0)] := by
+    have cells : canonicalCeiling ⟨0, 5⟩ later =
+        Segments.coalesce ((Segments.adjacentCells ([0, 5] : List Int).mergeSort).map
+          (fun cell => (cell, sysTo later cell.lo))) := by
+      rcases shape with rfl | rfl <;> rfl
+    rw [cells, List.mergeSort_pair]
+    rfl
+  have before : rowsFor old [] = [⟨1, ⟨1, 0⟩, 7, ⟨0, 5⟩, ⟨1, tMax⟩⟩] := by
+    simp only [rowsFor, old, run [] (.inl rfl)]
+    rfl
+  have replaced : rowsFor old [newer] = [⟨1, ⟨1, 0⟩, 7, ⟨0, 5⟩, ⟨1, 2⟩⟩] := by
+    simp only [rowsFor, old, run [newer] (.inr rfl)]
+    rfl
+  have latest : rowsFor newer [] = [⟨1, ⟨2, 0⟩, 8, ⟨0, 5⟩, ⟨2, tMax⟩⟩] := by
+    simp only [rowsFor, newer, run [] (.inl rfl)]
+    rfl
+  have one : admittedRows [old] ⟨2, 2, 3⟩ = rowsFor old [] := by
+    unfold admittedRows
+    have single : (liveAdmitted [old] ⟨2, 2, 3⟩).mergeSort newestFirst = [old] := by
+      change [old].mergeSort newestFirst = _
+      rw [List.mergeSort_singleton]
+    rw [single]
+    change rowsFor old [] ++ [] = _
+    rw [List.append_nil]
+  have both : admittedRows [newer, old] ⟨2, 2, 3⟩ = rowsFor newer [] ++ rowsFor old [newer] := by
+    unfold admittedRows
+    rw [two]
+    change rowsFor newer [] ++ (rowsFor old [newer] ++ []) = _
+    rw [List.append_nil]
+  simp only [capturedAnswer]
+  rw [one, both, before, latest, replaced]
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 #print axioms superseding_nonmatch_masks_the_old_match
 #print axioms confined_filtered_fold
