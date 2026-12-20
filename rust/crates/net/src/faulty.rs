@@ -1,21 +1,17 @@
 //! Passive stream fault decorator over any [`Network`], constructible only from
-//! [`Consultation`] (Pass O §3.2, N10(b)).
+//! [`Consultation`] (Pass O §3.2, N10(b)). Its streams run over the one deterministic pipe
+//! (`logkeeper_net::SimWire`) with the consultation as the pipe's fault source.
 
-use std::{
-    future::Future, io,
-    pin::Pin,
-    sync::Arc,
-    time::Duration,
-    task::{Context, Poll, ready},
-};
+use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
+use logkeeper_net::{SharedFaults, SimWire, WireFaults, WireOp, WireStep};
+use parking_lot::Mutex;
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity, StreamDecision, StreamSite};
 use logkeeper_contract::effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::{BoundListener, NetAddress, NetStream, Network, TransportStream};
+use crate::{BoundListener, NetAddress, NetStream, Network};
 
 /// Passive [`Network`] decorator consulting [`Consultation`] on bind, accept, resolve, dial, read, and write.
 pub struct Faulty<N> {
@@ -112,118 +108,42 @@ impl<N: Network> Faulty<N> {
     }
 }
 
+/// Drops the one deterministic pipe under `stream`, its reads and writes decided by `consultation`.
 fn wrap_stream(mut stream: NetStream, consultation: Consultation, process: ProcessIdentity) -> NetStream {
-    stream.inner = Box::new(FaultyStream {
-        inner: stream.inner,
+    let consulted: SharedFaults = Arc::new(Mutex::new(Consulted {
         peer_label: stream.peer.to_string(),
         clock: stream.monotonic.clone(),
-        read_delay: None,
-        write_delay: None,
         consultation,
         process,
-        severed: false,
-    });
+    }));
+    stream.inner = Box::new(SimWire::new(stream.inner, consulted));
     stream
 }
 
-type Delay = Pin<Box<dyn Future<Output = ()> + Send>>;
-
-struct FaultyStream {
-    inner: Box<dyn TransportStream>,
+/// The [`Consultation`] fault plan as the pipe's source, for one end of a stream: `Delay` is a stall on the
+/// deterministic monotonic clock, `Fragment` caps the operation, and `Sever` resets this end for good.
+struct Consulted {
     peer_label: String,
     clock: Arc<dyn Monotonic>,
-    read_delay: Option<Delay>,
-    write_delay: Option<Delay>,
     consultation: Consultation,
     process: ProcessIdentity,
-    severed: bool,
 }
 
-#[derive(Clone, Copy)]
-enum Operation { Read, Write }
-
-impl FaultyStream {
-    /// Consults the stream fault plan, awaiting any delay and returning an optional byte cap
-    /// (`Some(max_bytes)`) when a `StreamDecision::Fragment` fault fires.
-    fn check(&mut self, cx: &mut Context<'_>, operation: Operation) -> Poll<io::Result<Option<usize>>> {
-        if self.severed {
-            return Poll::Ready(Err(severed()));
-        }
-        let (name, delay) = match operation {
-            Operation::Read => ("read", &mut self.read_delay),
-            Operation::Write => ("write", &mut self.write_delay),
+impl WireFaults for Consulted {
+    fn step(&mut self, op: WireOp, _offered: usize) -> WireStep {
+        let name = match op {
+            WireOp::Read => "read",
+            WireOp::Write => "write",
         };
-        if delay.is_none() {
-            let site = StreamSite::new("network", name, self.peer_label.clone());
-            match self.consultation.consult_stream(&self.process, &site) {
-                StreamDecision::Proceed => return Poll::Ready(Ok(None)),
-                StreamDecision::Fragment(max_bytes) => return Poll::Ready(Ok(Some(max_bytes.max(1)))),
-                StreamDecision::Delay(within) => {
-                    let clock = self.clock.clone();
-                    *delay = Some(Box::pin(async move { clock.sleep(within).await }));
-                }
-                StreamDecision::Sever => {
-                    self.severed = true;
-                    return Poll::Ready(Err(severed()));
-                }
+        let site = StreamSite::new("network", name, self.peer_label.clone());
+        match self.consultation.consult_stream(&self.process, &site) {
+            StreamDecision::Proceed => WireStep::Whole,
+            StreamDecision::Fragment(max_bytes) => WireStep::Fragment(NonZeroUsize::new(max_bytes).unwrap_or(NonZeroUsize::MIN)),
+            StreamDecision::Delay(within) => {
+                let clock = self.clock.clone();
+                WireStep::Stall(Box::pin(async move { clock.sleep(within).await }))
             }
+            StreamDecision::Sever => WireStep::Reset,
         }
-        if let Some(wait) = delay {
-            ready!(wait.as_mut().poll(cx));
-            *delay = None;
-        }
-        Poll::Ready(Ok(None))
-    }
-}
-
-fn severed() -> io::Error {
-    io::Error::new(io::ErrorKind::ConnectionReset, "stream severed by deterministic fault")
-}
-
-impl AsyncRead for FaultyStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        let cap = ready!(self.check(cx, Operation::Read))?;
-        if let Some(max_bytes) = cap
-            && buf.remaining() > max_bytes
-        {
-            let mut limited = buf.take(max_bytes);
-            let poll = Pin::new(&mut *self.inner).poll_read(cx, &mut limited);
-            let filled = limited.filled().len();
-            if filled > 0 {
-                buf.advance(filled);
-            }
-            return poll;
-        }
-        Pin::new(&mut *self.inner).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for FaultyStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        let cap = ready!(self.check(cx, Operation::Write))?;
-        let slice = match cap {
-            Some(max_bytes) if buf.len() > max_bytes => &buf[..max_bytes],
-            _ => buf,
-        };
-        Pin::new(&mut *self.inner).poll_write(cx, slice)
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if self.severed {
-            return Poll::Ready(Err(severed()));
-        }
-        Pin::new(&mut *self.inner).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut *self.inner).poll_shutdown(cx)
     }
 }

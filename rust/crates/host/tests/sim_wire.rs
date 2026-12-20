@@ -4,8 +4,9 @@
 //! production PostgreSQL wire server (`rtdb-pgwire::ServerDriver::without_listener`).
 //!
 //! Runs 100% single-threaded on `DeterministicEffects` (`start_paused(true)`) over in-memory
-//! `tokio::io::duplex` pairs wrapped in `SimWireStream` — zero real OS TCP sockets, zero wall-clock
-//! sleeps, bit-for-bit reproducible on failure.
+//! `tokio::io::duplex` pairs wrapped in the one deterministic pipe (`logkeeper_net::SimWire`), each end's
+//! profile its fault source — zero real OS TCP sockets, zero wall-clock sleeps, bit-for-bit reproducible
+//! on failure.
 //!
 //! Exercises:
 //! 1. 1-byte read/write fragmentation & random partial chunks across Startup, Simple Query (`Q`),
@@ -23,14 +24,15 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
-    pin::Pin,
+    num::NonZeroUsize,
     sync::{
         Arc,
         atomic::{AtomicI64, AtomicU64, Ordering},
     },
-    task::{Context, Poll},
     time::Duration,
 };
+
+use logkeeper_net::{SharedFaults, SimWire, WireFaults, WireOp, WireStep, WireTransfer};
 
 use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
@@ -48,7 +50,7 @@ use rtdb_session::{
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream},
     task::JoinHandle,
 };
 use uuid::Uuid;
@@ -178,174 +180,59 @@ impl WireFaultProfile {
     }
 }
 
-/// Deterministic fault-injecting AsyncRead/AsyncWrite wrapper over an in-memory duplex stream.
-struct SimWireStream {
-    inner: DuplexStream,
+/// The profile as a fault source of the one deterministic pipe (`logkeeper_net::SimWire`), for one end:
+/// a chunk drawn per operation, a cooperative yield, and a mid-frame reset at an exact byte offset.
+struct ProfiledWire {
     rng: WireRng,
     profile: WireFaultProfile,
     stats: Arc<StreamStats>,
     bytes_read: usize,
     bytes_written: usize,
-    pending_read_budget: Option<usize>,
-    pending_write_budget: Option<usize>,
-    reset_fired: bool,
 }
 
-impl SimWireStream {
-    fn new(inner: DuplexStream, rng: WireRng, profile: WireFaultProfile, stats: Arc<StreamStats>) -> Self {
-        Self {
-            inner,
-            rng,
-            profile,
-            stats,
-            bytes_read: 0,
-            bytes_written: 0,
-            pending_read_budget: None,
-            pending_write_budget: None,
-            reset_fired: false,
-        }
+impl ProfiledWire {
+    fn end(inner: DuplexStream, rng: WireRng, profile: WireFaultProfile, stats: Arc<StreamStats>) -> SimWire<DuplexStream> {
+        let source: SharedFaults = Arc::new(parking_lot::Mutex::new(Self { rng, profile, stats, bytes_read: 0, bytes_written: 0 }));
+        SimWire::new(inner, source)
     }
 }
 
-impl AsyncRead for SimWireStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        if self.reset_fired {
-            return Poll::Ready(Err(io::Error::new(
-                io::ErrorKind::ConnectionReset,
-                "simulated mid-frame connection reset",
-            )));
+impl WireFaults for ProfiledWire {
+    fn step(&mut self, op: WireOp, offered: usize) -> WireStep {
+        let profile = &self.profile;
+        let (crossed, reset_after, min_chunk, max_chunk) = match op {
+            WireOp::Read => (self.bytes_read, profile.reset_after_read_bytes, profile.min_read_chunk, profile.max_read_chunk),
+            WireOp::Write => (self.bytes_written, profile.reset_after_write_bytes, profile.min_write_chunk, profile.max_write_chunk),
+        };
+        if reset_after.is_some_and(|limit| crossed >= limit) {
+            self.stats.resets_injected.fetch_add(1, Ordering::Relaxed);
+            return WireStep::Reset;
         }
-        if let Some(limit) = self.profile.reset_after_read_bytes {
-            if self.bytes_read >= limit {
-                self.reset_fired = true;
-                self.stats.resets_injected.fetch_add(1, Ordering::Relaxed);
-                return Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::ConnectionReset,
-                    "simulated mid-frame read reset",
-                )));
-            }
-        }
-        let yield_pm = self.profile.yield_per_mille;
+        let yield_pm = profile.yield_per_mille;
         if yield_pm > 0 && self.rng.chance_per_mille(yield_pm) {
             self.stats.pending_yields.fetch_add(1, Ordering::Relaxed);
-            cx.waker().wake_by_ref();
-            return Poll::Pending;
+            return WireStep::Stall(Box::pin(tokio::task::yield_now()));
         }
-        let max_len = match self.pending_read_budget {
-            Some(cap) => cap,
-            None => {
-                let min_c = self.profile.min_read_chunk;
-                let max_c = self.profile.max_read_chunk;
-                let cap = self.rng.range(min_c, max_c);
-                self.pending_read_budget = Some(cap);
-                cap
-            }
+        let before_reset = reset_after.map_or(usize::MAX, |limit| limit.saturating_sub(crossed).max(1));
+        let cap = self.rng.range(min_chunk, max_chunk).min(before_reset);
+        match NonZeroUsize::new(cap) {
+            Some(cap) if cap.get() < offered => WireStep::Fragment(cap),
+            _ => WireStep::Whole,
+        }
+    }
+
+    fn moved(&mut self, WireTransfer { op, bytes, .. }: WireTransfer) {
+        let (crossed, chunks, one_byte) = match op {
+            WireOp::Read => (&mut self.bytes_read, &self.stats.read_chunks, &self.stats.one_byte_reads),
+            WireOp::Write => (&mut self.bytes_written, &self.stats.write_chunks, &self.stats.one_byte_writes),
         };
-        let remaining_before_reset = self
-            .profile
-            .reset_after_read_bytes
-            .map_or(usize::MAX, |limit| limit.saturating_sub(self.bytes_read).max(1));
-        let cap = max_len.min(remaining_before_reset).min(buf.remaining());
-        if cap == 0 {
-            return Poll::Ready(Ok(()));
-        }
-        let mut slice_buf = ReadBuf::new(buf.initialize_unfilled_to(cap));
-        match Pin::new(&mut self.inner).poll_read(cx, &mut slice_buf) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(err)) => {
-                self.pending_read_budget = None;
-                Poll::Ready(Err(err))
-            }
-            Poll::Ready(Ok(())) => {
-                let n = slice_buf.filled().len();
-                buf.advance(n);
-                self.bytes_read = self.bytes_read.saturating_add(n);
-                self.pending_read_budget = None;
-                if n > 0 {
-                    self.stats.read_chunks.fetch_add(1, Ordering::Relaxed);
-                    if n == 1 {
-                        self.stats.one_byte_reads.fetch_add(1, Ordering::Relaxed);
-                    }
-                }
-                Poll::Ready(Ok(()))
+        *crossed = crossed.saturating_add(bytes);
+        if bytes > 0 {
+            chunks.fetch_add(1, Ordering::Relaxed);
+            if bytes == 1 {
+                one_byte.fetch_add(1, Ordering::Relaxed);
             }
         }
-    }
-}
-
-impl AsyncWrite for SimWireStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        if self.reset_fired {
-            return Poll::Ready(Err(io::Error::new(
-                io::ErrorKind::ConnectionReset,
-                "simulated mid-frame connection reset",
-            )));
-        }
-        if let Some(limit) = self.profile.reset_after_write_bytes {
-            if self.bytes_written >= limit {
-                self.reset_fired = true;
-                self.stats.resets_injected.fetch_add(1, Ordering::Relaxed);
-                return Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::ConnectionReset,
-                    "simulated mid-frame write reset",
-                )));
-            }
-        }
-        let yield_pm = self.profile.yield_per_mille;
-        if yield_pm > 0 && self.rng.chance_per_mille(yield_pm) {
-            self.stats.pending_yields.fetch_add(1, Ordering::Relaxed);
-            cx.waker().wake_by_ref();
-            return Poll::Pending;
-        }
-        let max_len = match self.pending_write_budget {
-            Some(cap) => cap,
-            None => {
-                let min_c = self.profile.min_write_chunk;
-                let max_c = self.profile.max_write_chunk;
-                let cap = self.rng.range(min_c, max_c);
-                self.pending_write_budget = Some(cap);
-                cap
-            }
-        };
-        let remaining_before_reset = self
-            .profile
-            .reset_after_write_bytes
-            .map_or(usize::MAX, |limit| limit.saturating_sub(self.bytes_written).max(1));
-        let cap = max_len.min(remaining_before_reset).min(buf.len());
-        match Pin::new(&mut self.inner).poll_write(cx, &buf[..cap]) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(err)) => {
-                self.pending_write_budget = None;
-                Poll::Ready(Err(err))
-            }
-            Poll::Ready(Ok(n)) => {
-                self.bytes_written = self.bytes_written.saturating_add(n);
-                self.pending_write_budget = None;
-                if n > 0 {
-                    self.stats.write_chunks.fetch_add(1, Ordering::Relaxed);
-                    if n == 1 {
-                        self.stats.one_byte_writes.fetch_add(1, Ordering::Relaxed);
-                    }
-                }
-                Poll::Ready(Ok(n))
-            }
-        }
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
 
@@ -444,21 +331,11 @@ impl SimPgServer {
         server_profile: WireFaultProfile,
         client_profile: WireFaultProfile,
         stats: Arc<StreamStats>,
-    ) -> SimWireStream {
+    ) -> SimWire<DuplexStream> {
         let id = self.next_conn.fetch_add(1, Ordering::Relaxed);
         let (client_end, server_end) = tokio::io::duplex(duplex_capacity);
-        let server_stream = SimWireStream::new(
-            server_end,
-            WireRng::new(seed, id * 2),
-            server_profile,
-            Arc::clone(&stats),
-        );
-        let client_stream = SimWireStream::new(
-            client_end,
-            WireRng::new(seed, id * 2 + 1),
-            client_profile,
-            stats,
-        );
+        let server_stream = ProfiledWire::end(server_end, WireRng::new(seed, id * 2), server_profile, Arc::clone(&stats));
+        let client_stream = ProfiledWire::end(client_end, WireRng::new(seed, id * 2 + 1), client_profile, stats);
         let peer = NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 10_000u16.wrapping_add(id as u16)).into());
         self.server
             .serve_connection(NetStream::plain(server_stream, peer, Arc::clone(&self.monotonic)))

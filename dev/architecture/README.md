@@ -153,6 +153,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS in test builds only.
+`NetStream` is the byte-stream seam every protocol codec and session takes (Logkeeper's `logkeeper_net::WireStream`); sockets are leaves of `TcpNetwork`, and `faulty::Faulty<N>` drops the one deterministic pipe (`logkeeper_net::SimWire`) under each stream, with its `Consultation` as the pipe's fault source.
 The fault decorators of `rtdb-blob`, `rtdb-net` and `rtdb-keys` compile only under `cfg(test)` or their `test-support` feature, `rtdb-log`'s keeper decorators only under `test-fixtures`, and `rtdb-identity`'s only for its own tests, so no fault-injection path is compiled into a release artifact.
 The member transport consumes the passive address contract from `logkeeper-proto` and maps its refusals to RTDB's error kinds.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
@@ -168,6 +169,7 @@ It also owns the process's AWS composition (`network::Aws`): one environment sna
 **Allowed dependencies.** Foundation plus these named edges within or across the layers at this rank.
 
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
+- `rtdb-net -> logkeeper-net` without default features, for the byte-stream seam (`WireStream`), and with `sim-wire` under `test-support` for the one deterministic pipe (`SimWire`).
 - `rtdb-outbound -> rtdb-net` for verified rustls certificate path validation and outbound dialing.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.

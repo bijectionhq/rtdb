@@ -563,7 +563,11 @@ rule LeafLivesAtMostFiveMinutes {
 -- Byte listeners accept connections independently of TLS handshakes.
 -- Each admitted handshake runs within a monotonic deadline, and accept failures back off on the same clock.
 -- TLS peer identity uses the presented certificate chain, and the connection proof is derived from the leaf only when needed.
--- Transport faults delay or sever handshake bytes as well as application bytes.
+-- The same stream fault plan governs handshake and application bytes.
+-- An empty operation consumes no fault occurrence.
+-- A delay moves no bytes and the next attempt consults the plan again after the monotonic wait.
+-- A fragment caps one operation, and a sever permanently refuses reads, writes and flushes on that end.
+-- A delay followed by a sever therefore delivers no prefix of the delayed write.
 
 -- A node's client front terminates client TLS before pgwire startup, and pgwire derives its proof from the presented client chain.
 -- pgwire terminates no TLS itself: it declines an SSLRequest, and a client reaches it over TLS only through a front that terminated it.

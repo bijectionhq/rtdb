@@ -420,6 +420,44 @@ mod tests {
     }
 
     #[test]
+    fn delayed_write_reconsults_before_passing_any_byte() {
+        let delay = Duration::from_millis(7);
+        let rule = |index, fault| StreamRule {
+            process: None,
+            domain: "network".into(),
+            operation: Some("write".into()),
+            detail: None,
+            occurrence: Occurrence::At(index),
+            fault,
+        };
+        let plan = FaultPlan::empty()
+            .with_stream_rule(rule(0, StreamFault::Delay(delay)))
+            .with_stream_rule(rule(1, StreamFault::Sever));
+        let det = DeterministicEffects::new(Seed(17), plan).unwrap();
+        let clock = det.effects().monotonic().clone();
+        let consultation = det.consultation();
+        det.block_on(async move {
+            let net = Faulty::new(MemoryNetwork::new(clock.clone()), consultation, ProcessIdentity::new("client"));
+            let mut listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+            let mut client = net.dial(&listener.local_addr(), WITHIN).await.unwrap();
+            let mut server = listener.accept().await.unwrap();
+            let start = clock.now();
+            assert_eq!(client.write(&[]).await.unwrap(), 0);
+            assert_eq!(clock.now(), start);
+            assert_eq!(client.write(b"frame").await.unwrap_err().kind(), std::io::ErrorKind::ConnectionReset);
+            assert_eq!(clock.now() - start, delay);
+            assert_eq!(client.flush().await.unwrap_err().kind(), std::io::ErrorKind::ConnectionReset);
+            drop(client);
+            assert_eq!(server.read(&mut [0; 1]).await.unwrap(), 0);
+        });
+        let writes: Vec<_> = det.trace().into_iter()
+            .filter(|entry| entry.operation == "write")
+            .map(|entry| entry.outcome)
+            .collect();
+        assert_eq!(writes, [TraceOutcome::Delay(delay), TraceOutcome::Sever]);
+    }
+
+    #[test]
     fn accept_fault_backs_off_before_accepting_again() {
         let plan = FaultPlan::empty().with_stream_rule(StreamRule {
             process: None,

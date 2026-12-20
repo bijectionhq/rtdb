@@ -1,6 +1,11 @@
 //! Network transport port (`Network`), real [`TcpNetwork`], in-memory [`MemoryNetwork`] running the
 //! same rustls mTLS over duplex streams, deterministic stream decorator [`faulty::Faulty`], and
 //! reusable [`contract`] suite (Pass O §2, §3.2, N5).
+//!
+//! A [`NetStream`] is the byte-stream seam (`logkeeper_net::WireStream`) every RTDB protocol codec and
+//! session takes: pgwire, gRPC and Flight SQL, cell ingress, health. Sockets are the leaves of
+//! [`TcpNetwork`]; [`faulty::Faulty`] drops the one deterministic pipe (`logkeeper_net::SimWire`) under
+//! every stream it accepts or dials.
 
 pub mod errors;
 pub mod contract;
@@ -23,6 +28,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use logkeeper_net::WireStream;
 use rtdb_crypto::ConnectionProof;
 use logkeeper_contract::effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
@@ -136,9 +142,6 @@ impl FromStr for NetAddress {
     }
 }
 
-/// Byte I/O erased inside a network stream.
-trait TransportStream: AsyncRead + AsyncWrite + Send + Unpin {}
-impl<T: AsyncRead + AsyncWrite + Send + Unpin> TransportStream for T {}
 
 struct TlsFacts {
     chain: Option<Vec<CertificateDer<'static>>>,
@@ -148,7 +151,7 @@ struct TlsFacts {
 
 /// A connected bidirectional stream returned by [`Network::dial`] or [`BoundListener::accept`].
 pub struct NetStream {
-    inner: Box<dyn TransportStream>,
+    inner: Box<dyn WireStream>,
     peer: NetAddress,
     monotonic: Arc<dyn Monotonic>,
     tls: Option<TlsFacts>,
@@ -208,7 +211,7 @@ fn peer_expired_io() -> io::Error {
 
 impl NetStream {
     pub fn plain(
-        inner: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
+        inner: impl WireStream,
         peer: NetAddress,
         monotonic: Arc<dyn Monotonic>,
     ) -> Self {
