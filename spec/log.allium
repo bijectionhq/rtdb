@@ -503,7 +503,11 @@ rule UnknownAppendResealsInPlace {
     -- R87 SL′ and Logkeeper API-v1 §5.3–§5.4: an unknown append and a loss of authority are separate observations.
     -- When the live path does not resume the writer (UnknownAppendSettlesLive), it recovers a final end by resealing under the same RTDB epoch.
     -- A transient refusal pauses the recovery with bounded exponential backoff, and a spent retry returns the transient refusal without deposing the writer.
-    -- The segments a recovery without the capability sealed onward stay with the seat until one is installed, so a cancelled or spent recovery leaves them in the installed tail.
+    -- Before submission, an unpolled send, cancellation at the authority check and a definite refusal create no claim.
+    -- Once the send returns a pending append, cancellation retains its expectation on the sending stand.
+    -- After reseal the seat records the fresh successor before awaiting any packet read, authority check or registration.
+    -- On retry the observed genesis must equal the retained tip or extend it directly, even after repeated cancellations.
+    -- The first authenticated cut supplies the returned end and the entire path moves to the tail on publication.
     -- A seal which loses to a different authority deposes the writer.
     -- No RTDB append is used to establish the recovered end.
     -- The sending stand keeps every distinct unknown claim's request identity: its pre-reply AppendExpectation on that segment (`Stand::mark_unknown_claim`, `Stand::retained_claims`).
@@ -703,7 +707,8 @@ rule HeldSeatAnswersOnlyForItsTenure {
     -- Post-open admission failures in `open_writer_with_grant` (`hold_family_closure`, `due_report`, or initial report delivery) withdraw and unseat the writer cleanly.
     -- Capability-less append recovery (`Seat::recover_append`) verifies matching pool, database, writer, writer node, epoch, and continuous `Predecessor::Segment` lineage before sealing onward, fencing and refusing `HeadMoved` on a changed branch.
     -- Both `Seat::roll` and `Seat::recover_append` check `fence_seen` before checking whether the seat already rolled past `from`, derive an already-rolled segment's recovered end strictly from an authentic owned successor naming `from` in `Predecessor::Segment` (`Stand::rolled_end -> Option<Lsn>`), and return explicit `Unknown(Append)` if an owned predecessor's certifying successor was evicted or `Fenced` if `from` is unrelated, never silently falling back to the current segment's base.
-    -- `Seat::install_rolled` verifies continuous `Predecessor::Segment` lineage and matching database, writer, and writer node from the current stand through any intervening segments to the fresh segment before installing.
+    -- InstalledCut validates the bound predecessor chain and Seat::install_rolled requires the same database, writer and writer node throughout.
+    -- An unbound roll checks its single direct predecessor before registration.
     -- Every verified append observation is minted strictly by the sending `SeatedLog` (`VerifiedGroupObservation`, `SeatedPending`), binding `DatabaseLog`, `WitnessedTime`, sending `Seat`, and sending `Stand` at claim time, checking `VerifiedAppend` identity and span, and classifying `ObservedAuthority::{CurrentActive, RolledPredecessor, HistoricalOnly}` so a genuine late verified reply across a roll or takeover explains its originating committed prefix without granting current authority or extending a successor or fenced head lease.
     -- `Landed` is a sealed prefix state machine (`Open`, `DefiniteInitialRefusal`, `Stopped`) over contiguous origin-bound `VerifiedPrefix` groups: once stopped or refused, no later verified group can enter the prefix or fill an unresolved hole, a trailing unknown or verified reply behind a definite initial refusal upgrades to `Unknown` and marks the sending stand unknown, and dropping an unsettled `SegmentPending` or unobserved non-initial-definite `CompletedAppend` marks the sending stand unknown immediately.
     -- Each pending group takes its end, signed answers and clock fault tolerance from one VerifiedAppend.

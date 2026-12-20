@@ -19,6 +19,13 @@ The seat still needs authenticated packet settlement against the sending segment
 `settlement_agrees` accepts its exclusion only for an uncertain claim.
 A live resumption has a separately observed frontier and must check coverage again.
 An inaccessible packet leaves the opening unresolved, even if a replacement already covers its position.
+The passive seat records each installed successor under the exclusive capability guard before any packet, authority or registration await.
+A cancelled roll can leave the original stand without a capability.
+A retry compares the observed genesis with the retained tip and accepts only that tip or its direct continuation.
+The next writer authenticates the whole path through `InstalledCut::from_writer`.
+Its first cut supplies both packet settlement and the returned end.
+Only publication transfers those edges to the stand tail and clears the pending path.
+This custody lasts for the seat lifetime and cannot replace a missing head or authenticate a skipped edge.
 
 A seated log can prepare a verified interval without advancing the shared keeper clock.
 Each stand owns a witness monitor that runs on the callers’ tasks.

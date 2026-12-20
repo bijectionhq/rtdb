@@ -258,7 +258,8 @@ theorem page_record_committed [DecidableEq K]
 
 /-- The original writer may have disappeared before delivering any reply.
 An actual successor installation and original keeper responses suffice for
-replay at the derived offset. Without packet readback recovery still waits. -/
+replay at the derived offset. Every retry retains the same seal and exact
+first successor genesis. Without packet readback recovery still waits. -/
 theorem Timeline.campaign_page (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j S T r first last : Nat} (later : i ≤ j)
     {source : Sys Nat W R X} (prior : Prefix H d0 key source)
@@ -272,6 +273,7 @@ theorem Timeline.campaign_page (line : Timeline H d0 key states)
       _root_.Logkeeper.QuorumDurability.originalThrough S last (source.resp r k))) :
     ∃ (sr : SealRec Nat) (next : Genesis Nat W), (states i).sealed S = some sr ∧ (states i).gen T = some next ∧
       next.base = sr.E + 1 ∧ last ≤ sr.E ∧
+      (∀ k, i ≤ k → (states k).sealed S = some sr ∧ (states k).gen T = some next) ∧
       Settle.releases sr.E (first, last, Settle.readVerdict none, none) = false ∧
       (∀ own, _root_.Logkeeper.Settlement.Append.settle
         (.installed (.read sr.E first last own)) = .admitted ↔ own = true) ∧
@@ -282,7 +284,11 @@ theorem Timeline.campaign_page (line : Timeline H d0 key states)
   obtain ⟨sr, next, sealed, named, _, _, start, covered, kept, _, settles⟩ :=
     _root_.Logkeeper.QuorumDurability.campaign inj prior.rooted
       install (line.interval later) before fresh after gen base span votes
-  refine ⟨sr, next, sealed, named, start, covered, rfl, settles, ?_⟩
+  refine ⟨sr, next, sealed, named, start, covered, ?_, rfl, settles, ?_⟩
+  · intro k retry
+    have path := (line.interval retry).steps
+    exact ⟨_root_.Logkeeper.Ideal.Export.steps_keeps_seal inj
+      (line.prefixAt i).rooted.syncTrace.reachable path sealed, path.keeps_genesis named⟩
   intro page p lo hi startPage endPage
   have inside : p - page.after - 1 < page.records.length := by omega
   have read := (page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable
@@ -899,9 +905,9 @@ theorem interval_open {State : Type} (cut : Nat) (images : List Nat)
       simp [WalNamespace.recover, WalNamespace.seal, generation, count, read]
     simp [Receipt.reopen_active, finalScan]
 
-/-- One local change for a verified packet, with the original association supplied
-by the accepted-change decoder. The positional reader derives the association
-on disk. Refusal to open remains possible. Replacement covers the whole
+/-- The claimant supplies the original Accepted event through the decoder.
+Its queue push determines the change at the recovered ordinal even when
+the waiter never ran or the queue subsequently failed. Refusal to open remains possible. Replacement covers the whole
 acknowledged packet even if delivery was lost, without releasing its callback. -/
 theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
@@ -911,24 +917,24 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
       (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
     (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
     {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim)
-    {State : Type} {q : Queue} (reach : Reach q) (f : WalNamespace.Segment State)
+    {State : Type} {q : Queue} (f : WalNamespace.Segment State)
     (cut : Nat) (images : List Nat) (files : List (WalNamespace.Segment State))
-    {priorTickets initialEnd n : Nat} {body : Bodies} {prior : List Nat}
+    {priorTickets initialEnd n : Nat} {sentBody : List UInt8} {prior : List Nat}
+    (ordered : Receipt.Ordered fact.seg sentBody (priorTickets + n) q)
     (earlier : Frames (_root_.Logkeeper.WalPrefix.readTicket f.codec f.old) 24 prior initialEnd)
-    (extent : frameEnd initialEnd body (q.durable - priorTickets) ≤ f.codec.extent)
-    (encode : AssignedGroups q priorTickets q.durable initialEnd body f.codec f.old)
-    (power : PowerLoss f.old f.disk (frameEnd initialEnd body (q.durable - priorTickets)))
-    (reply : _root_.Logkeeper.Keeper.GroupCommit.waitForTicket q.durable
-      (priorTickets + n + 1) q.failed = .reply)
+    (extent : frameEnd initialEnd (Receipt.bodies q priorTickets) (q.durable - priorTickets) ≤ f.codec.extent)
+    (writes : Receipt.Writes q priorTickets initialEnd f.codec f.old)
+    (power : PowerLoss f.old f.disk (frameEnd initialEnd (Receipt.bodies q priorTickets) (q.durable - priorTickets)))
+    (released : priorTickets + n + 1 ≤ q.durable)
     (accepted : List UInt8 → List (Nat × BatchSeal D))
-    (sent : (fact.seg, batch) ∈ accepted (body (n+1))) :
+    (sent : (fact.seg, batch) ∈ accepted sentBody) :
     let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
     let scan := WalNamespace.openInterval cut images (files ++ [f])
     let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true (prior.length + n)
     (∀ bytes, opened = some (some bytes) → (fact.seg, batch) ∈ accepted bytes) ∧
-    Receipt.reload true none (body (n+1)) x opened =
+    Receipt.reload true none sentBody x opened =
       scan.map (fun _ => some (Receipt.read true x)) ∧
-    (∀ recovered, Receipt.reload true none (body (n+1)) x opened = some (some recovered) →
+    (∀ recovered, Receipt.reload true none sentBody x opened = some (some recovered) →
       recovered = Receipt.read true x ∧
       ∀ end_ epoch, Settle.retainedRelease true true epoch epoch end_
         recovered.atPos recovered.lastPos (.decided .excluded) (some end_) = false) ∧
@@ -941,17 +947,16 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
   let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
   let scan := WalNamespace.openInterval cut images (files ++ [f])
   let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true (prior.length + n)
-  have bound := ((_root_.Logkeeper.Keeper.GroupCommit.reply_iff_release
-    (reach_inv reach).durable_le).mp reply).2.2.1
-  have exactBody := Receipt.released_body reach f earlier extent encode power (n := n) (by omega)
-  have physical : opened = scan.map (fun _ => some (body (n+1))) := by
+  have exactBody := (Receipt.ticket_reload (expected := cut + 1 + files.length)
+    f ordered earlier extent writes power released false x).2.1
+  have physical : opened = scan.map (fun _ => some sentBody) := by
     have atEnd := interval_open cut images files f (prior.length + n)
     rw [exactBody] at atEnd
     exact atEnd
-  have ticket : Receipt.reload true none (body (n+1)) x opened =
+  have ticket : Receipt.reload true none sentBody x opened =
       scan.map (fun _ => some (Receipt.read true x)) := by
     rw [Receipt.reload_completion, physical]
-    cases scan <;> simp [_root_.Logkeeper.Catalog.Factors.publish]
+    cases scan <;> simp [Receipt.publication, _root_.Logkeeper.Catalog.Factors.publish]
   refine ⟨?_, ticket, ?_, line.replacement_claim inj le ev segOf guardAt won⟩
   · intro bytes found
     change opened = some (some bytes) at found
@@ -960,7 +965,7 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     subst bytes
     exact sent
   · intro recovered found
-    change Receipt.reload true none (body (n+1)) x opened = some (some recovered) at found
+    change Receipt.reload true none sentBody x opened = some (some recovered) at found
     rw [ticket] at found
     cases h : scan <;> simp [h] at found
     refine ⟨found.symm, ?_⟩
