@@ -371,6 +371,11 @@ entity LogTier {
 -- The installed successor's verified quorum fence binds the end and the full ciphertext chain.
 -- Recovery shipping publishes the manifest only after every chain-checked chunk is durable.
 -- Recovery shipping checks both segment and successor geneses under the verifier's replication policy, and classifies keeper read refusals (PlainRootMismatch as Corrupted, quorum NotInScope, quorum Punctured, minimum Trimmed base, quorum NotFound) without masking them as Unreachable.
+-- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
+-- Its selected annex commits the predecessor and the immutable incident in the same End that retains the fenced checkpoint and last genesis.
+-- A shorter prefix, missing held seal or other chain cannot authorize that transition.
+-- An unnamed older extent stays unresolved even when a checked successor names a deletable key.
+-- Terminal deletion and reconciliation both require a fresh regional tombstone for that database and segment before issuing an acknowledgement.
 -- The admitted drop journal settles the regional history copy and the regional key tombstones before recording settlement.
 -- Only a settled journal entry for the exact fenced extent is terminal retirement for the shipper.
 -- An unfinished shipment or covered drop leaves that segment owed while other eligible segments can proceed.

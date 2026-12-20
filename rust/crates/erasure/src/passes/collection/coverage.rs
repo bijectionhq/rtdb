@@ -88,6 +88,20 @@ impl StoredGenerations {
         self.certified.project(after, end.max(self.sealed_through))
     }
 
+    /// A checked contiguous terminal segment supplies only [first, end].
+    /// Even a completely opened tail cannot fill an earlier archive gap,
+    /// explain evidence past the selected cut, or publish a catalog.
+    pub(super) fn through_held_end(&self, first: u64, end: u64) -> Coverage {
+        if first == 0 || first > end || self.sealed_through > end
+            || self.newest_root.is_some_and(|root| root > end)
+            || self.certified_before_first_gap.is_some() || self.stored() != Coverage::Known
+        {
+            return Coverage::Unknown;
+        }
+        let prefix = self.certified.certified_prefix;
+        self.certified.project(prefix, prefix.max(first - 1))
+    }
+
     /// Coverage of a declared loss's range. With checked loss evidence naming the `durable` point, only the
     /// generations through it must be certified: those above it, up to the volatile `end`, will never be, and the
     /// checked loss evidence itself certifies them dead (Known-unreachable). Without that evidence the whole range

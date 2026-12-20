@@ -59,19 +59,24 @@ fn loss_outcome(database: Db, successor: Db, end_position: u64, born: super::Bor
 impl LifecycleActs {
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
     /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
-    /// database is dropped only in [`DropScope::EvenQuarantined`].
+    /// database is dropped only in [`DropScope::Quarantined`].
     pub async fn drop_database(&self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
-            let outcome = self.drop_outcome(db, name, version, end_position).await?;
             let evidence = self.heads.selected_drop(db, version).await?;
+            if matches!(scope, DropScope::Quarantined { .. })
+                && !matches!(&evidence, DropEvidence::Named { scope: selected, .. } if *selected == scope)
+            {
+                return Err(quarantined(db));
+            }
+            let outcome = Self::drop_outcome(db, name, &evidence, end_position)?;
             self.finish_standing_seal_locked(&tenancy, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
             return Ok(outcome);
         }
-        if current.is_quarantined() && scope == DropScope::Ordinary {
+        if scope != DropScope::observed(version, &current) {
             return Err(quarantined(db));
         }
         self.retain_completed_resume(db, &current).await?;
@@ -89,17 +94,17 @@ impl LifecycleActs {
             version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
         );
         match self.execute_seal_plan_locked(db, &tenancy, plan, Vec::new()).await? {
-            SealOutcome::Sealed { version, lsn, .. } => self.drop_outcome(db, name, version, lsn).await,
+            SealOutcome::Sealed { version, lsn, .. } => Self::drop_outcome(db, name, &self.heads.selected_drop(db, version).await?, lsn),
             SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
         }
     }
 
-    async fn drop_outcome(&self, db: Db, name: &DatabaseName, version: u64, end_position: u64) -> Result<LifecycleOutcome> {
-        let DropEvidence::Named { name: original, record, .. } = self.heads.selected_drop(db, version).await? else {
+    fn drop_outcome(db: Db, name: &DatabaseName, evidence: &DropEvidence, end_position: u64) -> Result<LifecycleOutcome> {
+        let DropEvidence::Named { name: original, record, .. } = evidence else {
             return Err(ended(db));
         };
-        if &original != name { return Err(ended(db)); }
-        Ok(LifecycleOutcome::Dropped { database: db, end_position, record })
+        if original != name { return Err(ended(db)); }
+        Ok(LifecycleOutcome::Dropped { database: db, end_position, record: record.clone() })
     }
 
     /// Verifies the terminal seal and stages its evidence at the exact head version its End compares.

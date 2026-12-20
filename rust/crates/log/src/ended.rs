@@ -33,6 +33,8 @@ pub struct LogEnded {
     end: Lsn,
     kind: EndKind,
     retain_until: Option<Timestamp>,
+    /// First generation opened in this pass, through the immutable terminal cut.
+    certified_from: Option<Lsn>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,11 +51,11 @@ impl LogEnded {
     pub fn checked(db: Uuid, witness: EndWitness<'_>) -> Result<Self> {
         match witness {
             EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }) if memo.is_empty() => {
-                Ok(Self { db, end: *end, kind: EndKind::Dropped, retain_until: None })
+                Ok(Self { db, end: *end, kind: EndKind::Dropped, certified_from: None, retain_until: None })
             }
             EndWitness::Terminal { head: head @ Head::End { end, .. }, dropped }
                 if dropped.decision().matches_head(head) => {
-                    Ok(Self { db, end: *end, kind: EndKind::Dropped, retain_until: dropped.retain_until() })
+                    Ok(Self { db, end: *end, kind: EndKind::Dropped, certified_from: None, retain_until: dropped.retain_until() })
                 }
             _ => Err(not_ended(db)),
         }
@@ -76,7 +78,7 @@ impl LogEnded {
     pub fn retired_unborn(request: &RetireUnborn, receipt: &UnbornFenceReceipt) -> Result<Self> {
         let db = crate::log_address::database(&request.child);
         if *receipt != request.receipt() { return Err(not_ended(db)); }
-        Ok(Self { db, end: Lsn(0), kind: EndKind::Unborn, retain_until: None })
+        Ok(Self { db, end: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
     }
 
     /// Constructs an unborn disposal witness from an authenticated head-slot [`UnbornFenceReceipt`]
@@ -84,7 +86,7 @@ impl LogEnded {
     pub fn from_unborn_receipt(db: &logkeeper_contract::DbRef, receipt: &UnbornFenceReceipt) -> Result<Self> {
         let id = crate::log_address::database(db);
         if !receipt.child.same_database(db) { return Err(not_ended(id)); }
-        Ok(Self { db: id, end: Lsn(0), kind: EndKind::Unborn, retain_until: None })
+        Ok(Self { db: id, end: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
     }
 
     pub fn unsealed_fork(db: Uuid, head: &Head, inherited: Lsn) -> Result<Self> {
@@ -92,6 +94,47 @@ impl LogEnded {
         if ended.end != inherited { return Err(not_ended(db)); }
         Ok(Self { kind: EndKind::UnsealedFork, ..ended })
     }
+
+    /// Open every batch of the selected last segment without executing any frame.
+    /// No earlier segment or catalog publication is certified by this walk.
+    pub async fn certify_held_tail(
+        mut self, log: &crate::DatabaseLog, head: &logkeeper_contract::Versioned<Head>, held: &logkeeper_contract::BatchSeal,
+    ) -> Result<Self> {
+        let invalid = || crate::log_error(logkeeper_contract::Refusal::InvalidBasis);
+        if self.db != log.database() || self.kind != EndKind::Dropped || self.end != held.last
+            || head.pool != log.db.pool || !head.value.matches_held_terminal(&log.db, held)
+            || log.head().await.map_err(crate::log_error)? != *head
+        {
+            return Err(invalid());
+        }
+        log.check_head(&head.value).map_err(crate::log_error)?;
+        let Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } = &head.value
+            else { return Err(invalid()); };
+        let segment = logkeeper_contract::SegmentRef::new((**last).clone());
+        let mut through = last.predecessor_end();
+        let mut chain = logkeeper_contract::chain_base(segment.id);
+        while through < self.end {
+            let at = Lsn(through.0 + 1);
+            let batch = log.retained_frame_batch(&segment, at, Some(self.end)).await?
+                .into_option_or_loss()?.ok_or_else(|| crate::log_error(logkeeper_contract::Refusal::Busy))?;
+            let seal = batch.witness.seal.ok_or_else(invalid)?;
+            if batch.witness.genesis != segment.genesis || seal.previous_last != through || seal.previous != chain
+                || seal.last <= through || seal.last > self.end || seal.last.0 - through.0 != batch.frames.len() as u64
+                || (seal.last == self.end && !seal.reseals(held))
+            {
+                return Err(invalid());
+            }
+            for (offset, frame) in batch.frames.iter().enumerate() {
+                frame.verify(&batch.witness, Lsn(at.0 + offset as u64))?;
+            }
+            (through, chain) = (seal.last, seal.chain);
+        }
+        if through != self.end || chain != held.chain { return Err(invalid()); }
+        self.certified_from = Some(last.base);
+        Ok(self)
+    }
+
+    pub fn certified_from(self) -> Option<Lsn> { self.certified_from }
 
     pub fn kind(self) -> EndKind { self.kind }
 

@@ -1510,7 +1510,13 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- The verified revision selects a fresh Hot CAS or an already installed direct continuation after reply loss.
     -- Any other revision at selection or a later roll before the clearance reread refuses even with identical standing.
     -- Clearance requires both the installed revision and the full verified standing.
-    -- Only a selected parked Drop with its retained root and matching predecessor opens disposal, never the recovery seal.
+    -- Clearance and a recovery roll alone never authorize disposal.
+    -- A parked Drop retains its root and binds its predecessor.
+    -- A quarantined operator Drop fixes the observed revision and incident digest in its authenticated plan.
+    -- From Hot it opens that database's immutable evidence and requires the current genesis and exact held batch corroborated by keepers.
+    -- The empty-memo End selects the incident bytes and original Drop in its exact predecessor CAS without seating, parking or replay.
+    -- Reopen the incident from the selected last genesis, database, held and sent bytes and require the signed terminal fence at that held chain.
+    -- An absent reply supplies no outcome and a replacement incident cannot consume the old order.
     -- A replacement incident at the same position requires its own verification.
     -- Logkeeper returns the exact supplied seal on corroboration, and its last position alone supplies the verified bound.
     when: QuarantineCleared(db)

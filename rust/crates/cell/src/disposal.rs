@@ -19,6 +19,19 @@ pub(crate) struct DisposalRunner {
     databases: Arc<dyn WriterDatabases>,
 }
 
+/// Only the winning publication admits a fresh walk. A timer may race
+/// the post-seal write, including after a lost End reply.
+pub(crate) async fn published_held_tail(
+    records: &rtdb_cell_records::records::ControlRecords, pool: &Pool,
+    selected: &rtdb_cell_records::records::DropRecord, ended: LogEnded, log: &rtdb_log::DatabaseLog,
+    head: &Versioned<Head>, batch: &logkeeper_contract::BatchSeal,
+) -> Result<Option<LogEnded>> {
+    if records.dropped(pool, Db(ended.db())).await?.as_ref() != Some(selected) {
+        return Ok(None);
+    }
+    ended.certify_held_tail(log, head, batch).await.map(Some)
+}
+
 impl DisposalRunner {
     pub(crate) fn new(
         wall: Arc<dyn WallClock>, cell: Cell, pool: Pool, registers: DueStore,
@@ -38,15 +51,49 @@ impl DisposalRunner {
             if head.pool != log.db.pool || head.value.recorded() != ended.end() || !matches!(&head.value, Head::End { .. }) {
                 return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL, "The selected disposal head changed"));
             }
+            let mut selected_incident = None;
             if matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
                 let scope = log.scoped_heads.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
                     rtdb_cell_records::errors::REGISTER_DISPOSAL, "The selected Drop envelope is unavailable",
                 ))?;
                 let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
                     .await.map_err(log_error)?;
-                crate::lifecycle::pool_heads::decode_drop_envelope(db, &head, &bytes)?;
+                let (selected, held) = crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, &head, &bytes)?;
+                if let Some(batch) = held {
+                    let crate::lifecycle::acts::DropEvidence::Named {
+                        record, scope: crate::lifecycle::desk::DropScope::Quarantined { evidence_digest, .. }, ..
+                    } = selected else {
+                        return Err(log_error(logkeeper_contract::Refusal::InvalidBasis));
+                    };
+                    selected_incident = Some(evidence_digest);
+                    let opener = self.databases.opener();
+                    let store = opener.store();
+                    let ledger = rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref());
+                    // Final retirement precedes the sweep. After it lands the
+                    // same segment may already have lost its key on retry.
+                    if !ledger.has_final_retirement(db.0).await? && !ledger.disposal_admitted(db.0).await? {
+                        let Some(checked) = published_held_tail(
+                            &self.registers.control_records(), &self.pool, &record, ended, &log, &head, &batch,
+                        ).await? else {
+                            self.page_unfinished_drop(db.0).await;
+                            return Ok(Some(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));
+                        };
+                        ended = checked;
+                    }
+                }
             } else {
                 log.require_end_envelope(&head).await.map_err(log_error)?;
+            }
+            if matches!(&head.value, Head::End { root: None, .. })
+                && let Some(active) = self.registers.control_records().quarantine(&self.cell, db).await?.filter(|q| q.active())
+            {
+                let incident = rtdb_cell_records::records::QuarantineEvidenceRecord {
+                    database: db, genesis: active.genesis, held: active.held, sent: active.sent,
+                };
+                if selected_incident != Some(incident.digest()) {
+                    self.page_unfinished_drop(db.0).await;
+                    return Ok(Some(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));
+                }
             }
             if ended.kind() == rtdb_log::ended::EndKind::Dropped
                 && matches!(
@@ -70,12 +117,6 @@ impl DisposalRunner {
                 {
                     ended = LogEnded::unsealed_fork(db.0, &head.value, ended.end())?;
                 }
-            }
-            if self.registers.control_records().quarantine(&self.cell, db).await?.is_some_and(|record| record.active())
-                && matches!(head.value, Head::End { root: None, .. })
-            {
-                self.page_unfinished_drop(db.0).await;
-                return Ok(Some(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));
             }
         }
         let step = self.dispose_step(ended).await;
@@ -338,7 +379,7 @@ impl DatabaseHeads for HeadRegisters {
                 return Err(unreadable(format!("{db}'s selected Drop envelope is unavailable")));
             };
             let bytes = rtdb_log::scoped_head::checked_control_body(bytes, control).map_err(log_error)?;
-            crate::lifecycle::pool_heads::decode_drop_envelope(db, &head, &bytes)?;
+            crate::lifecycle::pool_heads::decode_drop_envelope(&address, &head, &bytes)?;
         }
         Ok(Some(ObservedHead::Head(head)))
     }

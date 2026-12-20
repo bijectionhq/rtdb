@@ -127,7 +127,17 @@ impl AccessAuthorizer for AllowAuthorized {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DropScope {
     Ordinary,
-    EvenQuarantined,
+    Quarantined { version: u64, evidence_digest: [u8; 32] },
+}
+
+impl DropScope {
+    pub(crate) fn observed(version: u64, standing: &rtdb_cell_records::standing::Standing) -> Self {
+        match standing {
+            rtdb_cell_records::standing::Standing::Live { quarantine: Some(mark), .. } =>
+                Self::Quarantined { version, evidence_digest: mark.evidence_digest },
+            _ => Self::Ordinary,
+        }
+    }
 }
 
 /// Typed request admitted by [`LifecycleDesk`].
@@ -674,7 +684,7 @@ impl LifecycleAct {
                 | Self::Create { .. }
                 | Self::ClearQuarantine { .. }
                 | Self::DeclareLost { .. }
-                | Self::Drop { scope: DropScope::EvenQuarantined, .. }
+                | Self::Drop { scope: DropScope::Quarantined { .. }, .. }
                 | Self::MovePool { .. }
                 | Self::Adopt { .. }
                 | Self::MarkMoved { .. }

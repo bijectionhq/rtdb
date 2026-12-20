@@ -175,7 +175,8 @@ async fn segment_shipping_checks_the_fence_and_preserves_exact_ciphertext() {
 #[tokio::test]
 async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() {
     let fixture = ClosedFixture::new();
-    let keeper = KeeperCell::new(std::time::Duration::from_millis(100), Arc::new(MemorySegmentKeys::new())).unwrap();
+    let home = Arc::new(MemorySegmentKeys::new());
+    let keeper = KeeperCell::new(std::time::Duration::from_millis(100), home.clone()).unwrap();
     let archive = Arc::new(Archive(MemoryRegisters::new()));
     let shipper = fixture.shipper(archive.clone(), fixture.records.clone());
     shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
@@ -192,6 +193,10 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     let unrelated = SegmentKeys::new(&other.db, segment).manifest().unwrap();
 
     assert!(other.reconcile_segment_drop(segment).await.is_none());
+    assert!(log.reconcile_segment_drop(segment).await.is_none());
+    home.mark_unsettled_retirement(&log.db, segment);
+    assert!(log.reconcile_segment_drop(segment).await.is_none());
+    logkeeper_contract::SegmentKeys::delete(home.as_ref(), &log.db, segment).await.unwrap();
     let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap();
     let refusal = other.retire_segment_recovery(acknowledgement, base, end).await.unwrap_err();
     assert_eq!(refusal.code, crate::log_error(Refusal::InvalidBasis).code);

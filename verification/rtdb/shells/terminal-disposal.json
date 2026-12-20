@@ -36,7 +36,7 @@
         "rust/crates/log/src/ended.rs"
       ],
       "require": {
-        "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped, retain_until: None \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: head @ Head::End \\{ end, \\.\\. \\}, dropped \\}\\s*if dropped\\.decision\\(\\)\\.matches_head\\(head\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped, retain_until: dropped\\.retain_until\\(\\) \\}\\)\\s*\\}\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
+        "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped, certified_from: None, retain_until: None \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: head @ Head::End \\{ end, \\.\\. \\}, dropped \\}\\s*if dropped\\.decision\\(\\)\\.matches_head\\(head\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped, certified_from: None, retain_until: dropped\\.retain_until\\(\\) \\}\\)\\s*\\}\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
         "the witness comes from the same database's dropped register": "let dropped = registers\\.terminals\\(\\)\\.terminal_dropped\\(cell, Db\\(db\\)\\)\\.await\\?\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Self::checked\\(db, EndWitness::Terminal \\{ head, dropped: &dropped \\}\\)"
       }
     },
@@ -119,7 +119,7 @@
         "rust/crates/log/src/ended.rs"
       ],
       "require": {
-        "unborn disposal carries no hold": "pub fn retired_unborn\\([^\\n]*\\n\\s*let db = crate::log_address::database\\(&request\\.child\\);\\s*if \\*receipt != request\\.receipt\\(\\) \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ db, end: Lsn\\(0\\), kind: EndKind::Unborn, retain_until: None \\}\\)",
+        "unborn disposal carries no hold": "pub fn retired_unborn\\([^\\n]*\\n\\s*let db = crate::log_address::database\\(&request\\.child\\);\\s*if \\*receipt != request\\.receipt\\(\\) \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ db, end: Lsn\\(0\\), kind: EndKind::Unborn, certified_from: None, retain_until: None \\}\\)",
         "an unsealed fork can only inherit a plain drop without a hold": "pub fn unsealed_fork\\([^\\n]*\\n\\s*let ended = Self::checked\\(db, EndWitness::Drop\\(head\\)\\)\\?;\\s*if ended\\.end != inherited \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ kind: EndKind::UnsealedFork, \\.\\.ended \\}\\)"
       }
     },

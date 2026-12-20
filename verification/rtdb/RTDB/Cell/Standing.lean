@@ -269,6 +269,41 @@ example : clearAfterRoll (.live (.serving 0) (some ⟨1, some 10⟩)) (some 7)
 
 example (q : Standing) : clearAfterRoll q (some 7) (8, q) = none := by simp [clearAfterRoll]
 
+/-- The order fixes the observed revision and incident.
+The keeper-selected End supplies the successor revision, reopened digest and held position. -/
+def heldDrop (service : Service) (mark : Quarantine) (revision held : Nat)
+    (order : Nat × Nat) (selected : Option (Nat × Nat × Nat)) : Option (Outcome Refusal) :=
+  if order = (revision, mark.evidence) ∧ selected = some (revision + 1, mark.evidence, held) then
+    some (step (.live service (some mark)) (.finish (.dropped held)))
+  else none
+
+theorem held_drop_exact (service : Service) (mark : Quarantine) (revision held : Nat)
+    (order : Nat × Nat) (selected : Option (Nat × Nat × Nat)) (out : Outcome Refusal) :
+    heldDrop service mark revision held order selected = some out ↔
+      order = (revision, mark.evidence) ∧ selected = some (revision + 1, mark.evidence, held) ∧
+        out = .ok (.ended (.dropped held)) := by
+  unfold heldDrop
+  split
+  · rename_i h
+    constructor
+    · intro issued
+      exact ⟨h.1, h.2, (Option.some.inj issued).symm⟩
+    · rintro ⟨_, _, rfl⟩
+      rfl
+  · rename_i h
+    constructor
+    · intro issued
+      cases issued
+    · intro result
+      exact False.elim (h ⟨result.1, result.2.1⟩)
+
+theorem held_drop_without_selection (service : Service) (mark : Quarantine) (revision held : Nat)
+    (order : Nat × Nat) : heldDrop service mark revision held order none = none := by simp [heldDrop]
+
+example : heldDrop (.serving 0) ⟨2, none⟩ 7 10 (7, 1) (some (8, 2, 10)) = none := by decide
+example : heldDrop (.serving 0) ⟨1, none⟩ 7 10 (7, 1) (some (8, 1, 10)) =
+    some (.ok (.ended (.dropped 10))) := by decide
+
 /-- Only an operator clearance lifts a quarantine. -/
 theorem only_a_clearance_lifts_a_quarantine (service service' : Service) (mark : Quarantine) (event : Event)
     (h : liveStep service (some mark) event = .ok (.live service' none)) : event = .clearQuarantine := by

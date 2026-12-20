@@ -61,6 +61,19 @@ impl DisposalRead for Reader<'_, '_> {
         let records = CollectionRecords::new(store);
         let tombstones = records.tombstones(database).await?;
         let retirement = records.final_retirement(database).await?;
+        if let Ending::Terminal(ended) = self.ending {
+            let expected = match ended.kind() {
+                EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
+                EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
+                EndKind::Unborn => DisposalEnd::Unborn,
+            };
+            if ended.db() != database || retirement.as_ref().is_some_and(|r| r.ending != expected)
+                || tombstones.iter().any(|t| t.ending() != expected)
+            {
+                return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST,
+                    "The stored disposal admission differs from the selected ending"));
+            }
+        }
         // A writer announces itself before checking these storage fences. After a fence,
         // scan for the earlier attempts before sampling anything their last transfer can
         // change. An empty inventory sampled before a successful payment could be stale.
@@ -95,7 +108,13 @@ impl DisposalRead for Reader<'_, '_> {
         let coverage = match (&admission, self.ending) {
             (DisposalAdmission::Pending(_), Ending::Loss { lost, .. }) =>
                 generations.through_loss(lost.durable(), lost.end()),
-            (DisposalAdmission::Pending(ending), _) => generations.through_end(ending.end_position()),
+            (DisposalAdmission::Pending(ending), Ending::Terminal(ended)) => match ended.certified_from() {
+                Some(first) => generations.through_held_end(first.0, ending.end_position()),
+                None => generations.through_end(ending.end_position()),
+            },
+            (DisposalAdmission::Pending(_), Ending::Recorded) => return Err(Anomaly::from_code(
+                crate::errors::NOT_DISPOSED, "The database has no recorded ending",
+            )),
             (DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned { .. }, _) => generations.stored(),
         };
         let successor_rooted_or_ended = match self.ending {

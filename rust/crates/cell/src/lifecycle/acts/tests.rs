@@ -946,8 +946,16 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
     assert!(trace.events.lock().is_empty(), "a refused drop reports and seals nothing");
     assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), None);
 
+    for scope in [
+        DropScope::Quarantined { version: 3, evidence_digest: [9; 32] },
+        DropScope::Quarantined { version: 4, evidence_digest: [8; 32] },
+    ] {
+        assert!(acts.act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope }).await.is_err());
+        assert!(trace.events.lock().is_empty());
+    }
+    let scope = DropScope::Quarantined { version: 4, evidence_digest: [9; 32] };
     let dropped = acts
-        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::EvenQuarantined })
+        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope })
         .await
         .unwrap();
     assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });

@@ -1,10 +1,24 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell/src/disposal.rs"],
+      "require": {
+        "fresh held admission requires positive Drop publication before opening the tail": "(?s)fn published_held_tail.*?records.dropped[(]pool, Db[(]ended.db[(][)].*?!= Some[(]selected[)].*?return Ok[(]None[)].*?ended.certify_held_tail.*?decode_drop_envelope.*?if let Some[(]batch[)] = held.*?!ledger.has_final_retirement.*?!ledger.disposal_admitted.*?let Some[(]checked[)] = published_held_tail.*?return Ok[(]Some.*?ended = checked"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/ended.rs"],
+      "require": {
+        "held coverage advances from genesis only by contiguous authenticated batches": "(?s)fn certify_held_tail.*?matches_held_terminal.*?log.check_head.*?last.predecessor_end.*?chain_base.*?while through < self.end.*?retained_frame_batch.*?seal.previous_last != through.*?seal.previous != chain.*?seal.reseals[(]held[)].*?frame.verify.*?chain != held.chain.*?self.certified_from = Some[(]last.base[)]"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
+        "the exact observed incident chooses a bounded terminal seal": "(?s)async fn drop_selected\\(.*?self\\.expect\\(db, version\\)\\.await\\?.*?DropScope::observed\\(version, &committed\\.standing\\).*?if \\*scope != selected.*?read_quarantine_evidence\\(&self\\.cell, db, &evidence_digest\\).*?genesis\\.bytes\\(\\) != incident\\.genesis.*?recovery_bound\\(&segment, &batch\\).*?if verified != batch.*?PreparedTerminal::HeldDrop.*?Some\\(batch\\)",
+        "a rootless Drop reopens the incident against the last genesis and exact successor": "(?s)fn decode_drop_envelope\\(.*?HeldDrop.*?genesis: last\\.bytes\\(\\).*?\\*version != predecessor.*?predecessor\\.checked_add\\(1\\) != Some\\(head\\.version\\.0\\).*?incident\\.digest\\(\\) != \\*evidence_digest.*?matches_held_terminal\\(address, &batch\\)",
         "an annex-only standing write checks the suspension at its exact observed version": "(?s)pub async fn commit_standing\\(.*?let committed = self\\.expect\\(db, expected_version\\)\\.await\\?;(?:(?!compare_control_annex).)*?committed\\.standing\\.require_annex_preserves_suspension\\(next\\)\\?;(?:(?!compare_control_annex).)*?let control = next\\.encode\\(\\)\\?;(?:(?!compare_control_annex).)*?compare_control_annex\\(committed\\.head\\.clone\\(\\), control\\)\\.await"
       }
     },

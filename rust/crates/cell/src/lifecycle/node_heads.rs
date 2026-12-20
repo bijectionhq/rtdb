@@ -2,7 +2,7 @@
 //! [`Seats`] (Pass C §3.2, §4 `seam` row: "one injected storage port stays").
 //!
 //! Each [`SealOp`] goes to the half that owns it. A seal that ends or restores a head this node holds `Hot`
-//! parks it first through [`Seats`], then seals from the parked version, so an `End` or a restore always seals a
+//! parks it first through [`Seats`], then seals from the parked version, except for a held quarantine Drop which fences directly. A restore seals a
 //! `Cold` head; a `Standing` the seal carries is then committed by the annex CAS on the head it left.
 
 use std::sync::Arc;
@@ -115,7 +115,10 @@ impl HeadAuthority for NodeHeads {
             }
             SealOp::Drop { expected_version, standing, evidence } => {
                 self.seats.require_hold_drained(db).await?;
-                let version = if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
+                let version = if standing.is_quarantined() {
+                    // Park would replay the disputed history and replace the selected revision.
+                    expected_version
+                } else if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
                     self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.version.0
                 } else {
                     self.parked_version(db, expected_version).await?
@@ -123,7 +126,7 @@ impl HeadAuthority for NodeHeads {
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                 let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
-                self.heads.drop_parked(db, version, evidence).await
+                self.heads.drop_selected(db, version, evidence).await
             }
             SealOp::End { expected_version, decision } => {
                 self.seats.require_hold_drained(db).await?;

@@ -1055,7 +1055,8 @@ impl DatabaseLog {
         let port = self.segment_key_reconciliation.as_ref()?;
         match port.reconcile(self.db.db, segment).await {
             KeyTombstone::Pending => None,
-            KeyTombstone::Retired => Some(self.regional_segment_drop(segment)),
+            KeyTombstone::Retired => self.segment_key_state(&self.db, segment).await.is_tombstoned()
+                .then(|| self.regional_segment_drop(segment)),
         }
     }
 
@@ -1102,12 +1103,17 @@ impl DatabaseLog {
 
     /// Deletes the exact key proved local by the checked ending and its predecessor walk.
     pub async fn drop_terminal_segment(&self, segment: &TerminalSegment) -> Result<RegionalSegmentDrop> {
-        if segment.opened().is_some_and(|opened| !opened.db().same_database(&self.db)) {
+        if !segment.db().same_database(&self.db) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
         let id = segment.id();
+        // A lost delete acknowledgement can leave the journal pending. Reopen
+        // both regions before resending, and never settle on a local success.
+        if let Some(ack) = self.confirm_tombstoned_segment_drop(id).await? {
+            return Ok(ack);
+        }
         self.delete_segment_key(id).await?;
-        Ok(self.regional_segment_drop(id))
+        self.confirm_tombstoned_segment_drop(id).await?.ok_or_else(|| crate::log_error(Refusal::Busy))
     }
 
     /// Deletes at most [`MAX_TERMINAL_KEY_DELETES_PER_PASS`] keys of this ended log left in either
@@ -1807,6 +1813,17 @@ impl DatabaseLog {
 
     /// Selects terminal evidence at the exact predecessor through Logkeeper's sole seal entry.
     pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<Sealed> {
+        let envelope = self.prepare_terminal_at(version, next, evidence).await?;
+        self.heads.seal(envelope).await
+    }
+
+    /// The incident and the keeper fence must select one batch in the same End CAS.
+    pub async fn seal_held_terminal_at(&self, version: HeadVersion, held: BatchSeal, evidence: Bytes) -> WriteResult<Sealed> {
+        let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(held.last), evidence).await?;
+        self.heads.seal(envelope.recovering(held)).await
+    }
+
+    async fn prepare_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<SealEnvelope> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
         let observed = registers.read(&self.db, None).await?;
@@ -1824,7 +1841,7 @@ impl DatabaseLog {
         let control = registers.prepare_control(&self.db, ControlKind::Terminal, evidence)
             .await.map_err(crate::scoped_head::read_error)?;
         let prepared = self.prepare_seal_annex(annex, Some(control)).await?;
-        self.heads.seal(self.seal_envelope(version, next).with_annex(prepared)).await
+        Ok(self.seal_envelope(version, next).with_annex(prepared))
     }
 
     async fn prepare_seal_annex(&self, mut annex: HeadAnnex, control: Option<ControlDigest>) -> ReadResult<Bytes> {

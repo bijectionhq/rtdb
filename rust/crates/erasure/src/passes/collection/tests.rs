@@ -1231,6 +1231,21 @@ fn without_roots_the_stored_generations_start_at_the_first_pack() {
 }
 
 #[test]
+fn a_held_tail_covers_only_its_opened_interval() {
+    use super::coverage::StoredGenerations;
+    use rtdb_reclaim::Coverage;
+    let empty = StoredGenerations::from_evidence(None, 0, &[]);
+    assert_eq!(empty.through_end(9), Coverage::Unknown);
+    assert_eq!(empty.through_held_end(1, 9), Coverage::Known);
+    assert_eq!(empty.through_held_end(2, 9), Coverage::Unknown);
+    let prefix = StoredGenerations::from_evidence(None, 0, &[(1, 3)]);
+    assert_eq!(prefix.through_held_end(4, 9), Coverage::Known);
+    assert_eq!(prefix.through_held_end(5, 9), Coverage::Unknown);
+    assert_eq!(StoredGenerations::from_evidence(None, 0, &[(2, 3)]).through_held_end(4, 9), Coverage::Unknown);
+    assert_eq!(StoredGenerations::from_evidence(Some(10), 0, &[]).through_held_end(1, 9), Coverage::Unknown);
+}
+
+#[test]
 fn the_archive_compacts_its_retired_prefix_and_preserves_a_gap_above_it() {
     use super::coverage::StoredGenerations;
     use rtdb_reclaim::Coverage;

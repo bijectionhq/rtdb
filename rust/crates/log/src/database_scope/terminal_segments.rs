@@ -34,10 +34,14 @@ enum LocalLink {
     Opened(SegmentRef),
     /// No keeper answers for its genesis. Its checked successor still names the segment, which is all that deleting its
     /// key takes. What came before it is unknown.
-    Named { id: SegmentId, base: Lsn },
+    Named { db: DbRef, id: SegmentId, base: Lsn },
 }
 
 impl TerminalSegment {
+    pub(super) fn db(&self) -> &DbRef {
+        match &self.link { LocalLink::Opened(segment) => segment.db(), LocalLink::Named { db, .. } => db }
+    }
+
     pub fn id(&self) -> SegmentId {
         match &self.link { LocalLink::Opened(segment) => segment.id, LocalLink::Named { id, .. } => *id }
     }
@@ -94,9 +98,9 @@ impl DatabaseLog {
         while let Some(link) = segment {
             let current = match link {
                 LocalLink::Opened(current) => current,
-                LocalLink::Named { id, base } => {
+                LocalLink::Named { db, id, base } => {
                     if through.0.checked_add(1).is_none_or(|next| next < base.0) { return Err(Refusal::Corrupted); }
-                    local.push(TerminalSegment { link: LocalLink::Named { id, base }, end: through });
+                    local.push(TerminalSegment { link: LocalLink::Named { db, id, base }, end: through });
                     break;
                 }
             };
@@ -111,7 +115,7 @@ impl DatabaseLog {
                     let older = match self.segments.genesis(current.db(), *id, members).await {
                         Ok(older) if older.id == *id && older.genesis.base == *base && older.members() == members.as_slice() => LocalLink::Opened(older),
                         Ok(_) => return Err(Refusal::Corrupted),
-                        Err(refusal) if undescribed(&refusal) => LocalLink::Named { id: *id, base: *base },
+                        Err(refusal) if undescribed(&refusal) => LocalLink::Named { db: current.db().clone(), id: *id, base: *base },
                         Err(error) => return Err(error),
                     };
                     (Some(older), *end)
@@ -131,7 +135,7 @@ impl DatabaseLog {
         match self.segments.genesis(&header.db, header.id(), &header.members).await {
             Ok(segment) if segment.genesis.header() == *header => Ok(LocalLink::Opened(segment)),
             Ok(_) => Err(Refusal::Corrupted),
-            Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named { id: header.id(), base: header.base }),
+            Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named { db: header.db.clone(), id: header.id(), base: header.base }),
             Err(error) => Err(error),
         }
     }

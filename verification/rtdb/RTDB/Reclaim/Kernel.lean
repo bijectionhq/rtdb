@@ -378,6 +378,39 @@ theorem project_known_iff (c : Certified) (after through : Nat) :
           rw [List.mem_range'_1] at hg
           exact hf g (by omega) (by omega)
 
+/-- A verified opening advances the cursor by exactly one position. -/
+def opensFrom (next : Nat) : List Nat → Option Nat
+  | [] => some next
+  | p :: rest => if p = next then opensFrom (next + 1) rest else none
+
+theorem opened_positions (opened : List Nat) (first stop g : Nat)
+    (walk : opensFrom first opened = some stop) (lo : first ≤ g) (hi : g < stop) : g ∈ opened := by
+  induction opened generalizing first with
+  | nil =>
+    simp [opensFrom] at walk
+    omega
+  | cons p rest ih =>
+    simp only [opensFrom] at walk
+    split at walk
+    · rename_i eq
+      by_cases here : g = p
+      · exact List.mem_cons.mpr (.inl here)
+      · exact List.mem_cons.mpr (.inr (ih (first + 1) walk (by omega)))
+    · cases walk
+
+/-- The checked tail only discharges its own interval.
+Every earlier generation above the compacted prefix still needs stored evidence. -/
+theorem held_tail_coverage (c : Certified) (first last : Nat) (opened : List Nat)
+    (walk : opensFrom first opened = some (last + 1))
+    (prior : project c c.certifiedPrefix (max c.certifiedPrefix (first - 1)) = .known)
+    (g : Nat) (lo : c.certifiedPrefix < g) (hi : g ≤ last) : c.frames g = true ∨ g ∈ opened := by
+  by_cases tail : first ≤ g
+  · exact .inr (opened_positions opened first (last + 1) g walk tail (by omega))
+  · exact .inl (((project_known_iff _ _ _).mp prior).2.2 g lo (le_max_of_le_right (by omega)))
+
+example : opensFrom 4 [4, 6] = none := by decide
+example : opensFrom 4 [4, 4, 5] = none := by decide
+
 theorem a_gap_projects_unknown {c : Certified} {after through g : Nat}
     (h1 : after < g) (h2 : g ≤ through) (gap : c.frames g = false) : project c after through = .unknown := by
   cases hp : project c after through with

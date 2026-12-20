@@ -1631,6 +1631,13 @@ impl ScopedHeadRegisters {
                 {
                     return Err(RegisterError::Lost);
                 }
+                if let Some(held) = envelope.and_then(SealEnvelope::recovery) {
+                    let (Head::Hot { genesis, .. }, Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. }) =
+                        (&current.head, &next.head) else { return Err(RegisterError::Lost); };
+                    if genesis != last.as_ref() || !next.head.matches_held_terminal(&current.db, held) {
+                        return Err(RegisterError::Lost);
+                    }
+                }
                 HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;
                 let annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
                 let control = annex.selected_control(crate::head_annex::ControlKind::Terminal)
@@ -1638,11 +1645,17 @@ impl ScopedHeadRegisters {
                 #[derive(serde::Deserialize)]
                 struct TerminalPredecessor {
                     predecessor: u64,
+                    held: Option<Vec<u8>>,
                 }
                 let evidence = self.open_control(&next.db, control).await?;
                 let selected: TerminalPredecessor = serde_json::from_slice(&evidence).map_err(|_| malformed())?;
                 if selected.predecessor != current.version.0 {
                     return Err(RegisterError::Lost);
+                }
+                match (selected.held, envelope.and_then(SealEnvelope::recovery)) {
+                    (None, None) => {}
+                    (Some(bytes), Some(batch)) if BatchSeal::decode(&bytes).as_ref() == Some(batch) => {}
+                    _ => return Err(RegisterError::Lost),
                 }
             }
             let birth = if let Some(prior) = prior.as_deref() {

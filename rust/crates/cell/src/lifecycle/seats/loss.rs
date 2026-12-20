@@ -71,7 +71,7 @@ impl Seats {
             order,
             segment,
         })?;
-        let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope).await?;
+        let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope, None).await?;
         self.release(db).await;
         match sealed {
             Ok(head) => {
