@@ -405,7 +405,7 @@ impl WriteView<'_> {
                     batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
                 }
                 let current_batch = batch.as_ref().expect("batch holding the record was read");
-                self.database.db_log.clone().with_replication(log.verifier.replication())
+                self.database.db_log
                     .puncture_frame(at, &record, segment, current_batch).await?;
                 next = rtdb_log::segment_log::next(at)?;
             }

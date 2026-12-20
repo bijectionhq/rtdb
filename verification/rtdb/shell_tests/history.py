@@ -1997,7 +1997,7 @@ class HistoryShellTests(ShellCase):
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
              "let sealed = payload.seal(&assigned, seal, &name)?;", "let sealed = self.seal(address, &payload).await?;"),
             ("segment puncture takes each original record with its batch",
-             'self.database.db_log.clone().with_replication(log.verifier.replication())\n                    .puncture_frame(at, &record, segment, current_batch).await?;', ""),
+             'self.database.db_log\n                    .puncture_frame(at, &record, segment, current_batch).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",
              "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?",
              "encode_padded_page(schema.as_ref(), &batch, metadata_length, body_length)?"),
@@ -2081,8 +2081,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture takes each original record with its batch",
-            "self.database.db_log.clone().with_replication(log.verifier.replication())\n                    .puncture_frame(at, &record, segment, current_batch).await?;",
-            ("if record.bytes.is_empty() { self.database.db_log.clone().with_replication(log.verifier.replication())\n                    .puncture_frame(at, &record, segment, current_batch).await?; }",),
+            "self.database.db_log\n                    .puncture_frame(at, &record, segment, current_batch).await?;",
+            ("if record.bytes.is_empty() { self.database.db_log\n                    .puncture_frame(at, &record, segment, current_batch).await?; }",),
         )
 
         self.check_rejected_replacements(

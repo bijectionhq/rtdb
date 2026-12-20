@@ -344,7 +344,7 @@ impl Forks<'_> {
         let (frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, frame)) => {
                 let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
-                let db_log = self.database.db_log.clone().with_replication(log.verifier.replication());
+                let db_log = &self.database.db_log;
                 let accepted = db_log.open_frame(at, frame, segment, &batch).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
                 let opening = db_log.open_restore_opening(at, frame, segment, &batch).await
@@ -663,7 +663,7 @@ impl Forks<'_> {
         let mut private = None;
         let (frame, accepted) = if let Some((segment, _, frame)) = &recovered {
             let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
-            let accepted = self.database.db_log.clone().with_replication(log.verifier.replication()).open_frame(at, frame, segment, &batch).await
+            let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
                 .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
             (frame.clone(), accepted)
         } else {
