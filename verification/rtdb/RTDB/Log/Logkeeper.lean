@@ -877,6 +877,28 @@ section Physical
 
 open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Ideal.WalRestart
 
+/-- The selected active file comes from the manifest-relative interval.
+No independent name, scan result or promise of a successful open is needed.
+The singleton projection is used only after all predecessor checks. -/
+theorem interval_open {State : Type} (cut : Nat) (images : List Nat)
+    (files : List (WalNamespace.Segment State)) (f : WalNamespace.Segment State) (index : Nat) :
+    let scan := WalNamespace.openInterval cut images (files ++ [f])
+    (scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true index) =
+      scan.map (fun _ => Receipt.bodyAt f.codec f.disk index 24) := by
+  dsimp only
+  cases h : WalNamespace.openInterval cut images (files ++ [f]) with
+  | none => rfl
+  | some notes =>
+    obtain ⟨prior, active, lastScan, eq, generation, read, _⟩ := WalNamespace.interval_repair h
+    have last : f = active := by
+      simpa [List.reverse_append] using congrArg
+        (fun xs : List (WalNamespace.Segment State) => xs.reverse.head?) eq
+    subst active
+    have count : files.length = prior.length := by simpa using congrArg List.length eq
+    have finalScan : WalNamespace.recover (cut + 1 + files.length) [f] = some lastScan.notes := by
+      simp [WalNamespace.recover, WalNamespace.seal, generation, count, read]
+    simp [Receipt.reopen_active, finalScan]
+
 /-- One local change for a verified packet, with the original association supplied
 by the accepted-change decoder. The positional reader derives the association
 on disk. Refusal to open remains possible. Replacement covers the whole
@@ -890,7 +912,8 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
     {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim)
     {State : Type} {q : Queue} (reach : Reach q) (f : WalNamespace.Segment State)
-    {priorTickets initialEnd n generation : Nat} {body : Bodies} {prior : List Nat}
+    (cut : Nat) (images : List Nat) (files : List (WalNamespace.Segment State))
+    {priorTickets initialEnd n : Nat} {body : Bodies} {prior : List Nat}
     (earlier : Frames (_root_.Logkeeper.WalPrefix.readTicket f.codec f.old) 24 prior initialEnd)
     (extent : frameEnd initialEnd body (q.durable - priorTickets) ≤ f.codec.extent)
     (encode : AssignedGroups q priorTickets q.durable initialEnd body f.codec f.old)
@@ -900,10 +923,11 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     (accepted : List UInt8 → List (Nat × BatchSeal D))
     (sent : (fact.seg, batch) ∈ accepted (body (n+1))) :
     let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
-    let opened := Receipt.reopen generation f true (prior.length + n)
+    let scan := WalNamespace.openInterval cut images (files ++ [f])
+    let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true (prior.length + n)
     (∀ bytes, opened = some (some bytes) → (fact.seg, batch) ∈ accepted bytes) ∧
     Receipt.reload true none (body (n+1)) x opened =
-      (WalNamespace.recover generation [f]).map (fun _ => some (Receipt.read true x)) ∧
+      scan.map (fun _ => some (Receipt.read true x)) ∧
     (∀ recovered, Receipt.reload true none (body (n+1)) x opened = some (some recovered) →
       recovered = Receipt.read true x ∧
       ∀ end_ epoch, Settle.retainedRelease true true epoch epoch end_
@@ -915,22 +939,30 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
         Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
           claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none = false)) := by
   let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
-  have ticket := Receipt.ticket_reload (expected := generation) reach f earlier extent encode power reply x
-  refine ⟨?_, ticket.2.2, ?_, line.replacement_claim inj le ev segOf guardAt won⟩
-  · intro bytes opened
-    have bound := ((_root_.Logkeeper.Keeper.GroupCommit.reply_iff_release
-      (reach_inv reach).durable_le).mp reply).2.2.1
-    have exactBody := Receipt.released_body reach f earlier extent encode power (n := n) (by omega)
-    change Receipt.reopen generation f true (prior.length + n) = some (some bytes) at opened
-    rw [Receipt.reopen_active, exactBody] at opened
-    cases h : WalNamespace.recover generation [f] <;> simp [h] at opened
+  let scan := WalNamespace.openInterval cut images (files ++ [f])
+  let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true (prior.length + n)
+  have bound := ((_root_.Logkeeper.Keeper.GroupCommit.reply_iff_release
+    (reach_inv reach).durable_le).mp reply).2.2.1
+  have exactBody := Receipt.released_body reach f earlier extent encode power (n := n) (by omega)
+  have physical : opened = scan.map (fun _ => some (body (n+1))) := by
+    have atEnd := interval_open cut images files f (prior.length + n)
+    rw [exactBody] at atEnd
+    exact atEnd
+  have ticket : Receipt.reload true none (body (n+1)) x opened =
+      scan.map (fun _ => some (Receipt.read true x)) := by
+    rw [Receipt.reload_completion, physical]
+    cases scan <;> simp [_root_.Logkeeper.Catalog.Factors.publish]
+  refine ⟨?_, ticket, ?_, line.replacement_claim inj le ev segOf guardAt won⟩
+  · intro bytes found
+    change opened = some (some bytes) at found
+    rw [physical] at found
+    cases h : scan <;> simp [h] at found
     subst bytes
     exact sent
   · intro recovered found
-    change Receipt.reload true none (body (n+1)) x
-      (Receipt.reopen generation f true (prior.length + n)) = some (some recovered) at found
-    rw [ticket.2.2] at found
-    cases h : WalNamespace.recover generation [f] <;> simp [h] at found
+    change Receipt.reload true none (body (n+1)) x opened = some (some recovered) at found
+    rw [ticket] at found
+    cases h : scan <;> simp [h] at found
     refine ⟨found.symm, ?_⟩
     intro end_ epoch
     simp [Settle.retainedRelease]
