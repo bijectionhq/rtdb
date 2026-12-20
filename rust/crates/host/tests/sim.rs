@@ -1138,12 +1138,26 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
     run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), shrink::Mask::All)
 }
 
-// Keep one client on either side of failover. Steps 0..3 select dynamic faults, disk faults
-// and BUGGIFY, followed by two extra clients per phase.
+// Keep bootstrap, takeover, settlement and the final oracles fixed.
+// Fault actions precede three clients' insert/read/insert/read/transfer and insert/update/read/transfer.
+const CLIENTS: usize = 3;
+const PHASE1: u64 = 9;
+const PHASE3: u64 = PHASE1 + CLIENTS as u64 * 5;
+const CLUSTER_STEPS: u64 = PHASE3 + CLIENTS as u64 * 4;
+
+fn phase1_ops(mask: &shrink::Mask, client: usize) -> [bool; 5] {
+    mask.steps(PHASE1 + client as u64 * 5)
+}
+
+fn phase3_ops(mask: &shrink::Mask, client: usize) -> [bool; 4] {
+    mask.steps(PHASE3 + client as u64 * 4)
+}
+
 fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink::Mask) -> ChaosRunOutcome {
+    let [dynamic, disk, buggify, cache, controls, wall_ahead, minor_skew, partition, crash] = mask.steps::<9>(0);
     let mut rng = SimRng::new(Seed(seed));
     let plan = build_chaos_plan(seed, &mut rng);
-    let plan = if mask.keeps(0) { plan } else { FaultPlan::empty() };
+    let plan = if dynamic { plan } else { FaultPlan::empty() };
     let cell = CellMedia::with_epoch_and_clock_bounds(Seed(seed), epoch, sim_clock_bounds(), plan).unwrap();
     let effects = cell.effects();
     let consultation = cell.consultation();
@@ -1268,11 +1282,12 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
 
         // Draw the same profile when shrinking away disk faults so subsequent skew draws stay aligned.
         let faults = harsh_sim_disk_faults(&mut rng);
-        let inject_disk = harsh_disk && mask.keeps(1);
-        if inject_disk {
+        let inject_disk = harsh_disk && disk;
+        if harsh_disk && cache {
             exercise_local_cache_faults(if seed % 2 == 0 { &node1 } else { &node2 }, seed).await;
             sometimes_hits.insert("local_cache_io_faults_recovered".to_owned());
-
+        }
+        if harsh_disk && controls {
             // Use known-good boot images before any live disk can suffer a misdirected write.
             for member in &members {
                 let report = cell.keepers().verify_corrupt_controls(member.keeper).unwrap_or_else(|err| {
@@ -1283,43 +1298,36 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                     break;
                 }
             }
+        }
+        if inject_disk {
             // All replicas face transient errors, but only one can silently damage durable bytes.
             cell.keepers().set_disk_faults(SimDiskFaults { misdirected_io_ppm: 0, ..faults });
         }
         consultation.set_dynamic_enabled(true);
-        rtdb_effects::buggify::set_enabled(mask.keeps(2));
-        sometimes_hits.insert("wall_ahead_keeper_excluded".to_owned());
+        rtdb_effects::buggify::set_enabled(buggify);
 
         let wall_ahead_zone_idx = (rng.next_u64() % 3) as usize;
         let wall_ahead_keeper = members[wall_ahead_zone_idx].keeper;
-        assert!(cell.keepers().stop(wall_ahead_keeper));
-        // Start the WallAhead keeper over Fresh media so it has no prior `last_signed_us` on disk
-        // (avoiding a local X-7 JumpAhead self-disable) while signing +250..300s ahead (> 240s
-        // quorum spread) to exercise 1-of-3 WallAhead outlier exclusion and LK-4 empty recovery.
-        cell.keepers()
-            .start(
-                wall_ahead_keeper,
-                KeeperMedia::Fresh,
-                Skew {
-                    offset_micros: rng.range_i64(250_000_000, 300_000_000),
-                    rate_ppm: NonZeroU32::new(rng.range_u64(1_000_000, 1_000_400) as u32).unwrap(),
-                },
-            )
-            .unwrap();
+        let ahead = Skew {
+            offset_micros: rng.range_i64(250_000_000, 300_000_000),
+            rate_ppm: NonZeroU32::new(rng.range_u64(1_000_000, 1_000_400) as u32).unwrap(),
+        };
+        if wall_ahead {
+            // Fresh media avoids a local JumpAhead refusal before the quorum can exclude this outlier.
+            assert!(cell.keepers().stop(wall_ahead_keeper));
+            cell.keepers().start(wall_ahead_keeper, KeeperMedia::Fresh, ahead).unwrap();
+            sometimes_hits.insert("wall_ahead_keeper_excluded".to_owned());
+        }
 
-        let minor_skew_idx = (wall_ahead_zone_idx + 1) % members.len();
-        let minor_skew_keeper = members[minor_skew_idx].keeper;
-        assert!(cell.keepers().stop(minor_skew_keeper));
-        cell.keepers()
-            .start(
-                minor_skew_keeper,
-                KeeperMedia::Retained,
-                Skew {
-                    offset_micros: rng.range_i64(-350, 350),
-                    rate_ppm: NonZeroU32::new(rng.range_u64(999_500, 1_000_500) as u32).unwrap(),
-                },
-            )
-            .unwrap();
+        let minor_skew_keeper = members[(wall_ahead_zone_idx + 1) % members.len()].keeper;
+        let minor = Skew {
+            offset_micros: rng.range_i64(-350, 350),
+            rate_ppm: NonZeroU32::new(rng.range_u64(999_500, 1_000_500) as u32).unwrap(),
+        };
+        if minor_skew {
+            assert!(cell.keepers().stop(minor_skew_keeper));
+            cell.keepers().start(minor_skew_keeper, KeeperMedia::Retained, minor).unwrap();
+        }
 
         if inject_disk {
             // This replica keeps its media and is distinct from the forced crash in phase 3.
@@ -1331,20 +1339,23 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         let part_filter = SiteFilter::for_domain("keeper")
             .with_process(ProcessIdentity::new("node-1"))
             .with_detail(format!("keeper/{part_keeper_id}"));
-        consultation.partition_call(
-            part_filter.clone(),
-            CallFault::Refuse(Anomaly::from_code(
-                Code::new(
-                    "rtdb.sim/runtime-partition",
-                    Kind::Unavailable(UnavailableKind::Unavailable),
-                ),
-                "transient keeper partition",
-            )),
-        );
+        if partition {
+            consultation.partition_call(
+                part_filter.clone(),
+                CallFault::Refuse(Anomaly::from_code(
+                    Code::new(
+                        "rtdb.sim/runtime-partition",
+                        Kind::Unavailable(UnavailableKind::Unavailable),
+                    ),
+                    "transient keeper partition",
+                )),
+            );
+        }
 
         let mut phase1_tasks = tokio::task::JoinSet::new();
-        for client_id in 0..3usize {
-            if client_id != 0 && !mask.keeps(2 + client_id as u64) {
+        for client_id in 0..CLIENTS {
+            let ops = phase1_ops(&mask, client_id);
+            if !ops.contains(&true) {
                 continue;
             }
             let h = node1.clone();
@@ -1357,58 +1368,66 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                 let mut local_unsettled = Vec::new();
                 let mut last_ver = 0u64;
                 let mut last_ts = Timestamp::MIN;
-                for seq in 0..2i64 {
-                    let key = (client_id as i64) * 100 + seq + 1;
-                    let val = format!("p1-s{seed}-c{client_id}-k{key}");
-                    let nonce = write_key(&format!("s{seed}-p1-c{client_id}-seq{seq}"), &eff);
-                    let sql = format!("INSERT INTO docs (_id, val) VALUES ({key}, '{val}')");
-                    match execute_keyed_write(&h, &cat, &nonce, &sql, &eff).await {
-                        Ok((ver, ts)) => {
-                            last_ver = last_ver.max(ver);
-                            last_ts = last_ts.max(ts);
-                            local_writes.push(CommittedWrite {
-                                client: client_id,
-                                key,
-                                value: val,
-                                version: ver,
-                                system_time: ts,
-                            });
-                        }
-                        Err(err) => {
-                            if err.effect() == OutcomeEffect::MayHaveApplied {
-                                local_unsettled.push((client_id, key, val, nonce, sql));
+                for seq in 0..2usize {
+                    if ops[2 * seq] {
+                        let key = (client_id as i64) * 100 + seq as i64 + 1;
+                        let val = format!("p1-s{seed}-c{client_id}-k{key}");
+                        let nonce = write_key(&format!("s{seed}-p1-c{client_id}-seq{seq}"), &eff);
+                        let sql = format!("INSERT INTO docs (_id, val) VALUES ({key}, '{val}')");
+                        match execute_keyed_write(&h, &cat, &nonce, &sql, &eff).await {
+                            Ok((ver, ts)) => {
+                                last_ver = last_ver.max(ver);
+                                last_ts = last_ts.max(ts);
+                                local_writes.push(CommittedWrite {
+                                    client: client_id,
+                                    key,
+                                    value: val,
+                                    version: ver,
+                                    system_time: ts,
+                                });
+                            }
+                            Err(err) => {
+                                if err.effect() == OutcomeEffect::MayHaveApplied {
+                                    local_unsettled.push((client_id, key, val, nonce, sql));
+                                }
                             }
                         }
                     }
-                    let read = linearizable_read_docs(
-                        &h,
-                        &cat,
-                        &format!("p1-c{client_id}-r{seq}"),
-                        last_ver,
-                        last_ts,
-                        &eff,
-                        &cons,
-                    )
-                    .await;
-                    last_ver = last_ver.max(read.cut_version);
-                    last_ts = last_ts.max(read.cut_system_time);
-                    local_reads.push(read);
+                    if ops[2 * seq + 1] {
+                        let read = linearizable_read_docs(
+                            &h,
+                            &cat,
+                            &format!("p1-c{client_id}-r{seq}"),
+                            last_ver,
+                            last_ts,
+                            &eff,
+                            &cons,
+                        )
+                        .await;
+                        last_ver = last_ver.max(read.cut_version);
+                        last_ts = last_ts.max(read.cut_system_time);
+                        local_reads.push(read);
+                    }
                 }
-                // Multi-statement atomic transfer under chaos on node-1.
-                let from = (client_id as i64 % 3) + 1;
-                let to = ((client_id as i64 + 1) % 3) + 1;
-                let debit = format!("UPDATE acct SET bal = bal - 5 WHERE _id = {from}");
-                let credit = format!("UPDATE acct SET bal = bal + 5 WHERE _id = {to}");
-                let xfer_key = write_key(&format!("s{seed}-p1-c{client_id}-xfer"), &eff);
-                let _ = execute_keyed_ops(&h, &cat, &xfer_key, &[&debit, &credit], &eff).await;
+                if ops[4] {
+                    // Multi-statement atomic transfer under chaos on node-1.
+                    let from = (client_id as i64 % 3) + 1;
+                    let to = ((client_id as i64 + 1) % 3) + 1;
+                    let debit = format!("UPDATE acct SET bal = bal - 5 WHERE _id = {from}");
+                    let credit = format!("UPDATE acct SET bal = bal + 5 WHERE _id = {to}");
+                    let xfer_key = write_key(&format!("s{seed}-p1-c{client_id}-xfer"), &eff);
+                    let _ = execute_keyed_ops(&h, &cat, &xfer_key, &[&debit, &credit], &eff).await;
+                }
                 (local_writes, local_reads, local_unsettled)
             });
         }
 
-        // Heal the transient single-keeper partition mid-phase so clients experience both partition and recovery.
-        effects.monotonic().sleep(Duration::from_millis(80)).await;
-        consultation.heal_call(&part_filter);
-        sometimes_hits.insert("runtime_partition_healed".to_owned());
+        if partition {
+            // Heal the transient single-keeper partition mid-phase so clients experience both partition and recovery.
+            effects.monotonic().sleep(Duration::from_millis(80)).await;
+            consultation.heal_call(&part_filter);
+            sometimes_hits.insert("runtime_partition_healed".to_owned());
+        }
 
         log_phase("phase1 joining");
         while let Some(joined) = phase1_tasks.join_next().await {
@@ -1435,14 +1454,16 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         node1_task.await.unwrap().unwrap();
         log_phase("node1 killed");
 
-        // Wipe and restart the WallAhead keeper over Fresh media at Skew::NONE to exercise LK-4
-        // silent empty restart + quorum repair while returning it cleanly to nominal clock tolerance.
-        log_phase("stopping wall_ahead_keeper");
-        assert!(cell.keepers().stop(wall_ahead_keeper));
-        log_phase("starting wall_ahead_keeper (Fresh)");
-        cell.keepers()
-            .start(wall_ahead_keeper, KeeperMedia::Fresh, Skew::NONE)
-            .unwrap();
+        if wall_ahead {
+            // Wipe and restart the WallAhead keeper over Fresh media at Skew::NONE to exercise LK-4
+            // silent empty restart + quorum repair while returning it cleanly to nominal clock tolerance.
+            log_phase("stopping wall_ahead_keeper");
+            assert!(cell.keepers().stop(wall_ahead_keeper));
+            log_phase("starting wall_ahead_keeper (Fresh)");
+            cell.keepers()
+                .start(wall_ahead_keeper, KeeperMedia::Fresh, Skew::NONE)
+                .unwrap();
+        }
 
         // Advance virtual time past member_ttl (6s) + 2q (2s) + keeper silence guard (`quiet_ms = 1000ms`),
         // instantaneously on the paused single-threaded runtime so node-2 observes node-1 expired with
@@ -1472,25 +1493,28 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         // Phase 3: Post-takeover chaos with a TigerBeetle-style un-fsynced keeper crash (discarding deferred
         // un-fsynced `SealNoted` tail events while preserving fsynced WAL prefix) + concurrent inserts & updates on node-2.
         sometimes_hits.insert("failover_completed".to_owned());
-        let second_restart_keeper = members[(wall_ahead_zone_idx + 3) % members.len()].keeper;
-        let dropped_unfsynced = cell
-            .keepers()
-            .crash_unfsynced(
-                second_restart_keeper,
-                Skew {
-                    offset_micros: rng.range_i64(-250, 250),
-                    rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
-                },
-            )
-            .unwrap();
-        sometimes_hits.insert("unfsynced_keeper_crash_recovered".to_owned());
-        if dropped_unfsynced > 0 {
-            sometimes_hits.insert("unfsynced_wal_tail_dropped".to_owned());
+        if crash {
+            let second_restart_keeper = members[(wall_ahead_zone_idx + 3) % members.len()].keeper;
+            let dropped_unfsynced = cell
+                .keepers()
+                .crash_unfsynced(
+                    second_restart_keeper,
+                    Skew {
+                        offset_micros: rng.range_i64(-250, 250),
+                        rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
+                    },
+                )
+                .unwrap();
+            sometimes_hits.insert("unfsynced_keeper_crash_recovered".to_owned());
+            if dropped_unfsynced > 0 {
+                sometimes_hits.insert("unfsynced_wal_tail_dropped".to_owned());
+            }
         }
 
         let mut phase3_tasks = tokio::task::JoinSet::new();
-        for client_id in 0..3usize {
-            if client_id != 0 && !mask.keeps(4 + client_id as u64) {
+        for client_id in 0..CLIENTS {
+            let ops = phase3_ops(&mask, client_id);
+            if !ops.contains(&true) {
                 continue;
             }
             let h = node2.clone();
@@ -1507,26 +1531,29 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
 
                 // Insert a new key and update an existing key to test bitemporal overwrite after takeover.
                 let new_key = (client_id as i64) * 100 + 50;
-                let new_val = format!("p3-s{seed}-c{client_id}-new");
-                let new_nonce = write_key(&format!("s{seed}-p3-c{client_id}-ins"), &eff);
-                let ins_sql = format!("INSERT INTO docs (_id, val) VALUES ({new_key}, '{new_val}')");
+                let [insert, update, read_docs, transfer] = ops;
                 let mut inserted_new = false;
-                match execute_keyed_write(&h, &cat, &new_nonce, &ins_sql, &eff).await {
-                    Ok((ver, ts)) => {
-                        inserted_new = true;
-                        last_ver = last_ver.max(ver);
-                        last_ts = last_ts.max(ts);
-                        local_writes.push(CommittedWrite {
-                            client: client_id,
-                            key: new_key,
-                            value: new_val,
-                            version: ver,
-                            system_time: ts,
-                        });
-                    }
-                    Err(err) => {
-                        if err.effect() == OutcomeEffect::MayHaveApplied {
-                            local_unsettled.push((client_id, new_key, new_val, new_nonce, ins_sql));
+                if insert {
+                    let new_val = format!("p3-s{seed}-c{client_id}-new");
+                    let new_nonce = write_key(&format!("s{seed}-p3-c{client_id}-ins"), &eff);
+                    let ins_sql = format!("INSERT INTO docs (_id, val) VALUES ({new_key}, '{new_val}')");
+                    match execute_keyed_write(&h, &cat, &new_nonce, &ins_sql, &eff).await {
+                        Ok((ver, ts)) => {
+                            inserted_new = true;
+                            last_ver = last_ver.max(ver);
+                            last_ts = last_ts.max(ts);
+                            local_writes.push(CommittedWrite {
+                                client: client_id,
+                                key: new_key,
+                                value: new_val,
+                                version: ver,
+                                system_time: ts,
+                            });
+                        }
+                        Err(err) => {
+                            if err.effect() == OutcomeEffect::MayHaveApplied {
+                                local_unsettled.push((client_id, new_key, new_val, new_nonce, ins_sql));
+                            }
                         }
                     }
                 }
@@ -1542,7 +1569,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                 } else {
                     None
                 };
-                if let Some(upd_key) = target_upd_key {
+                if update && let Some(upd_key) = target_upd_key {
                     let upd_val = format!("p3-s{seed}-c{client_id}-upd");
                     let upd_nonce = write_key(&format!("s{seed}-p3-c{client_id}-upd"), &eff);
                     let upd_sql = format!("UPDATE docs SET val = '{upd_val}' WHERE _id = {upd_key}");
@@ -1566,24 +1593,28 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                     }
                 }
 
-                let read = linearizable_read_docs(
-                    &h,
-                    &cat,
-                    &format!("p3-c{client_id}-r"),
-                    last_ver,
-                    last_ts,
-                    &eff,
-                    &cons,
-                )
-                .await;
-                local_reads.push(read);
-                // Multi-statement atomic transfer after failover on node-2.
-                let from = ((client_id as i64 + 1) % 3) + 1;
-                let to = ((client_id as i64 + 2) % 3) + 1;
-                let debit = format!("UPDATE acct SET bal = bal - 3 WHERE _id = {from}");
-                let credit = format!("UPDATE acct SET bal = bal + 3 WHERE _id = {to}");
-                let xfer_key = write_key(&format!("s{seed}-p3-c{client_id}-xfer"), &eff);
-                let _ = execute_keyed_ops(&h, &cat, &xfer_key, &[&debit, &credit], &eff).await;
+                if read_docs {
+                    let read = linearizable_read_docs(
+                        &h,
+                        &cat,
+                        &format!("p3-c{client_id}-r"),
+                        last_ver,
+                        last_ts,
+                        &eff,
+                        &cons,
+                    )
+                    .await;
+                    local_reads.push(read);
+                }
+                if transfer {
+                    // Multi-statement atomic transfer after failover on node-2.
+                    let from = ((client_id as i64 + 1) % 3) + 1;
+                    let to = ((client_id as i64 + 2) % 3) + 1;
+                    let debit = format!("UPDATE acct SET bal = bal - 3 WHERE _id = {from}");
+                    let credit = format!("UPDATE acct SET bal = bal + 3 WHERE _id = {to}");
+                    let xfer_key = write_key(&format!("s{seed}-p3-c{client_id}-xfer"), &eff);
+                    let _ = execute_keyed_ops(&h, &cat, &xfer_key, &[&debit, &credit], &eff).await;
+                }
                 (local_writes, local_reads, local_unsettled)
             });
         }
@@ -1856,6 +1887,14 @@ fn configured_sim_seeds() -> Vec<u64> {
 }
 
 #[test]
+fn sparse_cluster_mask_keeps_individual_operations_across_takeover() {
+    let mask = shrink::Mask::Only(Arc::from([PHASE1 + 2, PHASE3 + 6]));
+    let outcome = run_masked_cluster(7, rtdb_effects::deterministic::DEFAULT_EPOCH, true, mask);
+    assert_eq!(outcome.final_rows.keys().copied().collect::<Vec<_>>(), [0, 2]);
+    assert_eq!(outcome.reads.len(), 2);
+}
+
+#[test]
 fn full_cluster_pinned_wave1_to_3_regression_seeds() {
     // Historical failing seeds from DST Waves 1–5 that uncovered real RTDB bugs.
     let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
@@ -1905,10 +1944,14 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                     }
                     let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = shrink::run(seed, 7, failed_ref, "", |mask| {
+                    let outcome = shrink::run(seed, CLUSTER_STEPS, failed_ref, "", |mask| {
+                        let expect_insert = (0..CLIENTS).any(|id| {
+                            let [first, _, second, _, _] = phase1_ops(&mask, id);
+                            first || second || phase3_ops(&mask, id)[0]
+                        });
                         let outcome = run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), mask);
                         assert!(
-                            outcome.writes.len() >= 2,
+                            !expect_insert || outcome.writes.len() >= 2,
                             "seed {seed}: expected multiple committed writes across phases, got {}",
                             outcome.writes.len()
                         );

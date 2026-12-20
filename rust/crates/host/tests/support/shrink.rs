@@ -27,6 +27,11 @@ impl Mask {
         }
     }
 
+    /// Reserve stable IDs before executing any conditional or concurrent work.
+    pub fn steps<const N: usize>(&self, start: u64) -> [bool; N] {
+        std::array::from_fn(|i| self.keeps(start + i as u64))
+    }
+
     fn parse(value: &str, count: u64) -> Self {
         let ids: Vec<u64> = if value == "none" {
             Vec::new()
@@ -156,6 +161,7 @@ pub fn run<T>(
 
 #[test]
 fn retained_ids_round_trip_including_empty() {
+    assert_eq!(Mask::parse("3,5", 6).steps::<4>(2), [false, true, false, true]);
     for ids in [vec![], vec![0, 3, 10]] {
         let mask = Mask::parse(&encode(&ids), 11);
         assert_eq!((0..11).filter(|&id| mask.keeps(id)).collect::<Vec<_>>(), ids);
