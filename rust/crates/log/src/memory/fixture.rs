@@ -130,6 +130,7 @@ impl KeeperCell {
             logkeeper_contract::ClockBounds::DEFAULT,
             node_ports.monotonic.clone(),
             node_ports.wall.clone(),
+            node_ports.entropy.clone(),
             |keeper| {
                 let mut seed = [0; 32];
                 seed[..16].copy_from_slice(&keeper.0.to_be_bytes());
@@ -443,6 +444,45 @@ mod keeper_cell_tests {
         assert_eq!(start.since(&start), Some(WalSyncTotals::default()));
         cell.replace_keepers(0);
         assert!(cell.wal_sample().unwrap().since(&start).is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_the_target_batch_can_spend_a_lost_sync_completion() {
+        use logkeeper_contract::{Lsn, Record, SealEnvelope};
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let cell = KeeperCell::simulated(
+            Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
+            effects.monotonic().clone(), effects.entropy().clone(),
+        ).unwrap();
+        let log = cell.handle(1, Arc::new(NoRoots));
+        let Scope { cell: name, pool } = cell.scope();
+        let db = DbRef { cell: name, pool, db: DbId(1) };
+        let born = log.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
+        let sealed = log.seal(SealEnvelope::new(&db, born.version, Next::Hot {
+            checkpoint: None, last_allowed: None,
+        })).await.unwrap();
+        let writer = sealed.into_parts().1.unwrap();
+        let segment = writer.segment().id;
+        let keepers = &cell.shared.keepers;
+        let record = |n: u8| Record::plain(vec![n], [n; 32]);
+        assert!(keepers.arm_append_cut(segment, Lsn(3), SimWalCut::AfterSync));
+        writer.send(Lsn(1), vec![record(1)]).unwrap().await.unwrap();
+        let pending = writer.send(Lsn(2), vec![record(2), record(3)]).unwrap();
+        let expected = pending.expectation();
+        let appended = pending.await.unwrap();
+        let verified = appended.verify(writer.segment(), &expected, cell.verifier().as_ref()).unwrap();
+        assert!(!keepers.arm_append_cut(segment, Lsn(4), SimWalCut::Write));
+        let attempt = keepers.take_append_cut().unwrap();
+        assert_eq!(attempt.hit, Some(SimWalCut::AfterSync));
+        assert_eq!(attempt.first, Lsn(2));
+        assert_eq!(attempt.commitments, vec![[2; 32], [3; 32]]);
+        assert_eq!(attempt.seal.chain, verified.chain());
+        assert!(keepers.take_append_cut().is_none());
+        keepers.crash_unfsynced(attempt.member.keeper, Skew::NONE).unwrap();
+        assert!(keepers.members().contains(&attempt.member));
     }
 
     #[tokio::test]

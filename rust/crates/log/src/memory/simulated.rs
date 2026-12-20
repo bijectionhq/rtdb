@@ -12,7 +12,7 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BoxFuture, Caller, CellId, ClockBounds, IdentitySignature, IdentityVerifier, KeeperId,
+    BatchSeal, Digest32, Lsn, SegmentId, BoxFuture, Caller, CellId, ClockBounds, IdentitySignature, IdentityVerifier, KeeperId,
     KeyDigest, Member, NodeId, PoolId, Role, SignKind, Signer, StoreIncarnation,
 };
 use logkeeper_keeper::{
@@ -20,15 +20,73 @@ use logkeeper_keeper::{
 };
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
-use logkeeper_contract::effects::{Monotonic, Skew, Skewed, Tick, WallClock};
+use logkeeper_contract::effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallClock};
 use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
+use super::{KeeperBackend, KeeperSet, SimWalCut, KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
 use crate::keeper::{KeeperBoundary, Placement};
+
+/// The first matching wire attempt, including refusals. Only a disk hit
+/// identifies a physical cut. A local sync says nothing about a quorum.
+#[derive(Debug)]
+pub struct AppendCut {
+    pub member: Member,
+    pub segment: SegmentId,
+    pub first: Lsn,
+    pub seal: BatchSeal,
+    pub commitments: Vec<Digest32>,
+    pub hit: Option<SimWalCut>,
+}
+
+enum Schedule {
+    Idle,
+    Armed(SegmentId, Lsn, SimWalCut),
+    Observed(Box<AppendCut>),
+}
+
+impl KeeperSet {
+    /// Select one physical position. Never overwrite an unread observation.
+    pub fn arm_append_cut(&self, segment: SegmentId, at: Lsn, cut: SimWalCut) -> bool {
+        let KeeperBackend::Simulated(sim) = &self.backend else { return false };
+        let mut schedule = sim.schedule.lock();
+        if !matches!(*schedule, Schedule::Idle) {
+            return false;
+        }
+        *schedule = Schedule::Armed(segment, at, cut);
+        true
+    }
+
+    /// Disarm even on a miss, so a later retry cannot satisfy this inquiry.
+    pub fn take_append_cut(&self) -> Option<AppendCut> {
+        let KeeperBackend::Simulated(sim) = &self.backend else { return None };
+        match std::mem::replace(&mut *sim.schedule.lock(), Schedule::Idle) {
+            Schedule::Observed(attempt) => Some(*attempt),
+            Schedule::Idle | Schedule::Armed(..) => None,
+        }
+    }
+
+    /// Run one idle maintenance turn against the named incarnation.
+    /// The two results distinguish failure of the turn from reaching the
+    /// checkpoint barrier. A turn need not publish a checkpoint.
+    pub fn checkpoint_turn(&self, member: &Member, cut: SimWalCut) -> Option<(io::Result<()>, Option<SimWalCut>)> {
+        let KeeperBackend::Simulated(sim) = &self.backend else { return None };
+        let mut slot = sim.slots.get(&member.keeper)?.lock();
+        let running = slot.running.as_mut()?;
+        if !sim.members.read().contains(member) {
+            return None;
+        }
+        let now = sim.now_ms();
+        let wall_us = running.clock.now().as_micros();
+        running.store.disk().schedule_checkpoint(cut);
+        let turn = running.store.tick_maintenance(now, wall_us, ClockReading::Synced { wall_us, max_error_us: 0 });
+        Some((turn, running.store.disk().take_wal_cut()))
+    }
+}
 
 /// One keeper process: its store over its disk, on its skewed wall clock.
 struct RunningKeeper {
+    process: Arc<()>,
     store: SimKeeperStore,
     clock: Skewed<Arc<dyn WallClock>>,
 }
@@ -53,6 +111,8 @@ pub(super) struct SimulatedKeepers {
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     origin: OnceLock<Tick>,
+    entropy: Arc<dyn Entropy>,
+    schedule: Mutex<Schedule>,
     slots: HashMap<KeeperId, Mutex<KeeperSlot>>,
 }
 
@@ -65,6 +125,7 @@ impl SimulatedKeepers {
         clock_bounds: ClockBounds,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
+        entropy: Arc<dyn Entropy>,
         mut signer_for: impl FnMut(KeeperId) -> Result<Signer>,
     ) -> Result<Arc<Self>> {
         if keeper_count == 0 || zone_count == 0 {
@@ -145,6 +206,8 @@ impl SimulatedKeepers {
             monotonic,
             wall,
             origin: OnceLock::new(),
+            entropy,
+            schedule: Mutex::new(Schedule::Idle),
             slots,
         });
         for member in shared.members() {
@@ -169,6 +232,7 @@ impl SimulatedKeepers {
             clock_bounds,
             Arc::clone(effects.monotonic()),
             Arc::clone(effects.wall()),
+            Arc::clone(effects.entropy()),
             |_| {
                 let mut seed = [0; 32];
                 effects.entropy().fill_bytes(&mut seed).map_err(rtdb_effects::entropy_failed)?;
@@ -196,11 +260,12 @@ impl SimulatedKeepers {
     /// Opens `slot`'s store from its disk as a new process on a wall clock skewed by `skew`.
     fn run(&self, keeper: KeeperId, slot: &mut KeeperSlot, skew: Skew) -> Result<()> {
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
-        let store = SimKeeperStore::open(
+        let store = SimKeeperStore::open_with_entropy(
             Arc::clone(&slot.disk),
             slot.cfg.clone(),
             self.now_ms(),
             clock.now().as_micros(),
+            self.entropy.clone(),
         )
         .map_err(|err| {
             Anomaly::from_code(
@@ -208,7 +273,7 @@ impl SimulatedKeepers {
                 format!("Could not open simulated keeper {}: {err}", keeper.0),
             )
         })?;
-        slot.running = Some(RunningKeeper { store, clock });
+        slot.running = Some(RunningKeeper { process: Arc::new(()), store, clock });
         Ok(())
     }
 
@@ -296,6 +361,7 @@ impl SimulatedKeepers {
 
     fn step(
         &self,
+        process: &Arc<()>,
         caller: &Caller,
         keeper: KeeperId,
         request: SegRequest,
@@ -305,6 +371,9 @@ impl SimulatedKeepers {
         let Some(running) = guard.running.as_mut() else {
             return Err(PortError::Unreachable);
         };
+        if !Arc::ptr_eq(process, &running.process) {
+            return Err(PortError::Unreachable);
+        }
         if matches!(request, SegRequest::Owner(_)) {
             return Ok(SegReply::Refused(SegRefusal::NotFound));
         }
@@ -314,12 +383,29 @@ impl SimulatedKeepers {
             wall_us,
             max_error_us: 0,
         };
-        // The store's maintenance runs between requests, as the production committer runs it in the background.
-        running
-            .store
-            .tick_maintenance(now_ms, wall_us, reading)
-            .and_then(|()| running.store.step(caller, request, now_ms, wall_us, reading))
-            .map_err(|_| PortError::Unreachable)
+        // A preceding maintenance sync cannot take an append fault.
+        running.store.tick_maintenance(now_ms, wall_us, reading).map_err(|_| PortError::Unreachable)?;
+        if let SegRequest::Append { segment, at, records, seal, .. } = &request {
+            let mut schedule = self.schedule.lock();
+            if let Schedule::Armed(target, position, cut) = *schedule
+                && target == *segment && seal.holds(position)
+                && seal.previous_last.0.checked_add(1) == Some(at.0)
+                && seal.last.0.checked_sub(seal.previous_last.0) == u64::try_from(records.len()).ok()
+            {
+                let member = self.members.read().iter().find(|m| m.keeper == keeper)
+                    .cloned().ok_or(PortError::Unreachable)?;
+                let mut attempt = AppendCut {
+                    member, segment: *segment, first: *at, seal: *seal,
+                    commitments: records.iter().map(|record| record.plain_commit).collect(),
+                    hit: None,
+                };
+                let (reply, hit) = running.store.step_with_wal_cut(caller, request, now_ms, wall_us, reading, cut);
+                attempt.hit = hit;
+                *schedule = Schedule::Observed(Box::new(attempt));
+                return reply.map_err(|_| PortError::Unreachable);
+            }
+        }
+        running.store.step(caller, request, now_ms, wall_us, reading).map_err(|_| PortError::Unreachable)
     }
 }
 
@@ -380,10 +466,33 @@ impl KeeperPort for SimulatedKeeperPort {
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async move {
+            // Admission precedes the scheduling point. Retained restarts
+            // replace the process even when the store identity is unchanged.
+            let process = self.shared.slots.get(&keeper).and_then(|slot| {
+                slot.lock().running.as_ref().map(|running| running.process.clone())
+            }).ok_or(PortError::Unreachable)?;
             if rtdb_effects::buggify!("log.memory.yield_on_keeper_step", 60_000) {
-                rtdb_effects::yield_now().await;
+                self.shared.monotonic.yield_now().await;
             }
-            self.shared.step(&self.caller, keeper, request)
+            self.shared.step(&process, &self.caller, keeper, request)
         })
     }
+}
+
+#[test]
+fn a_retained_restart_rejects_an_already_admitted_attempt() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+    let cell = CellId::new("cell").unwrap();
+    let sim = SimulatedKeepers::open_with_effects(cell.clone(), 1, 1, 1000, ClockBounds::DEFAULT, &det.effects()).unwrap();
+    let member = sim.members().remove(0);
+    let old = sim.slots[&member.keeper].lock().running.as_ref().unwrap().process.clone();
+    let caller = Caller {
+        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Pool(logkeeper_testkit::test_pool("pool")),
+    };
+    sim.crash_unfsynced(member.keeper, Skew::NONE).unwrap();
+    assert_eq!(sim.members(), vec![member.clone()]);
+    let request = SegRequest::Witness { cell, nonce: [1; 32] };
+    assert!(matches!(sim.step(&old, &caller, member.keeper, request), Err(PortError::Unreachable)));
 }

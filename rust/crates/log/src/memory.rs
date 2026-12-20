@@ -165,6 +165,10 @@ impl SharedKeepers {
 mod simulated;
 #[cfg(any(test, feature = "sim"))]
 use simulated::SimulatedKeepers;
+#[cfg(any(test, feature = "sim"))]
+pub use simulated::AppendCut;
+#[cfg(any(test, feature = "sim"))]
+pub use logkeeper_keeper::SimWalCut;
 
 #[derive(Clone)]
 enum KeeperBackend {
@@ -640,6 +644,9 @@ mod held_read_tests {
         let (keepers, _) = in_process_simulated(cell, 1, 1, 1_000, logkeeper_contract::ClockBounds::DEFAULT, &det.effects())
             .unwrap();
         let first = keepers.members().remove(0);
+        let (idle, hit) = keepers.checkpoint_turn(&first, SimWalCut::AfterDirectorySync).unwrap();
+        idle.unwrap();
+        assert_eq!(hit, None);
         assert_eq!(keepers.crash_unfsynced(first.keeper, Skew::NONE).unwrap(), 0);
         assert_eq!(keepers.members()[0].store, first.store);
         assert!(keepers.stop(first.keeper));

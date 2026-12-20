@@ -21,6 +21,11 @@
 -- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and authenticated aligned framing.
 -- A fresh read may share a round only if the round is sent after the read is invoked.
 -- A pending fresh round stays registered only while an awaiting read depends on it.
+-- Simulated admission pins a running process before yielding, including across retained restarts.
+-- Between calls maintenance precedes append injection. Only a matching segment and sealed record span consume the arm.
+-- The first attempt records ordered commitments even on refusal. Only the disk reports a reached barrier.
+-- A scheduled checkpoint turn requires the current member and may do no publication work.
+-- Neither observation proves a quorum decision or an application identity.
 -- In-process clients and their disk-backed keeper stores share the selected monotonic and entropy ports.
 -- Fresh media draw feed and owner generations from that source. Reopening reuses the recorded generations.
 -- The commit worker and witness signer measure elapsed time from the same origin. A wake is only a reason
