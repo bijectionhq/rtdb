@@ -353,7 +353,7 @@ impl RecordedAnswer {
             }
             let component = self.query.fuse_queries().and_then(|mut queries| queries.next());
             let overlay = component.as_ref().unwrap_or(&self.query);
-            for row in admitted_staged_rows(overlay, cut.system_time, access, visibility).filter(|row| predicate.matches(row)) {
+            for row in admitted_staged_rows(overlay, cut.system_time, access, visibility).filter(|row| self.staged_dependency(row)) {
                 erasure.add_units(row, budget)?;
             }
         }
@@ -482,13 +482,20 @@ impl RecordedAnswer {
         }
     }
 
+    // A staged document can change corpus statistics before the residual filter runs.
+    fn staged_dependency(&self, row: &Row) -> bool {
+        let predicate = &self.query.predicate;
+        match self.query.shape {
+            Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid),
+            _ => predicate.matches(row),
+        }
+    }
+
     pub fn staged_expired_at(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
-        let corpus = matches!(self.query.shape, Shape::Text { .. } | Shape::Fuse { .. });
         let component = self.query.fuse_queries().and_then(|mut queries| queries.next());
         let overlay = component.as_ref().unwrap_or(&self.query);
         admitted_staged_rows(overlay, self.witness.cut().system_time, access, visibility)
-            .any(|row| (self.query.predicate.matches(row) || corpus && self.query.predicate.valid.admits(&row.valid))
-                && !row.live_at(time.0))
+            .any(|row| self.staged_dependency(row) && !row.live_at(time.0))
     }
 
     pub fn agrees<'a>(

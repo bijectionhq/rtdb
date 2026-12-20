@@ -16,6 +16,12 @@ Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RT
 
 ## Scope and invariants
 
+An indexed aggregate guard resolves each retained registry range under its original valid window and the reader scope before building the signed page ranges.
+Both hosts union those places with explicit destinations and apply the original section cursor to the resulting ranges.
+An empty resolved set contributes no ranges.
+A count fragment compares cardinality and continuation, while a contributor read also depends on the admitted occurrences.
+For staged text and shared fusion, the same admitted corpus inputs govern erasure custody and clock expiry even when the result filter excludes their rows.
+
 SQL syntax admission refuses `GRANT` and `REVOKE` with `Unsupported` before binding or ordering any statement in the batch.
 The query layer refuses `pg_user` and `pg_roles` until it can project the caller's admitted catalog.
 `pg_auth_members` has a fixed empty descriptor and needs no system database or stored membership snapshot.

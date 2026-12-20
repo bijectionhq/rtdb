@@ -556,24 +556,6 @@ impl Predecessor for PredecessorView<'_> {
             });
         if !possible { return Ok(None); }
         if query.check(&table.def.def).is_err() { return Ok(conflict()); }
-        if answer.is_aggregate_page() {
-            use rtdb_index::section::{EraseMask, IndexRead};
-
-            let Some(replay) = read::AggregateReplay::new(
-                &table.def.def, query, table.generation, &query.predicate.places, access, label, |_| Ok(()),
-            ).map_err(invalid)? else { return Ok(conflict()); };
-            let sections: Vec<_> = self.db.state.sections.get(replay.section()).map(HeadSection::section).into_iter().collect();
-            let mask = EraseMask::new(
-                (!self.erased.is_empty())
-                    .then(|| table.erased_unit_events(self.erased).map(|event| event.version))
-                    .into_iter()
-                    .flatten(),
-            );
-            let mut cut = self.db.cut();
-            cut.system_time = time;
-            let signed = replay.answer(cut, Some(IndexRead::new(&sections, self.db.head, &mask))).map_err(invalid)?;
-            return Ok(if answer.agrees_signed_answer(&signed).map_err(invalid)? { None } else { conflict() });
-        }
         let mut memberships = witness.footprint().memberships().peekable();
         let members = if memberships.peek().is_some() {
             let mut members = query.predicate.places.clone();
@@ -594,6 +576,25 @@ impl Predecessor for PredecessorView<'_> {
         } else {
             None
         };
+        if answer.is_aggregate_page() {
+            use rtdb_index::section::{EraseMask, IndexRead};
+
+            let Some(replay) = read::AggregateReplay::new(
+                &table.def.def, query, table.generation,
+                members.as_ref().unwrap_or(&query.predicate.places), access, label, |_| Ok(()),
+            ).map_err(invalid)? else { return Ok(conflict()); };
+            let sections: Vec<_> = self.db.state.sections.get(replay.section()).map(HeadSection::section).into_iter().collect();
+            let mask = EraseMask::new(
+                (!self.erased.is_empty())
+                    .then(|| table.erased_unit_events(self.erased).map(|event| event.version))
+                    .into_iter()
+                    .flatten(),
+            );
+            let mut cut = self.db.cut();
+            cut.system_time = time;
+            let signed = replay.answer(cut, Some(IndexRead::new(&sections, self.db.head, &mask))).map_err(invalid)?;
+            return Ok(if answer.agrees_signed_answer(&signed).map_err(invalid)? { None } else { conflict() });
+        }
         if answer.requires_local_signed_replay() {
             let places = members.unwrap_or_else(|| rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(
                 table.places().map(<[u8]>::to_vec),

@@ -239,6 +239,38 @@ theorem exhaust_exact (rows : List Row) (count : Nat) :
   | nil => cases count <;> simp [exhaust]
   | cons _ rest ih => cases count <;> simp [exhaust, ih]
 
+/-- Rows are visible winners in occurrence order. Registry entries are
+already projected at the retained valid window. A duplicate grant never
+duplicates an occurrence. Lower and upper are ordered registry keys. -/
+def replayRows (direct : List Nat) (intervals : List (Nat × Nat))
+    (registry : List (Nat × Nat)) (place : Row → Nat) (matchesRow : Row → Bool)
+    (rows : List Row) : List Row :=
+  rows.filter fun row => matchesRow row &&
+    (direct.contains (place row) || intervals.any fun bounds =>
+      registry.any fun entry => decide (bounds.1 ≤ entry.1 ∧ entry.1 < bounds.2 ∧ entry.2 = place row))
+
+theorem replayRows_exact (direct : List Nat) (intervals registry : List (Nat × Nat))
+    (place : Row → Nat) (matchesRow : Row → Bool) (rows : List Row) (row : Row) :
+    row ∈ replayRows direct intervals registry place matchesRow rows ↔
+      row ∈ rows ∧ matchesRow row = true ∧ (place row ∈ direct ∨
+        ∃ bounds ∈ intervals, ∃ entry ∈ registry,
+          bounds.1 ≤ entry.1 ∧ entry.1 < bounds.2 ∧ entry.2 = place row) := by
+  simp [replayRows, List.mem_filter, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true]
+
+/-- Derive the checked tuple support from the two actual traversals.
+An overflow on a disappearing key must also discard the candidate. -/
+theorem replay_counter_refusal (key : Row → Key) (before after : List Row)
+    (old next : Bag Key) (row : Row) (seen : row ∈ before ∨ row ∈ after)
+    (bad : next (key row) < 0 ∨ 9223372036854775807 < next (key row)) :
+    install old next ((before ++ after).map key) true = old :=
+  rejected_path old next _ (key row) (List.mem_map.mpr ⟨row, List.mem_append.mpr seen, rfl⟩) bad
+
+theorem boundary_miss :
+    let read := fun grants => replayRows [] [(10, 20)] grants id (fun _ => true) [7]
+    exhaust 0 (read [(20, 7)]) = true ∧ exhaust 0 (read [(10, 7)]) = false ∧
+      read [(10, 7), (19, 7)] = [7] ∧ read [(10, 8)] = [] := by
+  decide
+
 /-- A table-wide posting can be read once for a nonempty place run. -/
 theorem whole_once (first : Key) (rest : List Key) (whole : Prop) (exact : Key → Prop) :
     (∃ k ∈ first :: rest, whole ∨ exact k) ↔ whole ∨ ∃ k ∈ first :: rest, exact k := by

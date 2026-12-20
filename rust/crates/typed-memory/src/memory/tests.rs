@@ -4420,6 +4420,28 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
 }
 
 #[test]
+fn a_staged_corpus_input_outside_the_result_filter_still_carries_custody() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "fox", b"target")]);
+    let mut query = text();
+    query.predicate.filter = Some(Filter::Compare {
+        column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]),
+    });
+    query.staged = rtdb_typed::query::Staged::new(vec![Row {
+        id: vec![2], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        units: BTreeSet::from([b"draft".to_vec()]),
+        columns: BTreeMap::from([("body".into(), Value::Utf8("fox fox".into()))]),
+    }], Vec::new()).unwrap();
+    let page = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+    let held = page.recorded_answers[0].as_ref().unwrap();
+    let closed = BTreeSet::from([rtdb_value::unit_digest::UnitDigest::of(b"draft")]);
+    assert!(db.open_recorded_answer(&held.sealed, &held.recipe, &closed).is_err());
+}
+
+#[test]
 fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
     use rtdb_typed::query::Staged;
 
@@ -6484,6 +6506,31 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
         let refused = complete(db.read(&[group.clone()], None, &scope, 1 << 20, db.cut().system_time, None));
         assert_eq!(refused.err().unwrap().reason.code, rtdb_typed::errors::INVALID_PREDICATE);
     }
+    let limit = read::SECTION_PAGE_WORK;
+    for (batch, start) in (0..limit).step_by(64).enumerate() {
+        let rows = (start..(start + 64).min(limit)).map(|n| {
+            let Mutation::Put { table, mut row } = member(1, a) else { unreachable!() };
+            row.id = format!("page-{n}").into_bytes();
+            row.columns.insert("body".into(), Term::Value(Value::Utf8(format!("key-{n}"))));
+            Mutation::Put { table, row }
+        }).collect();
+        apply(&mut db, u8::try_from(batch + 7).unwrap(), rows);
+    }
+    let grouped = Query {
+        shape: Shape::Aggregate { group_by: vec!["body".into()], measures: vec![rtdb_typed::query::Measure::Count] },
+        ..query
+    };
+    let page = complete(db.read(&[grouped], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
+    assert!(matches!(page.result.answers[0].answer, Answer::SectionAggregate { resume: Some(_), .. }));
+    let observed = page.recorded_answers[0].as_ref().unwrap();
+    let judge = |db: &mut MemoryDatabase, time| db.submit(&Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+        guards: vec![observed.clone().guard()], alternative: None, within: None, ops: Vec::new(),
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
+    apply(&mut db, 91, vec![grant(b, 20, 20, 30)]);
+    assert!(matches!(judge(&mut db, 92), Ok(Evidence::Validated { .. })));
+    apply(&mut db, 93, vec![grant(a, 20, 20, 30)]);
+    assert!(matches!(judge(&mut db, 94), Err(Refusal::AssertFailed { guard: 0, .. })));
 }
 
 #[test]
