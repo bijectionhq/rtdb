@@ -308,6 +308,14 @@ impl MemoryDatabase {
             let mut reached: BTreeSet<_> = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed))
                 .map(|(name, _)| name.clone()).collect();
             for entry in self.history.values() {
+                for event in entry.feed.iter() {
+                    if let ChangeAction::InstantSeries(edit) = &event.change.action
+                        && let rtdb_typed::instant::Op::Put(sample) = &edit.op
+                        && sample.is_erased(|unit| own_closed.contains(unit))
+                    {
+                        reached.insert(edit.table.clone());
+                    }
+                }
                 for ((name, _, _), series) in &entry.state.instant_series {
                     if series.values().any(|(_, sample)| sample.is_erased(|unit| own_closed.contains(unit))) {
                         reached.insert(name.clone());
@@ -391,13 +399,13 @@ impl MemoryDatabase {
         self.keyed_history.record(position, &feed, &self.row_iids);
         self.head = position;
         self.state = Arc::new(state);
-        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, erased, feed });
+        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, erased, feed: Arc::new(feed) });
         self.remember_cut(position);
     }
 
     fn remember_cut(&self, position: u64) {
         if let Some(member) = &self.member {
-            member.remember(position, &self.history[&position].state);
+            member.remember(position, &self.history[&position]);
         }
     }
 }

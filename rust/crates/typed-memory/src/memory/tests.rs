@@ -5526,6 +5526,7 @@ fn embedded_keyed_postings_keep_declared_receipts_after_images_are_purged() {
     let db = MemoryDatabase::create([1; 16], [2; 32]);
     let mut history = KeyedHistory::default();
     let mut feed = [StoredChange {
+        series_ordinal: 0,
         change: RowChange {
             table: table(), place: b"one".to_vec(), id: b"a".to_vec(), before: Vec::new(), action: ChangeAction::Erased,
         },
@@ -8796,9 +8797,7 @@ fn series_answer_guards(every_place: bool) {
         ChangeAction::InstantSeries(Edit { op: Op::Span { from: 15, to: Some(21) }, .. })));
 }
 
-#[test]
-fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
-    use rtdb_typed::instant::{Edit, Op, Sample};
+fn series_hold_database() -> MemoryDatabase {
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.instant_series = true;
@@ -8808,6 +8807,44 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
         name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
     }).into();
     apply(&mut parent, 1, vec![Mutation::Define(def)]);
+    parent
+}
+
+#[test]
+fn series_hold_distinguishes_retained_edits_and_fork_writers_but_counts_inherited_starts_once() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_typed::submit::{Hold, HoldAt};
+
+    let mut parent = series_hold_database();
+    let edit = |op| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: vec![7], key_payload: vec![7], label: vec![1], op,
+    });
+    let put = |at| edit(Op::Put(Sample {
+        at_micros: at, value: vec![1], label: vec![1], units: [b"unit/subject".to_vec()].into(),
+        accepted_micros: None, expires_micros: None, expires_after_micros: None,
+    }));
+    apply(&mut parent, 2, vec![put(1), put(1), put(2), put(3), edit(Op::Point(3))]);
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    apply(&mut parent, 3, vec![put(1)]);
+    apply(&mut child, 3, vec![put(1)]);
+    apply(&mut parent, 4, vec![Mutation::Erase(EraseUnits {
+        units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
+        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+    })]);
+    // Four original Puts including the displaced and retracted ones, then one per writer.
+    assert_eq!(held_count(&parent), Answer::Count(6));
+    child.purge(Timestamp(5)).unwrap();
+    for db in [&parent, &child] {
+        assert!(db.history.values().all(|entry| entry.feed.iter().all(|event| !matches!(
+            &event.change.action, ChangeAction::InstantSeries(Edit { op: Op::Put(_), .. })
+        ))));
+    }
+}
+
+#[test]
+fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    let mut parent = series_hold_database();
     let key = (table(), b"one".to_vec(), vec![7]);
     let sample = |at, unit: &[u8]| Mutation::InstantSeries(Edit {
         table: table(), place: key.1.clone(), series_id: key.2.clone(), key_payload: key.2.clone(), label: key.1.clone(),

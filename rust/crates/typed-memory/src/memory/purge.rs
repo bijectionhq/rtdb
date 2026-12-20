@@ -44,16 +44,29 @@ struct Member {
 
 /// Weak access to the retained cuts while their database is alive.
 #[derive(Default)]
-pub(super) struct MemberHistory(Mutex<BTreeMap<u64, Weak<State>>>);
+pub(super) struct MemberHistory(Mutex<BTreeMap<u64, RetainedCut>>);
+
+type OpenCut = (Version, Arc<State>, Arc<Vec<StoredChange>>);
+
+struct RetainedCut {
+    state: Weak<State>,
+    feed: Weak<Vec<StoredChange>>,
+}
+
+impl RetainedCut {
+    fn of(entry: &super::Entry) -> Self {
+        Self { state: Arc::downgrade(&entry.state), feed: Arc::downgrade(&entry.feed) }
+    }
+}
 
 impl MemberHistory {
-    pub(super) fn remember(&self, position: u64, state: &Arc<State>) {
-        self.0.lock().expect("memory member history").insert(position, Arc::downgrade(state));
+    pub(super) fn remember(&self, position: u64, entry: &super::Entry) {
+        self.0.lock().expect("memory member history").insert(position, RetainedCut::of(entry));
     }
 
-    fn replace(&self, position: u64, state: &Arc<State>) {
+    fn replace(&self, position: u64, entry: &super::Entry) {
         if let Some(cut) = self.0.lock().expect("memory member history").get_mut(&position) {
-            *cut = Arc::downgrade(state);
+            *cut = RetainedCut::of(entry);
         }
     }
 
@@ -68,12 +81,15 @@ impl MemberHistory {
 
     fn latest(&self) -> Option<(Version, Arc<State>)> {
         let cuts = self.0.lock().expect("memory member history");
-        let (&position, state) = cuts.last_key_value()?;
-        Some((Version(position), state.upgrade()?))
+        let (&position, cut) = cuts.last_key_value()?;
+        Some((Version(position), cut.state.upgrade()?))
     }
 
-    fn newest_first(&self) -> Vec<Arc<State>> {
-        self.0.lock().expect("memory member history").values().rev().filter_map(Weak::upgrade).collect()
+    fn newest_first(&self) -> Result<Vec<OpenCut>, Refusal> {
+        self.0.lock().expect("memory member history").iter().rev().map(|(&position, cut)| {
+            Ok((Version(position), cut.state.upgrade().ok_or(Refusal::EvidenceUnavailable)?,
+                cut.feed.upgrade().ok_or(Refusal::EvidenceUnavailable)?))
+        }).collect()
     }
 }
 
@@ -237,8 +253,9 @@ impl Family {
 
     pub(super) fn hold_versions(
         &self, issuer: DatabaseId, head: &State, units: &BTreeSet<Vec<u8>>,
-    ) -> Vec<FamilyHoldVersion> {
-        if units.is_empty() { return Vec::new(); }
+    ) -> Result<Vec<FamilyHoldVersion>, Refusal> {
+        if units.is_empty() { return Ok(Vec::new()); }
+        let mut series_seen = BTreeSet::new();
         let digests = units.iter().map(|unit| UnitDigest::of(unit)).collect();
         let closed = self.closed_units(issuer);
         let holds = |event: &Event| event.row().is_some_and(|row| !row.units.is_disjoint(units));
@@ -253,7 +270,40 @@ impl Family {
             let closed = self.closed_units(id);
             let mut incarnations = BTreeSet::new();
             // The newest admitted cut of an incarnation contains its earlier versions.
-            for state in member.newest_first() {
+            for (position, state, feed) in member.newest_first()? {
+                // A fork can retain an inherited winner after its parent's cut was reclaimed.
+                for (key, rows) in &state.instant_series {
+                    let (name, place, series) = key;
+                    for (version, sample) in rows.values() {
+                        if sample.units.is_disjoint(units) || sample.is_erased(|unit| closed.contains(unit)) { continue; }
+                        let (owner, _) = self.lineage(id).find(|(_, member)| member.parent.is_none_or(|(_, cap)| *version > cap))
+                            .ok_or(Refusal::EvidenceUnavailable)?;
+                        if !series_seen.insert((owner, key.clone(), sample.at_micros, *version)) { continue; }
+                        let table = state.tables.get(name).ok_or(Refusal::EvidenceUnavailable)?;
+                        copies.push(sample.hold_version(name, place, series, version.0, 0, owner,
+                            table.visibility.as_ref().map(|visibility| visibility.column.clone()))
+                            .ok_or(Refusal::EvidenceUnavailable)?);
+                    }
+                }
+                // Equal-address events retain writer order. Only the last Put at a surviving
+                // start is already represented above. Retractions may leave no winner at all.
+                let mut starts = BTreeSet::new();
+                for event in feed.iter().rev() {
+                    let ChangeAction::InstantSeries(edit) = &event.change.action else { continue };
+                    let rtdb_typed::instant::Op::Put(sample) = &edit.op else { continue };
+                    let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
+                    if starts.insert((key.clone(), sample.at_micros))
+                        && let Some((version, winner)) = state.instant_series.get(&key).and_then(|rows| rows.get(&sample.at_micros))
+                        && *version == position
+                    {
+                        if winner != sample { return Err(Refusal::EvidenceUnavailable); }
+                        continue;
+                    }
+                    if sample.units.is_disjoint(units) || sample.is_erased(|unit| closed.contains(unit)) { continue; }
+                    copies.push(sample.hold_version(&edit.table, &edit.place, &edit.series_id, position.0,
+                        event.series_ordinal, id, event.visibility.as_ref().map(|visibility| visibility.column.clone()))
+                        .ok_or(Refusal::EvidenceUnavailable)?);
+                }
                 for (name, table) in &state.tables {
                     if name.is_legal_hold() || !incarnations.insert((name.clone(), table.generation)) {
                         continue;
@@ -275,7 +325,7 @@ impl Family {
                 }
             }
         }
-        copies
+        Ok(copies)
     }
 
     pub(super) fn seal(&mut self, id: DatabaseId) {
@@ -448,7 +498,7 @@ impl MemoryDatabase {
             let entry = self.history.get_mut(&position).expect("a reflected cut exists");
             Arc::make_mut(&mut entry.state).carries = carries;
             if let Some(member) = &self.member {
-                member.replace(position, &entry.state);
+                member.replace(position, entry);
             }
         }
         self.state = Arc::clone(&self.history[&self.head].state);
@@ -489,6 +539,7 @@ impl MemoryDatabase {
         let feed = rows.into_iter().filter_map(|((table, key), visibility)| {
             let (place, id) = rtdb_value::place::split_key(&key)?;
             Some(StoredChange {
+                series_ordinal: 0,
                 visibility: visibility.clone(),
                 column_coordinates: Default::default(),
                 removal: Default::default(),
@@ -555,15 +606,15 @@ impl MemoryDatabase {
                     }
                 }
                 work.snapshots += 1;
-                if let Some(member) = &self.member {
-                    member.replace(*position, &entry.state);
-                }
             }
             for entries in entry.delta.values_mut() { entries.retain(|signed| !versions.contains(&signed.version)); }
             entry.expiry_transfers.retain(|(_, version)| !versions.contains(version));
             for changes in entry.changes.values_mut() { changes.images.retain(|(_, row)| !row_erased(row, units)); }
-            for feed in &mut entry.feed {
+            for feed in Arc::make_mut(&mut entry.feed) {
                 feed.purge(units);
+            }
+            if let Some(member) = &self.member {
+                member.replace(*position, entry);
             }
         }
         self.state = Arc::clone(&self.history[&self.head].state);

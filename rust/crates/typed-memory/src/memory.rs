@@ -352,7 +352,7 @@ struct Entry {
     expiry_transfers: BTreeSet<(SectionKey, VersionId)>,
     changes: BTreeMap<TableName, TableChanges>,
     erased: ErasedAddresses,
-    feed: Vec<StoredChange>,
+    feed: Arc<Vec<StoredChange>>,
 }
 
 impl Entry {
@@ -385,7 +385,10 @@ impl ErasedAddresses {
     }
 }
 
+#[derive(Clone)]
 struct StoredChange {
+    // One-based native edit position before the feed is sorted. Zero for ordinary changes.
+    series_ordinal: u64,
     change: RowChange,
     removal: Removal,
     visibility: Option<Visibility>,
@@ -393,7 +396,7 @@ struct StoredChange {
 }
 
 /// What a delete's change needs to be shown again once an erasure reaches it or the images it ended.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Removal {
     /// The units the delete carries. A purge clears them once one is closed.
     units: BTreeSet<UnitDigest>,
@@ -604,9 +607,9 @@ impl MemoryDatabase {
     ) -> Self {
         let history = BTreeMap::from([(birth, Entry {
             state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(),
-            erased: ErasedAddresses::default(), feed: Vec::new(),
+            erased: ErasedAddresses::default(), feed: Arc::default(),
         })]);
-        member.remember(birth, &state);
+        member.remember(birth, &history[&birth]);
         Self {
             id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
             table_change_cuts: BTreeMap::new(),

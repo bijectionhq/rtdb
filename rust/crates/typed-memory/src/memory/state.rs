@@ -185,7 +185,7 @@ impl State {
                         erasures.by_table.entry(table.clone()).or_default().extend(events.iter()
                             .filter(|event| removed(event)).map(|event| (key.clone(), event.valid)));
                         if let Some((place, id)) = rtdb_value::place::split_key(key) {
-                            feed.push(StoredChange { removal: Default::default(), visibility: table_state.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
+                            feed.push(StoredChange { series_ordinal: 0, removal: Default::default(), visibility: table_state.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
                             } });
                         }
@@ -246,11 +246,13 @@ impl State {
                 }
             }
         }
+        let mut series_ordinal = 0;
         for write in writes {
             if let Write::InstantSeries(edit) = write {
+                series_ordinal += 1;
                 let table = self.tables.get(&edit.table).ok_or(Refusal::EvidenceUnavailable)?;
                 feed.push(StoredChange {
-                    removal: Default::default(), visibility: table.visibility.clone(), column_coordinates: Default::default(),
+                    series_ordinal, removal: Default::default(), visibility: table.visibility.clone(), column_coordinates: Default::default(),
                     change: RowChange {
                         table: edit.table.clone(), place: edit.place.clone(), id: edit.series_id.clone(),
                         before: Vec::new(), action: ChangeAction::InstantSeries(edit.clone()),
@@ -291,7 +293,7 @@ impl State {
             EventOperation::Erased => unreachable!("a batch writes no purged version"),
         };
         let removal = Removal { units, masked: false, masks_image };
-        feed.push(StoredChange { removal, visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
+        feed.push(StoredChange { series_ordinal: 0, removal, visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
             table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
         } });
         storage.append(key, Event { version, at, owner: database, valid, operation }, erased, (at, time), delta);
