@@ -2167,6 +2167,13 @@ entity DueShardTenure {
     -- A rank or split change revokes admission and replaces only the latest permission.
     -- Reacquisition reconciles afresh on that same worker while an old fire drains.
     -- The worker has one foreground and one standby across all such tenures.
+    -- At take_ready, freeze the exact earlier keys in this batch and the outstanding keys of this worker.
+    -- Count each distinct matching foreground return or standby join once from selection until the next batch.
+    -- An earlier batch release of a reused key, promotion, rank change or another shard's return earns no credit.
+    -- With p earlier keys and h inherited keys, p + h - 1 matching returns suffice for slot reachability when p + h is positive.
+    -- Two remaining nonreturns can block the next offer despite unbounded global activity.
+    -- Reaching that offer still needs the split to return, uninterrupted rank, finite polls and service of the five-second review timer.
+    -- A refusal frees capacity without settling the obligation.
     -- A blocked scanner retains the worker and cannot spawn another scanner on review.
     -- After one bucket review interval with no occupied standby, promote the same unfinished future without releasing its claim or permit.
     -- With both slots occupied wait for either return before the next offer.

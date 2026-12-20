@@ -278,7 +278,13 @@ rule EraseFrameDestruction {
     -- Count local directory reads through wrap and admitted FIFO turns only within one incarnation.
     -- Observe the post-enqueue queue at the directory hit, before the first admitted turn.
     -- Each observed next queue preserves the previous tail and adds only arrivals.
-    -- The chronological dispatch prefix must match that same worker through the selected scan.
+    -- Sample each head under its permit and include arrivals between enqueue and the first pop.
+    -- Each queue has unique database ids and each consecutive FIFO pop belongs to the same worker.
+    -- A direct directory turn takes the actual LIST answer behind a different front without removing that front.
+    -- Count only FIFO pops during each queued tenure, including turns ending in timeout.
+    -- With r replacements and at most a predecessors at each fresh enqueue, (r + 1) * a + 1 such pops force selection.
+    -- At equality each tenure can lose the owner just after its last predecessor.
+    -- Permit waits, blocked locks, direct turns, pre-enqueue work and service on other workers earn no credit.
     -- Each effective shared cursor transition uses a distinct prior page and first polls every selected child before publishing its successor.
     -- Interrupted dispatch buys no shared advance, and an ambiguous landed advance proves attempts only.
     -- Across owners the shared cursor rank follows storage order, including competing advances and complete zero-to-zero turns.

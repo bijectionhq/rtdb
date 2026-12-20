@@ -548,22 +548,21 @@ theorem lease_window_match {attempt : Nat → Option (Nat × Nat)} (window : Lea
   obtain ⟨_, _, _, _, spent, bounded⟩ := conflict 7 (by decide)
   omega
 
-/-- The queue at a directory hit is sampled after enqueue and before
-dequeue. Each subsequent admitted turn preserves the previous tail and
-appends just the newly queued ids. The dispatch trace includes timeouts,
-never a permit wait. Its correspondence to one worker is external. -/
+/-- Sample the queue after enqueue, then independently at each FIFO pop
+under the database permit. The wait may add wakes before even the first
+pop. A directory bypass uses the actual LIST answer behind a different
+head and consumes no FIFO rank. Times refer to the owner of the turn,
+with a continuous FIFO incarnation from enqueue through the last pop. -/
 def IdleWake (run : Run) (db start scan : Nat) (selected : Nat → Nat) (queued : Nat → List Nat)
     (directory : Nat → Option (Nat × Option Nat)) : Prop :=
-  ∃ (ahead behind : List Nat) (turn : Nat → Nat),
-    let arrivals := fun i => (queued (turn (i+1))).drop (queued (turn i)).tail.length
-    let served := fun hit =>
-      turn 0 = hit ∧ turn ahead.length = scan ∧
-      queued hit = ahead ++ db :: behind ∧
-      (∀ i < ahead.length, turn i < turn (i+1) ∧
-        queued (turn (i+1)) = (queued (turn i)).tail ++ arrivals i) ∧
-      Idle.dispatch (ahead.length + 1) (queued hit) arrivals =
-        (List.range (ahead.length + 1)).map (fun i => selected (turn i))
-    (∃ hit, start ≤ hit ∧ hit ≤ scan ∧ served hit) ∨
+  let fifo := fun hit =>
+    ∃ (ahead behind extra : List Nat) (turn : Nat → Nat),
+      queued hit = ahead ++ db :: behind ∧ (queued hit).Nodup ∧
+      hit ≤ turn 0 ∧ turn ahead.length = scan ∧
+      queued (turn 0) = queued hit ++ extra ∧
+      (∀ i ≤ ahead.length, (queued (turn i)).Nodup ∧ (i < ahead.length → turn i < turn (i+1))) ∧
+      Idle.pops (fun i => queued (turn i)) (fun i => selected (turn i)) (ahead.length + 1)
+  (∃ hit, start ≤ hit ∧ hit ≤ scan ∧ fifo hit) ∨
     ∃ (n : Nat) (lower atRead : Nat → Nat) (answer : Nat → Option Nat) (keys : Nat → Nat → Prop),
       (∀ i j, i < j → j < n → atRead i < atRead j) ∧
       (∀ i < n, start ≤ atRead i ∧ atRead i ≤ scan ∧ lower i ≤ 2^128 ∧
@@ -571,29 +570,32 @@ def IdleWake (run : Run) (db start scan : Nat) (selected : Nat → Nat) (queued 
         ((run.h (atRead i)).primary = .retired → keys i db) ∧
         Idle.firstName (keys i) (lower i) (answer i) ∧ lower (i+1) = Idle.seek (answer i)) ∧
       Idle.distance db (lower 0) < Idle.distance db (lower n) + n ∧
-      (∀ i < n, answer i = some db → served (atRead i))
+      (∀ i < n, answer i = some db → fifo (atRead i) ∨
+        (∃ front rest, queued (atRead i) = front :: rest ∧ (front :: rest).Nodup ∧
+          front ≠ selected scan ∧ selected scan ∈ rest ∧ answer i = some (selected scan)))
 
 theorem IdleWake.selected_db {run : Run} {db start scan : Nat} {selected : Nat → Nat} {queued : Nat → List Nat}
     {directory : Nat → Option (Nat × Option Nat)} (wake : IdleWake run db start scan selected queued directory)
     (installed : (run.h start).primary = .retired) : selected scan = db := by
-  obtain ⟨ahead, behind, turn, wake⟩ := wake
-  dsimp only at wake
-  have serve (hit : Nat) (last : turn ahead.length = scan)
-      (snapshot : queued hit = ahead ++ db :: behind) (arrivals : Nat → List Nat)
-      (trace : Idle.dispatch (ahead.length + 1) (queued hit) arrivals =
-        (List.range (ahead.length + 1)).map (fun i => selected (turn i))) :
+  dsimp only [IdleWake] at wake
+  have serve (hit : Nat) (ahead behind extra : List Nat) (turn : Nat → Nat)
+      (snapshot : queued hit = ahead ++ db :: behind) (last : turn ahead.length = scan)
+      (first : queued (turn 0) = queued hit ++ extra)
+      (steps : Idle.pops (fun i => queued (turn i)) (fun i => selected (turn i)) (ahead.length + 1)) :
       selected scan = db := by
-    have fifo : Idle.dispatch (ahead.length + 1) (ahead ++ db :: behind) arrivals = ahead ++ [db] := by
-      simpa [List.append_assoc] using Idle.enqueue_turn ahead behind db arrivals (some db) rfl
-    rw [snapshot, fifo, List.range_succ, List.map_append] at trace
-    simpa [last] using congrArg List.getLast? trace.symm
-  rcases wake with ⟨hit, _, _, _, last, snapshot, _, trace⟩ |
+    rw [← last]
+    exact Idle.admitted_head ahead (behind ++ extra) db (fun i => queued (turn i)) (fun i => selected (turn i))
+      (by simpa [snapshot, List.append_assoc] using first) steps
+  rcases wake with ⟨hit, _, _, ahead, behind, extra, turn, snapshot, _, _, last, first, _, steps⟩ |
     ⟨n, lower, atRead, answer, keys, _, reads, enough, admit⟩
-  · exact serve hit last snapshot _ trace
+  · exact serve hit ahead behind extra turn snapshot last first steps
   · by_cases hit : ∃ i < n, answer i = some db
     · obtain ⟨i, hi, found⟩ := hit
-      obtain ⟨_, last, snapshot, _, trace⟩ := admit i hi found
-      exact serve (atRead i) last snapshot _ trace
+      rcases admit i hi found with
+        ⟨ahead, behind, extra, turn, snapshot, _, _, last, first, _, steps⟩ |
+        ⟨_, _, _, _, _, _, direct⟩
+      · exact serve (atRead i) ahead behind extra turn snapshot last first steps
+      · exact Option.some.inj (direct.symm.trans found)
     have decreases : ∀ i ≤ n, Idle.distance db (lower i) + i ≤ Idle.distance db (lower 0) := by
       intro i
       induction i with
@@ -611,20 +613,26 @@ theorem IdleWake.selected_db {run : Run} {db start scan : Nat} {selected : Nat �
     have := decreases n (Nat.le_refl _)
     omega
 
-/-- The second database can be selected after its predecessor left.
-A later arrival is behind it, not part of the queue at discovery. -/
+/-- A new wake before admission and a failing predecessor requeued
+after it both stay behind the target. -/
 theorem queue_at_hit :
-    Idle.dispatch 2 [3, 7] (fun _ => [8]) = [3, 7] ∧
-      ([3, 7] : List Nat).tail ++ [8] = [7, 8] ∧ ([7, 8] : List Nat) ≠ [3] := by
-  decide
+    Idle.pops (fun i => if i = 0 then [3,7,8] else [7,8,3])
+      (fun i => if i = 0 then 3 else 7) 2 := by
+  intro i hi
+  by_cases zero : i = 0
+  · subst i
+    exact ⟨[7,8], rfl, fun _ => ⟨[3], rfl⟩⟩
+  · have one : i = 1 := by omega
+    subst i
+    exact ⟨[8,3], rfl, fun h => by omega⟩
 
 /-- Repeated restart before the first successful directory answer leaves
 an empty FIFO, even if a primary landed just after the previous LIST. -/
 example (run : Run) (db start scan : Nat) (selected : Nat → Nat) :
     ¬ IdleWake run db start scan selected (fun _ => []) (fun _ => none) := by
-  rintro ⟨ahead, behind, turn, wake⟩
-  dsimp only at wake
-  rcases wake with ⟨_, _, _, _, _, empty, _⟩ | ⟨n, lower, atRead, answer, keys, _, reads, enough, _⟩
+  intro wake
+  dsimp only [IdleWake] at wake
+  rcases wake with ⟨_, _, _, ahead, behind, _, _, empty, _⟩ | ⟨n, lower, atRead, answer, keys, _, reads, enough, _⟩
   · simp at empty
   cases n with
   | zero => simp at enough

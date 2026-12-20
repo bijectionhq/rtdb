@@ -544,6 +544,79 @@ theorem collection_after_churn (events : List BucketEvent) (earlier rest wrapped
   simp only [decide_eq_true_eq]
   split <;> omega
 
+/-- Index the first foreground return or joined standby in the current
+batch suffix only. Promotion, permission and admission free no slot.
+The caller cuts this history at batch selection and before another batch
+can reuse a time-index key. Refusal counts as a return. -/
+def releasedAt : List BucketEvent → Nat → Option Nat
+  | [], _ => none
+  | .release k :: rest, key =>
+      if k = key then some 0 else (releasedAt rest key).map Nat.succ
+  | _ :: rest, key => (releasedAt rest key).map Nat.succ
+
+theorem releasedAt_source (batch : List BucketEvent) (key index : Nat)
+    (credit : releasedAt batch key = some index) :
+    batch[index]? = some (.release key) := by
+  induction batch generalizing index with
+  | nil => simp [releasedAt] at credit
+  | cons event rest ih =>
+    have later (h : (releasedAt rest key).map Nat.succ = some index) :
+        (event :: rest)[index]? = some (.release key) := by
+      cases found : releasedAt rest key with
+      | none => simp [found] at h
+      | some n =>
+        rw [found] at h
+        have eq : n + 1 = index := Option.some.inj h
+        rw [← eq]
+        simpa using ih n found
+    cases event with
+    | release k =>
+      by_cases same : k = key
+      · subst k
+        simp [releasedAt] at credit
+        subst index
+        rfl
+      · apply later
+        simpa [releasedAt, same] using credit
+    | permission | promote | offer => exact later credit
+
+private theorem slot_partition (keys : List Nat) (returns : Nat → Option Nat) :
+    ((keys.map returns).filter Option.isNone).length +
+      ((keys.map returns).filter Option.isSome).length = keys.length := by
+  induction keys with
+  | nil => rfl
+  | cons k ks ih =>
+    cases h : returns k <;> simp [h] <;> omega
+
+/-- Count distinct matching releases against the independently selected
+ready prefix and inherited slots. An unrelated or repeated release cannot
+buy a second slot. This supplies reachability to the same collection law,
+conditional on split completion, continuing rank, timer and poll service. -/
+theorem collection_release_budget (history batch : List BucketEvent)
+    (earlier rest wrapped : List Nat) (target : Nat) (head : Head)
+    (room : earlier.length < 64)
+    (_unique : (earlier ++ history.foldl bucketStep []).Nodup)
+    (free : target ∉ earlier ++ history.foldl bucketStep [])
+    (paid : (earlier ++ history.foldl bucketStep []).length ≤
+      (((earlier ++ history.foldl bucketStep []).map (releasedAt batch)).filter Option.isSome).length + 1) :
+    target ∉ history.foldl bucketStep [] ∧
+    target ∈ ((earlier ++ target :: rest) ++ wrapped).take 64 ∧
+    reachesNext (decide (0 < (((history.foldl bucketStep []).map (releasedAt batch)).filter Option.isNone).length))
+      (earlier.map (releasedAt batch)) = true ∧ (fire (.collect none) head).wakes = false := by
+  have partition := slot_partition (earlier ++ history.foldl bucketStep []) (releasedAt batch)
+  have one : (((earlier ++ history.foldl bucketStep []).map (releasedAt batch)).filter Option.isNone).length ≤ 1 := by
+    omega
+  rw [List.map_append, List.filter_append, List.length_append] at one
+  obtain ⟨_, _, offer⟩ :=
+    collection_after_churn history earlier rest wrapped target head room (releasedAt batch) one
+  exact ⟨fun h => free (List.mem_append_right _ h), offer⟩
+
+theorem release_boundary :
+    releasedAt [.permission, .promote, .offer 3] 3 = none ∧
+    releasedAt [.release 8, .release 8] 3 = none ∧
+    reachesNext true ([3].map (releasedAt [.release 8, .release 8])) = false ∧
+    reachesNext true ([3].map (releasedAt [.release 3])) = true := by decide
+
 theorem inherited_stall_blocks_second (held next : Nat) (rest : List (Option Nat)) :
     bucketStep [held] .permission = [held] ∧
     bucketStep [held] (.offer held) = [held] ∧
