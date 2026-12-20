@@ -336,9 +336,8 @@ impl RootRegister {
     /// A sealed winner predating the hot projection survives a racing publication.
     pub fn resume_seals(&self, history: &mut RootHistory) {
         for &record in &self.covered {
-            if matches!(record.evidence, Coverage::Seal { .. }) {
-                history.covered.retain(|old| old.root.0 != record.root.0);
-                history.covered.push(record);
+            if let Coverage::Seal { object } = record.evidence {
+                history.resume_seal(record.root, object);
             }
         }
     }

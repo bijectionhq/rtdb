@@ -118,7 +118,15 @@ impl RootHistory {
 
     pub fn observe_seal(&mut self, root: RegisteredRoot, seal: &logkeeper_contract::Checkpoint) -> Result<()> {
         if root.0 != seal.through.0 { return Err(malformed()); }
-        self.observe(CoveredRoot { root, evidence: Coverage::Seal { object: seal.root } })
+        self.resume_seal(root, seal.root);
+        Ok(())
+    }
+
+    /// Only for an installed predecessor, never a proposed writerless upload.
+    /// A wake may have replayed the racing suffix before it opens the predecessor.
+    pub(crate) fn resume_seal(&mut self, root: RegisteredRoot, object: [u8; 32]) {
+        self.covered.retain(|old| old.root.0 != root.0);
+        self.covered.push(CoveredRoot { root, evidence: Coverage::Seal { object } });
     }
 
     pub fn covers(&self, root: RegisteredRoot) -> bool {
@@ -163,6 +171,20 @@ mod tests {
         assert!(history.cover(15, 10, root).is_err());
         history.cover(15, 14, root).unwrap();
         assert_eq!(history.covered, original.covered);
+    }
+
+    #[test]
+    fn waking_after_catch_up_restores_the_installed_predecessor() {
+        let winner = (7, [1; 32]);
+        let rival = (7, [2; 32]);
+        let mut history = RootHistory::default();
+        history.publish(10, rival).unwrap();
+        history.cover(12, 10, rival).unwrap();
+        history.resume_seal(winner, [3; 32]);
+        history.cover(13, 10, rival).unwrap();
+        assert!(history.covers(winner));
+        assert!(!history.covers(rival));
+        assert_eq!(history.checkpoint(13, &Default::default()).resume(13).unwrap(), history);
     }
 
     #[test]
