@@ -56,13 +56,22 @@ theorem linked_admission (scope : Scope) (lo : Int) (r limit : Nat) (ms : List M
       (RTDB.Core.PinSettlement.settleAll r true (members scope lo ms)).length < limit := by
   rw [linked_fold, placement_admits]
 
-theorem linked_installation (limit : Class → Nat) (ps : Class → List RTDB.Core.PinSettlement.Pin)
-    (keys : Class → List Nat) (checked : ∀ c, reserve (ps c) (keys c) ≤ limit c)
-    (c : Class) (lo : Int) (r : Nat) (placement : Bool) (ms : List Member) :
-    count_admits_one_spec (ms.foldl (linkedStep (.cls c) lo r placement) 0) (limit c) ↔
+/-- The scan, the installed reserve and the operator reading all use the
+same register at the same witness. The ordered map supplies the keys. -/
+theorem linked_installation (limit : Class → Nat) (keys : Class → List Nat)
+    (c : Class) (lo : Int) (r : Nat) (placement : Bool) (ms : List Member)
+    (checked : ∀ x, reserve (members (.cls x) lo ms) (keys x) ≤ limit x)
+    (unique : (keys c).Nodup)
+    (complete : ∀ p ∈ members (.cls c) lo ms, booked (keys c) p = true) :
+    (count_admits_one_spec (ms.foldl (linkedStep (.cls c) lo r placement) 0) (limit c) ↔
       (Logkeeper.Budget.classes allClasses limit).admit
-        (fun x => if x = c then scan (.cls c) lo r placement ms else reserve (ps x) (keys x))
-        (Logkeeper.Budget.slotOf c) = true := by
-  rw [linked_fold, link_count_admits_one_spec, installed_scan limit ps keys checked]
+        (fun x => if x = c then scan (.cls c) lo r placement ms
+          else reserve (members (.cls x) lo ms) (keys x)) (Logkeeper.Budget.slotOf c) = true) ∧
+    ms.foldl (linkedStep (.cls c) lo r false) 0 ≤ 2 * limit c := by
+  constructor
+  · rw [linked_fold, link_count_admits_one_spec,
+      installed_scan limit (fun x => members (.cls x) lo ms) keys checked]
+  · rw [linked_fold, operator_counts]
+    exact Nat.le_trans (live_bound _ _ unique complete) (Nat.mul_le_mul_left 2 (checked c))
 
 end RTDB.Link.pin_charge

@@ -19,12 +19,11 @@ pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(36_525 * 24 * 60 * 
 /// asks. `system` is the reserve for the holds a database's host takes for its machinery, so they never take an
 /// application pin's slot.
 ///
-/// Each class is an installed total (`Budget.classes`, decided per class by `Budget.classes_admit_one`), owned here and
-/// nowhere else; a quota account ([`PinAccount`]) is a `Budget.slots quota` inside its class. A holder that composes
-/// its uses as accounts whose quotas sum within the class is never refused by the class while each use stays within
-/// its quota (`Budget.quotas_compose`); a holder that does not (every reader's hold in one class, unaccounted) meets the
-/// class as the backstop, which refuses an arbitrary late arrival. The read class is every live reader of the database
-/// together, across every program and every census traversal.
+/// Each class has its own installed total (`Budget.classes_scan_one`).
+/// When accounts cover the class, their quotas fit and no handover is pending,
+/// an acquisition within quota fits the class (`Budget.quotas_compose`).
+/// Unaccounted holds and unrelated live arms still consume class capacity.
+/// The read class covers every program and every census traversal.
 pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits {
     read: pin_charge::default_slots(false),
     durable: pin_charge::default_slots(true),
@@ -186,9 +185,9 @@ impl PinOccupancy {
 /// data plane answer with this one value, built by [`PinRegister::read`].
 ///
 /// It is a Budget reading (Logkeeper `Budget.classes` over the classes, `Budget.slots quota` for each account): a budget
-/// and what is held against it, counted by [`charged`] with no new pin asking. While a handover is unsettled a class or
-/// an account holds one more than its budget (`PinRegisterBudget`), so `live` may exceed the budget by the unsettled
-/// handovers.
+/// and what is held against it, counted by [`charged`] with no new pin asking.
+/// Both arms count during handover. The live class count is at most twice
+/// its checked settlement reserve (`PinCharge.live_bound`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinRegister {
     pub limits: PinLimits,

@@ -354,6 +354,25 @@ theorem recovered_fits (ps : List Pin) (keys : List Req) (unique : keys.Nodup)
     unfold surviving
     split <;> omega
 
+/-- Even simultaneous unresolved handovers cannot more than double
+the checked reserve. Every live arm survives at least one of the two
+uniform assignments, including when a release reply is lost. -/
+theorem live_bound (ps : List Pin) (keys : List Req) (unique : keys.Nodup)
+    (complete : ∀ p ∈ ps, booked keys p = true) :
+    ps.length ≤ 2 * reserve ps keys := by
+  have yes := recovered_fits ps keys unique complete (fun _ => true)
+  have no := recovered_fits ps keys unique complete (fun _ => false)
+  suffices ps.length ≤ resolved (fun _ => true) ps + resolved (fun _ => false) ps by omega
+  clear yes no complete
+  induction ps with
+  | nil => exact Nat.le_refl 0
+  | cons p ps ih =>
+    cases h : p.settling with
+    | none => simp [resolved, keeps, h] at ih ⊢ <;> omega
+    | some arm =>
+      obtain ⟨r, on⟩ := arm
+      cases on <;> simp [resolved, keeps, h] at ih ⊢ <;> omega
+
 def allClasses : List Class := [.read, .durable, .system]
 
 /-- At replacement the backstop is checked for all classes. A subsequent
