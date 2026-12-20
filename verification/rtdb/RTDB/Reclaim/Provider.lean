@@ -677,6 +677,36 @@ theorem payment_witness (d : Debt) (t : Nat) :
       trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
   simp [Debt.paid, List.any_eq_true, resolve_turn]
 
+/-- The selected receipt keeps its own slot. Neither the provider's
+answer alone nor an attempted CAS is a terminal payment. A lost reply
+to a landed CAS counts at its linearization cut. -/
+theorem Debt.transfer (d : Debt) (t : Nat) :
+    Transfer.owed d.slot (d.trials.map fun trial =>
+      (trial.2.receipt, decide (trial.1 ≤ t ∧
+        paidAt d.handle d.slot trial.2.observation = true ∧
+        trial.2.current = some d.slot ∧ trial.2.payment.landed = true))) ↔
+      d.paid t = false := by
+  constructor
+  · intro retained
+    cases paid : d.paid t with
+    | false => rfl
+    | true =>
+      obtain ⟨trial, mem, time, same, evidence, current, won⟩ := (payment_witness d t).mp paid
+      apply False.elim
+      apply retained
+      refine List.mem_map.mpr ⟨trial, mem, ?_⟩
+      simp [same, time, evidence, current, won]
+  · intro unpaid found
+    obtain ⟨trial, mem, equal⟩ := List.mem_map.mp found
+    have same : trial.2.receipt = d.slot := congrArg Prod.fst equal
+    have yes : decide (trial.1 ≤ t ∧ paidAt d.handle d.slot trial.2.observation = true ∧
+        trial.2.current = some d.slot ∧ trial.2.payment.landed = true) = true :=
+      congrArg Prod.snd equal
+    obtain ⟨time, payment⟩ := of_decide_eq_true yes
+    have paid := (payment_witness d t).mpr ⟨trial, mem, time, same, payment⟩
+    rw [unpaid] at paid
+    cases paid
+
 -- Trials record the order in which the register actually linearized each
 -- attempted replacement. A stale base is refused, regardless of reply order.
 theorem Debt.paid_later {d : Debt} {t u : Nat} (later : t ≤ u)
