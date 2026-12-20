@@ -144,7 +144,7 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::UnknownTable(refusal::UnknownTable { table: None }),
         Reason::NotErasable(Empty {}),
-        Reason::InvalidPredicate(Empty {}),
+        Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
         Reason::UnitIdTooShort(Empty {}),
         Reason::FencesUnconfirmed(refusal::FencesUnconfirmed::default()),
         Reason::FencesUnenrolled(refusal::FencesUnenrolled::default()),

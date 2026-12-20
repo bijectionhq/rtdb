@@ -136,7 +136,7 @@ async fn project_change_window<A>(
         };
         let columns = if let Some((_, interest)) = keyed {
             let selection = &interest.rows.selection;
-            selection.check_projection(&tables[name].def).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
+            selection.check_projection(&tables[name].def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             let mut columns = Some(std::collections::BTreeSet::new());
             selection.include_fields(&mut columns);
             columns

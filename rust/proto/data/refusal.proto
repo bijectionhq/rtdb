@@ -78,6 +78,10 @@ message Refusal {
   reserved 55;
   reserved "pool_head_replay_history_lost";
   message RetryUnverifiable { uint64 position = 1; }
+  message InvalidPredicateDetail {
+    string code = 1;
+    string detail = 2;
+  }
   message InvalidMutation { uint32 mutation_index = 1; }
   // SHARD-v2 R59, R45: the bound a capacity refusal names. Wire-compatible with the Empty it replaces: every field is new.
   message Duplicate {
@@ -558,7 +562,7 @@ message Refusal {
     UnknownTable unknown_table = 32;
     // The table is not declared erasable.
     Empty not_erasable = 33;
-    Empty invalid_predicate = 34;
+    InvalidPredicateDetail invalid_predicate = 34;
     // The principal or database may not make this request, such as a family
     // erase from a database other than the lineage root.
     Empty forbidden = 35;

@@ -1282,8 +1282,8 @@ pub async fn sealed_read(
             (database, result, work)
         }
         Err(SealedReadDecodeError::Malformed(status)) => return Err(status),
-        Err(SealedReadDecodeError::InvalidPredicate(database)) => (
-            database, Err(proto::refusal::Reason::InvalidPredicate(proto::Empty {})), Default::default(),
+        Err(SealedReadDecodeError::InvalidPredicate(database, cause)) => (
+            database, Err(proto::refusal::Reason::InvalidPredicate(cause)), Default::default(),
         ),
     };
     let database_id = Bytes::copy_from_slice(&database.0);

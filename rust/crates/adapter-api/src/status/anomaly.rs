@@ -16,6 +16,19 @@ use proto::{
     },
 };
 
+impl proto::refusal::InvalidPredicateDetail {
+    pub fn from_anomaly(error: &Anomaly) -> Self {
+        Self { code: error.diagnostic_code().to_owned(), detail: error.message.clone().unwrap_or_default() }
+    }
+
+    pub fn from_status(status: tonic::Status) -> Self {
+        if let Ok(Some(proto::Refusal { reason: Some(Reason::InvalidPredicate(cause)), .. })) = super::decode_refusal(&status) {
+            return cause;
+        }
+        Self { code: rtdb_typed::errors::INVALID_PREDICATE.name.to_owned(), detail: status.message().to_owned() }
+    }
+}
+
 impl From<AnomalyLimit> for LimitKind {
     fn from(class: AnomalyLimit) -> Self {
         match class {
@@ -261,7 +274,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
-        Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
+        Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
         Kind::Incorrect(IncorrectKind::ErasedAggregateField) => Reason::ErasedAggregateField(Empty {}),
         Kind::Unavailable(UnavailableKind::KeyMissing) => Reason::KeyMissing(Empty {}),
@@ -386,6 +399,19 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
 mod tests {
     use super::*;
     use rtdb_value::error::{Code, UnsupportedKind};
+    #[test]
+    fn invalid_predicate_preserves_cause_through_status() {
+        use prost::Message;
+        for code in [rtdb_value::errors::ROW_PAGE_UNBOUNDED, rtdb_typed::errors::INVALID_PREDICATE] {
+            let error = Anomaly::from_code(code, "bounded read rejected");
+            let refusal = proto::Refusal::new(reason_for_anomaly(&error), proto::RefusalEffect::NotApplied);
+            let status = tonic::Status::with_details(tonic::Code::InvalidArgument, "outer message", refusal.encode_to_vec().into());
+            let cause = proto::refusal::InvalidPredicateDetail::from_status(status);
+            assert_eq!(cause.code, error.code.name);
+            assert_eq!(cause.detail, "bounded read rejected");
+        }
+    }
+
     #[test]
     fn data_replies_preserve_absence_floor_and_native_budget() {
         let reason = |kind: Kind| reason_for_anomaly(&Anomaly::from_code(kind.code(), "refused"));
@@ -677,7 +703,7 @@ mod tests {
             (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(UnknownTable { table: None })),
             (Kind::Conflict(ConflictKind::AssertFailed), Reason::AssertFailed(Default::default())),
             (Kind::Unsupported(UnsupportedKind::ReservationDisabled), Reason::ReservationDisabled(Empty {})),
-            (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
+            (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail { code: "rtdb.test/any-text".into(), detail: String::new() })),
             (Kind::Incorrect(IncorrectKind::MemberIpv4), Reason::MemberIpv4(Empty {})),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), Reason::UnitIdTooShort(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Empty {})),

@@ -506,7 +506,7 @@ impl<A> InterestIndex<A> {
         let mut columns = Some(BTreeSet::new());
         for &id in ids {
             let selection = self.get(id).expect("a registered row selection");
-            selection.check_projection(def).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {}))?;
+            selection.check_projection(def).map_err(|error| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             selection.include_fields(&mut columns);
         }
         Ok(columns)

@@ -611,10 +611,12 @@ fn membership_bounds(range: &proto::filter::place_set::OrderedRange) -> Result<(
 }
 
 fn invalid_membership_intervals() -> Status {
-    use crate::data::v1::{Empty, Refusal, RefusalEffect, refusal::Reason};
+    use crate::data::v1::{Refusal, RefusalEffect, refusal::{InvalidPredicateDetail, Reason}};
     use prost::Message;
-    let refusal = Refusal::new(Reason::InvalidPredicate(Empty {}), RefusalEffect::NotApplied);
-    Status::with_details(tonic::Code::InvalidArgument, "Membership intervals must be nonempty, ordered and disjoint", refusal.encode_to_vec().into())
+    let detail = "Membership intervals must be nonempty, ordered and disjoint";
+    let cause = InvalidPredicateDetail { code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: detail.into() };
+    let refusal = Refusal::new(Reason::InvalidPredicate(cause), RefusalEffect::NotApplied);
+    Status::with_details(tonic::Code::InvalidArgument, detail, refusal.encode_to_vec().into())
 }
 
 fn membership_registry(set: &proto::filter::PlaceSet) -> Result<MembershipRegistry, Status> {

@@ -1,4 +1,5 @@
 -- allium: 3
+-- An InvalidPredicate refusal carries the originating diagnostic code and detail through live and sealed reads.
 -- Typed temporal joins consume one resolved, ordered, disjoint timeline per key at the held knowledge cut.
 -- Predecessor includes equal starts.
 -- As-of also requires coverage, so gaps survive deletes and no earlier winner revives.

@@ -596,7 +596,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             work: request.report_work.into(),
             query_count,
             query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
-            queries: typed_wire::queries(&request.queries).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {})),
+            queries: typed_wire::queries(&request.queries).map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
             epochs,
             max_page_bytes: request.max_page_bytes,
             record_answers: request.record_answers,
@@ -645,7 +645,7 @@ impl DecodedReadIndex {
 #[derive(Debug)]
 pub enum SealedReadDecodeError {
     Malformed(Status),
-    InvalidPredicate(DatabaseId),
+    InvalidPredicate(DatabaseId, proto::refusal::InvalidPredicateDetail),
 }
 
 #[derive(Clone, Copy)]
@@ -745,7 +745,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
             require(!has_staged, "an audited sealed read forbids staged overlays").map_err(Malformed)?;
         }
         require(request.max_page_bytes != Some(0), "max_page_bytes must be positive").map_err(Malformed)?;
-        let queries = typed_wire::queries(&request.queries).map_err(|_| InvalidPredicate(database))?;
+        let queries = typed_wire::queries(&request.queries).map_err(|status| InvalidPredicate(database, proto::refusal::InvalidPredicateDetail::from_status(status)))?;
         Ok(Self {
             database,
             at: request.at,
@@ -1355,7 +1355,7 @@ mod tests {
         let live = proto::ReadRequest { queries: request.queries.clone(), ..Default::default() };
         assert_eq!(DecodedRead::try_from(&live).unwrap().queries.unwrap()[0].query.predicate.places.len(), 65);
         request.queries[0].predicate.as_mut().unwrap().filter = Some(proto::Filter::default());
-        assert!(matches!(DecodedSealedRead::try_from(request.clone()), Err(SealedReadDecodeError::InvalidPredicate(id)) if id == database));
+        assert!(matches!(DecodedSealedRead::try_from(request.clone()), Err(SealedReadDecodeError::InvalidPredicate(id, cause)) if id == database && !cause.detail.is_empty()));
         request.queries[0].shape = None;
         assert!(matches!(DecodedSealedRead::try_from(request), Err(SealedReadDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
