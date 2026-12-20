@@ -164,8 +164,8 @@ impl UnitStore {
         Ok(PendingCreate { store: self, object })
     }
 
-    /// Called after installing durable protection. Absence means any collector
-    /// must still install its first revision and then read that protection.
+    /// Every admission, including the first, installs a positive revision.
+    /// Readers of the pending hold and the caller race on this same name.
     pub async fn admit_object(&self, object: &ObjectKey) -> StorageResult<()> {
         self.change_admission(object, Change::Admit).await
     }
@@ -177,17 +177,16 @@ impl UnitStore {
         loop {
             backoff.wait().await;
             let Some((state, tag)) = Admission::read(self, &key).await? else {
-                match change {
-                    Change::Admit => return Ok(()),
+                let sends = match change {
+                    Change::Admit => 0,
+                    Change::Send => 1,
                     Change::Answer => return Err(conflict()),
-                    Change::Send => {
-                        let initial = Admission::Open { revision: 0, sends: 1 };
-                        if matches!(self.create(&key, initial.encode(&key)?).await?, CreateOutcome::Created(_)) {
-                            return Ok(());
-                        }
-                        continue;
-                    }
+                };
+                let initial = Admission::Open { revision: 1, sends };
+                if matches!(self.create(&key, initial.encode(&key)?).await?, CreateOutcome::Created(_)) {
+                    return Ok(());
                 }
+                continue;
             };
             let Admission::Open { revision, sends } = state else { return Err(conflict()); };
             let sends = match change {

@@ -1840,6 +1840,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_first_admission_installs_a_positive_revision_in_its_own_mount() {
+        use crate::retirement::RetirementProbe;
+        let (raw, store, _, _) = provider_store().await;
+        let key = ObjectKey::new("~objects/db/first").unwrap();
+        store.admit_object(&key).await.unwrap();
+        let other_root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
+        let (opened, _) = raw.open_with_retirement(&other_root).unwrap();
+        let (other, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
+        let old = RetirementProbe::begin(&store, &key).await.unwrap();
+        assert!(old.close(&other).await.is_err());
+        let sampled = RetirementProbe::begin(&store, &key).await.unwrap();
+        store.admit_object(&key).await.unwrap();
+        assert!(!sampled.close(&store).await.unwrap());
+        assert!(RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
+        other.admit_object(&key).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_lost_create_reply_cannot_be_discharged_by_another_send() {
         use crate::retirement::RetirementProbe;
         let (_, store, _, _) = provider_store().await;

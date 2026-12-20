@@ -356,7 +356,7 @@ rule CollectUnreachableObjects {
     -- A claim is admitted after its durable write and before it can authorize an upload.
     -- In one storage root, the physical unit name selects a single permanent admission register across databases and catalog identities.
     -- Every admitted change of an existing open register advances its revision, including a retry of the same name.
-    -- Absence at admission precedes the collector installing its initial revision and reading the hold.
+    -- The first admission creates revision one, while a probe of an absent name installs revision zero before reading holds.
     -- Each sealed write charges a send before provider mutation and releases it only on a definite answer for that send.
     -- An unknown or interrupted send remains outstanding across process loss, including after another upload observes matching content.
     -- Without terminal provider evidence such a debt can block physical retirement indefinitely.

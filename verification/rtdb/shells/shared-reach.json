@@ -37,6 +37,22 @@
     },
     {
       "paths": [
+        "rust/crates/blob/src/spaces.rs"
+      ],
+      "require": {
+        "one unit permit covers one physical create for both bytes and files": "(?s)impl UnitSpace \\{.*?crate::publish::create_content\\(self\\.0\\.store\\.as_ref\\(\\), &self\\.qualify\\(key\\)\\?, bytes, digest, 1\\)\\.await.*?crate::publish::publish_file_with_limit\\(self\\.0\\.store\\.as_ref\\(\\), &self\\.qualify\\(key\\)\\?, source, 1\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/publication/claims.rs"
+      ],
+      "require": {
+        "durable claim precedes admission and ticket release": "(?s)store\\.put\\(&claim_key, Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\?;\\s*store\\.admit_object\\(&self\\.object\\)\\.await\\?;\\s*Ok\\(Claimed"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {

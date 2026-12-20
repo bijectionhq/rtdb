@@ -963,7 +963,9 @@ theorem revision_check_alone_fails :
     reserve .available = some .reserved ∧ publish .available = true ∧
     publish .reserved = false ∧ decide (State.erased ≠ .reserved) = true ∧
     publish .erased = false := by decide
-/- The physical key, not the retirement identity, indexes this history.
+
+/- The physical key indexes this history independently of the retirement record.
+Absence projects to available 0 0 and initial probe creation stutters.
 UnitStore.change_admission changes the revision on every successful CAS.
 RetirementProbe.close consumes exactly the revision from before the reach probe.
 A pending send counts even if its process vanished. -/
@@ -1007,7 +1009,12 @@ theorem revision_floor {state : Nat → Gate}
   | step h ih =>
     have advance : ∀ {g g'}, Change g g' → AtLeast floor g → AtLeast floor g' := by
       intro g g' change bound
-      cases change <;> simp only [AtLeast] at * <;> first | assumption | trivial | omega
+      cases change with
+      | admit _ _ => exact Nat.le.step bound
+      | send _ _ => exact Nat.le.step bound
+      | answer _ _ => exact Nat.le.step bound
+      | close _ => exact True.intro
+      | unchanged _ => exact bound
     exact advance (steps _) ih
 
 /- A successful admission is indexed by the revision it installs.
@@ -1034,12 +1041,11 @@ theorem physical_retirement {I : Type} (state : Nat → Gate)
     exact closed_stays step
   have excludes : ∀ j, fence ≤ admit j → ¬ acquired j := by
     intro j late
-    apply Logkeeper.Admission.sealed_excludes (closed := fun t => state t = .closed)
-      sealedAt persistent _ late
+    refine Logkeeper.Admission.sealed_excludes (closed := fun t => state t = .closed)
+      sealedAt persistent ?_ late
     intro yes
     obtain ⟨_, _, _, _, opened⟩ := accepted j yes
-    rw [opened]
-    simp
+    simp [opened]
   have drain : ∀ j, admit j < fence → acquired j → settled j := by
     intro j early yes
     by_cases prior : admit j ≤ sample
