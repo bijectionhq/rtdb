@@ -960,7 +960,11 @@ invariant DeclaredLossCoversSuffix {
 -- The entire verified header must match the sending genesis.
 -- A node identifier alone gives no custody over the sending capability.
 -- Consecutive replies must link by chain and position or cross a direct owned roll at the exact predecessor end and digest with a fresh chain base.
+-- Prepared record coverage checks every adjacent packet under the same seat and witness before accepting even matching group roots.
 -- A missing interior reply leaves the submission unsettled even when a later seal covers it.
+-- The original verified positions identify their own released sync tickets and derive the writer fact on the sending prefix.
+-- A Beacon on a lagging store supplies no such ticket.
+-- The installed successor follows from the reachable hot head after the change.
 -- Declared loss bounds survival and supplies no original reply.
 -- After leader loss, an installed successor and original quorum can establish the bytes on a covering replay page without an original writer reply.
 -- That replay alone cannot release a pending packet.

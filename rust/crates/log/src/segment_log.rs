@@ -1601,7 +1601,10 @@ impl PacketSettlement {
     /// The final end alone cannot distinguish a missing interior reply.
     pub fn covers(packets: &[Self], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>) -> bool {
         let Ok(groups) = append_group_ranges(records) else { return false };
-        packets.len() == groups.len() && packets.iter().zip(groups).all(|(packet, range)| {
+        if packets.len() != groups.len() || packets.windows(2).any(|pair| !pair[1].follows(&pair[0])) {
+            return false;
+        }
+        packets.iter().zip(groups).all(|(packet, range)| {
             let group = &records[range];
             let claim = packet.receipt.expectation();
             claim.at() == group[0].0 && claim.last() == group[group.len() - 1].0
@@ -2925,6 +2928,24 @@ mod tests {
         assert!(!PacketSettlement::covers(packets, &records, Some(50)));
         records[0].1.plain_commit[0] ^= 1;
         assert!(!PacketSettlement::covers(packets, &records, None));
+    }
+
+    #[test]
+    fn coverage_rejects_a_foreign_middle_even_with_matching_roots_and_endpoints() {
+        let local = VerifiedFixture::new();
+        let other = VerifiedFixture::new();
+        let packet = |f: &VerifiedFixture, n| f.verify_observation(
+            Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+        ).unwrap().observe().packet;
+        let mut packets = [packet(&local, 1), packet(&local, 2), packet(&local, 3)];
+        let bytes = Bytes::from(vec![0; APPEND_BYTES]);
+        let records = (1..=3).map(|n| {
+            (Lsn(n), KeeperRecord::plain(bytes.clone(), [n as u8; 32]))
+        }).collect::<Vec<_>>();
+        assert!(PacketSettlement::covers(&packets, &records, None));
+        assert!(!PacketSettlement::covers(&[packets[0].clone(), packets[2].clone()], &records, None));
+        packets[1] = packet(&other, 2);
+        assert!(!PacketSettlement::covers(&packets, &records, None));
     }
 
     #[test]

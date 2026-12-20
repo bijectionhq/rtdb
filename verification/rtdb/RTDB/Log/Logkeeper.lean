@@ -260,12 +260,12 @@ theorem page_record_committed [DecidableEq K]
 An actual successor installation and original keeper responses suffice for
 replay at the derived offset. Without packet readback recovery still waits. -/
 theorem Timeline.campaign_page (line : Timeline H d0 key states)
-    (inj : ChainInjective H) {i j S T ti r first last : Nat} (later : i ≤ j)
+    (inj : ChainInjective H) {i j S T r first last : Nat} (later : i ≤ j)
     {source : Sys Nat W R X} (prior : Prefix H d0 key source)
     (install : HistoryStep H d0 source prior.tenure prior.sync
       (states i) (line.prefixAt i).tenure (line.prefixAt i).sync)
     (before : source.head = .hot S) (fresh : source.installed T = none)
-    (after : (states i).head = .hot T) (installed : (states i).installed T = some ti)
+    (after : (states i).head = .hot T)
     {g : Genesis Nat W} (gen : source.gen S = some g)
     (base : g.base ≤ first) (span : first ≤ last)
     (votes : Quorum g.members (fun k =>
@@ -281,7 +281,7 @@ theorem Timeline.campaign_page (line : Timeline H d0 key states)
           page.records[p - page.after - 1]'h = source.log S p := by
   obtain ⟨sr, next, sealed, named, _, _, start, covered, kept, _, settles⟩ :=
     _root_.Logkeeper.QuorumDurability.campaign inj prior.rooted
-      install (line.interval later) before fresh after installed gen base span votes
+      install (line.interval later) before fresh after gen base span votes
   refine ⟨sr, next, sealed, named, start, covered, rfl, settles, ?_⟩
   intro page p lo hi startPage endPage
   have inside : p - page.after - 1 < page.records.length := by omega
@@ -656,6 +656,38 @@ variable {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
   {sealPayload : Nat → M → R} {authentic : W → Nat → BatchSeal D → Prop}
   {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
   {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
+
+/-- Export the advance at the sending prefix, before any observer polls
+the result. Neither a replacement epoch nor an independently chosen voter
+predicate is supplied. Every subsequent replay still excludes declared loss. -/
+theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
+    (inj : ChainInjective H) (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {ti : Nat}
+    (v : VerifiedBatch H d0 plainHash sealPayload authentic a.gen a.log expected inputs batch links acks)
+    (mono : ∀ i j, i ≤ j → clock i ≤ clock j)
+    (installed : a.installed expected.segment = some ti)
+    (ordered : a.wcommit expected.segment ≤ expected.lastPos)
+    (released : ∀ x ∈ acks, ∃ t, prior.sync ⟨expected.segment, x.accepted, x.chain⟩ x.keeper = some t) :
+    ∃ next : Prefix H d0 key (recordBatch a expected acks),
+      prior.Extends next ∧
+      next.tenure.epochOf expected.segment = prior.tenure.epochOf expected.segment ∧
+      Nonempty (VerifiedAppendEvidence H d0 plainHash sealPayload authentic
+        (recordBatch a expected acks) next.tenure next.sync clock expected inputs batch links acks
+        (writerFact a expected acks)) ∧
+      ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
+        ∃ h : p - expected.atPos < inputs.length, ∀ b : Sys Nat W R X,
+          Steps H d0 (recordBatch a expected acks) b → b.lost expected.segment = none →
+          history b p = sealPayload p (inputs[p - expected.atPos]'h).message := by
+  obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit (s := a) v inj prior.tenure
+    prior.rooted.syncTrace mono installed ordered released
+  have run := (HistoryRunSteps.refl prior.tenure prior.sync).tail step
+  refine ⟨⟨wf, prior.sync, prior.rooted.extend run⟩, run,
+    step.tenureExtends.keepsEpoch _ _ installed, ⟨ev⟩, ?_⟩
+  intro p lo hi
+  obtain ⟨_, _, ⟨h, bytes⟩, survives, _⟩ :=
+    ev.interior_record_and_commitment inj collisionFree lo hi
+  exact ⟨h, fun b path kept => (survives b path kept).trans bytes⟩
 
 /-- Endpoints belong to the signed group, not the submitting call. The
     physical offset is relative to the group, not relative to genesis. -/
