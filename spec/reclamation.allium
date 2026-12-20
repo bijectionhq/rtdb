@@ -327,7 +327,14 @@ rule CollectUnreachableObjects {
     -- A log-tail claim protects its object until a durable root covers the claim's physical position.
     -- Compare that position inclusively with the published root's physical through even when its frontier is offset.
     -- Coverage releases only the tail hold, leaving every independent claim and reachability check in force.
-    -- Pending registration alone protects the new catalog but supplies no log-tail coverage.
+    -- One Fold checkpoint supplies the writer epoch, retained covered identities and physical holds for each member.
+    -- A pending, withheld or scan-held catalog vetoes removal but cannot discharge replay or make a loss successor rooted.
+    -- A listed certification and another delta retiring the catalog top supply no publication evidence.
+    -- Read the checkpoint before fork pins, then follow birth references, retaining the birth catalog until its own covered replacement.
+    -- An ended database transfers the retained inventory and outstanding log-tail claims to final retirement before withdrawing the checkpoint.
+    -- A deleted checkpoint cannot be reconstructed by taking the highest stored object.
+    -- A changed checkpoint invalidates a prior root-object ranking before deletion.
+    -- Generation certification, the checked recovery basis, witnessed holds and the signed archive floor remain independent obligations.
     -- Ordinary retirement waits for fork staging writers to drain and defers claimed candidates to upload collection.
     -- Earlier owner roots stall retirement and equal or later owner roots participate in the ordinary membership probe.
     -- The parked audit observes physical bytes once per distinct ordinary retired or claimed key, excluding same-record additions from retirement.
@@ -335,6 +342,11 @@ rule CollectUnreachableObjects {
     -- A covered claim remains recorded until collection verifies protected reachability or removes its object, so a failed pass can retry.
     -- Ordinary and final retirement share the exact object order, with sealed successors visited before recorded objects.
     -- A catalog retirement records its page delta independently of the checkpoint objects certifying that catalog.
+    -- The delta identifies work, and cannot grant reachability, authorize claim release or declare a catalog published.
+    -- Only a covered catalog walk can transfer writer claims on its units even when the candidate delta has already drained.
+    -- Before deleting an ordinary candidate, the collector joins its seal and sealed successor evidence into the observed retirement revision.
+    -- A concurrent republication preserves the seals and unions the candidate sets, with additions taking precedence.
+    -- A changed revision interrupts deletion and only a conditional delete of the settled revision can acknowledge completion.
     -- Collection releases a writer's root upload claim on publication evidence only when the stored object's position and catalog digest match a landed root.
     -- An object named in a publication's added set is excluded from removal and puncture by that same retirement record.
     when: CollectionPassRan(state, candidates)
@@ -426,6 +438,8 @@ rule DestroyDisposedGenerationSeries {
     -- A disposed database keeps its patch files, erase ledger and link to its parent while a database its erases reached still reads one of those patches.
     -- For an expired archive or other orphan without a retirement record, the pass settles the puncture before deleting the object so a retry still has the stored seal.
     -- An absent keyring can settle an unsealed upload claim; a recorded seal whose keyring is absent is missing evidence.
+    -- Sample remaining claims before reading the names, so a concurrent cover followed by release cannot evade both observations.
+    -- An absent ring with another claim is still reserved for that uploader.
     -- Keyring liveness has one decision point, `puncture_retired`, over one record per keyring: the live upload claims that name it and the units it names.
     -- Every release of an upload claim because a root, a current root object or an erase's view reaches the object goes through `release_rooted`, which first names the unit on the keyring its stored seal names (`UnitKeyrings::cover`), whoever's upload sealed it, and refuses to release while that keyring is retired.
     -- So a keyring whose first writer died before `publish()` is never mistaken for empty while a successor references a unit it adopted (RTDB #6), in the same pass or a later one, and adoption itself writes nothing.

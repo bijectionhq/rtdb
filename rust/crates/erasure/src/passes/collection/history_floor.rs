@@ -21,7 +21,7 @@ impl ByReachability {
         }
         let store = storage.store().as_ref();
         let db = log.database();
-        let Some(ColdRoot::Root(root)) = durable_roots::newest_cold(store, db).await? else { return Ok(false) };
+        let Some(ColdRoot::Root(root)) = covered_image(store, db, &read_cut(store, db).await?).await? else { return Ok(false) };
         let reader = Reclamation::over(storage, KeeperTime::new(log));
         let catalog = reader.collection_catalog(db, &root).await?;
         let Some(meta) = storage.open_head(&catalog)? else { return Ok(false) };
@@ -77,10 +77,10 @@ impl Reclamation<'_> {
         let db = log.database();
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let Some(registry) = records.read_root_register(db).await? else { return Ok(false) };
+        let cut = read_cut(store, db).await?;
         let objects = durable_roots::root_objects(store, db).await?;
         let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
-            ColdRoot::Root(root) if registry.root_published().any(|at| at == root_identity(root)) => Some(root),
+            ColdRoot::Root(root) if cut.published.last() == Some(&root_identity(root)) => Some(root),
             _ => None,
         }) else { return Ok(false) };
         let catalog = self.collection_catalog(db, newest).await?;

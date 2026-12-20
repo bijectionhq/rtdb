@@ -33,7 +33,6 @@ use std::{
     time::Duration,
 };
 
-use bytes::Bytes;
 use logkeeper_contract::{Head, Lsn, Versioned};
 use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
@@ -42,7 +41,6 @@ use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
-use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
@@ -51,7 +49,7 @@ use uuid::Uuid;
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LostLog, RegisteredRoot,
-    Retirement, RootRegister, Tombstone,
+    Retirement, RetirementSettlement, RootRegister, Tombstone,
 };
 use rtdb_unit_store::publication::claims::Claimant;
 use rtdb_lineage::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, lineage_secrets};
@@ -75,6 +73,13 @@ use rtdb_fold_persisted::catalog::root_ref;
 
 const PAGES: &str = "catalog";
 const OBJECTS: &str = "~objects";
+
+#[derive(Clone, Copy)]
+enum RootCustody {
+    Covered,
+    Held,
+    Unheld,
+}
 
 #[derive(Clone, Copy)]
 enum KeyringCollection {
@@ -553,7 +558,6 @@ async fn archive_floor_bound(
 struct Reachability<'a> {
     reclamation: &'a Reclamation<'a>,
     disposed: bool,
-    roots: BTreeSet<CatalogRoot>,
     probes: BranchProbes<'a>,
     evidence: ReachEvidence,
     graph_entries: usize,
@@ -565,7 +569,7 @@ struct Reachability<'a> {
 impl<'a> Reachability<'a> {
     async fn of(reclamation: &'a Reclamation<'a>, db: Uuid) -> Result<Self> {
         let mut reach = Self {
-            reclamation, disposed: false, roots: BTreeSet::new(),
+            reclamation, disposed: false,
             probes: BranchProbes::new(reclamation.storage), evidence: ReachEvidence::default(), graph_entries: 0,
             stream_only: false, root_set: RootSet::default(), coverage: Coverage::Unknown,
         };
@@ -582,9 +586,8 @@ impl<'a> Reachability<'a> {
         let store = storage.store().as_ref();
         self.disposed = CollectionRecords::new(store).is_disposed(db).await?;
         let roots = current_roots_unbounded(store, db, self.disposed).await?;
-        self.roots = roots.all.clone();
+        self.root_set = roots.cut.clone();
         self.coverage = coverage::StoredGenerations::read(store, storage.domain_name(), db).await?.stored();
-        self.root_set.live = self.roots.clone();
         self.reset_graph();
         match self.project_member(db, self.disposed, roots).await {
             Ok(()) => Ok(()),
@@ -622,7 +625,7 @@ impl<'a> Reachability<'a> {
         let incoming = lineage::incoming_birth_catalog(store, member).await?;
         let outgoing = lineage::live_birth_catalogs(store, member).await?;
         // Each inspected root or birth may add one membership to each of the candidate's three probes.
-        let entries = 1 + 4 * (roots.all.len() + usize::from(incoming.is_some()) + outgoing.len());
+        let entries = 1 + 4 * (roots.cut.live.len() + usize::from(incoming.is_some()) + outgoing.len());
         self.graph_entries = admit_reach_entries(self.graph_entries, entries)?;
         if let Some((owner, (at, digest))) = incoming {
             self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });
@@ -632,7 +635,7 @@ impl<'a> Reachability<'a> {
         if disposed {
             self.evidence.disposed.insert(member);
         }
-        self.evidence.member_roots.insert(member, roots.all);
+        self.evidence.member_roots.insert(member, roots.cut.live);
         self.evidence.fork_pins.insert(member, roots.fork_pins);
         Ok(())
     }
@@ -693,7 +696,7 @@ impl<'a> Reachability<'a> {
             let check_roots = match readers {
                 ReachReaders::OtherThan(excluded) if member == excluded => Some(&roots.fork_pins),
                 ReachReaders::Live if disposed => None,
-                _ => Some(&roots.all),
+                _ => Some(&roots.cut.live),
             };
             if let Some(check_roots) = check_roots {
                 for &root in check_roots {
@@ -799,6 +802,23 @@ impl<'a> Reachability<'a> {
                 },
             }
         }
+    }
+
+    /// A provisional reader vetoes deletion but cannot take custody of an upload.
+    /// Re-open the reader after the walk so a vanished hold leaves a retryable claim.
+    async fn takes_custody(&self, reader: Uuid, key: &ObjectKey) -> Result<bool> {
+        let store = self.reclamation.storage.store().as_ref();
+        let disposed = CollectionRecords::new(store).is_disposed(reader).await?;
+        let roots = current_roots_unbounded(store, reader, disposed).await?;
+        for root in roots.cut.live {
+            if (roots.birth == Some(root) || roots.fork_pins.contains(&root)
+                || (root.0 == reader && roots.cut.published.contains(&(root.1, root.2))))
+                && self.probes.catalog_matches(root, false, |object| object == key).await?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// A member that reads `key`, which an erase job of `issuer` uploaded. The job patches files its descendants wrote
@@ -945,8 +965,9 @@ async fn refuse_owner_references(store: &UnitStore, owner: Uuid) -> Result<()> {
 }
 
 pub(super) struct MemberRoots {
-    pub(super) all: BTreeSet<CatalogRoot>,
+    pub(super) cut: RootSet,
     fork_pins: BTreeSet<CatalogRoot>,
+    pub(super) birth: Option<CatalogRoot>,
 }
 
 pub(super) async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<MemberRoots> {
@@ -957,38 +978,59 @@ pub(super) async fn current_roots_unbounded(store: &UnitStore, member: Uuid, dis
     current_roots_with_limit(store, member, disposed, MAX_CLOSURE_MEMBERS).await
 }
 
-async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: bool, limit: usize) -> Result<MemberRoots> {
-    let records = CollectionRecords::new(store);
-    // The register before the edges, and both before the birth references: an edge opens while its root is registered, and
-    // a birth checks either one after its reference is durable. So a root missing from all three reads is held by none.
-    let register = records.read_root_register(member).await?;
-    let manifest = lineage::lineage(store, member).await?;
-    let pinned = manifest.edges.values().flat_map(|edge| edge.pinned());
-    let registered = register.iter().flat_map(|register| register.walked());
-    let fork_pins: BTreeSet<_> = pinned.map(|&(at, digest)| (member, at, digest)).collect();
-    let mut roots = fork_pins.clone();
-    for &(at, digest) in registered {
-        roots.insert((member, at, digest));
-        admit_entries(0, roots.len(), limit)?;
+/// Project a single Fold checkpoint. Physical holds participate in reach, but only
+/// covered observations discharge tail custody or establish a successor's own root.
+fn retained_cut(member: Uuid, checkpoint: Option<&RootRegister>) -> RootSet {
+    let Some(checkpoint) = checkpoint else { return RootSet::default() };
+    let published: BTreeSet<_> = checkpoint.root_published().collect();
+    RootSet {
+        registered_epoch: checkpoint.epoch,
+        has_live_roots: !published.is_empty(),
+        published,
+        live: checkpoint.protected().map(|&(at, digest)| (member, at, digest)).collect(),
+        checked_head_root: None,
     }
-    if !disposed && !records.has_final_retirement(member).await? {
-        match rtdb_fold_persisted::durable_roots::newest_cold(store, member).await? {
-            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)) => {
-                roots.insert((fork.catalog_owner(), fork.at, fork.catalog_root().digest));
-            }
-            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Root(root)) => {
-                roots.insert((member, root.root_publish.through.0, root.root_publish.root));
-            }
-            // A regional replacement's imported catalog at position zero holds every file its image was projected
-            // into, until a root of its own supersedes it.
-            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Imported(imported)) => {
-                roots.insert((imported.owner, 0, imported.root_publish.root));
-            }
-            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }) | None => {}
+}
+
+pub(super) async fn read_cut(store: &UnitStore, member: Uuid) -> Result<RootSet> {
+    let checkpoint = CollectionRecords::new(store).read_root_register(member).await?;
+    Ok(retained_cut(member, checkpoint.as_ref()))
+}
+
+/// A listing can contain a newer upload whose publication never landed.
+/// Match the catalog coordinate, which may precede the checkpoint position.
+pub(super) async fn covered_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Option<durable_roots::ColdRoot>> {
+    let Some(&target) = cut.published.last() else {
+        return durable_roots::birth_object(store, member).await?.map(|image| image.decode()).transpose();
+    };
+    for (_, image) in durable_roots::root_objects(store, member).await?.into_iter().rev() {
+        if let durable_roots::ColdRoot::Root(root) = &image && history_floor::root_identity(root) == target {
+            return Ok(Some(image));
         }
     }
-    admit_entries(0, roots.len(), limit)?;
-    Ok(MemberRoots { all: roots, fork_pins })
+    Err(StorageError::MissingObject(durable_roots::roots_prefix_key(member)?.to_string()).into())
+}
+
+async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: bool, limit: usize) -> Result<MemberRoots> {
+    let records = CollectionRecords::new(store);
+    // A pin is acquired before the checkpoint releases it, and birth references precede admission.
+    let mut cut = read_cut(store, member).await?;
+    admit_entries(0, cut.live.len(), limit)?;
+    let manifest = lineage::lineage(store, member).await?;
+    let fork_pins: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
+        .map(|&(at, digest)| (member, at, digest)).collect();
+    cut.live.extend(fork_pins.iter().copied());
+    let birth = if !disposed && !cut.has_live_roots && !records.has_final_retirement(member).await? {
+        match covered_image(store, member, &cut).await? {
+            Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
+            Some(durable_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
+            Some(durable_roots::ColdRoot::Imported(imported)) => Some((imported.owner, 0, imported.root_publish.root)),
+            Some(durable_roots::ColdRoot::Empty { .. }) | None => None,
+        }
+    } else { None };
+    cut.live.extend(birth);
+    admit_entries(0, cut.live.len(), limit)?;
+    Ok(MemberRoots { cut, fork_pins, birth })
 }
 
 /// Refuses each birth that referenced a catalog of `owner` and stopped before its manifest admitted it, once nothing else
@@ -1008,15 +1050,14 @@ async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: boo
             // attempt left this stale reverse reference). Release only our reference; never touch
             // `child`'s winning manifest or birth secret.
             lineage::release_birth_root(store, owner, child).await?;
-        } else if CollectionRecords::new(store).read_root_register(child).await?
-            .is_none_or(|registry| registry.root_published().next().is_none())
+        } else if !CollectionRecords::new(store).has_published_root(child).await?
         {
             held.insert(reference);
         }
     }
     if unadmitted.is_empty() { return Ok(()); }
     let roots = current_roots(store, owner, disposed).await?;
-    held.extend(roots.all.into_iter().filter(|(database, ..)| *database == owner).map(|(_, at, digest)| (at, digest)));
+    held.extend(roots.cut.live.into_iter().filter(|(database, ..)| *database == owner).map(|(_, at, digest)| (at, digest)));
     for (child, reference) in unadmitted {
         if !held.contains(&reference) {
             lineage::refuse_birth(store, owner, child).await?;
@@ -1162,8 +1203,8 @@ impl Reclamation<'_> {
         let store = self.storage.store();
         if !store.has_recovery_history() { return Ok(()) }
         let db = log.database();
-        let Some(registry) = CollectionRecords::new(store.as_ref()).read_root_register(db).await? else { return Ok(()) };
-        let published: BTreeSet<_> = registry.root_published().collect();
+        let published = read_cut(store, db).await?.published;
+        if published.is_empty() { return Ok(()); }
         let mut candidate = None;
         for (key, image) in durable_roots::root_images(store, db).await?.into_iter().rev() {
             if let ColdRoot::Root(root) = image.decode()?
@@ -1352,30 +1393,33 @@ impl Reclamation<'_> {
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        if records.is_empty() {
+        if records.is_empty() && family.root_set.published.is_empty() {
             return Ok(Collected::default());
         }
-        let landed = self.landed_roots(db, &records).await?;
         let claims = collection.claims(db).await?;
-        let published = records.iter()
-            .filter(|(_, record)| landed.contains(&(record.at, record.root)))
-            .flat_map(|(_, record)| record.added_keys());
-        let mut certifications = Vec::new();
-        // A catalog delta can precede its checkpoint and can have several certifications after a roll.
-        // Match each claimed object by the publication it actually carries, never by position alone.
-        for key in claims.keys().filter(|key| durable_roots::root_key_position(db, key).is_some()) {
-            let bytes = match store.read_object(key, ObjectRead::Fresh).await {
-                Ok(bytes) => bytes,
-                Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
-                Err(error) => return Err(error.into()),
-            };
-            if let durable_roots::ColdRoot::Root(root) = durable_roots::RootObject::stored(db, key, &bytes)?.decode()?
-                && landed.contains(&(root.root_publish.through.0, root.root_publish.root))
-            {
-                certifications.push(key.clone());
+        family.refresh(db).await?;
+        // A delta can already have drained before coverage lands. Start from outstanding
+        // writer claims, then authenticate membership against this cut alone.
+        let mut candidates = BTreeSet::new();
+        let mut rooted = BTreeSet::new();
+        for (key, owners) in &claims {
+            if !owners.iter().any(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. })) { continue; }
+            if durable_roots::root_key_position(db, key).is_some() {
+                if matches!(self.root_custody(family, db, key).await?, RootCustody::Covered) {
+                    rooted.insert(key.clone());
+                }
+            } else {
+                candidates.insert(key.clone());
             }
         }
-        let rooted: Vec<ObjectKey> = published.chain(certifications).filter(|key| claims.contains_key(key)).collect();
+        for &(at, digest) in family.root_set.published.iter().rev() {
+            if candidates.is_empty() { break; }
+            visit_catalog_objects(self.storage, &[db_root(db, at, digest)], false, &family.probes.cache, |key| {
+                if candidates.remove(&key) { rooted.insert(key); }
+                ready(Ok(!candidates.is_empty()))
+            }).await?;
+        }
+        let rooted: Vec<_> = rooted.into_iter().collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&rooted).await?.into_iter().collect();
         let writer_claims: Vec<(ObjectKey, Option<UnitSeal>, Vec<Claim>)> = rooted.iter()
             .map(|key| {
@@ -1397,19 +1441,18 @@ impl Reclamation<'_> {
             }
             let recorded = record.retired_keys();
             let added: BTreeSet<ObjectKey> = record.added_keys().into_iter().collect();
-            let seals = retirement_seals::seals(store, &record_key, async {
-                self.seals_of(&super::erasure::retirement_successors(store, self.storage.units(), recorded.clone()).await?).await
-            }).await?;
+            let expanded = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone()).await?;
+            let Some(settlement) = collection.prepare_settlement(&record_key, &record, self.seals_of(&expanded).await?).await? else {
+                collected.pending += 1;
+                continue;
+            };
             let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(&record_key, db)?.database();
             let (deleted, left) = self.settle_retired_objects(
-                family, db, record_database, Some(record.at), recorded, seals, &claims, &added,
+                family, db, record_database, Some(&settlement), recorded, settlement.seals().to_vec(), &claims, &added,
             ).await?;
             collected.deleted += deleted;
-            if left {
+            if left || !settlement.finish().await? {
                 collected.pending += 1;
-            } else {
-                retirement_seals::remove_seals(store, &record_key).await?;
-                collection.delete_retirement(&record_key).await?;
             }
         }
         Ok(collected)
@@ -1442,7 +1485,7 @@ impl Reclamation<'_> {
     #[allow(clippy::too_many_arguments)]
     async fn settle_retired_objects(
         &self, family: &mut Reachability<'_>, db: Uuid,
-        record_database: Uuid, at: Option<u64>, recorded: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
+        record_database: Uuid, settlement: Option<&RetirementSettlement<'_>>, recorded: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
         claims: &BTreeMap<ObjectKey, Vec<Claim>>, added: &BTreeSet<ObjectKey>,
     ) -> Result<(usize, bool)> {
         if record_database != db {
@@ -1451,6 +1494,7 @@ impl Reclamation<'_> {
                 format!("Retirement record belongs to database {record_database}, not {db}"),
             ));
         }
+        let at = settlement.map(RetirementSettlement::at);
         let retired = retirement_seals::settlement_order(recorded, &seals);
         for key in &retired {
             if rtdb_unit_store::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {
@@ -1494,21 +1538,26 @@ impl Reclamation<'_> {
                 }
             }
             let seal = seals_by_key.get(&key).copied();
-            if at.is_none() {
-                // Final retirement has no sidecar. Settle before losing the stored header.
-                self.puncture_then_delete(family, &mut batch, &key, seal, &[lease_scope]).await?;
-            } else {
+            if let Some(revision) = settlement {
                 if seal.is_some() {
                     batch.leases.prepare(self, &[lease_scope]).await?;
                 }
+                // A republish can add this very key or extend the set of seals.
+                if !revision.current().await? {
+                    left = true;
+                    break;
+                }
                 self.storage.object_retirement().retire(store, &key).await?;
+            } else {
+                // Final retirement carries no seals. Settle before losing the stored header.
+                self.puncture_then_delete(family, &mut batch, &key, seal, &[lease_scope]).await?;
             }
             if let Some(claims_of_key) = claims.get(&key) {
                 batch.releases.push(Release::Deleted(claims_of_key));
             }
             deleted.insert(key);
         }
-        // A replay can have only the sidecar left. It still owes every unshared puncture.
+        // A replay can have only the recorded seals left. It still owes every unshared puncture.
         if at.is_some() {
             let pending = seals.into_iter()
                 .filter(|(key, _)| !added.contains(key) && (!left || deleted.contains(key)))
@@ -1523,23 +1572,6 @@ impl Reclamation<'_> {
         Ok((deleted.len(), left))
     }
 
-
-    /// The roots of `db`'s retirement `records` whose `RootPublish` landed: those its root register records as
-    /// published, and each one a cut's record retires the top page of.
-    async fn landed_roots(&self, db: Uuid, records: &[(ObjectKey, Retirement)]) -> Result<BTreeSet<(u64, [u8; 32])>> {
-        let mut landed: BTreeSet<(u64, [u8; 32])> = CollectionRecords::new(self.storage.store().as_ref())
-            .read_root_register(db).await?.iter().flat_map(RootRegister::root_published).collect();
-        let superseded: BTreeSet<&str> = records.iter()
-            .flat_map(|(_, record)| record.retired.iter().map(|object| object.key().as_str())).collect();
-        let names = self.storage.object_names(db).await?;
-        for (_, record) in records {
-            let top = rtdb_fold_persisted::catalog::root_key(&root_ref(db, rtdb_value::coord::Lsn(record.at), record.root), &names)?;
-            if superseded.contains(top.as_str()) {
-                landed.insert((record.at, record.root));
-            }
-        }
-        Ok(landed)
-    }
 
     /// The seals of those of `keys` stored and sealed under a keyring.
     async fn seals_of(&self, keys: &[ObjectKey]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
@@ -1575,6 +1607,11 @@ impl Reclamation<'_> {
     async fn release_rooted(
         &self, collection: &CollectionRecords<'_>, rooted: &[(ObjectKey, Option<UnitSeal>, &[Claim])],
     ) -> Result<()> {
+        if let Some((key, _, _)) = rooted.iter().find(|(key, seal, claims)| {
+            seal.is_none() && rtdb_unit_store::unit_name::is_unit(key) && claims.iter().any(|claim| claim.ring.is_some())
+        }) {
+            return Err(StorageError::MissingObject(key.to_string()).into());
+        }
         let sealed: Vec<(ObjectKey, UnitSeal)> = rooted.iter()
             .filter(|(_, _, claims)| !claims.is_empty())
             .filter_map(|(key, seal, _)| seal.map(|seal| (key.clone(), seal)))
@@ -1736,14 +1773,9 @@ impl Reclamation<'_> {
             rtdb_effects::yield_now().await;
         }
         let tags = collection.claims(db).await?;
-        let rooted_through = if tags.values().flatten().any(|claim| matches!(claim.claimant, Claimant::LogTail { .. })) {
-            self.rooted_through(db).await?
-        } else {
-            None
-        };
+        family.refresh(db).await?;
+        let rooted_through = family.root_set.published.last().map(|root| root.0);
         let ended = family.disposed || collection.has_final_retirement(db).await?;
-        let registered = collection.registered_epoch(db).await?;
-        let has_live_roots = collection.has_registered_root(db).await?;
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, replication);
         let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));
         let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
@@ -1760,8 +1792,6 @@ impl Reclamation<'_> {
                 active_erases.insert((issuer, position));
             }
         }
-        family.root_set.registered_epoch = registered;
-        family.root_set.has_live_roots = has_live_roots;
         let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {
             let effective = claims.iter().filter(|claim| {
                 !matches!(claim.claimant, Claimant::LogTail { position: at, .. } if rooted_through.is_some_and(|through| at <= through))
@@ -1823,34 +1853,42 @@ impl Reclamation<'_> {
                 }
             };
             match decision {
-                RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
-                    self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
+                RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
+                    if family.takes_custody(reader, key).await? {
+                        self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
+                    }
                     continue;
                 }
                 RemovalDecision::Keep(_) => continue,
                 RemovalDecision::Delete => {}
             }
-            if self.is_current_root_object(family, db, key).await? {
-                self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
-                continue;
+            match self.root_custody(family, db, key).await? {
+                RootCustody::Covered => {
+                    self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
+                    continue;
+                }
+                RootCustody::Held => continue,
+                RootCustody::Unheld => {}
             }
             let issuers: BTreeSet<Uuid> = claims_of_key.iter().filter_map(|claim| match claim.claimant {
                 Claimant::EraseJob { issuer, .. } => Some(issuer),
                 _ => None,
             }).collect();
-            let mut read = false;
+            let mut read = None;
             let mut erase_err = None;
             for issuer in issuers {
                 match family.erase_reader(issuer, key).await {
-                    Ok(Some(_)) => { read = true; break; }
+                    Ok(Some(reader)) => { read = Some(reader); break; }
                     Ok(None) => {}
                     Err(error) => {
                         if erase_err.is_none() { erase_err = Some(error); }
                     }
                 }
             }
-            if read {
-                self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
+            if let Some(reader) = read {
+                if family.takes_custody(reader, key).await? {
+                    self.release_rooted(&collection, &[(key.clone(), seals.get(key).copied(), claims_of_key)]).await?;
+                }
                 continue;
             }
             if let Some(error) = erase_err {
@@ -1913,7 +1951,7 @@ impl Reclamation<'_> {
         let mut own_pages = BTreeSet::new();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut names_cache: BTreeMap<Uuid, _> = BTreeMap::new();
-        for &(owner, through, digest) in &family.roots {
+        for &(owner, through, digest) in &family.root_set.live {
             let names = if let Some(cached) = names_cache.get(&owner).cloned() {
                 cached
             } else {
@@ -2007,31 +2045,25 @@ impl Reclamation<'_> {
         self.storage.object_retirement().retire(self.storage.store().as_ref(), key).await
     }
 
-    /// Whether `key` is the object of a root of `db` that is current: one root retirement, not its tag, governs.
-    async fn is_current_root_object(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<bool> {
+    /// Keep the tag on a provisional object so fencing its writer leaves an orphan candidate.
+    async fn root_custody(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<RootCustody> {
         if !key.as_str().starts_with(&format!("db/{db}/roots/")) {
-            return Ok(false);
+            return Ok(RootCustody::Unheld);
         }
         let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(false),
+            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(RootCustody::Unheld),
             Err(error) => return Err(error.into()),
         };
         Ok(match rtdb_fold_persisted::durable_roots::RootObject::stored(db, key, &bytes)?.decode()? {
-            rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
+            rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => {
+                let identity = history_floor::root_identity(&root);
+                if family.root_set.published.contains(&identity) { RootCustody::Covered }
+                else if family.root_set.live.contains(&(db, identity.0, identity.1)) { RootCustody::Held }
+                else { RootCustody::Unheld }
+            }
             rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
-            | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => true,
-        })
-    }
-
-    /// The coverage of the newest published root, the only one that discharges log-tail claims. A listed root object may
-    /// be one an erase overtook, and a loss or a recovery that refuses it replays the tail below it. Once a terminal
-    /// decision has removed the register, the newest root object stands for it.
-    async fn rooted_through(&self, db: Uuid) -> Result<Option<u64>> {
-        let store = self.storage.store().as_ref();
-        Ok(match CollectionRecords::new(store).read_root_register(db).await? {
-            Some(register) => register.root_published().map(|(through, _)| through).max(),
-            None => rtdb_fold_persisted::durable_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0),
+            | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => RootCustody::Covered,
         })
     }
 
@@ -2206,15 +2238,9 @@ impl Reclamation<'_> {
     async fn ended_reach(&self, db_id: Uuid) -> Result<BTreeSet<ObjectKey>> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let mut roots: BTreeSet<(u64, [u8; 32])> = BTreeSet::new();
-        if let Some(register) = collection.read_root_register(db_id).await? {
-            roots.extend(register.live.iter().copied());
-        }
-        if let Some(root) = rtdb_fold_persisted::durable_roots::newest_root(store, db_id).await? {
-            roots.insert((root.root_publish.through.0, root.root_publish.root));
-        }
+        let roots = read_cut(store, db_id).await?;
         let mut retired = BTreeSet::new();
-        let refs: Vec<DbRoot> = roots.iter().map(|(through, digest)| db_root(db_id, *through, *digest)).collect();
+        let refs: Vec<DbRoot> = roots.live.into_iter().map(|(owner, through, digest)| db_root(owner, through, digest)).collect();
         self.reach(&refs, &mut retired).await?;
         for claim in collection.log_tail_claims(db_id).await? {
             retired.insert(claim.object);
@@ -2650,7 +2676,7 @@ impl Reclamation<'_> {
                 if let Some(final_record) = collection.final_retirement(db).await? {
                     accounted.extend(final_record.retired_keys());
                 }
-                roots.extend(current_roots_unbounded(store, db, collection.is_disposed(db).await?).await?.all);
+                roots.extend(current_roots_unbounded(store, db, collection.is_disposed(db).await?).await?.cut.live);
                 let probes = BranchProbes::new(self.storage);
                 let mut after = None;
                 let mut probed_roots = BTreeSet::new();

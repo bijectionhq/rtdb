@@ -63,8 +63,16 @@ For a stable finite family with D residual slots, a winning exact removal of a s
 The bound assumes response and durable replacement in the same visit, including contention, renewal and scheduling.
 The independent final scan still needs an uninterrupted window covering all pages and a fresh lineage, coverage, root and inventory observation.
 Expired time, completed inherited erases and a drained sibling cannot pay another handle.
-Claimed ordinary inputs wait for upload collection to resolve the claims, including log-tail coverage by a published registration or a durable checkpoint.
-A pending registration alone cannot discharge replay.
+Collection reads the positioned publication fold through its checkpoint before following lineage pins and birth references.
+The same cut supplies the physical walk for erase planning, image review and deletion, and its covered subset supplies replay coverage and the loss successor witness.
+A pending upload keeps its claim until a covered catalog or independent admitted reader takes custody, or orphan collection removes the upload.
+A physical certification can prove a generation range without proving publication.
+A retirement delta can be recorded before publication or disappear before coverage, so collection starts from writer claims and tests membership in the covered catalogs.
+Claim transfer names the stored unit on its sealing ring before releasing the claim.
+Retirement reads remaining claims before names to observe either side of that transfer.
+Ordinary retirement stores puncture seals in the candidate revision before deletion.
+Republishing that identity joins the new inputs without erasing the retry evidence.
+A stale collector cannot acknowledge a changed revision because completion uses the observed object tag.
 Ordinary and final retirement visit sealed successors before their recorded objects.
 An overlapping addition keeps the object's custody with the acquiring publication and excludes it from both deletion and puncture by that record.
 The parked audit counts physical bytes under the union of upload claims and ordinary retirement keys after excluding same-record additions.

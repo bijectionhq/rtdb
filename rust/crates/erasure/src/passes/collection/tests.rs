@@ -509,8 +509,7 @@ async fn a_collection_pass_keeps_the_retirement_record_until_recovery_has_the_ke
     collection.write_retirement(DATABASE, &record).await.unwrap();
     let records = collection.retirements(DATABASE).await.unwrap();
     let [(record_key, _)] = records.as_slice() else { panic!("expected one retirement record") };
-    super::retirement_seals::seals(store.as_ref(), record_key, async { Ok(vec![(object.clone(), seal)]) })
-        .await.unwrap();
+    collection.prepare_settlement(record_key, &record, vec![(object.clone(), seal)]).await.unwrap().unwrap();
     assert!(!cell.raw.holds(&object).await);
 
     recovery.refuse_writes.store(true, Ordering::SeqCst);
@@ -523,10 +522,9 @@ async fn a_collection_pass_keeps_the_retirement_record_until_recovery_has_the_ke
     let error = reclamation.collect_db(&log).await.unwrap_err();
     assert_eq!(error.code, rtdb_blob::error::REMOTE);
     assert_eq!(collection.retirements(DATABASE).await.unwrap().len(), 1);
-    let retained = super::retirement_seals::seals(store.as_ref(), record_key, async {
-        panic!("collection must keep the original seal while recovery is behind");
-    }).await.unwrap();
-    assert_eq!(retained, [(object, seal)]);
+    let observed = collection.retirements(DATABASE).await.unwrap();
+    let retained = collection.prepare_settlement(record_key, &observed[0].1, vec![]).await.unwrap().unwrap();
+    assert_eq!(retained.seals(), &[(object, seal)]);
 
     recovery.refuse_writes.store(false, Ordering::SeqCst);
     assert_eq!(reclamation.collect_db(&log).await.unwrap().pending, 0);
@@ -619,7 +617,7 @@ async fn pending_publication_cannot_discharge_a_retired_log_tail_after_restart()
     records.write_root_register(CHILD, 1, [], Some((7, [1; 32]))).await.unwrap();
     for epoch in [1, 2] {
         let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
-        assert!(pass.rooted_through(CHILD).await.unwrap().is_none_or(|through| through < 7));
+        assert!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0).is_none_or(|through| through < 7));
         assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 0, pending: 1 });
         assert!(cell.raw.holds(&key).await);
         records.write_root_register(CHILD, epoch, [], None).await.unwrap();
@@ -659,16 +657,79 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     let cold = ColdRoot::Root(root);
     let cp = writer.checkpoint(Lsn(7), root_digest(&cold.encode().unwrap()), Lsn(0)).unwrap();
     let bytes = ColdImage::of(&cold, RootBasis::Checkpoint(Box::new(cp))).unwrap().object().encode().unwrap();
-    root_object(CHILD, Lsn(7), 1, &bytes).unwrap().write(store.as_ref(), bytes).await.unwrap();
+    let object = root_object(CHILD, Lsn(7), 1, &bytes).unwrap();
+    let key = object.key().clone();
+    object.write(store.as_ref(), bytes).await.unwrap();
     let records = CollectionRecords::new(store.as_ref());
-    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
 
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    records.write_root_register(CHILD, 1, [], Some((7, [1; 32]))).await.unwrap();
+    let mut family = super::Reachability::of(&pass, CHILD).await.unwrap();
+    assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Held));
+    assert!(matches!(super::covered_image(&store, CHILD, &family.root_set).await.unwrap(), Some(ColdRoot::Empty { .. })));
     records.write_root_register(CHILD, 1, [(4, [2; 32])], Some((7, [1; 32]))).await.unwrap();
-    assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(4));
+    assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), Some(4));
     records.write_root_register(CHILD, 1, [(7, [1; 32])], None).await.unwrap();
-    assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(7));
+    assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), Some(7));
+    family.refresh(CHILD).await.unwrap();
+    assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Covered));
     records.delete_root_register(CHILD, &cell.keeper_time(CHILD)).await.unwrap();
-    assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(7), "a terminal decision leaves only the root object to read");
+    family.refresh(CHILD).await.unwrap();
+    assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Unheld));
+    assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), None, "a listed object cannot resurrect a withdrawn observation");
+}
+
+#[tokio::test]
+async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_seals() {
+    use rtdb_keys::names::{LineageId, UnitSeal};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(&store);
+    let key = |n| ObjectKey::new(format!("~objects/{}/{n}", CHILD.simple())).unwrap();
+    let seal = UnitSeal { lineage: LineageId(CHILD.into_bytes()), keyring: [3; 16], object: 1 };
+    let first = Retirement::from_keys(9, [8; 32], [key(1), key(2)], []).unwrap();
+    records.write_retirement(CHILD, &first).await.unwrap();
+    let (address, observed) = records.retirements(CHILD).await.unwrap().pop().unwrap();
+    let stale = records.prepare_settlement(&address, &observed, vec![(key(1), seal)]).await.unwrap().unwrap();
+    let next = Retirement::from_keys(9, [8; 32], [key(3)], [key(2)]).unwrap();
+    records.write_retirement(CHILD, &next).await.unwrap();
+    assert!(!stale.current().await.unwrap());
+    assert!(!stale.finish().await.unwrap());
+    assert!(records.prepare_settlement(&address, &observed, vec![]).await.unwrap().is_none());
+
+    let restart = CollectionRecords::new(&store);
+    restart.write_retirement(CHILD, &next).await.unwrap();
+    let (_, merged) = restart.retirements(CHILD).await.unwrap().pop().unwrap();
+    assert_eq!(merged.retired_keys(), [key(1), key(3)]);
+    assert_eq!(merged.added_keys(), [key(2)]);
+    let retry = restart.prepare_settlement(&address, &merged, vec![]).await.unwrap().unwrap();
+    assert_eq!(retry.seals(), &[(key(1), seal)]);
+    assert!(retry.current().await.unwrap());
+    assert!(retry.finish().await.unwrap());
+    assert!(restart.retirements(CHILD).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_staged_root_holds_its_upload_without_becoming_a_replay_owner() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(&store);
+    let old = (4, [1; 32]);
+    let staged = (8, [2; 32]);
+    let winner = (8, [3; 32]);
+    records.write_root_register(CHILD, 1, [old], [staged]).await.unwrap();
+    let before = super::current_roots(&store, CHILD, false).await.unwrap().cut;
+    assert_eq!(before.published, [old].into_iter().collect());
+    assert!(before.live.contains(&(CHILD, staged.0, staged.1)));
+    records.write_root_register(CHILD, 2, [winner], None).await.unwrap();
+    let after = super::current_roots(&store, CHILD, false).await.unwrap().cut;
+    assert_ne!(before, after);
+    assert_eq!(after.live, [(CHILD, winner.0, winner.1)].into_iter().collect());
+    assert_eq!(after.published, [winner].into_iter().collect());
+    records.write_root_register(CHILD, 2, [winner], None).await.unwrap();
+    let restarted = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    assert_eq!(super::Reachability::of(&restarted, CHILD).await.unwrap().root_set, after);
 }
 
 #[tokio::test]
@@ -864,11 +925,11 @@ async fn home_reclamation_walks_the_scan_snapshot_after_the_current_root_changes
     records.hold_first_split_root(DATABASE, 1, snapshot).await.unwrap();
     records.write_root_register(DATABASE, 1, [compacted], None).await.unwrap();
     let roots = super::current_roots(store.as_ref(), DATABASE, false).await.unwrap();
-    assert!(roots.all.contains(&(DATABASE, snapshot.0, snapshot.1)));
-    assert!(roots.all.contains(&(DATABASE, compacted.0, compacted.1)));
+    assert!(roots.cut.live.contains(&(DATABASE, snapshot.0, snapshot.1)));
+    assert!(roots.cut.live.contains(&(DATABASE, compacted.0, compacted.1)));
     records.release_first_split_root(DATABASE, 1, snapshot).await.unwrap();
     let roots = super::current_roots(store.as_ref(), DATABASE, false).await.unwrap();
-    assert!(!roots.all.contains(&(DATABASE, snapshot.0, snapshot.1)));
+    assert!(!roots.cut.live.contains(&(DATABASE, snapshot.0, snapshot.1)));
 }
 
 #[tokio::test]
@@ -1189,6 +1250,9 @@ async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generati
         }).unwrap(),
         successor_ended: None,
     };
+    assert_eq!(verdict(&reclamation, CHILD, loss(RootBasis::Empty)).await.unwrap(),
+        DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: DATABASE }));
+    CollectionRecords::new(&store).write_root_register(DATABASE, 1, [], Some((1, [9; 32]))).await.unwrap();
     assert_eq!(verdict(&reclamation, CHILD, loss(RootBasis::Empty)).await.unwrap(),
         DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: DATABASE }));
     CollectionRecords::new(store.as_ref()).write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();

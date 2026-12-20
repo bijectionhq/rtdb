@@ -1,4 +1,5 @@
 import RTDB.Erase.Keys
+import RTDB.Writer.RootLife
 
 set_option autoImplicit false
 
@@ -422,6 +423,86 @@ theorem live_then_missing_is_retired {rev : Revision} {s t : State R O} {k : R}
 /-- Without a previous live read the same empty answer permits a successful first create. -/
 theorem missing_before_creation_can_turn_live :
     KeyState.absent ≠ .live ∧ applyCreate .absent = .live := by decide
+
+section Retained
+
+open RTDB.Writer.RootLife
+
+/-- The cut projects the positioned observation before considering any physical hold.
+A catalog outside retention can still be held by a scan, upload, fork or birth. -/
+def custody (s : Positioned) (retained held : Bool) : Bool × Bool :=
+  let landed := retained && project s
+  (landed || held, landed)
+
+/-- Both collection and erasure walk the first component. Only the second transfers custody. -/
+theorem transfer_requires_retained_coverage (s : Positioned) (retained held : Bool) :
+    (custody s retained held).2 = true ↔ retained = true ∧ s.coveredAt.isSome = true := by
+  simp [custody, project]
+
+theorem withheld_protects_without_transfer (s : Positioned) (pending : s.coveredAt = none) :
+    custody s true true = (true, false) := by
+  simp [custody, project, pending]
+
+theorem retired_has_no_extra_owner (s : Positioned) : custody s false false = (false, false) := by
+  simp [custody]
+
+theorem replay_same_cut (s t : Positioned) (same : s.coveredAt = t.coveredAt) (retained held : Bool) :
+    custody s retained held = custody t retained held := by
+  simp [custody, project, same]
+
+/-- At the covered catalog's authenticated membership, release_rooted names the sealing
+ring before releasing even an adopter's claim. The proof uses the actual fixed Step. -/
+theorem transfer_keeps_sealer (cut : Positioned) (retained held : Bool)
+    (transfer : (custody cut retained held).2 = true)
+    {s : State R O} (reachable : Reachable .fixed s) (o : O) (r k : R)
+    (claim : s.claim o r ≠ .free) (member : s.referenced o = true)
+    (stored : s.stored o = some k) :
+    cut.coveredAt.isSome = true ∧
+    Reachable .fixed { s with named := nameOn s.named k o, claim := setClaim s.claim o r .free } := by
+  have live := stored_units_keep_their_keyring reachable o k stored
+  exact ⟨((transfer_requires_retained_coverage cut retained held).mp transfer).2,
+    Reachable.step reachable (Step.settle s o r k claim member stored live)⟩
+
+theorem names_persist {s t : State R O} (span : SampleSpan .fixed s t)
+    {k : R} {o : O} (named : s.named k o = true) : t.named k o = true := by
+  induction span with
+  | same => exact named
+  | next _ step ih =>
+    cases step with
+    | publish p r q _ _ _ =>
+      by_cases h : q = r
+      · subst q
+        simpa using (nameOn_of (r := r) (o := p) ih)
+      · simpa [h] using ih
+    | settle _ _ _ _ _ _ _ => exact nameOn_of ih
+    | _ => exact ih
+
+/-- If the claim scan misses the transfer, the later name scan must see it.
+The name persists during this observation interval while the same unit remains stored. -/
+theorem claims_before_names {s t : State R O} (reachable : Reachable .fixed s)
+    (o : O) (k : R) (stored : s.stored o = some k)
+    (span : SampleSpan .fixed s t) :
+    s.claim o k ≠ .free ∨ t.named k o = true := by
+  rcases (reachable_inv reachable o k stored).2 with named | claimed
+  · exact Or.inr (names_persist span named)
+  · exact Or.inl claimed
+
+/-- The earlier names read and the later claims read can both be empty across one real settle. -/
+theorem names_before_claims_misses_transfer :
+    ∃ s t : State Nat Unit, Reachable .fixed s ∧ Step .fixed s t ∧
+      s.named 1 () = false ∧ t.claim () 1 = .free ∧ t.stored () = some 1 ∧ t.named 1 () = true := by
+  have a := Reachable.step (Reachable.init (rev := .fixed) (R := Nat) (O := Unit)) (Step.create _ 1)
+  have b := Reachable.step a (Step.claim _ () 1 (by decide))
+  have c := Reachable.step b (Step.upload _ () 1 (by decide) (by decide) (by decide))
+  have d := Reachable.step c (Step.crash _ () 1 (by decide))
+  have e := Reachable.step d (Step.create _ 2)
+  have f := Reachable.step e (Step.claim _ () 2 (by decide))
+  have g := Reachable.step f (Step.adopt _ () 2 1 (by decide) (by decide) (by decide))
+  have h := Reachable.step g (Step.publish _ () 2 1 (by decide) (by decide) (by decide))
+  exact ⟨_, _, h, Step.settle _ () 1 1 (by decide) (by decide) (by decide) (by decide),
+    by decide, by decide, by decide, by decide⟩
+
+end Retained
 
 section Controls
 

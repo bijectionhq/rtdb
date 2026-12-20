@@ -293,7 +293,7 @@ class LogShellTests(ShellCase):
              "DisposalVerdict::Await(reason) => return Err(LossReleaseRefusal::Await(reason)),",
              "DisposalVerdict::Await(_) => {},"),
             ("the unrooted successor refusal comes strictly from reclaim disposal_verdict",
-             "records.has_registered_root(lost.successor()).await?", "true"),
+             "records.has_published_root(lost.successor()).await?", "true"),
             ("a checked drop releases only the predecessor that names it",
              "lost.successor() != dropped.db() || ", ""),
             ("a checked drop releases only the predecessor that names it",
@@ -320,13 +320,13 @@ class LogShellTests(ShellCase):
         wiring = "orphan collection judges every claim through the kernel over the registered epoch and live roots"
         self.check_rejected_replacements(
             "lost-roots", wiring,
-            "let has_live_roots = collection.has_registered_root(db).await?;",
-            ("let has_live_roots = true;",),
+            "has_live_roots: !published.is_empty(),",
+            ("has_live_roots: true,",),
         )
         self.check_rejected_replacements(
             "lost-roots", wiring,
-            "family.root_set.has_live_roots = has_live_roots;",
-            ("family.root_set.has_live_roots = true;",),
+            "registered_epoch: checkpoint.epoch,",
+            ("registered_epoch: u64::MAX,",),
         )
         self.check_rejected_replacements(
             "lost-roots", law,
@@ -345,8 +345,8 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "lost-roots", wiring,
-            "Claimant::WriterEpoch(epoch) => ClaimantKind::WriterEpoch(epoch),",
-            ("Claimant::WriterEpoch(epoch) => ClaimantKind::WriterEpoch(epoch.saturating_sub(1)),",),
+            "Claimant::WriterEpoch { epoch, expires, .. } => ClaimantKind::WriterEpoch {",
+            ("Claimant::WriterEpoch { .. } => ClaimantKind::WriterEpoch { epoch: 0,",),
         )
         self.check_rejected_replacements(
             "lost-roots", "unregistered databases report writer epoch zero",
@@ -908,12 +908,12 @@ class LogShellTests(ShellCase):
     def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
         reach = "match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await? {"
         self.check_rejected_replacements(
-            "terminal-disposal", "collection keeps every swept page still reached by a current root",
+            "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete",
             reach, ("match RemovalDecision::Delete {",),
         )
         self.check_rejected_replacements(
-            "terminal-disposal", "collection keeps every retired page still reached by another root",
-            "match family.decide(db, &key, at, &no_claims, false, ReachReaders::OtherThan(db)).await? {",
+            "reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
+            "match family.decide(db, &key, at, &no_claims, false, readers).await? {",
             ("match RemovalDecision::Delete {",),
         )
 
@@ -927,14 +927,14 @@ class LogShellTests(ShellCase):
     def test_collection_keeps_registered_open_edge_and_cold_birth_roots(self):
         law = "live registry open edges and birth roots all count as current"
         for original, mutant in (
-            ("let pinned = manifest.edges.values().flat_map(|edge| edge.pinned());",
-             "let pinned = std::iter::empty();"),
-            ("let registered = register.iter().flat_map(|register| register.walked());",
-             "let registered = std::iter::empty();"),
-            ("roots.insert((fork.catalog_owner(), fork.at, fork.catalog_root().digest));",
-             "let _ = fork;"),
-            ("roots.insert((member, root.root_publish.through.0, root.root_publish.root));",
-             "let _ = root;"),
+            ("cut.live.extend(fork_pins.iter().copied());",
+             ""),
+            ("live: checkpoint.protected().map(|&(at, digest)| (member, at, digest)).collect(),",
+             "live: BTreeSet::new(),"),
+            ("Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest))",
+             "None"),
+            ("cut.live.extend(birth);",
+             ""),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (mutant,))
 

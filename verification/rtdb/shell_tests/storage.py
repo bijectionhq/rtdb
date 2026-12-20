@@ -245,8 +245,8 @@ class StorageShellTests(ShellCase):
              "first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),",
              ("first_split_scan: None,", "first_split_scan: current.first_split_scan,")),
             ("home collection walks the held scan root through the ordinary root union (R87 §8(b))",
-             "let registered = register.iter().flat_map(|register| register.walked());",
-             ("let registered = register.iter().flat_map(|register| register.live.iter());",)),
+             "live: checkpoint.protected().map(|&(at, digest)| (member, at, digest)).collect(),",
+             ("live: BTreeSet::new(),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -13,7 +13,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "home collection walks the held scan root through the ordinary root union (R87 §8(b))": "let\\s+register\\s+=\\s+records\\.read_root_register\\(member\\)\\.await\\?;\\s+let\\s+pinned\\s+=\\s+manifest\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\|\\s+edge\\.pinned\\(\\)\\);\\s+let\\s+registered\\s+=\\s+register\\.iter\\(\\)\\.flat_map\\(\\|register\\|\\s+register\\.walked\\(\\)\\);\\s+let\\s+fork_pins:\\s+BTreeSet<_>\\s+=\\s+pinned\\.map\\(\\|\\&\\(at,\\s+digest\\)\\|\\s+\\(member,\\s+at,\\s+digest\\)\\)\\.collect\\(\\);\\s+let\\s+mut\\s+roots\\s+=\\s+fork_pins\\.clone\\(\\);\\s+for\\s+\\&\\(at,\\s+digest\\)\\s+in\\s+registered\\s+\\{\\s+roots\\.insert\\(\\(member,\\s+at,\\s+digest\\)\\);\\s+admit_reach_entries\\(0,\\s+roots\\.len\\(\\)\\)\\?;\\s*\\}"
+        "home collection walks the held scan root through the ordinary root union (R87 §8(b))": "(?s)live: checkpoint\\.protected\\(\\)\\.map\\(\\|&\\(at, digest\\)\\| \\(member, at, digest\\)\\)\\.collect\\(\\),.*?let checkpoint = CollectionRecords::new\\(store\\)\\.read_root_register\\(member\\)\\.await\\?;\\s*Ok\\(retained_cut\\(member, checkpoint\\.as_ref\\(\\)\\)\\).*?let mut cut = read_cut\\(store, member\\)\\.await\\?;\\s*admit_entries\\(0, cut\\.live\\.len\\(\\), limit\\)\\?;\\s*let manifest = lineage::lineage\\(store, member\\)\\.await\\?;\\s*let fork_pins: BTreeSet<_> = manifest\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\| edge\\.pinned\\(\\)\\)\\s*\\.map\\(\\|&\\(at, digest\\)\\| \\(member, at, digest\\)\\)\\.collect\\(\\);\\s*cut\\.live\\.extend\\(fork_pins\\.iter\\(\\)\\.copied\\(\\)\\);"
       }
     }
   ]

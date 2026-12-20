@@ -38,10 +38,10 @@ pub(super) async fn retire_root_objects(
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let records = CollectionRecords::new(store.as_ref());
     let Some(registry) = records.read_root_register(db).await? else { return Ok(0) };
-    let root_published: BTreeSet<(u64, [u8; 32])> = registry.root_published().collect();
+    let cut = retained_cut(db, Some(&registry));
     let objects = durable_roots::root_objects(store.as_ref(), db).await?;
     let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
-        ColdRoot::Root(root) if root_published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root),
+        ColdRoot::Root(root) if cut.published.last() == Some(&root_identity(root)) => Some(root),
         _ => None,
     }) else { return Ok(0) };
     if records.is_disposed(db).await? {
@@ -109,13 +109,7 @@ pub(super) async fn retire_root_objects(
     let ranking = RootRankingInput {
         database: db,
         listed,
-        roots: RootSet {
-            registered_epoch: registry.epoch,
-            has_live_roots: !registry.live.is_empty(),
-            published: root_published,
-            live: registry.walked().map(|&(through, digest)| (db, through, digest)).collect(),
-            checked_head_root: None,
-        },
+        roots: cut,
         claimed_keys: tagged,
         pinned_roots: BTreeSet::new(),
         scoped_hold_floor,
@@ -135,10 +129,13 @@ pub(super) async fn retire_root_objects(
     if retired.is_empty() {
         return Ok(0);
     }
-    let protected = protected_roots(store.as_ref(), db).await?;
     let mut deleted = 0;
     for (key, root) in objects.iter().filter(|(key, _)| retired.contains(key)) {
-        if let ColdRoot::Root(root) = root && protected.contains(&(root.root_publish.through.0, root.root_publish.root)) {
+        // An intervening observation can change the ranking and the restore basis,
+        // even if the candidate itself was never retained.
+        if records.read_root_register(db).await?.as_ref() != Some(&registry) { break; }
+        let (edges, births) = lineage_protected_roots(store.as_ref(), db).await?;
+        if let ColdRoot::Root(root) = root && (edges.contains(&root_identity(root)) || births.contains(&root_identity(root))) {
             continue;
         }
         retirement.retire(store.as_ref(), key).await?;
@@ -179,7 +176,6 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 async fn lineage_protected_roots(
     store: &UnitStore, db: Uuid,
 ) -> Result<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)> {
-    let records = CollectionRecords::new(store);
     let lineage = rtdb_lineage::lineage::lineage(store, db).await?;
     let fork_edge_roots: BTreeSet<(u64, [u8; 32])> = lineage.edges.values().flat_map(|edge| edge.pinned().copied()).collect();
     let mut birth_roots = BTreeSet::new();
@@ -193,8 +189,7 @@ async fn lineage_protected_roots(
             lineage::release_birth_root(store, db, child).await?;
             continue;
         }
-        let replaced = records.read_root_register(child).await?
-            .is_some_and(|registry| registry.root_published().next().is_some());
+        let replaced = CollectionRecords::new(store).has_published_root(child).await?;
         if !lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await? {
             lineage::release_birth_root(store, db, child).await?;
         } else if !replaced {
@@ -202,18 +197,4 @@ async fn lineage_protected_roots(
         }
     }
     Ok((fork_edge_roots, birth_roots))
-}
-
-/// The roots of `db` something still names by published position and top digest: its registered and pinned roots, the
-/// roots its open edges and reverse birth-root references pin.
-async fn protected_roots(store: &UnitStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
-    let mut protected = BTreeSet::new();
-    let records = CollectionRecords::new(store);
-    if let Some(registry) = records.read_root_register(db).await? {
-        protected.extend(registry.walked().copied());
-    }
-    let (fork_edge_roots, birth_roots) = lineage_protected_roots(store, db).await?;
-    protected.extend(fork_edge_roots);
-    protected.extend(birth_roots);
-    Ok(protected)
 }

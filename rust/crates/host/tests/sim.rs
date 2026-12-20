@@ -2215,16 +2215,14 @@ fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
                 }
             }
         }
-        for prefix in ["/collection/retired/", "/collection/punctures/"] {
-            if let Some(pos) = out.find(prefix) {
-                // Format: `/collection/{retired,punctures}/<db>/<20hex>-<16hex>` (16-hex root digest prefix)
-                if let Some(dash_rel) = out[pos..].rfind('-') {
-                    let digest_start = pos + dash_rel + 1;
-                    if digest_start + 16 == out.len()
-                        && out[digest_start..].bytes().all(|b| b.is_ascii_hexdigit())
-                    {
-                        out.replace_range(digest_start.., "*");
-                    }
+        if let Some(pos) = out.find("/collection/retired/") {
+            // The final 16 hex digits are the root digest prefix.
+            if let Some(dash_rel) = out[pos..].rfind('-') {
+                let digest_start = pos + dash_rel + 1;
+                if digest_start + 16 == out.len()
+                    && out[digest_start..].bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    out.replace_range(digest_start.., "*");
                 }
             }
         }

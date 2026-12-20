@@ -250,46 +250,49 @@ class ReclamationShellTests(ShellCase):
             )
 
     def test_collection_requires_fresh_reach_before_deletion_or_puncture(self):
-        retired = "match family.decide(db, &key, at, &no_claims, false, ReachReaders::OtherThan(db)).await? {"
+        retired = "match family.decide(db, &key, at, &no_claims, false, readers).await? {"
         disposed = "match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await? {"
         alias = "if family.reader(db, &named, ReachReaders::Any).await?.is_some() {"
         current = "if let Some(roots) = roots && evidence.roots_reach(roots, key)? {"
         for law, original, replacement in (
-            ("retirement refreshes roots and checks other readers before deleting", retired, "match RemovalDecision::Delete {"),
-            ("the disposal sweep rechecks all readers and its tombstone before deleting", disposed, "match RemovalDecision::Delete {"),
             ("puncture checks reach for an alias to the same keyring entry", alias, "if false {"),
             ("reclaim propagates errors from both current reach and the birth graph", current,
              current.replace("roots_reach(roots, key)?", "roots_reach(roots, key).unwrap_or(false)")),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
-        decide = "match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await? {"
-        root = "if self.is_current_root_object(family, db, key).await? {"
-        orphan = (
-            "for (key, claims_of_key) in candidates {\n"
-            "            family.refresh(db).await?;\n"
-            "            let evidence = if expired.contains(key) { &expired_claims } else { &claims };\n"
-            f"            {decide}\n"
-            "                RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {\n"
-            "                    collection.release_claims(claims_of_key).await?;\n"
-            "                    continue;\n"
-            "                }\n"
-            "                RemovalDecision::Keep(_) => continue,\n"
-            "                RemovalDecision::Delete => {}\n"
-            "            }\n"
-            f"            {root}"
-        )
-        for shell, law in (
-            ("lost-roots", "orphan collection leaves objects that current roots reach"),
-            ("reverse-birth", "orphan deletion requires fresh reach and root checks"),
+        for law, call in (
+            ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner", retired),
+            ("the disposal sweep deletes only on the kernel Delete", disposed),
         ):
-            self.check_rejected_replacements(shell, law, orphan, (
-                orphan.replace("            family.refresh(db).await?;\n", ""),
-                orphan.replace(decide, "match RemovalDecision::Delete {"),
-                orphan.replace(root, "if false {"),
-                orphan.replace("                    continue;\n", ""),
-                orphan.replace("RemovalDecision::Keep(_) => continue,", "RemovalDecision::Keep(_) => {}"),
-            ))
+            self.check_rejected_replacements("reclaim-wiring", law, call, ("match RemovalDecision::Delete {",))
+
+        law = "orphan collection deletes only on the kernel Delete"
+        for original, replacement in (
+            ("for (key, claims_of_key) in candidates {\n            family.refresh(db).await?;", "for (key, claims_of_key) in candidates {"),
+            ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Delete;"),
+            ("RemovalDecision::Keep(_) => continue,", "RemovalDecision::Keep(_) => {}"),
+            ("match self.root_custody(family, db, key).await? {", "match RootCustody::Unheld {"),
+            ("if family.takes_custody(reader, key).await? {", "if true {"),
+            ("RootCustody::Held => continue,", "RootCustody::Held => {}"),
+        ):
+            self.check_rejected_replacements("reclaim-wiring", law, original, (replacement,))
+
+    def test_retained_custody_and_republication(self):
+        custody = "the retained cut alone admits a catalog transfer before claim release"
+        revision = "republication preserves captured seals and invalidates stale completion"
+        for law, original, mutant in (
+            (custody, "for &(at, digest) in family.root_set.published.iter().rev() {", "for &(at, digest) in candidates.iter() {"),
+            (custody, "if candidates.remove(&key) { rooted.insert(key); }", "rooted.insert(key);"),
+            (custody, "self.storage.units().keys().cover(&sealed).await?;", ""),
+            ("an exact object the same record adds stays out of collection", "if !revision.current().await? {", "if false {"),
+            (revision, "if &current != observed { return Ok(None); }", ""),
+            (revision, "store.delete_tagged(&self.key, &self.tag).await?", "store.delete(&self.key).await?"),
+            (revision, "merged.seals = self.seals.union(&other.seals).cloned().collect();", ""),
+            ("retirement finishes only after settling the captured revision",
+             "if left || !settlement.finish().await? {", "if left {"),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 
     def test_the_erase_job_plans_each_retained_family_member_catalog(self):
         for law, original, replacement in (
@@ -298,11 +301,11 @@ class ReclamationShellTests(ShellCase):
             ("the independent audit walks every member's retained catalogs",
              "for catalog in plan.retained_catalogs(member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
             ("the erase walk follows committed child edges once and opens each member catalog",
-             "pending.extend(lineage::children(store, database).await?);", ""),
+             "pending.extend(page.children);", ""),
             ("a disposed member uses a checked protected image",
              "self.newest_protected_image(database).await?", "newest_cold(store.as_ref(), database).await?"),
             ("the purge plans objects through each retained root of the member",
-             "for root in birth.iter().map(|birth| birth.fork().catalog_root()).chain(published) {", "for root in published {"),
+             "for (owner, through, digest) in retained.cut.live {", "for (owner, through, digest) in [] {"),
         ):
             self.check_rejected_replacements("erase-shards", law, original, (replacement,))
 
@@ -926,9 +929,9 @@ class ReclamationShellTests(ShellCase):
         for original, replacement in (
             ("let objects = durable_roots::root_objects(store.as_ref(), db).await?;",
              "let objects = durable_roots::root_objects(store.as_ref(), db).await.unwrap_or_default();"),
-            ("let protected = protected_roots(store.as_ref(), db).await?;",
-             "let protected = protected_roots(store.as_ref(), db).await.unwrap_or_default();"),
-            ("if let ColdRoot::Root(root) = root && protected.contains(&(root.root_publish.through.0, root.root_publish.root)) {\n            continue;\n        }",
+            ("let (edges, births) = lineage_protected_roots(store.as_ref(), db).await?;",
+             "let (edges, births) = lineage_protected_roots(store.as_ref(), db).await.unwrap_or_default();"),
+            ("if let ColdRoot::Root(root) = root && (edges.contains(&root_identity(root)) || births.contains(&root_identity(root))) {\n            continue;\n        }",
              ""),
         ):
             self.check_rejected_replacements("reverse-birth", root_law, original, (replacement,))
@@ -948,7 +951,7 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reverse-birth", ranking_keeps, original, ("} else if false {",))
         for original, replacement in (
-            ("live: registry.walked().map(|&(through, digest)| (db, through, digest)).collect(),", "live: BTreeSet::new(),"),
+            ("roots: cut,", "roots: RootSet::default(),"),
             ("        fork_edge_roots,\n        birth_roots,\n", "        fork_edge_roots: BTreeSet::new(),\n        birth_roots: BTreeSet::new(),\n"),
             (".filter_map(|(key, decision)| decision.may_delete().then_some(key))", ".map(|(key, _)| key)"),
         ):
@@ -996,7 +999,7 @@ class ReclamationShellTests(ShellCase):
         )
 
         current_root_match = (
-            "Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(false),\n"
+            "Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(RootCustody::Unheld),\n"
             "            Err(error) => return Err(error.into()),"
         )
         self.check_rejected_replacements(
@@ -1006,10 +1009,10 @@ class ReclamationShellTests(ShellCase):
             (current_root_match.replace("Err(error) => return Err(error.into()),", "Err(_) => return Ok(false),"),),
         )
         self.check_rejected_replacements(
-            "reverse-birth",
-            "retirement refreshes roots and checks other readers before deleting",
-            "match family.decide(db, &key, at, &no_claims, false, ReachReaders::OtherThan(db)).await? {",
-            ("match family.decide(db, &key, at, &no_claims, false, ReachReaders::OtherThan(db)).await.unwrap_or(RemovalDecision::Delete) {",),
+            "reclaim-wiring",
+            "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
+            "match family.decide(db, &key, at, &no_claims, false, readers).await? {",
+            ("match family.decide(db, &key, at, &no_claims, false, readers).await.unwrap_or(RemovalDecision::Delete) {",),
         )
 
     def test_pass_d_reclaim_kernel_removal_ranking_disposal_and_condemned_series(self):

@@ -29,7 +29,7 @@ use bytes::Bytes;
 use logkeeper_contract::{Checkpoint, Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_log::{DatabaseLog, database_scope::{RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
-use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
+use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -42,7 +42,6 @@ use rtdb_unit_store::{passthrough::{Passthrough, delete_missing_ok}, unit_name::
 
 pub const COLLECTION_PREFIX: &str = "collection";
 pub const RETIRED_PREFIX: &str = "collection/retired";
-pub const PUNCTURES_PREFIX: &str = "collection/punctures";
 
 /// Wire format version for `Retirement`, `SegmentRetirement`, `FinalRetirement`, and retirement seal records.
 pub const COLLECTION_FORMAT: u8 = 1;
@@ -99,7 +98,6 @@ pub enum CollectionKey {
     LogKeysRetired { database: Uuid },
     KeySweepCursor { database: Uuid },
     RetiredKeyLeases { database: Uuid },
-    RetirementSeals { database: Uuid, at: u64, root_prefix: [u8; 8] },
     FinalRetirement { database: Uuid },
     HeldAnswerFloor { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
@@ -119,7 +117,6 @@ impl CollectionKey {
             | Self::LogKeysRetired { database }
             | Self::KeySweepCursor { database }
             | Self::RetiredKeyLeases { database }
-            | Self::RetirementSeals { database, .. }
             | Self::FinalRetirement { database }
             | Self::HeldAnswerFloor { database }
             | Self::Claim { database, .. }
@@ -141,9 +138,6 @@ impl CollectionKey {
             Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
             Self::KeySweepCursor { database } => format!("key-sweep/{}", database.simple()),
             Self::RetiredKeyLeases { database } => format!("retired-key-leases/{}", database.simple()),
-            Self::RetirementSeals { database, at, root_prefix } => {
-                format!("punctures/{}/{at:020}-{}", database.simple(), hex(root_prefix))
-            }
             Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
             Self::HeldAnswerFloor { database } => format!("held-answer-floor/{}", database.simple()),
             Self::Claim { database, claimant, ring, object } => {
@@ -205,20 +199,6 @@ impl CollectionKey {
             "retired-key-leases" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-key-leases database"))?;
                 Self::RetiredKeyLeases { database }
-            }
-            "punctures" => {
-                let (db_seg, name_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing puncture-seals name"))?;
-                if name_seg.contains('/') {
-                    return Err(bad_key(key, "extra path segment in puncture-seals key"));
-                }
-                let database = parse_simple_uuid(db_seg).ok_or_else(|| bad_key(key, "invalid puncture-seals database"))?;
-                let (at_seg, root_seg) = name_seg.split_once('-').ok_or_else(|| bad_key(key, "missing puncture-seals root prefix"))?;
-                let at = parse_u64_dec20(at_seg).ok_or_else(|| bad_key(key, "invalid puncture-seals position"))?;
-                if root_seg.bytes().any(|b| b.is_ascii_uppercase()) {
-                    return Err(bad_key(key, "uppercase hex in puncture-seals root prefix"));
-                }
-                let root_prefix = unhex::<8>(root_seg).ok_or_else(|| bad_key(key, "invalid puncture-seals root prefix"))?;
-                Self::RetirementSeals { database, at, root_prefix }
             }
             "final-retirement" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid final-retirement database"))?;
@@ -486,7 +466,30 @@ fn root_register_at(database: Uuid, epoch: u64, bytes: Option<&[u8]>) -> Result<
     Ok(current)
 }
 
-/// Create-only candidate retirement record written by a writer before `RootPublish`.
+/// A pass can acknowledge only the exact retirement revision whose seals it settled.
+pub struct RetirementSettlement<'a> {
+    store: &'a UnitStore,
+    at: u64,
+    key: ObjectKey,
+    tag: Tag,
+    seals: Vec<(ObjectKey, UnitSeal)>,
+}
+
+impl RetirementSettlement<'_> {
+    pub fn at(&self) -> u64 { self.at }
+
+    pub async fn current(&self) -> Result<bool> {
+        Ok(self.store.get_tagged(&self.key).await?.is_some_and(|(_, tag)| tag == self.tag))
+    }
+
+    pub fn seals(&self) -> &[(ObjectKey, UnitSeal)] { &self.seals }
+
+    pub async fn finish(self) -> Result<bool> {
+        Ok(matches!(self.store.delete_tagged(&self.key, &self.tag).await?, rtdb_blob::DeleteOutcome::Deleted))
+    }
+}
+
+/// Candidate retirement record written by a writer before `RootPublish`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Retirement {
@@ -495,12 +498,13 @@ pub struct Retirement {
     pub root: [u8; 32],
     pub retired: BTreeSet<RetiredObject>,
     pub added: BTreeSet<RetiredObject>,
+    /// Seals captured before deletion, retained across concurrent extensions and retries.
+    seals: BTreeSet<(ObjectKey, UnitSeal)>,
 }
 
 /// A validated, encoded retirement ready for the writer's monotone register write.
 pub struct RetirementWrite {
     key: ObjectKey,
-    seals_key: ObjectKey,
     retirement: Retirement,
     bytes: Bytes,
 }
@@ -530,11 +534,7 @@ impl RetirementWrite {
             if merged == existing {
                 return Ok(!existing.retired.is_empty());
             }
-            let retired_changed = merged.retired != existing.retired;
             let encoded = merged.encode()?;
-            if retired_changed {
-                delete_missing_ok(store, &self.seals_key).await?;
-            }
             if matches!(store.replace(&self.key, &tag, encoded).await?, ReplaceOutcome::Replaced(_)) {
                 return Ok(!merged.retired.is_empty());
             }
@@ -547,12 +547,11 @@ impl Retirement {
         if self.is_empty() { return Ok(None); }
         let root_prefix = self.root[..8].try_into().expect("32-byte digest has 8-byte prefix");
         let key = CollectionKey::Retirement { database, at: self.at, root_prefix }.encode()?;
-        let seals_key = CollectionKey::RetirementSeals { database, at: self.at, root_prefix }.encode()?;
-        Ok(Some(RetirementWrite { key, seals_key, retirement: self.clone(), bytes: self.encode()? }))
+        Ok(Some(RetirementWrite { key, retirement: self.clone(), bytes: self.encode()? }))
     }
 
     pub fn new(at: u64, root: [u8; 32], retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
-        Self { format: COLLECTION_FORMAT, at, root, retired, added }
+        Self { format: COLLECTION_FORMAT, at, root, retired, added, seals: BTreeSet::new() }
     }
 
     /// The record of the root at `at` with top digest `root`. An object the root adds is never one it retires, whichever image
@@ -584,7 +583,9 @@ impl Retirement {
         if (self.at, self.root) != (other.at, other.root) { return None; }
         let added: BTreeSet<_> = self.added.union(&other.added).cloned().collect();
         let retired = self.retired.union(&other.retired).filter(|object| !added.contains(*object)).cloned().collect();
-        Some(Retirement::new(self.at, self.root, retired, added))
+        let mut merged = Retirement::new(self.at, self.root, retired, added);
+        merged.seals = self.seals.union(&other.seals).cloned().collect();
+        Some(merged)
     }
 
     pub fn retired_keys(&self) -> Vec<ObjectKey> {
@@ -615,6 +616,9 @@ impl Retirement {
             ));
         }
         let retirement: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
+        if retirement.seals.iter().any(|(key, _)| !rtdb_unit_store::unit_name::is_unit(key)) {
+            return Err(malformed_retirement());
+        }
         for object in retirement.retired.iter().chain(retirement.added.iter()) {
             object.validate()?;
         }
@@ -1098,12 +1102,11 @@ impl<'a> CollectionRecords<'a> {
     /// Per-database records that the object sweep can retire before settling the terminal log.
     /// Staged payload custody needs key puncture before removal.
     /// Segment journals are kept until the prepared completion receipt supplies their final extent and deadline.
-    pub fn sweep_prefixes(database: Uuid) -> [String; 6] {
+    pub fn sweep_prefixes(database: Uuid) -> [String; 5] {
         let id = database.simple();
         [
             format!("collection/roots/{id}"),
             Self::retired_prefix(database),
-            format!("{PUNCTURES_PREFIX}/{id}"),
             format!("collection/final-retirement/{id}"),
             format!("collection/held-answer-floor/{id}"),
             Self::claims_prefix(database),
@@ -1348,9 +1351,9 @@ impl<'a> CollectionRecords<'a> {
         Ok(())
     }
 
-    // --- Retirement (create-only, unfenced) ---
+    // --- Retirement (monotone, unfenced) ---
 
-    /// Writes `retirement` create-only under `collection/retired/<db>/<at>-<root8>`.
+    /// Joins `retirement` under `collection/retired/<db>/<at>-<root8>`.
     pub async fn write_retirement(&self, database: Uuid, retirement: &Retirement) -> Result<()> {
         if let Some(write) = retirement.prepare(database)? {
             write.record(self.store).await?;
@@ -1371,22 +1374,42 @@ impl<'a> CollectionRecords<'a> {
         let store = self.store;
         Ok(futures::stream::try_unfold(keys.into_iter(), move |mut keys| async move {
             for key in keys.by_ref() {
-                if !matches!(CollectionKey::parse(&key, database)?, CollectionKey::Retirement { .. }) {
+                let CollectionKey::Retirement { at, root_prefix, .. } = CollectionKey::parse(&key, database)? else {
                     return Err(bad_key(&key, "unexpected key under retired prefix"));
-                }
+                };
                 let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
                     Ok(bytes) => bytes,
                     Err(StorageError::MissingObject(_)) => continue,
                     Err(error) => return Err(error.into()),
                 };
-                return Ok(Some(((key, Retirement::decode(&bytes)?), keys)));
+                let record = Retirement::decode(&bytes)?;
+                if record.at != at || !record.root.starts_with(&root_prefix) {
+                    return Err(bad_key(&key, "retirement identity disagrees with its key"));
+                }
+                return Ok(Some(((key, record), keys)));
             }
             Ok(None)
         }))
     }
 
-    pub async fn delete_retirement(&self, key: &ObjectKey) -> Result<()> {
-        delete_missing_ok(self.store, key).await
+    /// Capture puncture evidence with the candidate set in one register revision.
+    /// A concurrent collector or publisher won the race on None. Re-list before deciding.
+    pub async fn prepare_settlement(
+        &self, key: &ObjectKey, observed: &Retirement, seals: Vec<(ObjectKey, UnitSeal)>,
+    ) -> Result<Option<RetirementSettlement<'a>>> {
+        let Some((bytes, tag)) = self.store.get_tagged(key).await? else { return Ok(None) };
+        let mut current = Retirement::decode(&bytes)?;
+        if &current != observed { return Ok(None); }
+        current.seals.extend(seals);
+        let tag = if current == *observed {
+            tag
+        } else {
+            match self.store.replace(key, &tag, current.encode()?).await? {
+                ReplaceOutcome::Replaced(tag) => tag,
+                ReplaceOutcome::Conflict => return Ok(None),
+            }
+        };
+        Ok(Some(RetirementSettlement { store: self.store, at: current.at, key: key.clone(), tag, seals: current.seals.into_iter().collect() }))
     }
 
     /// Records the exact extent before a drop may send.
@@ -2853,7 +2876,6 @@ mod tests {
             CollectionKey::KeySweepCursor { database: db },
             CollectionKey::RetiredKeyLeases { database: db },
             CollectionKey::Retirement { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
-            CollectionKey::RetirementSeals { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::FinalRetirement { database: db },
             CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12, expires: 99 }, ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::LogTail { position: 9, projected: 12 }, ring: None, object: obj.clone() },

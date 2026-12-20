@@ -3917,8 +3917,8 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_err(), "the next pass punctured the orphan's entry");
     assert!(!cell.stored(&orphan).await, "and deleted it");
-    let leftovers = rtdb_blob::key::ObjectKey::new(format!("collection/punctures/{}/orphan-", DATABASE.simple())).unwrap();
-    assert!(cell.store.list(Some(&leftovers)).await.unwrap().is_empty(), "no pass writes an intent");
+    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
+    assert!(records.retirements(DATABASE).await.unwrap().iter().all(|(_, record)| !record.retired_keys().contains(&orphan)));
 }
 
 /// An orphan that is a byte copy of a live unit shares that unit's keyring entry, which the keyring records under the

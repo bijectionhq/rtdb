@@ -8,12 +8,12 @@
 //! object moves through them, so an object that moves during the review is seen in at least one.
 
 use rtdb_log::{DatabaseLog, Witnessed};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, root_ref}, durable_roots::newest_cold, history::DbHead};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, root_ref}, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::Lsn;
 
-use super::super::collection::{current_roots_unbounded, db_root, reach_catalogs_in};
+use super::super::collection::{covered_image, current_roots_unbounded, db_root, reach_catalogs_in};
 use super::{frames::Standing, *};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
@@ -122,23 +122,25 @@ impl Collector {
             inherited.push(records.claims(ancestor).await?);
         }
         let disposed = self.storage.disposed(member).await?;
-        let roots = current_roots_unbounded(store.as_ref(), member, disposed).await?.all;
+        let retained = current_roots_unbounded(store.as_ref(), member, disposed).await?;
+        let cut = retained.cut;
+        let roots = &cut.live;
         let ended = records.final_retirement(member).await?;
-        if roots.is_empty() && ended.is_none() && !disposed {
+        if !cut.has_live_roots && retained.birth.is_none() && ended.is_none() && !disposed {
             return Ok(Err(ImagesHeld::Unpublished));
         }
         if disposed && !store.list(Some(&ObjectKey::new(format!("db/{member}/roots"))?)).await?.is_empty() {
             return Ok(Err(ImagesHeld::Root));
         }
         // A root born owing family erases hides their units and records no resolution, so its version proves none of them.
-        if ended.is_none() && !disposed && newest_cold(store.as_ref(), member).await?.is_some_and(|root| !root.owed().is_empty()) {
+        if ended.is_none() && !disposed && covered_image(store.as_ref(), member, &cut).await?.is_some_and(|root| !root.owed().is_empty()) {
             return Ok(Err(ImagesHeld::Root));
         }
 
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
         let mut reflected_at = if roots.is_empty() { u64::MAX } else { 0 };
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
-        for &(owner, at, digest) in &roots {
+        for &(owner, at, digest) in roots {
             let names = self.storage.object_names(owner).await?;
             let catalog = BoundedCatalog::install(
                 root_ref(owner, Lsn(at), digest), store.clone(), names, Arc::clone(&cache), self.storage.head_codec(),

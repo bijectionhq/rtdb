@@ -179,10 +179,7 @@ impl Collector {
             return Ok(Ok(0));
         }
         // Commit times increase along a log, so a published root at or past the erase's time bounds every frame it covers.
-        let published: BTreeSet<_> = match records.read_root_register(member).await? {
-            Some(register) => register.root_published().collect(),
-            None => BTreeSet::new(),
-        };
+        let published = super::super::collection::read_cut(store, member).await?.published;
         let rooted = durable_roots::root_objects(store, member).await?.into_iter().filter_map(|(_, root)| match root {
             ColdRoot::Root(root) if root.root_publish.t_through >= t_e
                 && published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root.root_publish.through.0),

@@ -101,7 +101,7 @@ impl DisposalRead for Reader<'_, '_> {
         let successor_rooted_or_ended = match self.ending {
             Ending::Loss { lost, successor_ended } => {
                 successor_ended.is_some_and(|ended| ended.db() == lost.successor())
-                    || records.has_registered_root(lost.successor()).await?
+                    || records.has_published_root(lost.successor()).await?
                     || records.disposal_admitted(lost.successor()).await?
             }
             Ending::Terminal(_) | Ending::Recorded => false,
