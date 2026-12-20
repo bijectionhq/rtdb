@@ -2498,10 +2498,9 @@ impl TombstonedExtent {
 /// below the floor (`at < base`) the position is released to the root that covered the trim. At or above it the
 /// keepers would have trimmed past the fenced end that bounds `at`, which the trim law forbids: `Corrupted`.
 fn trimmed_release(at: Lsn, base: Lsn) -> ReadResult<HistoryRelease> {
-    if at < base {
-        Ok(HistoryRelease::Trimmed { through: Lsn(base.0 - 1) })
-    } else {
-        Err(Refusal::Corrupted)
+    match logkeeper_contract::trimmed_read(at.0, base.0) {
+        logkeeper_contract::TrimmedRead::BelowFloor { through } => Ok(HistoryRelease::Trimmed { through: Lsn(through) }),
+        logkeeper_contract::TrimmedRead::PastEnd { .. } => Err(Refusal::Corrupted),
     }
 }
 
@@ -2607,6 +2606,12 @@ mod history_holding_tests {
     use std::time::Duration;
     use logkeeper_contract::{CellId, NodeId, NoRoots, Record, SegmentKeys as _, Writer as _};
     use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
+
+    #[test]
+    fn only_a_trim_advancing_past_the_fenced_position_releases_it() {
+        assert!(matches!(trimmed_release(Lsn(7), Lsn(8)), Ok(HistoryRelease::Trimmed { through: Lsn(7) })));
+        assert!(matches!(trimmed_release(Lsn(8), Lsn(8)), Err(Refusal::Corrupted)));
+    }
 
     #[tokio::test]
     async fn a_tombstoned_predecessor_is_released_when_punctured_lost_when_lapsed_and_never_re_read_at_the_key_home() {

@@ -829,11 +829,13 @@ impl SegmentLog {
                 // `base - 1`, the segment's committed end. Below it the keepers retain the segment from `base`. At or
                 // above it the active segment has committed nothing at `from` yet: an empty page at that end. A fenced
                 // tail segment bounds `from` below its successor's base, so a trim past `from` there breaks the trim law.
-                Err(Refusal::Trimmed { base }) if base > from => return Err(SegmentLogError::Trimmed { base }),
-                Err(Refusal::Trimmed { base }) if newer == 0 => {
-                    return Ok(Page { floor, head: Lsn(base.0 - 1), records: Vec::new() });
-                }
-                Err(Refusal::Trimmed { .. }) => return Err(SegmentLogError::Corrupted),
+                Err(Refusal::Trimmed { base }) => match logkeeper_contract::trimmed_read(from.0, base.0) {
+                    logkeeper_contract::TrimmedRead::BelowFloor { .. } => return Err(SegmentLogError::Trimmed { base }),
+                    logkeeper_contract::TrimmedRead::PastEnd { committed } if newer == 0 && base.0 > 0 => {
+                        return Ok(Page { floor, head: Lsn(committed), records: Vec::new() });
+                    }
+                    logkeeper_contract::TrimmedRead::PastEnd { .. } => return Err(SegmentLogError::Corrupted),
+                },
                 Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, from, *sent).await),
                 Err(error) => return Err(log_error(error)),
             };

@@ -119,6 +119,7 @@
 -- Whole-packet history checks every record and opening against one validated tree before returning all paths.
 -- Archived points reconstruct the tree from the packet's keyless openings and expose just the selected proof.
 -- History lookups (`segment_holding`, `seal_holding`, `retained_frame_batch`, `observed_frame`) classify keeper and key-home evidence into `Held`, `Uncommitted`, authentic `Released` (`BeforeChain`, valid advancing `Trimmed`, or `Dropped` on a non-empty fenced segment with a positively tombstoned `K_S`), explicit typed `Lost` (`rtdb/history-lost` for `QuorumMissing` or `Lapsed`), or fail-closed `Err` on outages and on trims past a fenced end.
+-- A zero trim base cannot identify a committed end and is refused as corrupt.
 -- A trim is read at Logkeeper's CutView floor (`law::trimmed_read`): a position below it is released, and a position past the end of an unfenced segment is `Uncommitted`, never `Corrupted`.
 -- Only an unpinned punctured active nomination may consult a fresh head.
 -- A Hot walk authenticates every intervening segment continuation down to the nominated genesis, including a direct sealed checkpoint wake.
