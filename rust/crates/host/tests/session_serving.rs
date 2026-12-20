@@ -2748,6 +2748,119 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
 }
 
 #[tokio::test]
+async fn spatial_split_survives_restore_and_takeover() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{
+        filter::{Column, Compare, Filter, OrderKey},
+        model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value},
+        query::{Answer, Nearness, Projection, Shape, SpatialArea, Staged},
+        read::AccessPath,
+        submit::{Evidence, Instant, Mutation, Term},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.valid_mode = true.into();
+    def.columns.extend([
+        ColumnDef { name: "position".into(), ty: ColumnType::Point, nullable: false, backfill: None },
+        ColumnDef { name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None },
+    ]);
+    def.indexes = vec![
+        IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } },
+        IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "position".into(), partition_fields: vec![] } },
+        IndexDef { name: "words".into(), kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: vec![] } },
+        IndexDef { name: "vectors".into(), kind: IndexKind::Vector {
+            column: "embedding".into(), filter_fields: vec![], model: None, recall: None, router: Default::default(),
+        } },
+    ];
+    let vector = vec![F32(1.0), F32(0.0)];
+    let Mutation::Put { table, mut row } = note_write(b"a", Some("fox")) else { unreachable!() };
+    row.valid_from = Some(Instant::At(0));
+    row.valid_to = Some(Instant::At(30));
+    row.columns.insert("position".into(), Term::Value(Value::Point { lon: F64(0.0), lat: F64(0.0) }));
+    row.columns.insert("embedding".into(), Term::Value(Value::Vector(vector.clone())));
+    let put = Mutation::Put { table, row };
+    let written = submit_typed!(&writer, epoch, 1, vec![Mutation::Define(def), put]);
+    assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    let retract = |from, to| Mutation::Retract {
+        table: notes(), place: b"public".to_vec(), id: b"a".to_vec(), units: Default::default(),
+        from: Some(Instant::At(from)), to: Some(Instant::At(to)),
+    };
+    let split = submit_typed!(&writer, epoch, 2, vec![retract(10, 20)]);
+    assert!(matches!(split.adapter, Some(Evidence::Applied { .. })));
+    clock.fetch_add(100, Ordering::SeqCst);
+    let removed = submit_typed!(&writer, epoch, 3, vec![retract(0, 30)]);
+    assert!(matches!(removed.adapter, Some(Evidence::Applied { .. })));
+    clock.fetch_add(100, Ordering::SeqCst);
+    writer.restore_to(split.system_time).await.unwrap();
+    drop(writer);
+    cell.past_lease();
+    let writer = cell.writer(id, 2).await;
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let scope = ReaderScope::Unrestricted;
+    let cancel = CancellationToken::new();
+    let mut primary = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 3, after: None });
+    primary.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("fox".into()),
+    });
+    let mut ordered = notes_query(Shape::Rows {
+        project: Projection::All, order: vec![OrderKey { column: Column::Field("text".into()), descending: false }],
+        limit: 3, after: None,
+    });
+    ordered.predicate = primary.predicate.clone();
+    let (page, _) = driver.adapter_read(vec![primary], None, NoEvidence, &scope, &cancel, true).await.unwrap();
+    assert_eq!(page.work[0].access, AccessPath::PrimaryKeySeek);
+    let pin = Some(page.cut.basis.position());
+    let (expected, resume) = answered_rows(&page);
+    assert!(resume.is_none());
+    assert_eq!(expected.iter().map(|(row, _)| (row.valid.from, row.valid.to)).collect::<Vec<_>>(), [(0, Some(10)), (20, Some(30))]);
+    let (page, _) = driver.adapter_read(vec![ordered], pin, NoEvidence, &scope, &cancel, true).await.unwrap();
+    assert_eq!(page.work[0].access, AccessPath::OrderedIndexSeek);
+    assert_eq!(answered_rows(&page), (expected.clone(), None));
+
+    let spatial = |area| Shape::Spatial { index: "geo".into(), area, project: Projection::All, limit: 1, after: None };
+    for shape in [
+        spatial(SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500.0) }),
+        spatial(SpatialArea::Within { west: F64(-1.0), east: F64(1.0), south: F64(-1.0), north: F64(1.0) }),
+        Shape::Text { index: "words".into(), query: "fo*".into(), project: Projection::All, limit: 1, after: None },
+        Shape::Vector { index: "vectors".into(), vector, near: Some(Nearness::Exact), project: Projection::All, limit: 1, after: None, within: None },
+    ] {
+        let mut query = notes_query(shape);
+        for (index, piece) in expected.iter().enumerate() {
+            let (page, _) = driver.adapter_read(vec![query.clone()], pin, NoEvidence, &scope, &cancel, false).await.unwrap();
+            let ranked = match &page.answers[0].answer {
+                Answer::Ranked(page) | Answer::Nearest { page, .. } => page,
+                _ => panic!("expected a ranked page"),
+            };
+            assert_eq!(ranked.rows.len(), 1);
+            assert_eq!(&ranked.rows[0].0, piece);
+            assert_eq!(ranked.resume.is_some(), index == 0);
+            match &mut query.shape {
+                Shape::Spatial { after, .. } | Shape::Text { after, .. } | Shape::Vector { after, .. } => *after = ranked.resume.clone(),
+                _ => unreachable!(),
+            }
+        }
+        query.staged = Staged::new(vec![], vec![(b"public".to_vec(), b"a".to_vec())]).unwrap();
+        let (page, _) = driver.adapter_read(vec![query], pin, NoEvidence, &scope, &cancel, false).await.unwrap();
+        match &page.answers[0].answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => assert!(page.rows.is_empty() && page.resume.is_none()),
+            _ => panic!("expected an empty ranked page"),
+        }
+    }
+}
+
+#[tokio::test]
 async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::filter::{Column, Compare, Filter};

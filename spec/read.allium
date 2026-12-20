@@ -430,8 +430,10 @@ entity TypedRead {
     -- Every direction restores original left then right ordinals before applying relationship semantics or resuming.
     -- Input lengths estimate comparison work only and cannot establish a match, absence or uniqueness.
     -- An ordered page seeks bounded membership prefixes even when the requested order includes those columns.
+    -- A covering plan for primary ID order requires one fully pinned tuple after intersection, null removal and deduplication.
     -- Only the chosen window can discharge a row filter, through consumed equality or membership columns and encoded comparisons on the next column.
     -- A skipped conjunct remains residual even if a different index could answer it.
+    -- Covering, late, point-hydrated and replayed candidates use the same place, valid-time, residual and exclusive cursor decision after key admission.
     -- Each requested point returns one history slot in request order, possibly empty.
     -- A missing or extra slot refuses the page before positional pairing, including on recorded reads.
     -- Only leading columns omitted from the requested order are removed from the merge key, lookahead and continuation.
@@ -671,7 +673,10 @@ entity TypedRead {
     -- Every other spatial page depends on every range it sought.
     -- A spatial region reads its leaves in order from its continuation's cell, in one leaf order across places and partition tuples, and stops at the first entry past its lookahead.
     -- A spatial region page that spends its candidate bound ends with a continuation after its last admitted candidate, and may hold fewer hits than its limit.
+    -- Each net spatial posting nominates a row key and version, including every surviving valid piece of that version.
+    -- The point batch requires one history per distinct requested key in order, even when visibility leaves the history empty.
     -- The exact spatial predicate runs after matching the visible row version and residual filter at the same cut.
+    -- A hit continuation may separate sibling pieces of one version, while a region work cut consumes their whole leaf identity.
     -- Spatial continuations bind the active section generation and read admission, with at most 4,096 hits per page.
     -- Typed vector candidates come from signed sections at the pinned cut.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.

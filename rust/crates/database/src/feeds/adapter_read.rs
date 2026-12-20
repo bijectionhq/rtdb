@@ -3627,25 +3627,6 @@ fn decoded_entry_to_row(
     }
 }
 
-fn is_single_value_pinned_index(
-    columns: &[String],
-    filter: Option<&rtdb_typed::filter::Filter>,
-) -> bool {
-    use rtdb_typed::filter::{Column, Compare, Filter};
-    let Some(filter) = filter else { return false; };
-    columns.iter().all(|col| {
-        rtdb_typed::seek::conjuncts(filter).any(|term| match term {
-            Filter::Compare { column: Column::Field(name), op: Compare::Eq, value } => {
-                name == col && !value.is_null()
-            }
-            Filter::In { column: Column::Field(name), values } => {
-                name == col && values.len() == 1 && !values[0].is_null()
-            }
-            _ => false,
-        })
-    })
-}
-
 #[allow(clippy::too_many_arguments)]
 fn plan_typed_covering_query(
     head: &CapturedHead,
@@ -3752,7 +3733,7 @@ fn plan_typed_covering_query(
                 else {
                     return None;
                 };
-                if is_primary_order && !is_single_value_pinned_index(columns, query.predicate.row_filter()) {
+                if is_primary_order && !page.has_single_id_run() {
                     // An unordered or id-ordered query whose index columns are not pinned to a single
                     // equality value would emit rows in secondary-index order instead of `_id` order.
                     return None;
@@ -4924,7 +4905,6 @@ async fn eval_index_only_rows(
     })
     .peekable();
 
-    let ranges_enforce_filter = page_plan.predicate_in_ranges();
     let project_keeps_all_index_cols = planned
         .index_columns
         .iter()
@@ -5003,9 +4983,7 @@ async fn eval_index_only_rows(
             if can_record {
                 read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, version, &[], budget)?;
             }
-            if (ranges_enforce_filter || query.predicate.matches(&row))
-                && after.as_ref().is_none_or(|after| after.precedes_row(order, &row))
-            {
+            if page_plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
                 if rows.len() == limit {
                     hit_lookahead = Some((group_suffix, group_place));
                     break;
@@ -5547,11 +5525,7 @@ async fn eval_late_materialize_rows(
                             (false, false, false)
                         } else {
                             let valid_admitted = query.predicate.valid.admits(&row.valid);
-                            // The fetch returns every slice of the row, and an index key names no slice, so the ranges
-                            // enforce at most the filter.
-                            let matches_pred = valid_admitted
-                                && (ranges_enforce_filter || query.predicate.matches(row))
-                                && after.as_ref().is_none_or(|after| after.precedes_row(order, row));
+                            let matches_pred = page_plan.matches_candidate(&query.predicate, order, after.as_ref(), row);
                             (true, valid_admitted, matches_pred)
                         }
                     };

@@ -366,6 +366,9 @@ rule RankTextAtCut {
     -- Reads with no applicable published epoch establish their exact corpus at the cut.
     -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe under the shared text grammar.
     -- Wildcard and fuzzy operands expand against admitted postings and staged documents under the read work bound.
+    -- A staged edit removes every stored posting of its key from expansion, even when the replacement is expired or invisible.
+    -- A masked document leaves later documents of its term eligible for expansion.
+    -- The frequency axes use the final expanded term order while the original dictionary ranges still witness negative observations.
     -- Boolean and phrase matching use the admitted row's analyzed text as a residual.
     -- Queries that can match with no operand present also seek the admitted document entries.
     -- Only positive concrete terms contribute to BM25, including expansions, and each concrete term contributes once.

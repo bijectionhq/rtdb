@@ -290,7 +290,7 @@ impl<'a> TextRead<'a> {
     /// Expand against admitted terms at the pinned cut and admitted staged documents.
     /// The caller charges each inspected dictionary term and the expanded posting ranges against the read budget.
     pub fn expand<'s, 'r, S: RankedSectionSource + 's>(
-        &mut self, sources: impl IntoIterator<Item = &'s S>, additions: impl Iterator<Item = &'r Row>,
+        &mut self, sources: impl IntoIterator<Item = &'s S>, staged: &Staged, additions: impl Iterator<Item = &'r Row>,
         column: &str, mut charge: impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
         if self.dictionary.is_empty() { return Ok(()); }
@@ -311,8 +311,20 @@ impl<'a> TextRead<'a> {
                     let (token, rest) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
                     let token = String::from_utf8(token).map_err(|_| corrupt_posting())?;
                     charge((std::mem::size_of::<Term>() + token.len()) as u64)?;
-                    self.add_expansion(&mut terms, &token);
-                    range.0 = successor(&entry.key[..entry.key.len() - rest.len()]);
+                    // A masked document cannot introduce a term. Skip its entire
+                    // timeline, but leave later documents of this term in range.
+                    let masked = if staged.is_empty() {
+                        false
+                    } else {
+                        let (id, _) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
+                        staged.edits(&row_key(source.place(), &id))
+                    };
+                    range.0 = if masked {
+                        successor(sliced_entry_key(&entry.key).ok_or_else(corrupt_posting)?)
+                    } else {
+                        self.add_expansion(&mut terms, &token);
+                        successor(&entry.key[..entry.key.len() - rest.len()])
+                    };
                     if range.0 >= range.1 { break; }
                 }
             }
@@ -692,6 +704,24 @@ mod tests {
         assert_eq!(ranked_key(&replaced.hits[0]), ranked_key(&after.hits[0]));
         assert!(matches!(replaced.hits[0].document, Document::Staged(_)));
         assert_ne!(replaced.ranking_digest(false), after.ranking_digest(false));
+
+        let masked = Staged::new(vec![], vec![(hit.row.place.clone(), hit.row.id.clone())]).unwrap();
+        for (admission, expected) in [(Some(&allowed), vec!["zebra"]), (None, vec!["report", "zebra"])] {
+            let source = rtdb_index::ranked_sections::RankedSectionsAtPlace {
+                place: b"one", sections: IndexRead::new(&sections, 2, &mask).with_admitted_versions(admission),
+            };
+            let mut pattern = TextRead::new(analyzer, "rep* OR zebra", &ValidSelect::At(2), 2).unwrap();
+            pattern.expand([&source], &masked, masked.additions(2), "body", |_| Ok(())).unwrap();
+            let terms = pattern.scoring_terms().map(|term| std::str::from_utf8(term).unwrap()).collect::<Vec<_>>();
+            assert_eq!(terms, expected);
+            let ranges = pattern.ranges(&places);
+            assert!(!ranges.dictionary.is_empty());
+            assert_eq!(ranges.postings.len(), pattern.statistics(&source, &masked).frequencies.len());
+            for (name, axis) in expected.iter().zip(&ranges.postings) {
+                let key = [ordered_place(b"one"), Term::new((*name).into(), true).prefix].concat();
+                assert_eq!(axis, &vec![prefix_range(key)]);
+            }
+        }
 
         let mut damaged = Vec::new();
         signed(&target, (1, 1), &hit, Sign::Plus, &[(0, i64::MAX)], true, &mut damaged);

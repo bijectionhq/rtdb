@@ -1,4 +1,5 @@
 import RTDB.Read.VisibleWindow
+import RTDB.Read.Visibility
 
 set_option autoImplicit false
 
@@ -302,6 +303,57 @@ theorem sibling_order {β : Type} (step : β → α → β) (state : β)
   · have later : start b < start a := by omega
     simp [earlier, later]
 
+/-- For one (place, id, version) at its canonical posting, count the
+surviving pieces in the requested window. An edit masks the entire key.
+The same admission applies to the old assertion and its retraction. -/
+theorem piece_weight (eligible : α → Bool) (pieces : List α) :
+    weight (fun x => if eligible x then 1 else 0) pieces =
+      Int.ofNat (pieces.filter eligible).length := by
+  induction pieces with
+  | nil => rfl
+  | cons x xs ih =>
+    cases h : eligible x <;> simp [weight, h, ih] <;> omega
+
+/-- The version seek is existential, while hydration is plural.
+For the primary timeline after a splice, derive the seek decision from
+the signed delta. Within this version the spatial tie is valid start.
+The ordered pieces include every surviving edge, even after resumption.
+Physical decoding and the canonical cover meeting remain external. -/
+theorem spatial_splice_page {β : Type} (eligible residual : α → Bool)
+    (pick : α → β) (before touched after edges : List α) (offset limit : Nat) :
+    let w := fun x => if eligible x then (1 : Int) else 0
+    let net := weight w (before ++ touched ++ after) - weight w touched + weight w edges
+    let pieces := (before ++ edges ++ after).filter eligible
+    let hydrated := if 0 < net then pieces else []
+    let ranked := (RTDB.Read.Visibility.maskedRows residual pick hydrated).drop offset
+    let primary := (pieces.filter residual).drop offset
+    (ranked.take limit, ranked.drop limit) =
+      ((primary.take limit).map pick, (primary.drop limit).map pick) := by
+  dsimp only
+  rw [signed_splice, piece_weight, RTDB.Read.Visibility.masked_rows_eq]
+  have hydrate (xs : List α) : (if 0 < Int.ofNat xs.length then xs else []) = xs := by
+    cases xs <;> simp
+  rw [hydrate]
+  simp only [List.map_drop, List.map_take]
+
+theorem split_resume_needs_both_edges :
+    let pieces : List Int := [0, 20]
+    (pieces.drop 1).take 1 = [20] ∧
+    ((pieces.take 1).drop 1).take 1 = [] ∧
+    (pieces.drop 1).take 1 ≠ pieces.take 1 := by decide
+
+/-- For a dictionary token the seek may advance past a masked ID,
+but may advance past the token only once some unmasked ID remains. -/
+theorem dictionary_after_mask (edited : α → Bool) (documents : List α) :
+    (documents.filter (fun d => !edited d)).isEmpty = false ↔
+      ∃ d ∈ documents, edited d = false := by
+  induction documents with
+  | nil => simp
+  | cons d ds ih =>
+    cases h : edited d with
+    | false => simp [h]
+    | true => simpa [h] using ih
+
 theorem version_only_duplicates :
     let pieces : List (Nat × Int) := [(2, 10), (2, 25)]
     (pieces.filter (fun p => p.1 == 2)).length = 2 ∧
@@ -350,6 +402,45 @@ theorem covered_suffix (first last priorFirst priorLast x : Nat)
     (covers : last ≤ priorLast) (lower : max first priorFirst ≤ x) (upper : x ≤ last) :
     priorFirst ≤ x ∧ x ≤ priorLast := by
   omega
+
+/-- On one pinned tuple, comparison of the ordered key reduces to
+the primary ID and valid-start comparison, including the exclusive tie. -/
+theorem pinned_cursor (runs : List Nat) (one : runs.length = 1)
+    (previous current : Nat) (left : previous ∈ runs) (right : current ∈ runs)
+    (key cursor : Nat) (start afterStart : Int) :
+    (previous < current ∨ (previous = current ∧
+      (cursor < key ∨ (cursor = key ∧ afterStart < start)))) ↔
+      cursor < key ∨ (cursor = key ∧ afterStart < start) := by
+  cases runs with
+  | nil => simp at one
+  | cons x xs =>
+    have empty : xs = [] := by simpa using one
+    subst xs
+    simp at left right
+    simp [left, right]
+
+/-- Distances here are ordinals of the finite score order at the pin.
+Only the strict prefix certified at the current cursor is protected.
+The tail can still change if an omitted cell is inspected. -/
+theorem vector_strict_prefix (bound : Nat) (seen omitted : List Nat)
+    (lower : ∀ x ∈ omitted, bound ≤ x) :
+    (seen ++ omitted).filter (fun x => decide (x < bound)) =
+      seen.filter (fun x => decide (x < bound)) := by
+  have empty : omitted.filter (fun x => decide (x < bound)) = [] := by
+    induction omitted with
+    | nil => rfl
+    | cons x xs ih =>
+      have miss := Nat.not_lt_of_ge (lower x (by simp))
+      have tail := ih (fun y mem => lower y (List.mem_cons_of_mem _ mem))
+      simp [miss, tail]
+  rw [List.filter_append, empty, List.append_nil]
+
+theorem vector_tied_omission :
+    let seen : List (Nat × Nat) := [(0, 7), (1, 4)]
+    let omitted : List (Nat × Nat) := [(1, 3)]
+    (seen.filter (fun x => decide (x.1 < 1))).length = 1 ∧
+    ((seen.drop 1).filter (fun x => decide (x.1 < 1))).length = 0 ∧
+    (omitted ++ seen.drop 1).take 1 ≠ (seen.drop 1).take 1 := by decide
 
 /-- Each pair is a stored and query component after width admission.
 The left accumulator holds dot and stored squared length, the right holds query

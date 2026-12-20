@@ -406,6 +406,14 @@ The node's shared read memory funds typed row seeks, section views, definitions 
 Held row and change results retain their admission while the response is projected.
 Preparation evidence reports the configured memory bound.
 Compatible ordered pages merge the section runs of every selected place.
+For a reference comparison use a single explicit place, a constant indexed field selected by equality, and ascending order on that field against `Shape::PrimaryRows`.
+The ID and valid-start ties then give the same order, although the physical cursors and dependency ranges differ.
+An empty order on `Shape::Rows` can itself select a covering plan.
+`OrderedPage::has_single_id_run` uses the chosen window after intersecting all memberships and removing nulls and duplicates.
+For example, intersecting {1, 2} with {2, 3} fixes the indexed field to 2 before ID traversal.
+After decoding the entry or matching the hydrated key, `OrderedPage::matches_candidate` applies the residual and exclusive cursor for index-only, late materialization, ordinary ordered reads and replay.
+A covered filter discharges only its indexed constraints.
+The selected place, valid window, visibility and erasure remain mandatory.
 The row cursor uses the existing keyset value list and appends the place as a binary tiebreaker for selections that may span places.
 The ordered witness clips each run through the visible lookahead in that same order.
 Covered aggregates seek equality and comparison bounds before evaluating covered residuals.
@@ -413,11 +421,26 @@ Counts whose filter is fully represented by equality or membership prefixes take
 Named totals return signed 128-bit unscaled sums in declared measure order.
 Read each Decimal sum with the scale of its named column in the table definition at the answer's cut.
 Text and spatial readers return `Answer.Rows.ranked_resume` when another hit follows, and vector readers return `Answer.Nearest.resume` with their served mode, exactness, distance bound and examined count.
-Spatial reads open repaired sections for the selected prefixes, score encoded points, and fetch only candidates that can enter the page before applying visibility and the residual row predicate.
+Spatial reads open repaired sections for the selected prefixes and use the canonical cover meeting to nominate each row version.
+Both spatial orders use `spatial_rows` to hydrate distinct keys from the captured source and group their admitted pieces by key and version.
+The memory source and durable `seek_rank_rows` apply visibility and expiry to resolved winners, including empty histories.
+A missing group or wrong row key refuses the batch.
+A partial retraction can leave two pieces of the same version with equal score and different continuation positions.
+The distance budget counts that version once and the region budget counts its leaf, ID and place once.
+Temporal spatial pages remain excluded from recorded-answer replay by `RecordedAnswer::capture`.
 Their cursor binds the section generation, effective scope and erasure admission.
 The scan enforces a logical candidate bound and uses the ordinary configured read memory budget.
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
 The heap and exact resume use the same comparator for each operator.
+Text dictionary expansion skips staged keys before choosing the first surviving posting for each token.
+The opening envelope covers possible terms, while the final frequency ranges follow the expanded scorer order.
+A visible document rejected only by the row filter can change BM25 through length and frequency.
+A version rejected by row clearance contributes to neither the restricted exact corpus nor its hits.
+Vector flat and routed candidates join on version and valid slice before exact cosine scoring of the hydrated row.
+Sorted inspected hits alone give no exact top-k guarantee for omitted cells.
+An omitted lower bound strictly above the closed ceiling excludes every unseen hit.
+Otherwise `VectorRanking::finish_calibrated_bounded` requires the requested number of hits strictly below that bound in the resumed window and reports approximate service.
+A first-page certificate alone cannot authorize a continuation, and a tie at the bound cannot count toward recall.
 Text orders by descending BM25 score and vector by ascending cosine distance, with ties broken by ascending ID, place, valid start, originating version and ordinal.
 Spatial distance reads order by ascending geodesic distance in metres on the WGS84 ellipsoid, with ties broken by ascending ID, place, originating version, ordinal and valid start.
 A spatial region scores every hit zero and orders by ascending leaf cell before the same ties, so each page reads the index from its continuation and stops past its lookahead.

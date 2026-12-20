@@ -576,7 +576,7 @@ impl RecordedAnswer {
                 return value_digest(&AnswerValue::SectionRows { rows: page, position: &position });
             }
             for (_, row) in group {
-                if self.query.predicate.matches(row) && after.as_ref().is_none_or(|after| after.precedes_row(order, row)) {
+                if plan.matches_candidate(&self.query.predicate, order, after.as_ref(), row) {
                     if page.len() == limit {
                         return value_digest(&AnswerValue::Rows { rows: page, resume: &resume });
                     }

@@ -318,6 +318,8 @@ pub trait SectionSource: OwnerSectionSource {
     /// With a limit, `Places` must either return a complete selection or refuse.
     fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<u8>>>> + Send;
+    /// One group per requested range in order, including empty groups.
+    /// Resolve shadowing before returning live, scope-admitted pieces.
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
     fn reads_point_cells(&self, _table: &TableRef) -> bool { false }
@@ -2408,6 +2410,29 @@ fn range_footprint(predicate: &crate::filter::Predicate, key: SectionKey, ranges
     ReadFootprint { derived: Some(DerivedFootprint::ranges(key, ranges)), ..predicate.into() }
 }
 
+/// A net spatial posting names a version. A later write can leave several
+/// disjoint pieces of that version in the visible timeline. Fetch each key
+/// once per batch and consume its surviving pieces together.
+async fn spatial_rows<S: SectionSource>(
+    captured: &S, defined: &Defined, valid: ValidSelect, keys: BTreeSet<&[u8]>, budget: &mut S::Budget,
+) -> Result<BTreeMap<(Vec<u8>, VersionId), Vec<AdapterRow>>> {
+    let points = keys.iter().copied().map(index::row_point).collect();
+    let groups = captured.rows(defined, points, None, budget).await?;
+    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Spatial histories do not match the requested points");
+    if groups.len() != keys.len() { return Err(corrupt()); }
+    let mut found = BTreeMap::<_, Vec<_>>::new();
+    for (key, group) in keys.into_iter().zip(groups) {
+        for (version, (row, origin)) in group {
+            let actual = row.key();
+            if actual.as_slice() != key { return Err(corrupt()); }
+            if valid.admits(&row.valid) {
+                found.entry((actual, version)).or_default().push((row, origin));
+            }
+        }
+    }
+    Ok(found)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn spatial_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
@@ -2468,7 +2493,7 @@ async fn spatial_answer<S: SectionSource>(
         let reads = held.reads();
         if probe.is_region() {
             cut = region_entries(
-                captured, defined, query, places, budget, (&reads, at.cut.system_time.0), &mut probe, &mut window, access.rows(),
+                captured, defined, query, places, budget, (&reads, at.cut.system_time.0), &mut probe, &mut window,
                 &mut work, &mut sought,
             ).await?;
         } else {
@@ -2492,19 +2517,19 @@ async fn spatial_answer<S: SectionSource>(
                             if !query.staged.edits(&key) { candidates.insert((key, entry.version)); }
                         }
                         if candidates.is_empty() { continue; }
-                        let points = candidates.iter().map(|(key, _)| index::row_point(key)).collect();
-                        let found = captured.rows(defined, points, None, budget).await?;
-                        for (version, (row, origin)) in found.into_iter().flatten() {
-                            let identity = (row.key(), version);
-                            if !candidates.remove(&identity) || !query.predicate.valid.admits(&row.valid)
-                                || !access.rows().admits(captured.visibility_column(&table).and_then(|column| row.visibility_label(column))) { continue; }
+                        let keys = candidates.iter().map(|(key, _)| key.as_slice()).collect();
+                        let mut found = spatial_rows(captured, defined, query.predicate.valid, keys, budget).await?;
+                        for identity in candidates {
+                            let Some(pieces) = found.remove(&identity) else { continue };
                             probe.charge_candidate()?;
-                            if let Some(work) = &mut work {
-                                work.examined(1, true);
-                                work.ranked_candidates = work.ranked_candidates.saturating_add(1);
-                            }
-                            if let Some(rank) = probe.competitive_score(&row, &window)? {
-                                window.add_version(&row, &origin, rank, origin.rank_position(version.ordinal), budget)?;
+                            for (row, origin) in pieces {
+                                if let Some(work) = &mut work {
+                                    work.examined(1, true);
+                                    work.ranked_candidates = work.ranked_candidates.saturating_add(1);
+                                }
+                                if let Some(rank) = probe.competitive_score(&row, &window)? {
+                                    window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
+                                }
                             }
                         }
                     }
@@ -2557,11 +2582,10 @@ async fn spatial_answer<S: SectionSource>(
 async fn region_entries<'section, S: SectionSource>(
     captured: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     (reads, now): (&Reads<'section>, i64), probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
-    access: RowAccess<'_>, work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
+    work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
 ) -> Result<Option<RankedPosition>> {
     const BATCH: usize = 128;
     let mut last: Option<LeafOrder> = None;
-    let table = defined.def.table.table_ref();
     for leaves in probe.region_leaves() {
         let mut ranges = Vec::new();
         for range in places.iter().flat_map(|place| probe.leaf_ranges(place, leaves)) {
@@ -2589,27 +2613,24 @@ async fn region_entries<'section, S: SectionSource>(
                 if !query.staged.edits(&key) { batch.push((order, (key, entry.version))); }
             }
             if batch.is_empty() { continue; }
-            let points = batch.iter().map(|(_, (key, _))| index::row_point(key)).collect();
-            let mut found = BTreeMap::new();
-            for (version, (row, origin)) in captured.rows(defined, points, None, budget).await?.into_iter().flatten() {
-                found.insert((row.key(), version), (row, origin));
-            }
+            let keys = batch.iter().map(|(_, (key, _))| key.as_slice()).collect();
+            let mut found = spatial_rows(captured, defined, query.predicate.valid, keys, budget).await?;
             for (order, identity) in batch {
-                let Some((row, origin)) = found.remove(&identity) else { continue };
-                if !query.predicate.valid.admits(&row.valid)
-                    || !access.admits(captured.visibility_column(&table).and_then(|column| row.visibility_label(column)))
-                    || probe.sought_cell(&row) != Some(order.0) { continue; }
+                let Some(pieces) = found.remove(&identity) else { continue };
+                if probe.sought_cell(&pieces[0].0) != Some(order.0) { continue; }
                 if window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, &order.1, &order.2) { return Ok(None); }
                 if last.as_ref() != Some(&order) && !probe.spend() {
                     return Ok(last.map(|(cell, id, place)| probe.region_cut((cell, &id, &place))));
                 }
                 last = Some(order);
-                if let Some(work) = work.as_deref_mut() {
-                    work.examined(1, true);
-                    work.ranked_candidates = work.ranked_candidates.saturating_add(1);
-                }
-                if let Some(rank) = probe.row_score(&row)? {
-                    window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
+                for (row, origin) in pieces {
+                    if let Some(work) = work.as_deref_mut() {
+                        work.examined(1, true);
+                        work.ranked_candidates = work.ranked_candidates.saturating_add(1);
+                    }
+                    if let Some(rank) = probe.row_score(&row)? {
+                        window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
+                    }
                 }
             }
         }
@@ -2758,13 +2779,10 @@ async fn ordered_answer<S: SectionSource>(
                 for (version, (row, origin)) in versions {
                     // A retained key can name a row whose current ordered values have moved.
                     if !keys.iter().any(|key| plan.matches_entry(key, &row)) { continue; }
-                    if query.predicate.valid.admits(&row.valid) {
-                        erasure.add_version(&table, version, &row, budget)?;
-                    }
-                    if let Some(work) = &mut work && query.predicate.valid.admits(&row.valid) {
-                        work.examined(1, true);
-                    }
-                    if query.predicate.matches(&row) && after.as_ref().is_none_or(|after| after.precedes_row(order, &row)) {
+                    if !query.predicate.valid.admits(&row.valid) { continue; }
+                    erasure.add_version(&table, version, &row, budget)?;
+                    if let Some(work) = &mut work { work.examined(1, true); }
+                    if plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
                         if rows.len() == limit {
                             let ranges = bounds.iter().filter_map(|bound| bound.through(entry.suffix, entry.place, plan.reverse)).collect();
                             let footprint = range_footprint(&query.predicate, section, ranges);
@@ -3229,7 +3247,10 @@ async fn text_page<S: RankedPageSource>(
             sections: source.sections.with_admitted_versions(Some(admitted)),
         }).collect();
     }
-    text.expand(sources.iter(), additions.iter().copied(), column, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
+    text.expand(sources.iter(), &query.staged, additions.iter().copied(), column, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
+    // The opening envelope includes the dictionary. Exact posting ranges
+    // must follow the expanded scorer's term order, including literal ties.
+    let ranges = if text.has_patterns() { text.ranges(places) } else { ranges };
     let terms: Vec<_> = text.scoring_terms().collect();
     // A hidden write can make an epoch available at a previously empty place.
     let published = if access == RowAccess::All && query.staged.is_empty() && !terms.is_empty()

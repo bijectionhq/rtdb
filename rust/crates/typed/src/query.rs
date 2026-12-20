@@ -1430,12 +1430,14 @@ mod tests {
 
         let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
         *after = page.resume;
-        let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
-        let mut ranking = ranking.calibrated();
-        for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
-        assert!(ranking.certifies_first_page(0.5));
-        let error = ranking.finish_calibrated(Some(0.5)).unwrap_err();
-        assert_eq!(error.expected_calibration_bound(), Some(1.0));
+        for bound in [0.5, 1.0] {
+            let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+            let mut ranking = ranking.calibrated();
+            for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
+            assert!(ranking.certifies_first_page(bound));
+            let error = ranking.finish_calibrated(Some(bound)).unwrap_err();
+            assert_eq!(error.expected_calibration_bound(), Some(1.0));
+        }
 
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();

@@ -721,6 +721,24 @@ impl OrderedPage {
     /// Covers the row filter only. Visibility, valid time and continuation still apply.
     pub fn predicate_in_ranges(&self) -> bool { self.predicate_in_ranges }
 
+    /// One fully pinned tuple leaves only the row ID in the merge key.
+    /// Use the actual intersection, including duplicate and null removal.
+    pub fn has_single_id_run(&self) -> bool {
+        self.omitted == self.columns.len() && self.window.prefixes.len() == 1
+    }
+
+    /// After matching the entry key or decoding a covering entry, only
+    /// the row filter can be discharged by the index constraints. A tied
+    /// key can still have pieces on either side of the continuation.
+    pub fn matches_candidate(&self, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>, row: &Row) -> bool {
+        let eligible = if self.predicate_in_ranges {
+            predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)
+        } else {
+            predicate.matches(row)
+        };
+        eligible && after.is_none_or(|cursor| cursor.precedes_row(order, row))
+    }
+
     /// Each point owns one history slot, even when no visible version survives.
     pub fn require_histories(&self, requested: usize, received: usize) -> rtdb_value::error::Result<()> {
         if received != requested {
@@ -1389,6 +1407,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn primary_order_uses_the_intersection_of_the_selected_runs() {
+        let def = parts_table();
+        let membership = |ids: &[u8]| Filter::In {
+            column: Column::Field("part".into()),
+            values: ids.iter().map(|id| Value::Binary(vec![*id])).chain([Value::Null]).collect(),
+        };
+        let plan = |right: &[u8]| {
+            let predicate = every_place(Some(Filter::And(vec![membership(&[1, 2]), membership(right)])));
+            ordered_page(&def, &predicate, &[], None).unwrap()
+        };
+        let single = plan(&[2, 2, 3]);
+        assert!(single.has_single_id_run());
+        assert_eq!(single.ranges(b"one").count(), 1);
+        assert!(!plan(&[1, 2]).has_single_id_run());
+        assert!(!plan(&[3]).has_single_id_run());
     }
 
     #[test]
