@@ -31,7 +31,7 @@
 //! across every restart.
 //!
 //! `RTDB_SIM_MODEL_SEED=<n>` replays one seed; `RTDB_SIM_MODEL_SEEDS=<count>` sweeps seeds `1..=count`
-//! (default 4) and `RTDB_SIM_MODEL_FIRST=<n>` moves the sweep's first seed.
+//! (default 20) and `RTDB_SIM_MODEL_FIRST=<n>` moves the sweep's first seed.
 //! `RTDB_SIM_ADAPTIVE_STEPS=1` shortens four runs in each block of five and deepens the fifth.
 //! Single-seed and regression pins always retain their original budgets.
 //! Replay an adaptive run with `RTDB_SIM_ADAPTIVE_STEPS=1 RTDB_SIM_MODEL_FIRST=<n> RTDB_SIM_MODEL_SEEDS=1` without sharding.
@@ -1299,12 +1299,20 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         if fault_disk {
             let members = keepers.members();
             let victim = members[(seed % members.len() as u64) as usize].keeper;
+            // Check private copies before the victim can suffer a live misdirected write.
+            let report = keepers.verify_corrupt_controls(victim).unwrap_or_else(|err| {
+                panic!("seed {seed}: keeper {victim:?} negative controls: {err:?}")
+            });
+            if report.closed_wal > 0 && report.slot_total() > 0 {
+                world.reached("simdisk_bitflip_rejected");
+            }
             assert!(keepers.set_replica_disk_faults(victim, SimDiskFaults {
                 enabled: true,
                 fail_before_write_ppm: 2,
                 fail_partial_write_ppm: 1,
                 fail_before_sync_ppm: 2,
                 fail_on_read_ppm: 1,
+                misdirected_io_ppm: 5,
                 crash_tear_tail_ppm: 500,
                 crash_reorder_ppm: 400,
                 ..SimDiskFaults::calm()
@@ -1322,6 +1330,9 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         if fault_disk {
             keepers.set_disk_faults_enabled(false);
             let stats = keepers.disk_stats();
+            if stats.misdirected_reads + stats.misdirected_writes > 0 {
+                world.reached("simdisk_misdirected_io_injected");
+            }
             if stats.read_faults + stats.write_faults + stats.partial_write_faults + stats.sync_faults > 0 {
                 world.reached("simdisk_disk_fault_injected");
             }
@@ -1549,7 +1560,7 @@ fn configured_seeds() -> Vec<u64> {
     if let Ok(single) = std::env::var("RTDB_SIM_MODEL_SEED") {
         return vec![single.trim().parse().expect("RTDB_SIM_MODEL_SEED must be an integer")];
     }
-    let count: u64 = std::env::var("RTDB_SIM_MODEL_SEEDS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(4);
+    let count: u64 = std::env::var("RTDB_SIM_MODEL_SEEDS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(20);
     let first: u64 = std::env::var("RTDB_SIM_MODEL_FIRST").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1);
     let mut seeds: Vec<u64> = (first..first + count).collect();
     if let Ok(shard) = std::env::var("RTDB_SIM_MODEL_SHARD") {
@@ -1956,6 +1967,9 @@ fn idle_restart_publishes_covering_root_and_prunes_obsolete_segment_base_for_rec
 fn sim_model_seed_replays_bit_for_bit_identically() {
     let first = run_seed(7, Steps::Fixed);
     let second = run_seed(7, Steps::Fixed);
+    if std::env::var_os("RTDB_SIM_CALM_DISK").is_none() {
+        assert!(first.sometimes_hits.contains("simdisk_bitflip_rejected"));
+    }
     assert!(
         first.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
         "seed 7: expected at least one committed attempt"
@@ -2062,6 +2076,8 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
     }
 
     const REQUIRED: &[&str] = &[
+        "simdisk_misdirected_io_injected",
+        "simdisk_bitflip_rejected",
         "maint_restart",
         "maint_flush+compact+reclaim",
         "erase_committed",
@@ -2123,8 +2139,8 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         }
     }
 
-    // Systematic "Sometimes" coverage gates for sweeps of >= 8 seeds.
-    if seeds.len() >= 8 {
+    let allow_short = std::env::var("RTDB_DST_ALLOW_SHORT_RUN").as_deref() == Ok("1");
+    if shrink::require_coverage(seeds.len(), allow_short) {
         for &required in REQUIRED {
             assert!(
                 sometimes_map.get(required).copied().unwrap_or(0) > 0,

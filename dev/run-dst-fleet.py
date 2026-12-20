@@ -7,7 +7,8 @@ Builds and executes RTDB's DST binaries (`sim`, `sim_model`, `sim_wire` for both
 throughput (`seeds/sec`), and optionally runs the pinned regression & RAW
 bit-for-bit replay corpus.
 
-Set RTDB_DST_SHRINK=1 to minimize the first failure in each shard.
+Each shard minimizes its first failure unless RTDB_DST_NO_SHRINK=1.
+Use RTDB_DST_ALLOW_SHORT_RUN=1 for cluster or model sweeps of 2–7 seeds.
 Apply the printed seed and mask to the same standalone Rust sweep.
 The fleet always uses its CLI seed ranges.
 """
@@ -338,6 +339,9 @@ def main() -> int:
     counts = (args.sim_seeds, args.model_seeds, args.wire_seeds)
     if min(counts) < 0 or args.first_seed < 0 or args.first_seed + max(counts) >= 2**64:
         parser.error("seed counts and ranges must fit unsigned 64-bit sweep bounds")
+
+    if os.environ.get("RTDB_DST_ALLOW_SHORT_RUN") != "1" and any(1 < size < 8 for size in counts[:2]):
+        parser.error("cluster and model sweeps require 8+ seeds, a single seed, or RTDB_DST_ALLOW_SHORT_RUN=1")
 
     binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs)
     fleet_start = time.monotonic()

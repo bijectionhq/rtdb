@@ -1,4 +1,4 @@
-//! Set RTDB_DST_SHRINK=1 to minimize the first failing seed of a sweep.
+//! Minimize the first failing seed of a sweep unless RTDB_DST_NO_SHRINK=1.
 //! Replay the same test with RTDB_DST_SEED and the printed comma-separated retained step IDs.
 //! Each trial owns its mask and runs a fresh deterministic scenario on the original worker.
 
@@ -52,6 +52,25 @@ pub fn seeds(configured: impl FnOnce() -> Vec<u64>) -> Vec<u64> {
     }
     assert!(env::var_os("RTDB_DST_MASK").is_none(), "RTDB_DST_MASK requires RTDB_DST_SEED");
     configured()
+}
+
+// Only a standalone sweep or the fleet merger can judge coverage across seeds.
+pub fn require_coverage(count: usize, allow_short: bool) -> bool {
+    match count {
+        1 => false,
+        2..=7 if allow_short => false,
+        8.. => true,
+        _ => panic!("Sometimes gates require at least 8 seeds, one debug seed, or RTDB_DST_ALLOW_SHORT_RUN=1 for 2–7 seeds"),
+    }
+}
+
+#[test]
+fn short_run_bypass_is_bounded() {
+    assert!(!require_coverage(1, false));
+    assert!(!require_coverage(7, true));
+    assert!(require_coverage(8, true));
+    assert!(panic::catch_unwind(|| require_coverage(2, false)).is_err());
+    assert!(panic::catch_unwind(|| require_coverage(0, true)).is_err());
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -108,7 +127,7 @@ pub fn run<T>(
 ) -> T {
     let encoded = env::var("RTDB_DST_MASK").ok();
     let mask = encoded.as_deref().map(|s| Mask::parse(s, count));
-    let shrink = mask.is_none() && env::var("RTDB_DST_SHRINK").as_deref() == Ok("1");
+    let shrink = mask.is_none() && env::var("RTDB_DST_NO_SHRINK").as_deref() != Ok("1");
     if shrink {
         install_hook();
         FAILURE.take();

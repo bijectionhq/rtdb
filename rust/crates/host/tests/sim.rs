@@ -2046,8 +2046,8 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         }
     }
 
-    // Systematic "Sometimes" coverage gates for sweeps of >= 8 seeds.
-    if seeds.len() >= 8 {
+    let allow_short = std::env::var("RTDB_DST_ALLOW_SHORT_RUN").as_deref() == Ok("1");
+    if shrink::require_coverage(seeds.len(), allow_short) {
         for &required in REQUIRED {
             assert!(
                 sometimes_map.get(required).copied().unwrap_or(0) > 0,

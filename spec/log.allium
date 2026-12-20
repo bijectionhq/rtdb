@@ -28,6 +28,8 @@
 -- Owned simulation tasks share the paused executor and its timeline. Dropping their owner requests cancellation.
 -- In-process held reads stop registering at the original deadline and decide once more without waiting.
 -- Simulated owner requests consult the keeper's actual scope and installed view, including refusal when no view exists.
+-- Cluster and model sweeps count misdirected I/O only on an observed disk read or write fault of that kind.
+-- A corruption control requires a clean reopen and rejected bit flips in both closed WAL and SlotStore copies.
 -- Simulated admission pins a running process before yielding, including across retained restarts.
 -- Between calls maintenance precedes append injection. Only a matching segment and sealed record span consume the arm.
 -- The first attempt records ordered commitments even on refusal. Only the disk reports a reached barrier.
