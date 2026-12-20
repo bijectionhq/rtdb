@@ -1,3 +1,4 @@
+import RTDB.Erase.Ledger
 import Logkeeper.Fold
 import Logkeeper.SealPlan
 import RTDB.System.Multi.HistoryA
@@ -2014,6 +2015,41 @@ theorem Suffix.selected_summary (tail : Suffix line src i n xs j k ys)
     replay_boundary src read.view ys bound ran
   rw [Directory.selected_iff, ← paid]
   exact and_congr Iff.rfl ⟨fun h => h [], fun eq samples => congrArg (samples.foldl pay) eq⟩
+
+/-- The decoder projects exact (protection, generation) pairs from the
+    original request and the recorded applied branch, never from a later
+    directory body. Control events can mask a body but cannot undo a close. -/
+def selectedCloses (arm : Retained.Request → A → List (Nat × Nat))
+    (es : List (Retained.Event A)) : List (Nat × Nat) :=
+  es.flatMap fun e => match e with
+    | .tx tx => match tx.decision with
+      | .applied a => arm tx.request a
+      | .refused _ | .sourcesRetired => []
+    | .erase _ | .restore .. | .floor _ => []
+
+open RTDB.Erase.Ledger in
+theorem Suffix.generation_summary (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (future : List (Retained.Event A)) (arm : Retained.Request → A → List (Nat × Nat))
+    (p : Nat) (birth : List (Nat × Nat)) :
+    let checkpoint := generationFloor (closesFor p (birth ++ selectedCloses arm (events xs)))
+    let raises := generationFloor (closesFor p (selectedCloses arm (events ys)))
+    (replay src read.view ys).map (fun pair =>
+      ((pair.1.owed, (future.foldl Directory.step pair.2).joint), max checkpoint raises)) =
+    (materialize src (xs ++ ys)).map (fun result =>
+      ((result.owed, (directory (Retained.project (events (xs ++ ys) ++ future))).joint),
+       generationFloor (closesFor p (birth ++ selectedCloses arm (events (xs ++ ys)))))) := by
+  have split : selectedCloses arm (events (xs ++ ys)) =
+      selectedCloses arm (events xs) ++ selectedCloses arm (events ys) := by
+    simp [selectedCloses, events, List.flatten_append, List.flatMap_append]
+  dsimp only
+  rw [split, ← List.append_assoc birth]
+  rw [checkpoint_join p (birth ++ _) _]
+  have result := tail.summary pub binding read prior folded future
+  cases h : replay src read.view ys <;> cases f : materialize src (xs ++ ys) <;>
+    simp [h, f] at result ⊢ <;> exact result
 
 /-- A new suffix order implies a vacant checkpoint slot, even if its
 mutation bytes equal a previous slot's. The converse needs a real turn. -/

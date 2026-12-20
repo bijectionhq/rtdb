@@ -840,7 +840,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
 }
 
 #[test]
-fn replay_requires_exact_arm_floors_even_when_the_section_is_absent() -> Result<()> {
+fn replay_requires_exact_arm_floors_even_when_the_predecessor_dominates() -> Result<()> {
     use rtdb_typed::{generation_floor::GenerationFloors, submit::{EraseUnits, Mutation}};
     use rtdb_value::unit_digest::GenerationUnit;
 
@@ -1826,6 +1826,38 @@ impl BoundedSeats {
         assert_eq!(self.follower.cut(), self.author.cut());
         Ok(adopted)
     }
+}
+
+#[tokio::test]
+async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase() -> Result<()> {
+    use rtdb_fold_persisted::history::GenerationFloorSection;
+    use rtdb_typed::{generation_floor::GenerationFloor, submit::{EraseUnits, Mutation}};
+    use rtdb_value::{schema::{Framed, Schema}, unit_digest::GenerationUnit};
+
+    let mut seats = BoundedSeats::new().await?;
+    let unit = |p, generation| GenerationUnit { protection: [p; 32], generation }.to_unit();
+    let erase = Mutation::Erase(EraseUnits {
+        units: [unit(7, 0), unit(7, 4), unit(8, u64::MAX)].into(), permit: [7; 32], hold: None,
+    });
+    let request = BoundedSeats::request(2, vec![erase], DecisionVisibility::unrestricted());
+    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
+    let entry = append.entry()?;
+    let facts = &rtdb_format::log_record::AlignedRecordFacts;
+    assert!(entry.section(GenerationFloorSection::NAME).is_none());
+    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry, facts)?
+        else { panic!("expected an application batch") };
+    let share = append.record().carried_payload()?;
+    let TransactionRecord::Tx(shared) = crate::log_entry::share_transaction(share.as_ref(), facts)?;
+    let floors = decoded.metadata().generation_floors().unwrap();
+    assert_eq!(shared.metadata().generation_floors(), Some(floors));
+    assert_eq!(floors.get(&[7; 32]), GenerationFloor::AtLeast(5));
+    assert_eq!(floors.get(&[8; 32]), GenerationFloor::Exhausted);
+    let mut mixed = entry.sections().to_vec();
+    mixed.push(Framed::encode(&GenerationFloorSection(floors.clone()))?.into_untyped());
+    assert!(EntryBatch::read(&rtdb_history::Entry::new(mixed)?, facts).is_err());
+    seats.follower.apply_prefetched(&seats.buffers, 2, TransactionRecord::Tx(shared)).await?;
+    assert_eq!(seats.follower.head().meta.generation_floors(), floors);
+    Ok(())
 }
 
 #[tokio::test]

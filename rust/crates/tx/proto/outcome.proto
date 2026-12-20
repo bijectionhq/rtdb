@@ -691,7 +691,9 @@ message TransactionMetadata {
   reserved 3;
   reserved "source";
   optional OwnerSection publication_staging_edit = 4;
-  optional OwnerSection generation_floors = 5;
+  // The canonical request and applied branch already determine the raises.
+  reserved 5;
+  reserved "generation_floors";
   optional OwnerSection fence_edits = 6;
   optional OwnerSection set_globals = 7;
   optional OwnerSection owner_counter_edit = 8;

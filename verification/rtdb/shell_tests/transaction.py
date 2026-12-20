@@ -4613,7 +4613,12 @@ class TransactionShellTests(ShellCase):
         for law, original, mutant in (
             ("a generation publication expires at its exclusive cutoff",
              "rtdb_value::lapse::before(self.before, decided)", "decided <= self.before"),
-            ("replay checks even an absent floor section after checking fences",
+            ("shares reserve the former generation map",
+             'reserved "generation_floors";', 'optional OwnerSection generation_floors = 5;'),
+            ("both record carriers derive raises from the applied branch",
+             "let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;",
+             "let ops = &submit.ops;"),
+            ("replay checks even an empty derived map after checking fences",
              "tx.metadata.check_generation_floors(ops)?;",
              "if tx.metadata.generation_floors().is_some() { tx.metadata.check_generation_floors(ops)?; }"),
             ("the selected arm determines both presence and the entire floor map",

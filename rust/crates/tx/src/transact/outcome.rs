@@ -43,7 +43,7 @@ impl TransactionRecord {
         if message.authority.is_some() {
             return Err(invalid_record());
         }
-        let metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
+        let mut metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
         let mut receipt = receipt_of(message.receipt)?;
         receipt.extension = extension;
         if receipt.adapter.is_some() {
@@ -53,6 +53,17 @@ impl TransactionRecord {
             let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed::submit::batch_digest(frame));
             receipt.adapter = Some(evidence);
             check_adapter_receipt(&receipt)?;
+        }
+        let request = CanonicalRequest(required(message.request, "a record's canonical request")?);
+        // Both bare shares and entry batches carry the same source. Replay still checks
+        // the request fingerprint, seat, frame and selected effects before adoption.
+        if let Some(Evidence::Applied { branch, erasures, .. }) = &receipt.adapter
+            && !erasures.is_empty()
+        {
+            let decoded = request.decode().map_err(|_| invalid_record())?;
+            let (_, submit) = decoded.adapter_submit().ok_or_else(invalid_record)?;
+            let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+            metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(ops));
         }
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
@@ -73,7 +84,7 @@ impl TransactionRecord {
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
-            request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
+            request: Some(request),
             adapter_frame: message.adapter_frame,
             receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
             appended: None,

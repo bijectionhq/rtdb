@@ -109,7 +109,22 @@ An in-progress disposal retains a separate family edge after unlink so it still 
 Collection judges the witness window, decision lease plus skew and recorded in-flight bound against the keepers' witnessed lower bound.
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
 For each protection, `GenerationFloors::of_arm` takes the maximum successor of the selected erase generations.
-Replay compares the entire optional section, including absence, with that map.
+An application entry and an owner share both carry the canonical request and the submit frame.
+`TransactionRecord::decode` derives the transient map from the applied branch when the frame names erases.
+Replay checks the ordered fingerprint, seat, branch, exact ordinals and whole map before adoption, including an empty map.
+A missing ordinal therefore cannot suppress a close.
+The raw register fold cannot decode that source and refuses batches.
+After absorption the selected checkpoint and its complete ordered suffix supply the register, independently of receipt disclosure.
+An unavailable page, missing prefix or substituted root supplies no initial value.
+A close of generation four on protection P and the same close on Q yield different admission for P even behind identical visibility masks.
+A paid notice and an unpaid one can have the same maximum, so recovery also retains issuer, position and exact debt until settlement.
+The checkpoint cannot stand in for the family ledger of another owner or authorize a fresh retry.
+
+For P distinct raised protections the omitted protobuf body saved 36 bytes per exhausted protection and 37 plus the minimum's varint length per finite one, plus framing.
+An erase-bearing applied record costs another canonical request decode and arm scan before independent replay validation.
+For B request bytes and U erase units this costs O(B + U log(P + 2)) time and O(B + P) temporary space.
+A checkpoint still stores one such entry per fenced protection and a changed shared map can require a full copy.
+No scan of older requests is needed at reopen.
 `GenerationFloors::purged` projects the arm before joining the predecessor, so a preceding close at 9 cannot turn this arm's close at 4 into a notice for 9.
 Exhaustion projects to the largest generation and an absent entry contributes nothing.
 Checkpoint, capped fork and restore retain the joined minimum even when the visible rows coincide.

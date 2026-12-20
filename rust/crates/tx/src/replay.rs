@@ -1993,7 +1993,6 @@ impl Committed {
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::FenceEdits as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::GenerationFloorSection as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::InstantSeriesDelta as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::SetGlobals as rtdb_value::schema::Schema>::NAME
                 | <rtdb_format::event::EventAdmission as rtdb_value::schema::Schema>::NAME

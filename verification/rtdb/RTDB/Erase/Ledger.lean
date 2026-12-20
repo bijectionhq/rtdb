@@ -128,6 +128,30 @@ theorem reopened_publication (past : List Nat) (dirty : Unit → Bool)
       (∀ closed ∈ past, closed < g) ∧ g = current ∧ dirty name = false := by
   rw [floor_admits, single_publication]
 
+/-- The selected request carries exact protection identities. Only the matching
+    closes affect this probe, including after the receipt body is masked. -/
+def closesFor (p : Nat) (units : List (Nat × Nat)) : List Nat :=
+  units.filterMap fun u => if u.1 = p then some u.2 else none
+
+theorem checkpoint_join (p : Nat) (prior suffix : List (Nat × Nat)) :
+    generationFloor (closesFor p (prior ++ suffix)) =
+      max (generationFloor (closesFor p prior)) (generationFloor (closesFor p suffix)) := by
+  unfold closesFor
+  rw [List.filterMap_append, floor_join, Nat.max_comm]
+
+theorem checkpoint_publication (p : Nat) (prior suffix : List (Nat × Nat))
+    (dirty : Unit → Bool) (name : Unit) (current g : Nat) :
+    (max (generationFloor (closesFor p prior)) (generationFloor (closesFor p suffix)) ≤ g ∧
+      admit_publish dirty current [⟨name, g⟩] = true) ↔
+      (∀ closed ∈ closesFor p (prior ++ suffix), closed < g) ∧ g = current ∧ dirty name = false := by
+  rw [← checkpoint_join, reopened_publication]
+
+theorem protection_matters :
+    generationFloor (closesFor 7 [(7, 4)]) = 5 ∧
+    generationFloor (closesFor 7 [(8, 4)]) = 0 ∧
+    generationFloor (closesFor 7 [(7, 0), (7, 4)]) = 5 := by
+  decide
+
 theorem publish_excludes_erased_material {tainted : Unit → Bool}
     {summary : Unit → Scope.Summary Table Iid} {erase : Scope.Erase Table Iid}
     {generation : Nat} {entries : List (ManifestEntry Unit)}

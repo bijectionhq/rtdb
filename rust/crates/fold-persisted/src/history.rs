@@ -187,14 +187,12 @@ enum IndexFamily {
     Removed(Removed),
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
-    TxBatch(TxBatch),
     WriteAdmission,
     RowAddresses(RowAddresses),
     TableDefinitions(TableDefinitions),
     ScopedHoldEdit(ScopedHoldEdit),
     StagingRootEdit(StagingRootEdit),
     TextSamplePublished(TextSamplePublished),
-        GenerationFloors(GenerationFloorSection),
     SetGlobals(SetGlobals),
     OwnerCounterEdit(OwnerCounterEdit),
     CustodyEdep(CustodyEdep),
@@ -227,7 +225,6 @@ impl IndexFamily {
             Removed::NAME => Ok(Some(Self::Removed(section.decode()?))),
             FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
             SketchesDropped::NAME => Ok(Some(Self::SketchesDropped(section.decode()?))),
-            TxBatch::NAME => Ok(Some(Self::TxBatch(section.decode()?))),
             EventAdmission::NAME => {
                 section.decode::<EventAdmission>()?;
                 Ok(Some(Self::WriteAdmission))
@@ -240,7 +237,6 @@ impl IndexFamily {
             SetGlobals::NAME => Ok(Some(Self::SetGlobals(section.decode()?))),
             OwnerCounterEdit::NAME => Ok(Some(Self::OwnerCounterEdit(section.decode()?))),
             CustodyEdep::NAME => Ok(Some(Self::CustodyEdep(section.decode()?))),
-            GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
             FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
             InstantSeriesDelta::NAME => Ok(Some(Self::InstantSeriesDelta(section.decode()?))),
@@ -276,7 +272,6 @@ impl IndexHead {
         ScopedHoldEdit::NAME,
         StagingRootEdit::NAME,
         TextSamplePublished::NAME,
-        GenerationFloorSection::NAME,
         SetGlobals::NAME,
         OwnerCounterEdit::NAME,
         FenceEdits::NAME,
@@ -658,7 +653,7 @@ impl IndexHead {
             }
             IndexFamily::RowAddresses(record) => self.record_row_addresses(record)?,
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
-            | IndexFamily::TxBatch(_) | IndexFamily::WriteAdmission => {}
+            | IndexFamily::WriteAdmission => {}
             IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
             IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
                 self.fold_table_definitions(defines, floor)?;
@@ -693,7 +688,6 @@ impl IndexHead {
                 self.owner_counters.fold(&edit, self.cut.system_time, self.cut.basis.version())?;
             }
             IndexFamily::CustodyEdep(stamp) => self.fold_custody_edep(&stamp, inventory)?,
-            IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
             IndexFamily::FenceEdits(edits) => {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
             }
@@ -1172,25 +1166,16 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if current.basis.database != cut.database || current.basis.version >= cut.version {
             return Err(invalid("The entry must advance the version of the same database"));
         }
-        if system_time.is_none() && entry.section(TxBatch::NAME).is_some() {
-            return Err(invalid("A transaction batch section requires a committed entry system time"));
-        }
-        if (entry.section(InstantSeriesDelta::NAME).is_some() || entry.section(FenceEdits::NAME).is_some() || entry.section(SetGlobals::NAME).is_some())
-            && entry.section(TxBatch::NAME).is_none() {
-            return Err(invalid("Global edits require their ordered transaction batch"));
-        }
-        if entry.section(OwnerCounterEdit::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
-            return Err(invalid("Owner counter adds require their ordered transaction batch"));
-        }
-        if entry.section(EventAdmission::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
-            return Err(invalid("Write admission requires its ordered transaction batch"));
-        }
-        if entry.section(ReactionRetirements::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
-            return Err(invalid("A reaction retirement requires its refused transaction batch"));
-        }
-        if entry.section(CustodyEdep::NAME).is_some()
-            && (entry.section(TxBatch::NAME).is_some() == entry.section(Restored::NAME).is_some())
+        // A raw fold cannot interpret the canonical request and branch inside an opaque batch.
+        // Application replay must go through the transaction owner before taking a snapshot.
+        if entry.section(TxBatch::NAME).is_some() || entry.section(GenerationFloorSection::NAME).is_some()
+            || entry.section(InstantSeriesDelta::NAME).is_some() || entry.section(FenceEdits::NAME).is_some()
+            || entry.section(SetGlobals::NAME).is_some() || entry.section(OwnerCounterEdit::NAME).is_some()
+            || entry.section(EventAdmission::NAME).is_some() || entry.section(ReactionRetirements::NAME).is_some()
         {
+            return Err(invalid("Transaction edits require typed replay and generation snapshots require restore"));
+        }
+        if entry.section(CustodyEdep::NAME).is_some() && entry.section(Restored::NAME).is_none() {
             return Err(invalid("An erasure dependency stamp requires one transaction or restore"));
         }
         let system_time = system_time.unwrap_or(current.system_time);
@@ -1526,10 +1511,10 @@ mod tests {
             "a census register restored over live rows counted under another declaration is refused",
         );
 
-        // TB-6: a TxBatch section on an untimed entry is refused, while a timed entry advances system time.
         let tx = Entry::single(&TxBatch { payload: Vec::new(), objects: Vec::new() }).unwrap();
         assert_eq!(restored.fold(Cut::new([1; 16], 2), None, None, &tx, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
-        let committed = restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), None, &tx, &inventory).unwrap();
+        assert!(restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), None, &tx, &inventory).is_err());
+        let committed = restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), None, &Entry::default(), &inventory).unwrap();
         assert_eq!(committed.index().cut(), TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(25) });
     }
 

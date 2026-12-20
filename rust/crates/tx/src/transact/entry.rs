@@ -4,7 +4,9 @@
 //! releases. A record carries it beside its effects, never among them, and the head folds it ahead
 //! of the record's rows, in that order.
 //!
-//! Its entry carries the metadata as its owners' sections, then the rest of its record as its [`TxBatch`]. The leader
+//! Its entry carries stored metadata as owner sections and the rest of its record as its [`TxBatch`].
+//! Generation raises are transient and come from the selected request arm in that batch.
+//! The leader
 //! builds the sections from the staged write that resolved them ([`Metadata::sections`]), so a hold names its
 //! publication row by the oid and iid that write keyed it at. Every reader of an entry takes the metadata back from the
 //! sections ([`EntryBatch::read`]); a replay stages the record again and refuses an entry whose sections
@@ -39,7 +41,7 @@ pub struct Metadata {
     defines: Vec<(TableRef, BranchTable)>,
     hold: Option<HoldStep>,
     staging: Option<StagingRootEdit>,
-    generation_floors: Option<GenerationFloorSection>,
+    generation_floors: Option<GenerationFloors>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
     instant_series: Option<InstantSeriesDelta>,
@@ -61,8 +63,12 @@ impl Metadata {
     pub fn defines(&self) -> &[(TableRef, BranchTable)] { &self.defines }
 
     pub fn is_empty(&self) -> bool {
-        !self.has_non_staging_edits() && self.staging.is_none() && self.custody_edep.is_none()
-            && self.generation_floors.is_none()
+        !self.has_stored_edits() && self.generation_floors.is_none()
+    }
+
+    // The applied branch and request bind the raises even when there are no owner sections.
+    fn has_stored_edits(&self) -> bool {
+        self.has_non_staging_edits() || self.staging.is_some() || self.custody_edep.is_some()
     }
 
     pub(crate) fn has_non_staging_edits(&self) -> bool {
@@ -75,11 +81,11 @@ impl Metadata {
     }
 
     pub fn generation_floors(&self) -> Option<&GenerationFloors> {
-        self.generation_floors.as_ref().map(|section| &section.0)
+        self.generation_floors.as_ref()
     }
 
     pub(super) fn set_generation_floors(&mut self, floors: GenerationFloors) {
-        self.generation_floors = (!floors.is_empty()).then_some(GenerationFloorSection(floors));
+        self.generation_floors = (!floors.is_empty()).then_some(floors);
     }
 
     pub(super) fn check_generation_floors(&self, ops: &[rtdb_typed::submit::Mutation]) -> Result<()> {
@@ -230,7 +236,7 @@ impl Metadata {
         if self.custody_edep.is_some() {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Owner metadata requires its transaction entry or owner share"));
         }
-        if self.is_empty() {
+        if !self.has_stored_edits() {
             return Ok(None);
         }
         Ok(Some(self.message_fields()?))
@@ -243,7 +249,6 @@ impl Metadata {
                 .transpose()?,
             hold: self.hold.as_ref().map(HoldStep::message),
             publication_staging_edit: self.staging.as_ref().map(owner_section).transpose()?,
-            generation_floors: self.generation_floors.as_ref().map(owner_section).transpose()?,
             fence_edits: self.fence_edits.as_ref().map(owner_section).transpose()?,
             set_globals: self.set_globals.as_ref().map(owner_section).transpose()?,
             instant_series: self.instant_series.as_ref().map(owner_section).transpose()?,
@@ -254,7 +259,7 @@ impl Metadata {
     pub(crate) fn submit_digest(&self) -> Result<Option<[u8; 32]>> {
         use sha2::{Digest, Sha256};
 
-        if self.is_empty() {
+        if !self.has_stored_edits() {
             return Ok(None);
         }
         let metadata = self.message_fields()?.encode_to_vec();
@@ -285,7 +290,7 @@ impl Metadata {
             defines,
             hold: message.hold.map(HoldStep::of_message).transpose()?,
             staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
-            generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
+            generation_floors: None,
             fence_edits: message.fence_edits.map(owner_section_of).transpose()?,
             set_globals: message.set_globals.map(owner_section_of).transpose()?,
             instant_series: message.instant_series.map(owner_section_of).transpose()?,
@@ -363,7 +368,7 @@ pub struct MetadataSections {
     definitions: Option<TableDefinitions>,
     hold: Option<ScopedHoldEdit>,
     staging: Option<StagingRootEdit>,
-    generation_floors: Option<GenerationFloorSection>,
+    generation_floors: Option<GenerationFloors>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
     instant_series: Option<InstantSeriesDelta>,
@@ -407,7 +412,6 @@ impl MetadataSections {
         if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?.into_untyped()); }
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?.into_untyped()); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
-        if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
         if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?.into_untyped()); }
         if let Some(delta) = &self.instant_series { sections.push(Framed::encode(delta)?.into_untyped()); }
         if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?.into_untyped()); }
@@ -419,12 +423,12 @@ impl MetadataSections {
         Ok(sections)
     }
 
-    fn from_entry(entry: &Entry) -> Result<Self> {
+    fn from_entry(entry: &Entry, derived: &Metadata) -> Result<Self> {
         Ok(Self {
             definitions: entry.decode_section()?,
             hold: entry.decode_section()?,
             staging: entry.decode_section()?,
-            generation_floors: entry.decode_section()?,
+            generation_floors: derived.generation_floors.clone(),
             fence_edits: entry.decode_section()?,
             set_globals: entry.decode_section()?,
             instant_series: entry.decode_section()?,
@@ -536,7 +540,8 @@ impl ResolvedTransact {
 
     /// Finalizes the staged root after the selected effects have named the units they close.
     pub fn settle_erased_staging(&mut self, entry: &Entry, edit: StagingRootEdit) -> Result<Entry> {
-        let mut metadata = MetadataSections::from_entry(entry)?;
+        if entry.section(GenerationFloorSection::NAME).is_some() { return Err(invalid_record()); }
+        let mut metadata = MetadataSections::from_entry(entry, &self.metadata)?;
         metadata.staging = Some(edit.clone());
         self.metadata.settle_staging(edit);
         if let Some(bytes) = &mut self.adapter_frame {
@@ -643,6 +648,7 @@ impl EntryBatch {
     pub(crate) fn read_with_trust_admission(
         entry: &Entry, facts: &dyn RecordFacts, admit_trust: impl FnOnce() -> Result<()>,
     ) -> Result<Option<Self>> {
+        if entry.section(GenerationFloorSection::NAME).is_some() { return Err(invalid_record()); }
         if entry.section("rtdb.fold.AnchorAttempts").is_some() {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
@@ -665,10 +671,10 @@ impl EntryBatch {
             return Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)));
         }
         let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.payload, facts)?;
-        if !tx.metadata.is_empty() {
+        if tx.metadata.has_stored_edits() {
             return Err(invalid_record());
         }
-        let sections = MetadataSections::from_entry(entry)?;
+        let sections = MetadataSections::from_entry(entry, &tx.metadata)?;
         tx.metadata = sections.metadata()?;
         if let Some(bytes) = &tx.adapter_frame {
             crate::adapter::SubmitFrame::decode(bytes)?.check_metadata_digest(tx.metadata.submit_digest()?)?;

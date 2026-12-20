@@ -3,7 +3,7 @@ syntax = "proto3";
 package rtdb.fold;
 
 // The non-initial floors of the wrapping protections an owner has fenced.
-// A transaction carries just its raises; a checkpoint carries the entire register.
+// Checkpoint only. Ordered transactions derive raises from the selected request arm.
 message GenerationFloors {
   message Floor {
     optional bytes protection = 1;

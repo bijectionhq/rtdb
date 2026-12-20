@@ -1,9 +1,21 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/proto/outcome.proto"],
+      "require": {
+        "shares reserve the former generation map": "message TransactionMetadata \\{[^}]*reserved 5;\\s*reserved \"generation_floors\";"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/outcome.rs"],
+      "require": {
+        "both record carriers derive raises from the applied branch": "let ops = submit\\.selected_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*metadata\\.set_generation_floors\\(rtdb_typed::generation_floor::GenerationFloors::of_arm\\(ops\\)\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
       "require": {
-        "replay checks even an absent floor section after checking fences": "_ => return Err\\(invalid_record\\(\\)\\),\\s*\\}\\s*tx\\.metadata\\.check_generation_floors\\(ops\\)\\?;"
+        "replay checks even an empty derived map after checking fences": "_ => return Err\\(invalid_record\\(\\)\\),\\s*\\}\\s*tx\\.metadata\\.check_generation_floors\\(ops\\)\\?;"
       }
     },
     {

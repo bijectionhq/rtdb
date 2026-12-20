@@ -70,6 +70,8 @@ entity WrappingGenerationFloor {
 }
 
 -- Each owner's generation floor starts at zero and takes the maximum of all admitted raises for that protection.
+-- Recovery derives raises from the original applied arm before any receipt redaction.
+-- A refused branch, restore, inherited visibility mask or receipt expiry contributes no local raise and cannot cancel one.
 -- The family notice records the greatest closed generation per protection of this arm alone, before joining the predecessor.
 -- Zero as a closed generation raises the minimum to one, and exhaustion projects back to the largest closed generation.
 -- Neither the maximum nor the floor replaces exact unit identities for masking, holds or unfinished purge work.
