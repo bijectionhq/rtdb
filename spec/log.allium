@@ -87,7 +87,8 @@
 -- Consumption on a replaced port or epoch refuses even if the segment and numerical readings agree.
 -- A retry starts a new measurement on the sender that actually dispatches the challenge.
 -- Preparation leaves the retained lower bound unchanged until ordered consumption.
--- A fenced, uncertain or replaced stand or an interval below the retained lower bound requires fresh evidence.
+-- A fenced, uncertain or replaced opening requires fresh evidence.
+-- A later retained lower bound raises the interval at delivery without replacing the original measurement.
 -- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.
 -- KeeperTime meets the verified directional end floor with the policy-covered retained floor before raising the start ceiling to that maximum if necessary.
 -- A wide quorum can cross these directions without contradiction.

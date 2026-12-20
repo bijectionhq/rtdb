@@ -1569,7 +1569,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prepared_time_expires_on_a_new_seat_or_a_newer_lower_bound() {
+    async fn prepared_time_rejects_another_seat_and_keeps_a_newer_lower_bound() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let writer = cell.writer(DATABASE, 1).await;
@@ -1583,8 +1583,12 @@ mod tests {
         assert!(second.seat.phase.serving().unwrap().keeper_time.consume(foreign).is_none());
         let keeper = &writer.seat.phase.serving().unwrap().keeper_time;
         cell.at(20_000);
-        keeper.witness().await.unwrap();
-        assert!(keeper.consume(stale).is_none());
+        let newer = keeper.witness().await.unwrap();
+        let delivered = keeper.consume(stale).unwrap();
+        assert_eq!(delivered.lower(), newer.lower());
+        assert_eq!(delivered.upper(), newer.lower().max(Timestamp(
+            10_000 + i64::try_from(delivered.effective_bounds().max_behind_us).unwrap(),
+        )));
     }
 
     #[tokio::test]

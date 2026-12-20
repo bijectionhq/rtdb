@@ -69,7 +69,7 @@
         "rust/crates/log/src/time.rs"
       ],
       "require": {
-        "scope round brackets the network and strengthens the same verified answers": "(?s)pub async fn witness_scope_for_policy.*?let round = self\\.scope_round\\(minimum_policy\\)\\.await\\?;\\s*self\\.advance_online\\(round\\).*?pub async fn scope_round.*?RoundTimer::start\\(self\\.log\\.monotonic\\.as_ref\\(\\)\\)\\?;.*?self\\.log\\.clock\\.witness.*?timer\\.elapsed_us\\(\\)\\?;.*?verify_online_round.*?round\\.strengthen_policy"
+        "scope round brackets the network and strengthens the same verified answers": "(?s)pub async fn witness_scope_for_policy.*?let round = self\\.scope_round\\(minimum_policy\\)\\.await\\?;\\s*self\\.advance_online\\(round\\).*?pub async fn scope_round.*?RoundTimer::start\\(self\\.log\\.monotonic\\.as_ref\\(\\)\\)\\.map_err\\(unwitnessed\\)\\?;.*?self\\.log\\.clock\\.witness.*?timer\\.elapsed_us\\(\\)\\.map_err\\(unwitnessed\\)\\?;.*?verify_online_round.*?round\\.strengthen_policy"
       }
     },
     {
