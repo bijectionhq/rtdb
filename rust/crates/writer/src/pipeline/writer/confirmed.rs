@@ -137,7 +137,7 @@ mod tests {
         let (receipt, position) = under_lease(&handle, 1..=20, |handle| Box::pin(handle.confirm_read())).await;
         assert!(position.0 >= receipt.basis.position());
         let (receipt, index) = under_lease(&handle, 21..=40, |handle| Box::pin(handle.certify_read_index(None))).await;
-        assert!(index.basis() >= receipt.basis);
+        assert!(index.basis().order(receipt.basis).is_some_and(|order| order.is_ge()));
         let (receipt, head) = under_lease(&handle, 41..=60, |handle| Box::pin(handle.confirmed_head())).await;
         assert_eq!(head.cut().basis, receipt.basis);
     }

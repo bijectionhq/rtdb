@@ -2720,7 +2720,7 @@ async fn a_read_index_names_the_probe_target_even_after_the_writer_advances() {
     let certificate = writer.seat_lifecycle().certify_read_index(observed, None).await.unwrap();
 
     assert_eq!(certificate.basis(), first.basis);
-    assert!(certificate.basis() < later.basis);
+    assert_eq!(certificate.basis().order(later.basis), Some(std::cmp::Ordering::Less));
 }
 
 #[tokio::test]
@@ -2737,7 +2737,7 @@ async fn a_read_index_is_refused_under_the_wrong_epoch_or_without_the_writer() {
     let scope = |epoch, pool| Some(rtdb_typed::read::ReadIndexScope { epoch, pool });
     let certified = pipeline.certify_read_index(scope(epoch, None)).await.unwrap().basis();
     assert_eq!(certified, rtdb_value::coord::Cut::new(receipt.basis.database_id(), confirmed.0));
-    assert!(certified >= receipt.basis);
+    assert!(certified.order(receipt.basis).is_some_and(|order| order.is_ge()));
     let error = pipeline.certify_read_index(scope(WriterEpoch(epoch.0 + 1), None)).await.unwrap_err();
     assert_eq!(error.code, crate::errors::WRITER_EPOCH_STALE);
     let error = pipeline.certify_read_index(scope(epoch, Some("wrong-pool".to_owned()))).await.unwrap_err();

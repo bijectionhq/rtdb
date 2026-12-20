@@ -55,7 +55,8 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    , rtdb_effects::system::monotonic())?;
+        rtdb_effects::system::monotonic(),
+    )?;
     let rows = [(3, StoredOperation::DELETE), (2, StoredOperation::Erase), (1, StoredOperation::DELETE)].map(|(time, operation)| StoredEvent {
         admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None,
@@ -122,7 +123,8 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    , rtdb_effects::system::monotonic())?;
+        rtdb_effects::system::monotonic(),
+    )?;
     let batch = build_event_batch(rows, None, None)?;
     let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
     let plan = MergePlan {
@@ -193,7 +195,8 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    , rtdb_effects::system::monotonic())?;
+        rtdb_effects::system::monotonic(),
+    )?;
     let units = Value::List(vec![Value::Binary(b"closed".to_vec())].into());
     let receipt = |n: u8, key: Vec<u8>| StoredEvent {
         admission: None,
@@ -294,7 +297,8 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    , rtdb_effects::system::monotonic())?;
+        rtdb_effects::system::monotonic(),
+    )?;
     let units_type = Value::List(vec![Value::Binary(vec![1])].into()).logical_type();
     let fields = StructFields::from([(UNITS_COLUMN.into(), units_type)]);
     let row = |n: u8, units: &[&[u8]]| StoredEvent {
@@ -386,7 +390,8 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    , rtdb_effects::system::monotonic())?;
+        rtdb_effects::system::monotonic(),
+    )?;
     let fields = StructFields::from([
         ("value".into(), LogicalType::Scalar(ScalarType::I64)), ("name".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
@@ -1885,7 +1890,8 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
         MergeConfig::default(),
-    , rtdb_effects::system::monotonic())?;
+        rtdb_effects::system::monotonic(),
+    )?;
 
     let seg_parquet = InputSegment {
         key: TrieKey::new(1, Some(old_day), Vec::new(), Version(1))?,
