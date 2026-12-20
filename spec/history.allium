@@ -1287,6 +1287,8 @@ invariant AlignedBirth {
 -- `EventFile` and `rtdb-catalog::io::{open_event_input, read_event_page}` dispatch transparently across Arrow IPC and Parquet while presenting identical `EventBatch` pages and projection pushdown to callers.
 
 -- A series floor seals precisely the retractions at or below it and retains every later delta.
+-- Retain the floor commit's series edits with their original ordinals for a feed resuming within that commit.
+-- A fully consumed floor commit is excluded by an exclusive version cursor.
 -- Fork and restore cap creation and retraction versions without undoing physical removal.
 -- A bitemporal birth keeps sample starts through its inclusive valid-time cap and clips inherited change extents to that cap.
 -- Filtered births use the series identifier as the row id for the table and place selector.

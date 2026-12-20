@@ -214,18 +214,21 @@ pub(super) fn answer_changed(
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.for_table(label.is_some());
     if matches!(query.shape, rtdb_typed::query::Shape::InstantSeries { .. }) {
-        if !answer.admits_series_replay(view.cut.basis.position()) { return Ok(WitnessCheck::Invalid); }
+        let since = answer.witness().cut().basis.version();
+        let manifest = view.meta().instant_series();
+        if !answer.admits_series_replay(view.cut.basis.position()) || manifest.check_retained_version(since).is_err() {
+            return Ok(WitnessCheck::Invalid);
+        }
         let Some(defined) = definitions.get(table) else { return Ok(WitnessCheck::Invalid); };
         if query.check(&defined.def).is_err() || first.is_some() {
             return Ok(WitnessCheck::Checked { first: Some(view.cut.basis.version()), expiry: None });
         }
         let masks = view.head.snapshot().lineage_erasures();
-        let selected = view.meta().instant_series().select_samples(query, view.cut.basis.version(), time,
+        let selected = manifest.select_samples(query, view.cut.basis.version(), time,
             access, label, |unit| masks.closes(&unit.0), &mut rtdb_typed::workspace::Workspace::default(),
             rtdb_typed::read::series::Purpose::Replay)?;
         let agrees = answer.agrees_series(&selected, time);
-        let since = answer.witness().cut().basis.version();
-        let edits = view.meta().instant_series().events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded));
+        let edits = manifest.events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded));
         let visibility = view.meta().visibility(&table.table_ref());
         for (&version, events) in edits {
             if events.iter().any(|(_, edit)| selected.intersects(query, edit, agrees)

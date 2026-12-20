@@ -2,7 +2,7 @@
 -- Instant transaction blocks through the raised floor merge in bounded runs with distinct signed starts.
 -- A repeated start begins another run so retained holds keep every incarnation.
 -- Remap both the settled bitmap and each later versioned mask to the output order, leaving newer blocks unchanged.
--- Stage all inline replacements before retiring feed events through the floor.
+-- Stage all inline replacements before retiring feed events strictly below the floor.
 -- A packed block keeps the last input creation as its upper bound even when purge removes that input's rows.
 -- Each surviving origin exceeds the preceding block bound and lies at or below its own bound.
 -- Only a settled block can carry an earlier origin or a sealed inline mask.

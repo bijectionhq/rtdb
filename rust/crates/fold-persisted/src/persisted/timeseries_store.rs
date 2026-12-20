@@ -994,12 +994,17 @@ impl Schema for InstantSeriesDelta {
 pub struct InstantSeriesManifest {
     retained_floor: u64,
     pub registered_tables: BTreeMap<TableRef, Version>,
-    /// Ordered transaction edits above the feed floor. Purging never renumbers a surviving event.
+    /// Ordered transaction edits at or above the feed floor. Purging never renumbers a surviving event.
     pub events: BTreeMap<Version, Vec<(u64, rtdb_typed::instant::Edit)>>,
     pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
 }
 
 impl InstantSeriesManifest {
+    /// A replay needs the original basis as well as today's selection.
+    pub fn check_retained_version(&self, cut: Version) -> Result<()> {
+        admit_cut(self.retained_floor, cut)
+    }
+
     pub fn record_edits(&mut self, version: Version, edits: &[rtdb_typed::instant::Edit]) {
         if edits.is_empty() { return; }
         self.events.insert(version, edits.iter().cloned().enumerate().map(|(i, edit)| (i as u64, edit)).collect());
@@ -1017,7 +1022,7 @@ impl InstantSeriesManifest {
         closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool, budget: &mut impl rtdb_typed::read::Admission,
         purpose: rtdb_typed::read::series::Purpose,
     ) -> Result<rtdb_typed::read::series::Selection> {
-        admit_cut(self.retained_floor, at)?;
+        self.check_retained_version(at)?;
         let mut zones = ZoneMapQuery::unrestricted();
         if visibility == Some("label") && let rtdb_value::labels::RowAccess::Labels(labels) = access {
             zones = zones.with_labels(rtdb_format::zone_map::LabelDomain::Any, labels.iter().cloned());
@@ -1178,7 +1183,9 @@ impl InstantSeriesManifest {
         }).collect::<Result<BTreeMap<_, _>>>()?;
         self.series = series;
         self.retained_floor = floor.0;
-        self.events.retain(|at, _| *at > floor);
+        // A feed page may have stopped inside the floor commit. Its event
+        // anchor still selects the rest of that commit after a restart.
+        self.events.retain(|at, _| *at >= floor);
         Ok(())
     }
 
@@ -1810,7 +1817,7 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
     for event in msg.events {
         let edit = decode_edit(event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?)?;
         let entries = manifest.events.entry(Version(event.version)).or_default();
-        if event.version <= msg.retained_floor || entries.last().is_some_and(|(ordinal, _)| *ordinal >= event.ordinal) {
+        if event.version == 0 || event.version < msg.retained_floor || entries.last().is_some_and(|(ordinal, _)| *ordinal >= event.ordinal) {
             return Err(invalid("Invalid instant series feed position"));
         }
         entries.push((event.ordinal, edit));

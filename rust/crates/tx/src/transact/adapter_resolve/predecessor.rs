@@ -593,9 +593,11 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     ) -> std::result::Result<(), Refusal> {
         use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-        let Some(store) = self.view.meta().instant_series().series_store(&key) else { return Ok(()); };
         let Some((first, last)) = edit.op.extent() else { return Ok(()); };
         let cut = self.head.cut.through;
+        let manifest = self.view.meta().instant_series();
+        manifest.check_retained_version(cut).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let Some(store) = manifest.series_store(&key) else { return Ok(()); };
         for block in store.blocks().iter().filter(|block| block.created_at <= cut) {
             let samples = block.samples().map_err(|_| Refusal::EvidenceUnavailable)?;
             let start = samples.partition_point(|sample| sample.at_micros < first);

@@ -422,7 +422,7 @@ mod tests {
         for (i, edits) in [
             vec![edit.clone(), put(30, 2), put(50, 3)],
             vec![put(10, 4), put(20, 5)],
-            vec![Edit { op: Op::Point(30), ..edit.clone() }],
+            vec![Edit { op: Op::Point(30), ..edit.clone() }, Edit { op: Op::Point(31), ..edit.clone() }],
             vec![put(50, 3)],
             vec![Edit { op: Op::Point(10), ..edit.clone() }],
         ].into_iter().enumerate() {
@@ -443,6 +443,11 @@ mod tests {
         let reopened = DbHead::restore(&packed.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let manifest = reopened.instant_series();
         assert_eq!(manifest.series[&key].blocks().len(), 2);
+        assert!(manifest.check_retained_version(Version(2)).is_err());
+        assert_eq!(manifest.events.first_key_value().unwrap().0, &Version(3));
+        assert_eq!(manifest.events[&Version(3)], head.instant_series().events[&Version(3)]);
+        assert_eq!(manifest.events[&Version(3)][1].0, 1);
+        assert_eq!(manifest.through(Version(3))?.events[&Version(3)][1].1.op, Op::Point(31));
         let read = |q: &Query, cut| manifest.select_samples(q, cut, Timestamp(5), RowAccess::All, None,
             |_| false, &mut Workspace::unlimited(), Purpose::Record);
         assert!(matches!(read(&query, Version(2)), Err(e) if e.code.name == crate::errors::CUT_RETIRED.name));

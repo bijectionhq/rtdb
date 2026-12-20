@@ -337,6 +337,26 @@ theorem recovery_cases (published : Bool) (floor cut : Nat) (upper : Nat → Nat
       simp [Nat.not_lt.mpr h]
     · simp [recovery, h, Nat.lt_of_not_ge h]
 
+/-- A partial feed position may still select events at its own commit.
+The filter preserves both ordinal order and the full event identity. -/
+theorem feed_resume (floor after : Nat) (retained : floor ≤ after)
+    (position : α → Nat) (selected : α → Bool)
+    (range : ∀ e, selected e = true → after ≤ position e) (events : List α) :
+    (events.filter (fun e => decide (floor ≤ position e))).filter selected = events.filter selected := by
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro e _
+  cases h : selected e with
+  | false => simp
+  | true => simp [Nat.le_trans retained (range e h)]
+
+theorem floor_anchor_needs_same_commit :
+    let events : List (Nat × Nat) := [(3, 0), (3, 1)]
+    let resume := fun e : Nat × Nat => decide (e.1 = 3 ∧ e.2 ≥ 1)
+    (events.filter (fun e => decide (3 < e.1))).filter resume = [] ∧
+      events.filter resume = [(3, 1)] := by
+  decide
+
 theorem retired_cut_changes_answer :
     let s : Slot Nat := ⟨7, 1, false, []⟩
     scan 1 [pack 2 (fun _ => 2) s] = [] ∧ scan 1 [stamp s] = [(1, 7)] := by
