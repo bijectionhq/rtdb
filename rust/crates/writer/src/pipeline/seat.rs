@@ -930,12 +930,11 @@ impl SeatLifecycle<'_> {
             self.read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         }
         let monotonic = self.database.monotonic();
-        let lease_clock = Arc::clone(&monotonic);
+        let writer = Seat::leased(&log, writer, tail, move || monotonic.now().into_std());
         let append_capacity = log.append_capacity().cloned();
         let cell_write_fence = log.cell_write_fence().cloned();
         self.database.db_log = self.database.db_log.seated(SeatedLog {
-            log, writer: Arc::new(Seat::new(writer, tail, move || monotonic.now().into_std())
-                .with_lease_clock(move || lease_clock.through_suspend())
+            log, writer: Arc::new(writer
                 .with_append_capacity(append_capacity)
                 .with_cell_write_fence(cell_write_fence)
                 .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,

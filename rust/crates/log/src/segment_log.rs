@@ -289,7 +289,7 @@ impl SeatedLog {
     /// lease clock on the pool's active policy floor, the rate this host is deployed under (X-5). The pool's envelope
     /// of observed keeper bounds never stands in for the acknowledging keepers' own.
     pub fn has_head_lease(&self) -> bool {
-        self.writer.has_head_lease(self.log.limits.quiet(), self.log.policy_floor().max_rate_ppm)
+        self.writer.has_head_lease()
     }
 
     /// The epoch a scope check of this writer is judged at, and whether this writer still owns the head. Under the head

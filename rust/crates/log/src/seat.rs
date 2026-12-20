@@ -93,7 +93,7 @@ pub struct Seat {
     /// The clock the head lease is measured on, which keeps counting while the host is suspended
     /// ([`logkeeper_contract::effects::Monotonic::through_suspend`]). `runtime_now` stops during a suspend, so it never ends the lease;
     /// a seat without this clock holds no head lease.
-    lease_now: Option<Box<dyn Fn() -> Option<Duration> + Send + Sync>>,
+    lease_clock: Option<HeadLeaseClock>,
     /// A seat with this gate sends only after its current segment's registration is acknowledged.
     registration: Option<Mutex<SegmentRegistration>>,
     cell_write_fence: Option<Arc<dyn crate::database_scope::CellWriteFence>>,
@@ -171,6 +171,14 @@ enum LivePath {
 /// this length, the fence comes no earlier than this long after that round began
 /// (Lean `RTDB.System.Assumptions.armed_wait_lapses_after_its_length`), and no host clock decides it.
 const UNDECIDED_WAIT: Duration = Duration::from_secs(2);
+
+/// Installed once with the capability. The issuing log's policy can
+/// widen during a pending append, so read it at use, never at installation.
+struct HeadLeaseClock {
+    now: Box<dyn Fn() -> Option<Duration> + Send + Sync>,
+    quiet: Duration,
+    holder_rate_ppm: Box<dyn Fn() -> u32 + Send + Sync>,
+}
 
 /// The send a head lease runs from: the instant, on the seat's lease clock, an append left, and the clock bounds the
 /// members that acknowledged it signed on that acknowledgement. A successor's fence quorum meets those members, so
@@ -426,7 +434,7 @@ impl Seat {
             attributed_to: None,
             pipeline_occupancy: Arc::default(),
             runtime_now: Box::new(runtime_now),
-            lease_now: None,
+            lease_clock: None,
             registration: None,
             cell_write_fence: None,
             rolled_without_capability: Mutex::default(),
@@ -436,10 +444,31 @@ impl Seat {
         }
     }
 
-    /// Measures this seat's head lease on `now`, a clock that keeps counting while the host is suspended
-    /// ([`logkeeper_contract::effects::Monotonic::through_suspend`]); without it the seat holds no head lease.
-    pub fn with_lease_clock(mut self, now: impl Fn() -> Option<Duration> + Send + Sync + 'static) -> Self {
-        self.lease_now = Some(Box::new(now));
+    /// Only the opening log supplies the suspend clock, quiet period and
+    /// live policy. Replacing a clock requires a fresh seat with no sends.
+    pub fn leased(
+        log: &DatabaseLog,
+        writer: Box<dyn Writer>,
+        tail: Vec<SegmentRef>,
+        runtime_now: impl Fn() -> std::time::Instant + Send + Sync + 'static,
+    ) -> Self {
+        let eligible = writer.segment().db() == &log.db;
+        let seat = Self::new(writer, tail, runtime_now);
+        if !eligible {
+            return seat;
+        }
+        let clock = Arc::clone(&log.monotonic);
+        let policy = log.clone();
+        seat.with_lease_clock(move || clock.through_suspend(), log.limits.quiet(), move || policy.policy_floor().max_rate_ppm)
+    }
+
+    fn with_lease_clock(
+        mut self, now: impl Fn() -> Option<Duration> + Send + Sync + 'static,
+        quiet: Duration, holder_rate_ppm: impl Fn() -> u32 + Send + Sync + 'static,
+    ) -> Self {
+        self.lease_clock = Some(HeadLeaseClock {
+            now: Box::new(now), quiet, holder_rate_ppm: Box::new(holder_rate_ppm),
+        });
         self
     }
 
@@ -544,14 +573,15 @@ impl Seat {
     /// seal over the `Hot` head, a reseal, a maintenance fence) exists only once that writer is broken `Fenced` under its
     /// state lock (`WriterCore::relinquish`), so a judgment that reads `needs_reseal` false is ordered before the fence
     /// lands, and the read it admits linearizes there. No path needs to hold `held` for writing to keep this order.
-    pub fn has_head_lease(&self, quiet: Duration, holder_rate_ppm: u32) -> bool {
+    pub(crate) fn has_head_lease(&self) -> bool {
         let Ok(held) = self.held.try_read() else { return false };
         let Some(writer) = held.as_ref() else { return false };
         let stand = self.stand();
-        let Some(lease_now) = self.lease_now.as_ref() else { return false };
+        let Some(clock) = self.lease_clock.as_ref() else { return false };
         let Some(send) = *lock(&stand.acknowledged_send) else { return false };
-        let Some(elapsed) = lease_now().and_then(|now| now.checked_sub(send.sent)) else { return false };
-        logkeeper_contract::head_lease_holds(elapsed, quiet, holder_rate_ppm, send.acknowledged)
+        let holder_rate_ppm = (clock.holder_rate_ppm)();
+        let Some(elapsed) = (clock.now)().and_then(|now| now.checked_sub(send.sent)) else { return false };
+        logkeeper_contract::head_lease_holds(elapsed, clock.quiet, holder_rate_ppm, send.acknowledged)
             && !self.is_withdrawn() && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
     }
 
@@ -846,7 +876,7 @@ impl Seat {
                 .ok_or(WriteError::Definite(Refusal::Busy))
         }).transpose()?;
         let database = self.demand_database(&stand);
-        let sent = self.lease_now.as_ref().and_then(|now| now());
+        let sent = self.lease_clock.as_ref().and_then(|clock| (clock.now)());
         let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));
         if let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
             capacity.unknown(round);
@@ -2418,9 +2448,9 @@ mod tests {
             };
             let lease = Arc::clone(&monotonic);
             let writer = Seat::new(Box::new(DelayedAck(capability, monotonic, |_| Duration::from_millis(100))), Vec::new(), now)
-                .with_lease_clock(move || lease.through_suspend());
+                .with_lease_clock(move || lease.through_suspend(), Q, || RATE);
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
-            assert!(!writer.has_head_lease(Q, RATE));
+            assert!(!writer.has_head_lease());
         });
     }
 
@@ -2439,26 +2469,47 @@ mod tests {
                 move || monotonic.now().into_std()
             };
             let lease = Arc::clone(&monotonic);
-            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend());
+            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend(), Q, || RATE);
             let segment = writer.segment();
-            assert!(!writer.has_head_lease(Q, RATE));
+            assert!(!writer.has_head_lease());
 
             writer.append(segment.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-            assert!(writer.has_head_lease(Q, RATE));
+            assert!(writer.has_head_lease());
             // Logkeeper's rule gives up ceil(q / 500) + 1 ms of the window: 1.2 ms of 100 ms.
             monotonic.sleep(Duration::from_millis(98)).await;
-            assert!(writer.has_head_lease(Q, RATE));
+            assert!(writer.has_head_lease());
             monotonic.sleep(Duration::from_millis(1)).await;
-            assert!(!writer.has_head_lease(Q, RATE));
+            assert!(!writer.has_head_lease());
 
             writer.roll(segment.id, None).await.unwrap();
             let segment = writer.segment();
-            assert!(!writer.has_head_lease(Q, RATE));
+            assert!(!writer.has_head_lease());
             writer.append(segment.genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
-            assert!(writer.has_head_lease(Q, RATE));
+            assert!(writer.has_head_lease());
             Maintenance::fence(&log, &segment).await.unwrap();
             assert_eq!(writer.unfenced(&log).await, Ok(false));
-            assert!(!writer.has_head_lease(Q, RATE));
+            assert!(!writer.has_head_lease());
+        });
+    }
+
+    #[test]
+    fn widening_the_issuing_logs_rate_shortens_an_existing_lease() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let clock = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (world, handle, capability) = hot_writer().await;
+            let mut log = database_log(&world, handle, capability.segment().db());
+            log.monotonic = Arc::clone(&clock);
+            let ticks = Arc::clone(&clock);
+            let writer = Seat::leased(&log, capability, Vec::new(), move || ticks.now().into_std());
+            writer.append(writer.segment().genesis.base, record(), AppendKind::Other, identities(&world)).await.unwrap();
+            clock.sleep(Duration::from_micros(98_500)).await;
+            assert!(writer.has_head_lease());
+            log.widen_policy_floor(logkeeper_contract::ClockBounds::new(500_000, 1_500_000, 5_000).unwrap());
+            assert!(!writer.has_head_lease());
         });
     }
 
@@ -2485,11 +2536,11 @@ mod tests {
                     move || monotonic.now().into_std()
                 };
                 let lease = Arc::clone(&monotonic);
-                let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend());
+                let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend(), Q, || RATE);
                 writer.append(writer.segment().genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
-                assert!(writer.has_head_lease(Q, RATE));
+                assert!(writer.has_head_lease());
                 monotonic.sleep(Duration::from_micros(98_500)).await;
-                assert_eq!(writer.has_head_lease(Q, RATE), leased, "keepers signed {signed_rate} ppm");
+                assert_eq!(writer.has_head_lease(), leased, "keepers signed {signed_rate} ppm");
             });
         }
     }
@@ -2513,14 +2564,14 @@ mod tests {
                 move || monotonic.now().into_std()
             };
             let lease = Arc::clone(&monotonic);
-            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend());
+            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend(), Q, || RATE);
             let segment = writer.segment();
             writer.append(segment.genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
-            assert!(writer.has_head_lease(Q, RATE));
+            assert!(writer.has_head_lease());
             Maintenance::fence(&log, &segment).await.expect("the holder's own fence lands at once");
             assert!(writer.holds().await, "nothing withdrew the capability");
             assert!(!writer.stand().fence_seen(), "no call on the seat has observed the fence yet");
-            assert!(!writer.has_head_lease(Q, RATE), "the broken writer ended the lease before its proof left");
+            assert!(!writer.has_head_lease(), "the broken writer ended the lease before its proof left");
         });
     }
 
@@ -2547,13 +2598,13 @@ mod tests {
                 move || monotonic.through_suspend()
                     .map(|elapsed| elapsed + Duration::from_millis(suspended.load(std::sync::atomic::Ordering::SeqCst)))
             };
-            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(lease);
+            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(lease, Q, || RATE);
             let sent = monotonic.now().into_std();
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
-            assert!(writer.has_head_lease(Q, RATE));
+            assert!(writer.has_head_lease());
             suspended.store(200, std::sync::atomic::Ordering::SeqCst);
             assert!(monotonic.now().into_std() < sent + Duration::from_millis(100), "the ticks did not move");
-            assert!(!writer.has_head_lease(Q, RATE), "the suspend ended the lease");
+            assert!(!writer.has_head_lease(), "the suspend ended the lease");
         });
     }
 
@@ -2570,7 +2621,7 @@ mod tests {
             let verifier = identities(&world);
             let writer = Seat::new(capability, Vec::new(), move || monotonic.now().into_std());
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
-            assert!(!writer.has_head_lease(Q, RATE));
+            assert!(!writer.has_head_lease());
         });
     }
 
@@ -3411,7 +3462,7 @@ mod tests {
                 let lease = Arc::clone(&monotonic);
                 let seat = Seat::new(Box::new(wrapped), Vec::new(), now)
                     .with_append_capacity(Some(Arc::clone(&capacity)))
-                    .with_lease_clock(move || lease.through_suspend());
+                    .with_lease_clock(move || lease.through_suspend(), Q, || RATE);
                 let segment = seat.segment();
                 let (at, expected_groups) = if mode == 3 {
                     lock(&script).push_back(AckRewrite::Pass);
@@ -3420,7 +3471,7 @@ mod tests {
                     let ack_at_first = lock(&captured).pop().expect("captured verified ack at base");
                     // Expire the legitimate first-append head lease before testing wrong-end rejection.
                     monotonic.sleep(Duration::from_millis(100)).await;
-                    assert!(!seat.has_head_lease(Q, RATE));
+                    assert!(!seat.has_head_lease());
                     lock(&script).push_back(AckRewrite::ReplaceWith(ack_at_first));
                     (Lsn(segment.genesis.base.0 + 1), Some(1))
                 } else {
@@ -3446,7 +3497,7 @@ mod tests {
                     ),
                 }
                 assert!(seat.stand().unknown_seen());
-                assert!(!seat.has_head_lease(Q, RATE));
+                assert!(!seat.has_head_lease());
                 assert_eq!(capacity.try_totals().map(|totals| totals.groups), expected_groups);
                 assert_eq!(seat.roll(segment.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
             });
@@ -3473,7 +3524,7 @@ mod tests {
             let lease = Arc::clone(&monotonic);
             let seat = Seat::new(Box::new(wrapped), Vec::new(), now)
                 .with_append_capacity(Some(Arc::clone(&capacity)))
-                .with_lease_clock(move || lease.through_suspend());
+                .with_lease_clock(move || lease.through_suspend(), Q, || RATE);
 
             let s1 = seat.segment();
             assert_eq!(seat.append(s1.genesis.base, record(), AppendKind::Submits, Arc::clone(&verifier)).await.unwrap().end(), s1.genesis.base);
@@ -3482,7 +3533,7 @@ mod tests {
             let s2 = seat.segment();
             assert_ne!(s2.id, s1.id);
             assert!(seat.stand().owns_segment(s1.id));
-            assert!(!seat.has_head_lease(Q, RATE));
+            assert!(!seat.has_head_lease());
 
             lock(&script).push_back(AckRewrite::ReplaceWith(s1_ack));
             let err = seat.append(s2.genesis.base, record(), AppendKind::Submits, verifier).await.unwrap_err();
@@ -3494,7 +3545,7 @@ mod tests {
                 }),
             );
             assert!(seat.stand().unknown_seen());
-            assert!(!seat.has_head_lease(Q, RATE));
+            assert!(!seat.has_head_lease());
             assert_eq!(capacity.try_totals().unwrap().groups, 1);
             assert_eq!(seat.roll(s2.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         });
@@ -3521,14 +3572,14 @@ mod tests {
             let lease = Arc::clone(&monotonic);
             let seat = Seat::new(Box::new(wrapped), Vec::new(), now)
                 .with_append_capacity(Some(Arc::clone(&capacity)))
-                .with_lease_clock(move || lease.through_suspend());
+                .with_lease_clock(move || lease.through_suspend(), Q, || RATE);
             let segment = seat.segment();
             let pending = seat.send(segment.genesis.base, record(), AppendKind::Submits, verifier).await.unwrap();
             let claim = pending.expectation();
             drop(pending);
             assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Uncertain(claim)]);
             assert!(seat.stand().unknown_seen());
-            assert!(!seat.has_head_lease(Q, RATE));
+            assert!(!seat.has_head_lease());
             assert_eq!(capacity.try_totals(), None);
             assert_eq!(seat.roll(segment.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         });
@@ -3604,7 +3655,7 @@ mod tests {
         assert!(seat.stand().is_current_authority());
         assert!(!seat.stand().same_opening(&unknown));
         assert!(seat.stand().retained_claims().is_empty());
-        assert!(!seat.has_head_lease(Duration::from_secs(1), 0), "a resumption grants no head lease");
+        assert!(!seat.has_head_lease(), "a resumption grants no head lease");
 
         let next = Lsn(claim.last().0 + 1);
         seat.append(next, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
@@ -3825,10 +3876,10 @@ mod tests {
             };
             let lease = Arc::clone(&monotonic);
             let seat = Seat::new(Box::new(wrapped), Vec::new(), now)
-                .with_lease_clock(move || lease.through_suspend());
+                .with_lease_clock(move || lease.through_suspend(), Q, || RATE);
             let stand = seat.stand();
             let pending = seat.send(stand.segment.genesis.base, record(), AppendKind::Submits, verifier).await.unwrap();
-            assert!(!seat.has_head_lease(Q, RATE));
+            assert!(!seat.has_head_lease());
 
             // Mark the sending stand fenced while the reply is in flight, then release the genuine verified reply.
             stand.mark_fenced();
@@ -3836,7 +3887,7 @@ mod tests {
             let verified = pending.await.expect("genuine reply still verifies its own committed prefix");
             assert_eq!(verified.end(), stand.segment.genesis.base);
             assert!(lock(&stand.acknowledged_send).is_none(), "fenced stand must not record a head-lease send timestamp");
-            assert!(!seat.has_head_lease(Q, RATE));
+            assert!(!seat.has_head_lease());
         });
     }
 }

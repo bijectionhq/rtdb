@@ -1825,12 +1825,18 @@ class ProtocolsShellTests(ShellCase):
     def test_a_leased_read_confirms_only_under_the_actors_own_head_lease(self):
         shell = "certified-read-index"
         for law, original, replacements in (
+            ("the seat retains the issuing clock and reads its live policy before sampling elapsed time",
+             "move || policy.policy_floor().max_rate_ppm",
+             ("move || policy.configured_clock_bounds().max_rate_ppm",)),
+            ("the seat retains the issuing clock and reads its live policy before sampling elapsed time",
+             "now.checked_sub(send.sent)",
+             ("Some(Duration::ZERO)",)),
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
-             "        if self.database.db_log.seat().is_none_or(|seat| seat.has_head_lease().is_none()) { return Ok(None) }\n",
+             "        if self.database.db_log.seat().is_none_or(|seat| !seat.has_head_lease()) { return Ok(None) }\n",
              ("",)),
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
-             "is_none_or(|seat| seat.has_head_lease().is_none())",
-             ("is_some_and(|seat| seat.has_head_lease().is_none())",)),
+             "is_none_or(|seat| !seat.has_head_lease())",
+             ("is_some_and(|seat| !seat.has_head_lease())",)),
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
              "        if self.database.authority().is_err() { return Ok(None) }\n",
              ("",)),
@@ -1844,8 +1850,8 @@ class ProtocolsShellTests(ShellCase):
              "        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ConfirmRead { cut, reply }))).await",
              ("        Err(super::fresh::unprobed())",)),
             ("a linearizable read is offered to the head lease while the published seat holds it and otherwise takes the shared fresh round",
-             "snapshot.seat.has_head_lease().is_some()",
-             ("snapshot.seat.has_head_lease().is_none()",)),
+             "snapshot.seat.has_head_lease()",
+             ("!snapshot.seat.has_head_lease()",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
