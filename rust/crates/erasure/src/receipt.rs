@@ -129,7 +129,7 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
 
 /// The discharge of `database` by a completed claim recorded at `at`: one whose pass recorded its work and found the database's
 /// staging free of the erase's units, naming it holding or clear.
-fn completed_claim(at: u64, evidence: &EraseEvidence, database: &[u8; 16]) -> Option<Discharge> {
+pub(crate) fn completed_claim(at: u64, evidence: &EraseEvidence, database: &[u8; 16]) -> Option<Discharge> {
     let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.get(*pass).is_some_and(|work| !work.lost)
         && evidence.rewrite_staged.get(*pass).is_none_or(|staged| !staged.contains(database));
     let rewritten = evidence.rewrite_claims.iter().filter(|(pass, _)| completed(pass))

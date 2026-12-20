@@ -41,7 +41,11 @@ impl Reclamation<'_> {
                 }
             }
             let now = self.time.witness_scope().await?;
-            if let Some(receipt) = &archived && !records.later_sources_current(receipt, now.lower().0).await? {
+            let Some(receipt) = &archived else { result.pending += 1; break };
+            let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
+            if !records.sources_current(receipt, &entry, &scope, now.lower().0).await?
+                || crate::passes::erasure::erase_scope(self.storage, issuer).await? != scope
+            {
                 result.pending += 1;
                 break;
             }

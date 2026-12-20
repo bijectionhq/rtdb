@@ -575,7 +575,11 @@ impl<'a> EraseProgressRecords<'a> {
                     out.rewrite_retired.extend(retired);
                     if !staged.is_empty() { out.rewrite_staged.entry(pass).or_default().extend(staged); }
                 }
-                EraseProgress::Disposed { db, end } => { out.disposed.insert(db, end); }
+                EraseProgress::Disposed { db, end } => {
+                    if out.disposed.insert(db, end).is_some_and(|prior| prior != end) {
+                        return Err(fault("One member has conflicting disposal ends"));
+                    }
+                }
                 EraseProgress::FramesDestroyed { db, through, at_micros } => {
                     out.destroyed_frames.insert(db, through);
                     out.destroyed_frames_at.entry(db).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
@@ -743,6 +747,19 @@ mod tests {
         let mut expected = Vec::from(erase_ledger::prefixes("test", issuer));
         expected.push(EraseProgressRecords::issuer_prefix("test", issuer));
         assert_eq!(EraseProgressRecords::disposal_prefixes("test", issuer), expected);
+    }
+
+    #[tokio::test]
+    async fn two_disposal_ends_for_one_member_refuse_the_fold() {
+        let (_, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(6);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
+        for end in [40, 41] {
+            progress.write(issuer, 4, &EraseProgress::Disposed { db: [3; 16], end }).await.unwrap();
+        }
+        keys.publish().await.unwrap();
+        assert!(EraseProgressRecords::new(&units, "test").evidence(issuer, 4).await.is_err());
     }
 
     #[tokio::test]

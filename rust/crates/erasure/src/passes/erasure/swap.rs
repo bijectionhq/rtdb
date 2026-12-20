@@ -6,7 +6,7 @@ use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
-use rtdb_unit_store::page_view::PageView;
+use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRead, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
@@ -328,11 +328,18 @@ impl<'a> EraseSwap<'a> {
             .witness_retirement(issuer, &[LeaseScope::Unbounded], self.time).await
     }
 
-    async fn require_ring_settled(&self, ring: KeyringId, allow_live: bool) -> Result<()> {
+    async fn require_publisher(&self, ring: KeyringId) -> Result<()> {
+        if self.require_ring_settled(ring, true).await? == KeyringRegions::Retired {
+            return Err(super::corrupt("A retired keyring cannot confirm a metadata publisher"));
+        }
+        Ok(())
+    }
+
+    async fn require_ring_settled(&self, ring: KeyringId, allow_live: bool) -> Result<KeyringRegions> {
         let key = || format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring));
         match self.storage.units().keys().settle(ring).await? {
-            KeyringRegions::Retired => Ok(()),
-            KeyringRegions::Live if allow_live => Ok(()),
+            KeyringRegions::Retired => Ok(KeyringRegions::Retired),
+            KeyringRegions::Live if allow_live => Ok(KeyringRegions::Live),
             KeyringRegions::Absent => Err(rtdb_blob::error::Error::UnitKeyMissing { key: key() }.into()),
             // Pending: the retirement has not settled in the recovery region yet. Nothing this call wrote is in doubt.
             KeyringRegions::Behind => Err(rtdb_blob::error::Error::KeyHomeBusy {
@@ -433,6 +440,7 @@ impl<'a> EraseSwap<'a> {
             if let Some(ring) = claim.ring && !retire_rings.contains(&ring) {
                 match self.storage.units().seal_of(&claim.object).await {
                     Ok(seal) => {
+                        if seal.ring() != ring { return Err(super::corrupt("Discard claim names a different physical ring")); }
                         self.storage.units().keys().puncture_object(&claim.object, seal).await?;
                         self.require_ring_settled(ring, true).await?;
                         key_retired = true;
@@ -527,7 +535,7 @@ impl<'a> EraseSwap<'a> {
                                 Ok(_) => {
                                     let seal = self.storage.units().seal_of(&object).await?;
                                     prior_publishers.extend(&prior.publishers);
-                                    add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole));
+                                    add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole))?;
                                 }
                                 Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
                                 Err(error) => return Err(error.into()),
@@ -538,9 +546,9 @@ impl<'a> EraseSwap<'a> {
                         let descriptor = &file.descriptor;
                         if let Some(original) = stored.get(&file.meta.object.name) {
                             for (object, seal) in erased.hidden_artefacts(table, original, descriptor)? {
-                                if !scope.may_puncture(&object) || edits.contains_key(&object) { continue; }
+                                if !scope.may_puncture(&object) { continue; }
                                 match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
-                                    Ok(_) => add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole)),
+                                    Ok(_) => add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole))?,
                                     Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
                                     Err(error) => return Err(error.into()),
                                 }
@@ -570,31 +578,28 @@ impl<'a> EraseSwap<'a> {
                         let data = reached.iter().find(|object| object.kind == PageKind::Data);
                         let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
                         if !overlay.is_empty() && scope.may_puncture(&original) {
-                            // If a prior partial multi-ring swap landed its metadata replacement
-                            // (carrying `overlay`) before puncturing `original`'s data ring, finish
-                            // installing those missing base-page successors/punctures now.
-                            let existing = self.storage.units().keys()
-                                .page_successors(&original, seal, sealed_pages, &follows, KeyringRead::Fresh)
-                                .await?;
+                            let reader = super::LineageSuccessors::resolved(
+                                Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain,
+                            );
+                            let existing = reader.overlay(&original, seal, sealed_pages, KeyringRead::Fresh).await?;
                             for (&page, target) in &overlay {
-                                if !existing.contains_key(&page) {
-                                    let over = successors_over(self.storage.units(), &original, seal, page, &follows).await?;
-                                    let puncture = puncture(&scope, &original, BTreeSet::from([page]), false);
-                                    let successor = PageSuccessor {
-                                        page,
-                                        successor: Successor {
-                                            patch: target.patch.to_string(),
-                                            page: target.page,
-                                            scope: *issuer.as_bytes(),
-                                            segment: erased.position,
-                                        },
-                                        over,
-                                    };
-                                    add_edit(&mut edits, original.clone(), seal, ObjectChange::Successors {
-                                        successors: NonEmptySuccessors::one(successor),
-                                        puncture,
-                                    });
-                                }
+                                if existing.get(&page) == Some(target) { continue; }
+                                let stored = stored.get(&file.meta.object.name)
+                                    .ok_or_else(|| super::corrupt("Overlay repair has no original descriptor"))?;
+                                let (publisher, successor) = repair_link(
+                                    &reader, stored, &metadata, page, existing.get(&page), target, issuer, self.storage.domain_name(),
+                                ).await?;
+                                prior_publishers.insert(publisher);
+                                let (leaf, index, leaf_seal) = match existing.get(&page) {
+                                    None => (original.clone(), page, seal),
+                                    Some(at) => (at.patch.clone(), at.page, self.storage.units().seal_of(&at.patch).await?),
+                                };
+                                let over = successors_over(self.storage.units(), &leaf, leaf_seal, index, &follows).await?;
+                                let removal = puncture(&scope, &leaf, BTreeSet::from([index]), false);
+                                add_edit(&mut edits, leaf, leaf_seal, ObjectChange::Successors {
+                                    successors: NonEmptySuccessors::one(PageSuccessor { page: index, successor, over }),
+                                    puncture: removal,
+                                })?;
                             }
                         }
                         if data.is_none() && !routed && erased.held(descriptor, &reached)?.is_empty()
@@ -634,7 +639,7 @@ impl<'a> EraseSwap<'a> {
                 for leaf in patch.pages {
                     let puncture = puncture(&scope, &leaf.object, BTreeSet::from([leaf.page]), false);
                     let successor = PageSuccessor { page: leaf.page, successor: published.successor(&leaf.patch, leaf.patch_page), over: leaf.over };
-                    add_edit(&mut edits, leaf.object, leaf.seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture });
+                    add_edit(&mut edits, leaf.object, leaf.seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture })?;
                 }
                 let whole = |object: &ObjectKey| puncture(&scope, object, BTreeSet::new(), true);
                 let (metadata, metadata_seal, over) = patch.metadata;
@@ -644,11 +649,11 @@ impl<'a> EraseSwap<'a> {
                 }
                 let puncture = whole(&metadata);
                 let successor = PageSuccessor { page: 0, successor: published.successor(&patch.record, 0), over };
-                add_edit(&mut edits, metadata, metadata_seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture });
+                add_edit(&mut edits, metadata, metadata_seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture })?;
                 for (object, seal) in patch.derived {
                     if let Some(puncture) = whole(&object) {
                         if seal.ring() != metadata_seal.ring() { after_metadata.insert(object.clone()); }
-                        add_edit(&mut edits, object, seal, ObjectChange::Puncture(puncture));
+                        add_edit(&mut edits, object, seal, ObjectChange::Puncture(puncture))?;
                     }
                 }
                 outcome.patched += 1;
@@ -656,7 +661,7 @@ impl<'a> EraseSwap<'a> {
             }
         }
         for ring in prior_publishers {
-            self.require_ring_settled(ring, true).await?;
+            self.require_publisher(ring).await?;
         }
         for edit in edits.into_values() {
             outcome.punctured += usize::from(edit.punctures());
@@ -664,6 +669,17 @@ impl<'a> EraseSwap<'a> {
         }
         let generation = NonZeroU64::new(attempt.uploads.lease_expires())
             .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "An erase swap requires a leased attempt"))?;
+        for (&ring, edits) in &by_ring {
+            let names = self.storage.units().keys().named_objects(ring).await?
+                .ok_or_else(|| super::corrupt("Erase placement has no published keyring"))?;
+            for edit in edits {
+                if names.get(&u32::from(edit.seal.object)).map(String::as_str) != Some(edit.object.as_str())
+                    || self.storage.units().seal_of(&edit.object).await? != edit.seal
+                {
+                    return Err(super::corrupt("Erase placement disagrees with the keyring or physical header"));
+                }
+            }
+        }
         let ring_edits = RingSwap::ordered(by_ring, &after_metadata, replacements)?;
         intent.record(generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;
         if !ring_edits.is_empty() {
@@ -703,7 +719,7 @@ impl<'a> EraseSwap<'a> {
                     // claim until collection can close and follow before probing reach.
                     ambiguous.extend(swap.dependencies.iter().cloned());
                     if !after_metadata.is_empty() && !swap.dependencies.is_empty()
-                        && let Err(error) = self.require_ring_settled(*ring, true).await
+                        && let Err(error) = self.require_publisher(*ring).await
                     {
                         self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
                         return Err(error);
@@ -836,6 +852,56 @@ impl<'a> EraseSwap<'a> {
     }
 }
 
+/// Recover only the edge actually introduced by a visible metadata publication.
+/// Later metadata can carry the same page without acquiring the publisher's scope.
+async fn repair_link(
+    reader: &super::LineageSuccessors, stored: &publication::File, selected: &ObjectKey, page: u32,
+    existing: Option<&PatchPage>, target: &PatchPage, issuer: Uuid, domain: &str,
+) -> Result<(KeyringId, Successor)> {
+    let mut metadata = sealed_object(stored.metadata.as_ref())?;
+    let mut prior = None;
+    let mut edge = None;
+    for _ in 0..super::SUCCESSOR_CHAIN {
+        let Some((key, seal, _)) = metadata else { break };
+        let Some(link) = reader.successor(&key, seal, 0, KeyringRead::Fresh).await? else { break };
+        let patch = super::read_metadata_patch(reader.store.as_ref(), &link).await?;
+        if patch.file.data.is_some() {
+            prior = None;
+            edge = None;
+        } else if let Some(overlay) = patch.overlay {
+            let next = overlay.get(&page).cloned();
+            if next != prior {
+                edge = (next.as_ref() == Some(target) && prior.as_ref() == existing).then_some((seal.ring(), link));
+                prior = next;
+            }
+        }
+        metadata = sealed_object(patch.file.metadata.as_ref())?;
+        if metadata.as_ref().is_some_and(|(key, _, _)| key == selected) {
+            let (ring, link) = edge.ok_or_else(|| super::corrupt("Overlay disagrees with its page predecessor"))?;
+            let successor = repair_successor(&link, target, issuer, domain)?;
+            let header = reader.units.header_of(&target.patch).await?;
+            if target.page >= header.page_count() || reader.successor(&target.patch, header.seal, target.page, KeyringRead::Fresh).await?.is_some() {
+                return Err(super::corrupt("Overlay repair target is not a terminal page"));
+            }
+            return Ok((ring, successor));
+        }
+    }
+    Err(super::corrupt("Overlay repair has no selected metadata publisher"))
+}
+
+fn repair_successor(link: &Successor, target: &PatchPage, issuer: Uuid, domain: &str) -> Result<Successor> {
+    let prefix = format!("{}/", super::patch_prefix(domain, issuer));
+    if link.scope != issuer.into_bytes() || link.page != 0 || link.segment == 0
+        || ![link.patch.as_str(), target.patch.as_str()].into_iter().all(|key| {
+            key.starts_with(&prefix) && super::condemned_by(key) == Some((issuer, link.segment))
+        })
+        || super::patch::PatchKind::of(target.patch.as_str())? != super::patch::PatchKind::Pages
+    {
+        return Err(super::corrupt("Overlay repair requires its original erase publisher"));
+    }
+    Ok(Successor { patch: target.patch.to_string(), page: target.page, scope: link.scope, segment: link.segment })
+}
+
 fn puncture(scope: &PunctureScope, object: &ObjectKey, pages: BTreeSet<u32>, whole: bool) -> Option<LeafPuncture> {
     match scope.decide(object, pages, whole)? {
         PuncturePlan::Pages(pages) => LeafPuncture::pages(pages),
@@ -856,17 +922,19 @@ pub(super) async fn successors_over(units: &UnitStore, object: &ObjectKey, seal:
 }
 
 /// Adds to `edits` the change of `object`, merging successors and punctures of one object into one edit.
-fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, seal: UnitSeal, change: ObjectChange) {
+fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, seal: UnitSeal, change: ObjectChange) -> Result<()> {
     match edits.entry(object.clone()) {
         std::collections::btree_map::Entry::Vacant(slot) => {
             slot.insert(ObjectErasure { object, seal, change });
         }
         std::collections::btree_map::Entry::Occupied(mut slot) => {
             let existing = slot.get_mut();
+            if existing.seal != seal { return Err(super::corrupt("One erase object has conflicting physical seals")); }
             let current = std::mem::replace(&mut existing.change, ObjectChange::Puncture(LeafPuncture::Whole));
             existing.change = current.merge(change);
         }
     }
+    Ok(())
 }
 
 /// A name for one landing of an erase's punctures, unique among its landings.
@@ -985,6 +1053,31 @@ fn swap_needs_a_strict_remaining_upload_margin() {
 }
 
 #[test]
+fn overlay_repair_preserves_the_original_erase_and_refuses_foreign_custody() {
+    let issuer = Uuid::from_u128(1);
+    let prefix = super::patch_prefix("test", issuer);
+    let link = Successor { patch: format!("{prefix}/0000000000000007-a.meta"), page: 0, scope: issuer.into_bytes(), segment: 7 };
+    let target = PatchPage { patch: ObjectKey::new(format!("{prefix}/0000000000000007-b.pages")).unwrap(), page: 3 };
+    let repaired = repair_successor(&link, &target, issuer, "test").unwrap();
+    assert_eq!((repaired.scope, repaired.segment, repaired.page), (issuer.into_bytes(), 7, 3));
+    assert!(repair_successor(&link, &target, Uuid::from_u128(2), "test").is_err());
+    assert!(repair_successor(&link, &target, issuer, "other").is_err());
+    assert!(repair_successor(&Successor { segment: 8, ..link }, &target, issuer, "test").is_err());
+}
+
+#[test]
+fn one_name_cannot_merge_two_physical_slots_or_lineages() {
+    let seal = UnitSeal { lineage: rtdb_keys::names::LineageId([1; 16]), keyring: [2; 16], object: 1 };
+    let object = ObjectKey::new("source").unwrap();
+    let mut edits = BTreeMap::new();
+    let mut add = |seal| add_edit(&mut edits, object.clone(), seal, ObjectChange::Puncture(LeafPuncture::Whole));
+    add(seal).unwrap();
+    add(seal).unwrap();
+    assert!(add(UnitSeal { object: 2, ..seal }).is_err());
+    assert!(add(UnitSeal { lineage: rtdb_keys::names::LineageId([3; 16]), ..seal }).is_err());
+}
+
+#[test]
 fn cross_ring_retirements_follow_both_publications_even_for_cyclic_placement() {
     let mut groups = BTreeMap::new();
     let mut later = BTreeSet::new();
@@ -1020,8 +1113,8 @@ fn a_merged_successor_publishes_without_its_cross_ring_puncture() {
     let successor = Successor { patch: "data/test/patches/shared.pages".into(), page: 0, scope: [1; 16], segment: 1 };
     let links = NonEmptySuccessors::one(PageSuccessor { page: 0, successor, over: BTreeSet::new() });
     let mut edits = BTreeMap::new();
-    add_edit(&mut edits, object.clone(), seal, ObjectChange::Puncture(LeafPuncture::Whole));
-    add_edit(&mut edits, object.clone(), seal, ObjectChange::Successors { successors: links, puncture: None });
+    add_edit(&mut edits, object.clone(), seal, ObjectChange::Puncture(LeafPuncture::Whole)).unwrap();
+    add_edit(&mut edits, object.clone(), seal, ObjectChange::Successors { successors: links, puncture: None }).unwrap();
     let groups = BTreeMap::from([(seal.ring(), edits.into_values().collect())]);
     let swaps = RingSwap::ordered(groups, &BTreeSet::from([object]), BTreeMap::new()).unwrap();
     assert_eq!(swaps.len(), 2);

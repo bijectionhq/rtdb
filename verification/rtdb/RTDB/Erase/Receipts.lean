@@ -471,6 +471,31 @@ theorem dispatched_bucket_covered {east west : List (Shipment α)} {s : Shipment
   exact covered_birth (event := s.birth) accepted
     (List.mem_map.mpr ⟨s, List.mem_append.mpr (Or.inl first), rfl⟩)
 
+/-- The two unions are observations before and after the bucket reads.
+    Equality is on full registrations, modulo order and the matching partner copy.
+    The freeze and the physical media's continuity remain external. -/
+def stableShipments (first last : List (Shipment α)) (settled : α → Bool) : Bool :=
+  (first.all fun s => decide (s ∈ last)) &&
+    (last.all fun s => decide (s ∈ first)) &&
+    (first.all fun s => settled s.bucket)
+
+theorem stable_dispatch_covered {east west : List (Shipment α)} {s : Shipment α} {object : Nat}
+    (i j : Nat) (first : List (Shipment α)) (settled : α → Bool)
+    (sent : object ∈ dispatch (registrations (east.take i)) (registrations (west.take j)) s)
+    (closed : stableShipments first (registrations east ++ registrations west) settled = true) :
+    s ∈ first ∧ settled s.bucket = true ∧ object ∈ s.destinations := by
+  obtain ⟨left, _, destination⟩ := dispatched_covered i j sent
+  simp only [stableShipments, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at closed
+  have observed := closed.1.2 s (List.mem_append.mpr (Or.inl left))
+  exact ⟨observed, closed.2 s observed, destination⟩
+
+theorem same_bucket_late_capture :
+    let first : Shipment Nat := ⟨7, 11, 3, [4]⟩
+    let later : Shipment Nat := ⟨7, 12, 3, [4, 5]⟩
+    stableShipments [first] [first, first] (fun _ => true) = true ∧
+    stableShipments [first] [first, later] (fun _ => true) = false ∧
+    stableShipments [first, later] [later] (fun _ => true) = false := by decide
+
 theorem interrupted_registration_control :
     let first : Shipment Nat := ⟨1, 11, 7, [8]⟩
     let conflict : Shipment Nat := ⟨2, 11, 7, [9]⟩
@@ -554,6 +579,18 @@ theorem retirement_covers_entry {ledger scope members reviewed : List Nat}
     exact ⟨fun db named => ⟨claimed db named, logged db (claimed db named)⟩,
       ⟨attached, copied⟩, retirement_preserves_queries removed⟩
   · contradiction
+
+/-- Reopen both the immutable ledger window and the observed family before
+    releasing the selector. A log-only review cannot pay a new member. -/
+theorem current_scope_requires_discharge {ledger original current members reviewed : List Nat}
+    {sealedRecovery mounted : Option Nat} {replica : Bool} {winner kept : Archive}
+    (removed : retireCovered ledger (original ++ current) members reviewed
+      sealedRecovery mounted replica winner = some kept) :
+    (∀ db ∈ original, db ∈ members ∧ db ∈ reviewed) ∧
+    (∀ db ∈ current, db ∈ members ∧ db ∈ reviewed) := by
+  have paid := (retirement_covers_entry removed).1
+  exact ⟨fun db h => paid db (List.mem_append.mpr (Or.inl h)),
+    fun db h => paid db (List.mem_append.mpr (Or.inr h))⟩
 
 /-- Registration lands before visibility. A stopped helper can leave a registration
 without a birth. Unlink and release affect only the routing and floor indexes. -/

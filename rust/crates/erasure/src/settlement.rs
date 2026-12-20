@@ -171,33 +171,52 @@ impl<'a> ErasureRecords<'a> {
         Ok(true)
     }
 
-    /// The archive is historical. Before removing its selector, reopen each later
-    /// job it relied on against that job's own current reader deadline and reviews.
-    pub(crate) async fn later_sources_current(&self, receipt: &ArchivedPurge, lower: i64) -> Result<bool> {
+    /// Reopen every archived discharge at its source, including the issuer's own.
+    /// Coverage in a sibling job cannot supply a missing claim or disposal end.
+    pub(crate) async fn sources_current(&self, receipt: &ArchivedPurge, entry: &Entry, scope: &[Uuid], lower: i64) -> Result<bool> {
         let Some(settlement) = &receipt.evidence.durable_settlement else { return Ok(false) };
         let own = receipt.erased.basis.position();
-        let mut sources = BTreeMap::<u64, Vec<(Uuid, MemberDischarge)>>::new();
-        for (database, discharge) in &settlement.members {
-            let at = discharge.source(own);
-            if at != own { sources.entry(at).or_default().push((database.uuid(), *discharge)); }
+        if !settlement.settles(DatabaseId::from_uuid(self.issuer), own)
+            || scope.iter().any(|db| !settlement.members.contains_key(&DatabaseId::from_uuid(*db)))
+        {
+            return Ok(false);
         }
+        let mut sources = BTreeMap::<u64, Vec<(Uuid, MemberDischarge)>>::new();
+        sources.entry(own).or_default();
+        for (database, discharge) in &settlement.members {
+            sources.entry(discharge.source(own)).or_default().push((database.uuid(), *discharge));
+        }
+        let reviewed: BTreeSet<_> = receipt.evidence.databases.iter().copied().collect();
         let records = EraseProgressRecords::new(self.store, self.domain);
         for (at, members) in sources {
-            let Some(committed) = self.committed(at).await? else { return Ok(false) };
-            if committed.entry.recovery_bucket.as_deref() != self.store.recovery_bucket() { return Ok(false); }
+            if at != own {
+                let Some(committed) = self.committed(at).await? else { return Ok(false) };
+                let closes: BTreeSet<_> = committed.entry.units.iter().copied().collect();
+                if committed.entry.recovery_bucket != entry.recovery_bucket || entry.units.is_empty()
+                    || !entry.resolves.is_empty() || !entry.units.iter().all(|unit| closes.contains(unit))
+                {
+                    return Ok(false);
+                }
+            }
             let progress = records.evidence(self.issuer, at).await?;
             if !progress.reader_leases_expired(lower) || progress.settled.is_none()
-                || members.iter().any(|(db, discharge)| {
-                    !progress.covered.contains_key(db) || matches!(discharge, MemberDischarge::Disposed { end, .. }
-                        if progress.disposed.get(db.as_bytes()) != Some(end))
-                })
+                || members.iter().any(|&(db, discharge)| !discharge_current(&progress, db, at, discharge))
             {
                 return Ok(false);
             }
+            if at == own && (progress.claimed_members().iter().any(|db| !settlement.members.contains_key(&DatabaseId(*db)))
+                || progress.rewrite_retired.iter().any(|db| !matches!(
+                    settlement.members.get(&DatabaseId(*db)), Some(MemberDischarge::Disposed { .. })
+                )))
+            {
+                return Ok(false);
+            }
+            if at != own && !progress.settle_keyrings(self.store, 0).await? { return Ok(false); }
             let source = MemberPurge::read(self, at, progress).await?;
-            if !source.landings_judged || source.logs.values().any(|log| {
+            if !source.landings_judged || source.logs.iter().any(|(db, log)| {
                 !log.logged || log.frames_destroyed.is_none() || log.images_retired.is_none()
-            }) {
+                    || (at == own && !reviewed.contains(&DatabaseId::from_uuid(*db)))
+            }) || records.evidence(self.issuer, at).await? != source.progress {
                 return Ok(false);
             }
         }
@@ -294,6 +313,19 @@ impl<'a> ErasureRecords<'a> {
             later.push((at, progress));
         }
         Ok(Ok((receipt, later)))
+    }
+}
+
+fn discharge_current(progress: &EraseEvidence, db: Uuid, at: u64, discharge: MemberDischarge) -> bool {
+    let Some(&through) = progress.covered.get(&db) else { return false };
+    match discharge {
+        MemberDischarge::CoveredThrough(required) => through >= required,
+        MemberDischarge::Disposed { at: source, end } => source == at && progress.disposed.get(db.as_bytes()) == Some(&end),
+        MemberDischarge::RewrittenAt(source) | MemberDischarge::ClearAt(source) => {
+            source == at && matches!((discharge, crate::receipt::completed_claim(at, progress, db.as_bytes())),
+                (MemberDischarge::RewrittenAt(_), Some(Discharge::Rewritten { .. }))
+                | (MemberDischarge::ClearAt(_), Some(Discharge::Clear { .. })))
+        }
     }
 }
 
@@ -467,6 +499,24 @@ impl rtdb_maintenance::jobs::ErasureCoverage for ProgressCoverage {
 mod tests {
     use super::*;
     use rtdb_keys::names::{KeyringId, LineageId};
+
+    #[test]
+    fn archived_discharge_requires_its_member_source_kind_and_completed_pass() {
+        let db = Uuid::from_u128(7);
+        let mut progress = EraseEvidence::default();
+        progress.covered.insert(db, 9);
+        let clear = MemberDischarge::ClearAt(12);
+        progress.rewrite_clear.insert([1; 16], [db.into_bytes()].into());
+        assert!(!discharge_current(&progress, db, 12, clear));
+        progress.swept_by_pass.insert([1; 16], RewriteWork::default());
+        assert!(discharge_current(&progress, db, 12, clear));
+        assert!(!discharge_current(&progress, db, 13, clear));
+        assert!(!discharge_current(&progress, Uuid::from_u128(8), 12, clear));
+        assert!(!discharge_current(&progress, db, 12, MemberDischarge::RewrittenAt(12)));
+        assert!(!discharge_current(&progress, db, 12, MemberDischarge::CoveredThrough(10)));
+        progress.rewrite_staged.insert([1; 16], [db.into_bytes()].into());
+        assert!(!discharge_current(&progress, db, 12, clear));
+    }
 
     /// P6-10-log-hold-reason: a log gives a reason exactly while it holds the Log line open.
     #[test]

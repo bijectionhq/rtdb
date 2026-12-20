@@ -1272,6 +1272,14 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An empty set requires no such line.
 -- A member present at ledger creation remains owed through disappearance before the first rewrite claim.
 -- Settlement and retirement cover that original scope and every subsequently claimed member or settled disposal.
+-- Before selector release, reopen the loss-rooted descendant inventory around the source reviews.
+-- A newly observed member needs its own discharge even when another member restores the same bytes and cut.
+-- Reopen the original job even if every discharge comes from later positions.
+-- A later source must still close every original unit on the same recovery medium.
+-- Require the claimed kind from a completed, unstaged pass or the exact disposal end at that source.
+-- Conflicting ends for one member refuse the progress fold.
+-- Changed source evidence, a new unreviewed loss predecessor or a changed walk withholds removal.
+-- A stable observation cannot fence acquisitions after the final read.
 -- The durable Log line commits to the unique issuer-first database list, audit, key posture, cut and destruction time and is reconstructed on archive reopen.
 -- An entry requires a settled archive matching the issuer, position, admission time, legal deadline and exact family mask.
 -- The keeper-witnessed lower bound must strictly exceed the witness window and recorded in-flight deadline and reach the decision lease plus skew.
@@ -1339,6 +1347,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Independent captures survive replacement of the selected manifest.
 -- Shared destinations require one settlement per exact bucket and conflicting bodies at one certificate locator refuse.
 -- A changed head restarts the review.
+-- Reject a repeated registration locator within one medium.
+-- After the bucket reads reopen the exact family union before deduplicating by bucket and recheck the same freeze.
+-- Even a new capture in an already settled bucket restarts that review.
 -- The freeze requires faithful complete listings, independent retention of registrations and fencing of later affected shipments and restores.
 -- A rollback of both namespaces or an out-of-band wrapping cannot be detected from the listings alone.
 -- The inventory key includes the erasure's operation ordinal, so a sibling erase at the same batch position supplies no settlement evidence.
@@ -1404,6 +1415,13 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Same-ring replacements and their punctures share a compare unless a second publisher requires deferral.
 -- A merged successor still publishes in the first phase with its cross-ring puncture removed to the second phase.
 -- A cross-ring derived puncture waits for the replacement metadata in both regions, even when rings hold each other's sections.
+-- Every planned edit must agree with the physical header and the published name at the exact lineage, ring and ordinal.
+-- Merge edits for one name only under the same seal.
+-- A partial discard must not puncture a different ring from the claim it would release.
+-- A retry resolves the visible page chain before repairing an overlay.
+-- Only the original issuer may install its missing edge from the observed predecessor to the terminal page.
+-- The metadata link and both patch names must agree on domain, issuer and erase position.
+-- Settle the publishing ring before sending the repair, including when a later metadata link carried the page unchanged.
 -- After interruption the audit follows each metadata link and recovers only sections dropped by that link for this issuer.
 -- Confirmed swaps release only claims named by their selected dependencies.
 -- Each response contributes only that send's dependencies, even when two sends address the same ring.

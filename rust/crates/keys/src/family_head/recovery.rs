@@ -566,26 +566,10 @@ impl ReplicaSettlement {
         if !journal.shipments_frozen(&head, erase).await? {
             return Ok(Self::Pending);
         }
-        let mut attempts = BTreeMap::new();
-        // The physical registration key is derived from the locator alone.
-        // Compare both media before trusting either body's family fields.
-        for region in [&family.serving, &family.recovery] {
-            for (locator, body) in region.registered_shipments().await? {
-                if let Some(prior) = attempts.get(&locator) {
-                    if prior != &body {
-                        return Err(fault("Regional shipment registrations disagree on the certificate"));
-                    }
-                } else {
-                    attempts.insert(locator, body);
-                }
-            }
-        }
+        let attempts = Self::registrations(family, &head).await?;
         let mut buckets = BTreeMap::new();
-        for body in attempts.into_values() {
-            let bucket = body.bucket;
-            if bucket.domain != head.family().domain.as_str() || bucket.founder != head.family().founder {
-                continue;
-            }
+        for body in attempts.values() {
+            let bucket = &body.bucket;
             bucket.checked_generations()?;
             if !bucket.regional_keys.iter().all(|key| {
                 key.region == family.serving.region() || key.region == family.recovery.region()
@@ -593,7 +577,7 @@ impl ReplicaSettlement {
                 return Err(fault("A shipment registration is outside its regional pair"));
             }
             let id = (bucket.database, bucket.epoch);
-            if buckets.insert(id, bucket.clone()).is_some_and(|prior| prior != bucket) {
+            if buckets.insert(id, bucket.clone()).is_some_and(|prior| &prior != bucket) {
                 return Err(fault("Shipment registrations disagree on a physical recovery bucket"));
             }
         }
@@ -605,10 +589,40 @@ impl ReplicaSettlement {
             }
             settlements.push(settlement);
         }
-        if family.read().await?.identity() != head.identity() {
+        // An unchanged head does not establish an unchanged shipment namespace.
+        // Compare before projecting away locator, cut and suffix, even for one bucket.
+        if Self::registrations(family, &head).await? != attempts
+            || !journal.shipments_frozen(&head, erase).await?
+            || family.read().await?.identity() != head.identity()
+        {
             return Ok(Self::Pending);
         }
         Ok(Self::from_frozen_shipments(&settlements))
+    }
+
+    async fn registrations(family: &FamilyHead, head: &FamilyHeader) -> Result<BTreeMap<String, CertificateBody>> {
+        let mut attempts = BTreeMap::new();
+        // The physical registration key is derived from the locator alone.
+        // Compare both media before trusting either body's family fields.
+        for region in [&family.serving, &family.recovery] {
+            let mut seen = BTreeSet::new();
+            for (locator, body) in region.registered_shipments().await? {
+                if !seen.insert(locator.clone()) {
+                    return Err(fault("A regional listing repeats a shipment registration"));
+                }
+                if let Some(prior) = attempts.get(&locator) {
+                    if prior != &body {
+                        return Err(fault("Regional shipment registrations disagree on the certificate"));
+                    }
+                } else {
+                    attempts.insert(locator, body);
+                }
+            }
+        }
+        attempts.retain(|_, body| {
+            body.bucket.domain == head.family().domain.as_str() && body.bucket.founder == head.family().founder
+        });
+        Ok(attempts)
     }
 
     fn from_frozen_shipments(buckets: &[BucketSettlement]) -> Self {

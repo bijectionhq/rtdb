@@ -504,6 +504,29 @@ An interrupted reply can leave the effect durable.
 Due reporting can fail independently and needs later service.
 Neither an invitation nor a receipt handle certifies physical disposal.
 
+## Physical ownership across replacement
+
+`EraseSwap::erase` joins each immutable header to the published name at its exact keyring ordinal before recording the intent.
+A shared name cannot merge two seals.
+When metadata lands first, `repair_link` compares the final visible page with the prior page at the metadata transition introducing the replacement.
+It reuses the publisher's coordinates and waits for regional follow.
+A foreign issuer, diverging chain or unavailable publisher leaves recovery outstanding.
+For P visible pages with M mismatches, the fresh page walk costs at most 64P links and repair rereads at most 64 metadata records per mismatch, including each record's overlay.
+Placement reads one name map per ring and one header per edit, retaining only the current map beyond the plan.
+
+`Reclamation::retire_erases` brackets the archived source reviews with fresh historical family walks.
+It retains the immutable winner and the selector when a new member lacks discharge.
+A cleared member needs its own completed clear claim even if a restored sibling has the same coverage.
+For D discharges the collector groups D entries and folds each source twice, retaining one source at a time.
+Claim lookup may scan every pass per member.
+A later registration after the last observation still requires writer-side fencing or independent custody.
+The archive cannot be extended by a retry.
+
+The separate gated `ReplicaSettlement::for_erase` reopens the two registration namespaces around settlement and checks the freeze again.
+For N registrations the two reads retain O(N) bodies plus their suffix bytes, with O(N log N) map operations and one settlement per distinct physical bucket.
+Matching reads cannot detect two identical omissions or replace a working shipment fence.
+Neither the ordinary recovery-medium line nor local Logkeeper cleanup authorizes disposal of an independent regional installation.
+
 ## Failure during physical erasure
 
 The hosted pass samples the masking mark before listing entry keys between equal retirement frontiers.

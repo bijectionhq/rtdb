@@ -1954,6 +1954,42 @@ mod erase_retirement {
         historical
     }
 
+    async fn record_child_clear(cell: &Fixture, position: u64, lower: i64) {
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position);
+        let (keys, writer) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        let records = EraseProgressRecords::new(&writer, DOMAIN);
+        let digest = EraseProgressRecords::new(&cell.store, DOMAIN).evidence(DATABASE, position).await.unwrap().keyrings_digest();
+        for fact in [
+            EraseProgress::Covered { db: CHILD.into_bytes(), through: 1 },
+            EraseProgress::RewriteClaimed {
+                pass: [6; 16], owners: BTreeSet::new(), clear: [CHILD.into_bytes()].into(),
+                retired: BTreeSet::new(), staged: BTreeSet::new(),
+            },
+            EraseProgress::Swept { pass: [6; 16], patched: 0, punctured: 0, sketch_pages: 0, index_sections: 0, lost: false },
+            EraseProgress::FramesDestroyed { db: CHILD.into_bytes(), through: 1, at_micros: 30 },
+            EraseProgress::ImagesRetired { db: CHILD.into_bytes(), through: 1, inventory: [9; 32], keyrings: digest, lower, at_micros: lower + 1 },
+        ] {
+            records.write(DATABASE, position, &fact).await.unwrap();
+        }
+        keys.publish().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_late_fork_outside_the_published_receipt_keeps_the_selector() {
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let archive = cell.erasure.purge_archive().unwrap();
+        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.publish(DATABASE, 8, &entry).await.unwrap();
+        record_child_clear(&cell, 8, 25).await;
+        lineage::record_child(&cell.store, DATABASE, Uuid::from_u128(110), lineage::Birth::fork(1, None, None), None).await.unwrap();
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        assert_eq!(Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+    }
+
     #[tokio::test]
     async fn a_missing_entry_needs_the_issuers_own_settled_disposal() {
         let (cell, _, _) = retirement_fixture();
@@ -2399,6 +2435,7 @@ mod erase_retirement {
         CollectionRecords::new(&cell.store).write_final_retirement(
             &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, []).unwrap(),
         ).await.unwrap();
+        record_child_clear(&cell, position, until + 1).await;
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
         assert_eq!(crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE))
             .resume_archive(DATABASE, position, 0).await.unwrap(), crate::ArchiveVisit::Done);
@@ -2430,6 +2467,8 @@ mod erase_retirement {
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
 
         cell.world.lock().unwrap().set_time(EXPIRED);
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
+        record_child_clear(&cell, position, 25).await;
         assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().deleted, 1);
         let frontier = retirement::admission_frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap();
         assert_eq!(frontier.record.through, position);

@@ -377,6 +377,7 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
         head: HeadIdentity,
         erase: ErasureAddress,
         frozen: bool,
+        late: Mutex<Option<(RegionalCustody, CertificateBody)>>,
         settled: BucketSettlement,
         second: Option<Bucket>,
     }
@@ -389,6 +390,10 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
         }
 
         async fn bucket_settlement(&self, bucket: &Bucket) -> Result<BucketSettlement> {
+            let late = self.late.lock().take();
+            if let Some((custody, body)) = late {
+                custody.register_shipment(&body, "p/late").await?;
+            }
             let mut answer = self.settled.clone();
             if self.second.as_ref() == Some(bucket) {
                 answer.bucket = bucket.clone();
@@ -419,7 +424,7 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
         escrow: Generation { database, number: 3 },
     };
     let mut shipments = Shipments {
-        head: start.identity(), erase, frozen: false, second: None,
+        head: start.identity(), erase, frozen: false, second: None, late: Mutex::new(None),
         settled: BucketSettlement {
             bucket: bucket.clone(), regional: [RegionalSettlement::TombstoneAndIssuedMaterialSettled; 2],
             escrow_irreversibly_expired: true, other_issued_material_settled: true,
@@ -449,6 +454,8 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     shipments.settled.bucket.escrow.number += 1;
     assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
     shipments.settled.bucket = bucket;
+    *shipments.late.lock() = Some((east_only, body.clone()));
+    assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Pending);
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Settled);
     body.bucket.epoch = NonZeroU64::new(2).unwrap();
     body.bucket.regional_keys[0].generation.number = 4;

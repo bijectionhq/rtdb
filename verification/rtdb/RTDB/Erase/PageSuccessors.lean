@@ -202,6 +202,54 @@ theorem timeout_cannot_gain_credit_from_later_replies
     | inStep => simp [confirmedPrefix, ih]
     | unknown | refused => simp [confirmedPrefix]
 
+/-- A repair projects one changing metadata edge, before later links
+    carrying the same overlay. The origin names the domain, issuer and erase
+    position recovered independently from the metadata and page locators. -/
+structure Origin where
+  domain : Nat
+  issuer : Nat
+  position : Nat
+  deriving DecidableEq
+
+def repair (issuer : Nat) (metadata page : Origin) (prior actual : Option Leaf)
+    (target : Leaf) (next : Option Leaf) : Option Link :=
+  if metadata = page ∧ metadata.issuer = issuer ∧ prior = actual ∧ next = none then
+    some ⟨metadata.issuer, target⟩
+  else none
+
+theorem repair_requires_original_edge {issuer : Nat} {metadata page : Origin}
+    {prior actual next : Option Leaf} {target : Leaf} {link : Link}
+    (sent : repair issuer metadata page prior actual target next = some link) :
+    metadata = page ∧ page.issuer = issuer ∧ prior = actual ∧ next = none ∧
+      link = ⟨page.issuer, target⟩ := by
+  unfold repair at sent
+  split at sent
+  · rename_i h
+    obtain ⟨rfl, same, edge, terminal⟩ := h
+    exact ⟨rfl, same, edge, terminal, (Option.some.inj sent).symm⟩
+  · contradiction
+
+theorem repair_and_retirement {issuer : Nat} {metadata page : Origin}
+    {prior actual next : Option Leaf} {target : Leaf} {p : Publisher}
+    {publishers : List Publisher} {replies : List SwapReply} {readback : Leaf → Option Nat}
+    (edge : repair issuer metadata page prior actual target next = some p.addition)
+    (scheduled : p ∈ publishers)
+    (ready : retirementReady readback publishers (confirmedPrefix replies) = true) :
+    metadata = page ∧ prior = actual ∧ readback target = some p.record ∧
+      ∃ state, (p.ring, state) ∈ confirmedPrefix replies ∧ (⟨issuer, target⟩ : Link) ∈ state.links := by
+  obtain ⟨same, owner, previous, _, link⟩ := repair_requires_original_edge edge
+  obtain ⟨read, state, reply, installed, _⟩ := (retirement_requires_every_publication ready).2 p scheduled
+  rw [link] at read installed
+  rw [owner] at installed
+  exact ⟨same, previous, read, state, reply, installed⟩
+
+theorem wrong_predecessor_cannot_repair :
+    let origin : Origin := ⟨1, 2, 7⟩
+    repair 2 origin origin none none ⟨5, 0⟩ none = some ⟨2, ⟨5, 0⟩⟩ ∧
+    repair 3 origin origin none none ⟨5, 0⟩ none = none ∧
+    repair 2 origin ⟨1, 2, 8⟩ none none ⟨5, 0⟩ none = none ∧
+    repair 2 origin origin none (some ⟨4, 0⟩) ⟨5, 0⟩ none = none := by decide
+
 private def peer (ring : Nat) : Publisher :=
   ⟨ring, ⟨[], false⟩, [], ⟨1, ⟨ring, 0⟩⟩, true, ring⟩
 
