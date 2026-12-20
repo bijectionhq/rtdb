@@ -313,6 +313,13 @@ impl HostedCell {
         Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
     }
 
+    /// Run the same held-answer traversal with the domain collector's authority.
+    pub async fn purge_held_answers(&self, db: Uuid, reaches: impl Fn(&[u8]) -> Result<bool>) -> Result<()> {
+        let storage = self.collection.erasure(self.logs.storage());
+        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.store().ephemeral_custody(), db)
+            .purge_matching(self.store(), storage.object_retirement(), reaches).await
+    }
+
     /// The erasure incidents recorded since the last call, taken.
     pub fn take_incidents(&self) -> Vec<rtdb_observe::Incident> {
         self.incidents.take()

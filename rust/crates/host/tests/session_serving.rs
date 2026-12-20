@@ -4811,3 +4811,65 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
     let whole = read(ValidSelect::All).await.expect_err("a whole-history read of the row exceeds one row window");
     assert!(whole.contains(rtdb_value::errors::ROW_PAGE_UNBOUNDED.name), "{whole}");
 }
+
+#[test]
+fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
+    use logkeeper_contract::effects::WallTime;
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+    use rtdb_typed::{query::Shape, submit::Evidence};
+
+    let runtime = DeterministicEffects::with_epoch(Seed(29), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
+    let effects = runtime.effects();
+    runtime.block_on(async move {
+        let cell = HostedCell::simulated(Arc::new(|| Timestamp(100)), &effects, 64 << 20, None);
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let receipt = submit_typed!(&writer, epoch, 1, vec![notes_definition(), note_write(b"k", Some("visible"))]);
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+        let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+        let scope = ReaderScope::Unrestricted;
+        let capture = || driver.adapter_read(
+            vec![notes_query(Shape::Count)], None, AdapterReadEvidence::None, &scope, &cancel, false,
+        );
+        let tokens = driver.read_tokens();
+        let (first, _) = capture().await.unwrap();
+        assert_eq!(first.answers[0].answer, rtdb_typed::query::Answer::Count(1));
+        let sealed = first.hold_answer(&tokens, first.recorded_answers[0].as_ref().unwrap()).await.unwrap();
+        let (late, _) = capture().await.unwrap();
+        assert_eq!(late.cut, first.cut);
+        let head = driver.adapter_witness_head().await.unwrap();
+        let mut charge = cell.memory.reserve(0).unwrap();
+        let (live, _) = tokens.open_held_answer_witness(
+            &sealed.sealed, Some(&sealed.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        ).await.unwrap();
+        assert_eq!(live.cut(), first.recorded_answers[0].as_ref().unwrap().witness().cut());
+
+        let judged = AtomicI64::new(0);
+        cell.purge_held_answers(id, |body| {
+            assert!(rtdb_typed::recorded_answer::RecordedAnswer::is_recorded_body(body));
+            judged.fetch_add(1, Ordering::SeqCst);
+            Ok(true)
+        }).await.unwrap();
+        assert_eq!(judged.load(Ordering::SeqCst), 1);
+        let stale = late.hold_answer(&tokens, late.recorded_answers[0].as_ref().unwrap()).await.unwrap_err();
+        assert_eq!(stale.code, AnswerReadToken::invalid().code);
+        let missing = tokens.open_held_answer_witness(
+            &sealed.sealed, Some(&sealed.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        ).await.err().expect("a late producer must not repopulate the retired answer");
+        assert_eq!(missing.code, AnswerReadToken::invalid().code);
+
+        let (fresh, _) = capture().await.unwrap();
+        assert_eq!(fresh.cut, first.cut);
+        fresh.hold_answer(&tokens, fresh.recorded_answers[0].as_ref().unwrap()).await.unwrap();
+        cell.purge_held_answers(id, |_| {
+            judged.fetch_add(1, Ordering::SeqCst);
+            Ok(true)
+        }).await.unwrap();
+        assert_eq!(judged.load(Ordering::SeqCst), 2);
+    });
+}
