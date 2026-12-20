@@ -1352,9 +1352,9 @@ impl WriteCall {
     /// The erasure id names the batch that recorded the erase, and the lifecycle port reads whether its erase job
     /// covered it.
     async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
-        let position = request.position.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
+        let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
         let state = self.lifecycle()
-            .erase_status(position.0, &self.cancellation).await
+            .erase_status(position.0, ordinal, &self.cancellation).await
             .map_err(|error| match error.category() {
                 rtdb_value::error::AnomalyCategory::NotFound => Reason::NoDecision(proto::Empty {}),
                 _ => refusal_of(&error),
@@ -1377,7 +1377,7 @@ impl WriteCall {
             }
             rtdb_typed::purge::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
                 let mut receipt = typed_wire::purge::to_wire(&rtdb_typed::purge::PurgeOutcome {
-                    erasure: request.erasure, erased, observed, target, erase_by, evidence,
+                    erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, observed, target, erase_by, evidence,
                 });
                 self.seal_receipt(&mut receipt)?;
                 if receipt.retired.is_some() {

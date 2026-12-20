@@ -16,6 +16,7 @@ const PURGE_ARCHIVE: Code = Code::new("rtdb.erasure/purge-archive", Kind::Fault(
 /// The immutable facts authenticated by a pool signer when the archived receipt is served.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArchivedPurge {
+    pub erase_ordinals: std::collections::BTreeSet<u32>,
     pub erased: TimedCut,
     pub observed: Timestamp,
     pub target: Timestamp,
@@ -132,7 +133,7 @@ mod tests {
         let database = DatabaseId::from_uuid(issuer);
         let erased = TimedCut { basis: Cut::new(database.0, position), system_time: Timestamp(10) };
         ArchivedPurge {
-            erased,
+            erase_ordinals: [2, 7].into(), erased,
             observed: Timestamp(90), target: Timestamp(100), erase_by: Timestamp(200),
             evidence: PurgeEvidence {
                 surfaces: StoreSurface::BASE.into_iter().map(|surface| if surface == StoreSurface::Log {

@@ -559,6 +559,49 @@ theorem equal_count_omits_sibling_ordinal :
     history.length = report.length ∧ admit history report = false ∧
       admit history [(9, 8), (9, 7)] = true := by decide
 
+/-- The selected batch's operation census survives the create-only archive CAS.
+    A proposal does not serve a retired receipt. -/
+inductive Archive where
+  | prepared (ordinals : List Nat)
+  | published (ordinals : List Nat)
+
+def publish : Archive → Archive
+  | .prepared ids | .published ids => .published ids
+
+def retiredStatus (ordinal : Nat) : Archive → Bool
+  | .prepared _ => false
+  | .published ids => decide (ordinal ∈ ids)
+
+/-- A losing publisher can use the installed body only if the ledger comparison succeeds.
+    All future status queries, including an unrecorded sibling, then agree with the live selector. -/
+def retire (ledger : List Nat) : Archive → Option Archive
+  | .prepared _ => none
+  | .published ids => if ledger = ids then some (.published ids) else none
+
+theorem retirement_preserves_queries {ledger : List Nat} {winner kept : Archive}
+    (removed : retire ledger winner = some kept) (ordinal : Nat) :
+    retiredStatus ordinal kept = decide (ordinal ∈ ledger) := by
+  cases winner with
+  | prepared => simp [retire] at removed
+  | published ids =>
+    simp only [retire] at removed
+    split at removed
+    · rename_i same
+      have kept_eq := Option.some.inj removed
+      subst kept
+      simp [retiredStatus, same]
+    · contradiction
+
+theorem interrupted_archive_retry (ids : List Nat) (ordinal : Nat) :
+    retiredStatus ordinal (.prepared ids) = false ∧
+    ∀ disk ∈ [Archive.prepared ids, Archive.published ids],
+      retire ids (publish disk) = some (.published ids) ∧
+      retiredStatus ordinal (publish disk) = decide (ordinal ∈ ids) := by
+  refine ⟨rfl, ?_⟩
+  intro disk possible
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at possible
+  rcases possible with rfl | rfl <;> simp [publish, retire, retiredStatus]
+
 end Inventory
 
 end RTDB.Erase.Receipts

@@ -3281,6 +3281,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
             }
             other => panic!("an erase is pending until its erase job covers it: {other:?}"),
         }
+        let sibling = Bytes::copy_from_slice(&rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(erased_at), 1));
+        assert!(matches!(status(&mut client, &sibling).await,
+            erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. })));
         let no_erase = Bytes::copy_from_slice(&rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(written), 0));
         match status(&mut client, &no_erase).await {
             erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. }) => {}
@@ -3308,6 +3311,8 @@ use rtdb_adapter_server::data::service::DataRoutes;
             }
             other => panic!("the erase job covered the erase: {other:?}"),
         }
+        assert!(matches!(status(&mut client, &sibling).await,
+            erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. })));
         for at in [Some(written), None] {
             assert_eq!(count(&mut client, at).await, 1, "the purge keeps the kept unit's row at {at:?}");
         }

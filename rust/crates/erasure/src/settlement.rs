@@ -59,7 +59,7 @@ impl<'a> ErasureRecords<'a> {
     }
 
     /// The archived purged state of the erase at `position`, once retirement has collected its ledger entry.
-    pub async fn retired(&self, position: u64) -> Result<Option<ErasureState>> {
+    pub async fn retired(&self, position: u64) -> Result<Option<(ErasureState, BTreeSet<u32>)>> {
         let Some(retired) = retirement::at(self.store, self.domain, self.issuer, position).await? else {
             return Ok(None);
         };
@@ -67,9 +67,9 @@ impl<'a> ErasureRecords<'a> {
         let archived = archive.read(self.issuer, position).await?.ok_or_else(retirement::erase_retired)?;
         let mut evidence = archived.evidence;
         evidence.retired = Some(Retirement { floor: retired.floor, digest: retired.digest });
-        Ok(Some(ErasureState::Purged {
+        Ok(Some((ErasureState::Purged {
             erased: archived.erased, observed: archived.observed, target: archived.target, erase_by: archived.erase_by, evidence,
-        }))
+        }, archived.erase_ordinals)))
     }
 
     /// Whether the purge receipt of the erase at `position` landed (SHARD-v2 §2, R1): the same settlement [`Self::state`]
@@ -148,12 +148,12 @@ impl<'a> ErasureRecords<'a> {
 
     /// Either the armed worker or this caller can complete publication of the exact proposal.
     pub async fn archive_settled(
-        &self, position: u64, state: &ErasureState, arm: impl Future<Output = Result<()>>,
+        &self, position: u64, committed: &CommittedErase, state: &ErasureState, arm: impl Future<Output = Result<()>>,
     ) -> Result<bool> {
         let (ErasureState::Purged { erased, observed, target, erase_by, evidence }, Some(archive)) = (state, self.purge_archive()) else {
             return Ok(false);
         };
-        let receipt = ArchivedPurge { erased: *erased, observed: *observed, target: *target, erase_by: *erase_by, evidence: evidence.clone() };
+        let receipt = ArchivedPurge { erase_ordinals: committed.entry().erase_ordinals.clone(), erased: *erased, observed: *observed, target: *target, erase_by: *erase_by, evidence: evidence.clone() };
         if !receipt.is_settled() {
             return Ok(false);
         }

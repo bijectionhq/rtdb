@@ -1766,6 +1766,7 @@ mod erase_retirement {
 
     async fn publish_erase(ledger: &EraseLedger, writer: &UnitStore, position: u64, units: &[[u8; 32]], generations: PurgedGenerations) {
         ledger.write_with_kept_totals(writer, OwedEntry {
+            erase_ordinals: Default::default(),
             position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[], units, resolves: &[],
             scope: SCOPE.to_vec(), inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }, BTreeSet::new(), generations, None).await.unwrap();
@@ -1783,7 +1784,7 @@ mod erase_retirement {
         let erased = TimedCut { basis: Cut::new(issuer.0, position), system_time: entry.t_e };
         let databases: Vec<_> = members.keys().copied().collect();
         ArchivedPurge {
-            erased,
+            erase_ordinals: entry.erase_ordinals.clone(), erased,
             observed: Timestamp(30), target: Timestamp(90), erase_by: entry.erase_by,
             evidence: PurgeEvidence {
                 surfaces: StoreSurface::BASE.into_iter().chain([StoreSurface::Replica]).map(|surface| if surface == StoreSurface::Log {

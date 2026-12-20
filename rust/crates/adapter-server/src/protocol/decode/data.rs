@@ -373,8 +373,7 @@ impl TryFrom<&proto::HandoffRequest> for DecodedHandoff {
 
 pub struct DecodedEraseStatus {
     pub database: DatabaseId,
-    pub erasure: [u8; 16],
-    pub position: Option<Version>,
+    pub operation: Option<(Version, u32)>,
 }
 
 impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
@@ -384,8 +383,7 @@ impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
         let database = database(&request.database_id)?;
         let erasure = request.erasure.as_ref().try_into()
             .map_err(|_| invalid_request_status("an erasure id is 16 bytes"))?;
-        let position = rtdb_typed::submit::erasure_of(erasure).map(|(position, _)| position);
-        Ok(Self { database, erasure, position })
+        Ok(Self { database, operation: rtdb_typed::submit::erasure_of(erasure) })
     }
 }
 
@@ -1105,11 +1103,10 @@ mod tests {
         };
         let decoded = DecodedEraseStatus::try_from(&request).unwrap();
         assert_eq!(decoded.database, DatabaseId([6; 16]));
-        assert_eq!(decoded.erasure, erasure);
-        assert_eq!(decoded.position, Some(Version(12)));
+        assert_eq!(decoded.operation, Some((Version(12), 7)));
 
         request.erasure = Bytes::from_static(&[0; 16]);
-        assert_eq!(DecodedEraseStatus::try_from(&request).unwrap().position, None);
+        assert_eq!(DecodedEraseStatus::try_from(&request).unwrap().operation, None);
         request.erasure = Bytes::from_static(&[0; 15]);
         assert!(DecodedEraseStatus::try_from(&request).is_err());
     }

@@ -241,6 +241,7 @@ fn settled_mask(
     issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge,
 ) -> Option<[u8; 32]> {
     if archive.erased.basis.database_id() != *issuer.as_bytes() || archive.erased.basis.position() != position
+        || archive.erase_ordinals != entry.erase_ordinals
         || archive.erased.system_time != entry.t_e || archive.erase_by != entry.erase_by || !archive.is_settled()
     {
         return None;
@@ -349,14 +350,14 @@ mod tests {
     fn archived(issuer: Uuid, position: u64) -> (Entry, ArchivedPurge) {
         let database = DatabaseId::from_uuid(issuer);
         let entry = Entry {
-            tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0],
+            erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0],
             inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
             purged_generations: Default::default(), kept_totals: BTreeSet::new(),
             custody_edep: None,
         };
         let erased = TimedCut { basis: Cut::new(database.0, position), system_time: entry.t_e };
         let receipt = ArchivedPurge {
-            erased,
+            erase_ordinals: entry.erase_ordinals.clone(), erased,
             observed: Timestamp(20), target: Timestamp(40), erase_by: entry.erase_by,
             evidence: PurgeEvidence {
                 surfaces: StoreSurface::BASE.into_iter().map(|surface| if surface == StoreSurface::Log {
@@ -386,6 +387,9 @@ mod tests {
         archive.evidence.family_mask_digest = Some(digest);
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), Some(digest));
         assert_eq!(settled_mask(issuer, 9, &entry, &subjects, &archive), None);
+        archive.erase_ordinals = [2, 8].into();
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
+        archive.erase_ordinals = entry.erase_ordinals.clone();
         archive.evidence.surfaces[0].state = SurfaceState::Pending;
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
         archive.evidence.surfaces[0].state = SurfaceState::Punctured;

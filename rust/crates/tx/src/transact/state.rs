@@ -2234,7 +2234,14 @@ fn taints(
         })
     }).collect()));
     let owed = owed.map(|notice| -> Result<_> {
-        Ok(notice.with_purged_generations(tx.purged_generations()?).with_custody_edep(tx.custody_edep()))
+        let mut ordinals = BTreeSet::new();
+        if let Some(rtdb_typed::submit::Evidence::Applied { erasures, .. }) = &tx.receipt.adapter {
+            for id in erasures {
+                let (batch, ordinal) = rtdb_typed::submit::erasure_of(*id).ok_or_else(invalid_record)?;
+                if batch != at || !ordinals.insert(ordinal) { return Err(invalid_record()); }
+            }
+        }
+        Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(tx.purged_generations()?).with_custody_edep(tx.custody_edep()))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }

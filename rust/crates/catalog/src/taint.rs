@@ -36,9 +36,17 @@ pub struct OwedNotice {
     kept_totals: BTreeSet<KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     custody_edep: Option<u64>,
+    erase_ordinals: BTreeSet<u32>,
 }
 
 impl OwedNotice {
+    pub fn erase_ordinals(&self) -> &BTreeSet<u32> { &self.erase_ordinals }
+
+    pub fn with_erase_ordinals(mut self, ordinals: BTreeSet<u32>) -> Self {
+        self.erase_ordinals = ordinals;
+        self
+    }
+
     pub fn at(&self) -> Version { self.at }
     pub fn t_e(&self) -> Timestamp { self.t_e }
     pub fn erased(&self) -> &[(TableRef, Iid, u64)] { &self.erased }
@@ -80,7 +88,7 @@ impl OwedNotice {
     }
 
     fn empty(at: Version, t_e: Timestamp) -> Self {
-        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None }
+        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new() }
     }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed

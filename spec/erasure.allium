@@ -950,6 +950,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Clean audit reuse is scoped by source line, shared prefix, receipt ordering boundary, table, object and read role.
 -- Image retirement commits to retained catalog owner, position and digest, claim names, superseded objects and listed census pages for the reviewed member.
 -- The receipt includes verified image, frame, disposal, claim and router records under their originating erase positions, including later attributed jobs.
+-- The applied branch supplies the exact set of typed erase operation ordinals, independent of subject event ordinals.
+-- The ledger and its create-only archive preserve that set across replay and retirement.
+-- EraseStatus refuses NoDecision for an absent sibling ordinal before returning pending status or signing a receipt.
+-- Physical work shared by a batch discharges only the erase operations actually recorded there.
 -- The per-surface digests bind the issuer and exact erase cut.
 -- The durable receipt includes each member's rewrite or clear claim, settled disposal end or audited coverage watermark and each issuer position whose keyrings settled in both regions.
 -- The issuer arms Home router retirement for a recorded erase naming router models.

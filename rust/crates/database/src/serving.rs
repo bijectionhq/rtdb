@@ -632,8 +632,8 @@ impl AdapterLifecyclePort<'_> {
 
     /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
     /// The held-copy count is read from the erase's own batch.
-    pub async fn erase_status(&self, position: u64, cancellation: &CancellationToken) -> Result<rtdb_typed::purge::ErasureState> {
-        self.0.erase_status(position, cancellation).await
+    pub async fn erase_status(&self, position: u64, ordinal: u32, cancellation: &CancellationToken) -> Result<rtdb_typed::purge::ErasureState> {
+        self.0.erase_status(position, ordinal, cancellation).await
     }
 }
 
@@ -2045,14 +2045,14 @@ impl HostedDatabase {
         self.serve(async { self.handle.raise_floor(requested).await }).await
     }
 
-    async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<rtdb_typed::purge::ErasureState> {
+    async fn erase_status(&self, position: u64, ordinal: u32, _cancellation: &CancellationToken) -> Result<rtdb_typed::purge::ErasureState> {
         self.serve(async {
             let head = self.current_head().await?;
             let current = head.cut();
             if position == 0 || position > current.basis.position() {
                 return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
             }
-            if let Some(retired) = self.handle.retired_erase_status(position).await? {
+            if let Some(retired) = self.handle.recorded_erase(position, ordinal).await? {
                 return Ok(retired);
             }
             let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);

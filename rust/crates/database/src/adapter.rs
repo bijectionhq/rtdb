@@ -22,8 +22,21 @@ fn erasure_records(site: &rtdb_writer::EraseSite) -> ErasureRecords<'_> {
 }
 
 impl DatabaseHandle {
-    pub(crate) async fn retired_erase_status(&self, position: u64) -> Result<Option<rtdb_typed::purge::ErasureState>> {
-        erasure_records(&self.writes.erase_site().await?).retired(position).await
+    /// Only a recorded typed operation may be signed. The immutable archive replaces the ledger at retirement.
+    pub(crate) async fn recorded_erase(&self, position: u64, ordinal: u32) -> Result<Option<rtdb_typed::purge::ErasureState>> {
+        let site = self.writes.erase_site().await?;
+        let records = erasure_records(&site);
+        let missing = || Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this operation ordinal");
+        match records.committed(position).await {
+            Ok(Some(erase)) if erase.entry().erase_ordinals.contains(&ordinal) => Ok(None),
+            Ok(_) => Err(missing()),
+            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
+                let (state, ordinals) = records.retired(position).await?.ok_or(error)?;
+                if !ordinals.contains(&ordinal) { return Err(missing()); }
+                Ok(Some(state))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub async fn adapter_writer(&self) -> Result<AdapterWriter> {
@@ -173,12 +186,12 @@ impl DatabaseHandle {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
         let position = erased.position();
-        if let Some(retired) = records.retired(position).await? {
+        if let Some((retired, _)) = records.retired(position).await? {
             return Ok(retired);
         }
         match Self::live_erase_status(&site, &records, erased, head, held).await {
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
-                records.retired(position).await?.ok_or(error)
+                records.retired(position).await?.map(|(state, _)| state).ok_or(error)
             }
             outcome => outcome,
         }
@@ -195,7 +208,7 @@ impl DatabaseHandle {
         let position = erased.position();
         let Some(dues) = site.erase_dues() else { return Ok(state) };
         let review = rtdb_writer::due::AfterErase::review_archive(site.database, position);
-        if records.archive_settled(position, &state, dues.arm_after_erase(site.database, review)).await? {
+        if records.archive_settled(position, &committed, &state, dues.arm_after_erase(site.database, review)).await? {
             // Ordered ledger removal has its own invitation, independent of exact review.
             dues.arm_erase_collection(site.database).await?;
             return records.state(erased, &committed, held, |time| head.pins_before(time)).await;
