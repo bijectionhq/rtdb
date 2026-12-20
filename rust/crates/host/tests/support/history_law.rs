@@ -347,15 +347,30 @@ impl History<'_> {
 
     /// `HostHistory.exactCuts` through `HostHistory.cutAnswered`.
     pub fn exact_cuts(&self) -> Verdict {
+        // Index only this audit's independent history. Repeated observations of a cut still
+        // get separate comparisons, including multiplicity, across all earlier phases.
+        let mut cuts: BTreeMap<i64, Vec<&Row>> =
+            self.reads.iter().filter_map(|read| read.cut.map(|cut| (cut, Vec::new()))).collect();
+        let mut rows = BTreeSet::new();
+        for version in self.versions {
+            rows.insert(&version.row);
+            for (&cut, expected) in cuts.range_mut(version.from..) {
+                if !version.open_at(cut) {
+                    break;
+                }
+                expected.push(&version.row);
+            }
+        }
+        for expected in cuts.values_mut() {
+            expected.sort_unstable();
+        }
         for read in &self.reads {
             match read.cut {
                 Some(cut) => {
-                    let mut expected: Vec<Row> =
-                        self.versions.iter().filter(|v| v.open_at(cut)).map(|v| v.row.clone()).collect();
-                    expected.sort();
-                    let mut answered = read.rows.to_vec();
-                    answered.sort();
-                    if answered != expected {
+                    let expected = &cuts[&cut];
+                    let mut answered: Vec<_> = read.rows.iter().collect();
+                    answered.sort_unstable();
+                    if &answered != expected {
                         return violated(
                             Clause::ExactCuts,
                             format!("read {} at {cut} answered {answered:?}, the history holds {expected:?}", read.label),
@@ -364,7 +379,7 @@ impl History<'_> {
                 }
                 None => {
                     for row in read.rows {
-                        if !self.versions.iter().any(|v| &v.row == row) && !self.touched_by_erase(row.id) {
+                        if !rows.contains(row) && !self.touched_by_erase(row.id) {
                             return violated(
                                 Clause::ExactCuts,
                                 format!("read {} answered {row:?}, which is no version of the history", read.label),

@@ -1550,6 +1550,31 @@ fn consecutive_erases_on_same_keyring_at_unchanged_keeper_clock_advance_swap_gen
 }
 
 #[test]
+fn exact_cuts_checks_repeated_observations_and_exclusive_ends() {
+    use history_law::{Clause, History, Read};
+
+    let row = Row { id: 1, val: "v".into(), n: 1 };
+    let versions = [Version { row: row.clone(), from: 4, to: Some(7) }];
+    let one = std::slice::from_ref(&row);
+    let mut history = History {
+        attempts: &[],
+        versions: &versions,
+        reads: vec![
+            Read { label: "live", cut: None, rows: one },
+            Read { label: "before", cut: Some(3), rows: &[] },
+            Read { label: "start", cut: Some(4), rows: one },
+            Read { label: "end", cut: Some(7), rows: &[] },
+        ],
+        balances: vec![],
+        opening_total: 0,
+    };
+    history.exact_cuts().unwrap();
+    let duplicates = [row.clone(), row.clone()];
+    history.reads.push(Read { label: "again", cut: Some(4), rows: &duplicates });
+    assert_eq!(history.exact_cuts().unwrap_err().clause, Clause::ExactCuts);
+}
+
+#[test]
 fn pinned_wave1_to_3_regression_seeds() {
     // Historical failing seeds from DST Waves 1–4 that uncovered real RTDB bugs.
     for seed in [1u64, 24, 56, 70, 84, 89, 93, 285, 401, 1818] {
