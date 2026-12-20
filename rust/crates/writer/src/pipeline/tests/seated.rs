@@ -5749,12 +5749,19 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     assert_eq!(super::visible_docs(&w4).await, 3, "covered-root recovery serves without blocking on purged S2");
     assert!(log.holds_key(s1.id), "K_{{S1}} stays live until an active drop pass runs");
 
+    let reopened = CollectionRecords::new(cell.store.as_ref());
+    let residual = Uuid::from_u128(s1.id.0);
+    assert!(!reopened.retired_key_leases(DATABASE).await.unwrap().pending_segments.contains(&residual));
     w4.options.due_reporter = None;
     let refused = w4.flush_writer().drop_covered_segments(w4_epoch).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::FLUSH);
-    let reopened = CollectionRecords::new(cell.store.as_ref());
+    // Observe the writer's durable registration before any repair can run.
+    // The failed arm follows the verified walk, but precedes primary deletion.
+    let interrupted = reopened.retired_key_leases(DATABASE).await.unwrap();
+    assert_eq!(interrupted.pending_segments.as_slice(), &[residual]);
+    assert!(log.holds_key(s1.id));
     reopened.recover_segment_leases(&handle).await.unwrap();
-    assert!(reopened.retired_key_leases(DATABASE).await.unwrap().pending_segments.contains(&Uuid::from_u128(s1.id.0)));
+    assert_eq!(reopened.retired_key_leases(DATABASE).await.unwrap().pending_segments.as_slice(), &[residual]);
     assert!(log.holds_key(s1.id));
 
     // Negative control 2 (stale writer ownership): w5 takes over S5 (also deferring its empty
@@ -5803,11 +5810,17 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
         "purged S2 settles with begins_log=false, never fabricated true"
     );
     let key_leases = records.retired_key_leases(DATABASE).await.unwrap();
+    assert!(!key_leases.pending_segments.contains(&residual));
+    let keeper = rtdb_log::KeeperTime::new(&handle);
+    assert!(key_leases.holds_unbounded(keeper.witness().await.unwrap()));
     assert!(
         key_leases.entries.iter().any(|entry| entry.scope == rtdb_reclaim_ledger::collection::LeaseScope::Unbounded),
         "retiring unjournalled K_{{S1}} records an Unbounded L_KEY lease deadline"
     );
     log.set_time(1_000_000_000);
+    let after = keeper.witness().await.unwrap();
+    assert!(interrupted.holds_unbounded(after));
+    assert!(!key_leases.holds_unbounded(after));
     let far_now = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
     let frontier = rtdb_reclaim_ledger::collection::segment_collection_frontier(
         Lsn(0),

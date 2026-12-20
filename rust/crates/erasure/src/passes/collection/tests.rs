@@ -2029,16 +2029,54 @@ mod erase_retirement {
         progress.write(DATABASE, 8, &EraseProgress::Covered { db: CHILD.into_bytes(), through: 4 }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(!records.purge_landed(8).await.unwrap());
+        let partial = records.state(erased, &committed, None, |_| 3).await.unwrap();
+        assert!(matches!(partial, ErasureState::Pending { .. }));
+        assert!(!records.archive_settled(8, &committed, &partial, async {
+            panic!("a covered child without disposal cannot arm publication")
+        }).await.unwrap());
+        let restart = || Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
         progress.write(DATABASE, 8, &EraseProgress::Disposed { db: CHILD.into_bytes(), end: 4 }).await.unwrap();
         keys.publish().await.unwrap();
         let state = records.state(erased, &committed, None, |time| { assert_eq!(time, ERASED); 3 }).await.unwrap();
-        let ErasureState::Purged { evidence, .. } = state else { panic!("settled child") };
+        let ErasureState::Purged { evidence, .. } = &state else { panic!("settled child") };
         let settlement = evidence.durable_settlement.as_ref().unwrap();
         assert_eq!(settlement.members[&DatabaseId::from_uuid(CHILD)], MemberDischarge::Disposed { at: 8, end: 4 });
         assert_eq!(settlement.key_shredded_positions, [8].into());
         let backup = evidence.surfaces.iter().find(|line| line.surface == StoreSurface::Backups).unwrap();
         assert_eq!((backup.deleted, backup.state, backup.settled), (3, SurfaceState::Punctured, Some(Timestamp(26))));
         assert!(records.purge_landed(8).await.unwrap());
+
+        // Cancel after prepare. A proposal alone cannot authorize selector removal.
+        let archive = cell.erasure.purge_archive().unwrap();
+        let (invite, delivery) = tokio::sync::oneshot::channel();
+        let (issuer, position) = tokio::select! {
+            result = records.archive_settled(8, &committed, &state, async move {
+                invite.send((DATABASE, 8)).unwrap();
+                std::future::pending().await
+            }) => panic!("publication escaped the arm cut: {result:?}"),
+            delivered = delivery => delivered.unwrap(),
+        };
+        assert!(archive.read(DATABASE, 8).await.unwrap().is_none());
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+        assert_eq!(records.committed(8).await.unwrap().unwrap().entry().scope(), SCOPE);
+
+        let collector = crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert_eq!(collector.resume_archive(issuer, position, 0).await.unwrap(), crate::ArchiveVisit::Reviewed);
+        let published = archive.read(DATABASE, 8).await.unwrap().unwrap();
+        assert_eq!(&published.evidence, evidence);
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
+        assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
+        assert_eq!(collector.resume_archive(DATABASE, 8, 1).await.unwrap(), crate::ArchiveVisit::Done);
+        assert_eq!(archive.read(DATABASE, 8).await.unwrap(), Some(published));
+        let (ErasureState::Purged { evidence: mut retained, .. }, _) = records.retired(8).await.unwrap().unwrap()
+            else { panic!("lost historical discharge") };
+        assert_eq!(retained.retired.take().unwrap().floor, 9);
+        assert_eq!(&retained, evidence);
+        assert!(lineage::descendants(&cell.store, DATABASE).await.unwrap().contains(&CHILD));
     }
 
     #[tokio::test]
