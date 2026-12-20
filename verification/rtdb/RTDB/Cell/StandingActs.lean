@@ -12,11 +12,9 @@ design-partner rulings C1a (2b351218a1) and C1b (a49d53c14d).
   suspended or ended database (`a_landed_releasing_seal_releases_the_tenancy`). A suspension that parks steps through
   `Suspending` to `Suspended`, whose service requires no idle seat, and the park's landing releases the seat
   (`a_landed_suspension_is_suspended_and_holds_no_seat`).
-- C1a: a resume retires through the suspension's writer epoch (never the head version), seats its successor at one
-  past the retired epochs under `Resuming`, and steps `CompleteResume` and commits `Serving` only once that seat has
-  landed (`a_resume_serves_only_after_its_successor_is_seated`), so its `CompleteResume` is never refused as retired,
-  whatever the head version (`a_resume_from_a_suspension_serves_above_its_writer_epoch`), and an equivocated or failed
-  seat never serves.
+- C1a: selection, seating and completion consume consecutive revisions.
+  The selected seat must also clear the retired floor.
+  A matching order can reopen the seat after a lost reply.
 
 Production correspondence (`shells/standing.json`, the `rust/crates/cell/src/lifecycle/acts.rs` rules):
 - `execute_seal_plan_locked`: `releases_tenancy` over `SealOp::{Park, End, DeclareLost}`, the cover report, `apply_seal`,
@@ -25,17 +23,13 @@ Production correspondence (`shells/standing.json`, the `rust/crates/cell/src/lif
   and `run_hygiene`, each propagating its error (`tenancyAfter`, `planResult`);
 - `LifecycleActs::suspend`: `BeginSuspend` then `CompleteSuspend` under one identity and cut, sealed by
   `SealOp::Park { next_standing: suspended }` (`suspendStanding`);
-- `LifecycleActs::resume`: the identity of a `Suspended` or `Resuming` service, `retire_through = identity.writer_epoch`,
-  `BeginResume { expected_head, retire_through }`, `successor_epoch = retired_through + 1`, `SealOp::Seat` under the
-  `Resuming` standing, the equivocation arm, then `CompleteResume { successor_epoch }` and
-  `SealOp::CommitStanding { expected_version: seated_version, next_standing: serving }` (`resume`, `afterBegin`,
-  `afterSeat`).
-The shell's mutants (release after the exact report or hygiene, retire through the head version, a successor from the
-head version, complete before the seat) are the `Controls` below.
-
-Modelling choices: a store call that errs is a fault flag; `apply_seal` answers `none` (an error), `Sealed.equivocated`
-or `Sealed.sealed version`. The seat's own epoch and the `Resuming` standing it carries are the act's, so the model
-records the successor and the seated version only. Heads and digests are naturals, as in `RTDB.Cell.Standing`.
+- `LifecycleActs::resume`: project the pending annex after BeginResume.
+  Order represents the authenticated key, fingerprint and retry bytes together.
+  A seat observation comes from the successful seal or the matching installed writer on retry.
+  The finish observation comes from the conditional completion or its retained annex.
+  Each observation pairs the seal revision with the writer epoch.
+  Faithful storage, the CAS predecessor check, writer placement and exact cut authentication remain shell obligations.
+  Naturals model representable revisions, with an explicit upper bound on completion.
 -/
 
 namespace RTDB.Cell.StandingActs
@@ -180,148 +174,96 @@ theorem a_landed_suspension_is_suspended_and_holds_no_seat (retired : Nat) (quar
 
 /-! ## Resume -/
 
-/-- The suspension identity `LifecycleActs::resume` reads: a suspended or resuming database's. -/
-def resumeIdentity : Service → Option SuspensionId
-  | .serving _ => none
-  | .suspending _ _ _ => none
-  | .suspended identity _ _ _ _ => some identity
-  | .resuming identity _ => some identity
-
-/-- How `LifecycleActs::resume` ends. -/
-inductive ResumeEnd where
-  /-- `rtdb.multi/standing-state`: not suspended, or `BeginResume` did not step into `Resuming`. -/
-  | refusedState
-  /-- `BeginResume` or `CompleteResume` refused. -/
-  | refused (refusal : LiveRefusal)
-  /-- `apply_seal` of the `Seat` erred. -/
-  | seatFailed
-  /-- The seat equivocated: quarantine recorded, no `Serving`. -/
-  | seatEquivocated
-  /-- `CommitStanding { expected_version: seated, next_standing }` after seating `successor`. -/
-  | serving (successor seated : Nat) (nextStanding : Standing)
-  deriving DecidableEq
-
-/-- After `BeginResume` stepped into `Resuming { retired_through: retired }`: seat `retired + 1`, and only once it has
-landed step `CompleteResume` and commit `Serving`. -/
-def afterSeat (identity : SuspensionId) (retired : Nat) (quarantine : Option Quarantine) : Option Sealed → ResumeEnd
-  | none => .seatFailed
-  | some .equivocated => .seatEquivocated
-  | some (.sealed seated) =>
-    match liveStep (.resuming identity retired) quarantine (.completeResume (retired + 1)) with
-    | .refused refusal => .refused refusal
-    | .ok nextStanding => .serving (retired + 1) seated nextStanding
-
-/-- `BeginResume`'s answer, read as the act reads it. -/
-def afterBegin (seat : Option Sealed) : Outcome LiveRefusal → ResumeEnd
-  | .ok (.live (.resuming identity retired) quarantine) => afterSeat identity retired quarantine seat
-  | .ok (.live (.serving _) _) => .refusedState
-  | .ok (.live (.suspending _ _ _) _) => .refusedState
-  | .ok (.live (.suspended _ _ _ _ _) _) => .refusedState
-  | .ok (.ended _) => .refusedState
-  | .refused refusal => .refused refusal
-
-/-- `LifecycleActs::resume`: retire through the suspension's writer epoch. -/
-def resume (service : Service) (quarantine : Option Quarantine) (expected : Expected) (seat : Option Sealed) :
-    ResumeEnd :=
-  match resumeIdentity service with
-  | none => .refusedState
-  | some identity => afterBegin seat (liveStep service quarantine (.beginResume expected identity.writerEpoch))
-
-theorem complete_above (identity : SuspensionId) (retired : Nat) (quarantine : Option Quarantine) :
-    liveStep (.resuming identity retired) quarantine (.completeResume (retired + 1)) =
-      .ok (.live (.serving retired) quarantine) := by
-  have above : ¬ (retired + 1 ≤ retired) := by omega
-  simp [liveStep, above]
-
-theorem afterSeat_sealed (identity : SuspensionId) (retired : Nat) (quarantine : Option Quarantine) (seated : Nat) :
-    afterSeat identity retired quarantine (some (.sealed seated)) =
-      .serving (retired + 1) seated (.live (.serving retired) quarantine) := by
-  simp [afterSeat, complete_above]
-
-theorem begin_from_suspended (identity : SuspensionId) (cut : Cut) (verified retired retireThrough : Nat) :
+/-- The selected parked revision already includes any floor-only advances.
+The parked position still has to be covered by the verified erase prefix. -/
+theorem begin_from_suspended (identity : SuspensionId) (cut : Cut) (verified retired : Nat) :
     liveStep (.suspended identity cut verified none retired) none
-        (.beginResume { position := cut.position, version := cut.version } retireThrough) =
-      .ok (.live (.resuming identity (max (max retired retireThrough) identity.writerEpoch)) none) := by
+        (.beginResume ⟨cut.position, cut.version⟩ identity.writerEpoch) =
+      .ok (.live (.resuming identity (max (max retired identity.writerEpoch) identity.writerEpoch)) none) := by
   simp [liveStep, mismatched]
 
-/-- After `BeginResume`, the act serves only once its seat landed, at one past the retired epochs, and commits the
-`Serving` standing `CompleteResume` stepped to. -/
-theorem afterSeat_serving {identity : SuspensionId} {retired : Nat} {quarantine : Option Quarantine}
-    {seat : Option Sealed} {successor seated : Nat} {nextStanding : Standing}
-    (h : afterSeat identity retired quarantine seat = .serving successor seated nextStanding) :
-    seat = some (.sealed seated) ∧ successor = retired + 1 ∧ nextStanding = .live (.serving retired) quarantine := by
-  cases seat with
-  | none => simp [afterSeat] at h
-  | some outcome =>
-    cases outcome with
-    | equivocated => simp [afterSeat] at h
-    | sealed v =>
-      rw [afterSeat_sealed] at h
-      cases h
-      exact ⟨rfl, rfl, rfl⟩
+structure Selection where
+  identity : SuspensionId
+  retired : Nat
+  cut : Cut
+  verified : Nat
+  order : Nat
+  successor : Nat
+  deriving DecidableEq
 
-/-- C1a: a resume commits `Serving` only after its successor's seat landed, with the version that seat sealed, at one
-past the epochs `Resuming` retired, and with the `Serving` standing `CompleteResume` stepped to. -/
-theorem a_resume_serves_only_after_its_successor_is_seated {service : Service} {quarantine : Option Quarantine}
-    {expected : Expected} {seat : Option Sealed} {successor seated : Nat} {nextStanding : Standing}
-    (h : resume service quarantine expected seat = .serving successor seated nextStanding) :
-    seat = some (.sealed seated) ∧ ∃ retired q, successor = retired + 1 ∧ nextStanding = .live (.serving retired) q := by
-  unfold resume at h
-  cases hid : resumeIdentity service with
-  | none => simp [hid] at h
-  | some identity =>
-    simp only [hid] at h
-    cases hb : liveStep service quarantine (.beginResume expected identity.writerEpoch) with
-    | refused refusal => simp [hb, afterBegin] at h
-    | ok standing =>
-      rw [hb] at h
-      cases standing with
-      | ended decision => simp [afterBegin] at h
-      | live service' q =>
-        cases service' with
-        | serving r => simp [afterBegin] at h
-        | suspending i c r => simp [afterBegin] at h
-        | suspended i c v n r => simp [afterBegin] at h
-        | resuming i r =>
-          simp only [afterBegin] at h
-          obtain ⟨landed, above, serving⟩ := afterSeat_serving h
-          exact ⟨landed, r, q, above, serving⟩
+/-- Only the success projection. Neither a missing observation nor equivocation
+supplies a landed seat. The same conditions apply after process replacement. -/
+def resume (s : Selection) (order : Nat) (seat finish : Option (Sealed × Nat)) : Option Standing :=
+  if order = s.order ∧ s.cut.position ≤ s.verified ∧ s.identity.writerEpoch ≤ s.retired ∧
+      s.successor = s.cut.version + 2 ∧ s.successor < 18446744073709551615 ∧
+      seat = some (.sealed s.successor, s.successor) ∧
+      finish = some (.sealed (s.successor + 1), s.successor) then
+    match liveStep (.resuming s.identity s.retired) none (.completeResume s.successor) with
+    | .ok next => some next
+    | .refused _ => none
+  else none
 
-/-- An equivocated seat never serves. -/
-theorem an_equivocated_seat_never_serves (service : Service) (quarantine : Option Quarantine) (expected : Expected)
-    (successor seated : Nat) (nextStanding : Standing) :
-    resume service quarantine expected (some .equivocated) ≠ .serving successor seated nextStanding := by
-  intro h
-  have landed := (a_resume_serves_only_after_its_successor_is_seated h).1
-  cases landed
+theorem a_resume_serves_only_after_its_successor_is_seated
+    (s : Selection) (order : Nat) (seat finish : Option (Sealed × Nat)) (next : Standing)
+    (served : resume s order seat finish = some next) :
+    order = s.order ∧ s.cut.position ≤ s.verified ∧ s.identity.writerEpoch ≤ s.retired ∧
+      s.retired < s.successor ∧ s.successor = s.cut.version + 2 ∧
+      seat = some (.sealed s.successor, s.successor) ∧
+      finish = some (.sealed (s.cut.version + 3), s.successor) ∧
+      next = .live (.serving s.retired) none := by
+  unfold resume at served
+  split at served
+  · rename_i h
+    obtain ⟨same, covered, retired, selected, _, landed, completed⟩ := h
+    by_cases stale : s.successor ≤ s.retired
+    · simp [liveStep, stale] at served
+    simp [liveStep, stale] at served
+    exact ⟨same, covered, retired, by omega, selected, landed,
+      by rw [completed, selected], served.symm⟩
+  · cases served
 
-/-- A seat that failed never serves. -/
-theorem a_failed_seat_never_serves (service : Service) (quarantine : Option Quarantine) (expected : Expected)
-    (successor seated : Nat) (nextStanding : Standing) :
-    resume service quarantine expected none ≠ .serving successor seated nextStanding := by
-  intro h
-  have landed := (a_resume_serves_only_after_its_successor_is_seated h).1
-  cases landed
+theorem a_retried_resume_serves_above_the_retired_epochs (s : Selection)
+    (covered : s.cut.position ≤ s.verified) (retired : s.identity.writerEpoch ≤ s.retired)
+    (fresh : s.retired < s.successor) (selected : s.successor = s.cut.version + 2)
+    (room : s.successor < 18446744073709551615) :
+    resume s s.order (some (.sealed s.successor, s.successor))
+        (some (.sealed (s.successor + 1), s.successor)) =
+      some (.live (.serving s.retired) none) := by
+  have above : ¬ s.successor ≤ s.retired := by omega
+  unfold resume
+  split
+  · simp [liveStep, above]
+  · rename_i refused
+    exact False.elim (refused ⟨rfl, covered, retired, selected, room, rfl, rfl⟩)
 
-/-- C1a: a suspended database resumed at its head serves once the seat lands, whatever its head version: the
-successor lies above the suspension's writer epoch, so `CompleteResume` is never refused as retired. -/
-theorem a_resume_from_a_suspension_serves_above_its_writer_epoch (identity : SuspensionId) (cut : Cut)
-    (verified retired seated : Nat) :
-    resume (.suspended identity cut verified none retired) none { position := cut.position, version := cut.version }
-        (some (.sealed seated)) =
-      .serving (max (max retired identity.writerEpoch) identity.writerEpoch + 1) seated
-        (.live (.serving (max (max retired identity.writerEpoch) identity.writerEpoch)) none) ∧
-      identity.writerEpoch < max (max retired identity.writerEpoch) identity.writerEpoch + 1 := by
-  constructor
-  · simp [resume, resumeIdentity, afterBegin, begin_from_suspended, afterSeat_sealed]
-  · omega
+/-- The fresh path selects from the observed cut, even when the retired
+floor lies far below it. The retry projection consumes this same selection. -/
+theorem a_resume_from_a_suspension_serves_above_its_writer_epoch
+    (identity : SuspensionId) (cut : Cut) (verified retired order : Nat)
+    (covered : cut.position ≤ verified)
+    (fresh : max retired identity.writerEpoch < cut.version + 2)
+    (room : cut.version + 2 < 18446744073709551615) :
+    let floor := max (max retired identity.writerEpoch) identity.writerEpoch
+    let selected : Selection := ⟨identity, floor, cut, verified, order, cut.version + 2⟩
+    liveStep (.suspended identity cut verified none retired) none
+        (.beginResume ⟨cut.position, cut.version⟩ identity.writerEpoch) =
+      .ok (.live (.resuming identity floor) none) ∧
+    resume selected order (some (.sealed (cut.version + 2), cut.version + 2))
+        (some (.sealed (cut.version + 3), cut.version + 2)) =
+      some (.live (.serving floor) none) ∧ identity.writerEpoch < selected.successor := by
+  intro floor selected
+  have above : identity.writerEpoch ≤ floor := Nat.le_max_right _ _
+  have unretired : floor < cut.version + 2 := by unfold floor; omega
+  exact ⟨begin_from_suspended identity cut verified retired,
+    a_retried_resume_serves_above_the_retired_epochs selected covered above unretired rfl room,
+    Nat.lt_of_le_of_lt above unretired⟩
 
-/-- A resume retried while `Resuming` seats and serves at one past the epochs already retired. -/
-theorem a_retried_resume_serves_above_the_retired_epochs (identity : SuspensionId) (retired : Nat)
-    (expected : Expected) (seated : Nat) :
-    resume (.resuming identity retired) none expected (some (.sealed seated)) =
-      .serving (retired + 1) seated (.live (.serving retired) none) := by
-  simp [resume, resumeIdentity, liveStep, afterBegin, afterSeat_sealed]
+theorem an_equivocated_seat_never_serves (s : Selection) (order epoch : Nat)
+    (finish : Option (Sealed × Nat)) :
+    resume s order (some (.equivocated, epoch)) finish = none := by simp [resume]
+
+theorem a_failed_seat_never_serves (s : Selection) (order : Nat) (finish : Option (Sealed × Nat)) :
+    resume s order none finish = none := by simp [resume]
 
 /-! ## Controls
 
@@ -330,13 +272,6 @@ Each control is the act with one ruling undone; the theorem exhibits the law it 
 namespace Controls
 
 def identity : SuspensionId := { database := 1, writerEpoch := 5, retryKey := 9 }
-
-/-- A suspension whose writer epoch (5) lies above its head version (3). -/
-def lowCut : Cut := { position := 10, version := 3 }
-
-def parked : Service := .suspended identity lowCut 10 none 0
-
-def atHead : Expected := { position := 10, version := 3 }
 
 /-- The park lands and the exact report fails. -/
 def failingReport : Faults :=
@@ -357,47 +292,15 @@ theorem a_release_after_the_report_holds_a_seat_on_a_parked_database :
       tenancyAfter .park failingReport .held = .released := by
   constructor <;> first | decide | rfl
 
-/-- Mutation (before C1a): retire through the head version and seat the head version plus one. -/
-def resumeOnVersion (service : Service) (quarantine : Option Quarantine) (expected : Expected) (version : Nat)
-    (seat : Option Sealed) : ResumeEnd :=
-  match resumeIdentity service with
-  | none => .refusedState
-  | some _ =>
-    match liveStep service quarantine (.beginResume expected version) with
-    | .refused refusal => .refused refusal
-    | .ok (.live (.resuming identity retired) q) =>
-      match seat with
-      | none => .seatFailed
-      | some .equivocated => .seatEquivocated
-      | some (.sealed seated) =>
-        match liveStep (.resuming identity retired) q (.completeResume (version + 1)) with
-        | .refused refusal => .refused refusal
-        | .ok nextStanding => .serving (version + 1) seated nextStanding
-    | .ok _ => .refusedState
+private def selected : Selection := ⟨identity, 5, ⟨10, 21⟩, 10, 7, 23⟩
 
-theorem a_successor_from_the_head_version_is_refused_as_retired :
-    resumeOnVersion parked none atHead 3 (some (.sealed 9)) = .refused (.epochRetired 5 4) ∧
-      resume parked none atHead (some (.sealed 9)) = .serving 6 9 (.live (.serving 5) none) := by
-  constructor <;> first | decide | rfl
-
-/-- Mutation (before C1a): step `CompleteResume` and commit `Serving` before seating the successor. -/
-def resumeCompletingFirst (service : Service) (quarantine : Option Quarantine) (expected : Expected)
-    (seat : Option Sealed) : ResumeEnd :=
-  match resumeIdentity service with
-  | none => .refusedState
-  | some identity =>
-    match liveStep service quarantine (.beginResume expected identity.writerEpoch) with
-    | .refused refusal => .refused refusal
-    | .ok (.live (.resuming identity' retired) q) =>
-      match liveStep (.resuming identity' retired) q (.completeResume (retired + 1)) with
-      | .refused refusal => .refused refusal
-      | .ok nextStanding => .serving (retired + 1) 0 nextStanding
-    | .ok _ => .refusedState
-
-theorem a_resume_completed_before_its_seat_serves_with_no_seated_writer :
-    resumeCompletingFirst parked none atHead none = .serving 6 0 (.live (.serving 5) none) ∧
-      resume parked none atHead none = .seatFailed := by
-  constructor <;> first | decide | rfl
+theorem equal_finish_does_not_replace_a_missing_transition :
+    let finish := some (Sealed.sealed 24, 23)
+    resume selected 7 (some (.sealed 23, 23)) finish = some (.live (.serving 5) none) ∧
+    resume selected 7 none finish = none ∧
+    resume selected 7 (some (.sealed 23, 6)) finish = none ∧
+    resume selected 8 (some (.sealed 23, 23)) finish = none ∧
+    resume { selected with cut := ⟨10, 20⟩ } 7 (some (.sealed 23, 23)) finish = none := by decide
 
 end Controls
 

@@ -104,6 +104,17 @@ pub struct ResumeSelection {
     pub due: rtdb_writer::due::DueSet,
 }
 
+impl ResumeSelection {
+    fn ordered(&self, identity: &SuspensionId, retired: u64) -> bool {
+        self.fence.head_version <= self.cut.head_version
+            && self.fence.head_position <= self.cut.head_position
+            && self.cut.head_position <= self.verified_through
+            && self.cut.head_version.checked_add(2) == Some(self.successor_epoch)
+            && self.successor_epoch < u64::MAX
+            && identity.writer_epoch <= retired && retired < self.successor_epoch
+    }
+}
+
 /// Completion retained with otherwise-serving standing until the desk can replay it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -308,15 +319,16 @@ impl Standing {
             {
                 return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The suspension fence does not cover this head"));
             }
-            Self::Live { service: Service::Resuming { identity, retired_through, selected }, .. }
-                if identity.database_id != log.database() || selected.fence.head_version > selected.cut.head_version
-                    || selected.fence.head_position > selected.cut.head_position
-                    || selected.verified_through < selected.cut.head_position
-                    || selected.cut.head_position != head.value.recorded().0
-                    || selected.cut.head_version.checked_add(2) != Some(selected.successor_epoch)
-                    || selected.successor_epoch <= *retired_through =>
+            Self::Live { service: Service::Resuming { identity, selected, .. }, .. }
+                if identity.database_id != log.database() || selected.cut.head_position != head.value.recorded().0
+                    || head.version.0 <= selected.cut.head_version =>
             {
                 return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The pending Resume does not cover this head"));
+            }
+            Self::Live { service: Service::Serving { resumed: Some(done), .. }, .. }
+                if done.identity.database_id != log.database() || done.completion_version > head.version.0 =>
+            {
+                return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The completed Resume does not belong to this head"));
             }
             _ => {}
         }
@@ -478,6 +490,9 @@ impl Standing {
                 if selected.successor_epoch <= retired_through {
                     return Err(StandingRefusal::EpochRetired { retired_through, attempted: selected.successor_epoch });
                 }
+                if !selected.ordered(identity, retired_through) {
+                    return Err(StandingRefusal::InvalidState { expected: "an ordered Resume selection" });
+                }
                 Ok(Self::Live {
                     service: Service::Resuming { identity: identity.clone(), retired_through, selected },
                     quarantine: None,
@@ -491,6 +506,9 @@ impl Standing {
                 };
                 if successor_epoch != selected.successor_epoch {
                     return Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" });
+                }
+                if successor_epoch.checked_add(1) != Some(completion_version) {
+                    return Err(StandingRefusal::InvalidState { expected: "the revision after the Resume seat" });
                 }
                 Ok(Self::Live {
                     service: Service::Serving {
@@ -639,8 +657,20 @@ impl Standing {
         let body = bytes.strip_prefix(STANDING_TAG).ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown Standing control annex tag")
         })?;
-        serde_json::from_slice(body)
-            .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))
+        let standing: Self = serde_json::from_slice(body)
+            .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))?;
+        let ordered = match &standing {
+            Self::Live { service: Service::Resuming { identity, retired_through, selected }, .. } =>
+                selected.ordered(identity, *retired_through),
+            Self::Live { service: Service::Serving { resumed: Some(done), retired_through }, .. } =>
+                done.selected.ordered(&done.identity, *retired_through)
+                    && done.selected.successor_epoch.checked_add(1) == Some(done.completion_version),
+            _ => true,
+        };
+        if !ordered {
+            return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The Resume revisions are discontinuous"));
+        }
+        Ok(standing)
     }
 }
 
@@ -728,7 +758,17 @@ mod tests {
             resuming.step(StandingEvent::CompleteResume { successor_epoch: 8, completion_version: 11 }),
             Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" }),
         );
+        assert!(resuming.step(StandingEvent::CompleteResume { successor_epoch: 10, completion_version: 12 }).is_err());
         let serving = resuming.step(StandingEvent::CompleteResume { successor_epoch: 10, completion_version: 11 }).unwrap();
+        assert_eq!(Standing::decode(&serving.encode().unwrap()).unwrap(), serving);
+        let mut skipped = serving.clone();
+        let Standing::Live { service: Service::Serving { resumed: Some(done), .. }, .. } = &mut skipped else { unreachable!() };
+        done.selected.cut.head_version -= 1;
+        assert!(Standing::decode(&skipped.encode().unwrap()).is_err());
+        let mut late = serving.clone();
+        let Standing::Live { service: Service::Serving { resumed: Some(done), .. }, .. } = &mut late else { unreachable!() };
+        done.completion_version += 1;
+        assert!(Standing::decode(&late.encode().unwrap()).is_err());
         assert!(matches!(serving, Standing::Live { service: Service::Serving { retired_through: 8, resumed: Some(_) }, quarantine: None }));
     }
 

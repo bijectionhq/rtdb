@@ -1585,6 +1585,10 @@ rule ResumeDatabaseWithCas {
     -- The observed register revision is the internal CAS operand.
     -- A parked erase-only seat carries its verified erase extent and highest retired writer epoch.
     -- BeginResume selects the original keyed order, fence, verified parked extent and successor epoch by exact keeper CAS before seating.
+    -- Selection, seat and completion occupy the three consecutive revisions after the observed parked revision.
+    -- The seat must exceed every retired epoch, and selection must leave room for completion.
+    -- Pending and completed annexes reopen only with that ordered selection and a matching database.
+    -- A later head revision cannot supply a missing step in the retained completion.
     -- The Cold-to-Hot seal explicitly sets the selected Resume annex from that exact Cold revision and witnesses the installed successor.
     -- A competing Resume receives retryable busy while the original order is pending.
     -- A floor raise or an annex revision can advance the keeper revision at the same parked cut.
