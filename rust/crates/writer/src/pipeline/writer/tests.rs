@@ -1956,3 +1956,36 @@ async fn seeded_full_handover_settles_one_holder_across_writer_replay() {
         assert_eq!(refused_account(&denied), Some(asked[0].account.id));
     }
 }
+
+#[tokio::test]
+async fn release_ownership_transfers_at_enqueue_and_the_close_survives_takeover() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+    use rtdb_history::history_pin::{PinClass, PinTerms};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut core = cell.writer(DATABASE, 1).await;
+    core.apply_transaction(&put(1, 1, "basis")).await.unwrap();
+    let cut = core.head().cut();
+    let until = Timestamp(cut.system_time.0 + 60_000_000);
+    let writer = WriterHandle::new(core);
+    drop(writer.release_pin("never-sent"));
+    // The current-thread actor cannot run between enqueue and cancellation.
+    let mut release = Box::pin(writer.release_pin("late"));
+    assert!(futures::poll!(release.as_mut()).is_pending());
+    drop(release);
+    let head = writer.applied_head().await.unwrap();
+    assert!(!head.meta.pin_closed("never-sent", None));
+    assert!(head.meta.pin_closed("late", None));
+    let (a, b) = tokio::join!(writer.release_pin("late"), writer.release_pin("late"));
+    a.unwrap();
+    b.unwrap();
+    assert_eq!(writer.applied_head().await.unwrap().applied_version(), head.applied_version());
+    writer.shutdown().await.unwrap();
+    drop(writer);
+    let mut next = cell.writer(DATABASE, 2).await;
+    assert!(next.head().meta.pin_closed("late", None));
+    let refused = next.forks().pin_feed("late", cut.basis.position(), until, PinClass::Read, PinTerms::default()).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb/pin-conflict");
+    assert!(next.head().meta.pin("late").is_none());
+}

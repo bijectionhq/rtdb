@@ -498,6 +498,11 @@ entity FeedPin {
     -- Its compaction horizon, restorable floor raise, flush and collection use the same durable register.
     -- The hold stays on the database through writer takeover and pool movement.
     -- An unhold releases the durable floor before answering.
+    -- Before queue admission a cancelled caller has ordered nothing.
+    -- Once queued the writer owns release independently of reply delivery.
+    -- Absence orders a close unless the name is already closed, so a delayed acquisition cannot take the slot while that close is retained.
+    -- A lost reply or writer exit is not evidence that the close folded.
+    -- A successor uses the folded register and its own authority.
     -- R112 live and sealed change requests can name the reader's admitted pin and start at or above its pinned cursor.
     -- The page checks the same enrollment before and after the read under a keeper-witnessed lower bound.
     -- A released, replaced or expired enrollment refuses CursorExpired.

@@ -176,13 +176,14 @@ impl Forks<'_> {
         }).await
     }
 
-    /// Releases the pin `name`, letting the floor and the horizon rise past it; releasing a pin that is not held
-    /// changes nothing.
+    /// A close can overtake its placement when the requesting task is cancelled.
+    /// Fold that close even on absence. Only an already retained tombstone
+    /// makes the append redundant. Authority and floor advancement still apply.
     pub async fn release_pin(&mut self, name: &str) -> Result<()> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            if self.live_pin(&self.database.state().transactions.head().meta, name).is_some() {
+            if !self.database.head().meta.pin_closed(name, None) {
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased {
                     name: name.to_owned(),
                 })?.into_untyped();
@@ -268,13 +269,6 @@ impl ForkHistory<'_> {
             return Err(basis_retired());
         }
         rtdb_fold_persisted::persisted::batch_time(&head, &self.database.buffers, basis.version()).await
-    }
-}
-
-impl Forks<'_> {
-    /// The pin `name` while it is live by this database's folded witness ([`rtdb_fold_persisted::history::DbHead::live_pins`]).
-    fn live_pin(&self, meta: &rtdb_fold_persisted::history::DbHead, name: &str) -> Option<HistoryPinState> {
-        meta.live_pins(None).find_map(|(held, pin)| (held == name).then_some(pin))
     }
 }
 

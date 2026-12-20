@@ -491,8 +491,13 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::ReleasePin { name, reply } => {
+                // Once queued, the writer owns the close even if the RPC
+                // disappears. Publish the observation before answering.
                 let result = db.forks().release_pin(&name).await;
-                finish(db, status, reply, result);
+                status.publish(db);
+                if let Err(Err(error)) = reply.send(result) {
+                    tracing::warn!(code = %error.code, "Unobserved pin release failed");
+                }
             }
             Self::RefusePinRequest { transaction_key, reply } => {
                 let result = db.forks().refuse_pin_request(&transaction_key).await;

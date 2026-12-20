@@ -715,6 +715,18 @@ def record (cap : Nat) (evict : List Entry → List Entry) (lo : Option Int)
     live.map fun e => if e.1 = name then (name, merge e.2 expiry) else e
   else (name, expiry) :: (if live.length < cap then live else evict live)
 
+/-- HistoryPinReleased on absence inserts even at capacity. No clock reading
+can retire this close before a placement supplies expiry evidence. A subsequent
+capacity eviction is a separate step. -/
+theorem absent_close_survives {cap name : Nat} {evict : List Entry → List Entry}
+    {lo later : Option Int} {xs : List Entry}
+    (fresh : (survivors lo xs).any (fun e => e.1 == name) = false) :
+    (name, none) ∈ survivors later (record cap evict lo xs name none) := by
+  apply List.mem_filter.mpr
+  constructor
+  · simp [record, fresh]
+  · cases later <;> rfl
+
 theorem rejected_acquire_bounds_close {cap name : Nat} {evict : List Entry → List Entry}
     {lo : Option Int} {xs : List Entry} {old : Option Int} {expiry floor : Int}
     (present : (name, old) ∈ survivors lo xs) (early : floor < expiry) :

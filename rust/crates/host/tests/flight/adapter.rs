@@ -1295,14 +1295,17 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     assert_eq!(release_feed_pin(&mut other, database, 3).await, Released(proto::Empty {}));
     let held = maintenance.applied_head().await.unwrap();
     assert_eq!(held.meta.pins().count(), 1);
-    assert_eq!(held.applied_version().0, recorded.position);
+    assert!(held.applied_version().0 > recorded.position, "the other principal closed its own absent name");
 
     assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
     let released = maintenance.applied_head().await.unwrap();
     assert_eq!(released.meta.pins().count(), 0);
     assert!(released.applied_version().0 > recorded.position);
     assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
-    assert_eq!(maintenance.applied_head().await.unwrap().applied_version(), released.applied_version());
+    let closed = maintenance.applied_head().await.unwrap().applied_version();
+    assert!(closed > released.applied_version(), "the absent close fences late acquisition");
+    assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
+    assert_eq!(maintenance.applied_head().await.unwrap().applied_version(), closed);
     running.stop().await;
 }
 
