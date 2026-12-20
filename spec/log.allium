@@ -302,6 +302,11 @@ value SegmentGenesis {
 -- A Restore handle refuses annex-only writes, which go through the ordinary handle.
 -- A writer reseal can reprepare only after an annex-only displacement of the same logical head.
 -- After sixteen such displacements the reseal refuses Busy with no seal installed, and returns the writer only if it sent no fence or genesis request.
+-- Before creating a head, provision separate retirement and orphan lower bounds at zero under its domain annex.
+-- Interrupted creation can leave a subset of those objects, and a repeated create never resets an existing bound.
+-- Only a matching tag can advance or wrap a bound, independently of the head, seal preparations and Restore view.
+-- A lost reply can hide a reservation even when a later read sees the same bound.
+-- No reservation certifies an attempt, key destruction or permission to delete.
 -- Fence recovery lists only head objects and opens annex records by address.
 
 value BatchSeal {

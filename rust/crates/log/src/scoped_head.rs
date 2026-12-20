@@ -15,7 +15,7 @@ use logkeeper_contract::{
     Versioned, WriteError, WriteResult, annex_conflict, settle_annex_outcome,
 };
 use logkeeper_contract::effects::Entropy;
-use logkeeper_proto::put_if_exact;
+use logkeeper_proto::{MaintenanceCursor, put_if_exact};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::{Cut, Version};
@@ -1484,6 +1484,27 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         })
     }
 
+    fn get_cursor<'a>(
+        &'a self, db: &'a DbRef, kind: MaintenanceCursor,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(async move {
+            let key = self.cursor_key(db, kind)?;
+            let cursor = self.store.get(&key).await?.ok_or_else(|| RegisterError::unprovisioned(&key))?;
+            Ok(Some(cursor))
+        })
+    }
+
+    fn put_cursor<'a>(
+        &'a self, db: &'a DbRef, kind: MaintenanceCursor, bytes: Bytes, condition: Condition,
+    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+        Box::pin(async move {
+            let key = self.cursor_key(db, kind)?;
+            if condition == Condition::Absent || bytes.len() != 16 { return Err(malformed()); }
+            // Equal cursor values can recur. Read-back cannot identify the winning reservation.
+            self.store.put_if(&key, bytes, condition).await
+        })
+    }
+
     fn get_with_register_input<'a>(
         &'a self, key: &'a str, db: &'a DbRef, input: &'a Bytes,
     ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
@@ -1516,6 +1537,13 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
 }
 
 impl ScopedHeadRegisters {
+    fn cursor_key(&self, db: &DbRef, kind: MaintenanceCursor) -> Result<String, RegisterError> {
+        if self.source.get().is_some_and(|bound| bound.scope.cell != db.cell || bound.scope.pool.domain != db.pool.domain) {
+            return Err(malformed());
+        }
+        Ok(kind.key(db))
+    }
+
     async fn read_head_slot(
         &self, key: &str, turn: Option<&RestoreTurn>,
     ) -> Result<Option<(Bytes, Tag)>, RegisterError> {
@@ -1543,7 +1571,7 @@ impl ScopedHeadRegisters {
             if key != head_key(&next.db) { return Err(malformed()); }
             if condition == Condition::Absent && next.version != HeadVersion(1) { return Err(malformed()); }
             if condition == Condition::Absent {
-                self.provision_preparations(&next.db).await?;
+                self.provision_annex(&next.db).await?;
             }
             let envelope = match write {
                 HeadWrite::Direct => None,
@@ -1866,6 +1894,34 @@ mod tests {
             let registers = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), Arc::new(UnacknowledgedHead { observed }));
             assert_eq!(registers.commit_head("head", next.clone(), Condition::Absent).await, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn replaying_birth_preserves_independent_sweep_reservations() {
+        use logkeeper::HeadRegister;
+        use MaintenanceCursor::{Orphan, Retirement};
+
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let store = Arc::new(MemoryRegisters::new());
+        let registers = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), store.clone());
+        let cold = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+            version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let key = head_key(&db);
+        registers.put_if(&key, cold.bytes().into(), Condition::Absent).await.unwrap();
+        let head = registers.get(&key).await.unwrap();
+        let (zero, tag) = registers.get_cursor(&db, Retirement).await.unwrap().unwrap();
+        let next = Bytes::copy_from_slice(&9u128.to_be_bytes());
+        registers.put_cursor(&db, Retirement, next.clone(), Condition::Matches(tag.clone())).await.unwrap();
+        assert_eq!(registers.put_cursor(&db, Retirement, zero.clone(), Condition::Matches(tag)).await, Err(RegisterError::Lost));
+
+        let reopened = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), store);
+        assert_eq!(reopened.put_if(&key, cold.bytes().into(), Condition::Absent).await, Err(RegisterError::Lost));
+        assert_eq!(reopened.get_cursor(&db, Retirement).await.unwrap().unwrap().0, next);
+        assert_eq!(reopened.get_cursor(&db, Orphan).await.unwrap().unwrap().0, zero);
+        assert_eq!(reopened.get(&key).await.unwrap(), head);
     }
 
     /// A store whose one armed head put loses to `rival`, installed under the same condition, and answers `Ambiguous`.

@@ -1,4 +1,4 @@
-//! Immutable bytes reached by a keeper head annex.
+//! Immutable records and conditional maintenance objects in the keeper head annex.
 
 use std::collections::BTreeMap;
 
@@ -93,11 +93,17 @@ impl ScopedHeadRegisters {
         Ok((records, tag))
     }
 
-    pub(super) async fn provision_preparations(&self, db: &DbRef) -> Result<(), RegisterError> {
-        let key = preparations_key(db);
+    pub(super) async fn provision_annex(&self, db: &DbRef) -> Result<(), RegisterError> {
+        for kind in [MaintenanceCursor::Retirement, MaintenanceCursor::Orphan] {
+            self.provision_if_absent(&self.cursor_key(db, kind)?, Bytes::from_static(&[0; 16])).await?;
+        }
         let empty = serde_json::to_vec(&SealPreparations::default()).map_err(|_| malformed())?;
+        self.provision_if_absent(&preparations_key(db), empty.into()).await
+    }
+
+    async fn provision_if_absent(&self, key: &str, empty: Bytes) -> Result<(), RegisterError> {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            match self.store.put_if(&key, empty.clone().into(), Condition::Absent).await {
+            match self.store.put_if(key, empty.clone(), Condition::Absent).await {
                 Ok(_) | Err(RegisterError::Lost) => return Ok(()),
                 Err(RegisterError::Ambiguous) => continue,
                 Err(error) => return Err(error),
