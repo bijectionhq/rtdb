@@ -60,6 +60,8 @@ pub struct InterestIndex<A = ()> {
     authorities: BTreeMap<AuthorityHandle, AuthorityEntry<A>>,
     keyed: BTreeSet<InterestId>,
     latest: BTreeSet<InterestId>,
+    /// Row owners with explicit places, in wire order, including draining witnesses.
+    ranged: BTreeSet<InterestId>,
     witnesses: Witnesses,
     applied_watch: FeedWatch,
     lapses: BTreeSet<(WallTime, AuthorityHandle)>,
@@ -67,7 +69,7 @@ pub struct InterestIndex<A = ()> {
 
 impl<A> Default for InterestIndex<A> {
     fn default() -> Self {
-        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), latest: BTreeSet::new(), witnesses: Witnesses::default(), applied_watch: FeedWatch::default(), lapses: BTreeSet::new() }
+        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), latest: BTreeSet::new(), ranged: BTreeSet::new(), witnesses: Witnesses::default(), applied_watch: FeedWatch::default(), lapses: BTreeSet::new() }
     }
 }
 
@@ -317,6 +319,7 @@ impl<A> InterestIndex<A> {
             for family in &selection.families {
                 table.families.entry(family.clone()).or_default().insert(id, &shape);
             }
+            if !selection.places.is_empty() { self.ranged.insert(id); }
             table.add_scope(&entry.admission.scope, id);
             shape
         });
@@ -340,6 +343,7 @@ impl<A> InterestIndex<A> {
         entry.interests.remove(&id);
         self.keyed.remove(&id);
         self.latest.remove(&id);
+        self.ranged.remove(&id);
         if let Target::Witnessed(witness) = &target { self.witnesses.remove(id, witness, &mut self.applied_watch); }
         let Some(selection) = target.selection() else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
@@ -510,8 +514,9 @@ impl<A> InterestIndex<A> {
     }
 
     pub fn range_completeness(&self, through: u64, partial: bool) -> impl Iterator<Item = proto::ChangeRangeCompleteness> + '_ {
-        self.interests.iter().filter_map(|(&interest, registered)| Some((interest, registered.target.selection()?)))
-            .flat_map(move |(interest, selection)| {
+        self.ranged.iter().copied()
+            .flat_map(move |interest| {
+                let selection = self.get(interest).expect("a range posting owns a row selection");
                 rtdb_typed::changes::range_completeness(selection, rtdb_value::coord::Version(through), partial)
                     .map(move |bound| proto::ChangeRangeCompleteness {
                         interest,
@@ -863,6 +868,29 @@ mod tests {
 
     fn admitted(authority: &'static str, scope: ReaderScope, lapses_at: Option<i64>) -> Admission<&'static str> {
         Admission { authority, scope, lapses_at: lapses_at.map(WallTime::from_micros) }
+    }
+
+    #[test]
+    fn range_owners_survive_independent_scope_withdrawal_and_stop_at_whole_cuts() {
+        let mut index = InterestIndex::default();
+        for (handle, label) in [(1, b"red".as_slice()), (2, b"blue".as_slice())] {
+            assert!(index.register_authority(handle, admitted("reader", scoped(label), None), None));
+        }
+        index.register(9, selection("items", &[b"home"], &[]), 1, None).unwrap();
+        index.register(3, selection("items", &[b"home"], &[]), 2, None).unwrap();
+        index.register(5, selection("items", &[], &[]), 2, None).unwrap();
+        assert!(!index.renew_authority(1, admitted("reader", scoped(b"blue"), None), None));
+        assert!(index.register(9, selection("items", &[], &[]), 2, None).is_err());
+        let bounds = |index: &InterestIndex<&str>, partial| index.range_completeness(7, partial)
+            .map(|range| (range.interest, range.complete_through)).collect::<Vec<_>>();
+        assert_eq!(bounds(&index, true), [(3, 6), (9, 6)]);
+        assert_eq!(index.end_authority(1), BTreeSet::from([9]));
+        assert!(!index.unregister(9));
+        assert_eq!(bounds(&index, false), [(3, 7)]);
+        assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&scoped(b"blue")]);
+        assert!(index.unregister(3));
+        assert!(bounds(&index, false).is_empty());
+        assert_eq!(index.reading(&table("items"), b"home", None).map(|(id, _, _)| id).collect::<Vec<_>>(), [5]);
     }
 
     #[test]

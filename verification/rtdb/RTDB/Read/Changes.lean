@@ -182,4 +182,16 @@ theorem applied_candidates (rows series : List Nat) (place : Nat) :
 theorem series_only_retraction (place : Nat) :
     place ∉ ([] : List Nat) ∧ place ∈ ([] : List Nat) ++ [place] := by simp
 
+/-- Each row owner contributes independently, even when the scope or place
+is shared. The order here is the feed's interest order. -/
+theorem ranged_withdrawal (left right : List Nat) (owner : Nat) (explicit : Nat → Bool) :
+    (left ++ owner :: right).filter explicit =
+      left.filter explicit ++ (if explicit owner then [owner] else []) ++ right.filter explicit := by
+  cases h : explicit owner <;> simp [List.filter_append, h]
+
+theorem partial_delivery_excludes_last (last : Nat) (positive : 0 < last) :
+    ∀ version : Nat, version ≤ last - 1 ↔ version < last := by
+  intro version
+  omega
+
 end RTDB.Read.Changes

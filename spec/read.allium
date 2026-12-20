@@ -1723,6 +1723,10 @@ rule CandidatesNarrowResolution {
 }
 
 rule RegisterInterest {
+    -- Range completeness enumerates live row owners with explicit places in interest and place order.
+    -- Equal places under distinct authorities retain distinct postings until each row owner leaves.
+    -- Judgment invalidation alone leaves draining row postings intact.
+    -- A partial last version certifies at most its predecessor, never the undelivered suffix.
     -- A registration is matched after the feed's position when it applies; a refused one leaves the index unchanged.
     when: InterestRegistered(feed, id, registered_after, charge_bytes)
     requires: feed.charged_bytes + charge_bytes <= feed.memory_limit_bytes
