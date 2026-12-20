@@ -24,9 +24,12 @@ class ReadShellTests(ShellCase):
         geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
         signs = "original retractions and surviving fragments carry the source image at the replacing position"
         for law, original, mutant in (
-            (geometry, "from < replaced.1 && to > replaced.0", "from <= replaced.1 && to >= replaced.0"),
-            (signs, "Sign::Minus, &slices.asserted", "Sign::Minus, &ended"),
-            (signs, "Sign::Plus, &slices.surviving", "Sign::Plus, &version.remaining"),
+            (geometry, "to <= lo);", "to < lo);"),
+            (geometry, "from < hi);", "from <= hi);"),
+            (geometry, "(false, true) => &edges[1..]", "(false, true) => &edges[..1]"),
+            (signs, "Sign::Minus, asserted, true", "Sign::Minus, surviving, true"),
+            (signs, "Sign::Plus, surviving, true", "Sign::Plus, asserted, true"),
+            (signs, "remaining.splice(start..end, surviving", "remaining.splice(start..end, edges"),
         ):
             self.check_rejected_replacements("signed-slice-replacement", law, original, (mutant,))
 

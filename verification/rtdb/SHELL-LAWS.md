@@ -5668,8 +5668,8 @@ No shared descriptor source changed in S3E.
 
 | Shell and law | Disposition | Binding |
 | --- | --- | --- |
-| `signed-slice-replacement` · a slice replacement selects the original overlapping assertions and preserves their outside fragments | KEPT | The common geometry selects original half-open overlapping slices and computes survivor fragments from those slices only. The equality mutant changes both overlap edges. |
-| `signed-slice-replacement` · original retractions and surviving fragments carry the source image at the replacing position | KEPT | Every projection that stores the row's valid slices uses those exact keys under the original image with the new application stamp. Mutants substitute overlap intersections for retractions or reassert unaffected fragments. |
+| `signed-slice-replacement` · a slice replacement selects the original overlapping assertions and preserves their outside fragments | KEPT | The common geometry selects original half-open overlapping slices and computes survivor fragments from those slices only. Mutants change either partition boundary or retain the wrong edge. |
+| `signed-slice-replacement` · original retractions and surviving fragments carry the source image at the replacing position | KEPT | Every projection that stores the row's valid slices uses those exact keys under the original image with the new application stamp. Mutants swap asserted and surviving keys or splice unfiltered edges into retained state. |
 
 ## PC-D25 typed transaction batch
 
