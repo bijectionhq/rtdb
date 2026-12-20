@@ -108,7 +108,7 @@ impl HeldAnswers {
     pub async fn collect_retired(&self, retirement: &ObjectRetirement) -> Result<usize> {
         let floor = self.floor().await?;
         if floor == 0 { return Ok(0); }
-        self.retire(retirement, |position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await
+        self.retire(retirement, floor, None::<fn(&[u8]) -> Result<bool>>).await
     }
 
     /// Advance before the first page. Every earlier validated writer already has a listed
@@ -120,7 +120,8 @@ impl HeldAnswers {
             return Err(AnswerReadToken::invalid());
         }
         CollectionRecords::new(store).fence_purge(self.database).await?;
-        self.retire(retirement, |_| true, Some(matches)).await.map(drop)
+        let floor = self.floor().await?;
+        self.retire(retirement, floor, Some(matches)).await.map(drop)
     }
 
     async fn remove(&self, key: &ObjectKey, size: u64, matches: &impl Fn(&[u8]) -> Result<bool>) -> Result<bool> {
@@ -153,7 +154,7 @@ impl HeldAnswers {
     }
 
     async fn retire(
-        &self, retirement: &ObjectRetirement, retired: impl Fn(u64) -> bool,
+        &self, retirement: &ObjectRetirement, floor: u64,
         matches: Option<impl Fn(&[u8]) -> Result<bool>>,
     ) -> Result<usize> {
         let directory = self.directory()?;
@@ -166,15 +167,12 @@ impl HeldAnswers {
                 let position = key.strip_prefix(&directory)
                     .and_then(|suffix| suffix.as_str().split_once('/').and_then(|(position, _)| u64::from_str_radix(position, 16).ok()))
                     .ok_or_else(AnswerReadToken::invalid)?;
-                if retired(position) {
-                    if let Some(matches) = &matches
-                        && !self.remove(&key, object.size, matches).await?
-                    {
-                        continue;
-                    }
-                    retirement.retire_lease(&self.custody, &key).await?;
-                    deleted += 1;
+                if position >= floor {
+                    let Some(matches) = &matches else { continue };
+                    if !self.remove(&key, object.size, matches).await? { continue; }
                 }
+                retirement.retire_lease(&self.custody, &key).await?;
+                deleted += 1;
             }
             let Some(next) = page.next else { return Ok(deleted) };
             after = Some(next);
@@ -278,6 +276,23 @@ mod tests {
         reopened.purge_matching(&objects, &retirement, |_| Ok(true)).await.unwrap();
         assert!(reopened.get(retained).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
         assert_eq!(other.get(before).await.unwrap().as_ref(), b"range-a");
+    }
+
+    #[tokio::test]
+    async fn family_sweep_includes_the_expired_prefix_and_preserves_floor_equality() {
+        let (store, retirement) = answer_store();
+        let db = Uuid::nil();
+        let holds = HeldAnswers::new(store.ephemeral_custody(), db);
+        let before = holds.admit().await.unwrap();
+        for position in [4, 5] {
+            holds.hold(&before, AnswerHandle::from_body(position, b"unrelated"), b"unrelated".to_vec()).await.unwrap();
+        }
+        CollectionRecords::new(&store).raise_held_answer_floor(db, 5).await.unwrap();
+        holds.purge_matching(&store, &retirement, |_| Ok(false)).await.unwrap();
+        let expired = holds.key(AnswerHandle::from_body(4, b"unrelated")).unwrap();
+        assert!(matches!(store.head_fresh(&expired).await, Err(Error::MissingObject(_))));
+        assert!(holds.get(AnswerHandle::from_body(5, b"unrelated")).await.is_ok());
+        assert_eq!(holds.floor().await.unwrap(), 5);
     }
 
     #[tokio::test]

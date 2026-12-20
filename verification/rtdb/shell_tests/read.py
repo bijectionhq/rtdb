@@ -835,7 +835,7 @@ class ReadShellTests(ShellCase):
             ("an absent held address lapses as an invalid read witness",
              "self.find(handle).await?.ok_or_else(AnswerReadToken::invalid)", ("Ok(self.find(handle).await?.unwrap_or_default())",)),
             ("history collection preserves only held addresses in retained cuts",
-             "self.retire(retirement, |position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await", ("self.retire(retirement, |position| position > floor, None::<fn(&[u8]) -> Result<bool>>).await",)),
+             "if position >= floor {", ("if position > floor {",)),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("answer-guard", law, original, mutants)

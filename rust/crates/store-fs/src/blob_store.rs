@@ -400,6 +400,7 @@ struct Inventory<'a> {
     bound: usize,
     caller: &'a Weak<()>,
     cas_lock: &'a RootLock,
+    custody: Custody,
     entries: Vec<BlobMeta>,
 }
 
@@ -420,6 +421,9 @@ impl Inventory<'_> {
     fn directory(&mut self, key: Option<&ObjectKey>) -> Result<()> {
         require_read_caller(self.caller)?;
         let path = key.map_or_else(|| self.root.to_owned(), |key| self.root.join(key.as_str()));
+        // A conditional fill replaces the directory entry. Keep each enumeration stable
+        // through readdir, then release before recursing or acquiring the metadata lock.
+        let guard = if self.custody == Custody::Ephemeral { Some(self.cas_lock.lock()?) } else { None };
         let children = match fs::read_dir(&path) {
             Ok(children) => children,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -438,6 +442,7 @@ impl Inventory<'_> {
             let kind = entry.file_type().map_err(|error| Error::io(entry.path(), error))?;
             ordered.push((if kind.is_dir() { format!("{name}/") } else { name }, kind));
         }
+        drop(guard);
         ordered.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         for (name, kind) in ordered {
             if self.entries.len() >= self.bound {
@@ -691,11 +696,12 @@ impl BlobStore for FsBlobStore {
         let after = continuation.map(|c| c.as_str().to_owned());
         let caller = Arc::new(());
         let worker = Arc::downgrade(&caller);
+        let custody = self.custody;
         let lock = self.cas_lock.clone();
         self.io.run(ctx, move || {
             let mut inventory = Inventory {
                 root: &root, after: after.as_deref(), bound: limit.saturating_add(1),
-                caller: &worker, cas_lock: &lock, entries: Vec::new(),
+                caller: &worker, cas_lock: &lock, custody, entries: Vec::new(),
             };
             match prefix {
                 None => inventory.directory(None)?,

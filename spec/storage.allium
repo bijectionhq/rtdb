@@ -416,6 +416,8 @@ entity PublicationReceipt {
 -- Only a conditional replacement of the observed marker may publish the body.
 -- An occupied whole record succeeds only on exact equality.
 -- A delayed conditional send cannot match a recreated reservation, even on a content-tagged provider.
+-- Filesystem lease traversal serializes each directory enumeration with conditional replacements.
+-- The filesystem writes payload bytes only after replacing the marker with its final inode, so an interrupted fill leaves no unlisted payload in staging.
 -- Retirement requires the same namespace and root, all-version removal and a fresh observation of absence.
 -- A durable write refuses a lease key, and `EphemeralCustody` refuses a durable key and names no durable write, so a read that holds only its witness custody cannot reach a barrier.
 -- An ephemeral record is retired only through the retirement authority, whose erase is durable, so a retired lease never reappears.
