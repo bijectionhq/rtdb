@@ -740,16 +740,16 @@ theorem missing_floor (xs : List Entry) : survivors none xs = xs := by
   induction xs with
   | nil => rfl
   | cons e xs ih =>
-    unfold survivors at ih ⊢
-    rw [List.filter_cons, ih]
-    rfl
+    simpa [survivors, holds] using congrArg (List.cons e) ih
 
--- A full register, one expired entry. Evicting the first live victim before
--- pruning loses name 1 even though there is room after pruning.
-def full : List Entry := [(1, some 50), (2, some 40)]
-example : record 2 List.tail (some 40) full 3 none = [(3, none), (1, some 50)] := by decide
-example : (1, some 50) ∉ survivors (some 40) full.tail := by decide
-example : record 2 List.tail none full 2 (some 60) = [(1, some 50), (2, some 60)] := by decide
-example : (1, some 50) ∉ record 2 List.tail none full.tail 2 (some 60) := by decide
+-- In expiry order, the production victim is the head. Moving eviction
+-- ahead of the existing-name decision loses name 1 on replay of name 2.
+def full : List Entry := [(1, some 40), (2, some 50)]
+example : record 2 List.tail none full 2 (some 60) = [(1, some 40), (2, some 60)] := by decide
+example : (1, some 40) ∉ record 2 List.tail none full.tail 2 (some 60) := by decide
+-- After lapse there is room. Testing the old count but selecting from
+-- survivors instead would evict the only remaining live entry.
+example : record 2 List.tail (some 40) full 3 none = [(3, none), (2, some 50)] := by decide
+example : (2, some 50) ∉ (survivors (some 40) full).tail := by decide
 
 end RTDB.Core.PinSettlement.Closed
