@@ -379,7 +379,10 @@ entity LogTier {
 -- A ciphertext shipper has no key-home observation and retries a keeper tombstone quorum as Unreachable.
 -- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
 -- Its selected annex commits the predecessor and the immutable incident in the same End that retains the fenced checkpoint and last genesis.
+-- Every retained reply signs the selected position and chain under one genesis keeper and store incarnation.
+-- The signed writer batch supplies the span and plain root while the publication round checks resealing before discarding tips.
 -- A shorter prefix, missing held seal or other chain cannot authorize that transition.
+-- A parked writer still needs a fresh key observation and predecessor coverage before advancing retirement.
 -- An unnamed older extent stays unresolved even when a checked successor names a deletable key.
 -- Terminal deletion and reconciliation both require a fresh regional tombstone for that database and segment before issuing an acknowledgement.
 -- The admitted drop journal settles the regional history copy and the regional key tombstones before recording settlement.

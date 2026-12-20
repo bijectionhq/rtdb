@@ -304,6 +304,58 @@ example : heldDrop (.serving 0) ⟨2, none⟩ 7 10 (7, 1) (some (8, 2, 10)) = no
 example : heldDrop (.serving 0) ⟨1, none⟩ 7 10 (7, 1) (some (8, 1, 10)) =
     some (.ok (.ended (.dropped 10))) := by decide
 
+/-- The selected control is read from the observed End after a lost reply.
+`decode` opens those bytes against that checked head, returning predecessor,
+incident, complete batch identity and cut. No premise says it succeeds. -/
+def heldReadback (service : Service) (mark : Quarantine) (revision held batch observed : Nat)
+    (order : Nat × Nat) (sent : List UInt8) (selected : Option (List UInt8))
+    (decode : List UInt8 → Option (Nat × Nat × Nat × Nat)) : Option (Outcome Refusal) :=
+  match selected with
+  | none => none
+  | some bytes =>
+    if bytes = sent then
+      match decode bytes with
+      | none => none
+      | some (prior, incident, opened, cut) =>
+        if prior = revision ∧ opened = batch then
+          heldDrop service mark revision held order (some (observed, incident, cut))
+        else none
+    else none
+
+theorem held_readback_exact (service : Service) (mark : Quarantine) (revision held batch observed : Nat)
+    (order : Nat × Nat) (sent : List UInt8) (selected : Option (List UInt8))
+    (decode : List UInt8 → Option (Nat × Nat × Nat × Nat)) (out : Outcome Refusal)
+    (won : heldReadback service mark revision held batch observed order sent selected decode = some out) :
+    selected = some sent ∧ observed = revision + 1 ∧ order = (revision, mark.evidence) ∧
+    decode sent = some (revision, mark.evidence, batch, held) ∧ out = .ok (.ended (.dropped held)) := by
+  cases selected with
+  | none => simp [heldReadback] at won
+  | some bytes =>
+    by_cases same : bytes = sent
+    · subst bytes
+      cases h : decode sent with
+      | none => simp [heldReadback, h] at won
+      | some value =>
+        rcases value with ⟨prior, incident, opened, cut⟩
+        simp only [heldReadback, h, if_pos (Eq.refl sent)] at won
+        split at won
+        · rename_i matchesOrder
+          obtain ⟨rfl, rfl⟩ := matchesOrder
+          obtain ⟨ordered, exactCut, result⟩ := (held_drop_exact _ _ _ _ _ _ _).mp won
+          simp only [Option.some.injEq, Prod.mk.injEq] at exactCut
+          obtain ⟨rfl, rfl, rfl⟩ := exactCut
+          exact ⟨rfl, rfl, ordered, by simp [h], result⟩
+        · cases won
+    · simp [heldReadback, same] at won
+
+example (decode : List UInt8 → Option (Nat × Nat × Nat × Nat)) :
+    heldReadback (.serving 0) ⟨1, none⟩ 7 10 3 8 (7, 1) [1] (some [2]) decode = none := by
+  have diff : ([2] : List UInt8) ≠ [1] := by decide
+  simp [heldReadback, diff]
+
+example : heldReadback (.serving 0) ⟨1, none⟩ 7 10 3 8 (7, 1) [1] (some [1])
+    (fun _ => some (7, 1, 4, 10)) = none := by decide
+
 /-- Only an operator clearance lifts a quarantine. -/
 theorem only_a_clearance_lifts_a_quarantine (service service' : Service) (mark : Quarantine) (event : Event)
     (h : liveStep service (some mark) event = .ok (.live service' none)) : event = .clearQuarantine := by

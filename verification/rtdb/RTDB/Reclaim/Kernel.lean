@@ -420,6 +420,12 @@ theorem a_gap_projects_unknown {c : Certified} {after through g : Nat}
     rw [gap] at hk
     cases hk
 
+/-- Even a complete opened tail cannot fill a missing predecessor. -/
+theorem held_tail_missing_predecessor {c : Certified} {first g : Nat}
+    (lo : c.certifiedPrefix < g) (before : g < first) (gap : c.frames g = false) :
+    project c c.certifiedPrefix (max c.certifiedPrefix (first - 1)) = .unknown :=
+  a_gap_projects_unknown lo (le_max_of_le_right (by omega)) gap
+
 theorem a_range_below_the_certified_prefix_projects_unknown {c : Certified} {after through : Nat}
     (h : after < c.certifiedPrefix) : project c after through = .unknown := by
   unfold project

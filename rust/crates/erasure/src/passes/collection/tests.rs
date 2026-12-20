@@ -1238,6 +1238,9 @@ fn a_held_tail_covers_only_its_opened_interval() {
     assert_eq!(empty.through_end(9), Coverage::Unknown);
     assert_eq!(empty.through_held_end(1, 9), Coverage::Known);
     assert_eq!(empty.through_held_end(2, 9), Coverage::Unknown);
+    let compacted = StoredGenerations::from_evidence(None, 3, &[]);
+    assert_eq!(compacted.through_held_end(4, 9), Coverage::Known);
+    assert_eq!(compacted.through_held_end(5, 9), Coverage::Unknown);
     let prefix = StoredGenerations::from_evidence(None, 0, &[(1, 3)]);
     assert_eq!(prefix.through_held_end(4, 9), Coverage::Known);
     assert_eq!(prefix.through_held_end(5, 9), Coverage::Unknown);

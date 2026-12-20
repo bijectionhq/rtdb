@@ -1522,6 +1522,10 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- From Hot it opens that database's immutable evidence and requires the current genesis and exact held batch corroborated by keepers.
     -- The empty-memo End selects the incident bytes and original Drop in its exact predecessor CAS without seating, parking or replay.
     -- Reopen the incident from the selected last genesis, database, held and sent bytes and require the signed terminal fence at that held chain.
+    -- The scoped register compares the entire proposed annex with the seal request before CAS.
+    -- A known win opens the prepared bytes directly.
+    -- After reply loss, read the checked successor and its selected Terminal control before releasing the tenancy as sealed.
+    -- A distinct control excludes this send, while missing bytes or an inconsistent held certificate leave settlement outstanding.
     -- An absent reply supplies no outcome and a replacement incident cannot consume the old order.
     -- A replacement incident at the same position requires its own verification.
     -- Logkeeper returns the exact supplied seal on corroboration, and its last position alone supplies the verified bound.

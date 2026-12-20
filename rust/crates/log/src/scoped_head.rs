@@ -1631,6 +1631,11 @@ impl ScopedHeadRegisters {
                 {
                     return Err(RegisterError::Lost);
                 }
+                // Two controls can name the same predecessor and held batch
+                // while selecting different incidents or Drop orders.
+                if envelope.is_some_and(|seal| seal.annex_over(&current.annex) != next.annex) {
+                    return Err(RegisterError::Lost);
+                }
                 if let Some(held) = envelope.and_then(SealEnvelope::recovery) {
                     let (Head::Hot { genesis, .. }, Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. }) =
                         (&current.head, &next.head) else { return Err(RegisterError::Lost); };
@@ -2089,6 +2094,14 @@ mod tests {
             ..current.clone()
         };
         assert_eq!(logkeeper::HeadRegister::put_if(&registers, &key, end.bytes().into(), Condition::Matches(original)).await, Err(RegisterError::Lost));
+        let other = registers.prepare_control(&db, ControlKind::Terminal,
+            Bytes::from_static(br#"{"predecessor":2,"evidence":"other ending"}"#)).await.unwrap();
+        let other_annex = HeadAnnex { control_digest: Some(other), ..HeadAnnex::default() }.encode().unwrap();
+        let request = SealEnvelope::new(&db, HeadVersion(2), Next::End(logkeeper_contract::Ending::Terminal {
+            expected_end: Lsn(0), memo: Bytes::from_static(b"memo"),
+        })).with_annex(other_annex);
+        assert_eq!(registers.put_head(&key, end.bytes().into(), Condition::Matches(tag.clone()),
+            HeadWrite::Seal(&request)).await, Err(RegisterError::Lost));
         let stale = registers.prepare_control(&db, ControlKind::Terminal, Bytes::from_static(br#"{"predecessor":1}"#))
             .await.unwrap();
         let mismatched = HeadRecord {

@@ -233,6 +233,16 @@ fn terminal_unsettled() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The keeper head's selected terminal envelope is unavailable")
 }
 
+/// A won CAS binds the prepared bytes directly. After reply loss the
+/// checked head must supply those same bytes through its Terminal control.
+fn require_held_selection(
+    address: &DbRef, head: &Versioned<Head>, selected: &[u8], batch: BatchSeal,
+) -> Result<()> {
+    let (_, reopened) = decode_drop_envelope(address, head, selected)?;
+    if reopened != Some(batch) { return Err(terminal_unsettled()); }
+    Ok(())
+}
+
 /// The `End` seal of `db` from `expected` to `next`, selecting the prepared `envelope` in the same register CAS: the one
 /// settlement of an End seal's outcome, for drops, terminal decisions, splits and declared losses alike.
 ///
@@ -264,7 +274,13 @@ pub(in crate::lifecycle) async fn seal_end(
             }
         };
         let unsettled = match sends.send(send).await {
-            Ok(Ok(Sealed::Settled(head))) => return Ok(Ok(head)),
+            Ok(Ok(Sealed::Settled(head))) => {
+                if let Some(batch) = held {
+                    rtdb_log::checked_head(log, &head.value)?;
+                    require_held_selection(&log.db, &head, &envelope, batch)?;
+                }
+                return Ok(Ok(head));
+            }
             Ok(Ok(Sealed::Hot { .. })) => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
             }
@@ -285,7 +301,12 @@ pub(in crate::lifecycle) async fn seal_end(
                 let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
                 let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
                     .await.map_err(|_| terminal_unsettled())?;
-                if selected == envelope { return Ok(Ok(observed.head)); }
+                if selected == envelope {
+                    if let Some(batch) = held {
+                        require_held_selection(&log.db, &observed.head, &selected, batch)?;
+                    }
+                    return Ok(Ok(observed.head));
+                }
                 return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
             }
             SealSettlement::Reprepare | SealSettlement::Moved => {
@@ -932,6 +953,7 @@ mod tests {
     struct DelayedPut {
         inner: logkeeper::MemoryRegisters,
         armed: std::sync::Mutex<Option<String>>,
+        lose_after_apply: std::sync::Mutex<Option<String>>,
         held: std::sync::Mutex<Option<(String, Bytes, logkeeper::Condition)>>,
     }
 
@@ -946,6 +968,10 @@ mod tests {
             &'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition,
         ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
             Box::pin(async move {
+                if self.lose_after_apply.lock().unwrap().take_if(|armed| armed.as_str() == key).is_some() {
+                    logkeeper::Objects::put_if(&self.inner, key, bytes, condition).await?;
+                    return Err(logkeeper::RegisterError::Ambiguous);
+                }
                 if self.armed.lock().unwrap().take_if(|armed| armed.as_str() == key).is_some() {
                     *self.held.lock().unwrap() = Some((key.to_owned(), bytes, condition));
                     return Err(logkeeper::RegisterError::Ambiguous);
@@ -970,6 +996,7 @@ mod tests {
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
         let store = Arc::new(DelayedPut {
             inner: logkeeper::MemoryRegisters::new(), armed: Default::default(), held: Default::default(),
+            lose_after_apply: Default::default(),
         });
         let keys = Arc::new(MemorySegmentKeys::new());
         let tier = LogTier::new(
@@ -990,6 +1017,15 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn held_drop_reopens_the_winning_incident_and_waits_for_regional_settlement() {
+        exercise_held_drop(false).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn held_drop_reopens_after_the_applied_cas_reply_is_lost() {
+        exercise_held_drop(true).await;
+    }
+
+    async fn exercise_held_drop(lose_after_apply: bool) {
         use logkeeper_contract::{Record, SegmentKeyRetirement};
         use rtdb_cell_records::records::{DropOrigin, DropRecord, QuarantineEvidenceRecord};
         use rtdb_cell_records::standing::Quarantine;
@@ -1039,8 +1075,10 @@ mod tests {
             scope: DropScope::Quarantined { version, evidence_digest },
         };
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        *store.armed.lock().unwrap() = Some(logkeeper::head_key(&log.db));
+        let fault = if lose_after_apply { &store.lose_after_apply } else { &store.armed };
+        *fault.lock().unwrap() = Some(logkeeper::head_key(&log.db));
         heads.drop_selected(db, version, evidence.clone()).await.unwrap();
+        assert!(fault.lock().unwrap().is_none());
         assert!(store.held.lock().unwrap().is_none());
         let head = log.head().await.unwrap();
         assert_eq!(head.version.0, version + 1);
@@ -1056,6 +1094,15 @@ mod tests {
         *sent = seals[1].clone();
         assert!(decode_drop_envelope(&log.db, &head, &encode_terminal(&replaced).unwrap()).is_err());
         let batch = batch.unwrap();
+        require_held_selection(&log.db, &head, &bytes, batch).unwrap();
+        let earlier = BatchSeal::decode(&seals[0]).unwrap();
+        assert!(require_held_selection(&log.db, &head, &bytes, earlier).is_err());
+        let next = rtdb_log::terminal::drop_seal(batch.last);
+        let replay = seal_end(&log, db, HeadVersion(version), next.clone(), bytes.clone(), Some(batch)).await.unwrap();
+        assert_eq!(replay.unwrap(), head);
+        let other = encode_terminal(&replaced).unwrap();
+        let moved = seal_end(&log, db, HeadVersion(version), next, other, Some(batch)).await.unwrap();
+        assert!(matches!(moved, Err(Refusal::HeadMoved { .. })));
         let ended = LogEnded::checked(db.0, EndWitness::Drop(&head.value)).unwrap();
         let DropEvidence::Named { record, .. } = &evidence else { panic!() };
         let pool = Pool::new("pool");
