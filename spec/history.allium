@@ -339,6 +339,10 @@ entity HistoryFold {
         installed_base != null implies installed_base.image_complete
     }
 
+    -- The root-authenticated head cut binds the exact lineage section, including compact links and inherited undo spans.
+    -- A valid shorter chain at the same transaction cut cannot replace the bound section.
+    -- After file materialization a continuing birth still starts strictly above every inherited marker.
+    -- Filtered birth discards the spans with the receipts they judged.
     invariant RestoreChainReachesBirthOrFloor {
         -- Every in-place restore chains by version to its predecessor back to genesis birth or the restorable floor.
         -- The signed marker frame binds its physical home log position and version.

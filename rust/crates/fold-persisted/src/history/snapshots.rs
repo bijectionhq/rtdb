@@ -40,14 +40,24 @@ use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, R
 /// The cut of an index head: the last transaction it folded. A root image records it beside the register snapshots,
 /// so the head restored from the image stands where the head that wrote it stood.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeadCut(pub TimedCut);
+pub struct HeadCut(pub TimedCut, pub [u8; 32]);
+
+impl HeadCut {
+    pub(super) fn anchored(cut: TimedCut, lineage: &[u8]) -> Self {
+        use sha2::{Digest, Sha256};
+        Self(cut, Sha256::digest(lineage).into())
+    }
+}
 
 impl Schema for HeadCut {
     const NAME: &'static str = HEAD_CUT_SNAPSHOT_NAME;
     const ID: SchemaId = HEAD_CUT_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::HeadCutSnapshot { basis: Some(basis_entry(self.0.basis)), system_time: Some(self.0.system_time.0) }.encode_to_vec())
+        Ok(proto::HeadCutSnapshot {
+            basis: Some(basis_entry(self.0.basis)), system_time: Some(self.0.system_time.0),
+            lineage_digest: Some(self.1.to_vec()),
+        }.encode_to_vec())
     }
 
     /// Refuses any absent field.
@@ -56,7 +66,7 @@ impl Schema for HeadCut {
         Ok(Self(TimedCut {
             basis: basis(snapshot.basis)?,
             system_time: Timestamp(required(snapshot.system_time, "the head's system time")?),
-        }))
+        }, id32(snapshot.lineage_digest, "the head lineage digest")?))
     }
 }
 
@@ -1262,9 +1272,9 @@ mod tests {
 
         let witness = HeadWitness(Some(Timestamp(800)));
         assert_eq!(HeadWitness::try_decode(&witness.encode()?)?, witness);
-        let cut = HeadCut(TimedCut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) });
+        let cut = HeadCut::anchored(TimedCut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) }, b"lineage");
         assert_eq!(HeadCut::try_decode(&cut.encode()?)?, cut);
-        assert!(HeadCut::try_decode(&proto::HeadCutSnapshot { basis: Some(basis_entry(cut.0.basis)), system_time: None }.encode_to_vec()).is_err(),
+        assert!(HeadCut::try_decode(&proto::HeadCutSnapshot { basis: Some(basis_entry(cut.0.basis)), lineage_digest: Some(cut.1.to_vec()), system_time: None }.encode_to_vec()).is_err(),
             "a head cut without its system time is refused");
         let mut catalog = CatalogHead::default();
         catalog.puncture(Punctured { issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2) });

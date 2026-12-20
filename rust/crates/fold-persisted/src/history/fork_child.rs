@@ -79,7 +79,10 @@ impl DbHead {
     /// The first frame follows every inherited cut and cap, including on an offset parent.
     pub fn fork_line_start(&self, first: Lsn) -> Result<Version> {
         let inherited = self.inherited_birth_version().filter(|_| self.filtered_birth_census().is_none());
-        let capped = self.index.lineage.fork_caps().iter().map(|cap| Version(cap.at)).chain(inherited).max();
+        // Materialization can release every file cap while inherited receipts still refer to the old line.
+        let markers = self.index.lineage.inherited_undone.iter().map(|span| Version(span.marker));
+        let capped = self.index.lineage.fork_caps().iter().map(|cap| Version(cap.at))
+            .chain(inherited).chain(markers).max();
         match capped {
             Some(cap) if cap.0 >= first.0 => cap.0.checked_add(1).map(Version).ok_or_else(||
                 Anomaly::from_code(rtdb_history::errors::VERSION_UNMAPPED, "The birth cap has no successor version")),
@@ -446,7 +449,12 @@ mod tests {
         let imported = child.imported_birth([3; 16], CHILD)?;
         assert_eq!(undone(&imported), expected, "a replacement of a child judges by the whole history");
         assert_eq!(imported.fork_caps(), child.fork_caps(), "the projection reads the source's files under its caps");
-        assert!(imported.materialized_through(14).fork_caps().is_empty(), "and records none");
+        let materialized = imported.materialized_through(14);
+        assert!(materialized.fork_caps().is_empty(), "and records none");
+        let reopened = DbHead::restore(&materialized.snapshots()?, &crate::catalog::roots::base_inventory())?;
+        assert_eq!(undone(&reopened), expected);
+        assert_eq!(reopened.fork_line_start(Lsn(6))?, Version(14));
+        assert_eq!(reopened.fork_line_start(Lsn(20))?, Version(20));
 
         let filtered = child.with_filtered_birth_census(crate::census::FilteredBirthCensus {
             position: 14, time: Timestamp(1_400), aggregate: restored.census_fold().aggregate().clone(),

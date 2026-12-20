@@ -332,6 +332,31 @@ theorem snapshot_reaches_birth {entries : List Link} (opened : walk .unanchored 
   · cases impossible
   · exact ⟨init, last, shape, follow_birth terminal.symm⟩
 
+/-- Project the authenticated lineage bytes onto own links and inherited receipt intervals.
+The digest premise is restricted to the two actual section payloads. -/
+theorem anchored_history {Bytes Digest : Type} (digest : Bytes → Digest)
+    (decode : Bytes → List Link × List (Nat × Nat)) (written opened : Bytes)
+    (binding : digest opened = digest written → opened = written)
+    (accepted : digest opened = digest written) :
+    (decode opened).1 = (decode written).1 ∧
+    ∀ x, (∃ span ∈ (decode opened).2, span.1 < x ∧ x < span.2) ↔
+      (∃ span ∈ (decode written).2, span.1 < x ∧ x < span.2) := by
+  rw [binding accepted]
+  exact ⟨rfl, fun _ => Iff.rfl⟩
+
+/-- File caps can go away while an inherited receipt interval remains. -/
+theorem birth_above_markers (spans : List (Nat × Nat)) (first : Nat) :
+    ∀ s ∈ spans, s.2 < spans.foldr (fun span next => max (span.2 + 1) next) first := by
+  induction spans with
+  | nil => simp
+  | cons head tail ih =>
+    intro s member
+    simp only [List.foldr_cons]
+    rcases List.mem_cons.mp member with same | prior
+    · subst s
+      exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_max_left _ _)
+    · exact Nat.lt_of_lt_of_le (ih s prior) (Nat.le_max_right _ _)
+
 /-! Negative controls: each guard-ablated step breaks the law named beside it. -/
 
 namespace Controls
@@ -340,6 +365,11 @@ private def oldest : Link := ⟨5, none⟩
 private def second : Link := ⟨9, none⟩
 private def linked : Link := ⟨9, some 5⟩
 private def skipped : Link := ⟨4, none⟩
+
+theorem suffix_loss_survives_unanchored_walk :
+    walk .unanchored [linked, oldest] = some .birth ∧
+    walk .unanchored [oldest] = some .birth ∧
+    walk (.head linked) [oldest] = none := by decide
 
 theorem compact_hole_refuses_snapshot :
     walk .unanchored [⟨12, some 9⟩, linked, oldest] = some .birth ∧

@@ -759,11 +759,12 @@ impl IndexHead {
     }
 
     fn snapshots(&self) -> Result<Vec<Section>> {
+        let lineage = Framed::encode(&self.lineage)?.into_untyped();
         let mut sections = vec![
-            Framed::encode(&HeadCut(self.cut))?.into_untyped(),
+            Framed::encode(&HeadCut::anchored(self.cut, lineage.bytes()))?.into_untyped(),
             self.admitted.section()?,
             Framed::encode(&self.witness)?.into_untyped(),
-            Framed::encode(&self.lineage)?.into_untyped(),
+            lineage,
             Framed::encode(&self.definitions)?.into_untyped(),
             Framed::encode(&self.retention)?.into_untyped(),
             Framed::encode(&self.erasure)?.into_untyped(),
@@ -821,7 +822,12 @@ impl IndexHead {
         // The admitted schemas first: a head admitting a schema this build cannot read is refused as behind it, before
         // any snapshot written under that schema is decoded.
         let admitted = Self::checkpoint_admissions(snapshots, inventory)?;
-        let HeadCut(cut) = snapshot(snapshots)?;
+        let anchor: HeadCut = snapshot(snapshots)?;
+        let cut = anchor.0;
+        let section = snapshots.section(Lineage::NAME).ok_or_else(|| invalid("Missing lineage snapshot"))?;
+        if HeadCut::anchored(cut, section.bytes()) != anchor {
+            return Err(invalid("The lineage snapshot differs from the history bound to the head cut"));
+        }
         let text_epochs: TextEpochs = match snapshots.decode_section()? {
             Some(epochs) => epochs,
             None if admitted.schemas().all(|(family, _)| family != TextEpochs::NAME) => TextEpochs::default(),
@@ -1551,6 +1557,12 @@ mod tests {
         assert_eq!(folded.index().witnessed_lo(), Some(Timestamp(800)));
 
         let snapshots = folded.snapshots().unwrap();
+        let prior = head.snapshots().unwrap();
+        let shortened = Entry::new(snapshots.sections().iter().map(|section| {
+            if section.family() == Lineage::NAME { prior.section(Lineage::NAME).unwrap().clone() }
+            else { section.clone() }
+        }).collect()).unwrap();
+        assert!(Head::<()>::restore_base(&shortened, &inventory).is_err());
         let restored_head = Head::<()>::restore_base(&snapshots, &inventory).unwrap();
         assert_eq!(restored_head.index().fork_caps(), folded.index().fork_caps());
         assert_eq!(restored_head.index().restores(), folded.index().restores());
