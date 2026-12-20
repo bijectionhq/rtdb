@@ -572,6 +572,14 @@ impl DbHead {
 
     pub fn ancestors(&self) -> &[Ancestor] { self.index.lineage.ancestors() }
 
+    /// An inherited receipt keeps its issuer. Only its common prefix can be
+    /// interpreted on this database, even after the replacement grows past it.
+    pub fn contains_origin(&self, origin: Basis) -> bool {
+        let local = origin.database == self.head().basis.database;
+        let inherited = if local { None } else { self.shared_ancestor_through(origin.database_id()) };
+        rtdb_value::cut_selection::on_history(local, inherited, origin.position())
+    }
+
     /// The version at which the issuer's erase is ordered on this history.
     /// An erase beyond the shared prefix takes the version of its first local reflection.
     pub fn erase_on_history(&self, issuer: [u8; 16], position: u64) -> Option<Version> {
@@ -1089,6 +1097,20 @@ mod tests {
         let advanced = meta.define(table.clone(), generation(3), Timestamp(21))?;
         assert!(advanced.definition(&table, timed(1, 20).basis).is_none());
         assert_eq!(advanced.definition(&table, timed(2, 20).basis).map(|row| row.generation), Some(2));
+        Ok(())
+    }
+
+    #[test]
+    fn a_replacement_does_not_inherit_the_lost_suffix_on_regrowth() -> Result<()> {
+        let parent = DbHead::genesis([2; 16]).with_ancestors([3; 16], 9, &DbHead::genesis([3; 16]));
+        let child = DbHead::genesis([1; 16]).with_ancestors([2; 16], 4, &parent);
+        for head in [child.advance(cut(5))?, child.advance(cut(12))?] {
+            assert!(head.contains_origin(Basis::new([1; 16], 5)));
+            assert!(head.contains_origin(Basis::new([3; 16], 4)));
+            assert!(!head.contains_origin(Basis::new([2; 16], 5)));
+            assert!(!head.contains_origin(Basis::new([3; 16], 5)));
+            assert!(!head.contains_origin(Basis::new([4; 16], 4)));
+        }
         Ok(())
     }
 

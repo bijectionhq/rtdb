@@ -5,6 +5,10 @@ namespace RTDB.Link.cut_view
 
 open RTDB.Read.CutView
 
+theorem link_on_history_spec (same : Bool) (inherited : Option Nat) (position : Nat) :
+    on_history_spec same inherited position ↔ onHistory same inherited position := by
+  cases inherited <;> simp [on_history_spec, onHistory]
+
 theorem link_cut_retired_spec (floor position : Nat) :
     cut_retired_spec floor position ↔ retired floor position = true := by
   simp [cut_retired_spec, retired]

@@ -3202,6 +3202,8 @@ class TransactionShellTests(ShellCase):
              "|| retired_sources_evidence(&stored.receipt).is_some()", ("",)),
             ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
              "stored.receipt.key != row.key || stored.receipt_namespace != row.namespace", ("false",)),
+            ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
+             "!meta.contains_origin(stored.receipt.basis)", ("false",)),
             ("a receipt an in-place restore undid answers as a redacted row at its recorded position, never its body (N-T)",
              "meta.receipt_undone(stored.receipt.basis.position())", ("false",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",

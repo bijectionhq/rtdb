@@ -83,7 +83,31 @@ theorem longer_head {floor head head' position : Nat} (le : head ≤ head')
   rw [select_admitted_iff] at *
   omega
 
+/-- A selected local row may have an ancestor origin only through the
+minimum birth cut on the path from that ancestor. -/
+def onHistory (same : Bool) (inherited : Option Nat) (position : Nat) : Prop :=
+  same = true ∨ ∃ cap, inherited = some cap ∧ position ≤ cap
+
+theorem inherited_iff (cap position : Nat) :
+    onHistory false (some cap) position ↔ position ≤ cap := by
+  simp [onHistory]
+
+theorem unrelated_refused (position : Nat) : ¬ onHistory false none position := by
+  simp [onHistory]
+
+theorem regrowth_cannot_restore (cap position head : Nat)
+    (lost : cap < position) (regrown : position ≤ head) :
+    select 0 head position = .admitted ∧ ¬ onHistory false (some cap) position :=
+  ⟨(select_admitted_iff _ _ _).mpr ⟨Nat.zero_le _, regrown⟩,
+    fun h => (Nat.not_le_of_lt lost) ((inherited_iff _ _).mp h)⟩
+
 namespace Controls
+
+theorem reused_position :
+    onHistory true none 35 ∧ ¬ onHistory false (some 23) 35 ∧
+      select 0 35 35 = .admitted := by
+  exact ⟨Or.inl rfl, (regrowth_cannot_restore 23 35 35 (by decide) (by decide)).2, by decide⟩
+
 
 /-- On an inverted interval (floor 5 above head 2), cut 3 is retired by one
 order and ahead by the other. -/

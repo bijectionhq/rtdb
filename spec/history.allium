@@ -965,6 +965,8 @@ rule RecordInPlaceRestore {
 rule UndoneReceiptReadsAsRedacted {
     -- One observable answer, in the persisted and the embedded host alike, for a retry key whose receipt an in-place restore undid: the answer of a redacted receipt at the receipt's recorded position and time.
     -- Before its key expires or its retention lapses a retry is RetryUnverifiable at that position (MAY_HAVE_APPLIED); after, KeyExpired; never a replay of the recorded outcome and never a fresh decision under the key.
+    -- Before comparing or redacting a stored body, its origin must name this database or a recorded ancestor through the minimum of all intervening birth cuts.
+    -- A foreign or lost origin is invalid evidence even when the receiving line has reached or reused that position.
     -- The persisted host finds the row the restore left in place and judges its recorded position against the undone intervals of this history (find_receipt_at); the embedded host turns each comparable receipt recorded above the cap into a redacted one at its recorded position (undo_receipts).
     -- The judgment reads every restore of the history: the kept ones, the links evicted past MAX_RESTORES, and those a database inherited at its birth.
     -- A fork child, a declared-loss successor and a regional replacement inherit the receipt rows at or below their birth cut, so each also inherits the intervals that judge them; a filtered fork inherits neither.

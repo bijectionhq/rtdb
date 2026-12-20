@@ -27,6 +27,13 @@ pub enum CutSelection {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub open spec fn on_history_spec(local: bool, inherited: Option<u64>, position: u64) -> bool {
+    local || match inherited {
+        Some(cap) => position <= cap,
+        None => false,
+    }
+}
+
 pub open spec fn cut_retired_spec(floor: u64, position: u64) -> bool {
     position < floor
 }
@@ -45,6 +52,16 @@ pub open spec fn select_cut_spec(floor: u64, head: u64, position: u64) -> CutSel
     }
 }
 
+}
+
+/// A foreign origin is local only through its authenticated common prefix.
+/// This places an origin, before visibility, undo and retention are judged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == on_history_spec(local, inherited, position)))]
+pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {
+    local || match inherited {
+        Some(cap) => position <= cap,
+        None => false,
+    }
 }
 
 /// CV1: a cut below the floor in force is retired.

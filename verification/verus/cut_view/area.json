@@ -8,6 +8,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::production::on_history": "rust/crates/value/src/cut_selection.rs",
+    "proof::laws::regrowth_cannot_restore_an_origin": "verification/verus/cut_view/laws.rs",
+    "proof::laws::the_inherited_boundary_is_inclusive": "verification/verus/cut_view/laws.rs",
     "proof::production::cut_retired": "rust/crates/value/src/cut_selection.rs",
     "proof::production::cut_ahead": "rust/crates/value/src/cut_selection.rs",
     "proof::production::select_cut": "rust/crates/value/src/cut_selection.rs",
@@ -16,6 +19,19 @@
     "proof::laws::inside_the_interval_is_admitted": "verification/verus/cut_view/laws.rs"
   },
   "controls": {
+    "regrowth_admits_lost_receipt": {
+      "defect": "A replacement admits receipts past the shared prefix.",
+      "mutate": [{
+        "file": "rust/crates/value/src/cut_selection.rs",
+        "find": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,",
+        "replace": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/cut_selection.rs",
+        "function": "on_history",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "floor_admits_the_cut_below_it": {
       "defect": "The floor check admits the cut just below the floor in force.",
       "mutate": [

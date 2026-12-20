@@ -1,5 +1,12 @@
 [
   {
+    "name": "unrelated_origin_admitted",
+    "file": "rust/crates/value/src/cut_selection.rs",
+    "find": "pub open spec fn on_history_spec(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,\n        None => false,",
+    "replace": "pub open spec fn on_history_spec(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,\n        None => true,",
+    "theorem": "link_on_history_spec"
+  },
+  {
     "name": "floor_admits_the_cut_below_it",
     "file": "rust/crates/value/src/cut_selection.rs",
     "find": "pub open spec fn cut_retired_spec(floor: u64, position: u64) -> bool {\n    position < floor",
