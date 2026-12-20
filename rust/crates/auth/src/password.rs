@@ -1,10 +1,16 @@
-use std::sync::Arc;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version, password_hash::{PasswordHash as PhcHash, SaltString}};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
@@ -62,27 +68,155 @@ fn argon2id_hash(encoded: &str) -> Option<PhcHash<'_>> {
 
 fn hash_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::PASSWORD_HASH, error.to_string()) }
 
+const CACHE_DOMAIN: &[u8] = b"rtdb.auth.password-cache.v1\0";
+const DEFAULT_CACHE_CAPACITY: usize = 256;
+const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(300);
+
+struct CachedVerification {
+    digest: Zeroizing<[u8; 32]>,
+    expires_at: Instant,
+}
+
+struct VerifiedCache {
+    entries: VecDeque<CachedVerification>,
+    capacity: usize,
+    ttl: Duration,
+}
+
+impl VerifiedCache {
+    fn new(capacity: usize, ttl: Duration) -> Self {
+        Self {
+            entries: VecDeque::with_capacity(capacity.min(DEFAULT_CACHE_CAPACITY)),
+            capacity,
+            ttl,
+        }
+    }
+
+    fn contains(&mut self, digest: &[u8; 32], now: Instant) -> bool {
+        if self.capacity == 0 || self.ttl.is_zero() {
+            return false;
+        }
+        let mut matched: Option<usize> = None;
+        for (index, entry) in self.entries.iter().enumerate() {
+            if bool::from(entry.digest.as_slice().ct_eq(digest.as_slice())) {
+                matched = Some(index);
+            }
+        }
+        let Some(index) = matched else {
+            return false;
+        };
+        if self.entries[index].expires_at <= now {
+            self.entries.remove(index);
+            return false;
+        }
+        if let Some(entry) = self.entries.remove(index) {
+            self.entries.push_back(entry);
+        }
+        true
+    }
+
+    fn insert(&mut self, digest: [u8; 32], now: Instant) {
+        if self.capacity == 0 || self.ttl.is_zero() {
+            return;
+        }
+        self.entries.retain(|entry| entry.expires_at > now);
+        let expires_at = now + self.ttl;
+        let mut existing: Option<usize> = None;
+        for (index, entry) in self.entries.iter().enumerate() {
+            if bool::from(entry.digest.as_slice().ct_eq(digest.as_slice())) {
+                existing = Some(index);
+            }
+        }
+        if let Some(index) = existing {
+            self.entries.remove(index);
+        } else {
+            while self.entries.len() >= self.capacity {
+                self.entries.pop_front();
+            }
+        }
+        self.entries.push_back(CachedVerification {
+            digest: Zeroizing::new(digest),
+            expires_at,
+        });
+    }
+}
+
 /// Admits password logins to verification on memory of their own, so a login never draws on the query budget.
 /// At most one verification per available core runs at a time, each on the blocking pool; a later login waits for a turn.
 /// The budget holds that many verifications of the costliest configured hash, so an admitted verification always has room.
-pub(crate) struct PasswordAdmission { turns: Semaphore, memory: Arc<MemoryBudget> }
+/// Positive verifications are cached by per-process secret-keyed digest of `(hash, password)` with bounded capacity and TTL;
+/// plaintext passwords and negative results are never stored.
+pub(crate) struct PasswordAdmission {
+    turns: Semaphore,
+    memory: Arc<MemoryBudget>,
+    cache_key: Zeroizing<[u8; 32]>,
+    cache: Mutex<VerifiedCache>,
+}
 
 impl PasswordAdmission {
     pub(crate) fn new<'a>(hashes: impl IntoIterator<Item = &'a PasswordHash>) -> Result<Self> {
+        Self::with_cache(hashes, DEFAULT_CACHE_CAPACITY, DEFAULT_CACHE_TTL)
+    }
+
+    fn with_cache<'a>(
+        hashes: impl IntoIterator<Item = &'a PasswordHash>,
+        capacity: usize,
+        ttl: Duration,
+    ) -> Result<Self> {
         let turns = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
         let costliest = hashes.into_iter().try_fold(0, |costliest: usize, hash| Ok::<_, Anomaly>(costliest.max(hash.verification_bytes()?)))?;
         let limit = costliest.checked_mul(turns)
             .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Concurrent password verification memory exceeds addressable memory"))?;
-        Ok(Self { turns: Semaphore::new(turns), memory: MemoryBudget::new(limit) })
+        let mut cache_key = Zeroizing::new([0u8; 32]);
+        OsRng.fill_bytes(&mut *cache_key);
+        Ok(Self {
+            turns: Semaphore::new(turns),
+            memory: MemoryBudget::new(limit),
+            cache_key,
+            cache: Mutex::new(VerifiedCache::new(capacity, ttl)),
+        })
+    }
+
+    fn cache_digest(&self, hash: &PasswordHash, password: &str) -> [u8; 32] {
+        let mut hasher = Sha256::new();
+        hasher.update(CACHE_DOMAIN);
+        hasher.update(&*self.cache_key);
+        let kind: u8 = match hash {
+            PasswordHash::Argon2id(_) => 1,
+            PasswordHash::BCrypt(_) => 2,
+        };
+        hasher.update([kind]);
+        let encoded = hash.encoded().as_bytes();
+        hasher.update((encoded.len() as u64).to_le_bytes());
+        hasher.update(encoded);
+        hasher.update([0u8]);
+        hasher.update(password.as_bytes());
+        hasher.finalize().into()
+    }
+
+    fn cache_hit(&self, digest: &[u8; 32]) -> bool {
+        self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).contains(digest, Instant::now())
     }
 
     pub(crate) async fn verify(&self, hash: &PasswordHash, password: &str) -> Result<bool> {
-        let _turn = self.turns.acquire().await.map_err(admission_error)?;
-        let (hash, password, memory) = (hash.clone(), Zeroizing::new(password.to_owned()), Arc::clone(&self.memory));
-        if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-            return hash.verify(&password, &memory);
+        let digest = self.cache_digest(hash, password);
+        if self.cache_hit(&digest) {
+            return Ok(true);
         }
-        tokio::task::spawn_blocking(move || hash.verify(&password, &memory)).await.map_err(admission_error)?
+        let _turn = self.turns.acquire().await.map_err(admission_error)?;
+        if self.cache_hit(&digest) {
+            return Ok(true);
+        }
+        let (hash, password, memory) = (hash.clone(), Zeroizing::new(password.to_owned()), Arc::clone(&self.memory));
+        let verified = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+            hash.verify(&password, &memory)?
+        } else {
+            tokio::task::spawn_blocking(move || hash.verify(&password, &memory)).await.map_err(admission_error)??
+        };
+        if verified {
+            self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(digest, Instant::now());
+        }
+        Ok(verified)
     }
 }
 
@@ -91,6 +225,10 @@ fn admission_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_cod
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fast_bcrypt(password: &str) -> PasswordHash {
+        PasswordHash::BCrypt(bcrypt::hash(password.as_bytes(), 4).unwrap())
+    }
 
     #[tokio::test]
     async fn verification_draws_on_its_own_budget_sized_for_the_costliest_configured_hash() {
@@ -110,5 +248,92 @@ mod tests {
     fn a_verifier_without_argon2_hashes_holds_no_memory() {
         let verifier = PasswordAdmission::new([&PasswordHash::BCrypt("$2b$12$unused".into())]).unwrap();
         assert_eq!(verifier.memory.limit_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn verified_password_hits_cache_without_semaphore_or_kdf() {
+        let hash = PasswordHash::bcrypt("hunter2").unwrap();
+        let verifier = PasswordAdmission::new([&hash]).unwrap();
+
+        let uncached_start = Instant::now();
+        assert!(verifier.verify(&hash, "hunter2").await.unwrap());
+        let uncached = uncached_start.elapsed();
+
+        // Exhaust all admission turns: a cache hit must complete without acquiring a turn or running KDF.
+        let permits = verifier.turns.available_permits() as u32;
+        let _exhausted = verifier.turns.acquire_many(permits).await.unwrap();
+
+        const HITS: u32 = 1_000;
+        let cached_start = Instant::now();
+        for _ in 0..HITS {
+            assert!(verifier.verify(&hash, "hunter2").await.unwrap());
+        }
+        let cached_total = cached_start.elapsed();
+        let cached_per_op = cached_total / HITS;
+        eprintln!(
+            "AUTH_CACHE_LATENCY bcrypt_cost12 uncached={:?} cached_avg={:?} ({HITS} hits in {:?})",
+            uncached, cached_per_op, cached_total
+        );
+        assert!(cached_total < uncached, "1000 cached hits ({cached_total:?}) should be faster than one uncached bcrypt ({uncached:?})");
+    }
+
+    #[tokio::test]
+    async fn wrong_password_never_caches_and_returns_false() {
+        let hash = fast_bcrypt("hunter2");
+        let verifier = PasswordAdmission::new([&hash]).unwrap();
+
+        assert!(!verifier.verify(&hash, "wrong").await.unwrap());
+        assert!(!verifier.cache_hit(&verifier.cache_digest(&hash, "wrong")));
+        assert_eq!(verifier.cache.lock().unwrap().entries.len(), 0);
+
+        assert!(verifier.verify(&hash, "hunter2").await.unwrap());
+        assert!(!verifier.verify(&hash, "wrong").await.unwrap());
+        assert!(!verifier.cache_hit(&verifier.cache_digest(&hash, "wrong")));
+        assert_eq!(verifier.cache.lock().unwrap().entries.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn changed_password_hash_misses_cache_for_same_password() {
+        let first = fast_bcrypt("same-secret");
+        let second = fast_bcrypt("same-secret");
+        assert_ne!(first.encoded(), second.encoded());
+
+        let verifier = PasswordAdmission::new([&first, &second]).unwrap();
+        assert!(verifier.verify(&first, "same-secret").await.unwrap());
+        assert!(verifier.cache_hit(&verifier.cache_digest(&first, "same-secret")));
+        assert!(!verifier.cache_hit(&verifier.cache_digest(&second, "same-secret")));
+
+        // Even an identical encoded string under a different algorithm variant must miss.
+        let mismatched_variant = PasswordHash::Argon2id(first.encoded().to_owned());
+        assert!(!verifier.cache_hit(&verifier.cache_digest(&mismatched_variant, "same-secret")));
+
+        assert!(verifier.verify(&second, "same-secret").await.unwrap());
+        assert!(verifier.cache_hit(&verifier.cache_digest(&second, "same-secret")));
+    }
+
+    #[tokio::test]
+    async fn cache_enforces_bounded_lru_eviction_and_ttl() {
+        let h1 = fast_bcrypt("pw1");
+        let h2 = fast_bcrypt("pw2");
+        let h3 = fast_bcrypt("pw3");
+        let verifier = PasswordAdmission::with_cache([&h1, &h2, &h3], 2, Duration::from_secs(60)).unwrap();
+
+        assert!(verifier.verify(&h1, "pw1").await.unwrap());
+        assert!(verifier.verify(&h2, "pw2").await.unwrap());
+        // Refresh h1 so h2 becomes least recently used.
+        assert!(verifier.verify(&h1, "pw1").await.unwrap());
+        assert!(verifier.verify(&h3, "pw3").await.unwrap());
+
+        assert_eq!(verifier.cache.lock().unwrap().entries.len(), 2);
+        assert!(verifier.cache_hit(&verifier.cache_digest(&h1, "pw1")));
+        assert!(verifier.cache_hit(&verifier.cache_digest(&h3, "pw3")));
+        assert!(!verifier.cache_hit(&verifier.cache_digest(&h2, "pw2")));
+
+        // Verify TTL expiration evicts stale entries.
+        let expiring = PasswordAdmission::with_cache([&h1], 4, Duration::from_millis(20)).unwrap();
+        assert!(expiring.verify(&h1, "pw1").await.unwrap());
+        assert!(expiring.cache_hit(&expiring.cache_digest(&h1, "pw1")));
+        tokio::time::sleep(Duration::from_millis(35)).await;
+        assert!(!expiring.cache_hit(&expiring.cache_digest(&h1, "pw1")));
     }
 }
