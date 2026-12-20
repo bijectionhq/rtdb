@@ -454,7 +454,11 @@ entity TypedRead {
     -- Ordered sections retain the effective valid slices and expiry of the versions that carry them.
     -- A valid-time selection excludes index keys without a live slice in the requested window before it resolves points.
     -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.
-    -- A section page stops at its logical work bound and returns a continuation even if its fragment has no matching rows.
+    -- An exact stop must settle the projection, continuation and every dependency used for later comparison at the same pin.
+    -- Count and byte overflow retain the first excluded match in the observed range and resume from the last delivered position.
+    -- At an ordinary ordered work cap, after draining every tie of the examined group, one merge head witnesses pending work even if it later fails the predicate.
+    -- Only exhaustion of every run permits a terminal result there, while a strictly funded member exchange retains its own continuation at the bound.
+    -- Pending work requires a continuation at the logical work bound even if the fragment has no matching rows.
     -- A continuation pins the database and exact retained cut before routing and authenticates the scan position.
     -- The resumed read binds the same query, section generation, effective scope, restore incarnation and erasure admission.
     -- Ordered rows continue after the last examined candidate in the global order.
@@ -549,6 +553,8 @@ entity TypedRead {
     -- Byte eviction leaves every retained full position strictly earlier than the byte cutoff.
     -- When a count lookahead survives, that position alone bounds both full-position admission and prefix comparison.
     -- Equal prefixes keep unresolved valid starts and origins, and a residual hole does not fill the window.
+    -- Selecting a proper text prefix leaves the least outsider at the split, so that pivot can exclude another selection without sorting the remaining postings.
+    -- The original physical head lacks this evidence.
     -- The stability prefix includes cursor predecessors and whole issued chunks, including holes, excluding speculative sorting.
     -- Recompute the partition for a changed corpus and keep outsider inputs in the stability decision.
     -- The exact corpus path also records the signed ranges supplying its admitted document and term statistics.
@@ -699,7 +705,8 @@ entity TypedRead {
     -- Every other spatial page depends on every range it sought.
     -- A spatial region reads its leaves in order from its continuation's cell, in one leaf order across places and partition tuples, and stops at the first entry past its lookahead.
     -- Before hydrating the next region batch, the least pending leaf, ID and place across all ranges must still reach the page boundary.
-    -- A strictly later head ends nomination after processing the pending batch, while an equal prefix keeps every unresolved version and valid piece.
+    -- A strictly later head ends nomination after processing pending competitive entries, while an equal prefix keeps every unresolved version and valid piece.
+    -- A tightened boundary applies to the remaining ordered batch before consulting a timeline, even when the next posting resolves to a hole.
     -- A spatial region page that spends its candidate bound ends with a continuation after its last admitted candidate, and may hold fewer hits than its limit.
     -- Each net spatial posting nominates a row key and version, including every surviving valid piece of that version.
     -- The point batch requires one history per distinct requested key in order, even when visibility leaves the history empty.
@@ -713,7 +720,9 @@ entity TypedRead {
     -- Vector hydration consumes each nominated version and temporal slice at its own row key.
     -- Exact flat ranking exhausts the admitted candidate streams even when the visible page fills early.
     -- A routed page is exact on exhaustion or when the minimum unvisited bound strictly exceeds its closed ceiling.
-    -- Otherwise a calibrated stop needs the requested recall fraction of the effective limit rounded up in hits strictly below that bound.
+    -- Each ordered place can withhold the suffix strictly outside the ceiling before global ordering, retaining the minimum excluded bound across all places.
+    -- Required cells in those suffixes still count against any earlier recall stop.
+    -- An earlier calibrated stop reports its own lesser omitted bound and needs the requested recall fraction of the effective limit rounded up in hits strictly below that bound.
     -- The first-page certificate fixes the probed cells independently of the cursor.
     -- Recount strict hits in the resumed window before serving an approximate continuation or refuse it.
     -- An equal distance can still displace the boundary by identity and contributes no certified hit.

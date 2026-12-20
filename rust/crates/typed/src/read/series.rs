@@ -790,6 +790,25 @@ mod tests {
     }
 
     #[test]
+    fn a_held_sample_after_lookahead_changes_custody_without_changing_the_page() {
+        let q = query(ValidSelect::All);
+        let read = |closed: bool| {
+            let mut last = sample(3);
+            last.units.insert(b"tail".to_vec());
+            let live = Timeline::from([(1, (Version(1), sample(1))), (2, (Version(2), sample(2))), (3, (Version(3), last))]);
+            select_fixture(&q, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
+                RowAccess::All, None, |unit| closed && *unit == UnitDigest::of(b"tail"), &mut Workspace::default()).unwrap()
+        };
+        let open = read(false);
+        let closed = read(true);
+        assert_eq!(open.rows, closed.rows);
+        assert!(open.more && closed.more);
+        assert_ne!(open.digest, closed.digest);
+        assert!(open.erasure.intersects(|u| *u == UnitDigest::of(b"tail"), |_, _| false));
+        assert!(!closed.erasure.intersects(|u| *u == UnitDigest::of(b"tail"), |_, _| false));
+    }
+
+    #[test]
     fn unrecorded_page_stops_after_visible_lookahead_and_skips_prior_keys() -> Result<()> {
         let mut query = query(ValidSelect::All);
         let live = Timeline::from([(i64::MAX, (Version(1), sample(i64::MAX)))]);

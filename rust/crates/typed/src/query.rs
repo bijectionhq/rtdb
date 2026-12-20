@@ -1512,7 +1512,16 @@ mod tests {
         // One hit cannot certify recall for four, but every omitted candidate lies beyond the ceiling.
         assert!(!ranking.certifies_first_page(0.5));
         assert!(ranking.excludes_omitted(0.5) && !ranking.excludes_omitted(0.25));
-        let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(0.5)).unwrap() else { unreachable!() };
+        let cells = |bounds: &[f64]| bounds.iter().enumerate().map(|(index, &lower_bound)| {
+            rtdb_index::router::RouterCell { path: vec![index as u32], lower_bound }
+        }).collect::<Vec<_>>();
+        let mut left = cells(&[0.0, 0.25, 0.25, 0.75]);
+        let mut right = cells(&[0.5, 1.0]);
+        let bound = ranking.trim_cells(&mut left).unwrap().min(ranking.trim_cells(&mut right).unwrap());
+        assert_eq!(left, cells(&[0.0, 0.25, 0.25]));
+        assert!(right.is_empty());
+        assert_eq!(ranking.trim_cells(&mut left), None);
+        let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(bound)).unwrap() else { unreachable!() };
         assert_eq!(page.rows.len(), 1);
         assert!(served.exact);
         assert_eq!((served.bound, served.examined, served.beyond), (F64(0.5), 2, 1));

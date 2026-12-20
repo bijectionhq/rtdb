@@ -8,7 +8,7 @@ use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedPageMeta, RankedWindow, ReadFootprint, Staged, VectorServed};
-use rtdb_index::router::{CosineProbe, FirstPageRecall, RouterCalibration};
+use rtdb_index::router::{CosineProbe, FirstPageRecall, RouterCalibration, RouterCell};
 
 impl Nearness {
     pub(crate) fn resolve(request: Option<Self>, declared: Option<F64>) -> Self {
@@ -189,6 +189,16 @@ impl<R: Clone> VectorRanking<'_, R> {
     /// cannot hold a hit and the ranking is exact under the ceiling whatever its recall target.
     pub fn excludes_omitted(&self, omitted_bound: f64) -> bool {
         super::beyond_ceiling(F64(omitted_bound), self.within)
+    }
+
+    /// RouterModel::probe orders one place by conservative distance.
+    /// Keep every tie and return the first excluded bound for the served report.
+    pub(crate) fn trim_cells(&self, cells: &mut Vec<RouterCell>) -> Option<f64> {
+        self.within?;
+        let end = cells.partition_point(|cell| !self.excludes_omitted(cell.lower_bound));
+        let bound = cells.get(end)?.lower_bound;
+        cells.truncate(end);
+        Some(bound)
     }
 
     /// Certifies the fixed candidate ranking independently of a page cursor.

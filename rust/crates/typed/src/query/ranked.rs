@@ -1137,11 +1137,13 @@ mod tests {
         for order in [RankOrder::Ascending, RankOrder::Descending, RankOrder::Spatial] {
             let mut window = RankedWindow::new(
                 order, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 1, footprint.clone(),
-            ).unwrap();
+            ).unwrap().with_max_page_bytes(Some(16 << 10));
             let mut budget = Workspace::unlimited();
             let score = F64(1.0);
-            let cutoff = window.position(None, &row("p", "d", 0), score.into(), (Version(0), 0));
-            window.record_byte_cutoff(cutoff, &mut budget);
+            let mut large = row("p", "d", 0);
+            large.columns.insert("body".into(), Value::Utf8("x".repeat(32 << 10)));
+            window.add(&large, &(), score, &mut budget).unwrap();
+            assert!(!window.beyond_page(score, b"d", b"p"));
             assert!(window.beyond_page(score, b"e", b"p"));
             for id in ["c", "b", "a"] {
                 window.add(&row("p", id, 0), &(), score, &mut budget).unwrap();
@@ -1149,7 +1151,9 @@ mod tests {
             assert!(window.beyond_page(score, b"c", b"p"));
             assert!(!window.beyond_page(score, b"b", b"p"));
             assert_eq!(window.page_boundary().unwrap().id, b"b");
-            assert_eq!(window.finish().rows[0].0.0.id, b"a");
+            let page = window.finish_bounded(None, None, None, 0).unwrap();
+            assert_eq!(page.rows[0].0.0.id, b"a");
+            assert_eq!(page.resume.unwrap().position.id, b"a");
         }
     }
 

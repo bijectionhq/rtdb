@@ -146,26 +146,30 @@ impl<'r> RankedText<'r> {
     /// The corpus statistics that scored these candidates.
     pub fn statistics(&self) -> &TextStatistics { &self.statistics }
 
-    /// Select before comparing. The unordered tail can still contain a better hit.
+    /// The initial physical head has no ordering evidence. Subsequent
+    /// chunks start inside the sorted prefix or at its first excluded pivot.
     pub(crate) fn next_chunk<R: Clone>(&mut self, window: &RankedWindow<'_, R>) -> &[Hit<'r>] {
         self.take_chunk(128, |hit| window.beyond_page(hit.score, &hit.id, &hit.place))
     }
 
-    fn take_chunk(&mut self, count: usize, beyond: impl FnOnce(&Hit<'r>) -> bool) -> &[Hit<'r>] {
+    fn take_chunk(&mut self, count: usize, beyond: impl Fn(&Hit<'r>) -> bool) -> &[Hit<'r>] {
         let from = self.consumed;
         let end = from.saturating_add(count).min(self.hits.len());
+        if from == end { return &[]; }
+        if from > self.resumed && beyond(&self.hits[from]) { return &[]; }
         if end > self.ordered {
             let reach = self.ordered.saturating_add((end - self.ordered).max(self.ordered - self.resumed));
             let take = reach.min(self.hits.len()) - self.ordered;
             let tail = &mut self.hits[self.ordered..];
             if take < tail.len() {
-                tail.select_nth_unstable_by(take - 1, rank_order);
+                // Leave the least outsider in place for the next stop decision.
+                tail.select_nth_unstable_by(take, rank_order);
             }
             tail[..take].sort_unstable_by(rank_order);
             self.ordered += take;
         }
         let chunk = &self.hits[from..end];
-        if chunk.first().is_some_and(beyond) { return &[]; }
+        if from == self.resumed && beyond(&chunk[0]) { return &[]; }
         self.consumed = end;
         chunk
     }
@@ -917,7 +921,8 @@ mod tests {
         assert_eq!(ranked_key(&ranked.take_chunk(1, beyond)[0]), *best);
         assert!(ranked.take_chunk(1, beyond).is_empty());
         assert_eq!(ranked.consumed, 1);
-        assert!(ranked.ordered > ranked.consumed);
+        assert_eq!(ranked.ordered, ranked.consumed);
+        assert_eq!(ranked_key(&ranked.hits[ranked.ordered]), reference[1]);
         assert_eq!(ranked_key(&ranked.take_chunk(1, |_| false)[0]), reference[1]);
 
         // The digest binds the candidate multiset, not the enumeration order.

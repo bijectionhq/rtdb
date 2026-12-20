@@ -744,7 +744,30 @@ def scanPosting (bound : σ → Option Nat) (keep : σ → α → σ)
     (s : σ) (x : Nat × Option α) : σ :=
   scanHit bound keep s (x.2.map fun row => (x.1, row))
 
-/-- The first selected posting bounds even the unordered remainder.
+/-- A queued batch may be in any order.
+Only surviving pieces need rank evidence, but an unresolved posting must
+bound every piece it could yield.
+Use the original pin for scoring and for the complete dependency input. -/
+theorem unresolved_suffix (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (last : Nat) (full : bound s = some last)
+    (pending : List (Nat × Option α))
+    (outside : ∀ x ∈ pending, x.2 ≠ none → last < x.1) :
+    pending.foldl (scanPosting bound keep) s = s := by
+  induction pending with
+  | nil => rfl
+  | cons x xs ih =>
+    have step : scanPosting bound keep s x = s := by
+      rcases x with ⟨rank, opt⟩
+      cases opt with
+      | none => rfl
+      | some row =>
+        have miss : ¬ rank ≤ last :=
+          Nat.not_le.mpr (outside (rank, some row) List.mem_cons_self (by simp))
+        simp [scanPosting, scanHit, full, reachesPrefix, miss]
+    rw [List.foldl_cons, step]
+    exact ih (fun y mem => outside y (List.mem_cons_of_mem _ mem))
+
+/-- The selected pivot bounds even an unordered remainder.
 An equal prefix must still resolve the valid start and origin. -/
 theorem skip_tail (bound : σ → Option Nat) (keep : σ → α → σ)
     (s : σ) (last : Nat) (full : bound s = some last)
@@ -787,19 +810,125 @@ theorem region_tail {β : Type} (bound : σ → Option Nat) (keep : σ → α �
     rcases List.mem_append.mp (order.mem_iff.mp mem) with here | future
     · exact RTDB.Repr.Heap.any_eligible_head_lower_bounds_the_input least sorted here
     · exact leaves x future
-  clear order
-  induction remaining with
-  | nil => rfl
+  apply unresolved_suffix bound keep s last full
+  intro hit mem _
+  obtain ⟨x, held, member⟩ := List.mem_flatMap.mp mem
+  obtain ⟨row, _, rfl⟩ := List.mem_map.mp member
+  exact Nat.lt_of_lt_of_le past (lower x held)
+
+/-- Each place drops a sorted suffix at the first cell strictly beyond
+the closed ceiling. The least dropped head supplies the report bound.
+A cell may have no admitted candidates or many tied slices.
+This statement concerns hits only, never counters of an exhaustive scan. -/
+theorem vector_trim (ceiling : Nat) (runs : List (List (Nat × List (Nat × α))))
+    (first : Nat × List (Nat × α))
+    (sorted : RTDB.Repr.Heap.ordered Prod.fst runs)
+    (least : RTDB.Repr.Heap.eligible Prod.fst runs first)
+    (present : first ∈ RTDB.Repr.Heap.heads runs)
+    (excluded : ∀ h ∈ RTDB.Repr.Heap.heads runs, ceiling < h.1)
+    (sound : ∀ cell ∈ runs.flatten, ∀ hit ∈ cell.2, cell.1 ≤ hit.1)
+    (eligible : Nat × α → Bool) (keep : σ → α → σ) (s : σ) :
+    (∀ cell ∈ runs.flatten, first.1 ≤ cell.1) ∧
+    ((((runs.flatten.flatMap Prod.snd).filter eligible).map
+      (fun hit => (hit.1, some hit.2))).foldl
+        (scanPosting (fun _ => some ceiling) keep) s = s) := by
+  have lower : ∀ cell ∈ runs.flatten, first.1 ≤ cell.1 :=
+    fun _ mem => RTDB.Repr.Heap.any_eligible_head_lower_bounds_the_input least sorted mem
+  refine ⟨lower, ?_⟩
+  apply unresolved_suffix (fun _ => some ceiling) keep s ceiling rfl
+  intro hit mem _
+  obtain ⟨row, admitted, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨cell, held, inside⟩ := List.mem_flatMap.mp (List.mem_filter.mp admitted).1
+  exact Nat.lt_of_lt_of_le (excluded first present)
+    (Nat.le_trans (lower cell held) (sound cell held row inside))
+
+/-- The issued chunk is unchanged. The pivot bounds the unissued input
+by selection even before the next sort. Centered stability tests every
+outsider against the last issued candidate at each proposed statistics band.
+A different permutation of those outsiders preserves every band decision. -/
+theorem text_pivot {β : Type} (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (last : Nat) (full : bound s = some last)
+    (pivot : Nat × Option α) (rest original : List (Nat × Option α))
+    (partition : original.Perm (pivot :: rest))
+    (lower : ∀ x ∈ rest, pivot.1 ≤ x.1) (past : last < pivot.1)
+    (stable : β → Nat × Option α → Bool) :
+    original.foldl (scanPosting bound keep) s = s ∧
+    ∀ band, original.all (stable band) = true ↔ (pivot :: rest).all (stable band) = true := by
+  constructor
+  · apply unresolved_suffix bound keep s last full
+    intro x mem _
+    rcases List.mem_cons.mp (partition.mem_iff.mp mem) with rfl | later
+    · exact past
+    · exact Nat.lt_of_lt_of_le past (lower x later)
+  · intro band
+    rw [List.all_eq_true, List.all_eq_true]
+    exact ⟨fun h x mem => h x (partition.mem_iff.mpr mem),
+      fun h x mem => h x (partition.mem_iff.mp mem)⟩
+
+/-- At the non-strict section work cap the merge has already drained
+the last group. One remaining head witnesses work even if its entire
+group will miss the residual. No further grouping is needed. -/
+theorem ordered_pending (runs : List (List α)) :
+    RTDB.Repr.Heap.heads runs ≠ [] ↔ runs.flatten ≠ [] := by
+  refine ⟨?_, RTDB.Repr.Heap.a_nonempty_input_has_a_head⟩
+  intro pending
+  obtain ⟨row, held⟩ := List.exists_mem_of_ne_nil _ pending
+  obtain ⟨advanced, step⟩ := RTDB.Repr.Heap.front_can_be_taken held
+  exact List.ne_nil_of_mem ((RTDB.Repr.Heap.take_accounts_for_one_occurrence step).mem_iff.mp
+    (List.mem_cons_self : row ∈ row :: advanced.flatten))
+
+/-- Keep each negative test through the first admitted overflow. -/
+def throughOverflow (admit : α → Bool) : Nat → List α → List α
+  | _, [] => []
+  | n, x :: xs =>
+    if admit x then
+      match n with
+      | 0 => [x]
+      | k + 1 => x :: throughOverflow admit k xs
+    else x :: throughOverflow admit n xs
+
+theorem overflow_witness (admit : α → Bool) (issued pending : List α) (width : Nat)
+    (overflow : width < (issued.filter admit).length) :
+    throughOverflow admit width (issued ++ pending) = throughOverflow admit width issued := by
+  induction issued generalizing width with
+  | nil => simp at overflow
   | cons x xs ih =>
-    have miss : ¬ key x ≤ last := Nat.not_le.mpr (Nat.lt_of_lt_of_le past (lower x (by simp)))
-    have skip (rows : List α) :
-        (rows.map (fun row => (key x, some row))).foldl (scanPosting bound keep) s = s := by
-      induction rows with
-      | nil => rfl
-      | cons row rest tail =>
-        simpa [scanPosting, scanHit, full, reachesPrefix, miss] using tail
-    rw [List.flatMap_cons, List.foldl_append, skip]
-    exact ih (fun y mem => lower y (List.mem_cons_of_mem _ mem))
+    cases h : admit x with
+    | false =>
+      simp [h] at overflow
+      simp [throughOverflow, h, ih width overflow]
+    | true =>
+      cases width with
+      | zero => simp [throughOverflow, h]
+      | succ k =>
+        have more : k < (xs.filter admit).length := by simpa [h] using overflow
+        simp [throughOverflow, h, ih k more]
+
+/-- With a resolved overflow hit, count and byte cuts have the same
+observation. The cursor comes from the last delivered position.
+The range witness ends at the tested overflow, including negative tests.
+A work fragment without a matching overflow has no such premise. -/
+theorem ordered_overflow {β γ : Type} (issued pending : List α)
+    (admit : α → Bool) (project : α → β) (position : α → γ) (width : Nat)
+    (overflow : width < (issued.filter admit).length) :
+    let observe := fun xs : List α =>
+      let hits := xs.filter admit
+      let page := hits.take width
+      (page.map project, if width < hits.length then page.getLast?.map position else none,
+        throughOverflow admit width xs)
+    observe (issued ++ pending) = observe issued := by
+  have more : width < ((issued.filter admit) ++ (pending.filter admit)).length := by
+    rw [List.length_append]
+    omega
+  simp only [List.filter_append, List.take_append_of_le_length (Nat.le_of_lt overflow),
+    overflow_witness admit issued pending width overflow, if_pos more, if_pos overflow]
+
+/-- Same delivered row and lookahead, different held sample custody.
+The recorded range cannot use delivery's stop as its evidence stop. -/
+theorem held_tail :
+    let before := [1, 2, 3]
+    let after := [1, 2]
+    before.take 2 = after.take 2 ∧ 3 ∈ before ∧ 3 ∉ after := by decide
 
 /-- A missing run can hide a winning piece even when every supplied head loses. -/
 theorem head_gap :

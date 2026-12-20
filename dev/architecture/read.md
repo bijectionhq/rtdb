@@ -211,7 +211,11 @@ The keyset bounds each range before scanning, and the reader merges the ordered 
 The valid-time row cursor includes the place and valid start after the order values and id.
 Its range retains the tied row at that place so its subsequent valid slices remain eligible.
 The read counts logical candidates independent of the number of files.
-At the page work bound, the reader returns a section fragment and an authenticated continuation after the last examined candidate.
+At the ordinary page work bound, `ordered_answer` has drained all equal suffix and place entries of the last candidate.
+One pending merge head establishes that work remains, without allocating its group or finding a passing row.
+The fragment retains the full planned ranges and continues after the last examined candidate.
+An empty merge is terminal here, while strictly funded subject reads still stop at their allowance.
+An ordinary count or byte overflow instead clips the ranges through the excluded match and resumes after the last delivered row.
 A sparse fragment can contain no matches.
 The continuation routes back to the exact retained cut and binds the query, section generation, restore incarnation, erasure admission and effective read scope.
 A covering ordered index can supply counts, groups, integer sums and extrema from its sections.
@@ -325,7 +329,10 @@ The page returns each queried table's definition at the cut.
 A text, vector or fused page contains at most 128 hits and a spatial page at most 4,096.
 The passive `RankedText` owns the consumed prefix separately from the positions ordered by geometric selection.
 `ScoredText::rank` compares the cursor with the same descending score, ascending ID and place key as the window.
-`RankedText::next_chunk` selects and sorts before comparing its first candidate with the current count lookahead or byte cutoff.
+`RankedText::next_chunk` orders the first chunk before comparing its first candidate with the current count lookahead or byte cutoff.
+Selection at the first unissued index leaves a minimum pivot there, so subsequent calls can compare the next sorted position or pivot before extending the ordered prefix.
+`TextBounds::proves_order` tests every outsider against the last issued candidate, independently of outsider order.
+Changing the admitted corpus requires fresh scoring and selection unless the recorded stability or epoch evidence covers the change.
 `RankedWindow::page_boundary` uses the heap maximum when a count lookahead survives, since byte eviction removes every position at or after its cutoff.
 Otherwise only the byte cutoff can bound the page.
 Full positions must improve this boundary, while `beyond_page` compares only the prefix known before hydration.
@@ -338,10 +345,18 @@ Holes can require a second fetch, and the entire chunk still contributes to the 
 Temporal candidates keep a single batch so slices sharing a key share the point read.
 A vector cell bounds distance alone, so a tied ID can still win.
 `VectorRanking::excludes_omitted` applies the same closed ceiling as row admission to the minimum unopened bound.
-Otherwise the calibrated first-page heap determines where probing stops, and the resumed window independently counts strict hits or refuses.
+`RouterModel::probe` sorts each place by lower bound and path.
+`VectorRanking::trim_cells` splits each place before the global sort, preserving every tie and reducing excluded suffixes to their least bound.
+Count calibration obligations before the split, since a required excluded cell prevents a recall stop inside the retained prefix.
+If probing stops earlier for recall, its first unopened bound replaces the larger excluded minimum.
+The resumed window independently counts strict hits or refuses.
+For C cells and K retained, the global sort uses O(K log(K+1)) comparisons and O(K) slots alongside the largest local probe.
+Local model traversal and sorting still visit all C cells, and exact flat scoring still accounts for every admitted distance.
 An empty cell supplies no strict hits and the page boundary alone cannot discharge the remaining calibration budget.
 Typed vector scoring reuses the query norm across rows without changing component order or normalizing the dot product inputs.
 Text, vector and fused pages carry the query's whole-place footprint even when empty, and a spatial page the [ranges that can still change it](spatial.md#typed-spatial-seeks).
+A strict loss of the next region prefix also bounds the rest of an already fetched batch, before timeline lookup or residual evaluation.
+The batch read and point correspondence checks still precede that decision.
 A spatial region page that spends its candidate bound ends early with a continuation after the last position it inspected.
 Internally a text page also carries its derived-key footprint in the exact section generations that served its selected places.
 For epoch-scored text, the ranker scores admitted postings using the published corpus held by the pinned section source.

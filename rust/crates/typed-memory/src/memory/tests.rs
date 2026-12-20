@@ -3117,6 +3117,15 @@ fn a_region_defers_a_wide_tied_point_until_its_page_needs_it() {
         ..text()
     };
     let scope = ReaderScope::Unrestricted;
+    let mut filtered = query.clone();
+    filtered.predicate.filter = Some(rtdb_typed::filter::Filter::Compare {
+        column: rtdb_typed::filter::Column::Field("body".into()),
+        op: rtdb_typed::filter::Compare::Ne, value: Value::Utf8("hit".into()),
+    });
+    let only_tail = complete(wide.read(&[filtered], None, &scope, 1 << 22, Timestamp(3), None)).unwrap();
+    let Answer::Ranked(page) = &only_tail.result.answers[0].answer else { panic!("ranked page") };
+    assert_eq!(page.rows[0].0.0.id, [3]);
+    assert!(page.resume.is_none());
     let budget = least_budget(&small, &query, &scope);
     let read = complete(wide.read(&[query.clone()], None, &scope, budget, Timestamp(3), None)).unwrap();
     let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
@@ -4414,7 +4423,6 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
         let rows = (start..(start + 64).min(stop)).map(|n| indexed(n, "skip")).collect();
         apply(&mut db, u8::try_from(batch + 2).unwrap(), rows);
     }
-    apply(&mut db, 80, vec![indexed(stop, "keep")]);
     let mut query = Query {
         shape: Shape::Rows {
             project: Projection::All, order: vec![OrderKey { column: Column::Field("ordinal".into()), descending: false }],
@@ -4425,6 +4433,10 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("keep".into()),
     });
+    let drained = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted,
+        1 << 26, Timestamp(79), None)).unwrap();
+    assert!(matches!(&drained.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
+    apply(&mut db, 80, vec![indexed(stop, "keep")]);
     let at = db.cut().basis.position();
     let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &ReaderScope::Unrestricted, 1 << 26, Timestamp(90), None)).unwrap();
     let first = read(&db, query.clone());

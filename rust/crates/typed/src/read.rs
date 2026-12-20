@@ -2663,10 +2663,10 @@ async fn region_entries<'section, S: SectionSource>(
             let keys = batch.iter().map(|(_, (key, _))| key.as_slice()).collect();
             spatial_rows(captured, defined, query.predicate.valid, keys, &mut held_rows, budget).await?;
             for (order, identity) in batch {
-                let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
-                if probe.sought_cell(&pieces[0].0) != Some(order.0) { continue; }
                 // Earlier pieces in this batch may have tightened the boundary.
                 if window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, &order.1, &order.2) { return Ok(None); }
+                let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
+                if probe.sought_cell(&pieces[0].0) != Some(order.0) { continue; }
                 if last.as_ref() != Some(&order) && !probe.spend() {
                     return Ok(last.map(|(cell, id, place)| probe.region_cut((cell, &id, &place))));
                 }
@@ -2784,20 +2784,14 @@ async fn ordered_answer<S: SectionSource>(
         }
         Some(current)
     }).peekable();
-    let mut candidates = std::iter::from_fn(|| {
-        let first = ordered.next()?;
-        let mut keys = vec![first.key];
-        while let Some(entry) = ordered.next_if(|next| next.suffix == first.suffix && next.place == first.place) {
-            keys.push(entry.key);
-        }
-        Some((first, keys))
-    }).peekable();
     let limit = effective_limit(*limit);
     let mut last = None;
     let mut last_examined: Option<OrderedEntry<'_>> = None;
     loop {
         if row_work.examined == row_work.limit || row_work.strict && rows.len() == limit {
-            if !row_work.strict && candidates.peek().is_none() { break; }
+            // Grouping drained every tie of the last examined key. One merge
+            // head witnesses pending work, even if its entire group is a hole.
+            if !row_work.strict && ordered.peek().is_none() { break; }
             let stop = last_examined.expect("each page can examine a candidate");
             // A continuation also observes that at least one candidate remains after the work cap.
             let ranges = bounds.iter().map(|bound| bound.range.clone()).collect();
@@ -2811,7 +2805,14 @@ async fn ordered_answer<S: SectionSource>(
         }
         let lookahead = usize::from(!row_work.strict);
         let wanted = (limit + lookahead - rows.len()).min(32).min(row_work.limit - row_work.examined);
-        let batch = candidates.by_ref().take(wanted).map(|(entry, keys)| {
+        let batch = std::iter::from_fn(|| {
+            let first = ordered.next()?;
+            let mut keys = vec![first.key];
+            while let Some(entry) = ordered.next_if(|next| next.suffix == first.suffix && next.place == first.place) {
+                keys.push(entry.key);
+            }
+            Some((first, keys))
+        }).take(wanted).map(|(entry, keys)| {
             let key = rtdb_index::derive::entry_row(entry.key, plan.arity())
                 .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
             Ok((entry, key, keys))
@@ -3068,6 +3069,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     let mut inputs = Vec::new();
     let mut cells = Vec::new();
     let mut calibration_remaining = 0;
+    let mut omitted_bound: Option<f64> = None;
     let mut awaiting_activation_calibration = false;
     for (place, router) in routers.iter().enumerate() {
         let id = router.generation.id();
@@ -3084,10 +3086,15 @@ async fn vector_ann_answer<S: RankedPageSource>(
                 0
             }
         };
-        for (index, cell) in router.model.probe(&vector)?.into_iter().enumerate() {
-            let required = index < calibrated;
-            calibration_remaining += required as usize;
-            cells.push((cell.lower_bound, place, cell.path, required));
+        let mut local = router.model.probe(&vector)?;
+        // A required cell beyond the ceiling still prevents an earlier
+        // recall stop. Only exact exclusion can discharge that obligation.
+        calibration_remaining += calibrated.min(local.len());
+        if let Some(bound) = ranking.trim_cells(&mut local) {
+            omitted_bound = Some(omitted_bound.map_or(bound, |prior| prior.min(bound)));
+        }
+        for (index, cell) in local.into_iter().enumerate() {
+            cells.push((cell.lower_bound, place, cell.path, index < calibrated));
         }
         inputs.push((id, places, sections));
     }
@@ -3105,12 +3112,9 @@ async fn vector_ann_answer<S: RankedPageSource>(
             score_vector_candidates(captured, defined, plan.score(&source), &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, Some(limit)).await?;
         }
     }
-    let mut omitted_bound = None;
     for (bound, place, path, required) in cells {
-        // Cells are ordered by their distance lower bound, so once one lies beyond the ceiling every later one does.
-        if ranking.excludes_omitted(bound)
-            || (calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_first_page(bound))
-        {
+        // Every retained bound precedes all excluded cells across all places.
+        if calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_first_page(bound) {
             omitted_bound = Some(bound);
             break;
         }
