@@ -142,4 +142,24 @@ theorem allFresh_iff (entries : List (Nat × Nat)) :
   · intro h p hp
     exact (epoch_view_iff p.2 p.1).mpr (h p hp)
 
+/-- Once the checked coordinates resolve, each changed index is determined
+by the aligned reply. Observe-only entries have no checked index.
+The payload still carries their observations for later requests. -/
+theorem changed_iff (entries : List (Nat × Nat)) (i : Fin entries.length) :
+    Logkeeper.Catalog.CutView.admitted
+      ⟨(entries.get i).2, (entries.get i).1, (entries.get i).1⟩ = false ↔
+      (entries.get i).2 ≠ (entries.get i).1 := by
+  change _ ↔ ¬ ((entries.get i).2 = (entries.get i).1)
+  rw [← epoch_view_iff]
+  cases Logkeeper.Catalog.CutView.admitted
+    ⟨(entries.get i).2, (entries.get i).1, (entries.get i).1⟩ <;> decide
+
+/-- Extensional uniqueness leaves no independent mask on the wire. -/
+theorem changed_unique (entries : List (Nat × Nat)) (mask : Fin entries.length → Prop)
+    (exactMask : ∀ i, mask i ↔ Logkeeper.Catalog.CutView.admitted
+      ⟨(entries.get i).2, (entries.get i).1, (entries.get i).1⟩ = false) :
+    mask = fun i => (entries.get i).2 ≠ (entries.get i).1 := by
+  funext i
+  exact propext ((exactMask i).trans (changed_iff entries i))
+
 end RTDB.Read.EpochView

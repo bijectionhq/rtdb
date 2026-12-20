@@ -344,8 +344,8 @@ message Refusal {
   message EpochMismatch {
     EpochExpectation expected = 1;
     StructuralEpochs observed = 2;
-    // The fields of expected that differ from observed.
-    EpochMask changed = 3;
+    // Compute differences from the aligned observation and expectation.
+    reserved 3;
     // The cut at which observed was evaluated.
     optional Cut cut = 4;
     // True when the bounded epoch history had already truncated earlier transitions.

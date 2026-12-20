@@ -198,16 +198,8 @@ impl StructuralEpochs {
             }
         }).collect::<std::result::Result<Vec<_>, _>>()?;
         let observed = ObservedEpochs { catalog: self.catalog, erasure: complete_erasure.then_some(self.erasure), domains };
-        // An epoch it names differs unless the epoch view admits the epoch observed at the cut; one observed as none
-        // (an incomplete erasure epoch) is never admitted.
-        let differs = |want: u64, have: Option<u64>| !have.is_some_and(|have| matches!(select_epoch(want, have), CutSelection::Admitted));
-        let changed = EpochChange {
-            catalog: expected.catalog.is_some_and(|want| differs(want, Some(observed.catalog))),
-            erasure: expected.erasure.is_some_and(|want| differs(want, observed.erasure)),
-            domains: expected.domains.iter().zip(&observed.domains).enumerate()
-                .filter(|(_, (entry, have))| entry.epoch.is_some_and(|want| differs(want, **have)))
-                .map(|(index, _)| index as u32).collect(),
-        };
+        let changed = expected.changes(&observed)
+            .ok_or_else(|| unsupported("An epoch observation omitted a checked coordinate".into()))?;
         if changed.is_empty() { Ok(observed) } else { Err(EpochRefusal::Mismatch(EpochMismatch { observed, changed })) }
     }
 }
@@ -305,6 +297,31 @@ impl EpochExpectation {
     }
 
     pub fn domains(&self) -> &[DomainExpectation] { &self.domains }
+
+    /// Reconstructs the exact changed entries from an aligned observation.
+    /// Missing checked coordinates are unsupported, never evidence of a change.
+    pub fn changes(&self, observed: &ObservedEpochs) -> Option<EpochChange> {
+        if self.domains.len() != observed.domains.len() {
+            return None;
+        }
+        let differs = |want, have| !matches!(select_epoch(want, have), CutSelection::Admitted);
+        let mut changed = EpochChange {
+            catalog: self.catalog.is_some_and(|want| differs(want, observed.catalog)),
+            erasure: match self.erasure {
+                Some(want) => differs(want, observed.erasure?),
+                None => false,
+            },
+            domains: Vec::new(),
+        };
+        for (index, (entry, &have)) in self.domains.iter().zip(&observed.domains).enumerate() {
+            if let Some(want) = entry.epoch {
+                if differs(want, have?) {
+                    changed.domains.push(index as u32);
+                }
+            }
+        }
+        Some(changed)
+    }
 
     /// Whether it checks an epoch. One that checks none only observes, and no epoch can refuse it.
     pub fn checks(&self) -> bool {

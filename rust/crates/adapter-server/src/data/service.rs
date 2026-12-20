@@ -3083,7 +3083,10 @@ mod tests {
 
         // A guessed expectation learns the intrinsic epochs in one round trip, naming exactly the entry that differed.
         let learned = refused(client.read(read(None, expect(Some(u64::MAX), &[]))).await.err().unwrap());
-        assert_eq!(learned.changed, Some(proto::EpochMask { catalog: true, erasure: false, domains: vec![] }));
+        assert_eq!(
+            rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&learned).unwrap().mismatch.changed,
+            rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![] },
+        );
         assert_eq!(learned.cut.as_ref().map(|cut| cut.database_id.as_ref()), Some(db_id.0.as_slice()));
         assert!(!learned.history_truncated);
         let base = learned.observed.unwrap();
@@ -3126,7 +3129,10 @@ mod tests {
 
         // A stale read is refused with the observed epochs, its evaluated cut, and exactly alice's entry as changed.
         let stale = refused(client.read(read(None, current.clone())).await.err().unwrap());
-        assert_eq!(stale.changed, Some(proto::EpochMask { catalog: false, erasure: false, domains: vec![0] }));
+        assert_eq!(
+            rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&stale).unwrap().mismatch.changed,
+            rtdb_value::epochs::EpochChange { catalog: false, erasure: false, domains: vec![0] },
+        );
         assert_eq!(stale.expected.as_ref(), Some(&current));
         assert_eq!(stale.cut, applied.cut);
         assert!(!stale.history_truncated);
@@ -3385,7 +3391,10 @@ mod tests {
             panic!("expected EpochMismatch before table lookup, got {refusal:?}");
         };
         assert_eq!(mismatch.cut, Some(expected_cut.clone()));
-        assert_eq!(mismatch.changed, Some(proto::EpochMask { catalog: true, erasure: false, domains: vec![0] }));
+        assert_eq!(
+            rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&mismatch).unwrap().mismatch.changed,
+            rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![0] },
+        );
         let observed = mismatch.observed.unwrap();
         assert!(observed.catalog >= 1);
         assert!(observed.domains[0].epoch.unwrap() >= 1);

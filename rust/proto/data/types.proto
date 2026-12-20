@@ -544,14 +544,6 @@ message EpochExpectation {
   repeated DomainExpectation domains = 3;
 }
 
-// The entries of an expectation that differ from the epochs in force.
-message EpochMask {
-  bool catalog = 1;
-  bool erasure = 2;
-  // Indexes into the expectation's domains.
-  repeated uint32 domains = 3;
-}
-
 // An opaque incarnation and its generation counter. Both fields must be passed back unchanged.
 message SpeculativeGeneration {
   bytes incarnation = 1;

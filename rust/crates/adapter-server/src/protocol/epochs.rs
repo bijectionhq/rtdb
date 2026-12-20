@@ -75,8 +75,11 @@ mod tests {
         let cut = proto::Cut { database_id: bytes::Bytes::from_static(&[1; 16]), position: 5, time_micros: Some(100) };
         let Reason::EpochMismatch(refusal) = mismatch_reason(&expected, &mismatch, Some(cut.clone()), false) else { panic!("an epoch mismatch") };
         assert_eq!(refusal.expected, Some(expectation_to_wire(&expected)));
-        assert_eq!(refusal.observed.unwrap().domains.iter().map(|domain| domain.epoch).collect::<Vec<_>>(), vec![Some(1), Some(0)]);
-        assert_eq!(refusal.changed, Some(proto::EpochMask { catalog: true, erasure: false, domains: vec![0] }));
+        assert_eq!(refusal.observed.as_ref().unwrap().domains.iter().map(|domain| domain.epoch).collect::<Vec<_>>(), vec![Some(1), Some(0)]);
+        assert_eq!(
+            rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&refusal).unwrap().mismatch.changed,
+            rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![0] },
+        );
         assert_eq!(refusal.cut, Some(cut));
         assert!(!refusal.history_truncated);
     }

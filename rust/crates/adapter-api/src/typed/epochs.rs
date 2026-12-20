@@ -1,13 +1,13 @@
 //! Wire codecs between `rtdb_value::epochs` structural epoch types and `rtdb.data.v1` protobuf messages.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use rtdb_value::{
     coord::{Cut, TimedCut},
     domain::{DOMAIN_BUCKETS, DomainBucket, DomainName},
     epochs::{
-        DomainEpoch, DomainExpectation, EpochChange, EpochExpectation, EpochMismatch, ObservedEpochs,
+        DomainEpoch, DomainExpectation, EpochExpectation, EpochMismatch, ObservedEpochs,
         StructuralEpochs,
     },
     timestamp::Timestamp,
@@ -216,11 +216,6 @@ pub fn epoch_mismatch_to_wire(
     proto::refusal::EpochMismatch {
         expected: Some(expectation_to_wire(expected)),
         observed: Some(observed_epochs_to_wire(expected, &mismatch.observed)),
-        changed: Some(proto::EpochMask {
-            catalog: mismatch.changed.catalog,
-            erasure: mismatch.changed.erasure,
-            domains: mismatch.changed.domains.clone(),
-        }),
         cut,
         history_truncated,
     }
@@ -259,24 +254,8 @@ pub fn epoch_mismatch_from_wire(wire: &proto::refusal::EpochMismatch) -> Result<
         .as_ref()
         .ok_or_else(|| invalid_request_status("an epoch mismatch requires its observed epochs"))?;
     let observed = observed_epochs_from_wire(&expected, observed_wire)?;
-    let changed_wire = wire
-        .changed
-        .as_ref()
-        .ok_or_else(|| invalid_request_status("an epoch mismatch requires its changed mask"))?;
-    let mut seen_domains = BTreeSet::new();
-    for &index in &changed_wire.domains {
-        if (index as usize) >= expected.domains().len() {
-            return Err(invalid_request_status("an epoch mismatch changed index exceeds the expected domain count"));
-        }
-        if !seen_domains.insert(index) {
-            return Err(invalid_request_status("an epoch mismatch names each changed domain index once"));
-        }
-    }
-    let changed = EpochChange {
-        catalog: changed_wire.catalog,
-        erasure: changed_wire.erasure,
-        domains: changed_wire.domains.clone(),
-    };
+    let changed = expected.changes(&observed)
+        .ok_or_else(|| invalid_request_status("an epoch mismatch requires every checked epoch"))?;
     if changed.is_empty() {
         return Err(invalid_request_status("an epoch mismatch must name at least one changed epoch"));
     }
@@ -408,19 +387,21 @@ mod tests {
         assert_eq!(decoded.cut, Some(cut));
         assert!(decoded.history_truncated);
 
-        let mut empty_changed = wire.clone();
-        empty_changed.changed = Some(proto::EpochMask::default());
-        assert_eq!(
-            epoch_mismatch_from_wire(&empty_changed).unwrap_err().code(),
-            tonic::Code::InvalidArgument
-        );
+        let mut hit = wire.clone();
+        let observed = hit.observed.as_mut().unwrap();
+        observed.catalog = 0;
+        observed.domains[0].epoch = Some(0);
+        assert_eq!(epoch_mismatch_from_wire(&hit).unwrap_err().code(), tonic::Code::InvalidArgument);
 
-        let mut oob_domain = wire.clone();
-        oob_domain.changed = Some(proto::EpochMask { catalog: false, erasure: false, domains: vec![99] });
-        assert_eq!(
-            epoch_mismatch_from_wire(&oob_domain).unwrap_err().code(),
-            tonic::Code::InvalidArgument
-        );
+        let mut incomplete = wire.clone();
+        incomplete.observed.as_mut().unwrap().domains[1].epoch = None;
+        assert_eq!(epoch_mismatch_from_wire(&incomplete).unwrap_err().code(), tonic::Code::InvalidArgument);
+        incomplete.expected.as_mut().unwrap().domains[1].epoch = None;
+        assert_eq!(epoch_mismatch_from_wire(&incomplete).unwrap().mismatch.changed, mismatch.changed);
+
+        let mut missing_erasure = wire.clone();
+        missing_erasure.observed.as_mut().unwrap().erasure = None;
+        assert_eq!(epoch_mismatch_from_wire(&missing_erasure).unwrap_err().code(), tonic::Code::InvalidArgument);
 
         let mut bad_cut = wire;
         bad_cut.cut = Some(proto::Cut {
