@@ -101,6 +101,32 @@ def change (db table : Nat) (m : Material) (c : Change) : Option Material :=
 variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
 
+/-- The selected cut determines the occurrences independently of the response. -/
+def historySlots (s : Sys Nat W B X) (after target : Nat) : List (B × Nat) :=
+  (List.range' (after + 1) (target - after)).map (fun p => (history s p, p))
+
+/-- Each slot is backed by its own proof walk. Opening the ordered interval
+can still fail, including when a single middle record has no opening. -/
+theorem covered_frames (line : Log.Logkeeper.Timeline H d0 key states)
+    (inj : ChainInjective H) {j : Nat} (page : Log.Logkeeper.VerifiedPage H d0 (states j))
+    (target : Nat) (terminal : page.after + page.records.length = target)
+    (basis : StreamBasis) (openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V)) :
+    pageFrames basis openFrame page.after page.records =
+      (historySlots (states j) page.after target).mapM (openSlot basis openFrame) := by
+  unfold pageFrames historySlots
+  apply congrArg (fun slots : List (B × Nat) => slots.mapM (openSlot basis openFrame))
+  apply Logkeeper.Catalog.Factors.coverage (history (states j)) page.after target _
+    (by simpa using terminal)
+  intro i hi
+  have inside : i < page.records.length := by simpa using hi
+  have actual := (Log.Logkeeper.page_record_committed inj
+    (line.prefixAt j).rooted.syncTrace.reachable page i inside).1
+  rw [List.getElem_zipIdx]
+  constructor
+  · dsimp; omega
+  · dsimp
+    exact actual.symm.trans (congrArg (history (states j)) (by omega))
+
 structure Source (B V A : Type) where
   db : Nat
   table : Nat

@@ -31,15 +31,24 @@ impl SegmentLog {
         let mut required = target;
         'restart: loop {
             let newest_base = self.seat().map(|seat| seat.stand().segment.genesis.base);
-            let mut decoded = Vec::new();
-            let mut range = floor..=required;
+            let mut decoded: Vec<Retained<T>> = Vec::new();
             let mut pass = Pass::Target;
             loop {
+                // Only an accepted frame advances the cursor. A trim discards this
+                // entire attempt, including the cursor, but keeps the promised cut.
+                let from = match decoded.last() {
+                    None => floor,
+                    Some(last) => match last.at.0.checked_add(1) {
+                        Some(next) => Lsn(next),
+                        None => return Ok((floor, decoded, RetainedEnd::Complete)),
+                    },
+                };
+                let through = if pass == Pass::Probe { from } else { required };
                 // Every position before the newest base is covered by a seal.
                 let mut records = match pass {
-                    Pass::Probe if newest_base.is_some_and(|base| *range.start() >= base) =>
-                        self.probe_for_replay(*range.start()),
-                    _ => self.records_for_replay(range.clone()),
+                    Pass::Probe if newest_base.is_some_and(|base| from >= base) =>
+                        self.probe_for_replay(from),
+                    _ => self.records_for_replay(from..=through),
                 };
                 while let Some(record) = records.next().await {
                     let (lsn, bytes) = match record {
@@ -74,16 +83,18 @@ impl SegmentLog {
                 if pass == Pass::Probe && records.head().is_none() {
                     return Ok((floor, decoded, RetainedEnd::Complete));
                 }
-                let end = *range.end().max(&required);
+                let end = decoded.last().map_or(Lsn(floor.0 - 1), |last| last.at);
+                if end != through {
+                    return Err(segment_log_error(SegmentLogError::Unavailable));
+                }
                 required = end;
-                let Some(next) = end.0.checked_add(1).map(Lsn) else { return Ok((floor, decoded, RetainedEnd::Complete)) };
-                (range, pass) = match (pass, records.head()) {
+                pass = match (pass, records.head()) {
                     (Pass::Target | Pass::Probe, Some(head)) if head > end => {
                         required = head;
-                        (next..=head, Pass::Head)
+                        Pass::Head
                     }
-                    (Pass::Target, None) => (next..=next, Pass::Probe),
-                    _ if newest_base.is_some_and(|base| next <= base) => (next..=next, Pass::Probe),
+                    (Pass::Target, None) => Pass::Probe,
+                    _ if newest_base.is_some_and(|base| end < base) => Pass::Probe,
                     _ => return Ok((floor, decoded, RetainedEnd::Complete)),
                 };
             }

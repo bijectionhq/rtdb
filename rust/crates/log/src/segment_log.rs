@@ -4267,7 +4267,13 @@ mod tests {
             );
         }
 
-        // An empty rolled active segment s4 at Lsn(6) stops cleanly on Gap after reading s1..s3.
+        // Identical projections still consume every occurrence across segment boundaries.
+        let (_, silent, end) = log.read_retained_prefix(Lsn(0), |_, _| Ok(None::<u64>)).await.unwrap();
+        assert!(matches!(end, RetainedEnd::Complete));
+        assert_eq!(silent.iter().map(|frame| frame.at).collect::<Vec<_>>(), expected);
+        assert!(silent.iter().filter_map(|frame| frame.entry).next().is_none());
+
+        // An empty rolled active segment s4 at Lsn(6) completes only an unpromised probe.
         let Sealed::Hot { head: h4, writer: w4 } = db_log.heads.seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, h3.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
@@ -4278,6 +4284,7 @@ mod tests {
             epoch: WriterEpoch(h4.version.0),
             witnessed: Arc::new(crate::WitnessedTime::new()),
         });
+        assert!(with_empty_tail.read_retained_prefix(Lsn(6), |_, _| Ok(())).await.is_err());
         let (floor, frames, end) = with_empty_tail.read_retained_prefix(Lsn(1), |at, _| Ok(at)).await.unwrap();
         assert_eq!(floor, Lsn(1));
         assert!(matches!(end, RetainedEnd::Complete));
