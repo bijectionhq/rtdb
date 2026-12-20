@@ -370,6 +370,8 @@ rule CollectUnreachableObjects {
     -- Multiple readers and roots share that physical obligation.
     -- A failed or unanswered transfer leaves the same destination in the open and closed register.
     -- A root descriptor closes transfer admission before removal even though its local publication is unsealed.
+    -- A closed local admission authorizes no recovery deletion, even at an identical name on a mounted bucket.
+    -- A registered bucket is owed even if execution stopped before the first send.
     -- Retirement requires the original bucket's permanent tombstone before local deletion.
     -- Missing or substituted mounts refuse even after a prior close, and late create-only shipments cannot replace the tombstone.
     -- Physical retirement of any sealed unit requires the closed register in the same provider namespace and mounted root.

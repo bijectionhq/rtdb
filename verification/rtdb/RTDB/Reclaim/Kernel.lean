@@ -1135,6 +1135,36 @@ def canRetire (mounted : Option Nat) : Gate × Option Nat → Bool
   | (.closed, some bucket) => decide (mounted = some bucket)
   | (.available _ _, _) => false
 
+theorem transfer_retained (state : Nat → Gate × Option Nat)
+    (steps : ∀ t, CustodyChange (state t) (state (t + 1)))
+    {t finish bucket : Nat}
+    (sent : registerTransfer bucket (state t) = some (state (t + 1)))
+    (later : t + 1 ≤ finish) : (state finish).2 = some bucket := by
+  induction later with
+  | refl => exact (transfer_installs sent).2.1
+  | @step i _ ih =>
+    have retain : ∀ {a b}, CustodyChange a b → a.2 = some bucket → b.2 = some bucket := by
+      intro a b step prior
+      cases step with
+      | ordinary => exact prior
+      | ship cas =>
+        obtain ⟨_, installed, allowed⟩ := transfer_installs cas
+        rcases allowed with empty | same
+        · simp [prior] at empty
+        · exact installed.trans (same.symm.trans prior)
+    exact retain (steps i) ih
+
+/-- A closed local record rules out even an unanswered earlier registration.
+The current mount alone cannot authorize installing a tombstone there. -/
+theorem local_close_excludes_transfer (state : Nat → Gate × Option Nat)
+    (steps : ∀ t, CustodyChange (state t) (state (t + 1)))
+    {t finish bucket : Nat} (later : t + 1 ≤ finish)
+    (localOnly : state finish = (.closed, none)) :
+    registerTransfer bucket (state t) ≠ some (state (t + 1)) := by
+  intro sent
+  have kept := transfer_retained state steps sent later
+  simp [localOnly] at kept
+
 /-- Includes cancellation, lost replies, another root's admission, pending
 local writes, restart and retries after a partial purge. Only the successful
 registration is needed. A matching mount still owes the actual tombstone. -/
@@ -1144,21 +1174,7 @@ theorem transfer_survives_close (state : Nat → Gate × Option Nat)
     (sent : registerTransfer bucket (state t) = some (state (t + 1)))
     (later : t + 1 ≤ finish) (erase : canRetire mounted (state finish) = true) :
     mounted = some bucket := by
-  have kept : (state finish).2 = some bucket := by
-    clear erase
-    induction later with
-    | refl => exact (transfer_installs sent).2.1
-    | @step i _ ih =>
-      have retain : ∀ {a b}, CustodyChange a b → a.2 = some bucket → b.2 = some bucket := by
-        intro a b step prior
-        cases step with
-        | ordinary => exact prior
-        | ship cas =>
-          obtain ⟨_, installed, allowed⟩ := transfer_installs cas
-          rcases allowed with empty | same
-          · simp [prior] at empty
-          · exact installed.trans (same.symm.trans prior)
-      exact retain (steps i) ih
+  have kept := transfer_retained state steps sent later
   generalize state finish = finalState at kept erase
   obtain ⟨gate, target⟩ := finalState
   change target = some bucket at kept

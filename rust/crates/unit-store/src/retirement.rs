@@ -54,12 +54,11 @@ impl ObjectRetirement {
             RecoveryTarget::Local
         };
         store.forget(key).await?;
-        if family.ships_to_recovery() {
-            let registered = match &target {
-                RecoveryTarget::Local => None,
-                RecoveryTarget::Bucket(name) => Some(name.as_str()),
-            };
-            store.retire_recovery_copy(key, registered).await?;
+        // A mount is not disposal authority. Only the durable transfer CAS
+        // selects a destination, including when dispatch never returned.
+        if let RecoveryTarget::Bucket(bucket) = target {
+            if !family.ships_to_recovery() || bucket.is_empty() { return Err(Error::InvalidKey(key.to_string()).into()); }
+            store.retire_recovery_copy(key, &bucket).await?;
         }
         self.erase(key, family).await?;
         store.forget(key).await?;

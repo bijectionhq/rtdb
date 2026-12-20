@@ -345,16 +345,10 @@ impl UnitStore {
         history.ship(key, bytes).await
     }
 
-    pub(crate) async fn retire_recovery_copy(&self, key: &ObjectKey, registered: Option<&str>) -> Result<()> {
-        if let Some(bucket) = registered
-            && self.recovery_history.as_ref().map(|history| history.bucket_name()) != Some(bucket)
-        {
-            return Err(Error::Remote { key: key.to_string(), message: "Original recovery bucket is not mounted".into() });
-        }
-        if let Some(history) = &self.recovery_history {
-            history.retire(key).await?;
-        }
-        Ok(())
+    pub(crate) async fn retire_recovery_copy(&self, key: &ObjectKey, bucket: &str) -> Result<()> {
+        let history = self.recovery_history.as_ref().filter(|history| history.bucket_name() == bucket)
+            .ok_or_else(|| Error::Remote { key: key.to_string(), message: "Original recovery bucket is not mounted".into() })?;
+        history.retire(key).await
     }
 
     /// Attaches a node-local [`rtdb_read_tiers::DiskCache`] as sealed-byte read tiers over this
@@ -2026,6 +2020,36 @@ mod tests {
         retirement.retire(&original, &key).await.unwrap();
         assert!(history.get(&key).is_empty());
         assert!(matches!(original.head_fresh(&key).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn local_close_does_not_authorize_an_identical_object_on_a_new_mount() {
+        let (_, local, _, handle) = provider_store().await;
+        let history = RecoveryBucket::default();
+        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        let bytes = Bytes::from_static(b"same root");
+        local.put(&key, bytes.clone()).await.unwrap();
+        history.ship(&key, bytes.clone()).await.unwrap();
+        assert!(crate::retirement::RetirementProbe::begin(&local, &key).await.unwrap().close(&local).await.unwrap());
+        let mounted = local.with_recovery_history(history.clone());
+        let retirement = crate::retirement::ObjectRetirement::new(Arc::new(handle));
+        retirement.retire(&mounted, &key).await.unwrap();
+        assert_eq!(history.get(&key), bytes);
+        assert!(mounted.register_transfer(&key, history.bucket_name()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn abandoned_registration_still_fences_a_delayed_ship_after_close() {
+        let (_, local, _, handle) = provider_store().await;
+        let history = RecoveryBucket::default();
+        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        local.put(&key, Bytes::from_static(b"root")).await.unwrap();
+        local.register_transfer(&key, history.bucket_name()).await.unwrap();
+        let retirement = crate::retirement::ObjectRetirement::new(Arc::new(handle));
+        assert!(retirement.retire(&local, &key).await.is_err());
+        let mounted = local.with_recovery_history(history.clone());
+        retirement.retire(&mounted, &key).await.unwrap();
+        assert!(matches!(history.ship(&key, Bytes::from_static(b"root")).await, Err(Error::ErasedUnderView)));
     }
 
     #[tokio::test]
