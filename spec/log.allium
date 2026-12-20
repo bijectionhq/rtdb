@@ -734,6 +734,8 @@ rule DeclaredLossRestsOnItsCertificate {
     -- An interrupted lineage pass leaves the active and unvisited walks queued and wakes the next pass.
     -- The reader orders claim admission and settlement appends with their ledger updates.
     -- A failed or interrupted append requires a fenced replay before any further claim decision, including one implied by the previous ledger.
+    -- When the served log's own segment returns a definite `Refusal::Expired`, nothing landed on the expired segment and `ServedLog::append` immediately reseals onto a fresh segment; `Revocations::append` retries once on that fresh segment before abandoning the turn.
+    -- When a fast node restart reopens its own served log before the previous incarnation's silence window elapses (`Refusal::NotSilent`), `Revocations::log` waits out the reported remaining silence and retries before failing claim admission.
     -- A recorded loss refuses every position above its frontier independently of whether that attempt emits an incident.
     -- The certificate establishes neither the named keepers' termination nor any provider cancellation; the operator's terminated instances and confirmation stay statements recorded with the seal.
     -- The evidence names distinct members of the hot segment, the one being lost, and enough of them that the rest are no quorum under the log's Replication: two or three of three, or the single local keeper. That count has one owner, Logkeeper LossEvidence::covers_with_replication; no RTDB rule repeats it.

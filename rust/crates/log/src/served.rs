@@ -28,7 +28,7 @@
 //! loss followed by any number of segments before a checked read, raises its incident once: never zero, and a replay or
 //! a retried append never a second one (`served_run_once`, `served_restart`, `revoked_stays`).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use logkeeper::served_log::{ServedLog, ServedLogError};
@@ -73,7 +73,7 @@ impl ReadGenesis for &(dyn SegmentReads + '_) {
 #[derive(Default)]
 struct Owed {
     records: Vec<ServedRecord>,
-    walks: HashMap<(DbId, SegmentId), Walk>,
+    walks: BTreeMap<(DbId, SegmentId), Walk>,
 }
 
 /// A dropped pass may already have consumed the only notification. A
@@ -125,11 +125,27 @@ impl Revocations {
     async fn log(&self) -> Result<MutexGuard<'_, Option<ServedLog>>> {
         let mut turn = self.log.lock().await;
         if turn.is_none() {
-            let (log, records) = ServedLog::open(
-                Arc::clone(&self.opener.heads), Arc::clone(&self.opener.reads), self.opener.db.clone(),
-            )
-            .await
-            .map_err(served_log_error)?;
+            let mut attempt = 0u8;
+            let (log, records) = loop {
+                match ServedLog::open(
+                    Arc::clone(&self.opener.heads), Arc::clone(&self.opener.reads), self.opener.db.clone(),
+                )
+                .await
+                {
+                    Ok(opened) => break opened,
+                    // A fast process restart under the same node identity can reach its own
+                    // served log before the previous incarnation's `quiet_ms` silence window
+                    // finishes; wait out the remaining silence and retry cleanly.
+                    Err(ServedLogError::Write(logkeeper_contract::WriteError::Definite(
+                        logkeeper_contract::Refusal::NotSilent { remaining_ms },
+                    ))) if attempt < 4 => {
+                        attempt += 1;
+                        let wait = std::time::Duration::from_millis(remaining_ms.saturating_add(1).min(5_000));
+                        tokio::time::sleep(wait).await;
+                    }
+                    Err(error) => return Err(served_log_error(error)),
+                }
+            };
             let replayed = ServedLedger::replay(&records);
             for incident in replayed.incidents() {
                 tracing::info!(
@@ -145,7 +161,18 @@ impl Revocations {
 
     async fn append(&self, turn: &mut MutexGuard<'_, Option<ServedLog>>, records: &[ServedRecord]) -> Result<()> {
         let log = turn.take().expect("the turn opened and replayed the served log");
-        log.append(records).await.map_err(served_log_error)?;
+        match log.append(records).await {
+            Ok(()) => {}
+            // Logkeeper's `Refusal::Expired` guarantees nothing landed on the expired segment, and
+            // `ServedLog::append` immediately reseals onto a fresh segment; retry once on that
+            // segment instead of abandoning the served-log turn after a committed write.
+            Err(ServedLogError::Write(logkeeper_contract::WriteError::Definite(
+                logkeeper_contract::Refusal::Expired,
+            ))) => {
+                log.append(records).await.map_err(served_log_error)?;
+            }
+            Err(error) => return Err(served_log_error(error)),
+        }
         let mut ledger = self.ledger.lock();
         for record in records {
             if let Some(incident) = ledger.apply(record) {
@@ -600,5 +627,34 @@ mod tests {
         revocations.settle(&database(DB), &lost_on_five());
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         assert_eq!(revocations.raised().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_served_log_segment_expiry_reseals_and_keeps_the_claim() {
+        let world = world();
+        let cell = CellId::new("c").unwrap();
+        let pool = logkeeper_testkit::test_pool("p");
+        let base = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
+        let faults = Arc::new(logkeeper_testkit::FaultLog::new(base));
+        let served = node_served_log(cell, pool, logkeeper_contract::LogNode::log_node(&faults));
+        let revocations = Revocations::over(
+            Arc::clone(&faults) as Arc<dyn Heads>,
+            Arc::clone(&faults) as Arc<dyn HeadReads>,
+            served,
+        );
+        revocations.serve(DB, SegmentId(5), Lsn(1), claim(1)).await.unwrap();
+        // Inject a definite `Refusal::Expired` on the next served-log append, matching segment
+        // lifetime expiry on a long-lived node.
+        faults.inject(
+            logkeeper_testkit::LogCall::Append,
+            logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Expired),
+        );
+        revocations
+            .serve(DB, SegmentId(5), Lsn(1), claim(2))
+            .await
+            .expect("an expired served-log segment must reseal and retry transparently");
+        let (restarted, _) = process(&world);
+        let open = restarted.open().await.unwrap();
+        assert_eq!(open, vec![DB]);
     }
 }
