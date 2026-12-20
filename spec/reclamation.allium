@@ -254,6 +254,12 @@ rule EraseFrameDestruction {
     -- The node restores Collect from a fresh nonempty pending array under the current route, independent of the extent journal.
     -- A missing head permits following a recorded primary decision by name but grants no fresh deletion authority.
     -- A returned Live observation at a serving or parked head requests ordinary writer maintenance where routed.
+    -- A move retires the old pool's derived Collect, never the domain/database/segment registration.
+    -- The destination reopens that row under its current route and claim.
+    -- A superseded generation cannot clear even a previously empty observation.
+    -- Returned Live at a Hot or Cold head with peers requests Maintenance, not a follow of an absent decision.
+    -- The writer reconstructs the sealed walk, validates the protected set and version ceiling, registers and arms, then compares the full installed Hot observation again before sending to the original pool.
+    -- A winning Logkeeper seal has its own orphan protection and strong reread and cannot supply the writer's authority.
     -- Only a fresh authorized sweep may send a live pre-barrier deletion.
     -- Missing, inaccessible or half-retired keys keep their hold.
     -- Each residual recovery call can follow up to 16 primary tombstones from its at most 64 registered identities.
@@ -299,6 +305,14 @@ rule EraseFrameDestruction {
     -- Repeated interruption, unreturned probes or perpetual permit denial need not supply that interval.
     -- A poll for the same segment number in another database pays no service here.
     -- An eventual response condition on those calls gives no progress without continued scan service.
+    -- Count delivered director permits separately from exact-worker releases and from polls for this key.
+    -- One permanently occupied standby in each of 64 workers can prevent a new admission despite foreground completions.
+    -- Pressure rotation requires a completed or failed scan, the review timer, empty standby and eventual slot release.
+    -- After a primary retirement lands, a fresh clean pair already closed needs no further dispatch.
+    -- Otherwise budget disjoint intervals after healing, each with a fresh timer or idle prefix while lag persists, or charge the interruption.
+    -- Charge each interval containing a missing evaluation of a polled copy or a competing nonterminal secondary installation.
+    -- More intervals than charges suffice when recorded evaluations finish inside their interval and a matching conditional write installs the sampled bytes.
+    -- No bound on time or provider cancellation follows.
     -- Only a fresh positive regional observation after follow can replace the pending identity with a witnessed lease deadline.
     -- A crash before that update leaves the original identity due even after the secondary copy lands.
     -- The deadline after positive retirement is merged by maximum with the existing unbounded deadline before the intent disappears.
@@ -307,6 +321,9 @@ rule EraseFrameDestruction {
     -- A refused or unexecuted comparison earns no credit, and a matched removal requires a still-registered name on the open row.
     -- A lost reply can hide that match and a subsequent registration can restore a hold.
     -- A fresh row observation precedes the observer's own regional probes and neither observation advances keeper time.
+    -- A name that reappears after its confirmed removal requires an intervening admitted registration under the matching lease revision.
+    -- An unrelated arrival may block aggregate release while the original request's names are individually confirmed.
+    -- The hosted observer needs the unbounded wait, every requested pair with pending false, a matching seat recheck and actual delivery.
     -- Behind a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is untiled in the drop journal, a seated writer may retire strictly pre-barrier keys only through a sealed `PreBarrierAuthorization` binding a verified covering published root, active `drop_limit`, purged barrier probe, fresh `Hot` head ownership (excluding `Cold`, `End`, and declared `LostEnd`), complete cross-pool `walked_live` listing verification (`expected < head_version`), and automatic birth, restore, checkpoint, and held protections.
     -- Pre-barrier key retirement re-checks fresh installed head ownership after discovery and before any delete (`rtdb/no-writer` on interleaving head change), bounds discovery pages (`<= 64`) and deletes (`<= 16`) with a durable restartable `KeySweepCursor` (`collection/key-sweep/<db>`), settles primary-only partial tombstones via `reconcile` (`KeyHome::follow_retirement`), fails closed on secondary-only tombstones (`Diverged`) and absent reconciliation ports, and records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases` for any unjournalled pre-barrier key retired.
     -- Both `frames_through` and `certify_history_collection` respect `RetiredKeyLeases::holds_unbounded(now)` and keep an honest hold whenever an unrecoverable missing extent behind an externally purged barrier prevents tiling; terminal `LogKeysRetired` finality applies only to a `Head::End` log and never discharges a live database.

@@ -1,4 +1,5 @@
 import Std
+import Logkeeper.ProtocolBasis
 import RTDB.Cell.ReceiptRace
 import RTDB.Reclaim.Log
 
@@ -993,58 +994,263 @@ theorem restored_claim_survives (current : Claim) (held : Nat) (now : Int)
 
 open RTDB.Reclaim.Residual Logkeeper.KeyHome
 
-/-- A repair page can reconstruct an interrupted arm. An already standing
-arm needs no new LIST. The ready order belongs to this tenure alone.
-The host supplies actual admission, claim, head and scan service conditional
-on a reachable offer. A rejected generation cannot pay this interval. -/
+/-- Moving cancels the origin's derived work. The register key does not
+include that pool. At the destination a fresh read still nominates the
+member, even when the stale worker observed no work at all. -/
+theorem move_preserves_debt (input : Input) (db segment : Nat) (prior tail ids : List Nat)
+    (pending : Nat → Option (List Nat)) (read : pending db = some ids) (owed : segment ∈ ids)
+    (current : Claim) (held : Nat) (now : Int) (changed : current.generation ≠ held) :
+    derive input .moved .collect = none ∧ db ∈ restoreCollect (prior ++ db :: tail) pending ∧
+      ¬ collectClears current held now (some (0, [])) :=
+  ⟨rfl, registered_restored prior tail db segment pending ids read owed,
+    restored_claim_survives current held now (.inr changed)⟩
+
+/-- Only a matching registration can reintroduce a removed name.
+DemandState projects membership, while the actual lease row retains
+the independent order used for rotation. A stale send is insufficient. -/
+theorem later_registration (target : Nat) (events : List DemandEvent) (initial : DemandState)
+    (absent : target ∉ initial.ids)
+    (present : target ∈ (events.foldl demandStep initial).ids) :
+    ∃ (prior rest : List DemandEvent), events = prior ++ .register (prior.foldl demandStep initial).revision target :: rest ∧
+      ((prior.foldl demandStep initial).offered = true ∨ (prior.foldl demandStep initial).ids ≠ []) := by
+  induction events generalizing initial with
+  | nil => exact False.elim (absent present)
+  | cons event events ih =>
+    by_cases entered : target ∈ (demandStep initial event).ids
+    · cases event with
+      | advertise => exact False.elim (absent entered)
+      | retire id => exact False.elim (absent (List.mem_of_mem_erase entered))
+      | fence expected =>
+        unfold demandStep at entered
+        split at entered <;> exact False.elim (absent entered)
+      | remove observed =>
+        unfold demandStep at entered
+        split at entered <;> exact False.elim (absent entered)
+      | register expected id =>
+        unfold demandStep at entered
+        split at entered
+        · rename_i admitted
+          have same : target = id := (List.mem_cons.mp entered).resolve_right
+            (fun h => absent (List.mem_of_mem_erase h))
+          exact ⟨[], events, by simp [same, admitted.1], admitted.2⟩
+        · exact False.elim (absent entered)
+    obtain ⟨prior, rest, eq, allowed⟩ := ih (demandStep initial event) entered present
+    exact ⟨event :: prior, rest, congrArg (List.cons event) eq, allowed⟩
+
+example :
+    (demandState [.advertise, .register 0 7, .retire 7, .advertise, .register 0 7]).ids = [] ∧
+    (demandState [.advertise, .register 0 7, .retire 7, .advertise, .register 2 8]).ids = [8] ∧
+    (demandState [.advertise, .register 0 7, .retire 7, .advertise, .register 2 7]).ids = [7] := by
+  decide
+
+/-- NodePoolDueWork::collect stops on the first Live observation. A
+failure before the probe loop, a missing mover or an unmatched head
+cannot request writer work this way. -/
+def asksWriter (head : Head) (peers : Bool) (ids : List Nat)
+    (observed : Nat → Option ObserveVerdict) : Bool :=
+  match head with
+  | .hot | .cold =>
+    peers && ids.any fun id =>
+      match observed id with
+      | some (.present _) => true
+      | _ => false
+  | _ => false
+
+/-- The sealed walk, authenticated checkpoint and complete protected set
+remain external inputs of the writer, never products of the timer.
+Head identities include annexes. The sorted work prefix includes both
+live candidates and reconciliation calls that consumed a slot.
+All cuts are in the same database and key home, across pool moves. -/
+def liveRequest (target pool domain listedDomain expected ceiling : Nat)
+    (protectedIds spent : List Nat) (hot first fresh : Nat)
+    (registration arm : Option Nat) : Option (Nat × Nat) :=
+  if listedDomain = domain ∧ expected < ceiling ∧ target ∉ protectedIds ∧
+      spent.length < 16 ∧ first = hot ∧ registration = some target ∧
+      arm ≠ none ∧ fresh = hot then some (pool, target) else none
+
+theorem writer_reopens (ids : List Nat) (observed : Nat → Option ObserveVerdict)
+    (h : Head) (target pool domain expected ceiling : Nat) (protectedIds spent : List Nat)
+    (hot arm : Nat) (env : Envelope) (member : target ∈ ids) (head : h = .hot ∨ h = .cold)
+    (live : observed target = some (.present env)) (older : expected < ceiling)
+    (unheld : target ∉ protectedIds) (room : spent.length < 16) :
+    asksWriter h true ids observed = true ∧
+      liveRequest target pool domain domain expected ceiling protectedIds spent hot hot hot
+        (some target) (some arm) = some (pool, target) := by
+  constructor
+  · rcases head with rfl | rfl <;> simp only [asksWriter, Bool.true_and, List.any_eq_true] <;>
+      exact ⟨target, member, by simp [live]⟩
+  · simp [liveRequest, older, unheld, room]
+
+/-- A returned regional observation or a delivered writer PUT. For the latter the
+candidate is from the fresh sealed walk's scoped listing. The row read
+and observed live sample precede maintenance. Registration and the arm
+returned before the second exact head read. Provider evaluation at land
+is independent of the sender's lifetime. Equal base denotes matching
+physical tags (including absence), not equality of unwrapped keys. -/
+def PrimarySource (run : Run) (domain target p : Nat) (probe : Option (Nat × Nat))
+    (rows : Nat → Option (List Nat)) (head : Nat → Head)
+    (candidate : Nat → Option (Nat × Nat × Nat × Nat × Nat × List Nat × List Nat))
+    (headRead : Nat → Option Nat) (registeredAndArmed issued : Nat → Option (Nat × Nat × Nat)) : Prop :=
+  (∃ s, probe = some (p, s) ∧
+    (observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled ∨
+     observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .retired)) ∨
+  ∃ (ids : List Nat) (observed : Nat → Option ObserveVerdict)
+    (env : Envelope) (pool expected ceiling : Nat) (protectedIds spent : List Nat)
+    (hot opened a b wake walk registered arm checked read send land : Nat),
+    rows opened = some ids ∧ target ∈ ids ∧ (head opened = .hot ∨ head opened = .cold) ∧
+    probe = some (a, b) ∧ opened ≤ a ∧ opened ≤ b ∧
+    observed target = some (observeVerdict
+      ⟨(run.h a).primary, (run.h b).secondary, (run.h b).damaged⟩) ∧
+    observeVerdict ⟨(run.h a).primary, (run.h b).secondary, (run.h b).damaged⟩ = .present env ∧
+    candidate walk = some (pool, domain, target, expected, ceiling, protectedIds, spent) ∧
+    registeredAndArmed walk = some (target, registered, arm) ∧
+    headRead walk = some hot ∧ headRead checked = some hot ∧
+    expected < ceiling ∧ target ∉ protectedIds ∧ spent.length < 16 ∧
+    a ≤ wake ∧ b ≤ wake ∧ wake ≤ walk ∧ walk ≤ registered ∧ registered ≤ arm ∧
+    arm ≤ checked ∧ checked ≤ read ∧ read ≤ send ∧ send ≤ land ∧ p = land + 1 ∧
+    (run.h read).primary ≠ .retired ∧ (run.h land).primary = (run.h read).primary ∧
+    (asksWriter (head opened) true ids observed = true →
+      liveRequest target pool domain domain expected ceiling protectedIds spent hot hot hot
+        (some target) (some arm) = some (pool, target) →
+      issued send = some (pool, target, read)) ∧
+    (issued send = some (pool, target, read) → (run.h land).primary = (run.h read).primary →
+      run.h (land+1) = { run.h land with primary := .retired })
+
+theorem PrimarySource.installed {run : Run} {domain target p : Nat} {probe rows head candidate headRead registeredAndArmed issued}
+    (source : PrimarySource run domain target p probe rows head candidate headRead registeredAndArmed issued) :
+    (run.h p).primary = .retired := by
+  rcases source with closed | ⟨ids, observed, env, pool, expected, ceiling, protectedIds,
+    spent, hot, opened, a, b, wake, walk, registered, arm, checked, read, send, land, _, member,
+    liveHead, _, _, _, sample, live, _, _, _, _, older, unheld, room, _, _, _, _, _, _, _, _, _,
+    time, _, matchesBase, dispatch, store⟩
+  · obtain ⟨s, _, verdict⟩ := closed
+    rcases verdict with lag | both
+    · exact ((observe_unsettled_iff_primary_only _).mp lag).2.1
+    · exact ((observe_retired_iff_both_retired _).mp both).2.1
+  obtain ⟨requested, permitted⟩ := writer_reopens ids observed (head opened) target pool domain expected
+    ceiling protectedIds spent hot arm env member liveHead (sample.trans (congrArg some live)) older unheld room
+  rw [time, store (dispatch requested permitted) matchesBase]
+
+/-- A winning Logkeeper seal supplies a different entry to idle follow.
+Its orphan walk never substitutes for RTDB's pre-barrier authorization.
+Take an actual candidate from the sampled page, with the original version
+ceiling and a strong reread of the same installed genesis. This path
+needs no timer registration to close the primary. It creates no lease. -/
+theorem orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.ProtectionPath)
+    (domain id expected head now read send land s : Nat)
+    (page : List (Nat × Nat)) (probe : Option (Nat × Nat))
+    (listed : (id, expected) ∈ page) (bounded : page.length ≤ 8)
+    (unnamed : path.names id = false) (older : expected < head)
+    (floor : path.resume head (head - 1) ≤ expected) (version : head ≤ now)
+    (order : read ≤ send) (delayed : send ≤ land)
+    (base : (run.h read).primary ≠ .retired)
+    (matchesBase : (run.h land).primary = (run.h read).primary)
+    (provider : (id, expected) ∈ page → page.length ≤ 8 →
+      path.pageAdmits id expected head (some (now, path.installedId)) = true →
+      read ≤ land → (run.h land).primary = (run.h read).primary →
+      run.h (land+1) = { run.h land with primary := .retired })
+    (actual : probe = some (land+1, s)) (later : land < s) (clean : (run.h s).damaged = false) :
+    path.observations + 2 ≤ 2 * path.reached + 1 ∧ (run.h land).secondary ≠ .retired ∧
+      ∀ rows headAt candidate headRead registeredAndArmed issued,
+        PrimarySource run domain id (land+1) probe rows headAt candidate headRead registeredAndArmed issued := by
+  have admitted : path.pageAdmits id expected head (some (now, path.installedId)) = true := by
+    simp [Logkeeper.ProtocolBasis.ProtectionPath.pageAdmits,
+      Logkeeper.ProtocolBasis.ProtectionPath.projection, Logkeeper.ProtocolBasis.listedOrphanDeletable,
+      unnamed, older, version, floor]
+  have closed : (run.h (land+1)).primary = .retired := by
+    rw [provider listed bounded admitted (Nat.le_trans order delayed) matchesBase]
+  have lag := (late_delete_cuts run land (by rw [matchesBase]; exact base)).2.2
+  refine ⟨path.turn_bound, lag, ?_⟩
+  intro rows headAt candidate headRead registeredAndArmed issued
+  refine .inl ⟨s, actual, ?_⟩
+  by_cases settled : (run.h s).secondary = .retired
+  · exact .inr ((observe_retired_iff_both_retired _).mpr ⟨clean, closed, settled⟩)
+  · exact .inl ((observe_unsettled_iff_primary_only _).mpr ⟨clean, closed, settled⟩)
+
+theorem stale_or_unarmed (id pool d v ceiling hot first fresh : Nat)
+    (protectedIds spent : List Nat) (registered arm : Option Nat)
+    (lost : fresh ≠ hot ∨ arm = none ∨ id ∈ protectedIds) :
+    liveRequest id pool d d v ceiling protectedIds spent hot first fresh registered arm = none := by
+  rcases lost with stale | missing | held <;> simp_all [liveRequest]
+
+example : asksWriter .cold true [7] (fun _ => some .absent) = false ∧
+    asksWriter .hot true [7] (fun _ => none) = false ∧
+    asksWriter .endMoved true [7] (fun _ => some (.present ⟨0, [], []⟩)) = false ∧
+    asksWriter .cold true [4, 7] (fun id => if id = 7 then some (.present ⟨0, [], []⟩) else none) = true := by
+  decide
+
+/-- One observed exact-prefix worker, one ready batch and one interrupted
+collector invocation. The prefix queue is sampled before refresh, the
+batch starts at take_ready and ends before any key is reused. Keys in
+that batch denote exact dues (db denotes this member's Collect key).
+Claim admission and provider reads are separate external events.
+The returned probe prefix is independent of the follow call log.
+Director turns count actual grant deliveries, including stale skips.
+Pressure rotation needs scan completion or error, timer, empty standby
+and eventual release. One stalled standby on each of 64 workers can
+exclude worker 65 forever despite unlimited foreground returns. -/
 def CollectionWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
     (row : Nat → Nat → Option (List Nat)) (samples : Nat → Nat → Nat → Option (Nat × Nat))
     (calls : Nat → Nat → List (Nat × Nat)) (polled : Nat → Address → Nat → Prop)
+    (history : Nat → Nat → List DemandEvent)
     (listed : Nat → List (List Nat)) (ready : Nat → List Nat) (armed : Nat → Nat → Prop) (head : Nat → Head)
-    (events : Nat → List BucketEvent) (returns : Nat → Nat → Option Nat) (start finish : Nat) : Prop :=
-  ∃ (turn : Nat) (earlier rest wrapped : List Nat),
-    start ≤ turn ∧ turn ≤ finish ∧
-    ((∀ u, start ≤ u → u ≤ turn → armed db u) ∨ ∃ sweep read ids,
-      start ≤ sweep ∧ sweep ≤ read ∧ read ≤ turn ∧ db ∈ (listed sweep).flatten ∧
-      (∀ page ∈ listed sweep, page.length ≤ 16) ∧ row db read = some ids ∧ key.path ∈ ids ∧
-      (∀ (earlier : List (List Nat)) (page : List Nat) (later : List (List Nat)),
-        listed sweep = earlier ++ page :: later →
-        earlier.length < (listed sweep).length →
-        earlier.flatten.length + page.length ≤ 16 * (earlier.length + 1) →
-        db ∈ restoreCollect page (fun d => row d read) → armed db turn)) ∧
+    (events batch : Nat → List BucketEvent) (director : Nat → List Nat × (Nat → Bool) × List Nat × Nat)
+    (fired : Nat → Option (Nat × Nat × Nat)) (start finish : Nat) : Prop :=
+  ∃ (turn shard turns : Nat) (prior tail arrivals earlier rest wrapped : List Nat)
+    (eligible : Nat → Bool) (read : Nat),
+    start ≤ turn ∧ turn ≤ read ∧
+    ((∀ u, start ≤ u → u ≤ turn → armed db u) ∨ ∃ (sweep opened : Nat) (ids : List Nat),
+      start ≤ sweep ∧ sweep ≤ opened ∧ opened ≤ turn ∧
+      key.path ∈ (demandState (history sweep db)).ids ∧
+      (∀ d, (demandState (history sweep d)).marker ≠ none → d ∈ (listed sweep).flatten) ∧
+      (∀ page ∈ listed sweep, page.length ≤ 16) ∧ row db opened = some ids ∧ key.path ∈ ids ∧
+      (∀ page ∈ listed sweep, db ∈ restoreCollect page (fun d => row d opened) → armed db turn)) ∧
+    director turn = (prior ++ shard :: tail, eligible, arrivals, turns) ∧ eligible shard = true ∧ prior.length < turns ∧
     (armed db turn → ready turn = (earlier ++ db :: rest) ++ wrapped) ∧
     earlier.length < 64 ∧
-    db ∉ (events turn).foldl bucketStep [] ∧
-    ((earlier.map (returns turn)).filter Option.isNone).length +
-      ((((events turn).foldl bucketStep []).map (returns turn)).filter Option.isNone).length ≤ 1 ∧
-    (db ∈ (ready turn).take 64 →
-      reachesNext (decide (0 < ((((events turn).foldl bucketStep []).map (returns turn)).filter Option.isNone).length))
-        (earlier.map (returns turn)) = true →
-      db ∉ (events turn).foldl bucketStep [] →
-      (fire (.collect none) (head turn)).wakes = false →
-      LeaseScan runs db key row samples calls polled turn finish)
+    (earlier ++ (events turn).foldl bucketStep []).Nodup ∧
+    db ∉ earlier ++ (events turn).foldl bucketStep [] ∧
+    (earlier ++ (events turn).foldl bucketStep []).length ≤
+      (((earlier ++ (events turn).foldl bucketStep []).map (releasedAt (batch turn))).filter Option.isSome).length + 1 ∧
+    (shard ∈ (((director turn).1.filter eligible) ++ arrivals).take turns →
+      db ∈ (ready turn).take 64 →
+      reachesNext (decide (0 < ((((events turn).foldl bucketStep []).map
+        (releasedAt (batch turn))).filter Option.isNone).length))
+        (earlier.map (releasedAt (batch turn))) = true →
+      db ∉ (events turn).foldl bucketStep [] → (fire (.collect none) (head turn)).wakes = false →
+      fired turn = some (shard, db, read)) ∧
+    LeaseRead runs db key row samples calls read finish ∧
+    ∀ d, fired turn = some (shard, d, read) → ∀ id t, (id, t) ∈ calls d read →
+      polled d ⟨key.home, id⟩ t
 
 theorem CollectionWindow.scan {runs : Nat → Address → Run} {db start finish : Nat} {key : Address}
     {row : Nat → Nat → Option (List Nat)} {samples : Nat → Nat → Nat → Option (Nat × Nat)}
     {calls : Nat → Nat → List (Nat × Nat)} {polled : Nat → Address → Nat → Prop}
+    {history : Nat → Nat → List DemandEvent}
     {listed : Nat → List (List Nat)} {ready : Nat → List Nat} {armed : Nat → Nat → Prop} {head : Nat → Head}
-    {events : Nat → List BucketEvent} {returns : Nat → Nat → Option Nat}
-    (window : CollectionWindow runs db key row samples calls polled listed ready armed head events returns start finish) :
+    {events batch : Nat → List BucketEvent} {director : Nat → List Nat × (Nat → Bool) × List Nat × Nat}
+    {fired : Nat → Option (Nat × Nat × Nat)}
+    (window : CollectionWindow runs db key row samples calls polled history listed ready armed head events batch
+      director fired start finish) :
     LeaseScan runs db key row samples calls polled start finish := by
-  obtain ⟨turn, earlier, rest, wrapped, later, _, wake, rank, room, free,
-    capacity, service⟩ := window
+  obtain ⟨turn, shard, turns, prior, tail, arrivals, earlier, rest, wrapped, eligible, read,
+    later, opened, wake, queue, survives, admitted, rank, room, unique, free, paid, service,
+    evidence, port⟩ := window
   have standing : armed db turn := by
-    rcases wake with held | ⟨sweep, read, ids, _, _, _, names, width, returned, member, arm⟩
+    rcases wake with held | ⟨sweep, atRead, ids, _, _, _, registered, faithful,
+        width, returned, member, arm⟩
     · exact held turn later (Nat.le_refl _)
-    obtain ⟨prior, page, tail, chain, inside, budget, nominated⟩ :=
-      restored_in_window (listed sweep) db key.path (fun d => row d read) ids names width returned member
-    exact arm prior page tail chain inside budget nominated
-  obtain ⟨_, _, offer, reachable, quiet⟩ :=
-    collection_after_churn (events turn) earlier rest wrapped db (head turn) room (returns turn) capacity
-  rw [rank standing] at service
-  obtain ⟨read, a, b, last, tail, n, debt, p, s, began, evidence⟩ :=
-    service offer reachable free quiet
-  exact ⟨read, a, b, last, tail, n, debt, p, s, Nat.le_trans later began, evidence⟩
+    obtain ⟨before, page, after, chain, _, _, nominated⟩ :=
+      indexed_restored (listed sweep) db key.path (fun d => row d atRead) ids (history sweep)
+        registered faithful width returned member
+    exact arm page (by rw [chain]; simp) nominated
+  have grant := pending_turn prior tail arrivals shard turns eligible survives admitted
+  obtain ⟨available, offer, reachable, quiet⟩ :=
+    collection_release_budget (events turn) (batch turn) earlier rest wrapped db (head turn)
+      room unique free paid
+  rw [queue, rank standing] at service
+  have started := service grant offer reachable available quiet
+  exact ⟨read, Nat.le_trans later opened, evidence, port db started⟩
 
 end Repair
 
