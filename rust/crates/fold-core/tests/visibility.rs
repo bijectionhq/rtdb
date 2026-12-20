@@ -597,7 +597,15 @@ fn temporal_basis_orders_same_time_events_by_version_before_ordinal() {
         valid_time: Interval::ALL,
         op: EventOp::Put,
     };
-    for (newer, older) in [(put(2, 1), put(1, 1)), (put(2, 1), put(1, 2))] {
+    let unpositioned = EventHeader { position: None, commit_position: u32::MAX, ..put(1, 0) };
+    for (newer, older) in [
+        (put(2, 1), put(1, 1)),
+        (put(2, 0), put(1, u64::MAX)),
+        (put(2, 2), put(2, 1)),
+        (put(i64::MIN, 0), unpositioned),
+        (put(0, 0), put(-1, u64::MAX)),
+    ] {
+        assert!(newer.precedence() > older.precedence());
         let mut resolver = ordered();
         resolver.resolve_fragments(&newer, |_, _| Ok(())).unwrap();
         resolver.resolve_fragments(&older, |_, _| Ok(())).unwrap();
@@ -606,6 +614,25 @@ fn temporal_basis_orders_same_time_events_by_version_before_ordinal() {
         reversed.resolve_fragments(&older, |_, _| Ok(())).unwrap();
         assert_eq!(reversed.resolve_fragments(&newer, |_, _| Ok(())).unwrap_err().code.name,
             "rtdb.fold-core/unsorted-events");
+    }
+
+    let erase = EventHeader { op: EventOp::Erase, ..put(2, 1) };
+    let old = put(1, u64::MAX);
+    let restored = put(2, 2);
+    for system_time in [Interval::from_micros(20, 21).unwrap(), bounds.system_time] {
+        let read = |events: &[EventHeader]| {
+            rtdb_fold_core::temporal::resolve_ordered_at_basis(
+                events.iter().map(|event| (event, event.position)),
+                TemporalBounds { system_time, ..bounds }, false, MemoryBudget::new(1 << 16), basis,
+            )
+        };
+        assert_eq!(read(&[old]).unwrap().as_slice()[0].source, old.position);
+        assert!(read(&[erase, old]).unwrap().as_slice().is_empty());
+        let rows = read(&[restored, erase, old]).unwrap();
+        assert_eq!(rows.as_slice().len(), 1);
+        assert_eq!(rows.as_slice()[0].source, restored.position);
+        assert!(read(&[restored, erase, erase, old]).is_err());
+        assert!(read(&[erase, restored, old]).is_err());
     }
 
     let mut repeated = ordered();

@@ -134,12 +134,13 @@ pub struct EventHeader {
 }
 
 impl EventHeader {
-    pub fn precedence(self) -> (Timestamp, i128) {
-        let order = self.position.map_or_else(
-            || i128::MIN + i128::from(self.commit_position),
-            |position| (i128::from(position.transaction.0) << 64) | i128::from(position.ordinal),
-        );
-        (self.system_from, order)
+    /// Partition-local order. Reserve bucket zero for unpositioned commits.
+    /// All 2^64 signed transaction IDs and all 2^64 ordinals remain distinct.
+    pub fn precedence(self) -> (Timestamp, (u128, u64)) {
+        let bucket = self.position.map_or(0, |position| {
+            (i128::from(position.transaction.0) - i128::from(i64::MIN) + 1) as u128
+        });
+        (self.system_from, (bucket, self.ordinal()))
     }
 
     /// Its order among the events of its system time.

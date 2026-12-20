@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, position::TxId, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use serde::{Deserialize, Serialize};
@@ -146,9 +146,7 @@ impl Ceiling {
 #[derive(Clone, Debug)]
 struct EntityState<C> {
     iid: Iid,
-    last_system_from: Timestamp,
-    last_transaction: Option<TxId>,
-    last_ordinal: u64,
+    last: (Timestamp, (u128, u64)),
     erased: bool,
     ceiling: Option<C>,
 }
@@ -184,17 +182,16 @@ impl<C> CalculatorState<C> {
         let mut erased = false;
         if let Some(entity) = &self.entity {
             same_entity = header.iid == entity.iid;
+            let (previous, (previous_bucket, previous_ordinal)) = entity.last;
             let ordered = if self.basis.is_some() {
-                let transaction = header.position.map(|position| position.transaction);
-                if header.system_from == entity.last_system_from && transaction != entity.last_transaction {
-                    transaction < entity.last_transaction
+                let (time, (bucket, ordinal)) = header.precedence();
+                if time == previous && bucket != previous_bucket {
+                    bucket < previous_bucket
                 } else {
-                    order_step::precedes(
-                        header.system_from.0, header.ordinal(), entity.last_system_from.0, entity.last_ordinal,
-                    )
+                    order_step::precedes(time.0, ordinal, previous.0, previous_ordinal)
                 }
             } else {
-                header.system_from <= entity.last_system_from
+                header.system_from <= previous
             };
             if header.iid < entity.iid || (same_entity && !ordered) {
                 return Err(Anomaly::from_code(crate::errors::UNSORTED_EVENTS, "Temporal resolution requires IID ascending and event coordinates descending")
@@ -221,14 +218,11 @@ impl<C> CalculatorState<C> {
 
     fn advance(&mut self, header: &EventHeader, step: EventStep) -> &mut EntityState<C> {
         if !step.same_entity { self.entity = None; }
+        let last = header.precedence();
         let entity = self.entity.get_or_insert_with(|| EntityState {
-            iid: header.iid, last_system_from: header.system_from,
-            last_transaction: header.position.map(|position| position.transaction),
-            last_ordinal: header.ordinal(), erased: false, ceiling: None,
+            iid: header.iid, last, erased: false, ceiling: None,
         });
-        entity.last_system_from = header.system_from;
-        entity.last_transaction = header.position.map(|position| position.transaction);
-        entity.last_ordinal = header.ordinal();
+        entity.last = last;
         entity.erased |= step.applies && header.op == EventOp::Erase;
         entity
     }

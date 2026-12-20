@@ -188,7 +188,13 @@
         "rust/crates/fold-core/src/temporal/mod.rs"
       ],
       "require": {
-        "at tied event times the transaction version precedes the duplicate ordinal check": "(?s)let transaction = header\\.position\\.map\\(\\|position\\| position\\.transaction\\);\\s*if header\\.system_from == entity\\.last_system_from && transaction != entity\\.last_transaction \\{\\s*transaction < entity\\.last_transaction\\s*\\} else \\{\\s*order_step::precedes\\(\\s*header\\.system_from\\.0, header\\.ordinal\\(\\), entity\\.last_system_from\\.0, entity\\.last_ordinal,\\s*\\).*?entity\\.last_transaction = header\\.position\\.map\\(\\|position\\| position\\.transaction\\);"
+        "at tied event times the transaction version precedes the duplicate ordinal check": "(?s)let \\(previous, \\(previous_bucket, previous_ordinal\\)\\) = entity\\.last;.*?let \\(time, \\(bucket, ordinal\\)\\) = header\\.precedence\\(\\);\\s*if time == previous && bucket != previous_bucket \\{\\s*bucket < previous_bucket\\s*\\} else \\{\\s*order_step::precedes\\(time\\.0, ordinal, previous\\.0, previous_ordinal\\).*?let last = header\\.precedence\\(\\);.*?entity\\.last = last;"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/time.rs"],
+      "require": {
+        "positioned buckets start strictly above unpositioned commits": "(?s)let bucket = self\\.position\\.map_or\\(0, .*?i128::from\\(position\\.transaction\\.0\\) - i128::from\\(i64::MIN\\) \\+ 1.*?\\(self\\.system_from, \\(bucket, self\\.ordinal\\(\\)\\)\\)"
       }
     },
     {

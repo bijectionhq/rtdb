@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Core.Temporal.OrderedRead
 import RTDB.Core.Temporal.Ceiling
 import RTDB.Core.Temporal.EventAdmission
 import RTDB.Repr.Temporal.Recency
@@ -58,6 +59,19 @@ theorem link_recency_bound_step (previous validFrom validTo systemTo : Int) :
 theorem link_step (time previous : Int) (ordinal previousOrdinal : Nat) :
     step time ordinal previous previousOrdinal ↔ Coord.Lt ⟨time, ordinal⟩ ⟨previous, previousOrdinal⟩ :=
   Iff.rfl
+
+open RTDB.Core.Temporal in
+/-- CalculatorState::classify invokes the linked step only on the two
+original u64 ordinals. The mathematical rank never crosses that ABI. -/
+theorem positioned_classification {Key Value : Type} (current previous : Positioned Key Value) :
+    (if current.time = previous.time ∧ current.tx ≠ previous.tx then current.tx < previous.tx
+     else step current.time current.ordinal previous.time previous.ordinal) ↔
+      current.event.earlier previous.event = true := by
+  unfold Positioned.event
+  rw [positioned_earlier_iff current.signed.1 previous.signed.1 current.width previous.width]
+  simp only [link_step, Coord.Lt]
+  split <;> omega
+
 
 theorem link_window (cut lo hi : Int) (addressable : cut < tMax) :
     window cut lo hi = systemWindowCap cut lo hi := by

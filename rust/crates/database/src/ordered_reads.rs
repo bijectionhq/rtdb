@@ -214,7 +214,7 @@ impl<'a> RangeErasures<'a> {
 
 /// The newest erase encountered in one key's history.
 #[derive(Default)]
-pub struct SeenRangeErase(Option<(Timestamp, i128)>);
+pub struct SeenRangeErase(Option<(Timestamp, (u128, u64))>);
 
 impl SeenRangeErase {
     pub fn observe(&mut self, event: &StoredEvent) {

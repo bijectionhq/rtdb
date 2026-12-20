@@ -16,7 +16,7 @@ pub(super) fn piece(event: &StoredEvent) -> (RowVersion, Timestamp) {
 }
 
 /// Tied pieces must split a predecessor in the same order in every file repair.
-pub(super) fn replay_order(event: &impl EncodedEvent) -> ((Timestamp, i128), Timestamp) {
+pub(super) fn replay_order(event: &impl EncodedEvent) -> ((Timestamp, (u128, u64)), Timestamp) {
     let header = event.header();
     (header.precedence(), header.valid_time.lower())
 }

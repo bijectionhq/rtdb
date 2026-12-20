@@ -5,6 +5,7 @@
 -- A rewind at an admitted cap restricts each subsequent observation to the lesser of the cap and the requested cut until new edits arrive.
 -- Purge removes the closed body while its point retraction continues to hide the displaced start.
 -- Splitting a live page preserves deletion and redaction tags, original positions and the surviving nested values across layout changes.
+-- At tied system times merge by descending transaction, then descending original ordinal, before source and page priority.
 -- Remap both the settled bitmap and each later versioned mask to the output order, leaving newer blocks unchanged.
 -- Stage all inline replacements before retiring feed events strictly below the floor.
 -- Each input (block identity, slot) supplies exactly one output index in a run.

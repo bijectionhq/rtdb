@@ -114,6 +114,76 @@ theorem held_scan_success_iff {Value : Type}
   dsimp only
   rw [completeRead_fold_iff, (held_prefix_after_growth grows valid ordered within bounded history window).2]
 
+section
+open Core.Temporal
+
+/-- Apply the captured version limits before the time-only Basis.
+A later ordinary correction at the same instant cannot enter a held scan.
+A marker through the observation head can still suppress the earlier put. -/
+def heldPositioned {Key Value : Type} (cut seen : Int) (p : Positioned Key Value) : Bool :=
+  p.tx ≤ seen && (p.op.isErase || p.tx ≤ cut)
+
+theorem held_positioned_scan_iff {Value : Type}
+    (history : List (Positioned Iid Value)) (cut seen : Int) (basis : Basis)
+    (window : Window) (ready : Except ReadFailure Unit) (out : List (Row Iid Value)) :
+    let held := history.filter (heldPositioned cut seen)
+    completeRead ready (Core.Temporal.fold (held.map Positioned.event) basis window) = .ok out ↔
+      ready = .ok () ∧ held.Pairwise Positioned.before ∧
+        out = capturedAnswer (held.map Positioned.event) basis window := by
+  dsimp only
+  rw [completeRead_fold_iff, positioned_stream_order]
+
+/-- A missed, touching erase requires the fresh delivery check even when
+the complete ordered scan could be replayed from the same pages. -/
+theorem positioned_delivery_before_deadline {Value : Type}
+    {params : Params} {env : Environment} (shared : Assumptions params env)
+    {check : KeeperRound} (verified : check ∈ env.keeperRounds) {deadline : Int}
+    (history : List (Positioned Iid Value)) (cut seen applied eraseAt : Pos)
+    (missed : cut < eraseAt) (inherited : Bool) (basis : Basis) (window : Window)
+    (ready : Except ReadFailure Unit) (out : List (Row Iid Value))
+    (delivered :
+      (if Erase.Views.withheld cut applied eraseAt true
+          (!inflightServed deadline check.witnessed.latestBeginUs) inherited then
+        Except.error (Sum.inr Refusal.erasedSinceBasis)
+       else completeRead ready (Core.Temporal.fold
+        ((history.filter (heldPositioned cut seen)).map Positioned.event) basis window)) = .ok out) :
+    let held := history.filter (heldPositioned cut seen)
+    check.origin < deadline ∧ ready = .ok () ∧ held.Pairwise Positioned.before ∧
+      out = capturedAnswer (held.map Positioned.event) basis window := by
+  cases served : inflightServed deadline check.witnessed.latestBeginUs with
+  | false => simp [Erase.Views.withheld, served, missed] at delivered
+  | true =>
+    simp [Erase.Views.withheld, served] at delivered
+    exact ⟨(held_view_serves_only_on_a_fresh_before shared verified served).1,
+      (held_positioned_scan_iff history cut seen basis window ready out).mp delivered⟩
+
+theorem held_positioned_growth {Key Value : Type}
+    (arrivals history : List (Positioned Key Value)) (cut seen : Int)
+    (later : ∀ p ∈ arrivals, seen < p.tx ∨ (cut < p.tx ∧ p.op.isErase = false)) :
+    (arrivals ++ history).filter (heldPositioned cut seen) =
+      history.filter (heldPositioned cut seen) := by
+  have excluded : arrivals.filter (heldPositioned cut seen) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro p member
+    rcases later p member with unseen | ⟨correction, ordinary⟩
+    · simp [heldPositioned, Int.not_le.mpr unseen]
+    · simp [heldPositioned, ordinary, Int.not_le.mpr correction]
+  simp [List.filter_append, excluded]
+
+theorem tied_erase_and_correction_cuts :
+    let old : Positioned Nat Nat := ⟨0, 7, 1, 99, .put 1 ⟨0, 8⟩, by decide, by decide⟩
+    let erase : Positioned Nat Nat := ⟨0, 7, 2, 0, .erase, by decide, by decide⟩
+    let newer : Positioned Nat Nat := ⟨0, 7, 2, 1, .put 2 ⟨0, 8⟩, by decide, by decide⟩
+    let events := fun cut seen => ([newer, erase, old].filter (heldPositioned cut seen)).map Positioned.event
+    let b : Basis := ⟨7, 7, 8⟩
+    liveAdmitted (events 1 1) b = [old.event] ∧
+      liveAdmitted (events 1 2) b = [] ∧
+      liveAdmitted (events 2 2) b = [newer.event] ∧
+      orderedAfter erase.event newer.event = true ∧ orderedAfter newer.event erase.event = false := by
+  decide
+
+end
+
 open Reclaim in
 /-- Derive the live root from registration, before relying on its decoded generation edges. -/
 theorem registered_history_protects_generations {before held : State} {epoch : Option Epoch}

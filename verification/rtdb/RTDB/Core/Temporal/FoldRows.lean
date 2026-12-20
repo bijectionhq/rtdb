@@ -462,3 +462,30 @@ theorem completeRead_fold_iff [Std.TransOrd Key] {events : List (Event Key Value
     exact ⟨done, fold_eq_rows basis w ordered⟩
 
 end RTDB.Core.Temporal
+
+namespace RTDB.Core.Temporal
+
+variable [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.TransOrd Key]
+
+/-- At every split, the boundary condition is still on original coordinates.
+Source priority cannot make a replay of the same assertion a later event. -/
+theorem positioned_pages_iff (page rest : List (Positioned Key Value))
+    (basis : Basis) (w : Window) (ready : Except ReadFailure Unit) (out : List (Row Key Value)) :
+    completeRead ready (fold ((page ++ rest).map Positioned.event) basis w) = .ok out ↔
+      ready = .ok () ∧
+      (page.Pairwise Positioned.before ∧ rest.Pairwise Positioned.before ∧
+        ∀ p ∈ page, ∀ q ∈ rest, p.before q) ∧
+      out = capturedAnswer ((page ++ rest).map Positioned.event) basis w := by
+  rw [completeRead_fold_iff, positioned_stream_order, List.pairwise_append]
+
+theorem positioned_retry_refused (page rest : List (Positioned Key Value))
+    (p : Positioned Key Value) (first : p ∈ page) (again : p ∈ rest)
+    (basis : Basis) (w : Window) :
+    fold ((page ++ rest).map Positioned.event) basis w = .error .unsorted := by
+  apply fold_unsorted_pairwise
+  rw [positioned_stream_order, List.pairwise_append]
+  intro ordered
+  have impossible := ordered.2.2 p first p again
+  simp [Positioned.before, Std.LawfulEqOrd.compare_eq_iff_eq.mpr (rfl : p.iid = p.iid)] at impossible
+
+end RTDB.Core.Temporal

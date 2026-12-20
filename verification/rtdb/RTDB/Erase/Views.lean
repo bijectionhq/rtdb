@@ -72,6 +72,30 @@ theorem wrong_catalog_cut_refused {ledger : State} {clipReason : Position → Re
     missingManifestKey ledger clipReason session cut catalog = .wrongCut := by
   simp [missingManifestKey, wrong]
 
+open RTDB.Reclaim in
+theorem restored_incarnation_cannot_redeem_old_catalog {ledger : State}
+    (clipReason : Position → Reason) (session : Incarnation) (cut : Position)
+    {old : RTDB.Core.Incarnation} (changed : old ≠ ledger.database) :
+    missingManifestKey ledger clipReason session cut ⟨old, cut⟩ = .wrongCut :=
+  wrong_catalog_cut_refused (by simp [changed])
+
+open RTDB.Reclaim in
+theorem missing_key_after_termination {ledger : State} {clipReason : Position → Reason}
+    {session : Incarnation} {cut : Position} {reason : Reason}
+    (retained : ledger.cutFloor ≤ cut) (ended : ledger.ended (.session session) = some reason) :
+    missingManifestKey ledger clipReason session cut ⟨ledger.database, cut⟩ = .refused reason := by
+  simp [missingManifestKey, classify_session_ended (clipReason := clipReason) retained ended]
+
+open RTDB.Reclaim in
+theorem missing_key_after_last_release {ledger : State} {clipReason : Position → Reason}
+    {session : Incarnation} {cut : Position}
+    (retained : ledger.cutFloor ≤ cut) (active : ledger.ended (.session session) = none)
+    (gone : ¬ ∃ id root, ledger.liveSessionRoot session id root) :
+    missingManifestKey ledger clipReason session cut ⟨ledger.database, cut⟩ = .refused .released := by
+  have uncovered : ¬ ∃ id root, ledger.liveSessionRoot session id root ∧ root.covers ledger.database cut :=
+    fun ⟨id, root, live, _⟩ => gone ⟨id, root, live⟩
+  simp [missingManifestKey, classifySession, Nat.not_lt_of_ge retained, active, gone, uncovered]
+
 inductive DeliveryFailure where
   | erasedSinceBasis
   | unsorted

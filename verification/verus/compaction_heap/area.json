@@ -13,6 +13,18 @@
     "proof::laws::every_remaining_head_is_at_or_after_the_minimum": "verification/verus/compaction_heap/laws.rs"
   },
   "controls": {
+    "reverse_transaction": {
+      "mutate": [{
+        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+        "find": "return left.2.0 > right.2.0;",
+        "replace": "return left.2.0 < right.2.0;"
+      }],
+      "expect": [{
+        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+        "function": "precedes",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "reverse_system_time": {
       "mutate": [{
         "file": "rust/crates/maintenance/src/merge/row_heap.rs",

@@ -541,7 +541,7 @@ impl SegmentCompactor {
             charges.push(charge);
         }
         for history in histories.values_mut() {
-            history.sort_by_key(|event| std::cmp::Reverse((event.system_from, event.header().version().transaction_version().0, event.header().ordinal())));
+            history.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
         }
         for (index, events) in output_events {
             if cancellation.is_cancelled() { return Err(crate::closed()); }

@@ -873,6 +873,11 @@ entity TypedRead {
     -- A gap still requires the older definer even when both outside edges are settled.
     -- Every older version is superseded at the cut in each valid instant, or erased, so it changes no answer.
     -- At one system time, a later transaction version takes precedence over every ordinal of an earlier transaction.
+    -- Within that transaction a greater original ordinal wins, even across a page boundary.
+    -- Unpositioned commits precede every positioned transaction at that time and compare by commit position.
+    -- Source priority breaks physical merge ties only.
+    -- A repeated logical coordinate in the basis fold refuses the staged result, including after a retry.
+    -- Replacing pages preserves original coordinates and may drop masked history only under a retained admitted marker for that read.
     -- A primary scan admits assertions through the captured version and selects its label declaration at that version.
     -- Index generation, index declarations and label declarations for a pinned owner use the same pinned version.
     -- Rows and their own-write overlays keep separate admission from later committed assertions at the same time.

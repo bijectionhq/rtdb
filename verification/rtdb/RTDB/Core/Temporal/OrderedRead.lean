@@ -102,3 +102,80 @@ theorem fold_unsorted_pairwise [Std.TransOrd Key] [Std.LawfulEqOrd Key]
 #print axioms fold_unsorted_refuses
 
 end RTDB.Core.Temporal
+
+namespace RTDB.Core.Temporal
+
+/-- EventHeader::precedence, before source and page tie breakers.
+The natural number is mathematical only. A packed 128-bit key cannot also
+reserve the unpositioned bucket over the entire signed transaction domain. -/
+def positionedEvent (iid : Key) (time tx : Int) (ordinal : Nat) (op : Operation Value) :
+    Event Key Value :=
+  ⟨iid, ⟨time, (tx + 9223372036854775809).toNat * 18446744073709551616 + ordinal⟩, op⟩
+
+theorem positioned_earlier_iff {a b : Int} {i j : Nat}
+    (left : -9223372036854775808 ≤ a) (right : -9223372036854775808 ≤ b)
+    (small : i < 18446744073709551616) (bounded : j < 18446744073709551616)
+    (x y : Key) (s t : Int) (op next : Operation Value) :
+    (positionedEvent x s a i op).earlier (positionedEvent y t b j next) = true ↔
+      s < t ∨ s = t ∧ (a < b ∨ a = b ∧ i < j) := by
+  rw [Event.earlier_sound]
+  simp only [Event.time, Event.ordinal, positionedEvent]
+  omega
+
+theorem unpositioned_first {tx : Int} (valid : -9223372036854775808 ≤ tx)
+    (iid : Key) (time : Int) (commit : Nat) (bound : commit < 4294967296)
+    (ordinal : Nat) (op next : Operation Value) :
+    (Event.mk iid ⟨time, commit⟩ op).earlier (positionedEvent iid time tx ordinal next) = true := by
+  rw [Event.earlier_sound]
+  simp only [Event.time, Event.ordinal, positionedEvent]
+  omega
+
+/-- A positioned page carries the original transaction and operation index.
+Neither is computed from its position in a page or in a filtered retry. -/
+structure Positioned (Key Value : Type) where
+  iid : Key
+  time : Int
+  tx : Int
+  ordinal : Nat
+  op : Operation Value
+  signed : -9223372036854775808 ≤ tx ∧ tx < 9223372036854775808
+  width : ordinal < 18446744073709551616
+
+def Positioned.event (e : Positioned Key Value) : Event Key Value :=
+  positionedEvent e.iid e.time e.tx e.ordinal e.op
+
+def Positioned.before [Ord Key] (p q : Positioned Key Value) : Prop :=
+  compare p.iid q.iid = .lt ∨ compare p.iid q.iid = .eq ∧
+    (q.time < p.time ∨ q.time = p.time ∧
+      (q.tx < p.tx ∨ q.tx = p.tx ∧ q.ordinal < p.ordinal))
+
+theorem positioned_order [Ord Key] (p q : Positioned Key Value) :
+    orderedAfter q.event p.event = true ↔ p.before q := by
+  rw [orderedAfter_iff]
+  exact or_congr Iff.rfl (and_congr Iff.rfl
+    (positioned_earlier_iff q.signed.1 p.signed.1 q.width p.width q.iid p.iid q.time p.time q.op p.op))
+
+theorem positioned_stream_order [Ord Key] (stream : List (Positioned Key Value)) :
+    (stream.map Positioned.event).Pairwise (fun prior next => orderedAfter next prior = true) ↔
+      stream.Pairwise Positioned.before := by
+  have relation : (fun p q : Positioned Key Value => orderedAfter q.event p.event = true) =
+      Positioned.before := by
+    funext p q
+    exact propext (positioned_order p q)
+  rw [List.pairwise_map, relation]
+
+open EventAdmission in
+theorem positioned_mask_iff (position seen : Nat) (marker row : Positioned Nat Value) :
+    hidesVersion [⟨position, marker.time, marker.event.ordinal, marker.iid⟩]
+      seen row.iid row.time row.event.ordinal = true ↔
+      position ≤ seen ∧ marker.iid = row.iid ∧
+        (row.time < marker.time ∨ row.time = marker.time ∧
+          (row.tx < marker.tx ∨ row.tx = marker.tx ∧ row.ordinal ≤ marker.ordinal)) := by
+  have reverse := positioned_earlier_iff marker.signed.1 row.signed.1 marker.width row.width
+    marker.iid row.iid marker.time row.time marker.op row.op
+  rw [Event.earlier_sound] at reverse
+  simp only [hides_version_iff, List.mem_singleton, exists_eq_left, CapturedErase.covers]
+  simp only [Positioned.event, Event.ordinal, Event.time, positionedEvent] at reverse ⊢
+  omega
+
+end RTDB.Core.Temporal

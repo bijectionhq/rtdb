@@ -1,3 +1,4 @@
+import RTDB.Core.Temporal.FoldRows
 import RTDB.Core.Temporal.Refusal
 import RTDB.Erase.Reclamation
 import RTDB.Erase.Views
@@ -94,6 +95,19 @@ theorem unaffected_entity_exact (history : List (Event Key Value)) (basis : Basi
       intro same
       exact independent ((beq_iff_eq.mp selected).symm.trans same.symm)
     simp [keepMarker, erases, different]
+
+/-- Compaction keeps the original marker and coordinates. A marker outside
+admission supplies no authority to remove the preceding history. -/
+theorem compacted_positioned_fold [Std.TransOrd Key] [Std.LawfulEqOrd Key]
+    (stream : List (Positioned Key Value)) (basis : Basis) (window : Window)
+    (marker : Positioned Key Value) (member : marker ∈ stream)
+    (included : atAdmission basis marker.event = true)
+    (ordered : stream.Pairwise Positioned.before) :
+    fold ((stream.map Positioned.event).filter (keepMarker marker.event)) basis window =
+      fold (stream.map Positioned.event) basis window := by
+  have full := (positioned_stream_order stream).mpr ordered
+  rw [fold_eq_rows basis window (List.Pairwise.filter _ full), fold_eq_rows basis window full]
+  exact successor_exact _ basis marker.event window (List.mem_map_of_mem member) included
 
 open RTDB.Reclaim in
 theorem held_view_exact_before_deadline (history held : List (Event Key Value))

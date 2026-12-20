@@ -126,6 +126,15 @@ The cursor does not bind file inventory.
 `rtdb-fold-persisted::read` captures an immutable `ReadCapture` at one admitted cut carrying `Basis`, `CensusRegister` version and digest, and readiness verdict (`Regressed | Writable | Fresh | Replaying | AtCut`).
 `rtdb-database` owns the serving handle, read selectors, change feeds and the `DatabaseFiles` contract used by native reads, including reads of enrolled exact-basis replicas.
 Temporal resolution and index derivation order row events at one system time by transaction version, then by ordinal within the transaction.
+Within one authenticated partition, `EventHeader::precedence` assigns bucket zero to unpositioned commits and buckets 1 through 2^64 to signed transaction IDs in increasing order.
+The ordinal is a separate 64-bit limb, since packing both domains into 128 bits would alias the minimum transaction and a commit without a position.
+`Core.Temporal.positioned_earlier_iff` embeds these limbs into the fold's natural ordinal without a page-local counter.
+`positioned_pages_iff` includes the cross-page comparisons, and `compacted_positioned_fold` needs the retained marker in admission.
+The heap may order multiple physical occurrences by source, but replay into an already advanced basis resolver refuses a repeated coordinate.
+Restart from the same captured version with fresh staging or resume strictly beyond the last processed event with the full resolver state.
+Version admission precedes time admission for tied instants.
+`positioned_delivery_before_deadline` still requires a fresh keeper judgment for a missed touching erase.
+A missing manifest key under live coverage is a fault, while release of the last session root, session termination and a replacement database incarnation have distinct refusal paths.
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
 History selects the applied Home version and supplies its recorded data time as an option.
 `HeldRead` passes the same `AdmittedCut` through the session to `DatabaseSnapshot::admitted` for binding and `opened` for statement execution.
