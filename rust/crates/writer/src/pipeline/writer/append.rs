@@ -633,6 +633,9 @@ pub(in crate::pipeline) struct Prepared {
 
 impl Prepared {
     fn acknowledge(self, packets: Vec<rtdb_log::segment_log::PacketSettlement>, seat: &rtdb_log::segment_log::SeatedLog) -> std::result::Result<Appended, AppendFailed> {
+        if !rtdb_log::segment_log::PacketSettlement::covers(&packets, &self.records, self.witness_ceiling) {
+            return Err(AppendFailed::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
+        }
         let Self { cut, writes, charges, tail, frame_digests, restore_opening, .. } = self;
         seat.require_settlement(&packets)
             .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;

@@ -149,6 +149,11 @@ Every eligible frame carries those witnesses until a carrying append commits.
 Blocking workers encode and seal contiguous chunks using the captured stand and the log’s record protection, which leases keys asynchronously.
 The writer joins the chunks in position order before charging the log budget or claiming an append.
 The prepared group and its pending sends share one record vector, and the seat copies only record descriptors with shared ciphertext into Logkeeper’s owned packets.
+The seat binds each verified header to the sending stand before passing its reply into ordered observation.
+The authenticated node is part of that header, while custody comes from the actual seat and witness handles.
+Dropping an unobserved reply retains its request on the original stand even if a later group completed first.
+Observation consumes the stamps and keeps a Logkeeper `VerifiedPacket` for settlement.
+A direct roll joins the old chain at its exact installed cut and starts the new chain from the successor genesis.
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
 A definite `Expired` may roll and retry an unframed Logkeeper record at the same position.
 A sealed RTDB frame binds its segment, so an expired frame requires a new decision and commitment.
@@ -156,8 +161,9 @@ Positioned grants and idle Beacons take fresh coalesced signed positions from th
 Cold and erasure time reads use the coalesced Witness verb.
 The application folds the maximum of the per-group minimum signed times into HeadWitness.
 An unknown outcome goes to the caller for recovery and keyed retry.
-The sending stand keeps the earliest unknown claim's request identity (`Stand::unknown_claim`).
-Recovery reseals, then settles that claim from the installed successor with Logkeeper's `AppendExpectation::settle` and requires the recovered end to agree with it: an end through the claim must hold the claim's own packet, not just its positions (`Seat::install_settled`).
+The sending stand keeps each unknown claim's request identity (`Stand::unknown_claims`).
+Recovery checks every claim against the live segment or the installed successor cut.
+A missing packet answer leaves recovery pending, and declared loss fences the seat.
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
 The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.
 Every Home seat the node holds in its own pool feeds that estimator and obeys the same adaptive in-flight byte budget beneath the configured `pipelineDepth` slot ceiling.

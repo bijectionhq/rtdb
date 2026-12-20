@@ -138,4 +138,20 @@ theorem committed_position_survives_port_projection :
   · change (1 : Nat) ≤ 1
     decide
 
+/-- A terminal reply can be identical with or without the interior one.
+A loss covering the slot still supplies no affirmative packet verdict. -/
+theorem missing_interior_and_loss :
+    let first := (1, 1, Settle.readVerdict (some .admitted), (none : Option Nat))
+    let middle := fun answer => (2, 3, Settle.readVerdict answer, (none : Option Nat))
+    let last := (4, 4, Settle.readVerdict (some .admitted), (none : Option Nat))
+    [first, middle (some .admitted), last].all (Settle.releases 4) = true ∧
+    [first, middle none, last].all (Settle.releases 4) = false ∧
+    [first, middle (some .lost), last].all (Settle.releases 4) = false ∧
+    Settle.readVerdict none ≠ Settle.readVerdict (some .admitted) ∧
+    Settle.readVerdict (some .lost) = .revoked ∧
+    Settle.readVerdict (some .lost) ≠ Settle.readVerdict (some .admitted) ∧
+    Settle.endAgrees .revoked none true 2 3 3 = true ∧
+    Settle.endAgrees .revoked none true 2 3 2 = false := by
+  decide
+
 end RTDB.Log.Logkeeper

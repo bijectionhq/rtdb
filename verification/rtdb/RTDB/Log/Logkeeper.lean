@@ -655,6 +655,41 @@ theorem Timeline.observedPosition (line : Timeline H d0 key states)
   exact ⟨Nat.le_trans ev.atInRange lo, ev.lastEq, h,
     (survives _ (line.interval le).steps kept).trans bytes⟩
 
+/-- Two adjacent groups in one segment. At the second reply the first
+group still has its original binding. Recovery classifies every position
+of the union, even if a declared loss splits the submission. -/
+theorem Timeline.linked_recovery (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j k : Nat} (ij : i ≤ j) (jk : j ≤ k)
+    {next : AppendExpectationModel D} {ys : List (_root_.Logkeeper.Plain.Input M C)}
+    {second : BatchSeal D} {us vs : List (BatchSeal D)}
+    {left right : List (SignedAcceptance D)} {clock : Nat → Int} {f h : Fact Nat}
+    (a : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync clock expected inputs batch us left f)
+    (b : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states j)
+      (line.prefixAt j).tenure (line.prefixAt j).sync clock next ys second vs right h)
+    (same : next.segment = expected.segment) (adjacent : next.atPos = expected.lastPos + 1) :
+    b.gen = a.gen ∧
+    (line.prefixAt j).tenure.epochOf next.segment = (line.prefixAt i).tenure.epochOf expected.segment ∧
+    second.previousLast = batch.last ∧ second.previous = batch.chain ∧
+    ∀ p, expected.atPos ≤ p → p ≤ next.lastPos →
+      (history (states k) p = (states j).log expected.segment p ∧
+        ∀ loss, (states k).lost expected.segment = some loss → p ≤ loss.through) ∨
+      ∃ loss, (states k).lost expected.segment = some loss ∧ loss.through < p ∧
+        (states k).head = .done ∧ (states k).frontier = loss.through := by
+  obtain ⟨gen, epoch, span, link⟩ := a.linked_continuation b inj (line.interval ij) same adjacent
+  refine ⟨gen, epoch, span, link, ?_⟩
+  intro p lo hi
+  by_cases inside : p ≤ expected.lastPos
+  · let ack := (a.toOperationAckBinding p lo inside).liftContinuation inj (line.interval ij)
+    obtain ⟨_, installed⟩ := ack.installed inj
+    exact replacement_outcome inj ack.trace.reachable installed (ack.committed inj)
+      ack.pos_pos (line.interval jk).steps
+  · let ack := b.toOperationAckBinding p (by omega) hi
+    obtain ⟨_, installed⟩ := ack.installed inj
+    rw [← same]
+    exact replacement_outcome inj ack.trace.reachable installed (ack.committed inj)
+      ack.pos_pos (line.interval jk).steps
+
 /-- A verified packet may be covered by a later writer fact. Use the
 fact's actual endpoint to bound the packet at the next opening. The
 packet identity check remains essential even at exactly that cover.

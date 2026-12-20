@@ -699,6 +699,10 @@ impl DeadlineWriter {
             };
             match outcome {
                 Ok(observation) => {
+                    if prior.last().is_some_and(|last| !observation.follows(last)) {
+                        stand.mark_unknown();
+                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
+                    }
                     cancel_guard.stand = Some(stand);
                     let observed = observation.observe();
                     let current = || self.seat.require_settlement(std::slice::from_ref(&observed.packet))

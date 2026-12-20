@@ -265,15 +265,16 @@ impl SeatedLog {
     pub fn require_settlement(&self, packets: &[PacketSettlement]) -> SegmentLogResult<()> {
         self.require_current()?;
         let current = self.stand();
-        if packets.is_empty() || packets.iter().any(|packet| {
-            packet.authority == ObservedAuthority::HistoricalOnly
-                || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
-                || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
-                || packet.stand.segment.db() != &self.log.db
-                || !packet.stand.is_current_authority()
-                || !(current.same_opening(&packet.stand)
-                    || current.rolled_end(packet.stand.segment.id).is_some_and(|end| packet.end <= end))
-        }) {
+        if packets.is_empty() || packets.windows(2).any(|pair| !pair[1].follows(&pair[0]))
+            || packets.iter().any(|packet| {
+                packet.authority == ObservedAuthority::HistoricalOnly
+                    || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
+                    || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
+                    || packet.stand.segment.db() != &self.log.db
+                    || !packet.stand.is_current_authority()
+                    || !(current.same_opening(&packet.stand)
+                        || current.rolled_end(packet.stand.segment.id).is_some_and(|end| packet.end() <= end))
+            }) {
             return Err(SegmentLogError::Unavailable);
         }
         self.require_current()?;
@@ -325,14 +326,12 @@ impl SeatedLog {
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
-        let at = group.first().ok_or(WriteError::Definite(Refusal::Malformed))?.0;
-        let expected = group.last().ok_or(WriteError::Definite(Refusal::Malformed))?.0;
         let pending = self
             .writer
             .send_group(group, kind, max_wall_us, Arc::clone(&self.log.verifier))
             .await?;
         let origin = AppendOrigin::from_seat(self, Arc::clone(pending.stand()));
-        Ok(SeatedPending { origin, at, expected, pending })
+        Ok(SeatedPending { origin, pending })
     }
 
     /// Like [`Self::send_group`], refusing `Definite(Expired)` before claiming if the seat's
@@ -344,14 +343,12 @@ impl SeatedLog {
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
-        let at = group.first().ok_or(WriteError::Definite(Refusal::Malformed))?.0;
-        let expected = group.last().ok_or(WriteError::Definite(Refusal::Malformed))?.0;
         let pending = self
             .writer
             .send_group_for_segment(expected_segment, group, kind, max_wall_us, Arc::clone(&self.log.verifier))
             .await?;
         let origin = AppendOrigin::from_seat(self, Arc::clone(pending.stand()));
-        Ok(SeatedPending { origin, at, expected, pending })
+        Ok(SeatedPending { origin, pending })
     }
 
     /// Appends one unframed physical group (rolling on definite `Expired` when unframed), returning
@@ -1588,19 +1585,38 @@ pub struct PacketSettlement {
     writer: std::sync::Weak<crate::seat::Seat>,
     witnessed: std::sync::Weak<crate::WitnessedTime>,
     stand: Arc<crate::seat::Stand>,
-    end: Lsn,
+    receipt: logkeeper_contract::VerifiedPacket,
     authority: ObservedAuthority,
 }
 
 impl PacketSettlement {
-    pub fn end(&self) -> Lsn { self.end }
+    pub fn end(&self) -> Lsn { self.receipt.expectation().last() }
+
+    pub fn follows(&self, before: &Self) -> bool {
+        self.writer.ptr_eq(&before.writer) && self.witnessed.ptr_eq(&before.witnessed)
+            && self.receipt.follows(before.receipt, &self.stand.segment)
+    }
+
+    /// The prepared records determine every group boundary and commitment.
+    /// The final end alone cannot distinguish a missing interior reply.
+    pub fn covers(packets: &[Self], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>) -> bool {
+        let Ok(groups) = append_group_ranges(records) else { return false };
+        packets.len() == groups.len() && packets.iter().zip(groups).all(|(packet, range)| {
+            let group = &records[range];
+            let claim = packet.receipt.expectation();
+            claim.at() == group[0].0 && claim.last() == group[group.len() - 1].0
+                && claim.max_wall_us() == ceiling
+                && logkeeper_contract::plain_root(claim.at(), group.iter().map(|(_, r)| r.plain_commit))
+                    == Some(claim.plain_root())
+        })
+    }
 }
 
 impl PartialEq for PacketSettlement {
     fn eq(&self, other: &Self) -> bool {
         self.writer.ptr_eq(&other.writer) && self.witnessed.ptr_eq(&other.witnessed)
             && self.stand.same_opening(&other.stand)
-            && self.end == other.end && self.authority == other.authority
+            && self.receipt == other.receipt && self.authority == other.authority
     }
 }
 
@@ -1676,10 +1692,31 @@ impl AppendOrigin {
 /// [`ObservedAuthority::HistoricalOnly`] and granting zero current authority.
 pub struct VerifiedGroupObservation {
     origin: AppendOrigin,
-    verified: VerifiedAppend,
+    verified: Option<VerifiedAppend>,
+}
+
+// A finished future can wait behind a missing interior reply. Until its owner
+// observes it, dropping that future must retain this packet for recovery.
+impl Drop for VerifiedGroupObservation {
+    fn drop(&mut self) {
+        if let Some(verified) = &self.verified {
+            self.origin.sent_stand.mark_unknown_claim(verified.expectation());
+        }
+    }
 }
 
 impl VerifiedGroupObservation {
+    const fn reply(&self) -> &VerifiedAppend {
+        self.verified.as_ref().expect("unobserved reply")
+    }
+
+    /// Check the reserved prefix before publishing this group's witness.
+    pub fn follows(&self, before: &PacketSettlement) -> bool {
+        before.writer.ptr_eq(&Arc::downgrade(&self.origin.writer))
+            && before.witnessed.ptr_eq(&Arc::downgrade(&self.origin.witnessed))
+            && self.reply().packet().follows(before.receipt, &self.origin.sent_stand.segment)
+    }
+
     fn bind(
         origin: AppendOrigin,
         at: Lsn,
@@ -1688,9 +1725,7 @@ impl VerifiedGroupObservation {
     ) -> std::result::Result<Self, VerifiedAppendError> {
         if verified.segment() != origin.sent_stand.segment.id
             || verified.db() != &origin.log.db
-            || verified.writer() != origin.sent_stand.segment.genesis.writer
-            || verified.writer_node() != origin.sent_stand.segment.genesis.writer_node
-            || verified.segment_key() != origin.sent_stand.segment.genesis.segment_key
+            || verified.header() != &origin.sent_stand.segment.genesis.header()
             || verified.at() != at
         {
             origin.sent_stand.mark_unknown();
@@ -1702,37 +1737,39 @@ impl VerifiedGroupObservation {
                 AppendVerificationError::EndMismatch { expected, actual: verified.end() },
             ));
         }
-        Ok(Self { origin, verified })
+        Ok(Self { origin, verified: Some(verified) })
     }
 
-    pub const fn segment(&self) -> SegmentId { self.verified.segment() }
+    pub const fn segment(&self) -> SegmentId { self.reply().segment() }
 
-    pub const fn at(&self) -> Lsn { self.verified.at() }
+    pub const fn at(&self) -> Lsn { self.reply().at() }
 
-    pub const fn end(&self) -> Lsn { self.verified.end() }
+    pub const fn end(&self) -> Lsn { self.reply().end() }
 
     pub fn authority(&self) -> ObservedAuthority { self.origin.authority(self.end()) }
 
     /// Folds this verified append group into its bound sending seat's observed clock bounds
     /// and pending witness state without granting current authority if rolled or fenced.
-    pub fn observe(self) -> ObservedGroup {
+    pub fn observe(mut self) -> ObservedGroup {
         let authority = self.origin.authority(self.end());
-        let segment = self.verified.segment();
-        let at = self.verified.at();
-        let end = self.verified.end();
-        if let Some(bounds) = self.verified.stamp_clock_bounds() {
+        let verified = self.verified.take().expect("unobserved reply");
+        let segment = verified.segment();
+        let at = verified.at();
+        let end = verified.end();
+        if let Some(bounds) = verified.stamp_clock_bounds() {
             self.origin.log.observe_clock_bounds(bounds);
         }
         let faulty = self.origin.log.verifier.replication().clock_fault_tolerance();
         let bounds = self.origin.log.policy_floor();
-        let stamps = self.verified.into_stamps();
+        let receipt = verified.packet();
+        let stamps = verified.into_stamps();
         self.origin.witnessed.committed(at, end);
         self.origin.witnessed.witnessed(end, stamps.clone(), faulty, bounds);
         let packet = PacketSettlement {
             writer: Arc::downgrade(&self.origin.writer),
             witnessed: Arc::downgrade(&self.origin.witnessed),
-            stand: self.origin.sent_stand,
-            end,
+            stand: Arc::clone(&self.origin.sent_stand),
+            receipt,
             authority,
         };
         ObservedGroup { segment, at, end, stamps, authority, packet }
@@ -1756,8 +1793,6 @@ impl fmt::Debug for VerifiedGroupObservation {
 #[must_use = "dropping a SeatedPending does not withdraw its append; await it to learn its outcome"]
 pub struct SeatedPending {
     origin: AppendOrigin,
-    at: Lsn,
-    expected: Lsn,
     pending: crate::seat::VerifiedPending,
 }
 
@@ -1775,7 +1810,7 @@ impl Future for SeatedPending {
         match std::pin::Pin::new(&mut this.pending).poll(cx) {
             std::task::Poll::Pending => std::task::Poll::Pending,
             std::task::Poll::Ready(Ok(verified)) => std::task::Poll::Ready(
-                VerifiedGroupObservation::bind(this.origin.clone(), this.at, this.expected, verified),
+                VerifiedGroupObservation::bind(this.origin.clone(), this.pending.at(), this.pending.last(), verified),
             ),
             std::task::Poll::Ready(Err(error)) => std::task::Poll::Ready(Err(error)),
         }
@@ -1831,11 +1866,6 @@ impl Drop for CompletedAppend {
             && !landed.is_definite_initial_refusal()
         {
             self.sent_stand.mark_unknown();
-            if let Landed::Open { prefix, .. } | Landed::Stopped { prefix, .. } = landed
-                && let Some(last) = prefix.last
-            {
-                last.origin.sent_stand.mark_unknown();
-            }
         }
     }
 }
@@ -1854,7 +1884,7 @@ impl VerifiedPrefix {
     fn push(&mut self, observation: VerifiedGroupObservation) -> std::result::Result<(), ()> {
         if let Some(previous) = &self.last {
             if !previous.origin.same_seat(&observation.origin)
-                || previous.end().0.checked_add(1) != Some(observation.at().0)
+                || !observation.reply().packet().follows(previous.reply().packet(), &observation.origin.sent_stand.segment)
             {
                 observation.origin.sent_stand.mark_unknown();
                 return Err(());
@@ -2853,6 +2883,49 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_verified_replies_with_different_chains_do_not_join() {
+        let f = VerifiedFixture::new();
+        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let first = f.verify_observation(Lsn(1), Lsn(1), &[10, 20], bounds, None).unwrap();
+        let (records, mut reply) = f.build_appended(Lsn(2), Lsn(2), &[30, 40], bounds);
+        let logkeeper_contract::Appended::Committed { seal, .. } = &mut reply else { unreachable!() };
+        *seal = BatchSeal::sign_batch(&f.signer, f.segment.id, seal.last, seal.previous_last,
+            [99; 32], seal.chain, seal.plain_root, seal.commit);
+        let expected = AppendExpectation::for_records(f.segment.id, Lsn(2), &records, None).unwrap();
+        let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
+        let second = VerifiedGroupObservation::bind(f.origin(), Lsn(2), Lsn(2), verified).unwrap();
+        let mut prefix = VerifiedPrefix::default();
+        prefix.push(first).unwrap();
+        assert!(prefix.push(second).is_err());
+        assert!(f.stand.unknown_seen());
+        assert_eq!(f.witnessed.latest(), None);
+    }
+
+    #[test]
+    fn settlement_requires_every_original_packet_and_the_sending_handle() {
+        let fixture = VerifiedFixture::new();
+        let packet = |f: &VerifiedFixture, n| f.verify_observation(
+            Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+        ).unwrap().observe().packet;
+        let first = packet(&fixture, 1);
+        let middle = packet(&fixture, 2);
+        let last = packet(&fixture, 3);
+        assert!(middle.follows(&first) && last.follows(&middle));
+        assert!(!last.follows(&first));
+        assert!(!middle.follows(&middle));
+        let other = VerifiedFixture::new();
+        assert_eq!(other.segment.genesis.writer_node, fixture.segment.genesis.writer_node);
+        assert!(!packet(&other, 2).follows(&first));
+
+        let mut records = vec![(Lsn(1), VerifiedFixture::records(Lsn(1), Lsn(1)).remove(0))];
+        let packets = std::slice::from_ref(&first);
+        assert!(PacketSettlement::covers(packets, &records, None));
+        assert!(!PacketSettlement::covers(packets, &records, Some(50)));
+        records[0].1.plain_commit[0] ^= 1;
+        assert!(!PacketSettlement::covers(packets, &records, None));
+    }
+
+    #[test]
     fn a_definite_refusal_after_a_committed_group_is_unknown_for_the_batch() {
         let fixture = VerifiedFixture::new();
         let refusal = || Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Full)));
@@ -3002,6 +3075,7 @@ mod tests {
         let observed = completed_a.observe().unwrap();
         assert_eq!(observed.head, Lsn(s1.genesis.base.0 + 1));
         assert_eq!(observed.authority, ObservedAuthority::HistoricalOnly);
+        assert!(seg_log_a.seated_on().unwrap().require_settlement(&observed.packets).is_err());
         assert!(seat_a.is_withdrawn());
         assert!(seat_a.stand().fence_seen());
         assert_eq!(

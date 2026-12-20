@@ -895,6 +895,9 @@ rule AdmitDerivationWork {
 
 entity AppendWitnessGrant {
     -- An acknowledged proposal has a signed ceiling proof for every physical group.
+    -- The prepared records determine the exact group count, spans, plaintext roots and ceiling checked before acknowledgement.
+    -- Reserved groups link to the preceding verified receipt before observing witnesses or settling deadline roots.
+    -- A missing or mismatched receipt leaves the claim unknown.
     predecessor_micros: Integer
     retained_lower_micros: Integer
     proposed_micros: Integer

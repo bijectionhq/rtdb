@@ -13,8 +13,11 @@ class LogShellTests(ShellCase):
     def test_completion_retains_each_committed_range_until_ordered_observation(self):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
         for original, replacement in (
+            ("self.origin.sent_stand.mark_unknown_claim(verified.expectation());", ""),
+            ("packets.len() == groups.len()", "true"),
+            ("claim.max_wall_us() == ceiling", "true"),
             ("self.prefix.push(previous);", "drop(previous);"),
-            ("previous.end().0.checked_add(1) != Some(observation.at().0)", "false"),
+            ("!observation.reply().packet().follows(previous.reply().packet(), &observation.origin.sent_stand.segment)", "false"),
             ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
             ("self.origin.witnessed.committed(at, end);", "self.origin.witnessed.committed(end, end);"),
             ("self.origin.witnessed.witnessed(end, stamps.clone(), faulty, bounds);", ""),

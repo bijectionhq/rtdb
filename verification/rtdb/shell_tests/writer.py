@@ -313,7 +313,7 @@ class WriterShellTests(ShellCase):
     def test_placed_append_requires_verified_origin_and_current_authority(self):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
         for original in ("if verified.end() != expected {", "|| verified.db() != &origin.log.db",
-                         "|| verified.segment_key() != origin.sent_stand.segment.genesis.segment_key"):
+                         "|| verified.header() != &origin.sent_stand.segment.genesis.header()"):
             self.check_rejected_replacements("append-witness", law, original, ("",))
         self.check_rejected_replacements(
             "append-witness", "the sending seat admits the verified head before acknowledgement",
@@ -1074,7 +1074,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "self.stand.mark_unknown();",
+            "self.stand.mark_unknown_claim(self.claim);",
             ("",),
         )
         self.check_rejected_replacements(
@@ -1129,7 +1129,11 @@ class WriterShellTests(ShellCase):
     def test_settlement_survives_each_await_and_requires_the_entire_roll(self):
         for law, original, replacement in (
             ("the placed append updates the witness at the acknowledged end and checks that end",
-             "packet.end <= end", "packet.end.0 <= end.0 + 1"),
+             "packets.windows(2).any(|pair| !pair[1].follows(&pair[0]))", "false"),
+            ("the sending seat admits the verified head before acknowledgement",
+             "!rtdb_log::segment_log::PacketSettlement::covers(&packets, &self.records, self.witness_ceiling)", "false"),
+            ("the placed append updates the witness at the acknowledged end and checks that end",
+             "packet.end() <= end", "packet.end().0 <= end.0 + 1"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
              "self.seat.require_settlement(prior)", "Ok(())"),
             ("the sending seat admits the verified head before acknowledgement",

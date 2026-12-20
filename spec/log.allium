@@ -47,6 +47,7 @@
 -- Only a cryptographically verified nonempty quorum acknowledgement matching the sending segment, writer binding, requested range, chain, links and ceiling yields a VerifiedAppend capability.
 -- Rejected, wrong-end, stale-tail, empty, over-ceiling or unbound replies never enter the verified prefix, never extend the head lease, never increment append capacity, never propagate clock bounds and never clear carried pending witnesses.
 -- A wrong-end reply with otherwise valid signatures on the sending segment yields Unknown(Unavailable); all other verification failures yield Unknown(Corrupted).
+-- Cancellation and a failed post-reply authority check retain the exact pre-reply claim on the sending stand for recovery.
 -- Dropping an unsettled pending append marks the sending stand unknown before releasing the capability read guard so ordinary in-place rolls refuse and fenced recovery runs.
 -- Definite WallAhead reports the greatest refusing wall reading when no member stored the batch.
 -- Partial acceptance, a lost reply, an unverified reply or a refusal after a committed prefix cannot establish definite absence.
@@ -947,7 +948,12 @@ invariant DeclaredLossCoversSuffix {
 -- Readability after repair counts wipes from the recovery round or uses checkpoint coverage.
 -- Neither coverage nor the installed end gives service availability or permission to disclose.
 -- The strict durability cutoff requires a measured post-sync round in the authorized cell.
--- Each verified physical packet retains its sending seat, witness, stand, end and observed authority through settlement.
+-- Each verified physical packet retains its sending seat, witness, stand, signed span, plaintext root, chain transition, ceiling and observed authority through settlement.
+-- The entire verified header must match the sending genesis.
+-- A node identifier alone gives no custody over the sending capability.
+-- Consecutive replies must link by chain and position or cross a direct owned roll at the exact predecessor end and digest with a fresh chain base.
+-- A missing interior reply leaves the submission unsettled even when a later seal covers it.
+-- Declared loss bounds survival and supplies no original reply.
 -- Settlement requires the same database and live seat and either that opening or its retained owned successor covering the full packet.
 -- A historical observation, withdrawn seat, unknown sending stand or forgotten successor cannot settle a callback.
 

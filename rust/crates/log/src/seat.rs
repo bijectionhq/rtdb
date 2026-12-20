@@ -840,7 +840,7 @@ impl Seat {
         };
         let withdrawn = Arc::clone(&self.withdrawn);
         let pending_stand = Arc::clone(&stand);
-        let mut guard = InFlightGuard::new(Arc::clone(&stand), held);
+        let mut guard = InFlightGuard::new(Arc::clone(&stand), held, bound);
         Ok(VerifiedPending {
             expected: bound,
             stand: pending_stand,
@@ -856,7 +856,7 @@ impl Seat {
                             if let Some(authority) = authority
                                 && observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite)).is_err()
                             {
-                                let _ = observed(&stand, Err::<(), _>(WriteError::unknown(UnknownCause::Append)));
+                                stand.mark_unknown_claim(bound);
                                 Err(VerifiedAppendError::Write(WriteError::unknown(UnknownCause::Append)))
                             } else {
                                 Ok(verified)
@@ -1408,14 +1408,15 @@ impl std::fmt::Debug for VerifiedPending {
 }
 
 struct InFlightGuard {
+    claim: AppendExpectation,
     stand: Arc<Stand>,
     held: Option<OwnedRwLockReadGuard<Option<Box<dyn Writer>>>>,
     settled: bool,
 }
 
 impl InFlightGuard {
-    fn new(stand: Arc<Stand>, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>) -> Self {
-        Self { stand, held: Some(held), settled: false }
+    fn new(stand: Arc<Stand>, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, claim: AppendExpectation) -> Self {
+        Self { stand, held: Some(held), claim, settled: false }
     }
 
     fn release_hold(&mut self) {
@@ -1430,7 +1431,7 @@ impl InFlightGuard {
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
         if !self.settled {
-            self.stand.mark_unknown();
+            self.stand.mark_unknown_claim(self.claim);
         }
         self.held.take();
     }
@@ -3472,7 +3473,9 @@ mod tests {
                 .with_lease_clock(move || lease.through_suspend());
             let segment = seat.segment();
             let pending = seat.send(segment.genesis.base, record(), AppendKind::Submits, verifier).await.unwrap();
+            let claim = pending.expectation();
             drop(pending);
+            assert_eq!(seat.stand().unknown_claims(), vec![claim]);
             assert!(seat.stand().unknown_seen());
             assert!(!seat.has_head_lease(Q, RATE));
             assert_eq!(capacity.try_totals(), None);
