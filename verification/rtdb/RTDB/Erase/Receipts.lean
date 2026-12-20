@@ -585,7 +585,7 @@ private theorem mem_additions (db : Nat) (known listed : List Nat) :
       · subst db
         simp [additions, old, ih]
       · simp [additions, old, ih, same]
-    · simp only [additions, if_neg old, List.mem_insert_iff, ih, List.mem_cons]
+    · simp only [additions, ite_eq_right old, List.mem_insert_iff, ih, List.mem_cons]
       by_cases same : db = child
       · subst db
         simp [old]
@@ -626,8 +626,8 @@ private theorem additions_unique (known listed : List Nat) : (additions known li
   | nil => exact List.nodup_nil
   | cons child rest ih =>
     by_cases old : child ∈ known
-    · simpa only [additions, if_pos old] using ih
-    rw [additions, if_neg old]
+    · simpa only [additions, ite_eq_left old] using ih
+    rw [additions, ite_eq_right old]
     by_cases repeatName : child ∈ additions known rest
     · rwa [List.insert_of_mem repeatName]
     · rw [List.insert_of_not_mem repeatName, List.nodup_cons]
@@ -882,7 +882,9 @@ theorem late_registration_separates_scopes :
     reopenReviews 1 [2] [] ≠ reopenReviews 1 [2] [4] ∧
     Descends [.registered 1 2, .detached 2, .released 2, .registered 2 3] 1 3 := by
   refine ⟨by simp [retireCovered, publish, retire], by simp [retireCovered], ?_, ?_⟩
-  · decide
+  · intro same
+    have lengths := congrArg List.length same
+    simp [reopenReviews] at lengths
   exact Descends.step (parent := 2) (Descends.step .root (by simp)) (by simp)
 
 theorem interrupted_scope_controls :

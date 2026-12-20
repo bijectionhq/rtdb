@@ -70,8 +70,8 @@ compares two durable replay prefixes, not a queued decision with a
 durable one. The caller projects one existing (database, segment) tail. -/
 theorem late_keep_after_loss (prior later : List Event) (f through p : Nat)
     (first : (prior.foldl step Tail.init).lost = none) :
-    ((((prior ++ [.revoked f]) ++ [.kept through]) ++ later).foldl step Tail.init).observe p =
-      (((prior ++ [.revoked f]) ++ later).foldl step Tail.init).observe p := by
+    ((((prior ++ [Event.revoked f]) ++ [Event.kept through]) ++ later).foldl step Tail.init).observe p =
+      (((prior ++ [Event.revoked f]) ++ later).foldl step Tail.init).observe p := by
   apply substitute_replay
   rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
   have recorded : ((prior ++ [Event.revoked f]).foldl step Tail.init).lost = some f := by
@@ -94,7 +94,7 @@ theorem crossing_after_replay (records : List Event) (f p : Nat)
     (recorded : (records.foldl step Tail.init).lost = some f) (above : f < p) :
     let replay := records.foldl step Tail.init
     replay.pending = false ∧ replay.lost.filter (fun bound => decide (bound < p)) = some f ∧
-      ((records ++ [.claim p]).foldl step Tail.init).w.incidents = [0] := by
+      ((records ++ [Event.claim p]).foldl step Tail.init).w.incidents = [0] := by
   dsimp only
   refine ⟨?_, ?_, claim_above_loss_once records recorded above⟩
   · simp [Tail.pending, recorded]

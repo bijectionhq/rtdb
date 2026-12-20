@@ -153,7 +153,7 @@ theorem opened_event_without_cap_copy (head cut seen clock time : Int)
     (masks : List CapturedErase) (held iid ordinal : Nat) :
     let installed := prior.foldl min head
     let observe := fun limit =>
-      admitEvent ⟨cut, seen, (window (min cut limit) clock system valid clamp).system.hi⟩
+      EventAdmission.admitEvent ⟨cut, seen, (window (min cut limit) clock system valid clamp).system.hi⟩
         time erase (hidesVersion masks held iid time ordinal)
     observe (future.foldl min (prior.foldl min installed)) =
       observe (future.foldl min installed) := by
@@ -184,7 +184,8 @@ theorem held_window_after_growth {Value : Type}
   have bounded : upper ≤ limit + 1 :=
     cap_le_cut_successor (cut := limit) (clock := clock) (system := system)
       (valid := validTime) (clampValid := clamp)
-  have legal : upper ≤ recordedTimeThrough earlier cut + 1 := by omega
+  have legal : upper ≤ recordedTimeThrough earlier cut + 1 :=
+    Int.le_trans bounded (Int.add_le_add_right tight 1)
   exact physical_read_basis_stable_at_old_pair grows
     (physical_basis_from_positions earlier valid ordered within legal)
 
@@ -216,10 +217,10 @@ theorem compacted_then_exact (start last held : Nat) (middle : List Nat)
 theorem controls_overlay_and_late_erase :
     ahead 1024 1025 = true ∧ ahead 1025 1025 = false ∧
     admitGenesis 0 false (some 0) = .skip ∧
-    admitEvent ⟨10, 20, 11⟩ 20 false false = .skip ∧
-    admitEvent ⟨20, 20, 21⟩ 20 false false = .apply ∧
-    admitEvent ⟨20, 20, 11⟩ 20 false false = .skip ∧
-    admitEvent ⟨10, 20, 11⟩ 20 true false = .apply ∧
+    EventAdmission.admitEvent ⟨10, 20, 11⟩ 20 false false = .skip ∧
+    EventAdmission.admitEvent ⟨20, 20, 21⟩ 20 false false = .apply ∧
+    EventAdmission.admitEvent ⟨20, 20, 11⟩ 20 false false = .skip ∧
+    EventAdmission.admitEvent ⟨10, 20, 11⟩ 20 true false = .apply ∧
     hidesVersion [⟨1025, 20, 0, 7⟩] 1024 7 10 0 = false ∧
     hidesVersion [⟨1025, 20, 0, 7⟩] 1025 7 10 0 = true := by
   decide

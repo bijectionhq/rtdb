@@ -343,7 +343,7 @@ theorem only_bound_served_skips_opening (served target : ScopedDatabase) (hashes
   · cases decoded with
     | none => simp [fencedOpening, same]
     | some frame =>
-      simp only [fencedOpening, if_neg same, Option.bind_some]
+      simp only [fencedOpening, ite_eq_right same, Option.bind_some]
       split <;> simp [same]
 
 theorem fenced_frame_requires_slot (served target : ScopedDatabase) (hashes : Hashes)
@@ -358,7 +358,7 @@ theorem fenced_frame_requires_slot (served target : ScopedDatabase) (hashes : Ha
   cases decoded with
   | none => simp [fencedOpening, same] at selected
   | some frame =>
-    simp only [fencedOpening, if_neg same, Option.bind_some] at selected
+    simp only [fencedOpening, ite_eq_right same, Option.bind_some] at selected
     split at selected
     · rename_i checks
       obtain ⟨le, digest, kept, signed⟩ := checks

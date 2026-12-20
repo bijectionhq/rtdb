@@ -653,7 +653,7 @@ theorem rotation_room (cached : Nat) (batches : List Nat)
         Bool.false_eq_true, ite_false, List.length_append]
       omega
     simp only [slotStep] at room ⊢
-    rw [if_pos room]
+    exact ite_eq_left room
 
 /-- Foreground returns cannot create scanner capacity while an initial
 scan has no end. The former empty-child guard would also refuse a finished
@@ -811,12 +811,13 @@ theorem fifo_room (cut : List Nat × List Nat × List Nat) (budget : fifoBudget 
     intro k hk
     obtain ⟨old, held⟩ := order k hk
     exact List.mem_filter.mpr ⟨old, by simp [held]⟩
-  have bound := unique.length_le_of_subset subset
+  have bound : charged.length ≤ (prior.filter (fun k => !gone.contains k)).length :=
+    unique.length_le_of_subset subset
   have parts (ks : List Nat) : (ks.filter (fun k => !gone.contains k)).length +
       (ks.filter gone.contains).length = ks.length := by
-    induction ks with
-    | nil => rfl
-    | cons k ks ih => cases h : gone.contains k <;> simp [h] <;> omega
+    rw [Nat.add_comm]
+    simpa [List.countP_eq_length_filter] using
+      (List.length_eq_countP_add_countP (l := ks) gone.contains).symm
   have split := parts prior
   change prior.length < 64 + (prior.filter gone.contains).length at paid
   omega
@@ -841,7 +842,7 @@ theorem scanner_opportunity (target : Nat) (ahead tail polls : List Nat)
     | nil => rfl
     | cons t ts ih =>
       have room := fifo_room (cut t) (paid t (by simp))
-      simp only [servicedReviews, if_pos room, ih (fun q h => paid q (List.mem_cons_of_mem _ h)), List.map_cons]
+      simp only [servicedReviews, ite_eq_left room, ih (fun q h => paid q (List.mem_cons_of_mem _ h)), List.map_cons]
   rw [projection]
   apply pending_across_reviews target (polls.map review) ahead tail (by simpa using enough)
   intro step h

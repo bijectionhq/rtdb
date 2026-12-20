@@ -1075,7 +1075,7 @@ private theorem charged_split (image : α → Nat) (xs : List α) (n b : Nat) :
     ∃ tail, xs = (chargedPrefix image n b xs).1 ++ tail ∧
       (chargedPrefix image n b xs).2 = tail.head? := by
   induction xs generalizing n b with
-  | nil => exact ⟨[], rfl, rfl⟩
+  | nil => cases n <;> exact ⟨[], rfl, rfl⟩
   | cons x xs ih =>
     cases n with
     | zero => exact ⟨x :: xs, rfl, rfl⟩
@@ -1083,9 +1083,9 @@ private theorem charged_split (image : α → Nat) (xs : List α) (n b : Nat) :
       by_cases fits : image x ≤ b
       · obtain ⟨tail, split, first⟩ := ih n (b - image x)
         refine ⟨tail, ?_, ?_⟩
-        · simp only [chargedPrefix, if_pos fits, List.cons_append]
+        · simp only [chargedPrefix, ite_eq_left fits, List.cons_append]
           exact congrArg (List.cons x) split
-        · simpa only [chargedPrefix, if_pos fits] using first
+        · simpa only [chargedPrefix, ite_eq_left fits] using first
       · exact ⟨x :: xs, by simp [chargedPrefix, fits], by simp [chargedPrefix, fits]⟩
 
 /-- No spatial work stop. Recover the exact charged prefix and continuation
@@ -1132,7 +1132,7 @@ private theorem issued_width (order : Order α) (image cursor : α → Nat)
         rcases more with short | remains
         · omega
         · simp [empty] at remains
-      rw [if_neg (fun h => pending (List.isEmpty_iff.mp h))]
+      rw [ite_eq_right (fun h => pending (List.isEmpty_iff.mp h))]
       have present : rows.take n ≠ [] := by
         intro empty
         cases rows with
@@ -1146,15 +1146,15 @@ private theorem issued_width (order : Order α) (image cursor : α → Nat)
           | succ n => simp at empty
       cases last : (rows.take n).getLast? with
       | none => exact False.elim (present (List.getLast?_eq_none_iff.mp last))
-      | some x => exact ⟨x, by simp [position, more, last], rfl⟩
+      | some x => exact ⟨x, by simp only [position, ite_eq_left more, last], rfl⟩
     · have full : rows.length ≤ n := Nat.le_of_not_gt (fun h => more (.inl h))
       have empty : unseen = [] := by
         cases unseen with
         | nil => rfl
         | cons y ys => exact False.elim (more (.inr rfl))
       have done : rows.drop n ++ unseen = [] := by simp [List.drop_eq_nil_iff.mpr full, empty]
-      rw [if_pos (List.isEmpty_iff.mpr done)]
-      simp only [position, if_neg more]
+      rw [ite_eq_left (List.isEmpty_iff.mpr done)]
+      simp only [position, ite_eq_right more]
 
 def checkedRanked (order : Order α) (image cursor : α → Nat)
     (base side limit bytes : Nat) (hits : List α) :=
@@ -1296,7 +1296,7 @@ theorem selected_emission {Doc Event : Type} (named members : List Nat)
     simp only [opened, Option.bind_some, all_signed_pieces] at selected
     refine ⟨a, b, c, d, ranked_places_once _ _ _ _, read, parts, pin, loaded, coverage, ?_, wire, ?_,
       exact_emission _ _ _ _ _ _ _ _ _ selected⟩
-    · unfold checkedRanked at selected
+    · dsimp only [checkedRanked] at selected
       split at selected
       · exact (charged_delivery order image cursor base side limit bytes none _ encode page
           ((encoded_delivery encode bytes _ page).mpr ⟨selected, wire⟩)).1
@@ -1319,6 +1319,6 @@ theorem selected_controls :
     issue 0 [2, 1] = some ([1, 2], none) ∧ issue 2 [2, 1] = some ([1], some 1) ∧
     issue 2 [1, 1] = none ∧ issue 2 [1, 2, 2] = none ∧
     issue 2 [] = some ([], none) ∧ issue 6 [] = none ∧
-    issue 2 [2] ≠ issue 2 [1, 2] := by cbv
+    issue 2 [2] ≠ issue 2 [1, 2] := by cbv <;> simp
 
 end RTDB.Query

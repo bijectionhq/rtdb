@@ -2414,7 +2414,7 @@ theorem held_flush_appends {K B : Type} {s : RTDB.Writer.Window.State K B}
     ⟨seatPhase_serving held.1, Or.inl ((writer_settled reach epoch).serving captured held.1 idle)⟩
   have emits : advance w .cut = w.emit .cut := by
     change W.onFlush fixed w = _
-    rw [W.onFlush, if_pos (show canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true from ⟨allowed, free, dirty⟩)]
+    rw [W.onFlush, ite_eq_left (show canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true from ⟨allowed, free, dirty⟩)]
   unfold Appends
   rw [emits]
   refine ⟨⟨rfl, rfl⟩, held.2.2.2.2.1.symm, ?_⟩
@@ -2443,7 +2443,7 @@ theorem admission_then_apply {K B : Type} [DecidableEq K] [DecidableEq B]
     ⟨seatPhase_serving held.1, Or.inl ((writer_settled reach epoch).serving captured held.1 idle)⟩
   have emits : step fixed w (.tx d) = w.emit (.tx d) := by
     change W.onTx fixed w d = _
-    rw [W.onTx, if_pos allowed]
+    rw [W.onTx, ite_eq_left allowed]
   have stagedEq : (RTDB.Writer.Window.step s request sample).2 =
       RTDB.Writer.Window.stageDecided s request.key receipt := by
     simp [RTDB.Writer.Window.step, decided]

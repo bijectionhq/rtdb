@@ -2322,7 +2322,7 @@ theorem Run.physical_order (run : Run line src i n xs) (inj : ChainInjective H)
     rw [opened_length _ parsed, opened_length _ opened]
     simp [historySlots]
   apply List.ext_getElem
-  · simp [size]
+  · rw [List.length_map, List.length_map, List.length_range', size]
   intro k left right
   have bound : k < n := by simpa using right
   have inside : k < xs.flatten.length := by omega
