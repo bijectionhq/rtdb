@@ -42,7 +42,7 @@ use rtdb_cell_membership::pool_envelope::{PlacementCapacity, placement_pool};
 use rtdb_cell_records::pool_class::PoolClass;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    ControlFamily, ControlRecords, DatabaseClass, DropOrigin, FounderRaise, HistoryPolicy,
+    ControlRecords, DatabaseClass, DropOrigin, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
     ReceiptBirth, ReceiptBirthOwner, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
@@ -1098,44 +1098,27 @@ impl ControlPlane {
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
                 let records = self.registers().control_records();
-                let key = ControlFamily::QuarantineEvidence.key(self.control.cell.as_str(), &[&db.to_string()])?;
-                let incident = match records.quarantine_evidence().read(&key).await? {
-                    Some(evidence) => {
-                        let status = match self
-                            .desk
-                            .read_until(caller, LifecycleReadRequest {
-                                name: db_name,
-                                pool,
-                                read: LifecycleRead::Head { db },
-                            }, budget)
-                            .await?
-                        {
-                            LifecycleReadAnswer::Head(Some(view)) => match view.standing {
-                                Standing::Live { quarantine: Some(q), .. } => match q.verified_through {
-                                    Some(through) => QuarantineStatus::Verified(QuarantineBound {
-                                        through,
-                                        seal: evidence.value.held.clone().unwrap_or_default(),
-                                    }),
-                                    None => QuarantineStatus::Pending,
-                                },
-                                _ => QuarantineStatus::Accepted {
-                                    bound: QuarantineBound {
-                                        through: 0,
-                                        seal: evidence.value.held.clone().unwrap_or_default(),
-                                    },
-                                    successor: [0; 16],
-                                },
-                            },
-                            _ => QuarantineStatus::Pending,
-                        };
-                        Some(QuarantineRecord {
-                            genesis: evidence.value.genesis,
-                            held: evidence.value.held,
-                            sent: evidence.value.sent,
-                            status,
-                        })
-                    }
-                    None => records.quarantine(&self.control.cell, db).await?,
+                let view = self.desk.read_until(caller, LifecycleReadRequest {
+                    name: db_name, pool, read: LifecycleRead::Head { db },
+                }, budget).await?;
+                let incident = match view {
+                    LifecycleReadAnswer::Head(Some(view)) => match view.standing {
+                        Standing::Live { quarantine: Some(mark), .. } => {
+                            let evidence = records.read_quarantine_evidence(&self.control.cell, db, &mark.evidence_digest).await?;
+                            let status = match mark.verified_through {
+                                Some(through) => QuarantineStatus::Verified(QuarantineBound {
+                                    through,
+                                    seal: evidence.held.clone().ok_or_else(|| rtdb_cell_records::standing::quarantined(db))?,
+                                }),
+                                None => QuarantineStatus::Pending,
+                            };
+                            Some(QuarantineRecord {
+                                genesis: evidence.genesis, held: evidence.held, sent: evidence.sent, status,
+                            })
+                        }
+                        _ => records.quarantine(&self.control.cell, db).await?,
+                    },
+                    _ => return Err(rtdb_cell_records::standing::quarantined(db)),
                 };
                 Ok(Reply::Quarantine { db, incident })
             }

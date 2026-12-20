@@ -157,7 +157,9 @@ pub(super) fn encode_terminal(prepared: &PreparedTerminal) -> Result<Bytes> {
 }
 
 pub(crate) fn decode_drop_envelope(db: Db, head: &Versioned<Head>, bytes: &[u8]) -> Result<super::acts::DropEvidence> {
-    let Head::End { end, cause: EndCause::Terminal { memo, .. }, .. } = &head.value else {
+    // drop_parked seals only Cold. A Hot ending has no retained root
+    // and cannot be the keeper transition selected by this envelope.
+    let Head::End { end, root: Some(_), cause: EndCause::Terminal { last: None, memo }, .. } = &head.value else {
         return Err(terminal_unsettled());
     };
     if !memo.is_empty() { return Err(terminal_unsettled()); }
@@ -556,12 +558,7 @@ impl PoolHeads {
     pub(super) async fn record_quarantine(&self, db: Db, mark: rtdb_cell_records::standing::Quarantine) -> Result<SealOutcome> {
         use rtdb_cell_records::standing::StandingEvent;
 
-        let key = rtdb_cell_records::records::ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
-        let evidence = self.records.quarantine_evidence().read(&key).await?;
-        if !evidence.is_some_and(|record| record.value.database == db && record.value.digest() == mark.evidence_digest) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE,
-                format!("{db}'s quarantine mark does not open its recorded incident")));
-        }
+        self.records.read_quarantine_evidence(&self.cell, db, &mark.evidence_digest).await?;
         let local = self.log(db);
         let observed = local.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&local, &observed.head.value)?;
@@ -870,7 +867,7 @@ mod tests {
             let mark = Quarantine { evidence_digest: incident.digest(), verified_through: None };
             assert_eq!(heads.record_quarantine(db, mark).await.unwrap_err().code, rtdb_cell_records::errors::QUARANTINE_EVIDENCE);
             assert_eq!(source_db.observe_head().await.unwrap().head, fenced.head);
-            let key = rtdb_cell_records::records::ControlFamily::QuarantineEvidence.key(cell.as_str(), &[&db.to_string()]).unwrap();
+            let key = records.quarantine_evidence_key(&cell, db, &mark.evidence_digest).unwrap();
             records.quarantine_evidence().create(&key, &incident).await.unwrap();
 
             if already_adopted { destination_db.adopt_move_at(&fenced, id).await.unwrap(); }
@@ -1006,6 +1003,24 @@ mod tests {
             cause,
             last_masking: Lsn(0),
         }
+    }
+
+    #[test]
+    fn a_quarantine_drop_order_cannot_authorize_a_rootless_hot_end() {
+        let db = Db(uuid::Uuid::from_u128(42));
+        let mut head = annexed(ended(EndCause::Terminal { last: None, memo: Bytes::new() }), &Standing::default());
+        let evidence = crate::lifecycle::acts::DropEvidence::Named {
+            name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
+            record: rtdb_cell_records::records::DropRecord {
+                unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
+            },
+            scope: crate::lifecycle::desk::DropScope::EvenQuarantined,
+        };
+        let bytes = encode_terminal(&PreparedTerminal::Drop { predecessor: 6, database: db, cut: 12, evidence }).unwrap();
+        assert!(decode_drop_envelope(db, &head, &bytes).is_err());
+        let Head::End { root, .. } = &mut head.value else { unreachable!() };
+        *root = Some(Bytes::from_static(b"root"));
+        assert!(decode_drop_envelope(db, &head, &bytes).is_ok());
     }
 
     #[test]

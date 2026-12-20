@@ -38,7 +38,16 @@ impl DisposalRunner {
             if head.pool != log.db.pool || head.value.recorded() != ended.end() || !matches!(&head.value, Head::End { .. }) {
                 return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL, "The selected disposal head changed"));
             }
-            log.require_end_envelope(&head).await.map_err(log_error)?;
+            if matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
+                let scope = log.scoped_heads.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+                    rtdb_cell_records::errors::REGISTER_DISPOSAL, "The selected Drop envelope is unavailable",
+                ))?;
+                let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+                    .await.map_err(log_error)?;
+                crate::lifecycle::pool_heads::decode_drop_envelope(db, &head, &bytes)?;
+            } else {
+                log.require_end_envelope(&head).await.map_err(log_error)?;
+            }
             if ended.kind() == rtdb_log::ended::EndKind::Dropped
                 && matches!(
                     &head.value,
@@ -215,6 +224,13 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
             .await.unwrap().applied().unwrap();
         marks.advance_masking_mark(domain.as_str(), db, MaskingMark { erase: Some(1) }).await.unwrap();
         objects.create(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new()).await.unwrap();
+        for sent in [2, 3] {
+            let evidence = rtdb_cell_records::records::QuarantineEvidenceRecord {
+                database: db, genesis: vec![1], held: None, sent: vec![sent],
+            };
+            let key = parks.quarantine_evidence_key(&cell, db, &evidence.digest()).unwrap();
+            parks.quarantine_evidence().create(&key, &evidence).await.unwrap().applied().unwrap();
+        }
         parks.record_quarantine(&cell, db, &QuarantineRecord {
             genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending,
         }).await.unwrap();
@@ -235,6 +251,9 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     assert!(parks.quarantine(&cell, db).await.unwrap().is_none());
     assert!(parks.quarantine(&cell, other).await.unwrap().is_some());
     for (db, retained) in [(db, false), (other, true)] {
+        let prefix = rtdb_cell_records::records::ControlFamily::QuarantineEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
+        let incidents = parks.quarantine_evidence().list_page(&prefix, None, 3).await.unwrap();
+        assert_eq!(incidents.len(), if retained { 2 } else { 0 });
         let key = TerminalRegisters::terminal_seal_key(&cell, db).unwrap();
         assert_eq!(objects.get_tagged(&key).await.unwrap().is_some(), retained);
     }

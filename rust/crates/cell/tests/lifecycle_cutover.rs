@@ -296,8 +296,8 @@ impl HeadAuthority for FakeHeads {
     async fn verify_quarantine_bound(&self, _db: Db, _evidence: &QuarantineEvidenceRecord, _seal: &[u8]) -> Result<u64> {
         Ok(0)
     }
-    async fn install_quarantine_successor(&self, _db: Db, _evidence: &QuarantineEvidenceRecord, _seal: &[u8], _v: u64) -> Result<()> {
-        Ok(())
+    async fn install_quarantine_successor(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8], version: u64) -> Result<u64> {
+        Ok(version)
     }
     async fn prepare_terminal_seal(&self, _db: Db, expected_version: u64, _evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
         Ok(expected_version)

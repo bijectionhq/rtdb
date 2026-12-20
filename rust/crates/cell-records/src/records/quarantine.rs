@@ -69,6 +69,18 @@ impl QuarantineRecord {
 impl ControlRecords {
     pub fn quarantine_evidence(&self) -> Register<QuarantineEvidenceRecord> { self.store.family(ControlFamily::QuarantineEvidence.declaration()) }
 
+    pub fn quarantine_evidence_key(&self, cell: &Cell, db: Db, digest: &[u8; 32]) -> Result<RegisterKey> {
+        ControlFamily::QuarantineEvidence.key(cell.as_str(), &[&db.to_string(), &rtdb_value::ordered_hex::hex_bytes(digest)])
+    }
+
+    pub async fn read_quarantine_evidence(&self, cell: &Cell, db: Db, digest: &[u8; 32]) -> Result<QuarantineEvidenceRecord> {
+        let key = self.quarantine_evidence_key(cell, db, digest)?;
+        self.quarantine_evidence().read(&key).await?.map(|record| record.value)
+            .filter(|record| record.database == db && record.digest() == *digest)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE,
+                format!("{db}'s quarantine mark does not open its recorded incident")))
+    }
+
     pub fn quarantines(&self) -> Register<QuarantineRecord> { self.store.family(ControlFamily::Quarantine.declaration()) }
 
     pub fn quarantine_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
@@ -126,6 +138,17 @@ impl ControlRecords {
     }
 
     pub async fn forget_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
+        let prefix = ControlFamily::QuarantineEvidence.prefix(cell.as_str(), &[&db.to_string()])?;
+        let evidence = self.quarantine_evidence();
+        let mut after = None;
+        loop {
+            let page = evidence.list_page(&prefix, after.as_deref(), 128).await?;
+            for key in &page {
+                self.store.delete(key).await?;
+            }
+            if page.len() < 128 { break; }
+            after = page.into_iter().last();
+        }
         self.store.delete(self.quarantine_key(cell, db)?.as_str()).await
     }
 }

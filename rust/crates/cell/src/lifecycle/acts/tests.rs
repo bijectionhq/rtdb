@@ -9,7 +9,7 @@ use super::*;
 use super::suspension::resume_unsettled;
 use rtdb_cell_due::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
-use rtdb_cell_records::records::{DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
+use rtdb_cell_records::records::{ControlFamily, DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell_records::standing::Quarantine;
 const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
@@ -50,6 +50,7 @@ struct Trace {
     verified_bound: Mutex<Option<u64>>,
     successor_outside_bound: Mutex<bool>,
     quarantine_after_roll: Mutex<Option<Quarantine>>,
+    replace_after_roll: Mutex<bool>,
 }
 
 impl DueReporter for Trace {
@@ -331,12 +332,14 @@ impl HeadAuthority for Trace {
         _db: Db,
         _evidence: &QuarantineEvidenceRecord,
         _seal: &[u8],
-        verified_through: u64,
-    ) -> Result<()> {
+        expected_version: u64,
+    ) -> Result<u64> {
         if *self.successor_outside_bound.lock() {
             self.events.lock().push("successor-outside-bound".into());
             return Err(Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_OUTSIDE_BOUND, "no exact successor"));
         }
+        let verified_through = self.verified_bound.lock().unwrap();
+        assert_eq!(self.standing.lock().0, expected_version);
         self.events.lock().push(format!("install-successor:@{verified_through}"));
         if let Some(replacement) = self.quarantine_after_roll.lock().take() {
             let mut state = self.standing.lock();
@@ -344,7 +347,10 @@ impl HeadAuthority for Trace {
                 .step(StandingEvent::RecordQuarantine(replacement)).unwrap();
             state.0 += 2;
         }
-        Ok(())
+        if *self.replace_after_roll.lock() {
+            self.standing.lock().0 += 1;
+        }
+        Ok(expected_version)
     }
 
     async fn head_view(&self, _db: Db) -> Result<Option<HeadView>> {
@@ -483,7 +489,8 @@ async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_
     let res = acts.execute_seal_plan(db, drop_plan, Vec::new()).await.unwrap();
     assert!(matches!(res, SealOutcome::Equivocated(_)));
     assert!(trace.standing.lock().2.is_quarantined());
-    let ev_key = ControlFamily::QuarantineEvidence.key("c1", &[&db.to_string()]).unwrap();
+    let Standing::Live { quarantine: Some(mark), .. } = trace.standing.lock().2 else { panic!() };
+    let ev_key = records.quarantine_evidence_key(&Cell::new("c1"), db, &mark.evidence_digest).unwrap();
     assert!(records.quarantine_evidence().read(&ev_key).await.unwrap().is_some());
 }
 
@@ -944,7 +951,7 @@ async fn quarantined_harness(evidence: &QuarantineEvidenceRecord) -> (Arc<Trace>
         .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: evidence.digest(), verified_through: None }))
         .unwrap();
     let (trace, acts, records, _) = harness((4, 10, quarantined));
-    let key = ControlFamily::QuarantineEvidence.key("c1", &[&evidence.database.to_string()]).unwrap();
+    let key = records.quarantine_evidence_key(&Cell::new("c1"), evidence.database, &evidence.digest()).unwrap();
     records.quarantine_evidence().create(&key, evidence).await.unwrap();
     (trace, acts, records)
 }
@@ -1002,6 +1009,25 @@ async fn a_delayed_clearance_cannot_clear_a_second_incident_at_the_same_position
 }
 
 #[tokio::test]
+async fn clearance_cannot_borrow_a_second_roll_even_with_identical_standing() {
+    let db = Db(Uuid::from_u128(56));
+    let (trace, acts, records) = quarantined_harness(&quarantine_evidence(db)).await;
+    *trace.verified_bound.lock() = Some(10);
+    *trace.replace_after_roll.lock() = true;
+    let err = acts.clear_quarantine(db, &[2]).await.unwrap_err();
+    assert_eq!(err.code, rtdb_log::errors::HEAD_MOVED);
+    assert!(trace.standing.lock().2.is_quarantined());
+
+    let cell = Cell::new("c1");
+    let second = QuarantineEvidenceRecord { sent: vec![4], ..quarantine_evidence(db) };
+    let key = records.quarantine_evidence_key(&cell, db, &second.digest()).unwrap();
+    records.quarantine_evidence().create(&key, &second).await.unwrap().applied().unwrap();
+    for incident in [quarantine_evidence(db), second] {
+        assert_eq!(records.read_quarantine_evidence(&cell, db, &incident.digest()).await.unwrap(), incident);
+    }
+}
+
+#[tokio::test]
 async fn accepting_quarantine_reseats_above_an_interrupted_resume_epoch() {
     let db = Db(Uuid::from_u128(54));
     let evidence = quarantine_evidence(db);
@@ -1038,7 +1064,7 @@ async fn accepting_a_quarantine_refuses_evidence_its_standing_does_not_reference
         .unwrap();
     let (trace, acts, records, _) = harness((4, 10, standing));
     *trace.verified_bound.lock() = Some(10);
-    let key = ControlFamily::QuarantineEvidence.key("c1", &[&db.to_string()]).unwrap();
+    let key = records.quarantine_evidence_key(&Cell::new("c1"), db, &evidence.digest()).unwrap();
     let forged = QuarantineEvidenceRecord { sent: vec![4], ..evidence };
     assert!(matches!(records.quarantine_evidence().create(&key, &forged).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
 

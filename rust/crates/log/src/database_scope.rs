@@ -1754,13 +1754,21 @@ impl DatabaseLog {
 
     /// Seats a successor at the handed-off Hot revision. An annex edit invalidates the selection.
     pub async fn seal_hot_at(&self, expected: HeadVersion) -> WriteResult<Sealed> {
+        self.heads.seal(self.hot_envelope_at(expected).await?).await
+    }
+
+    /// Never reprepare a quarantine decision over an intervening annex write.
+    pub async fn recover_hot_at(&self, expected: HeadVersion, held: BatchSeal) -> WriteResult<Sealed> {
+        self.heads.seal(self.hot_envelope_at(expected).await?.recovering(held)).await
+    }
+
+    async fn hot_envelope_at(&self, expected: HeadVersion) -> WriteResult<SealEnvelope> {
         let observed = self.observe_head().await?;
         check_seal_predecessor(&observed.head, expected)?;
         if !matches!(&observed.head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
         self.require_open_seal(&observed.head).await?;
         self.check_cell_writer().await?;
-        let next = Next::Hot { checkpoint: None, last_allowed: None };
-        self.heads.seal(self.seal_envelope(expected, next)).await
+        Ok(self.seal_envelope(expected, Next::Hot { checkpoint: None, last_allowed: None }))
     }
 
     pub(crate) async fn seal_roll(&self, version: HeadVersion, from: SegmentId) -> WriteResult<Sealed> {

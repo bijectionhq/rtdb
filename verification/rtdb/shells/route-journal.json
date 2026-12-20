@@ -1,11 +1,17 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell-records/src/records/quarantine.rs"],
+      "require": {
+        "the selected incident names the database and exact evidence": "(?s)fn read_quarantine_evidence.*?quarantine_evidence_key\\(cell, db, digest\\).*?record\\.database == db && record\\.digest\\(\\) == \\*digest"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "an authenticated quarantine clears only the unadopted Move and preserves the adopted digest": "(?s)async fn record_quarantine\\(.*?let evidence = self\\.records\\.quarantine_evidence\\(\\)\\.read\\(&key\\)\\.await\\?;\\s*if !evidence\\.is_some_and\\(\\|record\\| record\\.value\\.database == db && record\\.value\\.digest\\(\\) == mark\\.evidence_digest\\).*?MoveFence::open\\(&local, &observed\\)\\.await\\?.*?MoveStep::Fenced => owner\\.finish_move\\(&observed, id, fence\\.standing\\.encode\\(\\)\\?\\)\\.await,\\s*MoveStep::Adopted => \\{\\s*fence\\.original_digest = Some\\(fence\\.selected_digest\\(&observed\\.head\\)\\?\\);\\s*owner\\.revise_move\\(&observed, id, fence\\.encode\\(\\)\\?\\)\\.await"
+        "an authenticated quarantine clears only the unadopted Move and preserves the adopted digest": "(?s)async fn record_quarantine\\(.*?self\\.records\\.read_quarantine_evidence\\(&self\\.cell, db, &mark\\.evidence_digest\\)\\.await\\?;.*?MoveFence::open\\(&local, &observed\\)\\.await\\?.*?MoveStep::Fenced => owner\\.finish_move\\(&observed, id, fence\\.standing\\.encode\\(\\)\\?\\)\\.await,\\s*MoveStep::Adopted => \\{\\s*fence\\.original_digest = Some\\(fence\\.selected_digest\\(&observed\\.head\\)\\?\\);\\s*owner\\.revise_move\\(&observed, id, fence\\.encode\\(\\)\\?\\)\\.await"
       }
     },
     {

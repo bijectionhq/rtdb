@@ -29,7 +29,9 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
 - [ ] **EQUIV-RECOVER (security, with the owner)** [L127] [L131] [L344].
   If a segment's signing key is held by a second party, a failover's fence-and-recover adopts whatever the keepers accepted under that key, so a keyed retry can settle against forged history.
   RTDB records the keeper-verified held chain, quarantines the database before ordinary recovery, and can accept an exact fenced end or terminally drop the database without replay.
-  Still open: a fence that reaches another end or chain leaves quarantine in force until Logkeeper provides a bounded successor transition, and rootless quarantine drops need keeper-authorized disposal before they complete.
+  The bounded Hot seal selects only an exact fenced quorum and refuses a prefix-only quorum or an intervening replacement.
+  Rootless quarantine drops still lack keeper-authorized disposal.
+  Exercise distinct incident digests, conflicting tips, signed higher commits, lost installation replies and repeated replacement before qualification.
   Until then the `WriterEquivocation` incident names the position after which history is unverified.
 - [ ] **LKVIEW-v1 paired rollout (deploy blocker, audit-4 B4)** [L125] [L345].
   FORMAT 193 pins LKVIEW-v1 on Logkeeper main.

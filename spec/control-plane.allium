@@ -1491,7 +1491,11 @@ rule TerminalSealWritesEvidenceBeforeEnd {
 rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- Equivocation aborts an act before any End seal, records create-only QuarantineEvidenceRecord, and marks Standing quarantined.
     -- ClearQuarantine verifies the held batch's recovery bound and installs its continuing direct-roll successor without opening a writer while quarantined, then clears quarantine in Standing so the next wake seats normally.
-    -- After installing the successor the clearance CAS takes its revision only from a reread of the same verified standing.
+    -- Each incident has an immutable (database, evidence digest) key, opened from Standing before display or acceptance.
+    -- The verified revision selects a fresh Hot CAS or an already installed direct continuation after reply loss.
+    -- Any other revision at selection or a later roll before the clearance reread refuses even with identical standing.
+    -- Clearance requires both the installed revision and the full verified standing.
+    -- Only a selected parked Drop with its retained root and matching predecessor opens disposal, never the recovery seal.
     -- A replacement incident at the same position requires its own verification.
     -- Logkeeper returns the exact supplied seal on corroboration, and its last position alone supplies the verified bound.
     when: QuarantineCleared(db)

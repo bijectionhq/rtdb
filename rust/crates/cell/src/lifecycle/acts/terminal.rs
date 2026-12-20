@@ -12,7 +12,7 @@ use crate::decide::LossEvidence;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, IdClaim};
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{ControlFamily, DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
+use rtdb_cell_records::records::{DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
@@ -305,13 +305,7 @@ impl LifecycleActs {
             Standing::Live { quarantine: None, .. } => return Ok(LifecycleOutcome::QuarantineCleared { database: db }),
             Standing::Ended(_) => return Err(ended(db)),
         };
-        let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
-        let evidence = self.records.quarantine_evidence().read(&key).await?.map(|tagged| tagged.value).ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE, format!("{db} is quarantined but its quarantine evidence is missing"))
-        })?;
-        if evidence.digest() != quarantine.evidence_digest {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE, format!("{db}'s quarantine evidence is not the one its standing references")));
-        }
+        let evidence = self.records.read_quarantine_evidence(&self.cell, db, &quarantine.evidence_digest).await?;
         if evidence.held.as_deref() != Some(seal) {
             return Err(quarantined(db));
         }
@@ -319,20 +313,24 @@ impl LifecycleActs {
         let verified = current
             .step(StandingEvent::VerifyQuarantine { verified_through })
             .map_err(|refusal| refusal.into_anomaly())?;
-        if verified != current {
+        let verified_version = if verified != current {
             let op = SealOp::CommitStanding { expected_version: version, next_standing: verified.clone() };
-            if let SealOutcome::Equivocated(_) = self.heads.apply_seal(db, op).await? {
-                return Err(quarantined_during("quarantine verification"));
+            match self.heads.apply_seal(db, op).await? {
+                SealOutcome::Sealed { version, .. } => version,
+                SealOutcome::Equivocated(_) => return Err(quarantined_during("quarantine verification")),
             }
-        }
-        self.heads.install_quarantine_successor(db, &evidence, seal, verified_through).await?;
+        } else {
+            version
+        };
+        let successor = self.heads.install_quarantine_successor(db, &evidence, seal, verified_version).await?;
         let (version, _, installed) = self.heads.read_standing(db).await?;
-        if installed != verified {
-            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s standing changed during quarantine clearance")));
+        if version != successor || installed != verified {
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head changed during quarantine clearance")));
         }
         let next_standing = installed.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, version + 1);
+        let clearance = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+        let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, clearance);
         if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             return Err(quarantined_during("quarantine clearance"));
         }

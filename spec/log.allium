@@ -761,6 +761,9 @@ rule SegmentFenceRejectsStaleEpoch {
 }
 
 rule EquivocationQuarantinesDatabase {
+    -- A recovery Hot seal binds the exact signed held batch and head revision before the keeper round.
+    -- A distinct quorum fenced on that batch supplies the certificate without repairing any minority suffix.
+    -- A quorum containing the batch only as an earlier prefix cannot certify its retirement at that position.
     -- Keeper equivocation withdraws the writer and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
     when: EquivocationDetected(log, seat)
     requires: seat.segment == log.active_segment.segment

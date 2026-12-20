@@ -24,7 +24,7 @@ use rtdb_writer::EquivocationReport;
 use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
-    ControlFamily, ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
+    ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
     MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
@@ -335,15 +335,15 @@ pub trait HeadAuthority: Send + Sync {
     /// The position through which the keepers' recovery reseals the held batch `seal` that `evidence` records
     /// for `db`'s quarantined segment.
     async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64>;
-    /// Installs the exact successor of the held batch `seal`, verified through `verified_through`: a direct roll
+    /// Installs the exact successor of the held batch `seal`, over `expected_version`. Returns the revision of the direct roll
     /// continuing the held batch, sealed now or found sealed by an earlier attempt. No writer is opened.
     async fn install_quarantine_successor(
         &self,
         db: Db,
         evidence: &QuarantineEvidenceRecord,
         seal: &[u8],
-        verified_through: u64,
-    ) -> Result<()>;
+        expected_version: u64,
+    ) -> Result<u64>;
     /// Verifies terminal evidence and returns the exact Cold head version it is prepared against,
     /// parking a held writer first if necessary.
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64>;
@@ -475,7 +475,7 @@ impl LifecycleActs {
             sent: report.sent.clone(),
         };
         let digest = evidence.digest();
-        let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+        let key = self.records.quarantine_evidence_key(&self.cell, db, &digest)?;
         let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
         self.heads.apply_seal(db, SealOp::RecordQuarantine {
             mark: Quarantine { evidence_digest: digest, verified_through: None },
@@ -564,7 +564,7 @@ impl LifecycleActs {
                     }
                 }
                 PostSealRecord::QuarantineEvidence(ev) => {
-                    let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+                    let key = self.records.quarantine_evidence_key(&self.cell, db, &ev.digest())?;
                     let _ = self.records.quarantine_evidence().create(&key, &ev).await?;
                 }
                 PostSealRecord::Name(write) => self.write_name(write).await?,

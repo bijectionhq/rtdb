@@ -249,9 +249,9 @@ impl HeadAuthority for NodeHeads {
         db: Db,
         evidence: &QuarantineEvidenceRecord,
         seal: &[u8],
-        verified_through: u64,
-    ) -> Result<()> {
-        self.seats.install_quarantine_successor(db, evidence, seal, verified_through).await
+        expected_version: u64,
+    ) -> Result<u64> {
+        self.seats.install_quarantine_successor(db, evidence, seal, expected_version).await
     }
 
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64> {

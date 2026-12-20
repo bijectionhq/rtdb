@@ -1088,3 +1088,15 @@ Cold runs need nothing reader-specific.
 The cut's head carries each table's cold archive index, which `attach_cold_archives` installs on the snapshot's `TrieCatalog`, and the reader resolves the offloaded manifests through the same admission, cache and analytical memory budget as hot and warm runs.
 The cell-wide `domainStorage.coldTier` decides only what nodes and workers graduate and offload.
 A reader runs no cold-tier job and carries no cold-tier setting of its own.
+
+## Quarantine recovery
+
+The standing digest selects one immutable incident, including its genesis, held seal and conflicting send.
+The operator submits the recorded held seal, and keeper chain reads corroborate it.
+The verification revision pins the Hot roll, whose own fence selects a matching quorum before any repair.
+A lost reply leaves quarantine in force until a fresh observation authenticates the direct successor.
+Clearance spends only the checked successor revision with unchanged standing.
+A second replacement, even with identical standing, invalidates that decision.
+Drop has its own selected envelope over a parked predecessor.
+A rootless Hot end cannot authorize that disposal.
+Incident records remain until storage disposal and are removed in database-scoped pages.
