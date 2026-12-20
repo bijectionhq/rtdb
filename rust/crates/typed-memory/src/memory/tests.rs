@@ -1824,9 +1824,30 @@ fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
         assert_eq!(read(&db, &query).err().unwrap().reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
         query.staged = Staged::new(vec![staged(2, b"hidden"), staged(3, b"public"), staged(250, b"public")], vec![]).unwrap();
         let page = read(&db, &query).unwrap();
-        let Answer::Rows { rows, resume: Some(_) } = &page.result.answers[0].answer else { panic!("frontier replacement") };
+        let Answer::Rows { rows, resume: Some(bound) } = &page.result.answers[0].answer else { panic!("frontier replacement") };
         assert_eq!(rows, &vec![(staged(3, b"public"), AdapterOrigin::Staged)]);
         assert!(page.recorded_answers[0].is_none());
+        let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
+        *after = Some(bound.clone());
+        let pinned = read(&db, &query).unwrap();
+        let Answer::Rows { rows, resume: Some(next) } = &pinned.result.answers[0].answer else { panic!("lookahead") };
+        assert_eq!(rows[0].0.id, vec![id(127)]);
+        let mut tail = query.clone();
+        let Shape::Rows { after, .. } = &mut tail.shape else { unreachable!() };
+        *after = Some(next.clone());
+        let last = read(&db, &tail).unwrap();
+        let Answer::Rows { rows, resume: None } = &last.result.answers[0].answer else { panic!("staged suffix") };
+        assert_eq!(rows, &vec![(staged(250, b"public"), AdapterOrigin::Staged)]);
+
+        apply(&mut db, 4, vec![
+            Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id(127)], units: Default::default() },
+            committed(2, b"public"), committed(42, b"public"),
+        ]);
+        let changed = complete(db.read(
+            std::slice::from_ref(&query), None, &scope, 1 << 20, Timestamp(4), None,
+        )).unwrap();
+        let Answer::Rows { rows, resume: Some(_) } = &changed.result.answers[0].answer else { panic!("changed suffix") };
+        assert_eq!(rows[0].0.id, vec![id(42)]);
     }
 }
 

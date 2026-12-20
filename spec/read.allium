@@ -401,6 +401,10 @@ entity TypedRead {
     -- Each planned disjoint range opens in physical order and drains before the next range.
     -- A seek drains only after all admissible nomination pages, live runs and unsettled keys are consumed, or after resolving the exact point.
     -- A missing table directory for retained seek files refuses.
+    -- An admitted put decoded for bounded page nomination without its identity refuses as a corrupt page.
+    -- Unbounded page metadata, tied payload prefixes and equal live keys cannot settle a nominee.
+    -- At a fixed cut the exclusive continuation covers the remaining resolved matches, including lookahead, and then the outstanding work in traversal order.
+    -- At a new cut the same exclusive boundary applies to the new winners, without carrying forward a prior lookahead.
     -- A full candidate allowance on the final key can still prove exhaustion, including when every residual fails.
     -- A pending range, page or key precludes exhaustion even when the last examined key is sparse.
     -- Staged additions beyond an unresolved frontier wait for another page, while an edited key suppresses all its committed slices.

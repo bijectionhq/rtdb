@@ -1067,7 +1067,13 @@ impl<'a> Reader<'a> {
                             let Some(event) = tries[*trie].clip_event(events.read_event(row)?) else { continue; };
                             if !admitted(&event) { continue; }
                             let StoredOperation::Put(cells) = &event.operation else { continue };
-                            let Some(id) = cells.get("_id") else { continue };
+                            let id = match allowance.as_deref() {
+                                Some(window) => window.nomination_id(cells.get("_id"))?,
+                                None => match cells.get("_id") {
+                                    Some(id) => id,
+                                    None => continue,
+                                },
+                            };
                             if resolved.contains(&event.iid) { continue; }
                             if let Some(nominee) = seek.nominee(table, id, event.iid)? {
                                 held = held.saturating_add(nominee.0.len()).saturating_add(96);
@@ -2792,12 +2798,13 @@ mod batch_tests {
                     .await
                     .unwrap();
                 let page = &res.entries[0];
-                if page.is_empty() { break; }
+                assert_eq!(res.exhausted, got.len() + page.len() == u2_keys.len());
                 for (id, _) in page {
                     let EntityId::Binary(k) = id else { panic!("expected binary id") };
                     got.push(k.clone());
                 }
-                if page.len() < 256 { break; }
+                if res.exhausted { break; }
+                assert_eq!(page.len(), 256);
                 let last = got.last().unwrap().clone();
                 if reverse {
                     hi = last;

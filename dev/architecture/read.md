@@ -111,6 +111,12 @@ Folded expiry tests the predecessor end once per intersected version when requir
 Charge every derived entry, payload byte and surviving edge separately.
 The direct path resolves coverage before discarding hidden or expired winners, orders surviving slices with `primary_cmp`, and evaluates the residual over `Projection::input_columns`.
 `PrimaryWalk` consumes the actual disjoint ranges and checks each visited key against its range and predecessor.
+`KeySeek::settled_prefix` takes only nominees strictly ahead of the first unread page bound and the nearest live key.
+Both reader branches consume the page suffix after nomination, so prefetch cannot advance coverage.
+A bounded nomination with a missing put identity refuses before the walk can drain.
+`Read.Visibility.Primary.continuing_partition` splits a successful page from resolved overflow and outstanding matches.
+`reopen_suffix` uses strict storage order to exclude exactly the emitted prefix at the same cut.
+A later cut must resolve its own winners after the boundary.
 A persisted seek derives `RangeSeek.exhausted` from processed pages, pending nominees and peeked live runs, including at the exact allowance.
 The memory source instead observes the end of its ordered map iterator.
 A later unopened range or unread work makes an empty filtered result inconclusive.

@@ -489,6 +489,10 @@ pub struct RowWindowAllowance {
 }
 
 impl RowWindowAllowance {
+    pub(super) fn nomination_id<'a>(&self, id: Option<&'a Value>) -> Result<&'a Value> {
+        id.ok_or_else(|| Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Bounded seek put has no identity"))
+    }
+
     pub fn new(limit: std::num::NonZeroUsize) -> Self {
         let page_limit = rtdb_format::trie::TrieConfig::default().page_limit();
         let rows = limit.get().saturating_add(page_limit);

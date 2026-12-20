@@ -75,6 +75,30 @@ fn a_seek_prunes_by_payload_bounds_only_within_one_byte_type_and_refuses_an_id_o
     assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec())))), "settles only past the last page");
 }
 
+#[test]
+fn missing_identity_cannot_drain_a_bounded_nomination() {
+    let allowance = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
+    assert_eq!(allowance.nomination_id(None).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+}
+
+#[test]
+fn settlement_waits_for_both_live_and_page_ties_in_each_direction() {
+    let binary = |key| EntityId::Binary(vec![key]);
+    let range = TypedRange::between(&binary(1), Some(&binary(9))).unwrap();
+    let pending = [2, 4, 6].map(|key| (binary(key).handle_bytes(), Iid::MIN)).into_iter().collect();
+    let overlap = (vec![4], vec![4]);
+    for reverse in [false, true] {
+        let seek = KeySeek { range: &range, reverse, wanted: Some(3) };
+        let first = [if reverse { 6 } else { 2 }];
+        assert_eq!(seek.settled_prefix(&pending, 3, Some(None), None), 0);
+        assert_eq!(seek.settled_prefix(&pending, 3, Some(Some(&overlap)), Some(&first)), 0);
+        assert_eq!(seek.settled_prefix(&pending, 3, Some(Some(&overlap)), None), 1);
+        assert_eq!(seek.settled_prefix(&pending, 3, None, Some(&[4])), 1);
+        assert_eq!(seek.settled_prefix(&pending, 2, None, None), 2);
+        assert_eq!(seek.settled_prefix(&pending, 3, None, None), 3);
+    }
+}
+
 #[tokio::test]
 async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_direction() {
     use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};

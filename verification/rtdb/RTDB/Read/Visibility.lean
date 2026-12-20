@@ -355,6 +355,25 @@ theorem masked_window {A B : Type} (test : A → Bool) (pick : A → B)
       finish pos limit more ((rows.filter test).map pick) := by
   rw [masked_rows_eq]
 
+/-- The ordered set of key nominations at a cut. Repeated page and live
+occurrences cause one history lookup. Bounds pruning is allowed only with
+a separate exclusion argument for the pages omitted before this merge. -/
+def nominate {K : Type} [DecidableEq K] (le : K → K → Bool)
+    (pages live : List (List K)) : List K :=
+  ((pages ++ live).flatten.foldr (fun key keys => keys.insert key) ([] : List K)).mergeSort le
+
+theorem nominated_iff {K : Type} [DecidableEq K] (le : K → K → Bool)
+    (pages live : List (List K)) (key : K) :
+    key ∈ nominate le pages live ↔
+      (∃ page ∈ pages, key ∈ page) ∨ (∃ run ∈ live, key ∈ run) := by
+  have membership (xs : List K) :
+      key ∈ xs.foldr (fun k keys => keys.insert k) ([] : List K) ↔ key ∈ xs := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => simp only [List.foldr_cons, List.mem_insert_iff, List.mem_cons, ih]
+  rw [nominate, List.mem_mergeSort, membership, List.flatten_append, List.mem_append,
+    List.mem_flatten, List.mem_flatten]
+
 /-- The source enumerates outstanding range openings, nomination work and
 uncounted keys as none, contributing keys as some (possibly empty after
 cursor selection). A range with no keys still needs its opening.
@@ -408,6 +427,78 @@ theorem terminal_drained {A B : Type} (pos : B → Position) (test : A → Bool)
   | cons x xs =>
     rw [h] at terminal
     exact False.elim (continuing _ terminal)
+
+/-- The suffix includes both resolved lookahead and still unopened work.
+It need not contain a match even when the producer must issue a cursor. -/
+def matchesIn {A B : Type} (test : A → Bool) (pick : A → B)
+    (work : List (Option (List A))) : List B :=
+  (((work.filterMap id).flatten).filter test).map pick
+
+theorem continuing_partition {A B : Type} (pos : B → Position) (test : A → Bool)
+    (pick : A → B) (limit : Nat) (source : List (Option (List A)))
+    (page : List B) (cursor : Position)
+    (issued : (window pos test pick limit source).1 = some (page, some cursor)) :
+    let seek := scan (limit + 1) source
+    let extra := (matchesIn test pick seek.1).drop limit
+    page.getLast?.map pos = some cursor ∧
+    matchesIn test pick source = page ++ (extra ++ matchesIn test pick seek.2) ∧
+    (extra ≠ [] ∨ seek.2 ≠ []) := by
+  dsimp only
+  let seek := scan (limit + 1) source
+  have split : matchesIn test pick source =
+      matchesIn test pick seek.1 ++ matchesIn test pick seek.2 := by
+    conv => lhs; rw [← scan_partition (limit + 1) source]
+    simp only [matchesIn, seek, List.filterMap_append, List.flatten_append,
+      List.filter_append, List.map_append]
+  rw [window_answer] at issued
+  change finish pos limit (!seek.2.isEmpty) (matchesIn test pick seek.1) = _ at issued
+  simp only [finish] at issued
+  split at issued
+  · rename_i pending
+    cases last : ((matchesIn test pick seek.1).take limit).getLast? with
+    | none => simp [last] at issued
+    | some row =>
+      simp only [last, Option.map_some, Option.some.injEq, Prod.mk.injEq] at issued
+      obtain ⟨rfl, rfl⟩ := issued
+      refine ⟨by rw [last]; rfl, ?_, ?_⟩
+      · rw [split, ← List.append_assoc, List.take_append_drop]
+      · by_cases h : seek.2 = []
+        · left
+          intro empty
+          simp [h, show (matchesIn test pick seek.1).drop limit = [] from empty] at pending
+        · exact Or.inr h
+  · simp at issued
+
+/-- The ordering premise is the storage comparator in both directions,
+including ascending valid starts within a descending key traversal. -/
+def strict {A : Type} (pos : A → Position) (desc : Bool) (x y : A) : Prop :=
+  before desc (pos x) (pos y) = true ∧ before desc (pos y) (pos x) = false
+
+theorem reopen_suffix {A : Type} (pos : A → Position) (desc : Bool)
+    (page rest : List A) (cursor : Position)
+    (orderedRows : (page ++ rest).Pairwise (strict pos desc))
+    (issued : page.getLast?.map pos = some cursor) :
+    (page ++ rest).filter (fun x => before desc cursor (pos x)) = rest := by
+  cases last : page.getLast? with
+  | none => simp [last] at issued
+  | some row =>
+    simp only [last, Option.map_some, Option.some.injEq] at issued
+    subst cursor
+    obtain ⟨earlier, rfl⟩ := List.getLast?_eq_some_iff.mp last
+    have parts := List.pairwise_append.mp orderedRows
+    have previous := (List.pairwise_append.mp parts.1).2.2
+    have gone : earlier.filter (fun x => before desc (pos row) (pos x)) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro x hx kept
+      have excluded := (previous x hx row (by simp)).2
+      simp [excluded] at kept
+    have kept : rest.filter (fun x => before desc (pos row) (pos x)) = rest := by
+      apply List.filter_eq_self.mpr
+      intro x hx
+      exact (parts.2.2 row (by simp) x hx).1
+    have self : before desc (pos row) (pos row) = false := by
+      cases desc <;> simp [before, keyBefore]
+    simp [List.filter_append, gone, kept, self]
 
 /-- Staged additions strictly beyond the last settled storage key cannot
 enter this bounded merge. Equal keys, including later slices, stay in scope. -/
@@ -463,6 +554,9 @@ example : Test.eval none (.negate (.equal none)) = true ∧
 end Primary
 
 #print axioms Primary.observed_matches
+#print axioms Primary.nominated_iff
+#print axioms Primary.continuing_partition
+#print axioms Primary.reopen_suffix
 #print axioms Primary.scan_partition
 #print axioms Primary.window_answer
 #print axioms Primary.drained_answer
