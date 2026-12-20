@@ -313,8 +313,13 @@ rule EraseFrameDestruction {
     -- Neither parking nor reacquiring the exact child pays a collection return or acknowledges a remote act.
     -- After a primary retirement lands, a fresh clean pair already closed needs no further dispatch.
     -- Otherwise budget disjoint intervals after healing, each with a fresh timer or idle prefix while lag persists, or charge the interruption.
-    -- Charge each interval containing a missing evaluation of a polled copy or a competing nonterminal secondary installation.
-    -- More intervals than charges suffice when recorded evaluations finish inside their interval and a matching conditional write installs the sampled bytes.
+    -- Charge interruptions and missing evaluations of polled copies.
+    -- At primary retirement let P be the preceding primary revision and S the secondary revision at the start of service.
+    -- A delayed live follow or repair must source its bytes before retirement, so at most P minus S disjoint intervals can advance a lagging secondary.
+    -- A later primary observation can use the greatest nonterminal revision in place of P.
+    -- More uncharged intervals than this bound suffice when evaluations finish inside their interval and a matching conditional write installs the sampled bytes.
+    -- Alternatively charge each interval with a competing nonterminal advance and require one uncharged interval.
+    -- A lost matching reply leaves the new lease row installed, but only returned conflicts permit the same tagged update to continue.
     -- No bound on time or provider cancellation follows.
     -- Only a fresh positive regional observation after follow can replace the pending identity with a witnessed lease deadline.
     -- A crash before that update leaves the original identity due even after the secondary copy lands.

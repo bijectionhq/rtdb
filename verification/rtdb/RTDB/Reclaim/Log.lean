@@ -533,7 +533,8 @@ def LeaseWindow (attempt : Nat → Option (Nat × Nat)) : Prop :=
       ∀ j earlier last, j < i → attempt j = some (earlier, last) → last ≤ read
 
 theorem lease_window_match {attempt : Nat → Option (Nat × Nat)} (window : LeaseWindow attempt) :
-    ∃ i < 8, ∃ tag, attempt i = some (tag, tag) := by
+    ∃ i < 8, (∃ tag, attempt i = some (tag, tag)) ∧
+      ∀ j < i, ∃ read current, attempt j = some (read, current) ∧ read < current := by
   apply Classical.byContradiction
   intro missed
   have conflict : ∀ i, i < 8 → ∃ read current, attempt i = some (read, current) ∧
@@ -542,15 +543,16 @@ theorem lease_window_match {attempt : Nat → Option (Nat × Nat)} (window : Lea
     induction i using Nat.strongRecOn with
     | ind i ih =>
       intro inside
-      obtain ⟨read, current, sent, ordered, bounded, serial⟩ := window i inside (by
+      have prior : ∀ j < i, ∃ a b, attempt j = some (a, b) ∧ a < b := by
         intro j before
         obtain ⟨a, b, call, stale, _⟩ := ih j before (by omega)
-        exact ⟨a, b, call, stale⟩)
+        exact ⟨a, b, call, stale⟩
+      obtain ⟨read, current, sent, ordered, bounded, serial⟩ := window i inside prior
       have stale : read < current := by
         have ne : read ≠ current := by
           intro same
           subst current
-          exact missed ⟨i, inside, read, sent⟩
+          exact missed ⟨i, inside, ⟨read, sent⟩, prior⟩
         omega
       refine ⟨read, current, sent, stale, ?_, bounded⟩
       by_cases zero : i = 0
@@ -751,19 +753,18 @@ example {polled : Nat → Address → Nat → Prop} {db other t : Nat} {key : Ad
     (_elsewhere : polled other key t) (silent : ∀ u, ¬ polled db key u) :
     ¬ ∃ u, polled db key u := fun ⟨u, h⟩ => silent u h
 
-/-- Charge failed or interrupted polls at their start and intervening
-nonterminal secondary writes at installation. Charge lost admissions and
-interrupted scans as well when budgeting whole intervals. The clock is a prefix
-count from the provider history, not a cursor or a completion counter.
-The final comparison can land after the worker and its reply disappear. -/
+/-- Charge interrupted scans and missing evaluations. A tight observed
+budget may charge each interval with a competing nonterminal advance.
+Otherwise provenance alone pays for every such race. No reply is needed. -/
 def ProviderBudget (run : Run) (poll : Nat → Prop)
-    (delivery : Nat → Option (Nat × Nat × Nat)) (loss cut : Nat → Nat) (n : Nat) : Prop :=
+    (delivery : Nat → Option (Nat × Nat × Nat)) (loss cut : Nat → Nat) (p n : Nat) : Prop :=
   loss (cut n) < loss (cut 0) + n ∧
   (∀ a b, a ≤ b → loss a ≤ loss b) ∧
-  (∀ t, cut 0 ≤ t → t < cut n →
-    ((poll t ∧ delivery t = none) ∨
-      ((run.h (t+1)).secondary ≠ (run.h t).secondary ∧ (run.h (t+1)).secondary ≠ .retired)) →
-      loss t < loss (t+1)) ∧
+  (∀ t, cut 0 ≤ t → t < cut n → poll t → delivery t = none → loss t < loss (t+1)) ∧
+  (loss (cut n) + run.lagLimit p < loss (cut 0) + rev (run.h (cut 0)).secondary + n ∨
+    ∀ i < n, (run.h (cut (i+1))).secondary ≠ .retired →
+      (run.h (cut i)).secondary ≠ (run.h (cut (i+1))).secondary →
+      loss (cut i) < loss (cut (i+1))) ∧
   ∀ i < n, cut i < cut (i+1) ∧
     ∀ t read inspect send, cut i ≤ t → t < cut (i+1) → poll t →
       delivery t = some (read, inspect, send) →
@@ -792,9 +793,9 @@ private theorem uncharged_interval {loss cut : Nat → Nat} {n : Nat}
 /-- One lost call in the sole interval exhausts the strict budget.
 No amount of reselection without provider evaluation pays that loss. -/
 example (run : Run) (loss : Nat → Nat) :
-    ¬ ProviderBudget run (fun t => t = 0) (fun _ => none) loss id 1 := by
+    ¬ ProviderBudget run (fun t => t = 0) (fun _ => none) loss id 0 1 := by
   rintro ⟨budget, _, charge, _⟩
-  have spent := charge 0 (by decide) (by decide) (.inl ⟨rfl, rfl⟩)
+  have spent := charge 0 (by decide) (by decide) rfl rfl
   simp only [id] at budget
   exact Nat.not_lt_of_ge spent budget
 
@@ -823,7 +824,7 @@ theorem joint_retirement_progress {run : Run} {p healed : Nat}
     (cut loss : Nat → Nat) (n : Nat) (delivery : Nat → Option (Nat × Nat × Nat))
     (after : healed ≤ cut 0) (orderedCuts : cut 0 ≤ cut n)
     (service : (run.h (cut 0)).secondary ≠ .retired →
-      ProviderBudget run (polled db key) delivery loss cut n)
+      ProviderBudget run (polled db key) delivery loss cut p n)
     (scans : ∀ i < n, loss (cut (i+1)) ≤ loss (cut i) →
       (run.h (cut (i+1))).secondary ≠ .retired →
       LeaseScan runs db key row samples calls polled (cut i) (cut (i+1)-1) ∨
@@ -842,29 +843,43 @@ theorem joint_retirement_progress {run : Run} {p healed : Nat}
       ⟨clean b (by omega), primary a (by omega), kept.retained⟩⟩
   by_cases closed : (run.h (cut 0)).secondary = .retired
   · exact ⟨cut 0, orderedCuts, stable _ after closed⟩
-  obtain ⟨budget, mono, charge, turns⟩ := service closed
-  obtain ⟨i, hi, free⟩ := uncharged_interval (loss := loss) (cut := cut) (n := n) budget
+  obtain ⟨budget, mono, charge, races, turns⟩ := service closed
   have ordered (j k : Nat) (le : j ≤ k) (last : k ≤ n) : cut j ≤ cut k := by
     induction le with
     | refl => exact Nat.le_refl _
     | @step k _ ih => exact Nat.le_trans (ih (by omega)) (Nat.le_of_lt (turns k (by omega)).1)
-  have lo := ordered 0 i (by omega) (by omega)
-  have hiCut := ordered (i+1) n (by omega) (by omega)
-  obtain ⟨width, provider⟩ := turns i hi
-  refine ⟨cut (i+1), hiCut, stable _ (by omega) ?_⟩
+  refine ⟨cut n, Nat.le_refl _, stable _ (by omega) ?_⟩
   apply Classical.byContradiction
   intro lag
-  have openAt (t : Nat) (ht : t ≤ cut (i+1)) : (run.h t).secondary ≠ .retired := by
+  have openAt (t : Nat) (ht : t ≤ cut n) : (run.h t).secondary ≠ .retired := by
     intro retired
     have adv := (run.monotone ht).2
     rw [retired] at adv
     exact lag adv.retained
+  have quiet : ∃ i < n, loss (cut (i+1)) ≤ loss (cut i) ∧
+      (run.h (cut i)).secondary = (run.h (cut (i+1))).secondary := by
+    rcases races with limit | counted
+    · apply Classical.byContradiction
+      intro noneFree
+      exact Nat.not_lt_of_ge (run.lag_intervals installed cut loss lag
+        (fun j hj => Nat.le_of_lt (turns j hj).1)
+        (fun j hj => mono _ _ (Nat.le_of_lt (turns j hj).1))
+        (fun j hj free same => noneFree ⟨j, hj, free, same⟩)) limit
+    · obtain ⟨j, hj, free⟩ := uncharged_interval (loss := loss) (cut := cut) (n := n) budget
+      refine ⟨j, hj, free, ?_⟩
+      apply Classical.byContradiction
+      intro moved
+      exact Nat.not_lt_of_ge free (counted j hj (openAt _ (ordered (j+1) n hj (Nat.le_refl _))) moved)
+  obtain ⟨i, hi, free, same⟩ := quiet
+  have lo := ordered 0 i (by omega) (by omega)
+  have hiCut := ordered (i+1) n hi (Nat.le_refl _)
+  obtain ⟨width, provider⟩ := turns i hi
   have flat (t : Nat) (a : cut i ≤ t) (b : t < cut (i+1)) : ¬ loss t < loss (t+1) := by
     have left := mono _ _ a
     have right := mono (t+1) (cut (i+1)) (by omega)
     omega
   have attempt : ∃ t, cut i ≤ t ∧ t ≤ cut (i+1)-1 ∧ polled db key t := by
-    rcases scans i hi free lag with queue | idle
+    rcases scans i hi free (openAt _ hiCut) with queue | idle
     · apply queue.attempt
       intro a b ha hb _ eb
       rw [scope]
@@ -876,34 +891,24 @@ theorem joint_retirement_progress {run : Run} {p healed : Nat}
       exact primary _ (by omega)
   obtain ⟨t, began, ended, called⟩ := attempt
   cases delivered : delivery t with
-  | none => exact flat t began (by omega) (charge t (by omega) (by omega) (.inl ⟨called, delivered⟩))
+  | none => exact flat t began (by omega) (charge t (by omega) (by omega) called delivered)
   | some triple =>
     obtain ⟨read, inspect, send⟩ := triple
     obtain ⟨first, second, third, last, applyCopy⟩ :=
       provider t read inspect send began (by omega) called delivered
-    have unchanged : ∀ u, inspect ≤ u → u ≤ cut (i+1) →
-        (run.h u).secondary = (run.h inspect).secondary := by
-      intro u le
-      induction le with
-      | refl => intro _; rfl
-      | @step u hu ih =>
-        intro bound
-        have same : (run.h (u+1)).secondary = (run.h u).secondary := by
-          apply Classical.byContradiction
-          intro different
-          have started : cut i ≤ u := Nat.le_trans began (Nat.le_trans first (Nat.le_trans second hu))
-          exact flat u started (by omega) (charge u (Nat.le_trans lo started) (by omega)
-            (.inr ⟨different, openAt _ bound⟩))
-        exact same.trans (ih (by omega))
+    have unchanged := run.quiet_secondary same (by omega : cut i ≤ inspect) third (by omega)
     have copy := terminal_copy (openAt inspect (by omega))
     rw [← primary read (by omega)] at copy
     exact openAt (send+1) (by omega)
-      ((applyCopy copy (unchanged send third (by omega))).trans (primary read (by omega)))
+      ((applyCopy copy unchanged).trans (primary read (by omega)))
 
 /-- recover_segment_leases probes by identity even beyond the follow budget.
 Use the final confirmation GETs and the upper sample taken afterwards.
 A matched replacement removes confirmed names and joins the maximum in
-the same mutation. Other scopes can raise that maximum on overflow. -/
+the same mutation. Other scopes can raise that maximum on overflow.
+For the caller of publish_lease_row, a returned comparison reports tag
+equality. Only a returned conflict continues this invocation. Silence at
+the matching comparison leaves the installation intact. -/
 theorem delivered_recovery {run : Run} {done a b upper duration target : Nat}
     (stable : ∀ p s, done ≤ p → done ≤ s → retirementAfter run done (some (p, s)))
     (first : done ≤ a) (second : done ≤ b)
@@ -918,9 +923,14 @@ theorem delivered_recovery {run : Run} {done a b upper duration target : Nat}
       deadline i = max (overflow i) (max (previous i) (upper + duration))) :
     ∃ i < 8, (∃ tag, attempt i = some (tag, tag)) ∧ target ∉ pending i ∧
       max (previous i) (upper + duration) ≤ deadline i ∧
-      ∀ lower, deadline i ≤ lower →
-        discharged lower (reopen run done (some (a, b)) (previous i) upper duration) := by
-  obtain ⟨i, inside, tag, matched⟩ := lease_window_match window
+      (∀ lower, deadline i ≤ lower →
+        discharged lower (reopen run done (some (a, b)) (previous i) upper duration)) ∧
+      ∀ reply : Nat → Option Bool,
+        (∀ j read current, attempt j = some (read, current) → reply j ≠ none →
+          reply j = some (decide (read = current))) →
+        (∀ j < i, reply j ≠ none) →
+        (∀ j < i, reply j = some false) ∧ (reply i = some true ↔ reply i ≠ none) := by
+  obtain ⟨i, inside, ⟨tag, matched⟩, prior⟩ := lease_window_match window
   have observed := stable a b first second
   have changed : (before i).filter (fun id => !(confirmed id)) ≠ before i := by
     intro same
@@ -931,19 +941,29 @@ theorem delivered_recovery {run : Run} {done a b upper duration target : Nat}
   have joined : max (previous i) (upper + duration) ≤ deadline i := by
     rw [merged]
     exact Nat.le_max_right ..
-  refine ⟨i, inside, ⟨tag, matched⟩, ?_, joined, ?_⟩
+  refine ⟨i, inside, ⟨tag, matched⟩, ?_, joined, ?_, ?_⟩
   · simp [removed, probe, observed]
-  intro lower elapsed
-  simpa [reopen, observed, discharged] using Nat.le_trans joined elapsed
+  · intro lower elapsed
+    simpa [reopen, observed, discharged] using Nat.le_trans joined elapsed
+  intro reply faithful continued
+  constructor
+  · intro j hj
+    obtain ⟨read, current, sent, stale⟩ := prior j hj
+    simpa [Nat.ne_of_lt stale] using faithful j read current sent (continued j hj)
+  · constructor
+    · intro yes
+      simp [yes]
+    · intro returned
+      simpa using faithful i tag tag matched returned
 
 example : ¬ LeaseWindow (fun _ => none) := by
   intro window
-  obtain ⟨_, _, _, equal⟩ := lease_window_match window
+  obtain ⟨_, _, ⟨_, equal⟩, _⟩ := lease_window_match window
   cases equal
 
 example : ¬ LeaseWindow (fun i => some (i, i+1)) := by
   intro window
-  obtain ⟨i, _, tag, equal⟩ := lease_window_match window
+  obtain ⟨i, _, ⟨tag, equal⟩, _⟩ := lease_window_match window
   simp only [Option.some.injEq, Prod.mk.injEq] at equal
   omega
 

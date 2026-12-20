@@ -1485,6 +1485,9 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
                 }
                 if id.0 <= 16 {
                     KeyTombstone::Pending
+                } else if id == SegmentId(17) {
+                    assert!(matches!(self.home.reconcile(db, id).await, KeyTombstone::Retired));
+                    KeyTombstone::Pending
                 } else {
                     self.home.reconcile(db, id).await
                 }
@@ -1531,11 +1534,23 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
 
     let restarted = CollectionRecords::new(cell.store.as_ref());
     restarted.register_segment_lease(DATABASE, SegmentId(17), Lsn(3), Lsn(5)).await.unwrap();
+    restarted.register_segment_lease(DATABASE, SegmentId(18), Lsn(3), Lsn(5)).await.unwrap();
+    keys.mark_unsettled_retirement(&log.db, SegmentId(18));
+    assert!(matches!(port.home.reconcile(log.db.db, SegmentId(18)).await, KeyTombstone::Retired));
+    restarted.recover_segment_leases(&reopen()).await.unwrap();
+    let interrupted = restarted.retired_key_leases(DATABASE).await.unwrap();
+    assert!(keys.is_deleted(SegmentId(17)));
+    assert!(interrupted.pending_segments.contains(&Uuid::from_u128(17)));
+    assert!(!interrupted.pending_segments.contains(&Uuid::from_u128(18)));
+    assert_eq!(port.attempts.lock().unwrap().len(), 48);
+
     restarted.recover_segment_leases(&reopen()).await.unwrap();
     let leases = restarted.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(leases.pending_segments, std::iter::once(16).chain(1..=15).map(Uuid::from_u128).collect::<Vec<_>>());
-    assert_eq!(port.attempts.lock().unwrap().len(), 48);
-    assert!(keys.is_deleted(SegmentId(17)));
+    let attempts = port.attempts.lock().unwrap();
+    assert_eq!(attempts.len(), 64);
+    assert_eq!(attempts.iter().filter(|id| **id == SegmentId(17)).count(), 1);
+    assert!(!attempts.contains(&SegmentId(18)));
     assert_eq!(keys.deletes(), 0);
     assert_eq!(leases.entries.len(), 1);
     assert_eq!(leases.entries[0].scope, LeaseScope::Unbounded);

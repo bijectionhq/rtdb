@@ -401,6 +401,13 @@ The idle projection fixes the database, address, raw listing source, reservation
 Each winning reservation names its own earlier listing cut, even when concurrent listings finish in a different order.
 A restart after every target reservation can consume every opportunity.
 A permit alone does not ensure that the collector gets past an earlier stalled read.
+At the first primary retirement, let P be the previous primary revision and S the secondary revision when service begins.
+While lag persists, each disjoint interval with a completed follow comparison either installs the tombstone or consumes at least one of the P − S possible live revision advances.
+The same absent secondary can face a delayed create from a previously live primary or no such create after direct retirement from absence.
+This bound uses the physical slot history, with no persisted retry counter.
+A nonreturning provider or repeated replacement before the first poll can consume every interval.
+The final matched store comparison publishes even when its reply is lost.
+A caller can see that success only through the returned comparison or an independent fresh observation, which cannot identify the original winner.
 The successful suffix needs fresh readable samples, a returned keeper upper bound and continued service of the unsealed lease row.
 Each stale comparison consumes a distinct intervening change because the next tagged read follows that conflict.
 Seven such changes allow a match within eight attempts, while a change during every attempt can exhaust the pass.
