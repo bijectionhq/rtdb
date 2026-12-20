@@ -5796,6 +5796,31 @@ fn a_cursor_enrollment_is_charged_to_its_account_and_refused_by_its_quota_before
 }
 
 #[test]
+fn a_warned_cursor_reopens_in_its_full_share_and_fences_the_old_handle() {
+    use rtdb_history::history_pin::{PinAccount, refused_account};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let after = ChangeCursor::Commit(Version(1));
+    let account = PinAccount::of(b"cursor", 1);
+    let old = db.enroll_cursor(after, 1, b"reader", Timestamp(2), Some(account)).unwrap();
+    assert!(db.enroll_cursor(after, 1, b"reader", Timestamp(3), Some(account)).is_err());
+    let warning = old.warning_at();
+    db.witness_time(warning);
+    let other = PinAccount::of(b"other", 1);
+    assert!(db.enroll_cursor(after, 1, b"reader", warning, Some(other)).is_err());
+    let new = db.enroll_cursor(after, 1, b"reader", warning, None).unwrap();
+    assert!(new.warning_at() > warning);
+    let later = Timestamp(warning.0 + 1);
+    assert!(db.release_cursor_pin(old, later).is_err());
+    let refused = db.enroll_cursor(after, 2, b"reader", later, Some(account)).err().expect("full account");
+    assert_eq!(refused_account(&refused), Some(account.id));
+    assert_eq!(db.pin_register(&[]).occupancy.read, 1);
+    db.release_cursor_pin(new, later).unwrap();
+    assert_eq!(db.pin_register(&[]).occupancy.read, 0);
+}
+
+#[test]
 fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);

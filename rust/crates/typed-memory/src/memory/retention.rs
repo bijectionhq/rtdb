@@ -249,12 +249,16 @@ impl MemoryDatabase {
         if self.retention.is_closed(&name) {
             return Err(closed_refusal(&name));
         }
-        if self.retention.holds.contains_key(&name) {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PinConflict).code(),
-                "The cursor pin identity is already enrolled"));
-        }
-        let cut_time = self.cursor_pin_cut(cursor)?;
         let started = time.max(self.retention.witnessed_time());
+        let account = if let Some(live) = self.retention.live_pin(&name) {
+            rtdb_history::history_pin::require_same_account(&name, live, account)?;
+            if rtdb_value::lapse::before(CursorPinWindow::from_expiry(live.expires).warn_at, started) {
+                return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PinConflict).code(),
+                    "The cursor pin identity is already enrolled"));
+            }
+            live.account
+        } else { account };
+        let cut_time = self.cursor_pin_cut(cursor)?;
         let window = CursorPinWindow::starting(started, cut_time)?;
         let opened_at = self.next_cut(time)?;
         let held = HistoryPinState {
@@ -262,7 +266,9 @@ impl MemoryDatabase {
             after: Some(cursor.version().0), cursor_started: Some(started), class: PinClass::Read,
             settling: None, account,
         };
-        let held = fold_pin(&name, held, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
+        let held = rtdb_history::history_pin::fold_cursor_pin(
+            &name, held, &self.retention.holds, DEFAULT_PIN_LIMITS, opened_at, self.retention.witnessed_lo,
+        )?;
         self.retention.holds.insert(name.clone(), held);
         self.publish_control(opened_at, time);
         Ok(CursorPin { database: DatabaseId(self.id), name, opened_at, cursor, window })

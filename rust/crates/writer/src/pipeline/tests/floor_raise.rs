@@ -347,6 +347,39 @@ async fn a_raise_is_clamped_by_a_live_hold() {
 }
 
 #[tokio::test]
+async fn a_cursor_renewal_across_two_reseats_keeps_one_account_slot() {
+    use rtdb_history::history_pin::{CursorPinCommand::{Acknowledge, Enroll}, PinAccount, refused_account};
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let after = Version(receipts[1].basis.position());
+    let account = PinAccount::of(b"cursor", 1);
+    let enroll = Enroll { after, account: Some(account) };
+    let old = writer.forks().update_cursor_pin("cursor".into(), enroll).await.unwrap();
+    drop(writer);
+
+    cell.at(old.window.warn_at.0 + 1_000_000);
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let renewed = writer.forks().update_cursor_pin("cursor".into(), Enroll { after, account: None }).await.unwrap();
+    assert!(renewed.enrollment > old.enrollment);
+    assert!(renewed.window.expires > old.window.expires);
+    drop(writer);
+
+    let mut writer = cell.writer(DATABASE, 3).await;
+    let stale = Acknowledge { enrollment: old.enrollment, after };
+    assert!(writer.forks().update_cursor_pin("cursor".into(), stale).await.is_err());
+    let retry = writer.forks().update_cursor_pin("cursor".into(), enroll).await.unwrap();
+    assert_eq!((retry.enrollment, retry.window), (renewed.enrollment, renewed.window));
+    let refused = writer.forks().update_cursor_pin("second".into(), enroll).await.unwrap_err();
+    assert_eq!(refused_account(&refused), Some(account.id));
+    let separate = Enroll { after, account: Some(PinAccount::of(b"other", 1)) };
+    writer.forks().update_cursor_pin("second".into(), separate).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat() {
     use rtdb_history::history_pin::CursorPinCommand::{Acknowledge, Enroll};
     use rtdb_log::restorable_floor::RetainedHistory;

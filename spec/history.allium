@@ -539,6 +539,8 @@ entity EmbeddedCursorPin {
     -- Delivery leaves the pin in place; only a monotone consumer acknowledgement advances it.
     -- Expiry is fixed at enrollment, within ten minutes of enrollment and within the history window of the starting cut.
     -- When witnessed time reaches one minute before expiry, the feed reports the typed lapse warning even on an empty page.
+    -- At the warning, re-enrollment at the same or a later retained commit may supersede this generation in its existing account and slot.
+    -- A stale generation cannot advance or release its successor.
     -- Release or witnessed expiry removes the pin from the floor calculation.
     version: Integer
     ordinal: Integer?
