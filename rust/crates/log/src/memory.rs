@@ -164,6 +164,8 @@ impl SharedKeepers {
 #[cfg(any(test, feature = "sim"))]
 mod simulated;
 #[cfg(any(test, feature = "sim"))]
+pub use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
+#[cfg(any(test, feature = "sim"))]
 use simulated::SimulatedKeepers;
 #[cfg(any(test, feature = "sim"))]
 pub use simulated::AppendCut;
@@ -256,6 +258,31 @@ impl KeeperSet {
                 self.start(keeper, KeeperMedia::Retained, skew)?;
                 Ok(0)
             }
+        }
+    }
+
+    #[cfg(any(test, feature = "sim"))]
+    /// Configures the `SimDiskFaults` profile applied to every simulated keeper's virtual disk.
+    pub fn set_disk_faults(&self, faults: SimDiskFaults) {
+        if let KeeperBackend::Simulated(sim) = &self.backend {
+            sim.set_disk_faults(faults);
+        }
+    }
+
+    #[cfg(any(test, feature = "sim"))]
+    /// Enables or pauses `SimDisk` fault injection across all simulated keepers without resetting stats.
+    pub fn set_disk_faults_enabled(&self, enabled: bool) {
+        if let KeeperBackend::Simulated(sim) = &self.backend {
+            sim.set_disk_faults_enabled(enabled);
+        }
+    }
+
+    #[cfg(any(test, feature = "sim"))]
+    /// Returns aggregated [`SimDiskStats`] across all simulated keepers.
+    pub fn disk_stats(&self) -> SimDiskStats {
+        match &self.backend {
+            KeeperBackend::Simulated(sim) => sim.disk_stats(),
+            KeeperBackend::Disk(_) => SimDiskStats::default(),
         }
     }
 

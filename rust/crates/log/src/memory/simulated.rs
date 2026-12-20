@@ -16,7 +16,8 @@ use logkeeper_contract::{
     KeyDigest, Member, NodeId, PoolId, Role, SignKind, Signer, StoreIncarnation,
 };
 use logkeeper_keeper::{
-    ClockReading, Held, KeeperIdentity, SimAppendTicket, SimDisk, SimDiskFaults, SimKeeperConfig, SimKeeperStore, StoreMint,
+    ClockReading, Held, KeeperIdentity, SimAppendTicket, SimDisk, SimDiskFaults, SimDiskStats,
+    SimKeeperConfig, SimKeeperStore, SimWalMode, StoreMint,
 };
 use logkeeper_proto::{SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
@@ -125,6 +126,9 @@ struct RunningKeeper {
 /// One keeper's media and, while it runs, its process.
 struct KeeperSlot {
     running: Option<RunningKeeper>,
+    /// If a runtime `SimDisk` fault crashed this keeper (`WalFailed`), stores the skew under which
+    /// the supervisor restarts it from its crashed/torn disk on the next call.
+    crashed_skew: Option<Skew>,
     /// The keeper's media: retained across a stop, a start over `Retained` media and a crash; replaced by `Fresh`.
     disk: Arc<SimDisk>,
     /// The store configuration its next process opens with (its incarnation's mint among it).
@@ -145,6 +149,7 @@ pub(super) struct SimulatedKeepers {
     entropy: Arc<dyn Entropy>,
     schedule: Mutex<Schedule>,
     isolated: Mutex<Option<(SegmentId, KeeperId)>>,
+    default_disk_faults: Mutex<SimDiskFaults>,
     slots: HashMap<KeeperId, Mutex<KeeperSlot>>,
 }
 
@@ -209,7 +214,7 @@ impl SimulatedKeepers {
         });
 
         let mut slots = HashMap::with_capacity(keeper_count);
-        for member in &members {
+        for (idx, member) in members.iter().enumerate() {
             let identity = KeeperIdentity::signed(
                 member.zone.clone(),
                 Some(cell.clone()),
@@ -220,10 +225,16 @@ impl SimulatedKeepers {
             cfg.capacity = 1 << 20;
             cfg.clock_bounds = clock_bounds;
             cfg.mint = StoreMint::Given(member.store);
+            // Alternate buffered and preallocated 4 KiB O_DIRECT WAL modes across keepers so
+            // simulated crashes exercise both buffered tail tears and multi-sector O_DIRECT tears.
+            if idx % 2 == 1 {
+                cfg.wal_mode = SimWalMode::Prealloc { prealloc_bytes: 64 * 1024 };
+            }
             slots.insert(
                 member.keeper,
                 Mutex::new(KeeperSlot {
                     running: None,
+                    crashed_skew: None,
                     disk: Arc::new(SimDisk::new(disk_seed(member.store), SimDiskFaults::calm())),
                     cfg,
                 }),
@@ -241,6 +252,7 @@ impl SimulatedKeepers {
             entropy,
             schedule: Mutex::new(Schedule::Idle),
             isolated: Mutex::new(None),
+            default_disk_faults: Mutex::new(SimDiskFaults::calm()),
             slots,
         });
         for member in shared.members() {
@@ -291,23 +303,52 @@ impl SimulatedKeepers {
     }
 
     /// Opens `slot`'s store from its disk as a new process on a wall clock skewed by `skew`.
+    /// Temporarily suspends runtime disk fault injection during `SimKeeperStore::open` so a
+    /// freshly crashed/torn disk can execute WAL recovery cleanly, then restores the configured
+    /// fault posture.
     fn run(&self, keeper: KeeperId, slot: &mut KeeperSlot, skew: Skew) -> Result<()> {
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
-        let store = SimKeeperStore::open_with_entropy(
+        let faults_enabled = self.default_disk_faults.lock().enabled;
+        slot.disk.set_faults_enabled(false);
+        let opened = SimKeeperStore::open_with_entropy(
             Arc::clone(&slot.disk),
             slot.cfg.clone(),
             self.now_ms(),
             clock.now().as_micros(),
             self.entropy.clone(),
-        )
-        .map_err(|err| {
+        );
+        slot.disk.set_faults_enabled(faults_enabled);
+        let store = opened.map_err(|err| {
             Anomaly::from_code(
                 crate::errors::KEEPER_OPEN,
                 format!("Could not open simulated keeper {}: {err}", keeper.0),
             )
         })?;
         slot.running = Some(RunningKeeper { process: Arc::new(()), store, clock });
+        slot.crashed_skew = None;
         Ok(())
+    }
+
+    pub(super) fn set_disk_faults(&self, faults: SimDiskFaults) {
+        *self.default_disk_faults.lock() = faults;
+        for slot in self.slots.values() {
+            slot.lock().disk.set_faults(faults);
+        }
+    }
+
+    pub(super) fn set_disk_faults_enabled(&self, enabled: bool) {
+        self.default_disk_faults.lock().enabled = enabled;
+        for slot in self.slots.values() {
+            slot.lock().disk.set_faults_enabled(enabled);
+        }
+    }
+
+    pub(super) fn disk_stats(&self) -> SimDiskStats {
+        let mut total = SimDiskStats::default();
+        for slot in self.slots.values() {
+            total.add(&slot.lock().disk.stats());
+        }
+        total
     }
 
     pub(super) fn members(&self) -> Vec<Member> {
@@ -322,7 +363,9 @@ impl SimulatedKeepers {
         let Some(slot) = self.slots.get(&keeper) else {
             return false;
         };
-        slot.lock().running.take().is_some()
+        let mut guard = slot.lock();
+        let was_live = guard.running.take().is_some() || guard.crashed_skew.take().is_some();
+        was_live
     }
 
     pub(super) fn start(&self, keeper: KeeperId, media: KeeperMedia, skew: Skew) -> Result<()> {
@@ -333,7 +376,7 @@ impl SimulatedKeepers {
             )
         })?;
         let mut guard = slot.lock();
-        if guard.running.is_some() {
+        if guard.running.is_some() || guard.crashed_skew.is_some() {
             return Err(Anomaly::from_code(
                 crate::errors::KEEPER_OPEN,
                 "The in-process keeper is already running",
@@ -346,7 +389,8 @@ impl SimulatedKeepers {
                 _ => StoreIncarnation::volatile(keeper),
             };
             guard.cfg.mint = StoreMint::Given(next);
-            guard.disk = Arc::new(SimDisk::new(disk_seed(next), SimDiskFaults::calm()));
+            let faults = *self.default_disk_faults.lock();
+            guard.disk = Arc::new(SimDisk::new(disk_seed(next), faults));
             if let Some(entry) = self.members.write().iter_mut().find(|entry| entry.keeper == keeper) {
                 entry.store = next;
             }
@@ -365,6 +409,7 @@ impl SimulatedKeepers {
             )
         })?;
         let mut guard = slot.lock();
+        guard.crashed_skew = None;
         let lost = guard
             .running
             .take()
@@ -392,6 +437,22 @@ impl SimulatedKeepers {
         KeeperBoundary::standard(port, Placement::Static(self.members()))
     }
 
+    fn admit_process(&self, keeper: KeeperId) -> std::result::Result<Arc<()>, PortError> {
+        let slot = self.slots.get(&keeper).ok_or(PortError::Unreachable)?;
+        let mut guard = slot.lock();
+        if guard.running.is_none() {
+            let Some(skew) = guard.crashed_skew.take() else {
+                return Err(PortError::Unreachable);
+            };
+            self.run(keeper, &mut guard, skew).map_err(|_| PortError::Unreachable)?;
+        }
+        guard
+            .running
+            .as_ref()
+            .map(|running| running.process.clone())
+            .ok_or(PortError::Unreachable)
+    }
+
     fn step(
         &self,
         process: &Arc<()>,
@@ -414,10 +475,25 @@ impl SimulatedKeepers {
             wall_us,
             max_error_us: 0,
         };
+        let crash_on_disk_fault = |guard: &mut KeeperSlot| {
+            if self.default_disk_faults.lock().enabled
+                && let Some(failed) = guard.running.take()
+            {
+                let skew = failed.clock.skew();
+                guard.disk.crash();
+                guard.crashed_skew = Some(skew);
+            }
+            PortError::Unreachable
+        };
         // A preceding maintenance sync cannot take an append fault.
-        running.store.tick_maintenance(now_ms, wall_us, reading).map_err(|_| PortError::Unreachable)?;
+        if running.store.tick_maintenance(now_ms, wall_us, reading).is_err() {
+            return Err(crash_on_disk_fault(&mut guard));
+        }
         if hold_until.is_some_and(|deadline| self.monotonic.now() < deadline) {
-            return running.store.hold(caller, request, now_ms, wall_us, reading).map_err(|_| PortError::Unreachable);
+            return match running.store.hold(caller, request, now_ms, wall_us, reading) {
+                Ok(held) => Ok(held),
+                Err(_) => Err(crash_on_disk_fault(&mut guard)),
+            };
         }
         if let SegRequest::Append { segment, at, records, seal, .. } = &request {
             let mut schedule = self.schedule.lock();
@@ -435,10 +511,16 @@ impl SimulatedKeepers {
                     member, segment, first, seal, commitments, hit, ticket,
                 };
                 *schedule = Schedule::Observed(Box::new(attempt));
-                return reply.map(Held::Answer).map_err(|_| PortError::Unreachable);
+                return match reply {
+                    Ok(reply) => Ok(Held::Answer(reply)),
+                    Err(_) => Err(crash_on_disk_fault(&mut guard)),
+                };
             }
         }
-        running.store.step(caller, request, now_ms, wall_us, reading).map(Held::Answer).map_err(|_| PortError::Unreachable)
+        match running.store.step(caller, request, now_ms, wall_us, reading) {
+            Ok(reply) => Ok(Held::Answer(reply)),
+            Err(_) => Err(crash_on_disk_fault(&mut guard)),
+        }
     }
 }
 
@@ -507,9 +589,7 @@ impl KeeperPort for SimulatedKeeperPort {
             }
             // Admission precedes the scheduling point. Retained restarts
             // replace the process even when the store identity is unchanged.
-            let process = self.shared.slots.get(&keeper).and_then(|slot| {
-                slot.lock().running.as_ref().map(|running| running.process.clone())
-            }).ok_or(PortError::Unreachable)?;
+            let process = self.shared.admit_process(keeper)?;
             if rtdb_effects::buggify!("log.memory.yield_on_keeper_step", 60_000) {
                 self.shared.monotonic.yield_now().await;
             }
