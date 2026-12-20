@@ -3709,6 +3709,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
     `System.Multi.RecoveredImage.Election.cut` derives freshness from a changed Hot identity.
     `Suffix.between_heads` derives the intervening decoded fold across a finite Hot history, including equal cuts.
     `Directory.selected_split` locates either a denied decoded transaction or a distinguishing common continuation after installation.
+    `Directory.interrupted` recovers the intermediate readers of a held comparison from the admitted decoded run.
+    `resolved_by` reduces the original ledger scan to the earliest marked local version per issuer position.
+    `outstanding_restart_iff` requires fresh coverage of every omitted original obligation across samples.
+    Native completeness of the captured ledger and its mark remains external to this fold.
     `Suffix.selected_summary` and `replay_boundary` relate the writerless opening-root filter to the replayed queue for one ledger sample and a mapped version bound.
     `restored_pair` and `pin_obligation` separate old readers and held catalogs from the new receipt observer.
     Directory.cuts_iff derives matching admission and partial observations from readable status, retry, publish and work probes along the installed paths.

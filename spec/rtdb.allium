@@ -4,6 +4,8 @@
 -- Elaborates to RTDB.Env (the premise entities, importing no other RTDB module) and RTDB.System.Guarantee_<Name>.
 -- The primitive object is a tree of fenced version lines, one line per database id.
 -- Cuts, incarnations, checkpoints, retention sets, receipts and dependency witnesses are derived from it.
+-- At an interruption a held receipt reader keeps the legal continuations of that prefix.
+-- Completion of the remaining suffix cannot justify replacing an earlier reader or paying a different member's debt.
 -- Exactly three inputs are not functions of one line, and each enters through one law: the family closure (C2), a reporting party's evidence (C5) and claim end evidence (C6).
 -- The seven constitutional laws C1–C7 are stated over the shared state below; the twenty guarantees are instances or compositions of them.
 --

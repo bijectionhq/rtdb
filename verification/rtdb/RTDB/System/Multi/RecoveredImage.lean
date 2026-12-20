@@ -64,6 +64,57 @@ theorem discharge {db through : Nat} {ledger : Ledger} {debt : Closure} {birth :
   rw [removed, List.any_eq_true]
   cases h : ledger.marked db <;> simp [pays, h, Option.any, and_assoc]
 
+/-- The value at one (issuer, position) in LineageErasures.resolved.
+Only marked local entries contribute. The version bound belongs to
+the subsequent read, so this index works for older cuts too. -/
+def firstResolution (db : Nat) (ledger : Ledger) (d : Closure) : List Resolution → Option Nat
+  | [] => none
+  | e :: es =>
+    let rest := firstResolution db ledger d es
+    if pays db e.version ledger d e then some (min e.version (rest.getD e.version))
+    else rest
+
+theorem resolved_by (db through : Nat) (ledger : Ledger) (d : Closure) (es : List Resolution) :
+    (firstResolution db ledger d es).any (fun v => decide (v ≤ through)) =
+      es.any (pays db through ledger d) := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    have atCut : pays db through ledger d e =
+        (pays db e.version ledger d e && decide (e.version ≤ through)) := by
+      by_cases h : e.version ≤ through <;> simp [pays, h]
+    rw [List.any_cons, ← ih, atCut, firstResolution]
+    cases hit : pays db e.version ledger d e with
+    | false => simp
+    | true =>
+      cases rest : firstResolution db ledger d es with
+      | none => simp [Option.any]
+      | some v =>
+        apply Bool.eq_iff_iff.mpr
+        simp [Option.any]
+        <;> omega
+
+/-- A changed member, mark, or recovery bound need not invalidate a
+summary. The exact test only quantifies over original obligations,
+including those no longer present in the compacted image. -/
+theorem outstanding_restart_iff (db early child through : Nat)
+    (old fresh : Ledger) (birth : List Closure) :
+    outstanding child through fresh (outstanding db early old birth) =
+      outstanding child through fresh birth ↔
+    ∀ d ∈ birth, old.entries.any (pays db early old d) = true →
+      fresh.entries.any (pays child through fresh d) = true := by
+  unfold outstanding
+  rw [Logkeeper.Catalog.Factors.refilter_iff]
+  constructor
+  · intro h d member paid
+    have keep := h d member
+    cases late : fresh.entries.any (pays child through fresh d) <;> simp [paid, late] at keep ⊢
+  · intro h d member
+    have cover := h d member
+    cases first : old.entries.any (pays db early old d) with
+    | false => simp
+    | true => simp [cover first]
+
 theorem paid_once (db through : Nat) (ledger : Ledger) (birth : List Closure) :
     outstanding db through ledger (outstanding db through ledger birth) =
       outstanding db through ledger birth := by
@@ -994,6 +1045,32 @@ theorem Directory.follow_joint {x y actual : Directory A} (same : x.joint = y.jo
   obtain ⟨other, reached, rest⟩ := equiv.follow ran
   exact ⟨other, reached, funext rest⟩
 
+/-- A held reader may branch at any interruption of the decoded run.
+Recover both intermediate readers from the full run, without assuming
+either prefix was separately checkpointed or the suffix delivered. -/
+theorem Directory.interrupted {x y actual : Directory A} (same : x.joint = y.joint)
+    (front back : List (Retained.Event A))
+    (ran : (front ++ back).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+      x = some actual) :
+    let run : Directory A → Retained.Event A → Option (Directory A) :=
+      Logkeeper.Fold.guardStep Directory.permits Directory.step
+    ∃ left right, front.foldlM run x = some left ∧ front.foldlM run y = some right ∧
+      left.joint = right.joint ∧ back.foldlM run left = some actual ∧
+      ∃ other, back.foldlM run right = some other ∧ actual.joint = other.joint := by
+  intro run
+  rw [Logkeeper.Fold.machineM_checkpoint] at ran
+  cases prefixRun : front.foldlM run x with
+  | none =>
+    change (front.foldlM run x).bind (fun t => back.foldlM run t) = some actual at ran
+    rw [prefixRun] at ran
+    cases ran
+  | some left =>
+    change (front.foldlM run x).bind (fun t => back.foldlM run t) = some actual at ran
+    rw [prefixRun] at ran
+    have resumed : back.foldlM run left = some actual := ran
+    obtain ⟨right, reached, rest⟩ := Directory.follow_joint same prefixRun
+    exact ⟨left, right, rfl, reached, rest, resumed, Directory.follow_joint rest resumed⟩
+
 theorem Directory.follow {x y actual : Directory A} (same : x.joint = y.joint)
     {path : List (Retained.Event A)}
     (ran : path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) x = some actual) :
@@ -1556,20 +1633,12 @@ theorem outstanding_absorb (db : Nat) {early through : Nat} (le : early ≤ thro
     (ledger : Ledger) (ds : List Closure) :
     outstanding db through ledger (outstanding db early ledger ds) =
       outstanding db through ledger ds := by
-  unfold outstanding
-  rw [List.filter_filter]
-  apply congrArg (fun f => ds.filter f)
-  funext d
-  have monotone : ledger.entries.any (pays db early ledger d) = true →
-      ledger.entries.any (pays db through ledger d) = true := by
-    intro hit
-    obtain ⟨e, member, paid⟩ := List.any_eq_true.mp hit
-    refine List.any_eq_true.mpr ⟨e, member, ?_⟩
-    simp only [pays, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at paid ⊢
-    exact ⟨paid.1, Nat.le_trans paid.2.1 le, paid.2.2⟩
-  cases h : ledger.entries.any (pays db early ledger d) with
-  | false => simp
-  | true => simp [monotone h]
+  apply (outstanding_restart_iff db early db through ledger ledger ds).mpr
+  intro d _ hit
+  obtain ⟨e, member, paid⟩ := List.any_eq_true.mp hit
+  refine List.any_eq_true.mpr ⟨e, member, ?_⟩
+  simp only [pays, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at paid ⊢
+  exact ⟨paid.1, Nat.le_trans paid.2.1 le, paid.2.2⟩
 
 private theorem change_owed {db table : Nat} {before after : Material} {c : Change}
     (ran : change db table before c = some after) : after.owed = before.owed := by
@@ -2013,14 +2082,21 @@ theorem Suffix.selected_summary (tail : Suffix line src i n xs j k ys)
         ∀ q n, (path.foldl Directory.step actual).probe (q, n, true, true) =
           (path.foldl Directory.step ((events ys).foldl Directory.step replacement)).probe
             (q, n, true, true)) ∧
-      outstanding src.db through src.ledger read.view.1.owed = queue := by
+      (read.view.1.owed.filter fun d =>
+        !((firstResolution src.db src.ledger d src.ledger.entries).any
+          (fun v => decide (v ≤ through)))) = queue := by
   intro actual survivors pay
   have ran : replay src read.view ys = some (result, actual) := by
     rw [(tail.installed pub binding read prior folded).2.1, installed]
     rfl
   have paid : survivors = outstanding src.db through src.ledger read.view.1.owed :=
     replay_boundary src read.view ys bound ran
-  rw [Directory.selected_iff, ← paid]
+  have indexed : (read.view.1.owed.filter fun d =>
+      !((firstResolution src.db src.ledger d src.ledger.entries).any
+        (fun v => decide (v ≤ through)))) =
+      outstanding src.db through src.ledger read.view.1.owed := by
+    simp only [resolved_by, outstanding]
+  rw [Directory.selected_iff, indexed, ← paid]
   exact and_congr Iff.rfl ⟨fun h => h [], fun eq samples => congrArg (samples.foldl pay) eq⟩
 
 /-- The decoder projects exact (protection, generation) pairs from the
@@ -2945,6 +3021,17 @@ theorem inherited_restart :
     childRead 49 (some 49) = some (.opened file, debt.units, []) := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> decide
 
+/-- The same marked payment is invisible before its version and to
+another member. A later successful discharge can hide the omission. -/
+theorem branch_needs_birth :
+    let l := capture (some 45)
+    let compact := outstanding 1 45 l [debt]
+    compact = [] ∧ outstanding 1 44 l compact ≠ outstanding 1 44 l [debt] ∧
+      outstanding 3 45 l compact ≠ outstanding 3 45 l [debt] ∧
+      outstanding 1 45 l compact = outstanding 1 45 l [debt] ∧
+      firstResolution 1 l debt (l.entries.reverse ++ l.entries) = some 45 := by
+  decide
+
 theorem separate_samples :
     decision 90 ≠ decision 100 ∧
     (opened 90).bind (fun p => p.2.lookup request.slot) =
@@ -3171,6 +3258,10 @@ end Witnesses
 #print axioms Directory.selected_split
 #print axioms restored_pair
 #print axioms pin_obligation
+#print axioms Directory.interrupted
+#print axioms resolved_by
+#print axioms outstanding_restart_iff
+#print axioms branch_needs_birth
 #print axioms outstanding_absorb
 #print axioms replay_boundary
 #print axioms Directory.cuts_iff

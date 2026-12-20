@@ -10,6 +10,9 @@
 -- Before walking a failover tail, the log database and pool must match the writer and the supplied seal result must equal its exact installed head, including the annex.
 -- Later annex changes do not replace this seal result.
 -- At promotion a matching opening root covers its own cut only.
+-- Filter opening obligations in order by the first marked local resolution version for each issuer and position.
+-- Reuse survivors at another cut only if every omitted original payment still has evidence there.
+-- A branch behind payment needs its own opening obligations.
 -- Above that cut an empty retained record set supplies no branch evidence.
 -- Recovery folds each subsequent physical position through the independently sampled end before answering retries from the installed directory.
 -- Each elected successor takes its predecessor cut from the installed seal and checks its own later replay end separately.

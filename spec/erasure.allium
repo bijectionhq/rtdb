@@ -357,6 +357,9 @@ rule MemberResolvesFamilyEraseInOrder {
     -- The resolution publishes a payload-free change boundary at the member's own ordered position.
     -- The member's ledger entry names the original erase, the digests and the exact versions reached on its own line.
     -- Inherited ledger entries mask inherited data and only an entry in the member's own ledger evidences its local resolution.
+    -- The family index stores each issuer and position once as the key of its nonempty unit set.
+    -- Repeated inheritance unions those units and never imports the other member's local payment.
+    -- A resolved family key remains observable to inherited mask and feed readers.
     -- Boundary recovery carries each original birth closure until the committed local ledger names its issuer and issuer position at or below the recovered version.
     -- The opening root supplies strict issuer and position order, preserved by filtering without a second queue ordinal.
     -- The reader may reuse a merged capture across equal birth masks, including issuer positions, units and deadline maps, only under the existing ledger and retirement checks.

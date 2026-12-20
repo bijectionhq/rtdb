@@ -142,7 +142,7 @@ pub struct LineageErasures {
     issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
-    family: BTreeMap<([u8; 16], u64), FamilyErase>,
+    family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
     /// First local resolution version for each (issuer, issuer position) in the member’s own ledger.
     resolved: BTreeMap<([u8; 16], u64), Version>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
@@ -515,8 +515,8 @@ impl LineageErasures {
     /// Whether a lineage closure can stand in for the local anchor's closure.
     /// An inherited mask still awaiting its member resolution cannot close the member's anchor.
     pub fn closes_on_member(&self, unit: &[u8; 32]) -> bool {
-        self.closed.contains_key(unit) && !self.family.iter().any(|(key, erase)| {
-            !self.resolved.contains_key(key) && erase.units.contains(unit)
+        self.closed.contains_key(unit) && !self.family.iter().any(|(key, units)| {
+            !self.resolved.contains_key(key) && units.contains(unit)
         })
     }
 
@@ -526,9 +526,9 @@ impl LineageErasures {
     /// that carry those units. Exact row masks still apply.
     pub fn for_family_resolution_reads(&self) -> Self {
         let mut masks = self.clone();
-        for (key, erase) in &self.family {
+        for (key, units) in &self.family {
             if !self.resolved.contains_key(key) {
-                for unit in &erase.units {
+                for unit in units {
                     masks.closed.remove(unit);
                 }
             }
@@ -551,11 +551,9 @@ impl LineageErasures {
     /// Records the erase by unit `issuer` issued at `position`, closing `units`: an entry of a ledger read as the
     /// issuer's, not as a resolution of another's. Records nothing for an erase that closed no unit.
     pub fn issue_family(&mut self, issuer: [u8; 16], position: u64, units: impl IntoIterator<Item = [u8; 32]>) {
-        let units: BTreeSet<[u8; 32]> = units.into_iter().collect();
-        if !units.is_empty() {
-            self.family.entry((issuer, position))
-                .or_insert_with(|| FamilyErase { issuer, position, units: BTreeSet::new() })
-                .units.extend(units);
+        let mut units = units.into_iter().peekable();
+        if units.peek().is_some() {
+            self.family.entry((issuer, position)).or_default().extend(units);
         }
     }
 
@@ -574,7 +572,7 @@ impl LineageErasures {
     /// carrying one of its units their masking and purge.
     pub fn unresolved(&self) -> Vec<FamilyErase> {
         self.family.iter().filter(|(erase, _)| !self.resolved.contains_key(*erase))
-            .map(|(_, erase)| erase.clone())
+            .map(|(&(issuer, position), units)| FamilyErase { issuer, position, units: units.clone() })
             .collect()
     }
 
@@ -685,8 +683,8 @@ impl LineageErasures {
     /// resolution of the reading database's own history.
     pub fn extend_inherited(&mut self, other: &Self) {
         self.merge(other);
-        for erase in other.family.values() {
-            self.issue_family(erase.issuer, erase.position, erase.units.iter().copied());
+        for (&key, units) in &other.family {
+            self.family.entry(key).or_default().extend(units.iter().copied());
         }
         for (table, iids) in &other.tables {
             let whole = iids.erased.values().map(|mark| mark.time);
@@ -1110,6 +1108,32 @@ mod tests {
         fork.extend(&resolution);
         assert!(fork.unresolved().is_empty(), "the member's own resolution settles what it owed");
         assert!(fork.closes_on_member(&gone));
+    }
+
+    #[test]
+    fn inherited_work_keeps_each_identity_and_unions_units_across_repeated_reads() {
+        let (a, b) = ([1; 16], [2; 16]);
+        let (x, y) = ([7; 32], [8; 32]);
+        let mut parent = LineageErasures::default();
+        parent.issue_family(b, 7, [x]);
+        parent.issue_family(a, 7, [y, y]);
+        parent.issue_family(a, 8, []);
+        parent.resolve(a, 7, Version(41));
+        let mut child = LineageErasures::default();
+        child.issue_family(a, 7, [x]);
+        child.extend_inherited(&parent);
+        child.extend_inherited(&parent);
+        let other = FamilyErase { issuer: b, position: 7, units: BTreeSet::from([x]) };
+        assert_eq!(child.unresolved(), vec![
+            FamilyErase { issuer: a, position: 7, units: BTreeSet::from([x, y]) },
+            other.clone(),
+        ]);
+        child.resolve(a, 7, Version(49));
+        child.resolve(a, 7, Version(45));
+        assert!(!child.resolved_by(a, 7, Version(44)));
+        assert!(child.resolved_by(a, 7, Version(45)));
+        assert_eq!(child.unresolved(), vec![other]);
+        assert!(child.has_inherited_unit_masks());
     }
 
     #[test]
