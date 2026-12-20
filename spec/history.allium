@@ -900,6 +900,9 @@ rule CursorRefusesBrokenChain {
 -- The recovered time and the hiding digest at the fenced cut publish in the same head observation.
 
 rule RecordInPlaceRestore {
+    -- Only the first restore omits its predecessor, and each later marker and commit instant strictly advances.
+    -- Feed eviction preserves the original predecessor alongside the compact link.
+    -- Snapshot opening checks the compact and whole records as one chain from birth and rejects a cap inside any earlier undone interval.
     -- RestoreChain admits a typed database and an optional positive starting marker.
     -- A page's signed entries, continuation and end are checked against that admitted chain start.
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.

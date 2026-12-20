@@ -35,7 +35,7 @@ pub(crate) struct Lineage {
     /// The newest in-place restores of this database id, oldest first, at most [`super::MAX_RESTORES`].
     pub(crate) restores: Vec<Restore>,
     /// Compact restore links outliving their feed records, oldest first.
-    pub(crate) evicted_restore: Vec<RestoreLink>,
+    pub(crate) evicted_restore: Vec<EvictedRestore>,
     /// The name each kept restore's fork is bound to, by the fork.
     pub(crate) kept_names: Map<[u8; 16], String>,
     /// The undone intervals of the restores this database's inherited history passed through before its birth: those of
@@ -43,6 +43,12 @@ pub(crate) struct Lineage {
     /// ([`Self::receipt_undone`]); every other inherited row the restores undid is hidden by its file's cap or was
     /// dropped when its file was rewritten. One for each restore done, however many receipts it undid.
     pub(crate) inherited_undone: Vec<UndoneSpan>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EvictedRestore {
+    pub(crate) link: RestoreLink,
+    pub(crate) previous_marker: Option<u64>,
 }
 
 /// The positions strictly between a restore's cap and its marker: what that restore undid.

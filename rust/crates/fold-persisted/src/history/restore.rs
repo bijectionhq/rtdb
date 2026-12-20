@@ -23,6 +23,7 @@ use rtdb_value::coord::Cut as Basis;
 use crate::{history::DbHead, meta::{Defined, Map}};
 use rtdb_catalog::ForkCap;
 
+use super::lineage::EvictedRestore;
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage};
 
 /// The newest restores a fold keeps whole, with their kept fork and restored root; an older one survives as its compact
@@ -107,6 +108,14 @@ impl<K> Restore<K> {
             marker_commit: self.marker_commit,
         }
     }
+}
+
+fn follows_restore(previous: Option<RestoreLink>, named: Option<u64>, link: RestoreLink) -> bool {
+    let Some(time) = link.marker_commit else { return false };
+    named == previous.map(|prior| prior.marker.0)
+        && link.cap < link.marker
+        && link.cap_time.is_none_or(|cap| cap < time)
+        && previous.is_none_or(|prior| prior.marker < link.marker && prior.marker_commit.is_some_and(|start| start < time))
 }
 
 fn restore_mark(link: RestoreLink) -> RestoreMark {
@@ -251,12 +260,7 @@ impl Lineage {
                 .with_context("cap-position", position.into())
                 .with_context("restored-marker", undone.at.into()));
         }
-        if restore.previous_marker.is_some_and(|prev| prev == 0 || prev >= at)
-            || self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))
-            || restore.marker_commit.is_some_and(|time| {
-                self.restore_links().find_map(|link| link.marker_commit).is_some_and(|previous| time <= previous)
-            })
-        {
+        if !follows_restore(self.restore_links().next(), restore.previous_marker, restore.link()) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CHAIN, "A restore must name its predecessor restore marker"));
         }
         if let Some(kept) = &restore.kept {
@@ -274,7 +278,7 @@ impl Lineage {
         self.restores.push(Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });
         if self.restores.len() > MAX_RESTORES {
             let evicted = self.restores.remove(0);
-            self.evicted_restore.push(evicted.link());
+            self.evicted_restore.push(EvictedRestore { link: evicted.link(), previous_marker: evicted.previous_marker });
             if let Some(kept) = evicted.kept {
                 self.kept_names.remove(&kept);
             }
@@ -286,11 +290,37 @@ impl Lineage {
 }
 
 impl Lineage {
+    /// Reopen the original chain across the compact and full records.
+    /// Later valid intervals either subsume an earlier interval or start at or beyond its marker.
+    pub(super) fn validate_restore_chain(&self) -> Result<()> {
+        let invalid = || super::snapshots::invalid("The retained restores do not form a complete history");
+        if self.restores.len() > MAX_RESTORES || (!self.evicted_restore.is_empty() && self.restores.len() != MAX_RESTORES) {
+            return Err(invalid());
+        }
+        let mut previous = None;
+        let mut intervals: Vec<RestoreLink> = Vec::new();
+        let compact = self.evicted_restore.iter().map(|entry| (entry.previous_marker, entry.link));
+        let full = self.restores.iter().map(|entry| (entry.previous_marker, entry.link()));
+        for (named, link) in compact.chain(full) {
+            if !follows_restore(previous, named, link) {
+                return Err(invalid());
+            }
+            while let Some(older) = intervals.last() {
+                if link.cap >= older.marker { break; }
+                if link.cap > older.cap { return Err(invalid()); }
+                intervals.pop();
+            }
+            intervals.push(link);
+            previous = Some(link);
+        }
+        Ok(())
+    }
+
     /// The restores this fold keeps, oldest first.
     pub fn restores(&self) -> &[Restore] { &self.restores }
 
     pub fn restore_links(&self) -> impl DoubleEndedIterator<Item = RestoreLink> + '_ {
-        self.restores.iter().rev().map(Restore::link).chain(self.evicted_restore.iter().rev().copied())
+        self.restores.iter().rev().map(Restore::link).chain(self.evicted_restore.iter().rev().map(|entry| entry.link))
     }
 
     /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
@@ -310,7 +340,7 @@ impl Lineage {
     /// The marker position of the newest in-place restore folded into this lineage, if any.
     pub fn last_restore_marker(&self) -> Option<u64> {
         self.restores.last().map(|restore| restore.at)
-            .or_else(|| self.evicted_restore.last().map(|link| link.marker.0))
+            .or_else(|| self.evicted_restore.last().map(|entry| entry.link.marker.0))
     }
 
     /// The name the fork that keeps a kept restore's undone head is bound to.
@@ -593,6 +623,13 @@ mod tests {
         Ok(())
     }
 
+
+    #[test]
+    fn a_first_restore_cannot_claim_a_missing_predecessor() {
+        let mut orphan = restore(300);
+        orphan.previous_marker = Some(6);
+        assert_eq!(at(9, 900).restored(orphan).unwrap_err().code, crate::errors::RESTORE_CHAIN);
+    }
 
     #[test]
     fn nested_restores_chain_predecessor_markers_and_refuse_undone_intervals() -> Result<()> {

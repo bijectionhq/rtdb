@@ -324,6 +324,14 @@ theorem a_floor_end_is_authenticated_and_above_the_retired_marker {start : Start
       simp [follow, previous, stopsBelow] at below
       exact ⟨init, last, stoppedAt, shape, previous, below⟩
 
+/-- A nonempty snapshot walk across full and compact links must terminate at the original first restore. -/
+theorem snapshot_reaches_birth {entries : List Link} (opened : walk .unanchored entries = some .birth) :
+    Linked entries ∧ ∃ init last, entries = init ++ [last] ∧ last.previous = none := by
+  refine ⟨walk_links _ _ _ opened, ?_⟩
+  rcases walk_end _ _ _ opened with ⟨_, impossible⟩ | ⟨init, last, shape, terminal⟩
+  · cases impossible
+  · exact ⟨init, last, shape, follow_birth terminal.symm⟩
+
 /-! Negative controls: each guard-ablated step breaks the law named beside it. -/
 
 namespace Controls
@@ -332,6 +340,10 @@ private def oldest : Link := ⟨5, none⟩
 private def second : Link := ⟨9, none⟩
 private def linked : Link := ⟨9, some 5⟩
 private def skipped : Link := ⟨4, none⟩
+
+theorem compact_hole_refuses_snapshot :
+    walk .unanchored [⟨12, some 9⟩, linked, oldest] = some .birth ∧
+    walk .unanchored [⟨12, some 9⟩, oldest] = none := by decide
 
 private def walkWith (admits : Expected → Link → Bool) : Expected → List Link → Option Expected
   | expected, [] => some expected

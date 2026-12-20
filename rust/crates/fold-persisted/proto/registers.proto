@@ -65,6 +65,8 @@ message RestoreMarkEntry {
   optional sint64 cap = 2;
   optional uint64 at = 3;
   optional sint64 marker_commit_micros = 4;
+  // The predecessor named by the original restore, preserved when the feed evicts it.
+  optional uint64 previous_marker = 5;
 }
 
 message KeptNameEntry {

@@ -292,3 +292,16 @@ Compacted primary table data keys recognize both `.arrow` and `.parquet` suffixe
 `impl Paging for ParquetFile` validates `PAR1` magic and the Thrift `FileMetaData` footer before sealing, emitting page 0 for `[0..4]`, one page per Row Group with each `ColumnChunk` cut as `ChunkOf::Column(col_idx)`, and the final page for the footer.
 `write_redacted_row_group_padded` and `write_patched_footer_padded` emit exact-length zero-padded Row Group and footer replacements for `PageView` erasure patching without rewriting untouched Row Groups, returning `None` when a replacement outgrows its original byte span.
 `rtdb-format::EventFile` and `rtdb-catalog::io::{open_event_input, read_event_page}` hide Arrow IPC versus Parquet behind one leaf reader boundary.
+
+## Recovery across restore eviction
+
+A fork or import opens the registered source at its recorded cut and follows the retained birth manifests back to that owner.
+An intermediate database need no longer be live, but a missing manifest cannot stand for an empty sequence of declared losses.
+The installed catalog and fold must agree on their owner before the child inherits the source's obligations.
+
+A compact restore retains the predecessor originally named by the marker.
+Snapshot opening checks compact records followed by whole records in chronological order, using the same predecessor and time rule as live folding.
+Earlier undone intervals can be disjoint or nested.
+The opener drops subsumed intervals from its temporary stack and rejects a new cap strictly inside a surviving interval.
+The persisted links remain available for receipt and feed decisions after file reclaim.
+The published root digest still authenticates the newest end of the sequence.

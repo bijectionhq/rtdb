@@ -34,6 +34,7 @@ use rtdb_value::labels::Visibility;
 
 use rtdb_history::history_pin::HistoryPinState;
 
+use super::lineage::EvictedRestore;
 use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, Retention, TableSchema};
 
 /// The cut of an index head: the last transaction it folded. A root image records it beside the register snapshots,
@@ -181,7 +182,8 @@ impl Schema for Lineage {
                 root: Some(pin.root.to_vec()),
             }).collect(),
             restores: self.restores.iter().map(encode_restore).collect::<Result<_>>()?,
-            evicted_restore: self.evicted_restore.iter().map(|link| proto::RestoreMarkEntry {
+            evicted_restore: self.evicted_restore.iter().map(|EvictedRestore { link, previous_marker }| proto::RestoreMarkEntry {
+                previous_marker: *previous_marker,
                 position: Some(link.cap.0),
                 cap: link.cap_time.map(|time| time.0),
                 at: Some(link.marker.0),
@@ -247,7 +249,7 @@ impl Schema for Lineage {
             }
             Ok(span)
         }).collect::<Result<Vec<_>>>()?;
-        Ok(Self {
+        let lineage = Self {
             id: LineageId(id16(snapshot.id, "the lineage id")?),
             edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
                 predecessor: SpaceId(id32(edge.predecessor, "a fork edge's predecessor")?),
@@ -263,15 +265,20 @@ impl Schema for Lineage {
             caps,
             fork_pins,
             restores: snapshot.restores.into_iter().map(decode_restore).collect::<Result<_>>()?,
-            evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| Ok(rtdb_history::basis::RestoreLink {
-                cap: Version(required(mark.position, "an evicted restore's position")?),
-                cap_time: mark.cap.map(Timestamp),
-                marker: Version(required(mark.at, "an evicted restore's marker")?),
-                marker_commit: mark.marker_commit_micros.map(Timestamp),
+            evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| Ok(EvictedRestore {
+                previous_marker: mark.previous_marker,
+                link: rtdb_history::basis::RestoreLink {
+                    cap: Version(required(mark.position, "an evicted restore's position")?),
+                    cap_time: mark.cap.map(Timestamp),
+                    marker: Version(required(mark.at, "an evicted restore's marker")?),
+                    marker_commit: mark.marker_commit_micros.map(Timestamp),
+                },
             })).collect::<Result<_>>()?,
             kept_names,
             inherited_undone,
-        })
+        };
+        lineage.validate_restore_chain()?;
+        Ok(lineage)
     }
 }
 
@@ -1193,6 +1200,17 @@ mod tests {
         }
         let reopened = Lineage::try_decode(&lineage.encode()?)?;
         assert_eq!(reopened.evicted_restore.len(), 2);
+        let encoded = lineage.encode()?;
+        let original = proto::LineageSnapshot::decode(encoded.as_slice()).unwrap();
+        let mut missing = original.clone();
+        missing.evicted_restore.remove(0);
+        assert!(Lineage::try_decode(&missing.encode_to_vec()).is_err());
+        let mut detached = original.clone();
+        detached.restores[0].previous_marker = None;
+        assert!(Lineage::try_decode(&detached.encode_to_vec()).is_err());
+        let mut partial = original;
+        partial.restores[0].position = Some(5);
+        assert!(Lineage::try_decode(&partial.encode_to_vec()).is_err());
         let links = reopened.restore_links().collect::<Vec<_>>();
         let head = History::new(Basis::new([1; 16], 1_000), Version(0), None);
         for (ask, cap, marker) in [(4, 3, 8), (14, 13, 18)] {
