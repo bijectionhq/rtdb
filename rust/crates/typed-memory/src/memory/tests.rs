@@ -8956,11 +8956,11 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
         table: name.clone(), place: vec![1], series_id: vec![2], label: vec![1], key_payload: vec![],
         op: Op::Put(Sample {
             at_micros: 4, accepted_micros, expires_after_micros: Some(10), expires_micros: None,
-            value: vec![byte], label: vec![1], units: [b"unit/s".to_vec()].into(),
+            value: vec![byte], label: vec![1], units: [b"unit/series".to_vec()].into(),
         }),
     });
     assert!(matches!(apply(&mut db, 1, vec![definition(), def]), Evidence::Applied { .. }));
-    assert!(matches!(apply(&mut db, 2, vec![put(1, "kept", b"subject"), sample(3, None), sample(4, None)]),
+    assert!(matches!(apply(&mut db, 2, vec![put(1, "kept", b"unit/subject"), sample(3, None), sample(4, None)]),
         Evidence::Applied { .. }));
     let key = (name.clone(), vec![1], vec![2]);
     let (version, row) = &db.state.instant_series[&key][&4];
@@ -8971,7 +8971,7 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
     let request = Submit {
         fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
         guards: Vec::new(), alternative: None, within: None,
-        ops: vec![sample(5, None), put(2, "never", b"subject"), sample(6, Some(77))],
+        ops: vec![sample(5, None), put(2, "never", b"unit/subject"), sample(6, Some(77))],
     };
     let result = db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3));
     let cause = match result {
