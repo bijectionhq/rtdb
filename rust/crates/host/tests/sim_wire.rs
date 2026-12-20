@@ -63,6 +63,8 @@ use uuid::Uuid;
 
 #[path = "fixtures/mod.rs"]
 mod fixtures;
+#[path = "support/shrink.rs"]
+mod shrink;
 
 use fixtures::hosted_cell::HostedCell;
 
@@ -544,6 +546,11 @@ struct WireSeedOutcome {
 }
 
 fn run_wire_seed(seed: u64) -> WireSeedOutcome {
+    run_wire_seed_masked(seed, shrink::Mask::All)
+}
+
+// Mask malformed exchanges and the two disruptive peers independently.
+fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
     let deterministic = DeterministicEffects::with_epoch(
         Seed(seed),
         WallTime::from_secs(1_700_000_000).unwrap(),
@@ -719,7 +726,7 @@ fn run_wire_seed(seed: u64) -> WireSeedOutcome {
         // 3. Adversarial / malformed frames fail-closed checks + mid-frame resets!
         phase!("3a: oversized");
         // 3a. Oversized message (> max_message_bytes) -> server fails closed (ErrorResponse or immediate EOF, never executes).
-        {
+        if mask.keeps(0) {
             let mut client = server.connect_duplex(
                 64,
                 seed.wrapping_add(201),
@@ -746,7 +753,7 @@ fn run_wire_seed(seed: u64) -> WireSeedOutcome {
 
         phase!("3b: short length");
         // 3b. Invalid frame length (< 4) -> fail-closed (ErrorResponse or immediate disconnect, never executes).
-        {
+        if mask.keeps(1) {
             let mut client = server.connect_duplex(
                 64,
                 seed.wrapping_add(202),
@@ -770,7 +777,7 @@ fn run_wire_seed(seed: u64) -> WireSeedOutcome {
 
         phase!("3c: corrupt tag");
         // 3c. Unknown/corrupt message tag (0xFF) followed by Sync ('S') -> fail-closed ErrorResponse then ReadyForQuery.
-        {
+        if mask.keeps(2) {
             let mut client = server.connect_duplex(
                 64,
                 seed.wrapping_add(203),
@@ -913,6 +920,9 @@ fn run_wire_seed(seed: u64) -> WireSeedOutcome {
         // Concurrently throw 2 disruptive resetting clients into the mix while healthy sessions run!
         for bad_id in 0..2usize {
             let cut_at = rng.range(16, 48);
+            if !mask.keeps(3 + bad_id as u64) {
+                continue;
+            }
             let bad = server.connect_duplex(
                 32,
                 seed.wrapping_add(500 + bad_id as u64),
@@ -1075,7 +1085,7 @@ fn wire_framing_and_backpressure_replays_bit_for_bit_identically() {
 
 #[test]
 fn wire_framing_and_backpressure_seeded_dst_sweep() {
-    let seeds = configured_wire_seeds(10);
+    let seeds = shrink::seeds(|| configured_wire_seeds(10));
     let workers = std::env::var("RTDB_SIM_WIRE_THREADS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -1101,15 +1111,12 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
                     }
                     let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_wire_seed(seed))) {
-                        Ok(o) => o,
-                        Err(payload) => {
-                            failed_ref.store(true, Ordering::Release);
-                            std::panic::resume_unwind(payload);
-                        }
-                    };
-                    assert_eq!(outcome.backpressure_rows_seen, 48);
-                    assert_eq!(outcome.pipelined_queries_served, 14);
+                    let outcome = shrink::run(seed, 5, failed_ref, "", |mask| {
+                        let outcome = run_wire_seed_masked(seed, mask);
+                        assert_eq!(outcome.backpressure_rows_seen, 48);
+                        assert_eq!(outcome.pipelined_queries_served, 14);
+                        outcome
+                    });
                     buggify_ref.merge(&outcome.buggify);
                     let mut guard = sometimes_ref.lock().unwrap();
                     for gate in outcome.sometimes_hits {
@@ -1143,6 +1150,9 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
         &all_sometimes,
         &buggify_sweep,
     );
+    if std::env::var_os("RTDB_DST_MASK").is_some() {
+        return;
+    }
     for required in [
         "wire_1byte_fragment_served",
         "wire_pipelined_extended_served",
@@ -1523,6 +1533,11 @@ struct AdapterWireSeedOutcome {
 }
 
 fn run_adapter_wire_seed(seed: u64) -> AdapterWireSeedOutcome {
+    run_adapter_wire_seed_masked(seed, shrink::Mask::All)
+}
+
+// Mask malformed exchanges and the two disruptive peers independently.
+fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSeedOutcome {
     let deterministic = DeterministicEffects::with_epoch(
         Seed(seed ^ 0xAD4F_0000),
         WallTime::from_secs(1_700_000_000).unwrap(),
@@ -1683,7 +1698,7 @@ fn run_adapter_wire_seed(seed: u64) -> AdapterWireSeedOutcome {
 
         // 4. Fail-closed adversarial / malformed wire controls + mid-frame ConnectionReset.
         // 4a. Garbage HTTP/2 connection preface -> server closes cleanly without panic.
-        {
+        if mask.keeps(0) {
             let (mut raw, _) = server.connect_raw_duplex(
                 64,
                 seed.wrapping_add(201),
@@ -1702,7 +1717,7 @@ fn run_adapter_wire_seed(seed: u64) -> AdapterWireSeedOutcome {
 
         // 4b. Oversized gRPC length-prefixed frame on `/rtdb.data.v1.Data/Submit` (> 64 MiB MAX_MESSAGE_BYTES) ->
         // server fails closed with non-zero grpc-status / stream error without allocating 64 MiB or panicking.
-        {
+        if mask.keeps(1) {
             use http_body_util::BodyExt as _;
             let (raw_stream, _) = server.connect_raw_duplex(
                 256,
@@ -1854,6 +1869,9 @@ fn run_adapter_wire_seed(seed: u64) -> AdapterWireSeedOutcome {
         }
         for bad_id in 0..2usize {
             let cut_at = rng.range(16, 48);
+            if !mask.keeps(2 + bad_id as u64) {
+                continue;
+            }
             let (mut raw, _) = server.connect_raw_duplex(
                 64,
                 seed.wrapping_add(500 + bad_id as u64),
@@ -1959,7 +1977,7 @@ fn adapter_wire_framing_and_backpressure_replays_bit_for_bit_identically() {
 
 #[test]
 fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
-    let seeds = configured_wire_seeds(10);
+    let seeds = shrink::seeds(|| configured_wire_seeds(10));
     let workers = std::env::var("RTDB_SIM_WIRE_THREADS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -1985,16 +2003,11 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
                     }
                     let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_adapter_wire_seed(seed)
-                    })) {
-                        Ok(o) => o,
-                        Err(payload) => {
-                            failed_ref.store(true, Ordering::Release);
-                            std::panic::resume_unwind(payload);
-                        }
-                    };
-                    assert_eq!(outcome.backpressure_rows_seen, 48);
+                    let outcome = shrink::run(seed, 4, failed_ref, "", |mask| {
+                        let outcome = run_adapter_wire_seed_masked(seed, mask);
+                        assert_eq!(outcome.backpressure_rows_seen, 48);
+                        outcome
+                    });
                     buggify_ref.merge(&outcome.buggify);
                     let mut guard = sometimes_ref.lock().unwrap();
                     for gate in outcome.sometimes_hits {
@@ -2028,6 +2041,9 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
         &all_sometimes,
         &buggify_sweep,
     );
+    if std::env::var_os("RTDB_DST_MASK").is_some() {
+        return;
+    }
     for required in [
         "adapter_wire_1byte_fragment_served",
         "adapter_wire_backpressure_stall_served",

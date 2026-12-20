@@ -61,6 +61,8 @@ mod history_law;
 mod storage_law;
 #[path = "support/placed.rs"]
 mod placed;
+#[path = "support/shrink.rs"]
+mod shrink;
 use history_law::{Row, Version};
 use placed::Placed;
 
@@ -1011,26 +1013,33 @@ async fn setup(world: &World, journal: &Mutex<Journal>) {
     journal.lock().unwrap().balances.push(("setup".into(), None, world.balance_at(None).await));
 }
 
-async fn client(world: Arc<World>, journal: Arc<Mutex<Journal>>, plan: Arc<Plan>, id: u64) {
+async fn client(world: Arc<World>, journal: Arc<Mutex<Journal>>, plan: Arc<Plan>, id: u64, mask: shrink::Mask) {
     let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
     let actor = format!("c{id}");
     let mut rng = Rng::new(world.seed, id + 1);
     for seq in 0..plan.ops_per_client {
         let op = next_op(&mut rng, &actor, seq, &plan);
+        // Draw the whole step even when masked so later operations keep their original IDs and inputs.
+        let read = rng.chance(250);
+        let balance_check = rng.chance(250);
+        let yield_after = rng.chance(300);
+        if !mask.keeps(seq * plan.clients + id) {
+            continue;
+        }
         if verbose { eprintln!("[sim_model seed={}] {actor} seq={seq} start {op:?}", world.seed); }
         for outcome in world.settle(&op).await {
             if verbose { eprintln!("[sim_model seed={}] {actor} seq={seq} outcome={outcome:?}", world.seed); }
             journal.lock().unwrap().attempts.push(Attempt { actor: actor.clone(), op: op.clone(), outcome });
         }
-        if rng.chance(250) {
+        if read {
             let rows = world.rows_at(None).await;
             journal.lock().unwrap().reads.push((format!("{actor}-{seq}"), None, rows));
         }
-        if rng.chance(250) {
+        if balance_check {
             let balance = world.balance_at(None).await;
             journal.lock().unwrap().balances.push((format!("{actor}-{seq}"), None, balance));
         }
-        if rng.chance(300) {
+        if yield_after {
             tokio::task::yield_now().await;
         }
     }
@@ -1227,6 +1236,10 @@ fn run_model<F: Future>(seed: u64, runtime: &DeterministicEffects, scenario: F) 
 }
 
 fn run_seed(seed: u64, steps: Steps) -> SeedOutcome {
+    run_masked_seed(seed, steps, shrink::Mask::All)
+}
+
+fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
     let plan = Arc::new(steps.plan(seed));
     let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
     if verbose {
@@ -1280,7 +1293,7 @@ fn run_seed(seed: u64, steps: Steps) -> SeedOutcome {
 
         let mut clients = tokio::task::JoinSet::new();
         for id in 0..plan.clients {
-            clients.spawn(client(Arc::clone(&world), Arc::clone(&journal), Arc::clone(&plan), id));
+            clients.spawn(client(Arc::clone(&world), Arc::clone(&journal), Arc::clone(&plan), id, mask.clone()));
         }
         let steps = maintenance(Arc::clone(&world), Arc::clone(&plan)).await;
         while let Some(joined) = clients.join_next().await {
@@ -1948,8 +1961,8 @@ fn pinned_wave1_to_3_regression_seeds() {
 
 #[test]
 fn seeded_model_workload_preserves_history_durability_and_cuts() {
-    let seeds = configured_seeds();
-    let pinned = std::env::var_os("RTDB_SIM_MODEL_SEED").is_some();
+    let seeds = shrink::seeds(configured_seeds);
+    let pinned = std::env::var_os("RTDB_SIM_MODEL_SEED").is_some() && std::env::var_os("RTDB_DST_SEED").is_none();
     let adaptive = std::env::var("RTDB_SIM_ADAPTIVE_STEPS").as_deref() == Ok("1");
     let workers = std::env::var("RTDB_SIM_MODEL_THREADS")
         .ok()
@@ -1977,20 +1990,21 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
                     let index = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(index) else { break };
                     let steps = Steps::for_sweep(seed, adaptive, pinned);
-                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_seed(seed, steps))) {
-                        Ok(outcome) => outcome,
-                        Err(payload) => {
-                            if steps != Steps::Fixed {
-                                eprintln!("Replay {steps:?} without sharding: RTDB_SIM_ADAPTIVE_STEPS=1 RTDB_SIM_MODEL_FIRST={seed} RTDB_SIM_MODEL_SEEDS=1");
-                            }
-                            failed_ref.store(true, std::sync::atomic::Ordering::Release);
-                            std::panic::resume_unwind(payload);
-                        }
+                    let plan = steps.plan(seed);
+                    let count = plan.clients * plan.ops_per_client;
+                    let replay_env = if steps == Steps::Fixed {
+                        "RTDB_SIM_ADAPTIVE_STEPS=0 "
+                    } else {
+                        "RTDB_SIM_ADAPTIVE_STEPS=1 "
                     };
-                    assert!(
-                        outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
-                        "seed {seed}: nothing committed"
-                    );
+                    let outcome = shrink::run(seed, count, failed_ref, replay_env, |mask| {
+                        let outcome = run_masked_seed(seed, steps, mask);
+                        assert!(
+                            outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
+                            "seed {seed}: nothing committed"
+                        );
+                        outcome
+                    });
                     buggify_ref.merge(&outcome.buggify);
                     let mut guard = sometimes_ref.lock().unwrap();
                     for gate in outcome.sometimes_hits {

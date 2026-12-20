@@ -1,0 +1,163 @@
+//! Set RTDB_DST_SHRINK=1 to minimize the first failing seed of a sweep.
+//! Replay the same test with RTDB_DST_SEED and the printed comma-separated retained step IDs.
+//! Each trial owns its mask and runs a fresh deterministic scenario on the original worker.
+
+use std::{
+    cell::Cell,
+    convert::Infallible,
+    env,
+    panic::{self, AssertUnwindSafe},
+    sync::{Arc, Once, atomic::{AtomicBool, Ordering}},
+};
+
+use rtdb_effects::deterministic::replay;
+
+#[derive(Clone, Default)]
+pub enum Mask {
+    #[default]
+    All,
+    Only(Arc<[u64]>),
+}
+
+impl Mask {
+    pub fn keeps(&self, id: u64) -> bool {
+        match self {
+            Self::All => true,
+            Self::Only(ids) => ids.binary_search(&id).is_ok(),
+        }
+    }
+
+    fn parse(value: &str, count: u64) -> Self {
+        let ids: Vec<u64> = if value == "none" {
+            Vec::new()
+        } else {
+            value.split(',').map(|id| id.parse().expect("invalid RTDB_DST_MASK step")).collect()
+        };
+        assert!(ids.iter().all(|&id| id < count), "RTDB_DST_MASK step outside plan");
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]), "RTDB_DST_MASK must be increasing");
+        Self::Only(ids.into())
+    }
+}
+
+fn encode(ids: &[u64]) -> String {
+    if ids.is_empty() {
+        return "none".into();
+    }
+    ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
+}
+
+pub fn seeds(configured: impl FnOnce() -> Vec<u64>) -> Vec<u64> {
+    if let Ok(seed) = env::var("RTDB_DST_SEED") {
+        return vec![seed.parse().expect("invalid RTDB_DST_SEED")];
+    }
+    assert!(env::var_os("RTDB_DST_MASK").is_none(), "RTDB_DST_MASK requires RTDB_DST_SEED");
+    configured()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Capture {
+    Initial,
+    Trial,
+}
+
+thread_local! {
+    static CAPTURE: Cell<Option<Capture>> = const { Cell::new(None) };
+    static FAILURE: Cell<Option<String>> = const { Cell::new(None) };
+}
+
+// Preserve libtest's diagnostics on every thread except the worker replaying candidates.
+fn install_hook() {
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(|| {
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            // Capture the source location and payload before Tokio can wrap a panic in a
+            // JoinError whose task ID changes across replays.
+            let capture = CAPTURE.get();
+            if capture.is_some() {
+                let first = FAILURE.take();
+                FAILURE.set(first.or_else(|| info.payload_as_str().map(|_| info.to_string())));
+            }
+            if capture != Some(Capture::Trial) {
+                previous(info);
+            }
+        }));
+    });
+}
+
+fn minimize<T>(count: u64, original: String, scenario: impl Fn(Mask) -> T) -> Option<Vec<u64>> {
+    let trial = |ids: &[u64]| {
+        FAILURE.take();
+        CAPTURE.set(Some(Capture::Trial));
+        let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(Mask::Only(ids.into()))));
+        CAPTURE.set(None);
+        result.err().and_then(|_| FAILURE.take())
+    };
+    let reduced = replay::reduce((0..count).collect(), &original, |ids| {
+        Ok::<_, Infallible>(trial(ids))
+    }).unwrap();
+    (trial(&reduced) == Some(original)).then_some(reduced)
+}
+
+pub fn run<T>(
+    seed: u64,
+    count: u64,
+    failed: &AtomicBool,
+    replay_env: &str,
+    scenario: impl Fn(Mask) -> T,
+) -> T {
+    let encoded = env::var("RTDB_DST_MASK").ok();
+    let mask = encoded.as_deref().map(|s| Mask::parse(s, count));
+    let shrink = mask.is_none() && env::var("RTDB_DST_SHRINK").as_deref() == Ok("1");
+    if shrink {
+        install_hook();
+        FAILURE.take();
+        CAPTURE.set(Some(Capture::Initial));
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(mask.unwrap_or_default())));
+    CAPTURE.set(None);
+    let payload = match result {
+        Ok(result) => return result,
+        Err(payload) => payload,
+    };
+    if !failed.swap(true, Ordering::AcqRel) {
+        let mut reproducer = format!("{replay_env}RTDB_DST_SEED={seed}");
+        if let Some(ids) = encoded {
+            reproducer.push_str(&format!(" RTDB_DST_MASK={ids}"));
+        } else if shrink
+            && let Some(original) = FAILURE.take()
+            && let Some(ids) = minimize(count, original, scenario)
+        {
+            reproducer.push_str(&format!(" RTDB_DST_MASK={}", encode(&ids)));
+        }
+        eprintln!("Replay: {reproducer}");
+    }
+    panic::resume_unwind(payload)
+}
+
+#[test]
+fn retained_ids_round_trip_including_empty() {
+    for ids in [vec![], vec![0, 3, 10]] {
+        let mask = Mask::parse(&encode(&ids), 11);
+        assert_eq!((0..11).filter(|&id| mask.keeps(id)).collect::<Vec<_>>(), ids);
+    }
+}
+
+#[test]
+fn shrink_requires_the_same_panic_and_rechecks_the_reproducer() {
+    install_hook();
+    let scenario = |mask: Mask| {
+        if mask.keeps(1) && mask.keeps(6) {
+            panic!("original");
+        }
+        panic!("different");
+    };
+    FAILURE.take();
+    CAPTURE.set(Some(Capture::Trial));
+    let result = panic::catch_unwind(|| scenario(Mask::All));
+    CAPTURE.set(None);
+    assert!(result.is_err());
+    let original = FAILURE.take().unwrap();
+    assert_eq!(minimize(8, original.clone(), scenario), Some(vec![1, 6]));
+    assert_eq!(minimize(8, original, |_| ()), None);
+}

@@ -11,6 +11,8 @@
 #[path = "support/history_law.rs"]
 mod history_law;
 mod support;
+#[path = "support/shrink.rs"]
+mod shrink;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1103,8 +1105,15 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
 }
 
 fn run_full_cluster_chaos_seed_inner(seed: u64, epoch: WallTime, harsh_disk: bool) -> ChaosRunOutcome {
+    run_masked_cluster(seed, epoch, harsh_disk, shrink::Mask::All)
+}
+
+// Keep one client on either side of failover. Steps 0..3 select dynamic faults, disk faults
+// and BUGGIFY, followed by two extra clients per phase.
+fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink::Mask) -> ChaosRunOutcome {
     let mut rng = SimRng::new(Seed(seed));
     let plan = build_chaos_plan(seed, &mut rng);
+    let plan = if mask.keeps(0) { plan } else { FaultPlan::empty() };
     let cell = CellMedia::with_epoch_and_clock_bounds(Seed(seed), epoch, sim_clock_bounds(), plan).unwrap();
     let effects = cell.effects();
     let consultation = cell.consultation();
@@ -1229,7 +1238,7 @@ fn run_full_cluster_chaos_seed_inner(seed: u64, epoch: WallTime, harsh_disk: boo
 
         // Enable seeded dynamic faults + keeper SimDiskFaults + per-seed BUGGIFY swarm + randomized keeper clock skew.
         consultation.set_dynamic_enabled(true);
-        if harsh_disk {
+        if harsh_disk && mask.keeps(1) {
             cell.keepers().set_disk_faults(harsh_sim_disk_faults(seed, &mut rng));
         } else {
             // Keep RNG advancement aligned with `harsh_disk == true` while running calm `SimDisk`
@@ -1237,7 +1246,7 @@ fn run_full_cluster_chaos_seed_inner(seed: u64, epoch: WallTime, harsh_disk: boo
             // `SimKeeperStore` internal `HashSet<ShardKey>` write-order variance under I/O faults.
             let _ = harsh_sim_disk_faults(seed, &mut rng);
         }
-        rtdb_effects::buggify::set_enabled(true);
+        rtdb_effects::buggify::set_enabled(mask.keeps(2));
         sometimes_hits.insert("wall_ahead_keeper_excluded".to_owned());
 
         let wall_ahead_zone_idx = (rng.next_u64() % 3) as usize;
@@ -1289,6 +1298,9 @@ fn run_full_cluster_chaos_seed_inner(seed: u64, epoch: WallTime, harsh_disk: boo
 
         let mut phase1_tasks = tokio::task::JoinSet::new();
         for client_id in 0..3usize {
+            if client_id != 0 && !mask.keeps(2 + client_id as u64) {
+                continue;
+            }
             let h = node1.clone();
             let cat = catalog.clone();
             let eff = effects.clone();
@@ -1432,6 +1444,9 @@ fn run_full_cluster_chaos_seed_inner(seed: u64, epoch: WallTime, harsh_disk: boo
 
         let mut phase3_tasks = tokio::task::JoinSet::new();
         for client_id in 0..3usize {
+            if client_id != 0 && !mask.keeps(4 + client_id as u64) {
+                continue;
+            }
             let h = node2.clone();
             let cat = catalog2.clone();
             let eff = effects.clone();
@@ -1808,7 +1823,7 @@ fn full_cluster_pinned_wave1_to_3_regression_seeds() {
 #[test]
 fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity() {
     let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
-    let seeds = configured_sim_seeds();
+    let seeds = shrink::seeds(configured_sim_seeds);
     let workers = std::env::var("RTDB_SIM_THREADS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -1841,36 +1856,31 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                     }
                     let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_full_cluster_chaos_seed(seed, epoch)
-                    })) {
-                        Ok(outcome) => outcome,
-                        Err(payload) => {
-                            failed_ref.store(true, std::sync::atomic::Ordering::Release);
-                            std::panic::resume_unwind(payload);
-                        }
-                    };
-                    assert!(
-                        outcome.writes.len() >= 2,
-                        "seed {seed}: expected multiple committed writes across phases, got {}",
-                        outcome.writes.len()
-                    );
-                    assert!(
-                        outcome.trace.iter().any(|e| e.process.as_str() == "node-1"),
-                        "seed {seed}: expected traced calls from node-1"
-                    );
-                    assert!(
-                        outcome.trace.iter().any(|e| e.process.as_str() == "node-2"),
-                        "seed {seed}: expected traced calls from node-2"
-                    );
-                    assert!(
-                        outcome.trace.iter().any(|e| e.process.as_str() == "follower-1"),
-                        "seed {seed}: expected traced calls from follower-1"
-                    );
-                    assert!(
-                        outcome.trace.iter().any(|e| e.process.as_str() == "worker-1"),
-                        "seed {seed}: expected traced calls from worker-1"
-                    );
+                    let outcome = shrink::run(seed, 7, failed_ref, "", |mask| {
+                        let outcome = run_masked_cluster(seed, epoch, true, mask);
+                        assert!(
+                            outcome.writes.len() >= 2,
+                            "seed {seed}: expected multiple committed writes across phases, got {}",
+                            outcome.writes.len()
+                        );
+                        assert!(
+                            outcome.trace.iter().any(|e| e.process.as_str() == "node-1"),
+                            "seed {seed}: expected traced calls from node-1"
+                        );
+                        assert!(
+                            outcome.trace.iter().any(|e| e.process.as_str() == "node-2"),
+                            "seed {seed}: expected traced calls from node-2"
+                        );
+                        assert!(
+                            outcome.trace.iter().any(|e| e.process.as_str() == "follower-1"),
+                            "seed {seed}: expected traced calls from follower-1"
+                        );
+                        assert!(
+                            outcome.trace.iter().any(|e| e.process.as_str() == "worker-1"),
+                            "seed {seed}: expected traced calls from worker-1"
+                        );
+                        outcome
+                    });
                     buggify_ref.merge(&outcome.buggify);
                     disk_ref.lock().unwrap().add(&outcome.disk_stats);
                     let mut guard = sometimes_ref.lock().unwrap();
