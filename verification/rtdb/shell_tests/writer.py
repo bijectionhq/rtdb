@@ -1719,8 +1719,8 @@ class WriterShellTests(ShellCase):
         law = "a recovered erase writes any missing entry and always re-drives key publication and its masking mark"
         for original, replacement in (
             ("if !ledger.listed().await?.contains(&position) {", "if false {"),
-            ("self.publish_mask(&ledger, position).await?;", ""),
-            ("self.arm_after_erase(position).await", "Ok(())"),
+            ("self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n        self.publish_mask(&ledger, position).await?;", ""),
+            ("self.arm_after_erase(position).await\n    }", "Ok(())\n    }"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 

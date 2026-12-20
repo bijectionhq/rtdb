@@ -145,6 +145,52 @@ namespace RTDB.Reclaim.Residual
 open RTDB.System
 open Logkeeper.KeyHome
 
+/-- The first exact member disposal among eligible committed entries.
+The end alone loses the position at which the evidence was recorded. -/
+def disposalSource (eligible : List Nat) (disposed : Nat → Nat → Option Nat) (member : Nat) :=
+  (eligible.filterMap fun pos => (disposed pos member).map (pos, ·)).head?
+
+/-- Project the sources checked by the receipt, before deduplicating repeated uses. -/
+def disposalPositions (own : Nat) (eligible : List Nat) (disposed : Nat → Nat → Option Nat)
+    (members : List Nat) : List Nat :=
+  own :: members.filterMap fun db => (disposalSource eligible disposed db).map Prod.fst
+
+/-- A recorded RecoveryInStep for the current digest must come from the corresponding
+close and confirm walk. This is a producer premise, not a bucket observation at read time. -/
+theorem disposal_source_followed {eligible : List Nat} {disposed : Nat → Nat → Option Nat}
+    {member pos last own : Nat} {members : List Nat} {inStep : Nat → Bool}
+    {runs : Address → Run} {home : Nat} {targets : Nat → List Target}
+    {barrier observed : Nat → Nat} {t : Target}
+    (used : disposalSource eligible disposed member = some (pos, last))
+    (named : member ∈ members)
+    (paid : (disposalPositions own eligible disposed members).all inStep = true)
+    (producer : ∀ p, inStep p = true → Confirmed runs home (targets p) (barrier p) (observed p))
+    (registered : t ∈ targets pos) :
+    disposed pos member = some last ∧
+      ClosedThrough ((runs ⟨home, t.ring⟩).h (observed pos)).secondary (floorFor t.ring (targets pos)) := by
+  have included : pos ∈ disposalPositions own eligible disposed members := by
+    unfold disposalPositions
+    apply List.mem_cons_of_mem
+    exact List.mem_filterMap.mpr ⟨member, named, by simp [used]⟩
+  unfold disposalSource at used
+  obtain ⟨tail, rows⟩ := List.head?_eq_some_iff.mp used
+  have found : (pos, last) ∈ eligible.filterMap (fun p => (disposed p member).map (p, ·)) := by
+    rw [rows]
+    exact List.mem_cons_self ..
+  obtain ⟨p, _, equal⟩ := List.mem_filterMap.mp found
+  cases h : disposed p member with
+  | none => simp [h] at equal
+  | some ending =>
+    simp only [h, Option.map_some, Option.some.injEq, Prod.mk.injEq] at equal
+    rcases equal with ⟨hp, he⟩
+    subst p
+    subst ending
+    have confirmed := producer pos (List.all_eq_true.mp paid pos included)
+    exact ⟨h, (regions_stay_closed confirmed registered (Nat.le_refl _)).2⟩
+
+theorem successor_disposal_cannot_replace_member :
+    disposalSource [4, 8] (fun _ db => if db = 2 then some 9 else none) 1 = none := by decide
+
 /-- A live member's image requires the same closed set and a separate
 keeper lower bound. A lease is charged from its request, even if the
 ciphertext or key reply is delayed. -/

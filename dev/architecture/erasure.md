@@ -361,3 +361,28 @@ Fresh receipts follow ledger refresh and the acknowledgement bound, and answered
 An interrupted reply can leave the effect durable.
 Due reporting can fail independently and needs later service.
 Neither an invitation nor a receipt handle certifies physical disposal.
+
+## Failure during physical erasure
+
+The hosted pass samples the masking mark before listing entry keys between equal retirement frontiers.
+A missing marked endpoint refuses the pass.
+An interior omission is indistinguishable from a gap between erases without complete storage listings.
+The local unmarked store uses its retained listing directly.
+The pass initializes one ordered slot per position before opening the issuer.
+An interrupted load leaves the deadline unread and a later error preserves the loaded deadline.
+Audit, recovery, staging and disposal holds survive the final publish and share a single page per position.
+The pass reports the original error and leaves durable work for a new enumeration.
+The slots are transient and consume linear space.
+A successful pass is separate from the durable receipt.
+
+When a later eligible erase supplies a member disposal, its position joins the regional and log evidence read by family settlement.
+Only actual rewrite passes add work.
+A missing erase entry cannot silently finish either member timer.
+The issuer's exact retirement or settled disposal beyond its lease can end that work without writing a member fact.
+A parent retains its disposing-child edge through missing lineage, absent preparation and loss of the reply until it reads that child's settled receipt.
+
+For a segment, Logkeeper's conditional follow needs the original domain, database and segment.
+A local tombstone can precede secondary repair.
+RTDB reconciliation reobserves the pair, retires the recovery extent, samples the lease bound and settles the journal.
+Only a covered extent past its lease advances frame destruction.
+For a page ring, close and confirm instead preserve a generation floor and do not imply segment or database disposal.

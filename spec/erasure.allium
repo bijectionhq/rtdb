@@ -963,6 +963,8 @@ rule FamilyEraseCompletesInTwoPhases {
     -- The caller retries status for the same erase.
     -- A pass records its work to complete its claim.
     -- A later claim can discharge an earlier erase when it belongs to the same issuer and closes a superset of the earlier erase's nonempty unit set.
+    -- If a later position supplies the exact member disposal, include that position in regional settlement and surface review.
+    -- The disposal itself adds no rewrite work.
     -- Settlement prefers the erase's own passes.
     -- Progress facts are create-only under their content digest.
     -- A progress body with an unknown kind or field refuses the receipt read.
@@ -1118,6 +1120,14 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A hosted purge archive is create-only at the issuer and exact erase cut.
 -- Admission requires an authenticated family-mask digest, durable issuer settlement and every applicable surface settled.
 -- Reopening preserves the first complete receipt's observation time, evidence and exact member discharges.
+-- Incident paging starts with each distinct stored issuer position above the stable retirement frontier and through the sampled masking mark.
+-- A failed listing refuses the pass and establishes no empty inventory.
+-- A prepared suffix retains the due without admitting new purge targets.
+-- Keep unread and interrupted positions, failed or unfinished audits, unsettled regional or archive reviews, staged work and outstanding member disposals.
+-- Remove a position only after an unblocked archive review or the final publication of an unblocked pass.
+-- A failing pass pages each such position once near its deadline or when its deadline or witness cannot be read.
+-- A failure already reporting an incident raises no further page.
+-- These transient observations authorize no receipt or deletion.
 -- An archive records the historical observation and closes admission for its position.
 -- A pass that observed its absence after publishing the intent can still land until the registered generation is fenced.
 -- A proposed receipt reserves the first complete observation but remains invisible to admission and retirement.
@@ -1167,6 +1177,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Later exact visits remain independent of this prefix even when ledger removal is disabled.
 
 -- Disposal publishes its retention edge before unlinking the live fork and releases it after the disposal receipt lands.
+-- Missing lineage, missing preparation and a successor tombstone cannot release a child hold.
+-- An absent ledger entry ends a frame or image review only on exact retirement or settled issuer disposal past lease expiry.
 -- A parent's open fork pins protect their objects during its final retirement.
 -- A swept child closes its own fork pin after publishing its disposing edge.
 -- A terminal fork member settles its own disposal before retrying its disposed parent's collection.

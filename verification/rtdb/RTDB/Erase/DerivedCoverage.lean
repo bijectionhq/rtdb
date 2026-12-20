@@ -87,34 +87,69 @@ inductive Page where
   | contended | failed
   deriving DecidableEq
 
-def stillOwed (unresolved : List (Nat × Int)) (unread : List Nat) : List (Nat × Option Int) :=
-  unresolved.map (fun (position, deadline) => (position, some deadline)) ++
-    unread.map (fun position => (position, none))
+/-- Observations for one slot, independent of the listing.
+Only the last two cuts reach finish. A stop before the final publish remains loaded. -/
+inductive Visit where
+  | unread
+  | loaded (deadline : Int)
+  | archived (deadline : Int) (reviewed : Bool)
+  | published (deadline : Int) (auditFailed unfinished behind staging waitingDisposal : Bool)
 
-theorem known_deadline_stays_owed {unresolved : List (Nat × Int)} {unread : List Nat}
-    {position : Nat} {deadline : Int} (owed : (position, deadline) ∈ unresolved) :
-    (position, some deadline) ∈ stillOwed unresolved unread :=
-  List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨(position, deadline), owed, rfl⟩))
+def Visit.deadline : Visit → Option Int
+  | .unread => none
+  | .loaded d | .archived d _ | .published d _ _ _ _ _ => some d
 
-theorem unread_position_stays_owed {unresolved : List (Nat × Int)} {unread : List Nat}
-    {position : Nat} (owed : position ∈ unread) : (position, none) ∈ stillOwed unresolved unread :=
-  List.mem_append.mpr (Or.inr (List.mem_map.mpr ⟨position, owed, rfl⟩))
+def Visit.pending : Visit → Bool
+  | .unread | .loaded _ => true
+  | .archived _ reviewed => !reviewed
+  | .published _ failed unfinished behind staged departed =>
+      failed || unfinished || behind || staged || departed
 
-theorem loaded_current_stays_owed (unresolved : List (Nat × Int)) (unread : List Nat)
-    (position : Nat) (deadline : Int) :
-    (position, some deadline) ∈ stillOwed (unresolved ++ [(position, deadline)]) unread :=
-  known_deadline_stays_owed (by simp)
+/-- Raw stored entry keys at a stable retirement frontier, before the pass loads any subjects.
+The hosted mark is read before listing. Missing or unstable inventory is a refused input. -/
+def outstanding (stored : List Nat) (retired mark : Option Nat) (visit : Nat → Visit) :=
+  (stored.eraseDups.filter fun p =>
+    retired.all (fun r => decide (r < p)) && mark.any (fun m => decide (p ≤ m)) &&
+    (visit p).pending).map fun p => (p, (visit p).deadline)
 
-theorem owed_position_is_unresolved_or_unread {unresolved : List (Nat × Int)} {unread : List Nat}
-    {position : Nat} {deadline : Option Int} (owed : (position, deadline) ∈ stillOwed unresolved unread) :
-    (∃ known, (position, known) ∈ unresolved) ∨ position ∈ unread := by
-  rcases List.mem_append.mp owed with known | pending
-  · obtain ⟨⟨p, deadline⟩, included, same⟩ := List.mem_map.mp known
-    cases same
-    exact Or.inl ⟨deadline, included⟩
-  · obtain ⟨p, included, same⟩ := List.mem_map.mp pending
-    cases same
-    exact Or.inr included
+theorem outstanding_exact (stored : List Nat) (retired mark : Option Nat) (visit : Nat → Visit)
+    (p : Nat) (d : Option Int) :
+    (p, d) ∈ outstanding stored retired mark visit ↔
+      p ∈ stored ∧ (∀ r, retired = some r → r < p) ∧ (∃ m, mark = some m ∧ p ≤ m) ∧
+        (visit p).pending = true ∧ (visit p).deadline = d := by
+  unfold outstanding
+  constructor
+  · intro found
+    obtain ⟨q, selected, eq⟩ := List.mem_map.mp found
+    cases eq
+    cases retired <;> cases mark <;>
+      simp [List.mem_filter, List.mem_eraseDups, and_assoc] at selected ⊢
+    all_goals exact selected
+  · rintro ⟨storedAt, live, committed, pending, rfl⟩
+    obtain ⟨m, rfl, bound⟩ := committed
+    refine List.mem_map.mpr ⟨p, ?_, rfl⟩
+    have active : retired.all (fun r => decide (r < p)) = true := by
+      cases retired with
+      | none => rfl
+      | some r => exact decide_eq_true (live r rfl)
+    exact List.mem_filter.mpr ⟨List.mem_eraseDups.mpr storedAt,
+      Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨active, decide_eq_true bound⟩, pending⟩⟩
+
+theorem interrupted_prefix (stored : List Nat) (retired : Option Nat) (mark p : Nat)
+    (visit : Nat → Visit) (listed : p ∈ stored) (live : ∀ r, retired = some r → r < p)
+    (committed : p ≤ mark) (stop : visit p = .unread ∨ ∃ d, visit p = .loaded d) :
+    (p, (visit p).deadline) ∈ outstanding stored retired (some mark) visit := by
+  apply (outstanding_exact ..).mpr
+  refine ⟨listed, live, ⟨mark, rfl, committed⟩, ?_, rfl⟩
+  rcases stop with h | ⟨d, h⟩ <;> simp [h, Visit.pending]
+
+theorem overlapping_holds_page_one_slot :
+    outstanding [2, 4, 6, 8, 10, 12] (some 2) (some 10)
+      (fun p => match p with
+        | 4 => .archived 40 true
+        | 6 => .published 60 false false true true false
+        | 8 => .loaded 80
+        | _ => .unread) = [(6, some 60), (8, some 80), (10, none)] := by decide
 
 def knownDeadline (held reread : Option Int) : Option Int := held.orElse (fun () => reread)
 
@@ -142,6 +177,15 @@ theorem page_names_an_owed_position {failure : Failure} {withinMargin : Int → 
     simp only [judged, Option.map_some, Option.some.injEq] at selected
     cases selected
     exact ⟨held, included⟩
+
+theorem unread_failure_pages (stored : List Nat) (retired : Option Nat) (mark p : Nat)
+    (visit : Nat → Visit) (listed : p ∈ stored) (live : ∀ r, retired = some r → r < p)
+    (committed : p ≤ mark) (unread : visit p = .unread)
+    (margin : Int → Bool) (reread : Nat → Option Int) (missing : reread p = none) :
+    (p, Page.failed) ∈ pages .other margin reread (outstanding stored retired (some mark) visit) := by
+  have owed := interrupted_prefix stored retired mark p visit listed live committed (.inl unread)
+  rw [unread] at owed
+  exact List.mem_filterMap.mpr ⟨(p, none), owed, by simp [missing, knownDeadline, pageFailure]⟩
 
 theorem contended_pages_exactly_when_near_or_unknown (withinMargin : Int → Bool)
     (deadline : Option Int) :

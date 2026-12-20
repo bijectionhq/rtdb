@@ -2625,8 +2625,8 @@ class HistoryShellTests(ShellCase):
             ("!self.request.validates_only()", "!self.request.uses_erasure()"),
         )
         for law, original in (
-            ("filling a burst stops at a nonbatchable command", "Ok(Submission::Write(work)) if work.batchable() => {"),
-            ("pre-publication intake also requires batchability", "Ok(Submission::Write(work)) if work.batchable() => {"),
+            ("filling a burst stops at a nonbatchable command", "Ok(Submission::Write(work)) if work.batchable() => {\n                budget.admit(&work);"),
+            ("pre-publication intake also requires batchability", "Ok(Submission::Write(work)) if work.batchable() => {\n                                            Box::pin(burst("),
             ("a command arriving during an append joins only if it is batchable", "Some(Submission::Write(work)) if work.batchable() => {"),
             ("possible erases include both native arms and the typed submit", "self.otherwise.erases() || "),
             ("typed erases include the false arm", ".chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))"),

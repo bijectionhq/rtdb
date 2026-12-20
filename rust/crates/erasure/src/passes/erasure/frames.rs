@@ -2,8 +2,8 @@
 //!
 //! An erase is logical once every member's mask admits it, and logged once every member's log carries its `Punctured`.
 //! Neither destroys a frame written before it: that takes a covered drop of each segment holding one, with the segment
-//! key tombstoned in both regions and its leases past. The segment drop journal
-//! ([`rtdb_reclaim_ledger::collection::SegmentRetirement`]) is the only evidence read here, and a `Pending` row is none.
+//! key tombstoned in both regions and its leases past. A pending journal row proves no drop.
+//! A settled disposal, whole-log retirement or declared-loss settlement can cover the whole member log.
 
 use logkeeper_contract::{Head, Lsn, Refusal, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
@@ -60,12 +60,20 @@ pub(crate) async fn lost_databases(store: &UnitStore, issuer: Uuid, members: imp
 }
 
 impl Collector {
-    /// The ledger entry and the recorded evidence of the erase a review is for; `None` once its entry has retired.
+    /// A missing entry cannot end a timer without retirement or settled issuer disposal.
     pub(super) async fn reviewed(&self, issuer: Uuid, position: u64) -> Result<Option<(erase_ledger::Entry, EraseEvidence)>> {
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let entry = match erase_ledger::written_entry(store, domain, issuer, position).await {
             Ok(Some(entry)) => entry,
-            Ok(None) => return Ok(None),
+            Ok(None) => {
+                if let Some(disposal) = CollectionRecords::new(store).disposal_settled(issuer).await?
+                    && disposal.lease_deadline.judge(self.time.witness_scope().await?) == DeadlineVerdict::Past
+                {
+                    return Ok(None);
+                }
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                    format!("No entry or completed retirement for erase {position} of {issuer}")));
+            }
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(None),
             Err(error) => return Err(error),
         };

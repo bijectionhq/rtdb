@@ -12,7 +12,7 @@
 //!   found its staging free of `e`'s units (no staged part carrying one, no protected payload whose key custody is not retired
 //!   in both regions), or its settled disposal is recorded;
 //! - every database its claims name as retired has its settled disposal recorded;
-//! - every keyring punctured at `e`, and at each later position whose rewrite discharged `e`, is shredded in both regions.
+//! - every keyring punctured at `e`, and at each later position whose rewrite or disposal discharged `e`, is shredded in both regions.
 //!
 //! A claim is attributed to `e` when it is recorded at `e`'s own position, or at a later position of the same issuer whose
 //! erase closes every unit `e` closes: that rewrite removes every version carrying them, so one rewrite discharges several
@@ -61,7 +61,7 @@ pub enum Owed {
 /// A settled purge receipt of one erase.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FamilyReceipt {
-    /// The erase positions it settled from: the erase's own, and each later one whose rewrite discharged it.
+    /// The erase positions it settled from: the erase's own, and each later one whose rewrite or disposal discharged it.
     pub positions: BTreeSet<u64>,
     /// Each database of the family window, with what discharged it. Empty where no pass claimed a window, as for an erase
     /// whose window is its issuer alone.
@@ -86,9 +86,12 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
     let retired = &window.rewrite_retired;
     let named: BTreeSet<[u8; 16]> = window.rewrite_claims.values().chain(window.rewrite_clear.values()).flatten()
         .filter(|database| !retired.contains(*database)).copied().collect();
-    let disposed = |database: &[u8; 16]| attributed.iter().find_map(|(_, evidence)| evidence.disposed.get(database).copied());
-
     let mut receipt = FamilyReceipt { positions: BTreeSet::from([erase]), ..FamilyReceipt::default() };
+    let mut disposed = |database: &[u8; 16]| attributed.iter().find_map(|(at, evidence)| {
+        let end = *evidence.disposed.get(database)?;
+        receipt.positions.insert(*at);
+        Some(end)
+    });
     for database in retired {
         let end = disposed(database).ok_or(Owed::Disposal { database: *database })?;
         receipt.discharged.insert(*database, Discharge::Disposed { end });
@@ -256,6 +259,29 @@ mod tests {
         let receipt = settle(10, &positions).unwrap();
         assert_eq!(receipt.discharged[&MEMBER], Discharge::Disposed { end: 21 }, "its files are gone with it");
         assert_eq!(receipt.work, RewriteWork::default());
+    }
+
+    #[test]
+    fn a_later_disposal_owes_its_own_regional_settlement_without_charging_a_rewrite() {
+        let units = BTreeSet::from([[7; 32]]);
+        for retired in [false, true] {
+            let mut first = EraseEvidence::default();
+            if retired { first.rewrite_retired.insert(MEMBER); } else { claimed(&mut first, 1, &[MEMBER], &[], None); }
+            let mut later = EraseEvidence::default();
+            later.disposed.insert(RETIRED, 33);
+            let positions = BTreeMap::from([(10, at(&units, &first)), (12, at(&units, &later))]);
+            assert!(settle(10, &positions).is_err());
+            later.disposed.insert(MEMBER, 33);
+            shredded_in(&mut later, false);
+            let positions = BTreeMap::from([(10, at(&units, &first)), (12, at(&units, &later))]);
+            assert_eq!(settle(10, &positions), Err(Owed::Shredding { position: 12 }));
+            shredded_in(&mut later, true);
+            let positions = BTreeMap::from([(10, at(&units, &first)), (12, at(&units, &later))]);
+            let receipt = settle(10, &positions).unwrap();
+            assert_eq!(receipt.positions, BTreeSet::from([10, 12]));
+            assert_eq!(receipt.discharged[&MEMBER], Discharge::Disposed { end: 33 });
+            assert!(receipt.passes.is_empty());
+        }
     }
 
     #[test]

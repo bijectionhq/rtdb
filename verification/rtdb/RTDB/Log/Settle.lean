@@ -458,16 +458,20 @@ theorem purge_receipt_never_precedes_a_line (n : Nat) (es : List (Nat × Verdict
 inductive Disposal where
   /-- The child's disposal settled (`disposal_settled`). -/
   | settled (at_ : Nat)
-  /-- No disposal of the child was ever admitted, and the child and its final retirement are gone. -/
+  /-- Neither a child nor a preparation is visible. This supplies no settlement. -/
   | gone (at_ : Nat)
   /-- The child is absent, but a disposal was admitted and has not settled (a crash between `lineage::remove` and
       `finish_disposal`). -/
   | absentPrepared (at_ : Nat)
   deriving DecidableEq, Repr
 
-/-- Only a settled disposal, or absence where none was admitted, proves the hold's line. -/
+/-- Only the named child’s settled disposal proves the hold’s line. -/
 def holdSpec : Spec Disposal :=
-  ⟨fun | .absentPrepared _ => false | _ => true, fun | .settled t | .gone t | .absentPrepared t => t⟩
+  ⟨fun | .settled _ => true | .gone _ | .absentPrepared _ => false, fun | .settled t | .gone t | .absentPrepared t => t⟩
+
+theorem release_requires_settled_child (d : Disposal) :
+    holdSpec.proves d = true ↔ ∃ t, d = .settled t := by
+  cases d <;> simp [holdSpec]
 
 /-- Scenario 3, the disposing-child hold: a released hold rests only on proving evidence. -/
 theorem hold_released_only_on_evidence (n : Nat) (es : List (Nat × Verdict Disposal)) {r : Record Unit Disposal}

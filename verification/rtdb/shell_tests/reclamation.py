@@ -364,6 +364,8 @@ class ReclamationShellTests(ShellCase):
         for law, original, mutants in (
             (attributed, "own.units.is_subset(later.units)", ("later.units.is_subset(own.units)", "true")),
             (attributed, "**at == erase ||", ("",)),
+            ("a disposal must contribute the source position before regional settlement",
+             "receipt.positions.insert(*at);", ("", "receipt.positions.insert(erase);")),
             (retired, "let end = disposed(database).ok_or(Owed::Disposal { database: *database })?;", ("let end = disposed(database).unwrap_or(0);",)),
             (named, "let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.contains_key(*pass)", ("let completed = |pass: &&[u8; 16]| true",)),
             ("a claim that found a database's staging holding the erase's units never discharges it (SHARD-v2 R53, R37)",
@@ -611,8 +613,8 @@ class ReclamationShellTests(ShellCase):
     def test_a_failed_erase_pages_when_in_margin_or_unreadable_without_changing_its_error(self):
         for original, replacements in (
             ("Err(error) if !error.is(&Kind::Fault(FaultKind::ErasureIncident)) => error,", ("Err(error) => error,",)),
-            ("let owed = owed.unwrap_or_else(|| still_owed(&[], &positions));",
-             ("let owed = owed.unwrap_or_default();",)),
+            ("let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));",
+             ("let owed = pass.into_iter().take(1);",)),
             ("Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => true,",
              ("Some(_) => true,\n                None => true,", "Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => false,")),
             ("incident.raise(self.storage.incidents());\n            }\n        }\n        Err(error)", ("incident.raise(self.storage.incidents());\n            }\n        }\n        Ok(BTreeMap::new())",)),
@@ -623,21 +625,29 @@ class ReclamationShellTests(ShellCase):
             )
 
     def test_a_failed_erase_retains_prior_unresolved_current_and_later_positions(self):
-        settled = ("let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), "
-                   "retired_pending.as_slice(), staged_pending.as_slice()].concat();")
-        for original, replacements in (
-            (settled, tuple(
-                settled.replace(f"{pending}.as_slice(), ", "") for pending in ("behind", "retired_pending")
-            ) + (settled.replace(", staged_pending.as_slice()", ""), "let settled = failed.clone();")),
-            ("*owed = Some(still_owed(&settled, &positions[index..]));",
-             ("*owed = Some(still_owed(&settled, &positions[index + 1..]));",)),
-            ("[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]",
-             ("settled, &positions[index + 1..]", "[settled, vec![(position, entry.erase_by)]].concat(), &[]")),
+        law = "a failing pass retains previous unresolved erases and every unprocessed position"
+        for original, changed in (
+            ("positions.into_iter().map(|at| (at, PassState::Unread))", "positions.into_iter().skip(1)"),
+            ("*state = PassState::Loaded(entry.erase_by);", "*state = PassState::Complete;"),
+            ("in inventory.iter_mut() {", "in inventory.iter_mut().take(1) {"),
         ):
-            self.check_rejected_replacements(
-                "page-successors", "a failing pass retains previous unresolved erases and every unprocessed position",
-                original, replacements,
-            )
+            self.check_rejected_replacements("page-successors", law, original, (changed,))
+        law = "the final owed set retains failed, unfinished, recovery, retirement and staging work"
+        for reason in ("failed", "unfinished", "behind", "retired_pending", "staged_pending"):
+            self.check_rejected_replacements("page-successors", law, f"{reason}.push(position);", ("",),
+                                             occurrences=2 if reason == "behind" else 1)
+        self.check_rejected_replacements(
+            "page-successors", law, "if matches!(self, Self::Loaded(_))", ("if true",),
+        )
+
+    def test_absence_cannot_end_erasure_work(self):
+        for law, original, changed in (
+            ("a parent drops a child hold only on that child's settled receipt",
+             "if records.disposal_settled(child).await?.is_some() {", "if true {"),
+            ("a missing entry alone cannot settle a member review",
+             "CollectionRecords::new(store).disposal_settled(issuer).await?", "records.disposal_settled(member).await?"),
+        ):
+            self.check_rejected_replacements("erase-retirement", law, original, (changed,))
 
     def test_an_erase_is_settled_only_once_every_recorded_keyring_settles_in_both_regions(self):
         law = "the two leading slots are drawn from this and the preceding wrapping turn"

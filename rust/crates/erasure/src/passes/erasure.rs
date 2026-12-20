@@ -605,10 +605,40 @@ fn data_key(file: &publication::File) -> Result<Option<ObjectKey>> {
     Ok(Some(CatalogTrie::published(file)?.data_key()))
 }
 
-/// The erases a pass that stops now still owes: those it finished without a passing audit, each with its deadline, and
-/// those it has not finished, `rest`, whose deadlines it has not read.
-fn still_owed(settled: &[(u64, Timestamp)], rest: &[u64]) -> Vec<(u64, Option<Timestamp>)> {
-    settled.iter().map(|(position, erase_by)| (*position, Some(*erase_by))).chain(rest.iter().map(|position| (*position, None))).collect()
+/// One slot per committed position. Loading a deadline does not finish the pass.
+/// Several blockers at the same position still require only one page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PassState {
+    Unread,
+    Loaded(Timestamp),
+    Blocked(Timestamp),
+    Complete,
+}
+
+impl PassState {
+    fn finish(&mut self) {
+        if matches!(self, Self::Loaded(_)) { *self = Self::Complete; }
+    }
+
+    fn outstanding(self, position: u64) -> Option<(u64, Option<Timestamp>)> {
+        match self {
+            Self::Unread => Some((position, None)),
+            Self::Loaded(deadline) | Self::Blocked(deadline) => Some((position, Some(deadline))),
+            Self::Complete => None,
+        }
+    }
+}
+
+#[test]
+fn an_interruption_keeps_each_blocked_current_and_unread_position_once() {
+    let mut pass = BTreeMap::from([(3, PassState::Loaded(Timestamp(30))), (5, PassState::Loaded(Timestamp(50))),
+        (9, PassState::Loaded(Timestamp(90))), (12, PassState::Unread)]);
+    pass.get_mut(&3).unwrap().finish();
+    let held = pass.get_mut(&5).unwrap();
+    *held = PassState::Blocked(Timestamp(50));
+    held.finish();
+    assert_eq!(pass.into_iter().filter_map(|(at, state)| state.outstanding(at)).collect::<Vec<_>>(),
+        vec![(5, Some(Timestamp(50))), (9, Some(Timestamp(90))), (12, None)]);
 }
 
 /// Whether a fresh keeper upper bound puts `erase_by` within [`DEADLINE_MARGIN`].
@@ -662,11 +692,11 @@ impl Collector {
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
         let domain = self.storage.domain_name();
         let (positions, prepared) = self.storage.purge_positions(issuer).await?;
-        let mut owed = None;
-        let result = if positions.is_empty() {
+        let mut pass: BTreeMap<_, _> = positions.into_iter().map(|at| (at, PassState::Unread)).collect();
+        let result = if pass.is_empty() {
             Ok(BTreeMap::new())
         } else {
-            self.erase_positions(issuer, positions.clone(), &mut owed).await
+            self.erase_positions(issuer, &mut pass).await
         };
         let error = match result {
             Ok(_) if prepared => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
@@ -674,7 +704,7 @@ impl Collector {
             Err(error) if !error.is(&Kind::Fault(FaultKind::ErasureIncident)) => error,
             done => return done,
         };
-        let owed = owed.unwrap_or_else(|| still_owed(&[], &positions));
+        let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));
         for (position, erase_by) in owed {
             let erase_by = match erase_by {
                 Some(erase_by) => Some(erase_by),
@@ -696,11 +726,9 @@ impl Collector {
         Err(error)
     }
 
-    /// The erase job of `issuer` over its ledger's `positions`. Keeps in `owed` the erases, by position and deadline
-    /// where the pass read it, that a failure leaves undone: `None` until the pass reaches its first erase, every erase
-    /// then being owed.
+    /// Advance the inventory in ledger order. Every fallible exit leaves the current slot outstanding.
     async fn erase_positions(
-        &self, issuer: Uuid, positions: Vec<u64>, owed: &mut Option<Vec<(u64, Option<Timestamp>)>>,
+        &self, issuer: Uuid, inventory: &mut BTreeMap<u64, PassState>,
     ) -> Result<BTreeMap<u64, EraseOutcome>> {
         let plan = ErasePlan::over(&self.storage);
         let auditor = ErasureAudit::over(&self.storage);
@@ -715,7 +743,7 @@ impl Collector {
             None => None,
         };
         let Some((own, own_meta)) = resolved else {
-            return plan.unresolved_issuer(issuer, positions).await.map(|()| outcomes);
+            return plan.unresolved_issuer(issuer, inventory.keys().copied().collect()).await.map(|()| outcomes);
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
@@ -725,23 +753,24 @@ impl Collector {
         let lost = rtdb_lineage::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let source_cuts = plan::SourceCuts::read(self.storage.store().as_ref(), issuer, &members).await?;
-        let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
-        let mut behind: Vec<(u64, Timestamp)> = Vec::new();
-        let mut retired_pending: Vec<(u64, Timestamp)> = Vec::new();
-        let mut staged_pending: Vec<(u64, Timestamp)> = Vec::new();
+        let mut failed = Vec::new();
+        let mut unfinished = Vec::new();
+        let mut behind = Vec::new();
+        let mut retired_pending = Vec::new();
+        let mut staged_pending = Vec::new();
         let alone = members.iter().all(|member| member.database == issuer);
         let mut incidents = Vec::new();
-        for (index, &position) in positions.iter().enumerate() {
-            let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat();
-            *owed = Some(still_owed(&settled, &positions[index..]));
+        for (&position, state) in inventory.iter_mut() {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
-            *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
+            *state = PassState::Loaded(entry.erase_by);
             if let Some(archive) = self.storage.purge_archive()
                 && let Some(receipt) = archive.read(issuer, position).await?
             {
                 if !self.settle_archived(&receipt, 0).await? {
-                    behind.push((position, entry.erase_by));
+                    *state = PassState::Blocked(entry.erase_by);
+                    behind.push(position);
                 }
+                state.finish();
                 outcomes.insert(position, EraseOutcome::default());
                 continue;
             }
@@ -766,7 +795,8 @@ impl Collector {
                 let window = self.claim_window(issuer, &members, &earlier, closed_units).await?;
                 window_retired.extend(window.retired.iter().map(|database| Uuid::from_bytes(*database)));
                 if !window.staged.is_empty() {
-                    staged_pending.push((position, entry.erase_by));
+                    *state = PassState::Blocked(entry.erase_by);
+                    staged_pending.push(position);
                 }
                 let records = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
                 let claim = crate::progress::EraseProgress::RewriteClaimed {
@@ -818,7 +848,8 @@ impl Collector {
             if !self.settle_recovery(issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
                     "A send remains outstanding or recovery has not confirmed the puncture");
-                behind.push((position, entry.erase_by));
+                *state = PassState::Blocked(entry.erase_by);
+                behind.push(position);
             }
             for (object, pages) in &outcome.lost {
                 let incident = ErasureIncident::LostPage { issuer, position, object: object.clone(), pages: pages.clone(), erase_by: entry.erase_by };
@@ -849,9 +880,11 @@ impl Collector {
                     marks.publish().await?;
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
                         "An erased iid is still reachable after its erase job's pass; the job runs again");
-                    failed.push((position, entry.erase_by));
+                    *state = PassState::Blocked(entry.erase_by);
+                    failed.push(position);
                 } else if audit.unfinished {
-                    unfinished.push((position, entry.erase_by));
+                    *state = PassState::Blocked(entry.erase_by);
+                    unfinished.push(position);
                 }
                 outcome.audit = Some(audit);
             }
@@ -888,43 +921,39 @@ impl Collector {
                         }).await?;
                     record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &retired).await?;
                 } else {
-                    retired_pending.push((position, entry.erase_by));
+                    *state = PassState::Blocked(entry.erase_by);
+                    retired_pending.push(position);
                 }
             }
             marks.publish().await?;
+            state.finish();
             outcomes.insert(position, outcome);
         }
-        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat(), &[]));
         if !incidents.is_empty() {
             return Err(ErasureIncident::failure(&incidents));
         }
         // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
         if !failed.is_empty() {
-            let positions: Vec<u64> = failed.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_FAILED,
-                format!("The audit after {issuer}'s erase job found erased iids still reachable for the erases at {positions:?}")));
+                format!("The audit after {issuer}'s erase job found erased iids still reachable for the erases at {failed:?}")));
         }
         if !unfinished.is_empty() {
-            let positions: Vec<u64> = unfinished.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
-                format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {positions:?}")));
+                format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {unfinished:?}")));
         }
         if !behind.is_empty() {
-            let positions: Vec<u64> = behind.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,
-                format!("Outstanding sends, recovery copies or archived image reviews still hold {issuer}'s erases at {positions:?}")));
+                format!("Outstanding sends, recovery copies or archived image reviews still hold {issuer}'s erases at {behind:?}")));
         }
         // SHARD-v2 R53, R37: a staged part carrying an erased unit, or a protected payload whose key is not yet retired in both
         // regions, holds the receipt; the timer that ran this pass stays armed and runs it again, and pages near the deadline.
         if !staged_pending.is_empty() {
-            let positions: Vec<u64> = staged_pending.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,
-                format!("Staging of {issuer}'s family still holds an erased unit or an unretired payload key for the erases at {positions:?}")));
+                format!("Staging of {issuer}'s family still holds an erased unit or an unretired payload key for the erases at {staged_pending:?}")));
         }
         if !retired_pending.is_empty() {
-            let positions: Vec<u64> = retired_pending.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
-                format!("Disposal of a previously claimed family member for {issuer}'s erases at {positions:?} has not settled")));
+                format!("Disposal of a previously claimed family member for {issuer}'s erases at {retired_pending:?} has not settled")));
         }
         Ok(outcomes)
     }

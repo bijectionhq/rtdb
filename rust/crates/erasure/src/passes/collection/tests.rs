@@ -1715,7 +1715,7 @@ async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
 }
 
 #[tokio::test]
-async fn settled_disposing_children_are_pruned_after_crash_retry() {
+async fn an_absent_child_without_a_receipt_keeps_its_disposal_hold() {
     let (cell, store) = fixture();
     cell.create(DATABASE).await;
     let store_ref = store.as_ref();
@@ -1724,7 +1724,7 @@ async fn settled_disposing_children_are_pruned_after_crash_retry() {
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
-    assert!(!lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD));
+    assert!(lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD));
 }
 
 #[tokio::test]
@@ -1837,6 +1837,27 @@ mod erase_retirement {
         }
         keys.publish().await.unwrap();
         historical
+    }
+
+    #[tokio::test]
+    async fn a_missing_entry_needs_the_issuers_own_settled_disposal() {
+        let (cell, _, _) = retirement_fixture();
+        let log = cell.observer(CHILD);
+        let collector = crate::Collector::over(&cell.erasure, cell.keeper_time(CHILD));
+        let records = CollectionRecords::new(&cell.store);
+        let deadline = rtdb_log::WitnessedDeadline::from_micros(20);
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        records.prepare_declared_loss_completion(CHILD, 7, deadline).await.unwrap();
+        assert!(records.finish_disposal(CHILD).await.unwrap().is_some());
+        assert!(collector.review_frames(&log, DATABASE, 4).await.is_err());
+        let until = rtdb_log::WitnessedDeadline::from_micros(EXPIRED * 2);
+        records.prepare_declared_loss_completion(DATABASE, 7, until).await.unwrap();
+        assert!(collector.review_images(&log, DATABASE, 4).await.is_err());
+        assert!(records.finish_disposal(DATABASE).await.unwrap().is_some());
+        assert!(collector.review_frames(&log, DATABASE, 4).await.is_err());
+        cell.world.lock().unwrap().set_time(EXPIRED * 3);
+        assert_eq!(collector.review_frames(&log, DATABASE, 4).await.unwrap(), crate::Standing::Settled);
+        assert_eq!(collector.review_images(&log, DATABASE, 4).await.unwrap(), crate::Standing::Settled);
     }
 
     #[tokio::test]
