@@ -1,4 +1,5 @@
 import RTDB.Core.Temporal.PointAnswers
+import RTDB.Core.Temporal.FoldRows
 
 namespace RTDB.Repr.Temporal
 
@@ -65,6 +66,89 @@ theorem coverage_projects_the_point_answer {event : Event Key Value} {value : Va
     (∃ row ∈ rowsFor event later, row.valid.mem point ∧ row.system.mem system) ↔
       span.mem point ∧ event.time ≤ system ∧ covered (later.filterMap (·.op.valid)) point = false := by
   rw [rowsFor_covers operation proper, uncovered_at_system later point system addressable throughSystem]
+
+/-- Resolve at any coordinate inside a requested window. The origin includes
+    the put's identity and value, even when projection clips its valid interval. -/
+theorem completed_coordinate_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.TransOrd Key]
+    {events : List (Event Key Value)} {b : Basis} {w : Window}
+    {ready : Except ReadFailure Unit} {out : List (Row Key Value)}
+    (done : completeRead ready (fold events b w) = .ok out)
+    (proper : ∀ e ∈ events, ∀ value span, e.op = .put value span → span.lo ≤ span.hi)
+    {v s : Int} (valid : w.valid.mem v) (system : w.system.mem s)
+    (iid : Key) (coord : RTDB.Core.Coord) (value : Value) :
+    (∃ r ∈ out, r.iid = iid ∧ r.coord = coord ∧ r.value = value ∧
+      r.valid.mem v ∧ r.system.mem s) ↔
+    ∃ e ∈ liveAdmitted events b, e.iid = iid ∧ e.coord = coord ∧
+      ∃ span, e.op = .put value span ∧ span.mem v ∧ e.time ≤ s ∧
+        s < sysTo ((liveAdmitted events b).filter fun later =>
+          later.iid == e.iid && e.earlier later) v := by
+  obtain ⟨_, ordered, exactRows⟩ := completeRead_fold_iff.mp done
+  rw [exactRows]
+  have sourceIn (e : Event Key Value) (live : e ∈ liveAdmitted events b) : e ∈ events :=
+    (List.mem_filter.mp (liveAdmitted_sound live).1).1
+  have coordPreserved {source r : Row Key Value} (h : project w source = some r) :
+      r.coord = source.coord := by
+    dsimp only [project] at h
+    split at h
+    · split at h <;> cases h <;> rfl
+    · contradiction
+  constructor
+  · rintro ⟨r, member, rKey, rCoord, rValue, hv, hs⟩
+    obtain ⟨e, live, source, generated, projected⟩ := capturedAnswer_mem_iff.mp member
+    rw [liveOrder b ordered] at generated
+    obtain ⟨key, coordEq, spanOp, _⟩ := rowsFor_sound generated
+    obtain ⟨span, op⟩ := spanOp
+    have same := coordPreserved projected
+    obtain ⟨_, keyEq, valueEq⟩ := Row.ordinal_sound projected
+    have inside := (project_at_iff (source := source) valid system).mp ⟨r, projected, hv, hs⟩
+    refine ⟨e, live, key.trans (keyEq.symm.trans rKey), coordEq.trans (same.symm.trans rCoord),
+      span, ?_, ?_⟩
+    · rw [← rValue, valueEq]
+      exact op
+    · exact (rowsFor_covers op (proper e (sourceIn e live) _ _ op) _ v s).mp
+        ⟨source, generated, inside⟩
+  · rintro ⟨e, live, key, coordEq, span, op, hv, start, stop⟩
+    let later := (liveAdmitted events b).filter fun candidate =>
+      candidate.iid == e.iid && e.earlier candidate
+    obtain ⟨source, generated, inside⟩ :=
+      (rowsFor_covers op (proper e (sourceIn e live) _ _ op) later v s).mpr ⟨hv, start, stop⟩
+    obtain ⟨r, projected, rv, rs⟩ := (project_at_iff (source := source) valid system).mpr inside
+    obtain ⟨sourceKey, sourceCoord, ⟨_, sourceOp⟩, _⟩ := rowsFor_sound generated
+    have sourceValue := (Operation.put.inj (sourceOp.symm.trans op)).1
+    have member : r ∈ capturedAnswer events b w := by
+      apply capturedAnswer_mem_iff.mpr
+      refine ⟨e, live, source, ?_, projected⟩
+      rw [liveOrder b ordered]
+      exact generated
+    obtain ⟨_, keyEq, valueEq⟩ := Row.ordinal_sound projected
+    exact ⟨r, member, keyEq.trans (sourceKey.symm.trans key),
+      (coordPreserved projected).trans (sourceCoord.symm.trans coordEq),
+      valueEq.trans sourceValue, rv, rs⟩
+
+/-- At the exclusive point cap every possible superseder is already through
+    the requested system chronon. Coverage therefore decides the same probe. -/
+theorem completed_point_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.TransOrd Key]
+    {events : List (Event Key Value)} {b : Basis} {w : Window}
+    {ready : Except ReadFailure Unit} {out : List (Row Key Value)}
+    (done : completeRead ready (fold events b w) = .ok out)
+    (proper : ∀ e ∈ events, ∀ value span, e.op = .put value span → span.lo ≤ span.hi)
+    {v s : Int} (valid : w.valid.mem v) (system : w.system.mem s)
+    (cap : b.cap = s + 1) (finite : s < tMax)
+    (iid : Key) (coord : RTDB.Core.Coord) (value : Value) :
+    (∃ r ∈ out, r.iid = iid ∧ r.coord = coord ∧ r.value = value ∧
+      r.valid.mem v ∧ r.system.mem s) ↔
+    ∃ e ∈ liveAdmitted events b, e.iid = iid ∧ e.coord = coord ∧
+      ∃ span, e.op = .put value span ∧ span.mem v ∧ e.time ≤ s ∧
+        covered (((liveAdmitted events b).filter fun later =>
+          later.iid == e.iid && e.earlier later).filterMap (·.op.valid)) v = false := by
+  rw [completed_coordinate_iff done proper valid system]
+  have exactCoverage (e : Event Key Value) :=
+    uncovered_at_system ((liveAdmitted events b).filter fun later =>
+      later.iid == e.iid && e.earlier later) v s finite (by
+        intro later member
+        have bound := (liveAdmitted_sound (List.mem_filter.mp member).1).2.2.2
+        omega)
+  simp only [exactCoverage]
 
 def joinConnected(left right : Span) : Span :=
   ⟨min left.lo right.lo, max left.hi right.hi⟩

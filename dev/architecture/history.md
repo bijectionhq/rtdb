@@ -32,6 +32,13 @@ IID selection retains each selected history through admission, including applica
 A later nonmatching put still sets the older put's ceiling.
 Query predicates consume the projected winners.
 The trace selects the IID explicitly before comparing the sorted fold with the captured reference.
+For a point system window, the exclusive cap leaves every surviving overwrite through that point.
+Coverage therefore tests the same ceiling as the general scan, and the first covering delete ends a point seek without a value.
+An applied full erase makes the remaining ceiling irrelevant, even with a pending reinsert.
+The resolver still checks coordinates on every supplied event.
+A point seek that skips the remaining IID relies on the page and merge owners for order and complete mask evidence in the skipped suffix.
+Streaming callbacks are provisional until the caller finishes the domain and disclosure checks.
+A failed callback can consume its event, so discarding the staged result requires restarting from the captured domain.
 
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.

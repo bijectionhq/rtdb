@@ -1,4 +1,4 @@
-import RTDB.Core.Temporal.Fold
+import RTDB.Core.Temporal.OrderedRead
 
 namespace RTDB.Core.Temporal
 
@@ -381,6 +381,7 @@ inductive ReadFailure where
   | budget
   | cancelled
   | unreadablePage
+  | erasedAssertion
   deriving DecidableEq
 
 def completeRead (ready : Except ReadFailure Unit) (resolved : Except Refusal (List (Row Key Value))) :
@@ -440,5 +441,24 @@ theorem completeRead_sound {ready : Except ReadFailure Unit}
     {resolved : Except Refusal (List (Row Key Value))} {rs : List (Row Key Value)} :
     completeRead ready resolved = .ok rs ↔ ready = .ok () ∧ resolved = .ok rs := by
   cases ready <;> cases resolved <;> simp [completeRead, Except.mapError]
+
+/-- Successful completion determines order and the full list, including multiplicity.
+    A late bad coordinate discards every earlier fragment. -/
+theorem completeRead_fold_iff [Std.TransOrd Key] {events : List (Event Key Value)}
+    {basis : Basis} {w : Window} {ready : Except ReadFailure Unit} {out : List (Row Key Value)} :
+    completeRead ready (fold events basis w) = .ok out ↔
+      ready = .ok () ∧ events.Pairwise (fun prior next => orderedAfter next prior = true) ∧
+        out = capturedAnswer events basis w := by
+  rw [completeRead_sound]
+  constructor
+  · rintro ⟨done, ok⟩
+    by_cases ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)
+    · rw [fold_eq_rows basis w ordered] at ok
+      cases ok
+      exact ⟨done, ordered, rfl⟩
+    · rw [fold_unsorted_pairwise ordered] at ok
+      contradiction
+  · rintro ⟨done, ordered, rfl⟩
+    exact ⟨done, fold_eq_rows basis w ordered⟩
 
 end RTDB.Core.Temporal

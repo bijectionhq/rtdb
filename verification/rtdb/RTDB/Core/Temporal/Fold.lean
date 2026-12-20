@@ -54,6 +54,41 @@ def foldFrom [Ord Key] [DecidableEq Key] (basis : Basis) :
       | .error refusal => .error refusal
       | .ok later => .ok (rows ++ later)
 
+/-- After an applied full erase the deferred ceiling is unobservable. Keep the
+    order cursor even for masked input, so an invalid suffix still refuses. -/
+theorem full_erase_forgets_ceiling [Ord Key] [Std.LawfulEqOrd Key] [DecidableEq Key]
+    (basis : Basis) (marker : Event Key Value) (full : marker.op = .erase)
+    (erasures later remaining : List (Event Key Value)) :
+    foldFrom basis (some ⟨marker, marker :: erasures, later⟩) remaining =
+      foldFrom basis (some ⟨marker, marker :: erasures, []⟩) remaining := by
+  have loop (last : Event Key Value) (tail : List (Event Key Value))
+      (same : marker.iid = last.iid) (past : last = marker ∨ last.earlier marker = true) :
+      foldFrom basis (some ⟨last, marker :: erasures, later⟩) tail =
+        foldFrom basis (some ⟨last, marker :: erasures, []⟩) tail := by
+    induction tail generalizing last with
+    | nil => rfl
+    | cons event rest ih =>
+      by_cases stays : last.iid = event.iid
+      · cases order : orderedAfter event last with
+        | false => simp [foldFrom, order, step]
+        | true =>
+          have cmp := Std.LawfulEqOrd.compare_eq_iff_eq.mpr stays
+          have older : event.earlier last = true := by simpa [orderedAfter, cmp] using order
+          have before : event.earlier marker = true := by
+            rcases past with equal | prior
+            · exact equal ▸ older
+            · exact earlier_trans older prior
+          have masked : erases marker event = true := by
+            simp [erases, same.trans stays, before, full, Operation.erasesAt]
+          have skip (history : List (Event Key Value)) :
+              step basis (some ⟨last, marker :: erasures, history⟩) event =
+                .ok (⟨event, marker :: erasures, history⟩, []) := by
+            simp [step, order, Option.filter_some, stays, masked, admitEvent,
+              EventAdmission.admitEvent, dispatch]
+          simp only [foldFrom, skip, ih event (same.trans stays) (Or.inr before)]
+      · simp [foldFrom, step, Option.filter_some, stays]
+  exact loop marker remaining rfl (Or.inl rfl)
+
 def fold [Ord Key] [DecidableEq Key] (events : List (Event Key Value)) (basis : Basis)
     (window : Window) : Except Refusal (List (Row Key Value)) :=
   match foldFrom basis none events with

@@ -332,14 +332,22 @@ impl Resolver {
     /// Clears the event position and releases the retained ceiling.
     pub fn reset(&mut self) { self.state.entity = None; self.pending = None; self.spare = None; }
 
-    /// Visits the pre-event ranges of each eligible event, including an event with an empty valid-time interval.
+    /// Visits pre-event ranges, including empty valid-time intervals.
+    /// In a basis read a full erase only closes the IID, without visiting a polygon.
     /// Consumes IIDs in ascending order and events in descending temporal order.
     /// Out-of-order input returns `rtdb.fold-core/unsorted-events` before advancing the ordering position.
     /// A put or delete at or above the system-time upper bound returns `None`, as does any event for the same IID after an erase.
     /// These skipped events still advance the stream's ordering position.
     /// Ceiling admission errors leave the event unconsumed, and visitor errors are returned after consuming it.
     pub fn visit<T>(&mut self, header: &EventHeader, visitor: impl for<'a> FnOnce(PolygonView<'a>) -> Result<T>) -> Result<Option<T>> {
+        // An admitted full erase masks the entire remaining IID. No older event
+        // can observe the ceiling of a pending reinsert.
         let step = self.state.classify(header)?;
+        if self.state.basis.is_some() && step.applies && header.op == EventOp::Erase {
+            self.retire();
+            self.state.advance(header, step);
+            return Ok(None);
+        }
         if !step.applies {
             if !step.same_entity { self.retire(); }
             self.state.advance(header, step);
@@ -473,9 +481,10 @@ impl HistoryResolver {
     }
 
     /// Streams events at the supplied cut and admission head.
-    /// Supply complete erase evidence and order events by ascending IID, then descending
-    /// `(system time, ordinal)` within each IID.
-    /// Precheck the entire read domain for erasure or defer publication until all events succeed.
+    /// Select whole IID histories, retaining erases through admission and all superseding
+    /// operations. Apply value predicates to resolved winners only.
+    /// Order by ascending IID, then descending system time, transaction and ordinal.
+    /// Stage fragments until the whole domain succeeds, including order and disclosure checks.
     /// [`resolve_ordered_at_basis`] collects the whole domain before returning rows.
     pub fn new_with_basis(
         bounds: TemporalBounds,

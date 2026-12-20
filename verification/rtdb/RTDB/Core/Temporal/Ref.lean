@@ -513,6 +513,45 @@ theorem admittedRows_sound [DecidableEq Key] [Ord Key] {es : List (Event Key Val
   obtain ⟨mem, seen, cut, cap⟩ := liveAdmitted_sound (List.mem_mergeSort.mp inLive)
   exact ⟨e, mem, key, coord, seen, cut, cap, op⟩
 
+/-- The selected domain is the input itself. Each output occurrence is projected
+    from a canonical run of a surviving put, with all later live operations in scope. -/
+theorem capturedAnswer_mem_iff [DecidableEq Key] [Ord Key]
+    {es : List (Event Key Value)} {b : Basis} {w : Window} {r : Row Key Value} :
+    r ∈ capturedAnswer es b w ↔
+      ∃ e ∈ liveAdmitted es b, ∃ source ∈ rowsFor e
+        (((liveAdmitted es b).mergeSort newestFirst).filter fun later =>
+          later.iid == e.iid && e.earlier later), project w source = some r := by
+  constructor
+  · intro member
+    unfold capturedAnswer admittedRows at member
+    obtain ⟨source, raw, projected⟩ := List.mem_filterMap.mp member
+    obtain ⟨e, live, generated⟩ := List.mem_flatMap.mp raw
+    exact ⟨e, List.mem_mergeSort.mp live, source, generated, projected⟩
+  · rintro ⟨e, live, source, generated, projected⟩
+    exact List.mem_filterMap.mpr ⟨source,
+      List.mem_flatMap.mpr ⟨e, List.mem_mergeSort.mpr live, generated⟩, projected⟩
+
+/-- At a requested coordinate, either clamping policy preserves precisely the
+    source rectangles containing that coordinate. -/
+theorem project_at_iff {w : Window} {source : Row Key Value} {v s : Int}
+    (valid : w.valid.mem v) (system : w.system.mem s) :
+    (∃ r, project w source = some r ∧ r.valid.mem v ∧ r.system.mem s) ↔
+      source.valid.mem v ∧ source.system.mem s := by
+  constructor
+  · rintro ⟨r, projected, hv, hs⟩
+    dsimp only [project] at projected
+    split at projected
+    · split at projected
+      · cases projected
+        exact ⟨(Span.mem_inter.mp hv).1, hs⟩
+      · cases projected
+        exact ⟨hv, hs⟩
+    · contradiction
+  · rintro ⟨hv, hs⟩
+    have hitV := (Span.inter_sound source.valid w.valid).mpr ⟨v, hv, valid⟩
+    have hitS := (Span.inter_sound source.system w.system).mpr ⟨s, hs, system⟩
+    cases clamp : w.clampValid <;> simp [project, hitV, hitS, clamp, Span.mem_inter, hv, valid, hs]
+
 theorem capturedAnswer_sound [DecidableEq Key] [Ord Key] {es : List (Event Key Value)} {b : Basis}
     {w : Window} {r : Row Key Value} (h : r ∈ capturedAnswer es b w) :
     ∃ e ∈ capturedHistory es b, e.iid = r.iid ∧ e.time = r.time ∧ e.ordinal = r.ordinal ∧

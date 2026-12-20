@@ -11,6 +11,10 @@
 -- Temporal resolution receives the complete selected IID histories without a row predicate.
 -- Keep masking erases and every superseding put or delete until visibility has been resolved, even when its value would fail a query predicate.
 -- Validate strict descending coordinates within ascending IIDs, including skipped events, before accepting a complete ordered read.
+-- An applied full erase closes the remaining IID without allocating a ceiling for deferred writes, while retaining the last coordinate for order validation.
+-- At each requested chronon a put contributes exactly where no later surviving same-IID operation covers it through that system time.
+-- Clip valid time only on request and preserve source identity and system extent.
+-- A selected redaction refuses value-only resolution, and a failed whole-domain collection returns no prefix.
 -- Loading catalog leaves into a scan view preserves the applied version and recorded cut.
 -- Preparing an event holds its required leaves through the synchronous fold even if the cache cannot retain a page.
 -- The resulting catalog releases these temporary references and retains changed bodies for publication.

@@ -613,3 +613,78 @@ fn temporal_basis_orders_same_time_events_by_version_before_ordinal() {
     assert_eq!(repeated.resolve_fragments(&put(2, 1), |_, _| Ok(())).unwrap_err().code.name,
         "rtdb.fold-core/unsorted-events");
 }
+
+#[test]
+fn a_full_erase_closes_pending_coverage_without_funding_a_ceiling() {
+    use rtdb_fold_core::temporal::basis::Basis;
+
+    let span = |from, to| Interval::from_micros(from, to).unwrap();
+    let put = EventHeader {
+        position: None, commit_position: 2, iid: Iid([1; 16]), system_from: Timestamp(10),
+        valid_time: span(2, 8), op: EventOp::Put,
+    };
+    let erase = EventHeader { commit_position: 1, valid_time: Interval::ALL, op: EventOp::Erase, ..put };
+    let old = EventHeader { commit_position: 0, valid_time: Interval::ALL, ..put };
+    let basis = Basis::new(Timestamp(10), Timestamp(10), Timestamp(11)).unwrap();
+    for system_time in [span(10, 11), span(0, 11)] {
+        let bounds = TemporalBounds { valid_time: span(4, 9), system_time };
+        let mut resolver = HistoryResolver::new_with_basis(bounds, true, MemoryBudget::new(0), basis).unwrap();
+        let rows = resolver.resolve(&put, 2).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].valid_time, span(4, 8));
+        assert_eq!(rows[0].system_time, span(10, i64::MAX));
+        assert!(resolver.resolve(&erase, 1).unwrap().is_empty());
+        assert!(resolver.resolve(&old, 0).unwrap().is_empty());
+        assert_eq!(resolver.resolve(&old, 0).unwrap_err().code.name, "rtdb.fold-core/unsorted-events");
+        let other = EventHeader { iid: Iid([2; 16]), ..old };
+        assert_eq!(resolver.resolve(&other, 3).unwrap()[0].valid_time, bounds.valid_time);
+    }
+}
+
+#[test]
+fn late_duplicate_or_redaction_cannot_return_a_successful_prefix() {
+    use rtdb_fold_core::temporal::{basis::Basis, resolve_ordered_at_basis};
+
+    let first = EventHeader {
+        position: None, commit_position: 0, iid: Iid([1; 16]), system_from: Timestamp(5),
+        valid_time: Interval::ALL, op: EventOp::Put,
+    };
+    let withheld = EventHeader { iid: Iid([2; 16]), op: EventOp::Redacted, ..first };
+    let basis = Basis::new(Timestamp(5), Timestamp(5), Timestamp(6)).unwrap();
+    for lower in [0, 5] {
+        let bounds = TemporalBounds {
+            valid_time: Interval::ALL, system_time: Interval::from_micros(lower, 6).unwrap(),
+        };
+        for (last, code) in [(first, "rtdb.fold-core/unsorted-events"), (withheld, "rtdb.temporal/erased-assertion")] {
+            let result = resolve_ordered_at_basis([(&first, 1), (&last, 2)], bounds, false, MemoryBudget::new(4096), basis);
+            assert_eq!(result.err().unwrap().code.name, code);
+        }
+    }
+}
+
+#[test]
+fn an_unseen_erase_preserves_the_delete_ceiling_and_an_admitted_one_masks_the_put() {
+    use rtdb_fold_core::temporal::{basis::Basis, resolve_ordered_at_basis};
+
+    let span = |from, to| Interval::from_micros(from, to).unwrap();
+    let put = EventHeader {
+        position: None, commit_position: 0, iid: Iid([1; 16]), system_from: Timestamp(3),
+        valid_time: span(0, 10), op: EventOp::Put,
+    };
+    let delete = EventHeader { system_from: Timestamp(7), valid_time: span(2, 6), op: EventOp::Delete, ..put };
+    let erase = EventHeader { system_from: Timestamp(12), valid_time: Interval::ALL, op: EventOp::Erase, ..put };
+    for lower in [0, 9] {
+        let bounds = TemporalBounds { valid_time: span(1, 8), system_time: span(lower, 10) };
+        let collect = |seen| {
+            let basis = Basis::new(Timestamp(9), Timestamp(seen), Timestamp(10)).unwrap();
+            resolve_ordered_at_basis([(&erase, 12), (&delete, 7), (&put, 3)], bounds, true, MemoryBudget::new(8192), basis).unwrap()
+        };
+        let held = collect(9);
+        let actual: Vec<_> = held.as_slice().iter().map(|row| (row.source, row.valid_time, row.system_time)).collect();
+        let mut expected = vec![(3, span(1, 2), span(3, i64::MAX))];
+        if lower == 0 { expected.push((3, span(2, 6), span(3, 7))); }
+        expected.push((3, span(6, 8), span(3, i64::MAX)));
+        assert_eq!(actual, expected);
+        assert!(collect(12).as_slice().is_empty());
+    }
+}
