@@ -1,6 +1,10 @@
 -- allium: 3
 -- Instant transaction blocks through the raised floor merge in bounded runs with distinct signed starts.
 -- A repeated start begins another run so retained holds keep every incarnation.
+-- Repeated packing, splitting and reopening preserve each retained cut and each masked creation still owed to capture.
+-- A rewind at an admitted cap restricts each subsequent observation to the lesser of the cap and the requested cut until new edits arrive.
+-- Purge removes the closed body while its point retraction continues to hide the displaced start.
+-- Splitting a live page preserves deletion and redaction tags, original positions and the surviving nested values across layout changes.
 -- Remap both the settled bitmap and each later versioned mask to the output order, leaving newer blocks unchanged.
 -- Stage all inline replacements before retiring feed events strictly below the floor.
 -- Each input (block identity, slot) supplies exactly one output index in a run.

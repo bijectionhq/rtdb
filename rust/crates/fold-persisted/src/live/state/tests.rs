@@ -218,6 +218,21 @@ fn block_relayout_remaps_redaction_tags_without_reordering_nested_values() {
     ).unwrap();
     let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
     assert_eq!(bytes(output.as_record_batch()), bytes(expected.as_record_batch()));
+
+    // Split through the redaction arm, drop the input batches and gather
+    // again across the new leaf boundary in original occurrence order.
+    let mut rebuilt = LiveTable::new(table.table().clone(), TrieConfig::default());
+    for leaf in order.chunks(2) {
+        let batch = IndexBatch::from_funded(pages.copy(leaf).unwrap(), &memory).unwrap();
+        rebuilt = rebuilt.append(&TableWrite::new(table.column_types().clone(), Some(batch)), Timestamp(1)).unwrap();
+    }
+    drop(pages);
+    drop(table);
+    let joined = rebuilt.block_pages(&memory).unwrap().copy(&[3, 2, 4, 0, 1]).unwrap();
+    let original = rtdb_format::batch::copy_compaction_batch(
+        &events, Some(rebuilt.column_types().clone()), None, false, true, None, &memory,
+    ).unwrap();
+    assert_eq!(joined.as_record_batch(), original.as_record_batch());
 }
 
 

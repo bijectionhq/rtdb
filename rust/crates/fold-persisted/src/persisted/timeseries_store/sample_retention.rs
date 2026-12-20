@@ -97,20 +97,28 @@ impl InstantSeriesManifest {
         use rtdb_typed::instant::Op;
         let selected = |sample: &Sample| !sample.units.is_disjoint(units) && !sample.is_erased(&closed);
         let mut found = Vec::new();
-        let mut blocks = BTreeMap::new();
         for (key, store) in &self.series {
             for (index, block) in store.blocks().iter().enumerate() {
                 admission.charge(store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes)?;
                 for (origin, sample) in block.versioned_samples()?.into_iter().filter(|(_, row)| selected(row)) {
                     admission.charge(2 * (128 + key.place.len() + key.series_id.len()) as u64)?;
-                    let address = (origin, key.clone(), sample.at_micros);
-                    if blocks.insert(address, found.len()).is_some() {
-                        return Err(invalid("Duplicate retained series start at one version"));
-                    }
                     found.push((origin, key.clone(), 0, sample));
                 }
             }
         }
+        // The judge emits held copies in capture order. A run sorts by
+        // valid time across commits, so recover occurrence order first.
+        type Held = (Version, InstantSeriesKey, u64, Sample);
+        fn address(row: &Held) -> (&InstantSeriesKey, Version, i64) {
+            (&row.1, row.0, row.3.at_micros)
+        }
+        let compare = |a: &Held, b: &Held| address(a).cmp(&address(b));
+        found.sort_unstable_by(compare);
+        if found.windows(2).any(|pair| compare(&pair[0], &pair[1]).is_eq()) {
+            return Err(invalid("Duplicate retained series start at one version"));
+        }
+        let block_count = found.len();
+        let mut matched = vec![false; block_count];
         // Only the last Put of a surviving start is represented by its
         // block. Earlier identical Puts still have distinct edit identities.
         for (&version, edits) in &self.events {
@@ -121,7 +129,11 @@ impl InstantSeriesManifest {
                     + sample.value.len() + sample.label.len(), |sum, unit| sum.saturating_add(64 + unit.len()));
                 admission.charge(bytes as u64)?;
                 let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-                if let Some(index) = blocks.remove(&(version, key.clone(), sample.at_micros)) {
+                let target = (&key, version, sample.at_micros);
+                if let Ok(index) = found[..block_count].binary_search_by(|row| address(row).cmp(&target))
+                    && !matched[index]
+                {
+                    matched[index] = true;
                     if &found[index].3 != sample {
                         return Err(invalid("Retained series event disagrees with its block"));
                     }
@@ -337,6 +349,101 @@ mod tests {
         let mut corrupt = history;
         corrupt.series.values_mut().next().unwrap().blocks[0].row_count += 1;
         assert!(corrupt.retained_samples(&units, |_| false, &mut admission).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_run_splits_keep_capture_order_and_guard_dependencies() -> Result<()> {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect}, judge::held_copy, query::{Query, Shape},
+            read::series::Purpose, submit::{Hold, HoldAt}, workspace::Workspace,
+        };
+        use rtdb_value::{coord::DatabaseId, labels::RowAccess};
+
+        let first = put(20, 1);
+        let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
+        let tx = |v, edits| InstantSeriesDelta::Transaction {
+            version: Version(v), registrations: vec![key.table.clone()], edits, closed_units: Default::default(),
+        };
+        let source = InstantSeriesManifest::replay(&[
+            tx(1, vec![first.clone(), put(40, 2)]),
+            tx(2, vec![put(-10, 3)]),
+            tx(3, vec![first.clone(), first.clone(), put(30, 4)]),
+            tx(4, vec![Edit { op: Op::Point(40), ..first.clone() }, put(5, 5)]),
+        ])?;
+        let capture = |image: &InstantSeriesManifest| -> Result<_> {
+            let units = [vec![99; 8]].into();
+            let mut admission = rtdb_catalog::Admission::read(&MemoryBudget::new(1 << 20))?;
+            let hold = Hold { id: vec![4], at: HoldAt::Source };
+            let mut copies = Vec::new();
+            for (origin, series, ordinal, row) in image.retained_samples(&units, |_| false, &mut admission)? {
+                let item = row.hold_version(&first.table, &series.place, &series.series_id,
+                    origin.0, ordinal, DatabaseId([7; 16]), None).unwrap();
+                let copy = held_copy(&hold, &item.source, item.source.row.as_ref().unwrap(), &units, Some(item.database));
+                copies.push((origin.0, row.at_micros, ordinal, copy));
+            }
+            Ok(copies)
+        };
+        let expected = capture(&source)?;
+        assert_eq!(expected.iter().map(|(v, t, n, _)| (*v, *t, *n)).collect::<Vec<_>>(),
+            [(1, 20, 0), (1, 40, 0), (2, -10, 0), (3, 20, 0), (3, 30, 0), (4, 5, 0), (3, 20, 1)]);
+        assert_ne!(expected[0].3.id, expected[3].3.id);
+        assert_ne!(expected[3].3.id, expected[6].3.id);
+        let query = Query {
+            predicate: Predicate { table: first.table.clone(), places: [vec![1]].into(), families: Default::default(),
+                valid: ValidSelect::All, filter: None },
+            shape: Shape::InstantSeries { ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let read = |image: &InstantSeriesManifest, at, purpose| image.select_samples(
+            &query, Version(at), Timestamp(5), RowAccess::All, None, |_| false, &mut Workspace::unlimited(), purpose);
+        let mut packed = source.clone();
+        for floor in [2, 3, 3] {
+            packed.compact_through(Version(floor))?;
+            packed = InstantSeriesManifest::decode_standalone(&packed.encode_standalone()?)?;
+            packed.require_history(Version(4), floor, std::iter::empty())?;
+            assert_eq!(capture(&packed)?, expected);
+            for at in floor..=4 {
+                let issued = read(&source, at, Purpose::Record)?;
+                assert_eq!(read(&packed, at, Purpose::Record)?, issued);
+                let replay = read(&packed, at, Purpose::Replay)?;
+                assert_eq!(replay.digest, issued.digest);
+                assert_eq!(replay.erasure, issued.erasure);
+            }
+        }
+        let blocks = packed.series[&key].blocks();
+        assert_eq!(blocks.len(), 3);
+        assert!(blocks[0].retractions.base().contains(1));
+        assert!(blocks[0].retractions.is_retracted_at(2, Version(4)));
+        let mut weaker = source.through(Version(2))?;
+        weaker.apply_delta(&tx(3, vec![first.clone(), put(30, 4)]))?;
+        weaker.apply_delta(&tx(4, vec![Edit { op: Op::Point(40), ..first.clone() }, put(5, 5)]))?;
+        weaker.compact_through(Version(3))?;
+        weaker.require_history(Version(4), 3, std::iter::empty())?;
+        assert_eq!(read(&weaker, 4, Purpose::Record)?, read(&packed, 4, Purpose::Record)?);
+        assert_ne!(capture(&weaker)?, expected);
+
+        let late = tx(5, vec![put(20, 6), put(-20, 7)]);
+        let mut reference = source.through(Version(3))?;
+        let mut child = packed.through(Version(3))?;
+        let closed = [UnitDigest::of(&[6; 8])].into();
+        reference.apply_delta(&late)?;
+        child.apply_delta(&late)?;
+        child.compact_through(Version(5))?;
+        let mut clean = child.rewrite_excluding(&closed)?;
+        clean.compact_through(Version(5))?;
+        let clean = InstantSeriesManifest::decode_standalone(&clean.encode_standalone()?)?;
+        clean.require_history(Version(5), 5, std::iter::empty())?;
+        assert_eq!(clean.events[&Version(5)][0].1.op, Op::Point(20));
+        let live = clean.live_samples(&key, Version(5), |_| false)?;
+        assert!(!live.contains_key(&20));
+        assert_eq!(live[&40].0, Version(1));
+        assert_eq!(live[&-20].0, Version(5));
+        let mut reference = reference.rewrite_excluding(&closed)?;
+        reference.events.retain(|v, _| *v >= Version(5));
+        assert_eq!(capture(&clean)?, capture(&reference)?);
+        assert_eq!(read(&clean, 5, Purpose::Replay)?.digest, read(&reference, 5, Purpose::Record)?.digest);
         Ok(())
     }
 

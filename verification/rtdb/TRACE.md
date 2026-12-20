@@ -786,6 +786,13 @@ It uses the transaction reducer, a birth version, floor bits and cut-stamped ret
 `Packed.missing_creation` distinguishes an omitted slot or unjustified mask from simultaneous omission of both sources.
 `Packed.reopened_future` consumes the successful comparison with the ordered commit fold.
 It shares the guarded projection with `Packed.repacked_future`, which applies `Logkeeper.Catalog.Factors.future_guarded` to ordered corrections and exact-cut probes at a fixed floor and restore history.
+`Packed.split_capture` compares the decoded halves with the original selected occurrences under the unique series/version/start address enforced by `retained_samples`.
+`Packed.Replacement.exact` carries both visibility and masked creations across arbitrary interleavings of correction, settlement, purge and restore.
+`Packed.Replacement.residual` uses Logkeeper's guarded residual after every ordered prefix, and `redeemed` separately requires the loaded body and both fence observations.
+`sealed_hold_distinguishes` rules out replacing hold history by the visible inventory.
+`repeated_run_splits_keep_capture_order_and_guard_dependencies` compares held copies, retained feed ordinals, native recording and replay.
+`block_relayout_remaps_redaction_tags_without_reordering_nested_values` splits and regathers actual Arrow pages after releasing the input table.
+Run allocation, typed body encoding, guard issuance, complete selected roots and collector scheduling remain external to these slot laws.
 The projected answer preserves explicit cut refusal, successful vacancy and unavailable out-of-order paths separately.
 `Packed.same_grant` separates joint admission from joint resource refusal at fixed complete workspace peaks.
 An authentic complete root and suffix, distinct starts within a run, faithful native byte codec and bitmap projections, common policy, clock and page binding remain premises.

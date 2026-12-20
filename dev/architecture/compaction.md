@@ -127,6 +127,14 @@ On the attached writer, `simulated_instants` submits two interleaved batches thr
 `simulated_pack_through` requests an exact floor, refuses a clamp and reports the registered root after local maintenance.
 Only the applied manifest counts and `simulated_instant_rows` after opening that database can evidence the physical reduction and the surviving committed origins.
 The correction retains the bytes at 20 while changing its position, so restore must recover the earlier position as well as remove 50.
+`InstantSeriesManifest::retained_samples` sorts selected block images by series, original version and signed start before matching the feed.
+A sorted prefix and one match flag per image replace the second address tree.
+Reverse edit traversal consumes the last matching Put once and preserves earlier equal Puts with their edit ordinals.
+This matters because family capture and the typed erase judge preserve encounter order when emitting held copies.
+For example, packing starts 20 and 40 from one commit with −10 from the next reverses their physical order.
+Masking 20 at a later commit removes it from the read but leaves its earlier image available to the hold.
+Closure removes the body and keeps the negative edit.
+Neither equivalent replay nor a successful capture authorizes a retired witness or settles a disposal obligation.
 Witness generation is sampled separately from the head.
 `simulated_purge_answers` selects every ephemeral body for the database and reports the observed fence after the walk.
 This is simulated custody loss, independent of logical erasure and payload disposal.

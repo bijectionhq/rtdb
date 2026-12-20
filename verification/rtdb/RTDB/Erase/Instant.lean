@@ -1,5 +1,6 @@
 import RTDB.Transaction.Instant
 import RTDB.Read.Instant
+import RTDB.Read.WitnessCustody
 
 /-!
 For one series and one instant, a slot is a row of a transaction block together
@@ -246,25 +247,26 @@ def rewind (cap : Nat) (ss : List (Slot α)) : List (Slot α) :=
   (ss.filter (fun s => decide (s.born ≤ cap))).map fun s =>
     { s with bits := s.bits.filter (fun v => decide (v ≤ cap)) }
 
-theorem rewind_scan (cap cut : Nat) (later : cap ≤ cut) (ss : List (Slot α)) :
-    scan cut (rewind cap ss) = scan cap ss := by
+theorem rewind_scan_min (cap cut : Nat) (ss : List (Slot α)) :
+    scan cut (rewind cap ss) = scan (min cap cut) ss := by
   induction ss with
   | nil => rfl
   | cons s ss ih =>
-    by_cases kept : s.born ≤ cap
-    · have bits : ((s.bits.filter (fun v => decide (v ≤ cap))).any (fun v => decide (v ≤ cut))) =
-          s.bits.any (fun v => decide (v ≤ cap)) := by
-        apply Bool.eq_iff_iff.mpr
-        simp only [List.any_eq_true, List.mem_filter, decide_eq_true_eq]
-        constructor
-        · rintro ⟨v, ⟨mem, le⟩, _⟩
-          exact ⟨v, mem, le⟩
-        · rintro ⟨v, mem, le⟩
-          exact ⟨v, ⟨mem, le⟩, Nat.le_trans le later⟩
-      unfold rewind at ih ⊢
-      simp [kept, Nat.le_trans kept later, scan, Slot.openAt, bits, ih]
-    · unfold rewind at ih ⊢
-      simp [kept, scan, Slot.openAt, ih]
+    have bits : ((s.bits.filter (fun v => decide (v ≤ cap))).any (fun v => decide (v ≤ cut))) =
+        s.bits.any (fun v => decide (v ≤ min cap cut)) := by
+      apply Bool.eq_iff_iff.mpr
+      simp only [List.any_eq_true, List.mem_filter, decide_eq_true_eq, Nat.le_min]
+      constructor
+      · rintro ⟨v, ⟨mem, le⟩, h⟩
+        exact ⟨v, mem, le, h⟩
+      · rintro ⟨v, mem, le, h⟩
+        exact ⟨v, ⟨mem, le⟩, h⟩
+    unfold rewind at ih ⊢
+    by_cases kept : s.born ≤ cap <;> simp [kept, scan, Slot.openAt, bits, Nat.le_min, ih]
+
+theorem rewind_scan (cap cut : Nat) (later : cap ≤ cut) (ss : List (Slot α)) :
+    scan cut (rewind cap ss) = scan cap ss := by
+  rw [rewind_scan_min, Nat.min_eq_left later]
 
 /-- The mask columns are the projections of base and versioned bitmaps at each
 output slot. Join independently emitted columns in their persisted order. -/
@@ -325,6 +327,55 @@ theorem ordered_reload (input : List (Slot (Nat × Native α))) (keep : Nat × N
     simp only [startLE, Bool.or_eq_true, decide_eq_true_eq]
     omega
   exact (List.pairwise_mergeSort trans total survivors).imp (fun h => of_decide_eq_true h)
+
+/-- Hold order within one series, independent of the run or its slot number. -/
+def captureLE (a b : Nat × Native α) : Bool :=
+  decide (a.1 < b.1 ∨ (a.1 = b.1 ∧ a.2.1 ≤ b.2.1))
+
+def captureRun (keep : Nat × Native α → Bool) (input : List (Slot (Nat × Native α))) :=
+  let run := (input.filter fun s => keep s.row).mergeSort startLE
+  (joinSlots run (sampleColumns run)).map Slot.row
+
+/-- Split anywhere in the input, including before a repeated start. Decode
+each run in valid-time order, then recover the same occurrence sequence
+as a capture directly from the unsplit input. A selected address must
+identify one image. Equal payloads at distinct positions need no tie rule. -/
+theorem split_capture (input : List (Slot (Nat × Native α))) (n : Nat)
+    (keep : Nat × Native α → Bool)
+    (unique : ∀ a ∈ input.map Slot.row, ∀ b ∈ input.map Slot.row,
+      a.1 = b.1 → a.2.1 = b.2.1 → a = b) :
+    (captureRun keep (input.take n) ++ captureRun keep (input.drop n)).mergeSort captureLE =
+      ((input.filter fun s => keep s.row).map Slot.row).mergeSort captureLE := by
+  let left := captureRun keep (input.take n) ++ captureRun keep (input.drop n)
+  let right := (input.filter fun s => keep s.row).map Slot.row
+  have perm : left.Perm right := by
+    have parts := ((ordered_reload (input.take n) keep).1.map Slot.row).append
+      ((ordered_reload (input.drop n) keep).1.map Slot.row)
+    change left.Perm (((input.take n).filter fun s => keep s.row).map Slot.row ++
+      ((input.drop n).filter fun s => keep s.row).map Slot.row) at parts
+    rw [← List.map_append, ← List.filter_append, List.take_append_drop] at parts
+    exact parts
+  have sorted : (left.mergeSort captureLE).Perm (right.mergeSort captureLE) :=
+    (List.mergeSort_perm _ _).trans (perm.trans (List.mergeSort_perm _ _).symm)
+  have member (x : Nat × Native α) (h : x ∈ right.mergeSort captureLE) :
+      x ∈ input.map Slot.row := by
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp (List.mem_mergeSort.mp h)
+    exact List.mem_map.mpr ⟨s, (List.mem_filter.mp hs).1, rfl⟩
+  have trans (a b c : Nat × Native α) (ab : captureLE a b = true) (bc : captureLE b c = true) :
+      captureLE a c = true := by
+    simp only [captureLE, decide_eq_true_eq] at ab bc ⊢
+    omega
+  have total (a b : Nat × Native α) : (captureLE a b || captureLE b a) = true := by
+    simp only [captureLE, Bool.or_eq_true, decide_eq_true_eq]
+    omega
+  apply List.Perm.eq_of_pairwise (le := fun a b => captureLE a b = true)
+  · intro a b ha hb ab ba
+    apply unique a (member a (sorted.mem_iff.mp ha)) b (member b hb)
+    all_goals simp only [captureLE, decide_eq_true_eq] at ab ba
+    all_goals omega
+  · exact List.pairwise_mergeSort trans total left
+  · exact List.pairwise_mergeSort trans total right
+  · exact sorted
 
 def image (floor : Nat) (upper : Nat → Nat) (keep : Nat × α → Bool)
     (ss : List (Slot α)) : List (Slot (Nat × α)) :=
@@ -608,6 +659,129 @@ theorem inventory_scan (floor cut : Nat) (kept : floor ≤ cut) (ss : List (Slot
     | cons s rest ih =>
       cases h : s.base <;> simp [h, scan, Slot.openAt, Nat.max_le, kept, firstBits_exact, ih]
   exact (visible (ss.map (seal floor))).trans (seal_scan floor cut kept ss)
+
+/-- Per signed start the chain is newest first. A capture sees masked
+creations too, in reverse chain order, up to the selected root. -/
+def retainedRows (cut : Nat) : List (Slot α) → List α
+  | [] => []
+  | s :: ss => if s.born ≤ cut then s.row :: retainedRows cut ss else retainedRows cut ss
+
+private theorem retained_retract (cut v : Nat) (ss : List (Slot α)) :
+    retainedRows cut (ss.map (retract v)) = retainedRows cut ss := by
+  induction ss with
+  | nil => rfl
+  | cons s rest ih => simp [retainedRows, retract, ih]
+
+private theorem retained_filter (cut : Nat) (keep : α → Bool) (ss : List (Slot α)) :
+    retainedRows cut (ss.filter fun s => keep s.row) = (retainedRows cut ss).filter keep := by
+  induction ss with
+  | nil => rfl
+  | cons s rest ih =>
+    cases h : keep s.row <;> by_cases b : s.born ≤ cut <;> simp [h, b, retainedRows, ih]
+
+private theorem retained_rewind (cap cut : Nat) (ss : List (Slot α)) :
+    retainedRows cut (rewind cap ss) = retainedRows (min cap cut) ss := by
+  induction ss with
+  | nil => rfl
+  | cons s rest ih =>
+    unfold rewind at ih ⊢
+    by_cases h : s.born ≤ cap <;> simp [retainedRows, h, Nat.le_min, ih]
+
+/-- At one start a collision splits the run before the second occurrence.
+Run boundaries can therefore move the physical upper but cannot interchange
+two creations at this start. The reference never packs or clips masks. -/
+inductive Replacement (t : Int) : Nat → List (Slot (Nat × α)) → List (Slot (Nat × α)) → Prop
+  | empty : Replacement t 0 [] []
+  | edit {f p r} (prior : Replacement t f p r) (e : Commit α) :
+      Replacement t f (correction t p e) (correction t r e)
+  | settle {f p r} (prior : Replacement t f p r) (floor : Nat) (raised : f ≤ floor)
+      (upper : Nat → Nat) :
+      Replacement t floor (reload (p.map fun s =>
+        repack floor upper { s with bits := firstBits s.bits })) r
+  | purge {f p r} (prior : Replacement t f p r) (keep : Nat × α → Bool) :
+      Replacement t f (reload (p.filter fun s => keep s.row)) (r.filter fun s => keep s.row)
+  | restore {f p r} (prior : Replacement t f p r) (cap : Nat) (kept : f ≤ cap) :
+      Replacement t f (rewind cap p) (rewind cap r)
+
+theorem Replacement.exact {t : Int} {floor : Nat} {p r : List (Slot (Nat × α))}
+    (history : Replacement t floor p r) (cut : Nat) (kept : floor ≤ cut) :
+    scan cut p = scan cut r ∧ retainedRows cut p = retainedRows cut r := by
+  induction history generalizing cut with
+  | empty => exact ⟨rfl, rfl⟩
+  | @edit f p r prior e ih =>
+    obtain ⟨live, held⟩ := ih cut kept
+    constructor
+    · unfold correction
+      rw [persist_scan, persist_scan, live]
+    · unfold correction
+      rcases h : delta t e with _ | (_ | row) <;>
+        simp [persist, retainedRows, retained_retract, held]
+  | @settle f p r prior floor raised upper ih =>
+    rw [reload_slots]
+    let emit := fun s : Slot (Nat × α) => repack floor upper { s with bits := firstBits s.bits }
+    have unchanged (ss : List (Slot (Nat × α))) :
+        scan cut (ss.map emit) = scan cut ss ∧ retainedRows cut (ss.map emit) = retainedRows cut ss := by
+      induction ss with
+      | nil => exact ⟨rfl, rfl⟩
+      | cons s rest tail =>
+        have bound : min floor (upper s.born) ≤ cut := by omega
+        have visible : (emit s).openAt cut = s.openAt cut := by
+          unfold emit repack
+          rw [seal_exact floor cut kept]
+          simp [Slot.openAt, Nat.max_le, bound, firstBits_exact]
+        constructor
+        · have row : (emit s).row = s.row := rfl
+          rw [List.map_cons, scan, scan, visible, tail.1, row]
+        · simp only [List.map_cons, retainedRows, tail.2]
+          simp [emit, repack, seal, Nat.max_le, bound]
+    obtain ⟨live, held⟩ := ih cut (Nat.le_trans raised kept)
+    exact ⟨(unchanged p).1.trans live, (unchanged p).2.trans held⟩
+  | purge prior keep ih =>
+    obtain ⟨live, held⟩ := ih cut kept
+    rw [reload_slots, rewrite_scan, rewrite_scan, retained_filter, retained_filter, live, held]
+    exact ⟨rfl, rfl⟩
+  | restore prior cap allowed ih =>
+    rw [rewind_scan_min, rewind_scan_min, retained_rewind, retained_rewind]
+    exact ih _ (Nat.le_min.mpr ⟨allowed, kept⟩)
+
+/-- After *any* successful ordered prefix, another correction or a retry
+at any cut can still be tested. The guard includes order, even for an
+unavailable probe. No permission to release captured bodies follows. -/
+theorem Replacement.residual {t : Int} {floor : Nat} {p r : List (Slot (Nat × α))}
+    (history : Replacement t floor p r) (head : Nat) (holes : List (Nat × Nat))
+    (path : List (Commit α)) :
+    let ok := fun (s : Nat × List (Slot (Nat × α))) (e : Commit α) => s.1 < e.version
+    let applyEdit := fun (s : Nat × List (Slot (Nat × α))) (e : Commit α) =>
+      (e.version, correction t s.2 e)
+    Logkeeper.Fold.guarded ok applyEdit (head, r) path →
+      Logkeeper.Fold.guarded ok applyEdit (head, p) path ∧
+        let a := path.foldl applyEdit (head, r)
+        let b := path.foldl applyEdit (head, p)
+        continuations t floor holes a.1 a.2 = continuations t floor holes b.1 b.2 := by
+  intro ok applyEdit legal
+  have same := same_future t head floor holes r p (fun cut h => (history.exact cut h).1.symm)
+  exact Logkeeper.Catalog.Factors.guarded_residual ok applyEdit
+    (fun s cut => some (if admitted s.1 floor cut holes then some (scan cut s.2) else none))
+    same legal
+
+/-- A materialized answer is a separate obligation from replay. The body
+must still open at its original fence, even for an identical replay. -/
+theorem Replacement.redeemed [DecidableEq α] {t : Int} {floor : Nat} {p r : List (Slot (Nat × α))}
+    (history : Replacement t floor p r) (cut : Nat) (kept : floor ≤ cut)
+    (before after expiryFloor : Nat) (loaded : Option (List (Nat × α))) :
+    RTDB.Read.WitnessCustody.redeem (scan cut r) before after expiryFloor cut loaded =
+        some (scan cut p) ↔
+      before = after ∧ expiryFloor ≤ cut ∧ loaded = some (scan cut r) := by
+  rw [(history.exact cut kept).1, RTDB.Read.WitnessCustody.redeem_exact]
+
+theorem sealed_hold_distinguishes :
+    let old := correction 20 [] (⟨1, [.put 20 7]⟩ : Commit Nat)
+    let replaced := correction 20 old ⟨2, [.put 20 7]⟩
+    let packed := replaced.map (repack 2 (fun _ => 2))
+    let weak := inventory 2 packed
+    scan 2 packed = scan 2 weak ∧
+      retainedRows 2 packed = [(2, 7), (1, 7)] ∧ retainedRows 2 weak = [(2, 7)] := by
+  decide
 
 /-- The selected pre-floor base is trusted. The ordered retained edits,
 including point redactions, supply the required new starts and displacements. -/
