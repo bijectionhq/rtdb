@@ -629,32 +629,6 @@ fn epoch_mismatch_status(head: proto::Cut) -> Status {
     )
 }
 
-/// Checks a read's body epoch expectation against the persisted structural epochs in force at the cut its first page
-/// answers at, as `epochs`, the head that answered it, knows them: commits made since cannot retire that cut. An older
-/// cut that head's bounded history no longer reaches refuses a checked expectation `CutRetired`, and answers one that
-/// only observes without epochs. A hit carries the epochs of every
-/// entry on the page (none for an observe-only entry of a domain the cut does not declare, and no erasure epoch on a
-/// database with ancestors), a checked entry of an undeclared domain refuses the read Unsupported, and a miss refuses
-/// it EpochMismatch, both before any page is released.
-fn check_read_epochs(
-    epochs: Option<&rtdb_tx::adapter::StructuralEpochView>, expected: &rtdb_tx::adapter::EpochExpectation,
-    first: &mut proto::ReadReply,
-) -> Result<(), Status> {
-    let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome else { return Ok(()) };
-    let version = rtdb_value::coord::Version(page.cut.as_ref().map_or(0, |cut| cut.position));
-    let epochs = epochs.ok_or_else(|| internal_status("A committed read keeps its head's epochs", RefusalEffect::NotApplied))?;
-    let observed = match epochs.check_at(version, expected) {
-        Ok(observed) => observed,
-        Err(rtdb_tx::adapter::EpochRefusal::Refused(refusal)) => return Err(pre(refusal)),
-        Err(rtdb_tx::adapter::EpochRefusal::Mismatch(mismatch)) => return Err(status_from_refusal(
-            proto::Refusal::new(crate::protocol::epochs::mismatch_reason(expected, &mismatch), RefusalEffect::NotApplied),
-            "The structural epochs at the read's cut differ from its expectation",
-        )),
-    };
-    page.epochs = observed.map(|observed| crate::protocol::epochs::epochs_to_wire(expected, &observed));
-    Ok(())
-}
-
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
 fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
     let mut request = Request::new(message);
@@ -1313,7 +1287,6 @@ impl DataService {
             request.wait = request.wait.min(remaining);
         }
         request.work = report.clone();
-        let structural = request.epochs.take();
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let speculative = request.at == ReadAt::Speculative;
         // Only observation may follow the authenticated writer certificate.
@@ -1377,31 +1350,58 @@ impl DataService {
         };
         let reading = Arc::new(reading);
         let release = Arc::clone(&reading);
+        let epoch_status = Arc::new(Mutex::new(None::<Status>));
+        let published_epoch_status = Arc::clone(&epoch_status);
         let mut replies = Box::pin(verbs::read(
             bound,
             move |request| async move {
-                let read = reading.checked_read(request).await?;
-                let (epoch, epochs) = (read.head_epoch, read.epochs);
+                let read = match reading.checked_read_outcome(request).await {
+                    Ok(read) => read,
+                    Err(super::adapter::CheckedReadFailure::Reason(reason)) => return Err(reason),
+                    Err(super::adapter::CheckedReadFailure::EpochMismatch(mismatch)) => {
+                        *published_epoch_status.lock().unwrap() = Some(status_from_refusal(
+                            proto::Refusal::new(Reason::EpochMismatch(mismatch.clone()), RefusalEffect::NotApplied),
+                            "The structural epochs at the read's cut differ from its expectation",
+                        ));
+                        return Err(Reason::EpochMismatch(mismatch));
+                    }
+                    Err(super::adapter::CheckedReadFailure::EpochRefused { cut, refusal }) => {
+                        let status = if refusal.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired)) {
+                            status_from_refusal(
+                                proto::Refusal::new(
+                                    Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) }),
+                                    RefusalEffect::NotApplied,
+                                ),
+                                refusal.message.unwrap_or_else(|| "The structural epoch history no longer reaches back to this cut".into()),
+                            )
+                        } else {
+                            pre(refusal)
+                        };
+                        *published_epoch_status.lock().unwrap() = Some(status);
+                        return Err(Reason::Unavailable(proto::Empty {}));
+                    }
+                };
+                let epoch = read.head_epoch;
                 let view = read.delivery;
                 // Only a page that passed its final scope check publishes the view that fences its delivery.
                 let chunks = read.chunks.inspect(move |page| {
                     if page.is_ok() {
-                        *published_delivery.lock().unwrap() = Some((Arc::clone(&view), epoch, epochs.clone()));
+                        *published_delivery.lock().unwrap() = Some((Arc::clone(&view), epoch));
                     }
                 });
                 Ok(Box::pin(chunks) as ReadStream)
             },
             request,
         )?);
-        let mut first = next_until(&admitted, self.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await?
+        let first = next_until(&admitted, self.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await?
             .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
-        let (first_view, epoch, epochs) = match delivery.lock().unwrap().take() {
-            Some((view, epoch, epochs)) => (Some(view), epoch, epochs),
-            None => (None, None, None),
-        };
-        if let Some(expected) = &structural {
-            check_read_epochs(epochs.as_ref(), expected, &mut first)?;
+        if let Some(status) = epoch_status.lock().unwrap().take() {
+            return Err(status);
         }
+        let (first_view, epoch) = match delivery.lock().unwrap().take() {
+            Some((view, epoch)) => (Some(view), epoch),
+            None => (None, None),
+        };
         let (cutoff, first_grant) = match &first_view {
             Some(view) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
@@ -1464,7 +1464,7 @@ impl DataService {
             yield first;
             while let Some(reply) = next_until(&admitted, service.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                 service.check_replica_delivery(&admitted, &database).await?;
-                let view = delivery.lock().unwrap().take().map(|(view, _, _)| view);
+                let view = delivery.lock().unwrap().take().map(|(view, _)| view);
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
                     let authority = read_release(&admitted, &release).await?;
@@ -3416,11 +3416,14 @@ mod tests {
         // A guessed expectation learns the intrinsic epochs in one round trip, naming exactly the entry that differed.
         let learned = refused(client.read(read(None, expect(Some(u64::MAX), &[]))).await.err().unwrap());
         assert_eq!(learned.changed, Some(proto::EpochMask { catalog: true, erasure: false, domains: vec![] }));
+        assert_eq!(learned.cut.as_ref().map(|cut| cut.database_id.as_ref()), Some(db_id.0.as_slice()));
+        assert!(!learned.history_truncated);
         let base = learned.observed.unwrap();
 
         // No table declares `grants` yet: observing it answers no epoch, and expecting one is refused Unsupported; neither
         // answers a default epoch.
         let observed = first_page(client.read(read(None, expect(None, &[(alice, None)]))).await.unwrap()).await;
+        assert_eq!(learned.cut, observed.cut);
         assert_eq!(observed.epochs.unwrap().domains[0].epoch, None);
         let undeclared = client.read(read(None, expect(None, &[(alice, Some(0))]))).await.err().unwrap();
         assert_eq!(undeclared.code(), tonic::Code::Unimplemented);
@@ -3452,10 +3455,12 @@ mod tests {
             other => panic!("the put applies, got {other:?}"),
         };
 
-        // A stale read is refused with the observed epochs and exactly alice's entry as changed.
+        // A stale read is refused with the observed epochs, its evaluated cut, and exactly alice's entry as changed.
         let stale = refused(client.read(read(None, current.clone())).await.err().unwrap());
         assert_eq!(stale.changed, Some(proto::EpochMask { catalog: false, erasure: false, domains: vec![0] }));
         assert_eq!(stale.expected.as_ref(), Some(&current));
+        assert_eq!(stale.cut, applied.cut);
+        assert!(!stale.history_truncated);
         let after = stale.observed.unwrap();
         assert_eq!(after.domains[0].epoch, Some(2));
 
@@ -3493,6 +3498,284 @@ mod tests {
         assert!(matches!(refusal.reason, Some(proto::refusal::Reason::CutRetired(_))), "{refusal:?}");
         let observing = first_page(client.read(read(Some(answered), expect(None, &[(alice, None)]))).await.unwrap()).await;
         assert_eq!((observing.cut.unwrap().position, observing.epochs), (answered, None));
+        let truncated_mismatch = refused(client.read(read(None, expect(None, &[(alice, Some(2))]))).await.err().unwrap());
+        assert!(truncated_mismatch.history_truncated);
+        assert!(truncated_mismatch.cut.as_ref().is_some_and(|cut| cut.position > answered));
+        drop(seat);
+    }
+
+    #[tokio::test]
+    async fn a_read_epoch_mismatch_short_circuits_before_query_scan_and_page_io() {
+        use std::{
+            collections::BTreeMap,
+            convert::Infallible,
+            future::Future,
+            net::SocketAddr,
+            pin::Pin,
+            task::{Context, Poll},
+        };
+        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
+        use rtdb_cell::seat::Seat;
+        use rtdb_cell_due::due_store::DueStore;
+        use rtdb_database::{
+            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
+            serving::{AttachmentAccess, CommittedReadOutcome, HostedDatabase, ServingAttachment},
+        };
+        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
+        use rtdb_typed::{
+            filter::Predicate,
+            model::{TableDef, TableName},
+            query::{Projection, Query, Shape},
+            submit::{Mutation, PutRow, Submit},
+        };
+        use rtdb_value::{coord::LogId, timestamp::Timestamp};
+        use tokio_util::sync::CancellationToken;
+        use tonic::body::Body;
+        use tower::Service;
+        use uuid::Uuid;
+        use crate::cell::test_support::hosted_cell::HostedCell;
+
+        struct OneAttachment {
+            name: String,
+            generation: Arc<AttachmentGeneration>,
+            placed: HostedDatabase,
+            cancellation: CancellationToken,
+        }
+        impl LocalAttachment for OneAttachment {
+            fn name(&self) -> &str { &self.name }
+            fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
+            fn cancel(&self) { self.cancellation.cancel(); }
+        }
+        impl ServingAttachment for OneAttachment {
+            fn placed(&self) -> &HostedDatabase { &self.placed }
+        }
+
+        #[derive(Clone)]
+        struct LocalGrpcChannel {
+            router: GrpcPathRouter,
+        }
+        impl Service<http::Request<Body>> for LocalGrpcChannel {
+            type Response = http::Response<Body>;
+            type Error = Infallible;
+            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+            fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
+            }
+
+            fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
+                let mut origin = RequestOrigin::default();
+                origin.remote = Some(SocketAddr::from(([127, 0, 0, 1], 9)));
+                req.extensions_mut().insert(origin);
+                req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+                self.router.call(req)
+            }
+        }
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+        let registers = DueStore::in_memory();
+        let db_id = DatabaseId([43u8; 16]);
+        let db_uuid = Uuid::from_bytes(db_id.0);
+        cell.create(db_uuid).await;
+        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+        }));
+        let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
+        let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            .with_attachment_access(AttachmentAccess::Open);
+        let direct = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            .with_attachment_access(AttachmentAccess::Open);
+
+        let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        catalog
+            .insert_open(Arc::new(OneAttachment {
+                name: "orders".into(),
+                generation,
+                placed,
+                cancellation: CancellationToken::new(),
+            }))
+            .unwrap();
+
+        let service = DataService::new(
+            catalog,
+            rtdb_effects::system::monotonic(),
+            rtdb_effects::system::wall(),
+            DataRoutes::Catalog,
+            None,
+        );
+        let authenticator = Authenticator::open(
+            AuthConfig::UserList {
+                users: BTreeMap::new(),
+                rules: vec![MethodRule::any(Method::Trust)],
+                grants: [(
+                    "rtdb".to_owned(),
+                    [("orders".to_owned(), PolicyGrant::rights(RightSet::DATABASE_ALL))].into(),
+                )]
+                .into(),
+            },
+            Arc::clone(&cell.memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+        let admission = AdmissionLayer::new(
+            authenticator,
+            None,
+            &cell.memory,
+            rtdb_effects::system::wall(),
+            CancellationToken::new(),
+            16,
+        );
+        let mut router = GrpcPathRouter::default();
+        router.register_admitted(admission.admit(service));
+        let mut client = DataClient::new(LocalGrpcChannel { router });
+
+        const PLACE: &[u8] = b"p";
+        let grants_table = TableName::new("app", "grants").unwrap();
+        let missing_table = TableName::new("app", "never_opened").unwrap();
+        let submit = |retry: u8, ops: Vec<Mutation>| Submit {
+            fence_lineage: None,
+            database_id: LogId::of(db_id).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
+            guards: vec![],
+            ops,
+            alternative: None,
+            within: None,
+        };
+        let body = |submit: &Submit| {
+            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, proto::SealKind::Covering, None).unwrap()
+        };
+        async fn submitted(client: &mut DataClient<LocalGrpcChannel>, body: SubmitRequest) -> proto::Applied {
+            let replies = client.submit(Request::new(futures::stream::once(std::future::ready(body)))).await.unwrap();
+            let mut replies = replies.into_inner();
+            let mut last = None;
+            while let Some(reply) = replies.message().await.unwrap() {
+                if !matches!(reply.outcome, Some(proto::submit_reply::Outcome::Decided(_))) {
+                    last = reply.outcome;
+                }
+            }
+            match last {
+                Some(proto::submit_reply::Outcome::Applied(applied)) => applied,
+                other => panic!("expected Applied, got {other:?}"),
+            }
+        }
+
+        let definition = Mutation::Define(TableDef {
+            table: grants_table.clone(),
+            columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
+            indexes: vec![], valid_time: false, expires: false, place_by: None,
+            domain: Some(rtdb_value::domain::DomainDecl {
+                name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: None,
+            }),
+        });
+        let put = Mutation::Put {
+            table: grants_table.clone(),
+            row: PutRow {
+                id: b"g1".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("alice".into())))]),
+                bound_debits: Default::default(),
+            },
+        };
+        let applied = submitted(&mut client, body(&submit(1, vec![definition, put]))).await;
+        let expected_cut = applied.cut.clone().unwrap();
+
+        // A query naming an unknown table fails with EpochMismatch (NOT UnknownTable) when epochs mismatch,
+        // proving the epoch check short-circuits before query planning or table/section opening.
+        let missing_query = Query {
+            predicate: Predicate {
+                table: missing_table,
+                places: std::collections::BTreeSet::from([PLACE.to_vec()]),
+                families: Default::default(),
+                valid: rtdb_typed::filter::ValidSelect::All,
+                filter: None,
+            },
+            shape: Shape::Count,
+            staged: Default::default(),
+            section_after: None,
+        };
+        let stale_wire = proto::EpochExpectation {
+            catalog: Some(0),
+            erasure: None,
+            domains: vec![proto::DomainExpectation { domain: "grants".into(), bucket: None, epoch: Some(0) }],
+        };
+        let status = client.read(Request::new(proto::ReadRequest {
+            database: "orders".into(),
+            database_id: Some(to_wire(db_id)),
+            queries: vec![rtdb_adapter_api::typed::query_to_wire(&missing_query, None).unwrap()],
+            expect_epochs: Some(stale_wire.clone()),
+            report_work: true,
+            ..Default::default()
+        })).await.err().unwrap();
+        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+        let Some(proto::refusal::Reason::EpochMismatch(mismatch)) = refusal.reason else {
+            panic!("expected EpochMismatch before table lookup, got {refusal:?}");
+        };
+        assert_eq!(mismatch.cut, Some(expected_cut.clone()));
+        assert_eq!(mismatch.changed, Some(proto::EpochMask { catalog: true, erasure: false, domains: vec![0] }));
+        let observed = mismatch.observed.unwrap();
+        assert!(observed.catalog >= 1);
+        assert!(observed.domains[0].epoch.unwrap() >= 1);
+
+        // Direct HostedDatabase pre-scan check on a real table scan records zero query work on mismatch,
+        // and executes the scan with observed epochs on match.
+        let real_query = Query {
+            predicate: Predicate {
+                table: grants_table,
+                places: std::collections::BTreeSet::from([PLACE.to_vec()]),
+                families: Default::default(),
+                valid: rtdb_typed::filter::ValidSelect::All,
+                filter: None,
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None },
+            staged: Default::default(),
+            section_after: None,
+        };
+        let stale_typed = crate::protocol::epochs::expectation(Some(&stale_wire)).unwrap().unwrap();
+        let mismatch_report = rtdb_typed::read::ReadReport::from(true);
+        let outcome = direct.adapter_read_columnar_bounded(
+            vec![real_query.clone()],
+            None,
+            rtdb_database::feeds::AdapterReadEvidence::None,
+            &rtdb_value::labels::ReaderScope::Unrestricted,
+            &CancellationToken::new(),
+            mismatch_report.clone(),
+            None,
+            Some(&stale_typed),
+        ).await.unwrap();
+        match outcome {
+            CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, .. } => {
+                assert_eq!(cut.basis.position(), expected_cut.position);
+                assert!(mismatch.changed.catalog);
+                assert_eq!(mismatch.changed.domains, vec![0]);
+                assert!(!history_truncated);
+            }
+            _ => panic!("expected pre-scan EpochMismatch"),
+        }
+        assert!(mismatch_report.evidence().cover.is_none(), "pre-scan mismatch must execute zero query scans");
+
+        let fresh_wire = proto::EpochExpectation {
+            catalog: Some(observed.catalog),
+            erasure: None,
+            domains: vec![proto::DomainExpectation { domain: "grants".into(), bucket: None, epoch: observed.domains[0].epoch }],
+        };
+        let fresh_reply = client.read(Request::new(proto::ReadRequest {
+            database: "orders".into(),
+            database_id: Some(to_wire(db_id)),
+            queries: vec![rtdb_adapter_api::typed::query_to_wire(&real_query, None).unwrap()],
+            expect_epochs: Some(fresh_wire),
+            report_work: true,
+            ..Default::default()
+        })).await.unwrap().into_inner().message().await.unwrap().unwrap();
+        let Some(proto::read_reply::Outcome::Page(page)) = fresh_reply.outcome else {
+            panic!("expected ReadPage on matching epochs");
+        };
+        assert_eq!(page.cut, Some(expected_cut));
+        assert_eq!(page.epochs.as_ref().map(|e| e.catalog), Some(observed.catalog));
+        assert_eq!(page.work.len(), 1);
         drop(seat);
     }
 

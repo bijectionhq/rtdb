@@ -70,6 +70,11 @@ pub struct StructuralEpochView {
 impl StructuralEpochView {
     pub(super) fn new(history: StructuralEpochHistory, independent: bool) -> Self { Self { history, independent } }
 
+    /// Whether the bounded history has already truncated earlier epoch transitions.
+    pub fn history_truncated(&self) -> bool {
+        self.history.0.base_version.0 > 0
+    }
+
     /// Checks `expected` against the epochs in force at `version`, a cut this head answered ([`StructuralEpochs::check`]).
     /// Once the history no longer reaches back to the cut, an expectation that checks an epoch is refused `CutRetired`,
     /// and one that only observes answers `None`: it observes no epoch, and nothing it named can refuse its read.

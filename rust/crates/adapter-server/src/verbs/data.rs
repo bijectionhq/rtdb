@@ -111,6 +111,10 @@ pub(crate) fn read_refusal(
         Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
         Reason::CutUnsealable(unsealable) => unsealable.cut.as_ref().ok_or_else(invalid)?,
         Reason::CertificateRequired(required) => required.cut.as_ref().ok_or_else(invalid)?,
+        Reason::EpochMismatch(mismatch) => match mismatch.cut.as_ref() {
+            Some(cut) => cut,
+            None => return Ok(()),
+        },
         Reason::Undone(undone) => {
             let marker = undone.restored_marker.as_ref().ok_or_else(invalid)?;
             let cap = undone.cap.as_ref().ok_or_else(invalid)?;

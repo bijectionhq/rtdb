@@ -506,9 +506,13 @@ pub fn frame_sealed_exactly(
 }
 
 /// The cut a typed read answered at, as its page names it: its time is absent at the empty prefix.
+pub fn timed_cut_to_wire(database: DatabaseId, cut: rtdb_value::coord::TimedCut) -> proto::Cut {
+    let position = cut.basis.position();
+    proto::Cut { database_id: to_wire(database), position, time_micros: (position > 0).then_some(cut.system_time.0) }
+}
+
 pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
-    let position = read.cut.basis.position();
-    proto::Cut { database_id: to_wire(database), position, time_micros: (position > 0).then_some(read.cut.system_time.0) }
+    timed_cut_to_wire(database, read.cut)
 }
 
 /// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries

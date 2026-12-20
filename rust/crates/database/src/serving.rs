@@ -259,6 +259,39 @@ pub struct CommittedRead {
     pub rows: crate::feeds::AdapterRows,
     pub delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
     pub epochs: rtdb_fold_persisted::history::StructuralEpochView,
+    /// Structural epochs observed during the pre-scan epoch check when an expectation was supplied.
+    pub observed_epochs: Option<rtdb_value::epochs::ObservedEpochs>,
+}
+
+/// The outcome of a committed typed read that may carry a pre-scan structural epoch expectation.
+pub enum CommittedReadOutcome {
+    /// The read's structural epoch expectation (if any) matched at `cut`, and the queries ran.
+    Read(CommittedRead),
+    /// The pre-scan structural epoch check mismatched at `cut`; zero queries or data pages were read.
+    EpochMismatch {
+        cut: Cut,
+        mismatch: rtdb_value::epochs::EpochMismatch,
+        history_truncated: bool,
+        delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
+    },
+    /// The pre-scan structural epoch check refused the expectation at `cut` (`Unsupported` or `CutRetired`);
+    /// zero queries or data pages were read.
+    EpochRefused {
+        cut: Cut,
+        refusal: Anomaly,
+        delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
+    },
+}
+
+impl CommittedReadOutcome {
+    fn into_read(self) -> CommittedRead {
+        match self {
+            Self::Read(read) => read,
+            Self::EpochMismatch { .. } | Self::EpochRefused { .. } => {
+                unreachable!("an unconstrained typed read never refuses an epoch expectation")
+            }
+        }
+    }
 }
 
 impl CommittedRead {
@@ -1035,18 +1068,20 @@ impl HostedDatabase {
     pub async fn adapter_read_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_columnar_bounded(queries, at, evidence, authority, cancellation, work, None).await
+        self.adapter_read_columnar_bounded(queries, at, evidence, authority, cancellation, work, None, None)
+            .await
+            .map(CommittedReadOutcome::into_read)
     }
 
-    /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling.
+    /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling and pre-scan epoch expectation.
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_columnar_bounded<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-        max_page_bytes: Option<u64>,
-    ) -> Result<CommittedRead> {
+        max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+    ) -> Result<CommittedReadOutcome> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes).await
+        self.typed_read_with_epochs(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs).await
     }
 
     /// Plan a bounded multiway join order directly against cut-consistent snapshot
@@ -1268,16 +1303,18 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_at_least_columnar_bounded(queries, min_cut, evidence, authority, cancellation, work, None).await
+        self.adapter_read_at_least_columnar_bounded(queries, min_cut, evidence, authority, cancellation, work, None, None)
+            .await
+            .map(CommittedReadOutcome::into_read)
     }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_at_least_columnar_bounded<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-        max_page_bytes: Option<u64>,
-    ) -> Result<CommittedRead> {
-        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), true, max_page_bytes).await
+        max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+    ) -> Result<CommittedReadOutcome> {
+        self.typed_read_with_epochs(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -1287,14 +1324,18 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None).await
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None)
+            .await
+            .map(CommittedReadOutcome::into_read)
     }
 
     pub async fn adapter_read_replica_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None).await
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None)
+            .await
+            .map(CommittedReadOutcome::into_read)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1302,16 +1343,17 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
-    ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes).await
+        expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+    ) -> Result<CommittedReadOutcome> {
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_replica_mode(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
-        prefer_columnar: bool, max_page_bytes: Option<u64>,
-    ) -> Result<CommittedRead> {
+        prefer_columnar: bool, max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+    ) -> Result<CommittedReadOutcome> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
             ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
@@ -1324,7 +1366,7 @@ impl HostedDatabase {
                 TypedCut::CertifiedApplied(min_cut)
             }
         };
-        self.typed_read(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes).await
+        self.typed_read_with_epochs(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -1399,14 +1441,43 @@ impl HostedDatabase {
         authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
+        self.typed_read_with_epochs(queries, globals, at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, None)
+            .await
+            .map(CommittedReadOutcome::into_read)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn typed_read_with_epochs(
+        &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
+        at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
+        authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
+        prefer_columnar: bool, max_page_bytes: Option<u64>,
+        expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+    ) -> Result<CommittedReadOutcome> {
         use crate::feeds::{AdapterReadEvidence, read_typed_at};
+        enum TypedReadInner {
+            Read {
+                rows: crate::feeds::AdapterRows,
+                epochs: rtdb_fold_persisted::history::StructuralEpochView,
+                observed_epochs: Option<rtdb_value::epochs::ObservedEpochs>,
+            },
+            EpochMismatch {
+                cut: Cut,
+                mismatch: rtdb_value::epochs::EpochMismatch,
+                history_truncated: bool,
+            },
+            EpochRefused {
+                cut: Cut,
+                refusal: Anomaly,
+            },
+        }
         let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
         if strict_scan && (queries.len() != 1 || !globals.is_empty()) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
         }
         let work = &work;
         self.serve(async {
-            let ((rows, epochs), view) = cancellation.run_until_cancelled(async {
+            let (inner, view) = cancellation.run_until_cancelled(async {
                 let admission = match at {
                     TypedCut::Head => {
                         self.handle.confirm_head_read().await?;
@@ -1439,6 +1510,26 @@ impl HostedDatabase {
                     };
                     let position = cut.basis.position();
                     admission.require_cut(position)?;
+                    // Pre-scan structural epoch pushdown: evaluate the caller's epoch expectation at `cut`
+                    // immediately after head capture and cut admission, BEFORE any query execution or page I/O.
+                    let epochs = head.fold().meta.index().structural_epoch_view();
+                    let observed_epochs = if let Some(expected) = expect_epochs {
+                        match epochs.check_at(cut.basis.version(), expected) {
+                            Ok(observed) => observed,
+                            Err(rtdb_value::epochs::EpochRefusal::Mismatch(mismatch)) => {
+                                return Ok::<_, Anomaly>(TypedReadInner::EpochMismatch {
+                                    cut,
+                                    mismatch,
+                                    history_truncated: epochs.history_truncated(),
+                                });
+                            }
+                            Err(rtdb_value::epochs::EpochRefusal::Refused(refusal)) => {
+                                return Ok::<_, Anomaly>(TypedReadInner::EpochRefused { cut, refusal });
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
                         .with_context("cut", position.into());
                     let rows = if strict_scan {
@@ -1492,10 +1583,20 @@ impl HostedDatabase {
                     if !globals.is_empty() {
                         rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
                     }
-                    Ok::<_, Anomaly>((rows, meta.index().structural_epoch_view()))
+                    Ok::<_, Anomaly>(TypedReadInner::Read { rows, epochs, observed_epochs })
                 }).await
             }).await.ok_or_else(interrupted)??;
-            Ok(CommittedRead { rows, delivery: view, epochs })
+            Ok(match inner {
+                TypedReadInner::Read { rows, epochs, observed_epochs } => {
+                    CommittedReadOutcome::Read(CommittedRead { rows, delivery: view, epochs, observed_epochs })
+                }
+                TypedReadInner::EpochMismatch { cut, mismatch, history_truncated } => {
+                    CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery: view }
+                }
+                TypedReadInner::EpochRefused { cut, refusal } => {
+                    CommittedReadOutcome::EpochRefused { cut, refusal, delivery: view }
+                }
+            })
         }).await
     }
 

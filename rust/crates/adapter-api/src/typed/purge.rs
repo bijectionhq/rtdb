@@ -349,7 +349,7 @@ mod tests {
         let root = DatabaseId([6; 16]);
         let mut db = MemoryDatabase::create(root.0, [8; 32]);
         let table = TableName::new("app", "records").unwrap();
-        let submit = |db: &mut MemoryDatabase, time, ops| {
+        let submit = |db: &mut MemoryDatabase, time: u8, ops| {
             let request = Submit {
                 fence_lineage: None,
                 database_id: LogId::of(root).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([time.max(1); 16]).unwrap(),

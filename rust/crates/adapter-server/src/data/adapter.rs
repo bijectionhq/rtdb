@@ -419,10 +419,20 @@ impl<D: Serves> Call<D> {
 /// A read's pages at one admitted cut, and the plaintext view that fences their delivery.
 pub(crate) struct AdapterRead {
     pub(crate) head_epoch: Option<rtdb_database::epochs::ObservedEpochs>,
-    /// The structural epochs of the head that answered it; none for a speculative read, which carries no expectation.
-    pub(crate) epochs: Option<rtdb_tx::adapter::StructuralEpochView>,
     pub(crate) chunks: ReadStream,
     pub(crate) delivery: Arc<dyn AdapterReadDelivery>,
+}
+
+/// Failure of a checked read, distinguishing pre-scan structural epoch refusals (which `DataService::read`
+/// surfaces as gRPC statuses with typed refusal details) from in-stream `ReadReply::Refusal` reasons.
+pub(crate) enum CheckedReadFailure {
+    Reason(Reason),
+    EpochMismatch(proto::refusal::EpochMismatch),
+    EpochRefused { cut: proto::Cut, refusal: Anomaly },
+}
+
+impl From<Reason> for CheckedReadFailure {
+    fn from(reason: Reason) -> Self { Self::Reason(reason) }
 }
 
 impl ReadCall {
@@ -608,14 +618,17 @@ impl ReadCall {
     /// Every query answered over its selected places at one admitted cut, with the plaintext view of the read as its
     /// delivery fence: on the writer's catalog attachment, the confirmed head, the admitted head at or above the min
     /// cut, or an exact position within the history window; on a replica, only the bounded read it was bound to. The
-    /// lineage's erase ledgers apply as they do to every read. Unchecked: a read is served only through
-    /// [`ReadCall::checked_read`].
-    async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {
+    /// lineage's erase ledgers apply as they do to every read. When the request carries a structural epoch expectation,
+    /// it is checked at the selected cut before executing any query scan or page I/O. Unchecked: a read is served only
+    /// through [`ReadCall::checked_read`] or [`ReadCall::checked_read_outcome`].
+    async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {
         use rtdb_database::feeds::AdapterReadEvidence;
+        use rtdb_database::serving::CommittedReadOutcome;
         use rtdb_typed::filter::ValidSelect;
 
         let database = self.database_id();
         let at = request.at;
+        let expect_epochs = request.epochs;
         let queries = request.queries?;
         if queries.iter().any(|query| query.query.is_describe()) {
             self.admit_describe()?;
@@ -656,8 +669,8 @@ impl ReadCall {
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
         let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
-        let (read, view, epochs, speculative) = match (&self.database, at) {
-            (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {})),
+        let (read, view, observed_epochs, speculative) = match (&self.database, at) {
+            (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
@@ -668,20 +681,74 @@ impl ReadCall {
                 }))
             }
             (Reading::Replica { attachment, read, .. }, _) => {
-                let read = attachment.adapter_read_replica_bounded(queries, *read, until, read_evidence, authority, &self.cancellation, request.work.clone(), request.max_page_bytes).await
-                    .map_err(retained_refusal)?;
-                (read.rows, read.delivery, Some(read.epochs), None)
+                match attachment.adapter_read_replica_bounded(
+                    queries, *read, until, read_evidence, authority, &self.cancellation,
+                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(),
+                ).await.map_err(retained_refusal)? {
+                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
+                    CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
+                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                        let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        return Err(CheckedReadFailure::EpochMismatch(
+                            rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
+                                expected, &mismatch, Some(wire_cut), history_truncated,
+                            ),
+                        ));
+                    }
+                    CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
+                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
+                    }
+                }
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
-                let read = self.attachment().adapter_read_at_least_columnar_bounded(queries, min_cut, read_evidence, authority, &self.cancellation, request.work.clone(), request.max_page_bytes).await
-                    .map_err(|error| read_cut_refusal(database, None, &error))?;
-                (read.rows, read.delivery, Some(read.epochs), None)
+                match self.attachment().adapter_read_at_least_columnar_bounded(
+                    queries, min_cut, read_evidence, authority, &self.cancellation,
+                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(),
+                ).await.map_err(|error| read_cut_refusal(database, None, &error))? {
+                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
+                    CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
+                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                        let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        return Err(CheckedReadFailure::EpochMismatch(
+                            rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
+                                expected, &mismatch, Some(wire_cut), history_truncated,
+                            ),
+                        ));
+                    }
+                    CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
+                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
+                    }
+                }
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
-                let read = self.attachment().adapter_read_columnar_bounded(queries, at.exact(), read_evidence, authority, &self.cancellation, request.work.clone(), request.max_page_bytes).await
-                    .map_err(retained_refusal)?;
-                (read.rows, read.delivery, Some(read.epochs), None)
+                match self.attachment().adapter_read_columnar_bounded(
+                    queries, at.exact(), read_evidence, authority, &self.cancellation,
+                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(),
+                ).await.map_err(retained_refusal)? {
+                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
+                    CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
+                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                        let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        return Err(CheckedReadFailure::EpochMismatch(
+                            rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
+                                expected, &mismatch, Some(wire_cut), history_truncated,
+                            ),
+                        ));
+                    }
+                    CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
+                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut);
+                        return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
+                    }
+                }
             }
         };
         // Scoped exact reads can also carry a writer certificate. They
@@ -828,6 +895,10 @@ impl ReadCall {
             if let Some(cut) = page.cut.as_ref() {
                 page.clock_bounds = self.clock_bounds_evidence(cut)?;
             }
+            page.epochs = expect_epochs
+                .as_ref()
+                .zip(observed_epochs.as_ref())
+                .map(|(expected, observed)| crate::protocol::epochs::epochs_to_wire(expected, observed));
             page.speculative = speculative;
             Ok(page)
         }.await;
@@ -835,29 +906,31 @@ impl ReadCall {
             && let Err(error) = view.grant(&self.cancellation).await
         {
             request.work.discard();
-            return Err(refusal_of(&error));
+            return Err(refusal_of(&error).into());
         }
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page?)]));
-        Ok(AdapterRead { head_epoch, epochs, chunks, delivery: view })
+        Ok(AdapterRead { head_epoch, chunks, delivery: view })
     }
 
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
     /// its snapshot: a page whose scope a successor fenced or a suspension narrowed after its capture is refused, never
-    /// delivered.
-    pub(crate) async fn checked_read(self: Arc<Self>, request: DecodedRead) -> Outcome<AdapterRead> {
+    /// delivered. Preserves pre-scan structural epoch refusal kinds for `DataService::read`.
+    pub(crate) async fn checked_read_outcome(
+        self: Arc<Self>, request: DecodedRead,
+    ) -> std::result::Result<AdapterRead, CheckedReadFailure> {
         let reading = self;
         let speculative = request.at == typed_wire::ReadAt::Speculative;
         if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope().await?; }
         let work = request.work.clone();
         let read = match reading.read(request).await {
             Ok(read) => read,
-            Err(reason) => {
+            Err(failure) => {
                 let scope = if speculative { reading.check_reader_authority().await } else { reading.bound_scope().await };
                 if let Err(refusal) = scope {
                     work.discard();
-                    return Err(refusal);
+                    return Err(CheckedReadFailure::Reason(refusal));
                 }
-                return Err(reason);
+                return Err(failure);
             }
         };
         let chunks = read.chunks.then(move |chunk| {
@@ -877,7 +950,24 @@ impl ReadCall {
                 chunk
             }
         });
-        Ok(AdapterRead { head_epoch: read.head_epoch, epochs: read.epochs, chunks: Box::pin(chunks), delivery: read.delivery })
+        Ok(AdapterRead { head_epoch: read.head_epoch, chunks: Box::pin(chunks), delivery: read.delivery })
+    }
+
+    /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
+    /// its snapshot.
+    #[cfg(test)]
+    pub(crate) async fn checked_read(self: Arc<Self>, request: DecodedRead) -> Outcome<AdapterRead> {
+        self.checked_read_outcome(request).await.map_err(|failure| match failure {
+            CheckedReadFailure::Reason(reason) => reason,
+            CheckedReadFailure::EpochMismatch(mismatch) => Reason::EpochMismatch(mismatch),
+            CheckedReadFailure::EpochRefused { cut, refusal } => {
+                if refusal.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
+                    Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })
+                } else {
+                    refusal_of(&refusal)
+                }
+            }
+        })
     }
 
     /// Plans a bounded multiway join order at the admitted cut under the same authority,

@@ -1,8 +1,8 @@
 //! The structural epoch envelope of a typed read: the caller's `expect_epochs`, the epochs a hit observed and the
 //! `EpochMismatch` refusal a miss answers (spec/read.allium).
 
-use rtdb_adapter_api::status::invalid_request_status;
-use rtdb_tx::adapter::{DomainBucket, DomainExpectation, DomainName, EpochExpectation, EpochMismatch, ObservedEpochs};
+use rtdb_adapter_api::typed::epochs as wire;
+use rtdb_tx::adapter::{EpochExpectation, EpochMismatch, ObservedEpochs};
 use tonic::Status;
 
 use crate::protocol::proto::{self, refusal::Reason};
@@ -10,59 +10,33 @@ use crate::protocol::proto::{self, refusal::Reason};
 /// The expectation a request's `expect_epochs` names, refused InvalidRequest when it names nothing, a malformed domain
 /// name, a bucket at or above 64, more than 256 domain entries, or one domain and bucket twice. Whether each domain is
 /// declared, in the shape its entry takes, is checked against the epochs in force at the cut, never defaulted here.
-pub fn expectation(wire: Option<&proto::EpochExpectation>) -> Result<Option<EpochExpectation>, Status> {
-    let Some(wire) = wire else { return Ok(None) };
-    let domains = wire.domains.iter().map(|entry| {
-        let domain = DomainName::new(entry.domain.clone())
-            .map_err(|_| invalid_request_status("an epoch expectation names a malformed dependency domain"))?;
-        let bucket = entry.bucket.map(|bucket| DomainBucket::new(bucket)
-            .ok_or_else(|| invalid_request_status("an epoch expectation names domain buckets below 64"))).transpose()?;
-        Ok(DomainExpectation { domain, bucket, epoch: entry.epoch })
-    }).collect::<Result<Vec<_>, Status>>()?;
-    EpochExpectation::new(wire.catalog, wire.erasure, domains)
-        .map(Some)
-        .ok_or_else(|| invalid_request_status("an epoch expectation names 1 to 256 entries and each domain and bucket once"))
+pub fn expectation(value: Option<&proto::EpochExpectation>) -> Result<Option<EpochExpectation>, Status> {
+    wire::expectation(value)
 }
 
+#[cfg(test)]
 pub fn expectation_to_wire(expected: &EpochExpectation) -> proto::EpochExpectation {
-    proto::EpochExpectation {
-        catalog: expected.catalog,
-        erasure: expected.erasure,
-        domains: expected.domains().iter().map(|entry| proto::DomainExpectation {
-            domain: entry.domain.to_string(),
-            bucket: entry.bucket.map(|bucket| bucket.index() as u32),
-            epoch: entry.epoch,
-        }).collect(),
-    }
+    wire::expectation_to_wire(expected)
 }
 
 /// The epochs `observed` for the entries of `expected`, in its order.
 pub fn epochs_to_wire(expected: &EpochExpectation, observed: &ObservedEpochs) -> proto::StructuralEpochs {
-    proto::StructuralEpochs {
-        catalog: observed.catalog,
-        erasure: observed.erasure,
-        domains: expected.domains().iter().zip(&observed.domains).map(|(entry, epoch)| proto::DomainEpoch {
-            domain: entry.domain.to_string(),
-            bucket: entry.bucket.map(|bucket| bucket.index() as u32),
-            epoch: *epoch,
-        }).collect(),
-    }
+    wire::observed_epochs_to_wire(expected, observed)
 }
 
-/// The refusal of a read whose expectation `expected` met `mismatch`.
-pub fn mismatch_reason(expected: &EpochExpectation, mismatch: &EpochMismatch) -> Reason {
-    Reason::EpochMismatch(proto::refusal::EpochMismatch {
-        expected: Some(expectation_to_wire(expected)),
-        observed: Some(epochs_to_wire(expected, &mismatch.observed)),
-        changed: Some(proto::EpochMask {
-            catalog: mismatch.changed.catalog, erasure: mismatch.changed.erasure, domains: mismatch.changed.domains.clone(),
-        }),
-    })
+/// The refusal of a read whose expectation `expected` met `mismatch` at `cut`.
+pub fn mismatch_reason(
+    expected: &EpochExpectation,
+    mismatch: &EpochMismatch,
+    cut: Option<proto::Cut>,
+    history_truncated: bool,
+) -> Reason {
+    Reason::EpochMismatch(wire::epoch_mismatch_to_wire(expected, mismatch, cut, history_truncated))
 }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_tx::adapter::{DomainAdvance, EpochRefusal, StructuralEpochs, StructuralMask};
+    use rtdb_tx::adapter::{DomainAdvance, DomainBucket, DomainName, EpochRefusal, StructuralEpochs, StructuralMask};
 
     use super::*;
 
@@ -98,9 +72,12 @@ mod tests {
             catalog: Some(0), erasure: Some(0), domains: vec![entry("grants", Some(9), Some(0)), entry("grants", Some(8), Some(0))],
         })).unwrap().unwrap();
         let Err(EpochRefusal::Mismatch(mismatch)) = observed.check(&expected, true) else { panic!("an epoch mismatch") };
-        let Reason::EpochMismatch(refusal) = mismatch_reason(&expected, &mismatch) else { panic!("an epoch mismatch") };
+        let cut = proto::Cut { database_id: bytes::Bytes::from_static(&[1; 16]), position: 5, time_micros: Some(100) };
+        let Reason::EpochMismatch(refusal) = mismatch_reason(&expected, &mismatch, Some(cut.clone()), false) else { panic!("an epoch mismatch") };
         assert_eq!(refusal.expected, Some(expectation_to_wire(&expected)));
         assert_eq!(refusal.observed.unwrap().domains.iter().map(|domain| domain.epoch).collect::<Vec<_>>(), vec![Some(1), Some(0)]);
         assert_eq!(refusal.changed, Some(proto::EpochMask { catalog: true, erasure: false, domains: vec![0] }));
+        assert_eq!(refusal.cut, Some(cut));
+        assert!(!refusal.history_truncated);
     }
 }

@@ -1006,7 +1006,13 @@ impl RebindableAppend {
                 let Some(write) = Arc::unwrap_or_clone(write).rebind_order(
                     &table, key, tx_basis, updated_valids, &receipt_encoded, basis_opt, memory,
                 )? else { return Ok(None) };
-                let mut next_meta = meta.advance_at(cut, census_moment)?;
+                let next_meta = meta.advance_at(cut, census_moment)?;
+                let structural = crate::record_effect::structural_change(
+                    &[],
+                    &tx.effects,
+                    &|table| next_meta.index().definition(table, cut.basis).and_then(|definition| definition.domain.as_ref()),
+                );
+                let mut next_meta = next_meta.with_structural_change(structural);
                 let census = next_meta.census_fold_mut();
                 for (ordinal, (row, valid_time)) in rows.into_iter().zip(resolved_valids).enumerate() {
                     let row_id = (table_id, row.iid);
@@ -1374,7 +1380,14 @@ impl ReboundAdapterPayload {
         mut self,
         meta: &DbHead,
     ) -> Result<(PreparedAppend, Arc<StagedWrite>, rtdb_fold_persisted::persisted::ReadFootprint)> {
-        let mut next_meta = meta.advance_at(self.cut, self.census_moment)?;
+        let next_meta = meta.advance_at(self.cut, self.census_moment)?;
+        let TransactionRecord::Tx(tx) = &self.prepared.record;
+        let structural = crate::record_effect::structural_change(
+            &[],
+            &tx.effects,
+            &|table| next_meta.index().definition(table, self.cut.basis).and_then(|definition| definition.domain.as_ref()),
+        );
+        let mut next_meta = next_meta.with_structural_change(structural);
         let census = next_meta.census_fold_mut();
         for op in self.census_ops {
             match op {
