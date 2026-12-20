@@ -145,6 +145,37 @@ structure Positioned (Key Value : Type) where
 def Positioned.event (e : Positioned Key Value) : Event Key Value :=
   positionedEvent e.iid e.time e.tx e.ordinal e.op
 
+/-- No two well-formed transaction/ordinal pairs share a packed coordinate.
+    This holds even when a page omits all intervening operations. -/
+theorem positionedEvent_sound {a b : Int} {i j : Nat}
+    (left : -9223372036854775808 ≤ a) (right : -9223372036854775808 ≤ b)
+    (small : i < 18446744073709551616) (bounded : j < 18446744073709551616)
+    (x y : Key) (s t : Int) (op next : Operation Value) :
+    (positionedEvent x s a i op).ordinal = (positionedEvent y t b j next).ordinal ↔
+      a = b ∧ i = j := by
+  simp only [Event.ordinal, positionedEvent]
+  omega
+
+/-- A retry cannot reassign either the position or the payload of an event. -/
+theorem Positioned.event_sound (p q : Positioned Key Value) :
+    p.event = q.event ↔ p = q := by
+  constructor
+  · intro same
+    have ids := congrArg Event.iid same
+    have times := congrArg Event.time same
+    have ops := congrArg Event.op same
+    have pair := (positionedEvent_sound p.signed.1 q.signed.1 p.width q.width
+      p.iid q.iid p.time q.time p.op q.op).mp (congrArg Event.ordinal same)
+    change p.iid = q.iid at ids
+    change p.time = q.time at times
+    change p.op = q.op at ops
+    cases p
+    cases q
+    simp only [Positioned.mk.injEq]
+    exact ⟨ids, times, pair.1, pair.2, ops⟩
+  · rintro rfl
+    rfl
+
 def Positioned.before [Ord Key] (p q : Positioned Key Value) : Prop :=
   compare p.iid q.iid = .lt ∨ compare p.iid q.iid = .eq ∧
     (q.time < p.time ∨ q.time = p.time ∧
