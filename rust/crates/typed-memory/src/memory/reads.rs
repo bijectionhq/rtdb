@@ -15,6 +15,19 @@ impl MemoryDatabase {
         at: Option<u64>,
         request: &rtdb_typed::planning::JoinOrderPlanRequest,
         scope: &ReaderScope,
+    ) -> Result<MemoryJoinOrder, read::ReadRefusal> {
+        let report = read::ReadReport::default();
+        let choice = self.plan_with_report(at, request, scope, &report)
+            .map_err(|reason| report.refusal(reason))?;
+        Ok(MemoryJoinOrder { choice, custody_edep: report.evidence().cover })
+    }
+
+    fn plan_with_report(
+        &self,
+        at: Option<u64>,
+        request: &rtdb_typed::planning::JoinOrderPlanRequest,
+        scope: &ReaderScope,
+        report: &read::ReadReport,
     ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
         rtdb_typed::planning::validate_join_order_request(request)?;
         let selected = at.map_or(BasisSelector::Head, |version| BasisSelector::Exact(Version(version)));
@@ -23,7 +36,10 @@ impl MemoryDatabase {
         let state = basis.into_coverage().as_ref();
         let erased = {
             let family = self.erasures.lock().expect("memory erase ledger");
-            family.closed_units(DatabaseId(self.id))
+            let id = DatabaseId(self.id);
+            report.observe_cover(state.custody_edep)?;
+            report.observe_cover(family.mask_cover(id)?)?;
+            family.closed_units(id)
         };
         let access = request.stats_access(scope);
         let source = stats::MemorySnapshotStats { cut, state, scope, erased: &erased };

@@ -66,6 +66,14 @@ type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
 type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
 
+/// A snapshot choice depends on both the selected state and the family
+/// mask in force when the statistics were inspected.
+#[derive(Debug)]
+pub struct MemoryJoinOrder {
+    pub choice: rtdb_typed::planning::PlanChoice<Vec<usize>>,
+    pub custody_edep: Option<u64>,
+}
+
 /// Page materialization and observation policy for an embedded read.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ReadOptions {

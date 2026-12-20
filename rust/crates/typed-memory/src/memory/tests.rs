@@ -8365,7 +8365,7 @@ mod costed_join_plan_stats {
         let cut_before_flip = db.cut().basis.position();
 
         let request = two_step_request("k", "wide_then_small", "k2", "small_then_wide");
-        let plan_before = db.plan_join_order(None, &request, &ReaderScope::PublicOnly).unwrap();
+        let plan_before = db.plan_join_order(None, &request, &ReaderScope::PublicOnly).unwrap().choice;
         assert_eq!(plan_before.plan, vec![1, 0]);
         assert_eq!(plan_before.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
         assert_eq!(plan_before.receipt.basis, SelectionBasis::CostEstimated);
@@ -8386,12 +8386,12 @@ mod costed_join_plan_stats {
         }
         apply(&mut db, 3, flip_ops);
 
-        let plan_head = db.plan_join_order(None, &request, &ReaderScope::PublicOnly).unwrap();
+        let plan_head = db.plan_join_order(None, &request, &ReaderScope::PublicOnly).unwrap().choice;
         assert_eq!(plan_head.plan, vec![0, 1]);
         assert_eq!(plan_head.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
 
         // Historical read at `cut_before_flip` MUST still observe the old snapshot statistics (`[1, 0]`).
-        let plan_historical = db.plan_join_order(Some(cut_before_flip), &request, &ReaderScope::PublicOnly).unwrap();
+        let plan_historical = db.plan_join_order(Some(cut_before_flip), &request, &ReaderScope::PublicOnly).unwrap().choice;
         assert_eq!(plan_historical.plan, vec![1, 0]);
         assert_eq!(plan_historical.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
     }
@@ -8424,13 +8424,13 @@ mod costed_join_plan_stats {
         apply(&mut db, 2, ops);
 
         let skew_req = two_step_request("k", "skewed", "k2", "uniform");
-        let skew_plan = db.plan_join_order(None, &skew_req, &ReaderScope::PublicOnly).unwrap();
+        let skew_plan = db.plan_join_order(None, &skew_req, &ReaderScope::PublicOnly).unwrap().choice;
         assert_eq!(skew_plan.plan, vec![1, 0], "heavy-hitter skewed table must be ordered after uniform partner");
         assert_eq!(skew_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
 
         // Governed table always withholds stats even if request claims public clear and Unrestricted scope.
         let governed_req = two_step_request("k", "secret", "k2", "uniform");
-        let governed_plan = db.plan_join_order(None, &governed_req, &ReaderScope::Unrestricted).unwrap();
+        let governed_plan = db.plan_join_order(None, &governed_req, &ReaderScope::Unrestricted).unwrap().choice;
         assert_eq!(governed_plan.plan, vec![0, 1]);
         assert_eq!(governed_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -8443,7 +8443,7 @@ mod costed_join_plan_stats {
 
         // Valid-time table withholds table-wide counts even if request claims Atemporal.
         let temporal_req = two_step_request("k", "temporal", "k2", "uniform");
-        let temporal_plan = db.plan_join_order(None, &temporal_req, &ReaderScope::PublicOnly).unwrap();
+        let temporal_plan = db.plan_join_order(None, &temporal_req, &ReaderScope::PublicOnly).unwrap().choice;
         assert_eq!(temporal_plan.plan, vec![0, 1]);
         assert_eq!(temporal_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -8455,8 +8455,22 @@ mod costed_join_plan_stats {
         );
 
         // Erasing a unit in `skewed` drops sketches and triggers `StatisticsStale`.
-        apply(&mut db, 3, vec![erase_unit(b"u/skew")]);
-        let erased_plan = db.plan_join_order(None, &skew_req, &ReaderScope::PublicOnly).unwrap();
+        let before_mask = db.cut().basis.position();
+        let erase = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: perpetual_key(3), guards: Vec::new(), alternative: None, within: None,
+            ops: vec![erase_unit(b"u/skew")],
+        };
+        assert!(matches!(db.submit_ordered_with_erasure(
+            &erase, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3),
+            &reservation::Order { attempt: None }, Some(90), None,
+        ), SubmitOrder::Settled(Evidence::Applied { .. })));
+        // Even a historical plan sees today's mask. The temporal fallback
+        // still has exactly the same order and diagnostic receipt.
+        let masked = db.plan_join_order(Some(before_mask), &temporal_req, &ReaderScope::PublicOnly).unwrap();
+        assert_eq!(masked.choice, temporal_plan);
+        assert_eq!(masked.custody_edep, Some(90));
+        let erased_plan = db.plan_join_order(None, &skew_req, &ReaderScope::PublicOnly).unwrap().choice;
         assert_eq!(erased_plan.plan, vec![0, 1]);
         assert_eq!(erased_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
