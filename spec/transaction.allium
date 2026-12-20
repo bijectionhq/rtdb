@@ -575,7 +575,20 @@ entity TypedRecord {
     -- ReactionSourcesRetired is a recorded refusal without an application frame.
     sources_retired: Boolean
     frame_fingerprint: Bytes?
+    -- Only a whole applied frame supplies the full put domain, including the empty list.
+    -- Each element encodes the table, valid interval and cell map including key and written basis.
+    -- Lower the frame at the applied version and clock against the predecessor placement.
+    applied_frame: Boolean
+    routed_share: Boolean
+    lowered_puts: List<Bytes>
+    recorded_puts: List<Bytes>
     adopted: Boolean
+}
+
+invariant WholeReplayPreservesPutOrderAndMultiplicity {
+    for record in TypedRecord:
+        record.adopted and record.applied_frame and not record.routed_share implies
+            record.recorded_puts == record.lowered_puts
 }
 
 invariant EveryTypedRecordBindsItsCanonicalFingerprint {

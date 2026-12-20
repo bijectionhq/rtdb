@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
+      "require": {
+        "whole typed replay consumes exactly the ordered frame puts at the applied cut": "(?s)let lowered = lower[(]writes, &closed, applied.cut.through.0, receipt.system_time, &placed[)].*?puts.next[(][)] != Some[(]&Effect::Put [{] table, valid, cells [}][)].*?for op in lowered.*?if !partial [{]\\s*next_put[(]table, id, replay_interval[(]valid, from_commit[)].*?if !partial && puts.next[(][)].is_some[(][)] [{] return Err[(]invalid_record[(][)][)]"
+      }
+    },
+    {
       "paths": [
         "rust/crates/typed-memory/src/memory/predecessor.rs"
       ],

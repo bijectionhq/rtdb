@@ -1960,6 +1960,43 @@ async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() ->
 }
 
 #[tokio::test]
+async fn whole_typed_replay_requires_each_lowered_put_in_order_with_its_payload() -> Result<()> {
+    let mut seats = BoundedSeats::new().await?;
+    let request = BoundedSeats::request(2, vec![
+        BoundedSeats::put(1, None, 1), BoundedSeats::put(2, None, 2),
+    ], DecisionVisibility::unrestricted());
+    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    let rows = tx.effects.iter().enumerate().filter_map(|(i, effect)| match effect {
+        Effect::Put { table, .. } if *table == BoundedSeats::table().table_ref() => Some(i),
+        _ => None,
+    }).collect::<Vec<_>>();
+    let &[first, second] = rows.as_slice() else { panic!("two seat puts") };
+    let reject = |record| {
+        assert_eq!(seats.follower.clone().apply(2, TransactionRecord::Tx(record)).unwrap_err().code, invalid_record().code);
+    };
+    let mut changed = tx.clone();
+    changed.effects.swap(first, second);
+    reject(changed);
+    let mut changed = tx.clone();
+    changed.effects.insert(second, tx.effects[second].clone());
+    reject(changed);
+    let mut changed = tx.clone();
+    changed.effects.remove(first);
+    reject(changed);
+    let mut changed = tx.clone();
+    let Effect::Put { cells, .. } = &mut changed.effects[first] else { unreachable!() };
+    cells.remove("note");
+    reject(changed);
+    let mut changed = tx.clone();
+    let Effect::Put { cells, .. } = &mut changed.effects[first] else { unreachable!() };
+    cells.remove(SystemColumn::WrittenBasis.name());
+    reject(changed);
+    assert_eq!(seats.adopt_and_replay(&request, 2).await?.outcome, Outcome::Then);
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_ordinary_typed_record_whose_request_does_not_match_its_fingerprint_is_refused() -> Result<()> {
     let mut seats = BoundedSeats::new().await?;
     let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 1)], DecisionVisibility::unrestricted());

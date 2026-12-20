@@ -3,7 +3,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use super::*;
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
-/// frame decodes and binds the request, the receipt is the frame's, and the record writes exactly the frame's keys.
+/// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered put in order.
 /// A record without a frame carries no adapter receipt.
 pub(in crate::transact) fn check_record(
     tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut, runtime: &dyn super::super::ReceiptReplay,
@@ -322,17 +322,38 @@ pub(in crate::transact) fn check_record(
                     check_bound_put(table, row, cells, &tx.effects, cut, required)?;
                 }
             }
-            let placed = |table: &TableRef| partial && share_placements.get(table)
-                .unwrap_or_else(|| view.snapshot().placement(table)).placed_by_key_place();
+            let placed = |table: &TableRef| {
+                let prior = view.snapshot().placement(table);
+                let class = if partial { share_placements.get(table).unwrap_or(prior) } else { prior };
+                class.placed_by_key_place()
+            };
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
+            // Candidate::execute_adapter emits puts in lowering order. Only a share may project that stream.
+            let mut puts = tx.effects.iter().filter(|effect| matches!(effect, Effect::Put { .. }));
+            let mut next_put = |table: TableRef, id: EntityId, valid, mut cells: StructFields<Value>| -> Result<()> {
+                cells.insert("_id".into(), id.as_value());
+                cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+                if puts.next() != Some(&Effect::Put { table, valid, cells }) {
+                    return Err(invalid_record());
+                }
+                Ok(())
+            };
             let mut written = BTreeSet::new();
             // The units each deleted row and span carries, which its effect must repeat.
             let mut removals = BTreeSet::new();
             for op in lowered {
                 match op {
-                    LoweredOp::Put { table, id, cells, .. } => {
-                        if owns(&table, &id, Some(&cells))? {
+                    LoweredOp::Put { table, id, cells, valid, .. } => {
+                        if !partial {
+                            next_put(table, id, replay_interval(valid, from_commit)?, cells)?;
+                        } else if owns(&table, &id, Some(&cells))? {
                             written.insert((table, id, 0u8, None));
+                        }
+                    }
+                    LoweredOp::CloseUnits(units) if !partial => {
+                        for unit in units {
+                            next_put(erased_units::marker_table(), erased_units::marker_id(&unit),
+                                rtdb_value::time::Interval::ALL, StructFields::default())?;
                         }
                     }
                     LoweredOp::CloseUnits(units) => {
@@ -384,7 +405,9 @@ pub(in crate::transact) fn check_record(
                     _ => {}
                 }
             }
-            let effected = tx.effects.iter().filter(|effect| !effect.is_tally() && !matches!(effect,
+            if !partial && puts.next().is_some() { return Err(invalid_record()); }
+            let effected = tx.effects.iter().filter(|effect| (partial || !matches!(effect, Effect::Put { .. }))
+                && !effect.is_tally() && !matches!(effect,
                 Effect::Place { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
 
             )).map(|effect| match effect {
@@ -545,12 +568,16 @@ mod tests {
 }
 
 fn replay_delete_span(valid: Option<ValidTime>, from_commit: rtdb_value::time::Interval) -> Result<(Timestamp, Timestamp)> {
-    let interval = match valid {
-        Some(ValidTime::Literal(interval)) => interval,
-        None => from_commit,
-        Some(_) => return Err(invalid_record()),
-    };
+    let interval = replay_interval(valid, from_commit)?;
     Ok((interval.lower(), interval.upper()))
+}
+
+fn replay_interval(valid: Option<ValidTime>, from_commit: rtdb_value::time::Interval) -> Result<rtdb_value::time::Interval> {
+    match valid {
+        Some(ValidTime::Literal(interval)) => Ok(interval),
+        None => Ok(from_commit),
+        Some(_) => Err(invalid_record()),
+    }
 }
 
 fn check_binding_writes(

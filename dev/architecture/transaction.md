@@ -37,6 +37,11 @@ Sealing and authenticated opening compare the receipt basis with the frame's dat
 The frame's R127 `system_time` binds the mint stamp, and reopening preserves the recorded expiry.
 
 `rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-typed`.
+On whole typed replay, `adapter_resolve::check_record` lowers the frame's writes at the applied cut in the same order as `Candidate::execute_adapter`.
+Each lowered put, including closure markers and derived indexes, consumes one recorded put with the same table, interval, cells, key and written basis.
+A remaining put invalidates the record even when its key already appeared.
+An owner share or handoff can omit effects and cannot establish the complete stream.
+This comparison checks the judge's output against the record without rerunning the judge on prior rows.
 `rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
 It shares unchanged ledgers with retained heads, joins durable values and receipt floors, and compacts entries covered by half-open seals.
 The tenure claim judge uses the ordered predecessor and requires open-time enrollment, current-incarnation confirmation and exact equality with the claimed nonzero value.
