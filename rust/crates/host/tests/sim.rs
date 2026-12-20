@@ -929,6 +929,25 @@ struct ChaosRunOutcome {
     trace: Vec<TraceEntry>,
     sometimes_hits: BTreeSet<String>,
     buggify: BuggifyReport,
+    disk_stats: rtdb_log::memory::SimDiskStats,
+}
+
+/// Derives a per-seed harsh `SimDiskFaults` profile exercising real keeper disk `EIO`/`ENOSPC`,
+/// partial writes, sync `EIO`, buffered + 4 KiB multi-sector WAL tears, and crash-time write
+/// reordering inside Logkeeper's production `SimKeeperStore`.
+fn harsh_sim_disk_faults(seed: u64, rng: &mut SimRng) -> rtdb_log::memory::SimDiskFaults {
+    let scale = if seed % 3 == 0 { 2 } else { 1 };
+    rtdb_log::memory::SimDiskFaults {
+        enabled: true,
+        fail_before_write_ppm: (rng.range_u64(8, 18) as u32) * scale,
+        fail_partial_write_ppm: (rng.range_u64(6, 14) as u32) * scale,
+        fail_before_sync_ppm: (rng.range_u64(8, 18) as u32) * scale,
+        crash_tear_tail_ppm: rng.range_u64(450, 750) as u32,
+        crash_reorder_ppm: rng.range_u64(350, 650) as u32,
+        max_delay_us: 1_500,
+        gray_slow_ppm: rng.range_u64(25, 60) as u32,
+        slow_delay_us: 15_000,
+    }
 }
 
 fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
@@ -1180,8 +1199,9 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
             system_time: t0,
         });
 
-        // Enable seeded dynamic faults + per-seed BUGGIFY swarm + randomized keeper clock skew (including 1-of-3 WallAhead interval).
+        // Enable seeded dynamic faults + harsh keeper SimDiskFaults + per-seed BUGGIFY swarm + randomized keeper clock skew.
         consultation.set_dynamic_enabled(true);
+        cell.keepers().set_disk_faults(harsh_sim_disk_faults(seed, &mut rng));
         rtdb_effects::buggify::set_enabled(true);
         sometimes_hits.insert("wall_ahead_keeper_excluded".to_owned());
 
@@ -1491,6 +1511,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         // Phase 4: Quiesce all faults, settle any in-doubt client keys idempotently, and run strict oracle check.
         consultation.heal_all();
         consultation.set_dynamic_enabled(false);
+        cell.keepers().set_disk_faults_enabled(false);
         rtdb_effects::buggify::set_enabled(false);
 
         if !unsettled.is_empty() {
@@ -1670,6 +1691,21 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         }
     }
 
+    let disk_stats = cell.keepers().disk_stats();
+    if disk_stats.write_faults + disk_stats.partial_write_faults + disk_stats.sync_faults > 0 {
+        sometimes_hits.insert("simdisk_disk_fault_injected".to_owned());
+    }
+    if disk_stats.torn_writes_on_crash > 0
+        || disk_stats.unsynced_writes_dropped > 0
+        || disk_stats.reordered_writes_on_crash > 0
+        || disk_stats.pending_dir_ops_dropped > 0
+    {
+        sometimes_hits.insert("simdisk_torn_tail_recovered".to_owned());
+    }
+    if disk_stats.unsynced_writes_dropped > 0 || disk_stats.torn_wal_submissions > 0 {
+        sometimes_hits.insert("unfsynced_wal_tail_dropped".to_owned());
+    }
+
     ChaosRunOutcome {
         writes,
         reads,
@@ -1677,6 +1713,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         trace,
         sometimes_hits,
         buggify,
+        disk_stats,
     }
 }
 
@@ -1743,6 +1780,8 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failed = std::sync::atomic::AtomicBool::new(false);
     let sometimes_counts: std::sync::Mutex<BTreeMap<String, usize>> = std::sync::Mutex::new(BTreeMap::new());
+    let disk_totals: std::sync::Mutex<rtdb_log::memory::SimDiskStats> =
+        std::sync::Mutex::new(rtdb_log::memory::SimDiskStats::default());
     let buggify_sweep = BuggifySweepStats::new();
     let wall_start = std::time::Instant::now();
     std::thread::scope(|scope| {
@@ -1752,6 +1791,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
             let next_ref = &next;
             let failed_ref = &failed;
             let sometimes_ref = &sometimes_counts;
+            let disk_ref = &disk_totals;
             let buggify_ref = &buggify_sweep;
             handles.push(scope.spawn(move || {
                 loop {
@@ -1791,6 +1831,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                         "seed {seed}: expected traced calls from worker-1"
                     );
                     buggify_ref.merge(&outcome.buggify);
+                    disk_ref.lock().unwrap().add(&outcome.disk_stats);
                     let mut guard = sometimes_ref.lock().unwrap();
                     for gate in outcome.sometimes_hits {
                         *guard.entry(gate).or_insert(0) += 1;
@@ -1815,10 +1856,11 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
     let elapsed_secs = wall_start.elapsed().as_secs_f64();
     let seeds_per_sec = seeds.len() as f64 / elapsed_secs.max(1e-6);
     let sometimes_map = sometimes_counts.into_inner().unwrap();
+    let disk_stats = disk_totals.into_inner().unwrap();
     let buggify_snap = buggify_sweep.snapshot();
     let buggify_total_fires = buggify_sweep.total_fires();
     eprintln!(
-        "sim: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, sometimes={sometimes_map:?}",
+        "sim: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, simdisk={disk_stats:?}, sometimes={sometimes_map:?}",
         seeds.len(),
         rtdb_effects::buggify::is_compiled(),
     );
@@ -1847,6 +1889,21 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
             "elapsed_secs": elapsed_secs,
             "seeds_per_sec": seeds_per_sec,
             "sometimes_hits": sometimes_map,
+            "simdisk_stats": {
+                "writes": disk_stats.writes,
+                "syncs": disk_stats.syncs,
+                "crashes": disk_stats.crashes,
+                "write_faults": disk_stats.write_faults,
+                "partial_write_faults": disk_stats.partial_write_faults,
+                "sync_faults": disk_stats.sync_faults,
+                "unsynced_writes_dropped": disk_stats.unsynced_writes_dropped,
+                "torn_writes_on_crash": disk_stats.torn_writes_on_crash,
+                "torn_wal_submissions": disk_stats.torn_wal_submissions,
+                "sector_tears_on_crash": disk_stats.sector_tears_on_crash,
+                "reordered_writes_on_crash": disk_stats.reordered_writes_on_crash,
+                "pending_dir_ops_dropped": disk_stats.pending_dir_ops_dropped,
+                "gray_slow_ios": disk_stats.gray_slow_ios,
+            },
             "buggify_compiled": rtdb_effects::buggify::is_compiled(),
             "buggify_fires": buggify_total_fires,
             "buggify_sites": buggify_sites,
@@ -1862,13 +1919,18 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
             "failover_completed",
             "wall_ahead_keeper_excluded",
             "unfsynced_keeper_crash_recovered",
+            "unfsynced_wal_tail_dropped",
+            "in_doubt_write_settled",
             "runtime_partition_healed",
             "lose_ack_injected",
             "gray_latency_injected",
             "network_stream_severed",
             "network_stream_fragmented",
             "blob_refusal_injected",
+            "register_refusal_injected",
             "keeper_refusal_injected",
+            "simdisk_disk_fault_injected",
+            "simdisk_torn_tail_recovered",
             "ordered_index_agreed",
             "bitemporal_history_tiled",
             "transfer_conserved",
@@ -2204,14 +2266,15 @@ fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
     assert!(!first.writes.is_empty());
     assert!(!first.reads.is_empty());
     assert!(first.trace.iter().any(|e| e.outcome != TraceOutcome::Proceed));
-    let first_divergence = first.trace
+    let first_divergence = first
+        .trace
         .iter()
         .zip(second.trace.iter())
         .enumerate()
         .find(|(_, (a, b))| a != b);
     assert!(
         first_divergence.is_none() && first.trace.len() == second.trace.len(),
-        "port-boundary trace diverged across repeated runs of seed 7 (len {} vs {}): first diff = {first_divergence:#?}",
+        "RAW port-boundary trace diverged across repeated runs of seed 7 (len {} vs {}): first diff = {first_divergence:#?}",
         first.trace.len(),
         second.trace.len(),
     );
@@ -2234,6 +2297,10 @@ fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
     assert_eq!(
         first.sometimes_hits, second.sometimes_hits,
         "Sometimes coverage hits diverged across repeated runs of seed 7"
+    );
+    assert_eq!(
+        first.disk_stats, second.disk_stats,
+        "SimDisk fault/crash stats diverged across repeated runs of seed 7"
     );
 }
 

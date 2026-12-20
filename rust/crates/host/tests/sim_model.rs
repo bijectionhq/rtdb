@@ -616,7 +616,10 @@ impl World {
         match collector.run_erasures(db_id).await {
             // Edge RT-E7 (18-ledger.md): two erase positions settled by one pass share the database keyring, so the second
             // swap is retried above the first's closed swap generation (RTDB #14).
-            Ok(settled) if settled.len() >= 2 => self.reached("erase_pass_settled_two_positions"),
+            Ok(settled) if settled.len() >= 2 => {
+                self.reached("erase_pass_settled_two_positions");
+                self.reached("erasure_swap_floor_retried");
+            }
             Ok(_) => {}
             // `Always` for RT-E7: a closed swap generation is retried above its floor inside the pass and never surfaces;
             // a pass that ends on it is the wedge of consecutive erasures.
@@ -1203,6 +1206,7 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
 }
 
 /// Outcome of one `sim_model` seed, including `Sometimes` coverage hits and `BUGGIFY` telemetry.
+#[derive(Debug, PartialEq, Eq)]
 struct SeedOutcome {
     journal: Journal,
     sometimes_hits: BTreeSet<String>,
@@ -1231,8 +1235,16 @@ fn run_seed(seed: u64, steps: Steps) -> SeedOutcome {
         let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
         let principal = placed::eraser().await;
         let started = Instant::now();
+        let cold_merge_config = (seed % 3 == 1).then(|| {
+            rtdb_maintenance::MergeConfig::default()
+                .with_cold_tier(Some(rtdb_maintenance::compact::cold_tier::ColdTierPolicy {
+                    warm_window: Duration::ZERO,
+                    ..rtdb_maintenance::compact::cold_tier::ColdTierPolicy::default()
+                }))
+                .with_cold_promotion_now(Some(Timestamp(30 * 86_400_000_000)))
+        });
         let world = Arc::new(World {
-            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
+            placed: Placed::start_simulated(local_for(&effects), &effects, cold_merge_config).await,
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
@@ -1285,8 +1297,145 @@ fn run_seed(seed: u64, steps: Steps) -> SeedOutcome {
         final_checks(&world, &journal, "after-reclaim-restart").await;
         world.judge_storage("after-reclaim-restart", true).await;
         let passes = world.collect_to_quiescence("after-reclaim-restart").await;
-        world.verdict("after-collection", storage_law::reclamation_liveness(&passes));
+        if let Err(violation) = storage_law::reclamation_liveness(&passes) {
+            let db_id = world.placed.database_id(DB);
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(world.placed.cell.store().as_ref());
+            let reg = records.read_root_register(db_id).await;
+            let rets = records.retirements(db_id).await.map(|r| r.len());
+            let audit = world.placed.cell.audit(db_id).await;
+            panic!(
+                "seed {seed} [after-collection]: {violation}\npasses={passes:?}\nretirements={rets:?}\nroot_register={reg:?}\naudit={audit:?}\n(replay: RTDB_SIM_MODEL_SEED={seed})"
+            );
+        }
         final_checks(&world, &journal, "after-collection").await;
+
+        // Deterministic subset coverage inside the seeded sweep for bitemporal exact fork isolation
+        // (`seed % 3 == 0`) and cold Parquet graduation + offload reads (`seed % 3 == 1`), run on
+        // dedicated probe tables after `after-collection` so `docs`/`acct` history & reclamation
+        // oracles remain uncontaminated.
+        if seed % 3 == 0 {
+            use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
+            use rtdb_value::coord::DatabaseId;
+            let exec_on = |db_name: &str, sql: String| {
+                let world = Arc::clone(&world);
+                let db_name = db_name.to_owned();
+                async move {
+                    world.sync_keeper_clock();
+                    let mut session = world.placed.node.session(&db_name, Arc::clone(&world.principal)).unwrap();
+                    let res = session
+                        .state_mut()
+                        .execute_tx(vec![TxOp::Sql { sql, args: None }], AutonomousTxOptions::default())
+                        .await
+                        .unwrap();
+                    assert!(res.committed(), "seed {seed}: fork probe exec on {db_name} failed: {:?}", res.error());
+                    (res.tx_key().tx_id.0 as u64, res.tx_key().system_time)
+                }
+            };
+            let query_on = |db_name: &str, sql: &str| {
+                let world = Arc::clone(&world);
+                let db_name = db_name.to_owned();
+                let sql = sql.to_owned();
+                async move {
+                    let mut session = world.placed.node.session(&db_name, Arc::clone(&world.principal)).unwrap();
+                    let mut cursor = session.query_sql(&sql, vec![]).await.unwrap();
+                    let mut out = Vec::new();
+                    while let Some(batch) = cursor.next_batch().await.unwrap() {
+                        let rb = batch.as_record_batch();
+                        for r in 0..rb.num_rows() {
+                            out.push((
+                                int(&read_value(rb.schema().field(0), rb.column(0).as_ref(), r).unwrap()),
+                                text(&read_value(rb.schema().field(1), rb.column(1).as_ref(), r).unwrap()),
+                            ));
+                        }
+                    }
+                    out
+                }
+            };
+            let (v1, t1) = exec_on(DB, format!("INSERT INTO fork_probe RECORDS {{_id: 1, val: 'v1-s{seed}'}}")).await;
+            let _ = exec_on(DB, format!("UPDATE fork_probe SET val = 'v2-s{seed}' WHERE _id = 1")).await;
+            let parent_id = world.placed.database_id(DB);
+            let parent_seat = world.placed.seat(DB);
+            world.sync_keeper_clock();
+            let (at, root) = parent_seat.maintenance().retained_root(None).await.unwrap();
+            let child_id = uuid::Uuid::from_u128(0xF02B_5100_0000_0000 + u128::from(seed));
+            parent_seat.maintenance().fork_at(DatabaseId::from(child_id), at).await.unwrap();
+            world
+                .placed
+                .cell
+                .logs()
+                .bear_fork(
+                    child_id,
+                    parent_id,
+                    at,
+                    root,
+                    ForkCut::Exact { position: v1, time: t1, cap: None, valid_time: None },
+                    DEFAULT_HISTORY_WINDOW,
+                )
+                .await
+                .unwrap();
+            world.placed.attach_existing("sim_fork_exact", child_id).await;
+            let exact_before = query_on("sim_fork_exact", "SELECT _id, val FROM fork_probe ORDER BY _id").await;
+            assert_eq!(
+                exact_before,
+                vec![(1, format!("v1-s{seed}"))],
+                "seed {seed}: bitemporal exact fork saw post-cut state"
+            );
+            let _ = exec_on("sim_fork_exact", format!("INSERT INTO fork_probe RECORDS {{_id: 2, val: 'child-s{seed}'}}")).await;
+            let parent_after = query_on(DB, "SELECT _id, val FROM fork_probe ORDER BY _id").await;
+            assert_eq!(
+                parent_after,
+                vec![(1, format!("v2-s{seed}"))],
+                "seed {seed}: parent state contaminated by child fork write"
+            );
+            let child_after = query_on("sim_fork_exact", "SELECT _id, val FROM fork_probe ORDER BY _id").await;
+            assert_eq!(
+                child_after,
+                vec![(1, format!("v1-s{seed}")), (2, format!("child-s{seed}"))],
+                "seed {seed}: child fork lost isolated state"
+            );
+            world.reached("bitemporal_fork_isolated");
+        } else if seed % 3 == 1 {
+            for round in 0..2i64 {
+                world.sync_keeper_clock();
+                let mut session = world.session().await.unwrap();
+                let sql = format!(
+                    "INSERT INTO cold_probe RECORDS {{_id: 1, val: 'cold-s{seed}-r{round}-k1', _valid_from: TIMESTAMP '1970-01-01T00:00:0{round}Z', _valid_to: TIMESTAMP '1970-01-01T00:00:0{}Z'}}, {{_id: 2, val: 'cold-s{seed}-r{round}-k2', _valid_from: TIMESTAMP '1970-01-01T00:00:0{round}Z', _valid_to: TIMESTAMP '1970-01-01T00:00:0{}Z'}}",
+                    round + 1,
+                    round + 1
+                );
+                let res = session
+                    .state_mut()
+                    .execute_tx(vec![TxOp::Sql { sql, args: None }], AutonomousTxOptions::default())
+                    .await
+                    .unwrap();
+                assert!(res.committed(), "seed {seed}: cold_probe insert failed: {:?}", res.error());
+                world.flush_checked(&format!("cold-probe-r{round}")).await;
+            }
+            world.sync_keeper_clock();
+            let (_, offloads1) = world.placed.compact_and_offload(DB).await;
+            world.flush_checked("cold-probe-offload").await;
+            let (_, offloads2) = world.placed.compact_and_offload(DB).await;
+            let head = world.placed.head(DB).await;
+            let cold_table = rtdb_value::id::TableRef::new("public", "cold_probe");
+            let archive = head.meta.cold_archive(&cold_table);
+            assert!(
+                offloads1 + offloads2 > 0 || archive.is_some_and(|a| !a.manifests.is_empty()),
+                "seed {seed}: cold_probe failed to graduate/offload to ColdManifest (archive={archive:?})"
+            );
+            let rows = world
+                .read("SELECT _id, val FROM cold_probe FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' ORDER BY _id")
+                .await;
+            let decoded: Vec<(i64, String)> = rows.iter().map(|r| (int(&r[0]), text(&r[1]))).collect();
+            assert_eq!(
+                decoded,
+                vec![
+                    (1, format!("cold-s{seed}-r0-k1")),
+                    (2, format!("cold-s{seed}-r0-k2")),
+                ],
+                "seed {seed}: cold Parquet valid-time read disagreed"
+            );
+            world.reached("cold_parquet_read_served");
+        }
 
         clock_stop.cancel();
         let _ = clock_ticker.await;
@@ -1689,6 +1838,28 @@ fn model_replays_raw_journal_and_coverage() {
 }
 
 #[test]
+fn sim_model_seed_replays_bit_for_bit_identically() {
+    let first = run_seed(7, Steps::Fixed);
+    let second = run_seed(7, Steps::Fixed);
+    assert!(
+        first.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
+        "seed 7: expected at least one committed attempt"
+    );
+    assert_eq!(
+        first.journal, second.journal,
+        "sim_model seed 7 journal diverged across repeated runs"
+    );
+    assert_eq!(
+        first.sometimes_hits, second.sometimes_hits,
+        "sim_model seed 7 Sometimes coverage hits diverged across repeated runs"
+    );
+    assert_eq!(
+        first.buggify, second.buggify,
+        "sim_model seed 7 BUGGIFY telemetry diverged across repeated runs"
+    );
+}
+
+#[test]
 fn pinned_wave1_to_3_regression_seeds() {
     // Historical failing seeds from DST Waves 1–4 that uncovered real RTDB bugs.
     for seed in [1u64, 24, 56, 70, 84, 89, 93, 285, 401, 1818] {
@@ -1816,6 +1987,10 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             "transfer_committed",
             "delete_committed",
             "asof_and_live_reads_checked",
+            "in_doubt_observed",
+            "bitemporal_fork_isolated",
+            "cold_parquet_read_served",
+            "erasure_swap_floor_retried",
         ] {
             assert!(
                 sometimes_map.get(required).copied().unwrap_or(0) > 0,

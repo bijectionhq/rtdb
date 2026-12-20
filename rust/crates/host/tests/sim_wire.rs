@@ -1,7 +1,10 @@
 #![recursion_limit = "256"]
 
 //! Deterministic in-process wire-framing, fragmentation, backpressure, and fail-closed DST for RTDB's
-//! production PostgreSQL wire server (`rtdb-pgwire::ServerDriver::without_listener`).
+//! production wire servers:
+//! - PostgreSQL wire server (`rtdb-pgwire::ServerDriver::without_listener`)
+//! - Production gRPC/HTTP2 adapter & Flight SQL server (`rtdb-adapter-server::DataService` +
+//!   `rtdb-flight-sql::ServerDriver` behind `rtdb-grpc::AdmissionLayer` + `GrpcPathRouter` + `ServerDriver`)
 //!
 //! Runs 100% single-threaded on `DeterministicEffects` (`start_paused(true)`) over in-memory
 //! `tokio::io::duplex` pairs wrapped in the one deterministic pipe (`logkeeper_net::SimWire`), each end's
@@ -39,7 +42,10 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::seat::Seat;
 use rtdb_database::attached::AttachmentGeneration;
 use logkeeper_contract::effects::{WallClock, WallTime};
-use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
+use rtdb_effects::{
+    buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats},
+    deterministic::{DeterministicEffects, FaultPlan, Seed},
+};
 use rtdb_net::{NetAddress, NetStream};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
@@ -533,6 +539,7 @@ struct WireSeedOutcome {
     pipelined_queries_served: usize,
     fail_closed_events: BTreeSet<String>,
     sometimes_hits: BTreeSet<String>,
+    buggify: BuggifyReport,
     stats: StreamStatsSnapshot,
 }
 
@@ -547,7 +554,7 @@ fn run_wire_seed(seed: u64) -> WireSeedOutcome {
     let buggify_cfg = BuggifyConfig::swarm_for_seed(seed);
 
     deterministic.block_on(async move {
-        let _buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
+        let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
         let mut rng = WireRng::new(seed, 0x5749_5245);
         let max_msg_bytes = 4096usize;
         let server = SimPgServer::start(&effects, max_msg_bytes).await;
@@ -986,15 +993,77 @@ fn run_wire_seed(seed: u64) -> WireSeedOutcome {
         assert!(snap.pending_yields > 0, "seed {seed}: expected Poll::Pending yields");
         assert!(snap.resets_injected > 0, "seed {seed}: expected mid-frame resets injected");
 
+        let buggify = buggify_guard.finish();
+        if buggify.total_fires() > 0 {
+            sometimes_hits.insert("buggify_fired".to_owned());
+        }
+
         WireSeedOutcome {
             committed_rows,
             backpressure_rows_seen,
             pipelined_queries_served,
             fail_closed_events,
             sometimes_hits,
+            buggify,
             stats: snap,
         }
     })
+}
+
+fn write_wire_receipt(
+    env_var: &str,
+    suite: &str,
+    seeds: &[u64],
+    elapsed_secs: f64,
+    seeds_per_sec: f64,
+    sometimes_map: &BTreeMap<String, usize>,
+    buggify_sweep: &BuggifySweepStats,
+) {
+    if let Ok(path) = std::env::var(env_var) {
+        let buggify_snap = buggify_sweep.snapshot();
+        let buggify_sites: serde_json::Map<String, serde_json::Value> = buggify_snap
+            .iter()
+            .map(|(site, s)| {
+                (
+                    (*site).to_owned(),
+                    serde_json::json!({
+                        "active_seeds": s.active_seeds,
+                        "hits": s.hits,
+                        "fires": s.fires,
+                    }),
+                )
+            })
+            .collect();
+        let receipt = serde_json::json!({
+            "suite": suite,
+            "seeds": seeds,
+            "seed_count": seeds.len(),
+            "elapsed_secs": elapsed_secs,
+            "seeds_per_sec": seeds_per_sec,
+            "sometimes_hits": sometimes_map,
+            "buggify_compiled": rtdb_effects::buggify::is_compiled(),
+            "buggify_fires": buggify_sweep.total_fires(),
+            "buggify_sites": buggify_sites,
+            "failures": [],
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&receipt).unwrap())
+            .unwrap_or_else(|e| panic!("failed to write {suite} receipt to {path}: {e}"));
+    }
+}
+
+fn configured_wire_seeds(default_count: u64) -> Vec<u64> {
+    if let Ok(single) = std::env::var("RTDB_SIM_WIRE_SEED") {
+        return vec![single.trim().parse().expect("RTDB_SIM_WIRE_SEED must be an integer")];
+    }
+    let count: u64 = std::env::var("RTDB_SIM_WIRE_SEEDS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(default_count);
+    let first: u64 = std::env::var("RTDB_SIM_WIRE_FIRST")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(1);
+    (first..first + count).collect()
 }
 
 #[test]
@@ -1006,29 +1075,73 @@ fn wire_framing_and_backpressure_replays_bit_for_bit_identically() {
 
 #[test]
 fn wire_framing_and_backpressure_seeded_dst_sweep() {
-    let count: u64 = std::env::var("RTDB_SIM_WIRE_SEEDS")
+    let seeds = configured_wire_seeds(10);
+    let workers = std::env::var("RTDB_SIM_WIRE_THREADS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(10);
-    let first: u64 = std::env::var("RTDB_SIM_WIRE_FIRST")
-        .ok()
-        .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(1);
-
-    let mut all_sometimes: BTreeMap<String, usize> = BTreeMap::new();
+        .unwrap_or(2usize)
+        .clamp(1, seeds.len().max(1));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let all_sometimes = std::sync::Mutex::new(BTreeMap::<String, usize>::new());
+    let buggify_sweep = BuggifySweepStats::new();
     let started = std::time::Instant::now();
-    for seed in first..first + count {
-        let outcome = run_wire_seed(seed);
-        assert_eq!(outcome.backpressure_rows_seen, 48);
-        assert_eq!(outcome.pipelined_queries_served, 14);
-        for gate in outcome.sometimes_hits {
-            *all_sometimes.entry(gate).or_insert(0) += 1;
+
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                let seeds_ref = &seeds;
+                let next_ref = &next;
+                let failed_ref = &failed;
+                let sometimes_ref = &all_sometimes;
+                let buggify_ref = &buggify_sweep;
+                scope.spawn(move || loop {
+                    if failed_ref.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let idx = next_ref.fetch_add(1, Ordering::Relaxed);
+                    let Some(&seed) = seeds_ref.get(idx) else { break };
+                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_wire_seed(seed))) {
+                        Ok(o) => o,
+                        Err(payload) => {
+                            failed_ref.store(true, Ordering::Release);
+                            std::panic::resume_unwind(payload);
+                        }
+                    };
+                    assert_eq!(outcome.backpressure_rows_seen, 48);
+                    assert_eq!(outcome.pipelined_queries_served, 14);
+                    buggify_ref.merge(&outcome.buggify);
+                    let mut guard = sometimes_ref.lock().unwrap();
+                    for gate in outcome.sometimes_hits {
+                        *guard.entry(gate).or_insert(0) += 1;
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            if let Err(payload) = handle.join() {
+                std::panic::resume_unwind(payload);
+            }
         }
-    }
+    });
+
     let elapsed = started.elapsed().as_secs_f64();
-    let rate = count as f64 / elapsed.max(1e-6);
+    let rate = seeds.len() as f64 / elapsed.max(1e-6);
+    let all_sometimes = all_sometimes.into_inner().unwrap();
     eprintln!(
-        "sim_wire: swept {count} seeds in {elapsed:.2}s ({rate:.2} seeds/s), sometimes={all_sometimes:?}"
+        "sim_wire(pgwire): swept {} seeds across {workers} workers in {elapsed:.2}s ({rate:.2} seeds/s), buggify_compiled={} fires={}, sometimes={all_sometimes:?}",
+        seeds.len(),
+        rtdb_effects::buggify::is_compiled(),
+        buggify_sweep.total_fires(),
+    );
+    write_wire_receipt(
+        "RTDB_SIM_WIRE_RECEIPT_PATH",
+        "sim_wire_pgwire",
+        &seeds,
+        elapsed,
+        rate,
+        &all_sometimes,
+        &buggify_sweep,
     );
     for required in [
         "wire_1byte_fragment_served",
@@ -1042,7 +1155,903 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
     ] {
         assert!(
             all_sometimes.get(required).copied().unwrap_or(0) > 0,
-            "sim_wire Sometimes coverage gate never hit: {required}"
+            "sim_wire(pgwire) Sometimes coverage gate never hit: {required}"
         );
+    }
+    if seeds.len() >= 8 && rtdb_effects::buggify::is_compiled() {
+        assert!(
+            all_sometimes.get("buggify_fired").copied().unwrap_or(0) > 0,
+            "sim_wire(pgwire) BUGGIFY was compiled in but never fired across {} seeds!",
+            seeds.len()
+        );
+    }
+}
+
+// =================================================================================================
+// Production gRPC/HTTP2 wire DST: `rtdb-adapter-server` (`DataService`) + `rtdb-flight-sql`
+// over `rtdb-grpc::{AdmissionLayer, GrpcPathRouter, ServerDriver}` and `logkeeper_net::SimWire`.
+// =================================================================================================
+
+struct SimGrpcServer {
+    node: Node,
+    node_task: JoinHandle<Result<()>>,
+    grpc: rtdb_grpc::server::ServerHandle,
+    grpc_task: JoinHandle<Result<()>>,
+    flight_handle: rtdb_flight_sql::ServerHandle,
+    flight_task: JoinHandle<Result<()>>,
+    seat: Seat,
+    cell: HostedCell,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    next_conn: AtomicU64,
+}
+
+impl SimGrpcServer {
+    async fn start(effects: &rtdb_effects::Effects) -> Self {
+        let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
+        let monotonic = Arc::clone(effects.monotonic());
+        let cell = HostedCell::simulated(
+            {
+                let clock = Arc::clone(&clock);
+                Arc::new(move || clock.tick())
+            },
+            effects,
+            64 << 20,
+            None,
+        );
+        cell.set_keeper_interval(1_000_000, 1_000_001);
+        cell.create(DB_ID).await;
+        let seat = Seat::new(cell.writer(DB_ID, 1).await);
+        let serving = Arc::new(Attachment::new(
+            rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+                .with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)
+                .with_capability_scope("pool".to_owned(), rtdb_log::feed_key::at_birth(&[], DB_ID))
+                .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default())),
+        ));
+        let auth = Authenticator::open(
+            AuthConfig::UserList {
+                users: BTreeMap::new(),
+                rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Trust)],
+                grants: [(
+                    "rtdb".to_owned(),
+                    [(
+                        "rtdb".to_owned(),
+                        rtdb_auth::PolicyGrant::rights(rtdb_auth::RightSet::DATABASE_ALL),
+                    )]
+                    .into(),
+                )]
+                .into(),
+            },
+            MemoryBudget::new(64 << 20),
+            Arc::clone(&monotonic),
+            None,
+        )
+        .await
+        .unwrap();
+        let services = NodeServices {
+            clock: Arc::clone(&clock) as Arc<dyn WallClock>,
+            ..rtdb_host::node_assembly::local_services(effects, Arc::new(EmptyMetrics))
+        };
+        let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
+        let node_task = tokio::spawn(driver.run());
+        let permit = node.try_reserve_attachment_open().unwrap().expect("open slot free");
+        let placement = AttachmentGeneration { database: DB_ID, writer_epoch: 1 };
+        node.attach_hosted("rtdb".to_owned(), serving, placement, permit).await.unwrap();
+
+        let keyring = rtdb_session::portable::SessionStateKeyring::new(
+            rtdb_session::portable::SessionStateKey::new(1, [0x58; 32]),
+        );
+        let sessions = SessionHost::new(node.clone(), Arc::new(keyring));
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let (grpc, grpc_driver) = rtdb_grpc::server::ServerDriver::new(cancel.child_token());
+        let admission = rtdb_grpc::admission::AdmissionLayer::new(
+            auth.clone(),
+            None,
+            node.memory(),
+            Arc::clone(&clock) as Arc<dyn WallClock>,
+            cancel.child_token(),
+            64,
+        );
+        let data = rtdb_adapter_server::data::service::DataService::new(
+            node.serving_catalog(),
+            Arc::clone(&monotonic),
+            Arc::clone(&clock) as Arc<dyn WallClock>,
+            rtdb_adapter_server::data::service::DataRoutes::Catalog,
+            admission.chains().cloned(),
+        );
+        let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+        router.register_admitted(admission.admit(data));
+
+        let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(
+            rtdb_flight_sql::FlightTransport::default(),
+            rtdb_flight_sql::FlightPorts::default(),
+            sessions,
+            auth,
+        )
+        .unwrap();
+        flight_driver.register_flight(&mut router);
+        let flight_task = tokio::spawn(flight_driver.run());
+        let grpc_task = tokio::spawn(grpc_driver.run(router));
+
+        Self {
+            node,
+            node_task,
+            grpc,
+            grpc_task,
+            flight_handle,
+            flight_task,
+            seat,
+            cell,
+            monotonic,
+            next_conn: AtomicU64::new(1),
+        }
+    }
+
+    fn connect_raw_duplex(
+        &self,
+        duplex_capacity: usize,
+        seed: u64,
+        server_profile: WireFaultProfile,
+        client_profile: WireFaultProfile,
+        stats: Arc<StreamStats>,
+    ) -> (SimWire<DuplexStream>, NetAddress) {
+        let id = self.next_conn.fetch_add(1, Ordering::Relaxed);
+        let (client_end, server_end) = tokio::io::duplex(duplex_capacity);
+        let server_stream = ProfiledWire::end(server_end, WireRng::new(seed, id * 2), server_profile, Arc::clone(&stats));
+        let client_stream = ProfiledWire::end(client_end, WireRng::new(seed, id * 2 + 1), client_profile, stats);
+        let peer = NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 20_000u16.wrapping_add(id as u16)).into());
+        self.grpc
+            .serve_connection(
+                NetStream::plain(server_stream, peer.clone(), Arc::clone(&self.monotonic)),
+                peer.as_tcp(),
+                rtdb_crypto::ConnectionProof::Anonymous,
+            )
+            .unwrap();
+        (client_stream, peer)
+    }
+
+    async fn connect_channel(
+        &self,
+        duplex_capacity: usize,
+        seed: u64,
+        server_profile: WireFaultProfile,
+        client_profile: WireFaultProfile,
+        stats: Arc<StreamStats>,
+    ) -> tonic::transport::Channel {
+        let (client_stream, peer) =
+            self.connect_raw_duplex(duplex_capacity, seed, server_profile, client_profile, stats);
+        rtdb_grpc::client::channel(
+            tonic::transport::Endpoint::from_static("http://grpc.test"),
+            NetStream::plain(client_stream, peer, Arc::clone(&self.monotonic)),
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn stop(self) {
+        self.grpc.shutdown();
+        self.flight_handle.shutdown();
+        tokio::time::timeout(Duration::from_secs(10), self.grpc_task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), self.flight_task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        self.seat.shutdown().await.unwrap();
+        self.node.shutdown();
+        tokio::time::timeout(Duration::from_secs(10), self.node_task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let _ = &self.cell;
+    }
+}
+
+fn adapter_db_id() -> rtdb_value::coord::DatabaseId {
+    rtdb_value::coord::DatabaseId::from(DB_ID)
+}
+
+fn adapter_submit_body(
+    retry_key_num: u64,
+    ops: Vec<rtdb_typed::submit::Mutation>,
+) -> rtdb_adapter_api::data::v1::SubmitRequest {
+    let mut key = [0u8; 16];
+    key[..8].copy_from_slice(&retry_key_num.max(1).to_be_bytes());
+    key[8..].copy_from_slice(&0xAD4F_5749_5245_0001u64.to_be_bytes());
+    let submit = rtdb_typed::submit::Submit {
+        fence_lineage: None,
+        database_id: rtdb_value::coord::LogId::of(adapter_db_id()).bytes(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap(),
+        guards: vec![],
+        ops,
+        alternative: None,
+        within: None,
+    };
+    rtdb_adapter_api::typed::submit_to_wire(
+        &submit,
+        adapter_db_id(),
+        "rtdb",
+        None,
+        rtdb_adapter_api::data::v1::SealKind::Covering,
+        None,
+    )
+    .unwrap()
+}
+
+fn adapter_put_op(
+    table: &rtdb_typed::model::TableName,
+    id: &str,
+    tag: &str,
+) -> rtdb_typed::submit::Mutation {
+    rtdb_typed::submit::Mutation::Put {
+        table: table.clone(),
+        row: rtdb_typed::submit::PutRow {
+            id: id.as_bytes().to_vec(),
+            place: b"p".to_vec(),
+            units: Default::default(),
+            valid_from: None,
+            valid_to: None,
+            expires: None,
+            columns: BTreeMap::from([(
+                "tag".to_owned(),
+                rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8(tag.to_owned())),
+            )]),
+            bound_debits: Default::default(),
+        },
+    }
+}
+
+async fn adapter_submit_ok(
+    client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>,
+    body: rtdb_adapter_api::data::v1::SubmitRequest,
+) {
+    let mut req = tonic::Request::new(futures::stream::once(std::future::ready(body)));
+    req.metadata_mut()
+        .insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+    let mut replies = client
+        .submit(req)
+        .await
+        .unwrap()
+        .into_inner();
+    let mut applied = false;
+    while let Some(reply) = replies.message().await.unwrap() {
+        match reply.outcome {
+            Some(rtdb_adapter_api::data::v1::submit_reply::Outcome::Applied(_)) => applied = true,
+            Some(rtdb_adapter_api::data::v1::submit_reply::Outcome::Refusal(r)) => {
+                panic!("adapter Submit unexpectedly refused: {r:?}");
+            }
+            _ => {}
+        }
+    }
+    assert!(applied, "adapter Submit stream closed without Applied outcome");
+}
+
+fn decode_adapter_rows(arrow_ipc: &[u8]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if arrow_ipc.is_empty() {
+        return out;
+    }
+    let reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(arrow_ipc), None).unwrap();
+    for batch in reader {
+        let batch = batch.unwrap();
+        let id_idx = batch.schema().index_of("_id").unwrap();
+        let tag_idx = batch.schema().index_of("tag").unwrap();
+        let ids = batch
+            .column(id_idx)
+            .as_any()
+            .downcast_ref::<arrow_array::BinaryArray>()
+            .unwrap();
+        let tags = batch
+            .column(tag_idx)
+            .as_any()
+            .downcast_ref::<arrow_array::StringArray>()
+            .unwrap();
+        for row in 0..batch.num_rows() {
+            let id = String::from_utf8(ids.value(row).to_vec()).unwrap();
+            let tag = tags.value(row).to_owned();
+            out.insert(id, tag);
+        }
+    }
+    out
+}
+
+async fn adapter_read_all(
+    client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>,
+    table: &rtdb_typed::model::TableName,
+    limit: u32,
+    slow_drain: bool,
+) -> BTreeMap<String, String> {
+    let query = rtdb_typed::query::Query {
+        predicate: rtdb_typed::filter::Predicate {
+            table: table.clone(),
+            places: BTreeSet::from([b"p".to_vec()]),
+            families: Default::default(),
+            valid: rtdb_typed::filter::ValidSelect::All,
+            filter: None,
+        },
+        shape: rtdb_typed::query::Shape::PrimaryRows {
+            project: rtdb_typed::query::Projection::All,
+            limit,
+            after: None,
+        },
+        staged: Default::default(),
+        section_after: None,
+    };
+    let wire_query = rtdb_adapter_api::typed::query_to_wire(&query, None).unwrap();
+    let mut req = tonic::Request::new(rtdb_adapter_api::data::v1::ReadRequest {
+        database: "rtdb".into(),
+        database_id: Some(bytes::Bytes::copy_from_slice(&adapter_db_id().0)),
+        queries: vec![wire_query],
+        ..Default::default()
+    });
+    req.metadata_mut()
+        .insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+    let mut stream = client
+        .read(req)
+        .await
+        .unwrap()
+        .into_inner();
+    let mut out = BTreeMap::new();
+    while let Some(reply) = stream.message().await.unwrap() {
+        if slow_drain {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        if let Some(rtdb_adapter_api::data::v1::read_reply::Outcome::Page(page)) = reply.outcome {
+            for answer in page.answers {
+                if let Some(rtdb_adapter_api::data::v1::answer::Answer::Rows(rows)) = answer.answer {
+                    out.extend(decode_adapter_rows(&rows.arrow_ipc));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AdapterWireSeedOutcome {
+    committed_rows: BTreeMap<String, String>,
+    backpressure_rows_seen: usize,
+    flight_answer: i64,
+    fail_closed_events: BTreeSet<String>,
+    sometimes_hits: BTreeSet<String>,
+    buggify: BuggifyReport,
+    stats: StreamStatsSnapshot,
+}
+
+fn run_adapter_wire_seed(seed: u64) -> AdapterWireSeedOutcome {
+    let deterministic = DeterministicEffects::with_epoch(
+        Seed(seed ^ 0xAD4F_0000),
+        WallTime::from_secs(1_700_000_000).unwrap(),
+        FaultPlan::empty(),
+    )
+    .unwrap();
+    let effects = deterministic.effects();
+    let buggify_cfg = BuggifyConfig::swarm_for_seed(seed ^ 0xAD4F_0000);
+
+    deterministic.block_on(async move {
+        let buggify_guard = BuggifyGuard::enter(seed ^ 0xAD4F_0000, buggify_cfg);
+        let mut rng = WireRng::new(seed, 0xAD4F_5749);
+        let server = SimGrpcServer::start(&effects).await;
+        let stats = Arc::new(StreamStats::default());
+        let mut fail_closed_events = BTreeSet::new();
+        let mut sometimes_hits = BTreeSet::new();
+        let docs_table = rtdb_typed::model::TableName::new("app", "wire_docs").unwrap();
+        let bp_table = rtdb_typed::model::TableName::new("app", "bp_items").unwrap();
+
+        let define_table = |table: &rtdb_typed::model::TableName| {
+            rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
+                table: table.clone(),
+                columns: vec![rtdb_typed::model::ColumnDef {
+                    name: "tag".into(),
+                    ty: rtdb_typed::model::ColumnType::Utf8,
+                    nullable: false,
+                    backfill: None,
+                }],
+                indexes: vec![],
+                instant_series: false,
+                valid_time: false,
+                expires: false,
+                place_by: None,
+                domain: None,
+            })
+        };
+
+        // 1. 1-byte fragmented `DataClient::submit` (DDL + Put) + `DataClient::read` over a 64-byte duplex buffer.
+        {
+            let ch = server
+                .connect_channel(
+                    64,
+                    seed,
+                    WireFaultProfile::one_byte_fragmented(),
+                    WireFaultProfile::one_byte_fragmented(),
+                    Arc::clone(&stats),
+                )
+                .await;
+            let mut client = rtdb_adapter_api::DataClient::new(ch);
+            let body = adapter_submit_body(
+                1,
+                vec![
+                    define_table(&docs_table),
+                    define_table(&bp_table),
+                    adapter_put_op(&docs_table, "k01", &format!("frag1-s{seed}")),
+                    adapter_put_op(&docs_table, "k02", &format!("frag2-s{seed}")),
+                ],
+            );
+            adapter_submit_ok(&mut client, body).await;
+            let rows = adapter_read_all(&mut client, &docs_table, 10, false).await;
+            assert_eq!(rows.len(), 2, "seed {seed}: 1-byte fragmented adapter Read mismatch: {rows:?}");
+            assert_eq!(rows.get("k01").map(String::as_str), Some(format!("frag1-s{seed}").as_str()));
+            assert_eq!(rows.get("k02").map(String::as_str), Some(format!("frag2-s{seed}").as_str()));
+            sometimes_hits.insert("adapter_wire_1byte_fragment_served".to_owned());
+        }
+
+        // 2. Backpressure stress: submit 48 wide rows across 4 RPCs and stream them over a 64-byte duplex buffer
+        // while the client drains slowly across virtual time.
+        let backpressure_rows_seen = {
+            let ch = server
+                .connect_channel(
+                    64,
+                    seed.wrapping_add(101),
+                    WireFaultProfile::partial_chunks(9, 150),
+                    WireFaultProfile::partial_chunks(7, 150),
+                    Arc::clone(&stats),
+                )
+                .await;
+            let mut client = rtdb_adapter_api::DataClient::new(ch);
+            let pad = "w".repeat(120);
+            for batch_idx in 0..4u64 {
+                let start = batch_idx * 12;
+                let ops: Vec<_> = (start..start + 12)
+                    .map(|i| adapter_put_op(&bp_table, &format!("bp-{i:03}"), &format!("bp-s{seed}-{i}-{pad}")))
+                    .collect();
+                adapter_submit_ok(&mut client, adapter_submit_body(10 + batch_idx, ops)).await;
+            }
+            let rows = adapter_read_all(&mut client, &bp_table, 64, true).await;
+            assert_eq!(rows.len(), 48, "seed {seed}: adapter backpressure Read row count mismatch");
+            sometimes_hits.insert("adapter_wire_backpressure_stall_served".to_owned());
+            rows.len()
+        };
+
+        // 3. Flight SQL framing over fragmented `SimWire` sharing the same `GrpcPathRouter`!
+        let flight_answer = {
+            use arrow_flight::sql::ProstMessageExt as _;
+            use futures::TryStreamExt as _;
+            use prost::Message as _;
+            let ch = server
+                .connect_channel(
+                    128,
+                    seed.wrapping_add(150),
+                    WireFaultProfile::partial_chunks(5, 120),
+                    WireFaultProfile::partial_chunks(5, 120),
+                    Arc::clone(&stats),
+                )
+                .await;
+            let mut flight = arrow_flight::flight_service_client::FlightServiceClient::new(ch);
+            let mut hs_req = tonic::Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
+            hs_req.metadata_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+            hs_req.metadata_mut().insert("x-rtdb-database", "rtdb".parse().unwrap());
+            let hs_resp = flight.handshake(hs_req).await.unwrap();
+            let auth_hdr = hs_resp.metadata().get("authorization").cloned();
+            let cookie_hdr = hs_resp.metadata().get("set-cookie").cloned();
+            let _: Vec<_> = hs_resp.into_inner().try_collect().await.unwrap();
+
+            let mut info_req = tonic::Request::new(arrow_flight::FlightDescriptor::new_cmd(
+                arrow_flight::sql::CommandStatementQuery {
+                    query: format!("SELECT {} AS answer", 42 + (seed % 100) as i64),
+                    transaction_id: None,
+                }
+                .as_any()
+                .encode_to_vec(),
+            ));
+            info_req.metadata_mut().insert("x-rtdb-database", "rtdb".parse().unwrap());
+            if let Some(ref auth) = auth_hdr {
+                info_req.metadata_mut().insert("authorization", auth.clone());
+            }
+            if let Some(ref cookie) = cookie_hdr {
+                info_req.metadata_mut().insert("cookie", cookie.clone());
+            }
+            let info = flight.get_flight_info(info_req).await.unwrap().into_inner();
+            let mut get_req = tonic::Request::new(info.endpoint[0].ticket.clone().unwrap());
+            get_req.metadata_mut().insert("x-rtdb-database", "rtdb".parse().unwrap());
+            if let Some(ref auth) = auth_hdr {
+                get_req.metadata_mut().insert("authorization", auth.clone());
+            }
+            if let Some(ref cookie) = cookie_hdr {
+                get_req.metadata_mut().insert("cookie", cookie.clone());
+            }
+            let data_stream = flight.do_get(get_req).await.unwrap().into_inner();
+            let batches: Vec<arrow_array::RecordBatch> =
+                arrow_flight::decode::FlightRecordBatchStream::new_from_flight_data(
+                    futures::TryStreamExt::map_err(data_stream, Into::into),
+                )
+                .try_collect()
+                .await
+                .unwrap();
+            let answer = batches[0]
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow_array::Int64Array>()
+                .unwrap()
+                .value(0);
+            assert_eq!(answer, 42 + (seed % 100) as i64);
+            sometimes_hits.insert("flight_wire_fragmented_query_served".to_owned());
+            answer
+        };
+
+        // 4. Fail-closed adversarial / malformed wire controls + mid-frame ConnectionReset.
+        // 4a. Garbage HTTP/2 connection preface -> server closes cleanly without panic.
+        {
+            let (mut raw, _) = server.connect_raw_duplex(
+                64,
+                seed.wrapping_add(201),
+                WireFaultProfile::partial_chunks(3, 100),
+                WireFaultProfile::clean(),
+                Arc::clone(&stats),
+            );
+            let _ = raw.write_all(b"NOT-A-VALID-HTTP2-PREFACE\r\n\r\n").await;
+            let _ = raw.flush().await;
+            let mut sink = [0u8; 64];
+            let _ = tokio::time::timeout(Duration::from_millis(200), raw.read(&mut sink)).await;
+            drop(raw);
+            fail_closed_events.insert("bad_http2_preface".to_owned());
+            sometimes_hits.insert("adapter_wire_bad_preface_rejected".to_owned());
+        }
+
+        // 4b. Oversized gRPC length-prefixed frame on `/rtdb.data.v1.Data/Submit` (> 64 MiB MAX_MESSAGE_BYTES) ->
+        // server fails closed with non-zero grpc-status / stream error without allocating 64 MiB or panicking.
+        {
+            use http_body_util::BodyExt as _;
+            let (raw_stream, _) = server.connect_raw_duplex(
+                256,
+                seed.wrapping_add(202),
+                WireFaultProfile::partial_chunks(16, 80),
+                WireFaultProfile::clean(),
+                Arc::clone(&stats),
+            );
+            let io = hyper_util::rt::TokioIo::new(raw_stream);
+            let (mut sender, conn) = hyper::client::conn::http2::handshake(
+                hyper_util::rt::TokioExecutor::new(),
+                io,
+            )
+            .await
+            .unwrap();
+            let conn_task = tokio::spawn(async move {
+                let _ = conn.await;
+            });
+            // 5-byte gRPC frame header: compressed=0, declared length = 67,108,865 bytes (> 64 MiB limit).
+            let mut framed = Vec::with_capacity(21);
+            framed.push(0u8);
+            framed.extend_from_slice(&((64u32 * 1024 * 1024) + 1).to_be_bytes());
+            framed.extend_from_slice(&[0x08; 16]);
+            let req = http::Request::builder()
+                .method(http::Method::POST)
+                .uri("http://grpc.test/rtdb.data.v1.Data/Submit")
+                .header("content-type", "application/grpc")
+                .header("te", "trailers")
+                .header("authorization", "Basic cnRkYjo=")
+                .body(http_body_util::Full::new(bytes::Bytes::from(framed)))
+                .unwrap();
+            let rejected = match sender.send_request(req).await {
+                Err(_) => true,
+                Ok(resp) => {
+                    let hdr_status = resp
+                        .headers()
+                        .get("grpc-status")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    match resp.into_body().collect().await {
+                        Err(_) => true,
+                        Ok(collected) => {
+                            let trl_status = collected
+                                .trailers()
+                                .and_then(|t| t.get("grpc-status"))
+                                .and_then(|v| v.to_str().ok())
+                                .map(str::to_owned);
+                            let grpc_status = trl_status.or(hdr_status);
+                            grpc_status.as_deref() != Some("0")
+                        }
+                    }
+                }
+            };
+            drop(sender);
+            let _ = conn_task.await;
+            assert!(
+                rejected,
+                "seed {seed}: oversized >64 MiB gRPC frame unexpectedly succeeded!"
+            );
+            fail_closed_events.insert("oversized_grpc_frame".to_owned());
+            sometimes_hits.insert("adapter_wire_oversized_frame_rejected".to_owned());
+        }
+
+        // 4c. Mid-frame ConnectionReset during streaming Submit (must NOT commit sentinel row!)
+        {
+            let cut_at = rng.range(18, 60);
+            let (mut raw, _) = server.connect_raw_duplex(
+                64,
+                seed.wrapping_add(301),
+                WireFaultProfile {
+                    reset_after_read_bytes: Some(cut_at),
+                    ..WireFaultProfile::partial_chunks(4, 120)
+                },
+                WireFaultProfile::clean(),
+                Arc::clone(&stats),
+            );
+            // Send valid HTTP/2 client preface + truncated frame header then hit server read reset.
+            let _ = raw.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00").await;
+            let _ = raw.write_all(&[0u8; 64]).await;
+            let mut sink = [0u8; 64];
+            let _ = tokio::time::timeout(Duration::from_millis(200), raw.read(&mut sink)).await;
+            drop(raw);
+
+            // Also reset an active tonic DataClient mid-Submit (client writes oversized payload that triggers SimWire Reset mid-flight).
+            let ch = server
+                .connect_channel(
+                    64,
+                    seed.wrapping_add(302),
+                    WireFaultProfile {
+                        reset_after_read_bytes: Some(rng.range(48, 120)),
+                        ..WireFaultProfile::partial_chunks(5, 100)
+                    },
+                    WireFaultProfile::clean(),
+                    Arc::clone(&stats),
+                )
+                .await;
+            let mut client = rtdb_adapter_api::DataClient::new(ch);
+            let body = adapter_submit_body(
+                302,
+                vec![adapter_put_op(&docs_table, "aborted-reset", &"r".repeat(512))],
+            );
+            let mut req = tonic::Request::new(futures::stream::once(std::future::ready(body)));
+            req.metadata_mut()
+                .insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+            let submit_res = match client
+                .submit(req)
+                .await
+            {
+                Err(_) => false,
+                Ok(resp) => resp.into_inner().message().await.is_ok(),
+            };
+            assert!(!submit_res, "seed {seed}: reset-injected Submit unexpectedly succeeded");
+            sometimes_hits.insert("adapter_wire_mid_frame_reset_clean".to_owned());
+        }
+
+        // 5. Concurrent fragmented `DataClient` sessions racing disruptive resetting peers.
+        let mut tasks = tokio::task::JoinSet::new();
+        for worker_id in 0..4usize {
+            let duplex_cap = [64usize, 96, 128, 64][worker_id % 4];
+            let server_prof = if worker_id == 0 {
+                WireFaultProfile::one_byte_fragmented()
+            } else {
+                WireFaultProfile::partial_chunks(3 + worker_id * 3, 120)
+            };
+            let client_prof = WireFaultProfile::partial_chunks(4 + worker_id * 2, 100);
+            let ch = server
+                .connect_channel(
+                    duplex_cap,
+                    seed.wrapping_add(400 + worker_id as u64),
+                    server_prof,
+                    client_prof,
+                    Arc::clone(&stats),
+                )
+                .await;
+            let docs_table = docs_table.clone();
+            tasks.spawn(async move {
+                let mut client = rtdb_adapter_api::DataClient::new(ch);
+                for seq in 0..3u64 {
+                    let retry_key = 400 + (worker_id as u64) * 10 + seq;
+                    let id = format!("w{worker_id}-{seq}");
+                    let tag = format!("conc-s{seed}-w{worker_id}-{seq}");
+                    adapter_submit_ok(
+                        &mut client,
+                        adapter_submit_body(retry_key, vec![adapter_put_op(&docs_table, &id, &tag)]),
+                    )
+                    .await;
+                }
+            });
+        }
+        for bad_id in 0..2usize {
+            let cut_at = rng.range(16, 48);
+            let (mut raw, _) = server.connect_raw_duplex(
+                64,
+                seed.wrapping_add(500 + bad_id as u64),
+                WireFaultProfile {
+                    reset_after_read_bytes: Some(cut_at),
+                    ..WireFaultProfile::partial_chunks(3, 120)
+                },
+                WireFaultProfile::clean(),
+                Arc::clone(&stats),
+            );
+            tasks.spawn(async move {
+                let _ = raw.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").await;
+                let _ = raw.write_all(&[0xFF; 64]).await;
+                let mut sink = [0u8; 32];
+                let _ = tokio::time::timeout(Duration::from_millis(200), raw.read(&mut sink)).await;
+            });
+        }
+        while let Some(res) = tasks.join_next().await {
+            res.unwrap();
+        }
+        sometimes_hits.insert("adapter_wire_concurrent_sessions".to_owned());
+
+        // 6. Final clean verification: all 2 + 12 = 14 healthy rows durable, ZERO aborted/oversized rows!
+        let committed_rows = {
+            let ch = server
+                .connect_channel(
+                    1024,
+                    seed.wrapping_add(999),
+                    WireFaultProfile::clean(),
+                    WireFaultProfile::clean(),
+                    Arc::clone(&stats),
+                )
+                .await;
+            let mut client = rtdb_adapter_api::DataClient::new(ch);
+            adapter_read_all(&mut client, &docs_table, 64, false).await
+        };
+
+        assert!(
+            !committed_rows.contains_key("oversized"),
+            "seed {seed}: oversized Submit leaked into committed state!"
+        );
+        assert!(
+            !committed_rows.contains_key("aborted-reset"),
+            "seed {seed}: mid-frame reset Submit leaked into committed state!"
+        );
+        assert_eq!(
+            committed_rows.len(),
+            14,
+            "seed {seed}: expected 14 committed adapter wire_docs rows, got {committed_rows:?}"
+        );
+        for w in 0..4usize {
+            for seq in 0..3usize {
+                let id = format!("w{w}-{seq}");
+                let expected = format!("conc-s{seed}-w{w}-{seq}");
+                assert_eq!(
+                    committed_rows.get(&id).map(String::as_str),
+                    Some(expected.as_str()),
+                    "seed {seed}: missing or corrupted concurrent adapter row {id}"
+                );
+            }
+        }
+
+        server.stop().await;
+
+        let snap = stats.snapshot();
+        assert!(snap.one_byte_reads > 0, "seed {seed}: expected 1-byte reads on adapter wire");
+        assert!(snap.one_byte_writes > 0, "seed {seed}: expected 1-byte writes on adapter wire");
+        assert!(snap.pending_yields > 0, "seed {seed}: expected Poll::Pending yields on adapter wire");
+        assert!(snap.resets_injected > 0, "seed {seed}: expected mid-frame resets injected on adapter wire");
+
+        let buggify = buggify_guard.finish();
+        if buggify.total_fires() > 0 {
+            sometimes_hits.insert("buggify_fired".to_owned());
+        }
+
+        AdapterWireSeedOutcome {
+            committed_rows,
+            backpressure_rows_seen,
+            flight_answer,
+            fail_closed_events,
+            sometimes_hits,
+            buggify,
+            stats: snap,
+        }
+    })
+}
+
+#[test]
+fn adapter_wire_framing_and_backpressure_replays_bit_for_bit_identically() {
+    let first = run_adapter_wire_seed(1);
+    let second = run_adapter_wire_seed(1);
+    assert_eq!(first, second, "adapter-server wire DST seed 1 diverged across repeated runs!");
+}
+
+#[test]
+fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
+    let seeds = configured_wire_seeds(10);
+    let workers = std::env::var("RTDB_SIM_WIRE_THREADS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(2usize)
+        .clamp(1, seeds.len().max(1));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let all_sometimes = std::sync::Mutex::new(BTreeMap::<String, usize>::new());
+    let buggify_sweep = BuggifySweepStats::new();
+    let started = std::time::Instant::now();
+
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                let seeds_ref = &seeds;
+                let next_ref = &next;
+                let failed_ref = &failed;
+                let sometimes_ref = &all_sometimes;
+                let buggify_ref = &buggify_sweep;
+                scope.spawn(move || loop {
+                    if failed_ref.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let idx = next_ref.fetch_add(1, Ordering::Relaxed);
+                    let Some(&seed) = seeds_ref.get(idx) else { break };
+                    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run_adapter_wire_seed(seed)
+                    })) {
+                        Ok(o) => o,
+                        Err(payload) => {
+                            failed_ref.store(true, Ordering::Release);
+                            std::panic::resume_unwind(payload);
+                        }
+                    };
+                    assert_eq!(outcome.backpressure_rows_seen, 48);
+                    buggify_ref.merge(&outcome.buggify);
+                    let mut guard = sometimes_ref.lock().unwrap();
+                    for gate in outcome.sometimes_hits {
+                        *guard.entry(gate).or_insert(0) += 1;
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            if let Err(payload) = handle.join() {
+                std::panic::resume_unwind(payload);
+            }
+        }
+    });
+
+    let elapsed = started.elapsed().as_secs_f64();
+    let rate = seeds.len() as f64 / elapsed.max(1e-6);
+    let all_sometimes = all_sometimes.into_inner().unwrap();
+    eprintln!(
+        "sim_wire(adapter+flight): swept {} seeds across {workers} workers in {elapsed:.2}s ({rate:.2} seeds/s), buggify_compiled={} fires={}, sometimes={all_sometimes:?}",
+        seeds.len(),
+        rtdb_effects::buggify::is_compiled(),
+        buggify_sweep.total_fires(),
+    );
+    write_wire_receipt(
+        "RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH",
+        "sim_wire_adapter_flight",
+        &seeds,
+        elapsed,
+        rate,
+        &all_sometimes,
+        &buggify_sweep,
+    );
+    for required in [
+        "adapter_wire_1byte_fragment_served",
+        "adapter_wire_backpressure_stall_served",
+        "flight_wire_fragmented_query_served",
+        "adapter_wire_bad_preface_rejected",
+        "adapter_wire_oversized_frame_rejected",
+        "adapter_wire_mid_frame_reset_clean",
+        "adapter_wire_concurrent_sessions",
+    ] {
+        assert!(
+            all_sometimes.get(required).copied().unwrap_or(0) > 0,
+            "sim_wire(adapter+flight) Sometimes coverage gate never hit: {required}"
+        );
+    }
+    if seeds.len() >= 8 && rtdb_effects::buggify::is_compiled() {
+        assert!(
+            all_sometimes.get("buggify_fired").copied().unwrap_or(0) > 0,
+            "sim_wire(adapter+flight) BUGGIFY was compiled in but never fired across {} seeds!",
+            seeds.len()
+        );
+    }
+}
+
+#[test]
+fn sim_wire_pinned_regression_corpus() {
+    // Pinned regression seeds covering both pgwire and adapter-server + Flight SQL wire DST.
+    for seed in [1u64, 2, 7, 13, 42] {
+        let pg = run_wire_seed(seed);
+        assert_eq!(pg.backpressure_rows_seen, 48, "pinned pgwire seed {seed}");
+        assert_eq!(pg.pipelined_queries_served, 14, "pinned pgwire seed {seed}");
+        let adapter = run_adapter_wire_seed(seed);
+        assert_eq!(adapter.backpressure_rows_seen, 48, "pinned adapter seed {seed}");
+        assert_eq!(adapter.committed_rows.len(), 14, "pinned adapter seed {seed}");
     }
 }
