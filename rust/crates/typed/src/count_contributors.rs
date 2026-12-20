@@ -36,7 +36,7 @@ pub struct Request {
     pub offset: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Occurrence {
     pub version: VersionId,
     pub database: Option<[u8; 16]>,
@@ -59,6 +59,69 @@ pub struct Contributor {
 pub struct Page {
     pub contributors: Vec<Contributor>,
     pub next_offset: Option<u64>,
+}
+
+type Selected = (Row, Option<Occurrence>);
+
+fn primary((row, occurrence): &Selected) -> (usize, &[u8], &[u8], i64, Option<i64>, &Option<Occurrence>) {
+    (row.place.len(), &row.place, &row.id, row.valid.from, row.valid.to, occurrence)
+}
+
+/// Retain the shorter enclosing prefix or suffix. Every discarded half
+/// has enough better candidates to stay outside the page forever.
+struct PageWindow {
+    rows: Vec<Selected>,
+    remaining: usize,
+    keep: usize,
+    reverse: bool,
+    width: usize,
+}
+
+impl PageWindow {
+    fn new(count: u64, offset: u64, budget: &mut impl Admission) -> Result<Self> {
+        let count = usize::try_from(count).map_err(|_| AnswerReadToken::invalid())?;
+        let offset = usize::try_from(offset).map_err(|_| AnswerReadToken::invalid())?;
+        let suffix = count.checked_sub(offset).ok_or_else(AnswerReadToken::invalid)?;
+        let width = suffix.min(PAGE_OCCURRENCES);
+        let prefix = offset + width;
+        let keep = prefix.min(suffix);
+        let capacity = keep.saturating_mul(2).min(count);
+        let bytes = capacity.checked_mul(size_of::<Selected>()).ok_or_else(AnswerReadToken::invalid)?;
+        if bytes > isize::MAX as usize { return Err(AnswerReadToken::invalid()); }
+        if bytes != 0 { budget.charge(bytes as u64)?; }
+        Ok(Self { rows: Vec::with_capacity(capacity), remaining: count, keep, reverse: suffix < prefix, width })
+    }
+
+    fn push(&mut self, row: Selected) -> Result<()> {
+        self.remaining = self.remaining.checked_sub(1).ok_or_else(AnswerReadToken::invalid)?;
+        if self.keep == 0 { return Ok(()); }
+        if self.rows.len() == self.rows.capacity() { self.trim(); }
+        self.rows.push(row);
+        Ok(())
+    }
+
+    fn trim(&mut self) {
+        if self.rows.len() <= self.keep { return; }
+        let reverse = self.reverse;
+        self.rows.select_nth_unstable_by(self.keep, |a, b| {
+            let order = primary(a).cmp(&primary(b));
+            if reverse { order.reverse() } else { order }
+        });
+        self.rows.truncate(self.keep);
+    }
+
+    fn finish(mut self) -> Result<impl Iterator<Item = Selected>> {
+        if self.remaining != 0 { return Err(AnswerReadToken::invalid()); }
+        self.trim();
+        let start = if self.reverse { 0 } else { self.keep - self.width };
+        if start > 0 {
+            self.rows.select_nth_unstable_by(start, |a, b| primary(a).cmp(&primary(b)));
+        } else if self.width < self.keep {
+            self.rows.select_nth_unstable_by(self.width, |a, b| primary(a).cmp(&primary(b)));
+        }
+        self.rows[start..start + self.width].sort_unstable_by(|a, b| primary(a).cmp(&primary(b)));
+        Ok(self.rows.into_iter().skip(start).take(self.width))
+    }
 }
 
 /// Prepare the original operation from its authenticated recipe.
@@ -117,7 +180,6 @@ pub async fn page<S: SectionSource>(
         Answer::SectionAggregate { fragment: AggregateFragment::Count(count), resume } => (*count, resume.as_ref()),
         _ => return Err(AnswerReadToken::invalid()),
     };
-    if request.offset > count { return Err(AnswerReadToken::invalid()); }
     let table = &query.predicate.table;
     let table_ref = table.table_ref();
     let visibility = source.visibility_column(&table_ref);
@@ -136,41 +198,40 @@ pub async fn page<S: SectionSource>(
     } else {
         None
     };
-    let mut selected = Vec::new();
+    let mut selected = PageWindow::new(count, request.offset, budget)?;
+    let scratch = (selected.rows.capacity() * size_of::<Selected>()) as u64;
     if access != RowAccess::Hidden {
         for (version, (row, origin)) in observation.admitted_data_rows(source, defined, budget).await? {
-            if query.predicate.matches(&row) && (query.staged.is_empty() || !query.staged.edits(&row.key()))
+            if row.live_at(cut.system_time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column)))
+                && query.predicate.matches(&row) && (query.staged.is_empty() || !query.staged.edits(&row.key()))
                 && in_fragment(&row, order, lower, upper)?
             {
                 let AdapterOrigin::Committed { database, position } = origin else { return Err(AnswerReadToken::invalid()); };
                 if !observation.erasure().contains_version(&table_ref, &version) {
                     return Err(AnswerReadToken::invalid());
                 }
-                selected.push((row, Some(Occurrence { version, database, position })));
+                selected.push((row, Some(Occurrence { version, database, position })))?;
             }
         }
         for row in admitted_staged_rows(query, witness.cut().system_time, access, visibility).filter(|row| query.predicate.matches(row)) {
+            if !in_fragment(row, order, lower, upper)? { continue; }
             budget.charge(row.held_bytes() as u64)?;
-            selected.push((row.clone(), None));
+            selected.push((row.clone(), None))?;
         }
     }
-    if selected.len() as u64 != count { return Err(AnswerReadToken::invalid()); }
-    selected.sort_unstable_by(|(left, _), (right, _)| {
-        (left.place.len(), &left.place, &left.id, left.valid.from)
-            .cmp(&(right.place.len(), &right.place, &right.id, right.valid.from))
-    });
     let mut contributors = Vec::new();
     let mut bytes = 0usize;
-    for (row, occurrence) in selected.into_iter().skip(request.offset as usize).take(PAGE_OCCURRENCES) {
-        let mut size = size_of::<Contributor>() + row.id.len() + row.place.len();
+    for (row, occurrence) in selected.finish()? {
+        let mut size = size_of::<Contributor>().saturating_add(row.id.len()).saturating_add(row.place.len());
         let label = visibility.and_then(|column| row.visibility_label(column)).map(<[u8]>::to_vec);
-        size += label.as_ref().map_or(0, Vec::len);
+        size = size.saturating_add(label.as_ref().map_or(0, Vec::len));
         let units = row.units;
-        size = units.iter().fold(size, |size, unit| size.saturating_add(size_of::<Vec<u8>>() + unit.len()));
+        size = units.iter().fold(size, |size, unit| size.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len()));
         let mut columns = BTreeMap::new();
         for (name, value) in row.columns.into_iter().filter(|(name, _)| request.columns.contains(name)) {
-            let encoded = bincode::serialized_size(&value).map_err(|_| AnswerReadToken::invalid())? as usize;
-            size = size.saturating_add(size_of::<(String, Value)>() + name.len().saturating_mul(2)).saturating_add(encoded.saturating_mul(4));
+            let encoded = bincode::serialized_size(&value).map_err(|_| AnswerReadToken::invalid())?;
+            let encoded = usize::try_from(encoded).map_err(|_| AnswerReadToken::invalid())?;
+            size = size.saturating_add(size_of::<(String, Value)>()).saturating_add(name.len().saturating_mul(2)).saturating_add(encoded.saturating_mul(4));
             columns.insert(name, value);
         }
         if size > PAGE_BYTES && contributors.is_empty() { return Err(AnswerReadToken::invalid()); }
@@ -179,7 +240,8 @@ pub async fn page<S: SectionSource>(
         bytes += size;
         contributors.push(Contributor { id: row.id, place: row.place, label, units, valid: row.valid, columns, occurrence });
     }
-    let next = request.offset + contributors.len() as u64;
+    budget.release(scratch);
+    let next = request.offset.checked_add(contributors.len() as u64).ok_or_else(AnswerReadToken::invalid)?;
     Ok(Page { contributors, next_offset: (next < count).then_some(next) })
 }
 
@@ -194,4 +256,46 @@ fn in_fragment(row: &Row, order: Option<&[String]>, lower: Option<&[u8]>, upper:
     let Some(order) = order else { return Ok(true); };
     let key = seek::ordered_row_key(order, row).ok_or_else(AnswerReadToken::invalid)?;
     Ok(lower.is_none_or(|lower| key.as_slice() >= lower) && upper.is_none_or(|upper| key.as_slice() < upper))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{model::ValidTime, workspace::Workspace};
+
+    fn selected(n: u64) -> Selected {
+        let row = Row {
+            id: vec![(n % 17) as u8], place: vec![1; (n % 3 + 1) as usize],
+            units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None, columns: BTreeMap::new(),
+        };
+        let version = VersionId { iid: [1; 16], system_from: 2, version: 3, ordinal: n };
+        (row, Some(Occurrence { version, database: None, position: 3 }))
+    }
+
+    #[test]
+    fn retained_windows_match_full_order_at_both_ends_and_across_ties() {
+        let mut ordered: Vec<_> = (0..1001).map(selected).collect();
+        ordered.sort_by(|a, b| primary(a).cmp(&primary(b)));
+        for offset in [0, 1, 128, 436, 437, 512, 872, 873, 999, 1000, 1001] {
+            let mut budget = Workspace::default();
+            let mut window = PageWindow::new(1001, offset, &mut budget).unwrap();
+            for n in (0..1001).rev() { window.push(selected(n)).unwrap(); }
+            let page: Vec<_> = window.finish().unwrap().collect();
+            let start = offset as usize;
+            assert_eq!(page, ordered[start..(start + PAGE_OCCURRENCES).min(1001)]);
+        }
+    }
+
+    #[test]
+    fn cardinality_and_scratch_fail_before_any_page_is_returned() {
+        let mut budget = Workspace::default();
+        assert!(PageWindow::new(1, 2, &mut budget).is_err());
+        assert!(PageWindow::new(1, 0, &mut Workspace::new(0)).is_err());
+        let mut short = PageWindow::new(2, 2, &mut budget).unwrap();
+        short.push(selected(0)).unwrap();
+        assert!(short.finish().is_err());
+        let mut long = PageWindow::new(1, 0, &mut budget).unwrap();
+        long.push(selected(0)).unwrap();
+        assert!(long.push(selected(1)).is_err());
+    }
 }

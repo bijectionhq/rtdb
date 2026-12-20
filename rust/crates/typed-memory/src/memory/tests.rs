@@ -4304,6 +4304,11 @@ fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor(
     query.shape = Shape::CompleteCount;
     let merged = read(&db, query.clone());
     assert_eq!(merged.result.answers[0].answer, Answer::Count(limit as u64 + 1));
+    let across = project(query.clone(), merged.recorded_answers[0].as_ref().unwrap(), first.next_offset.unwrap() - 1);
+    assert_eq!(across.contributors.first(), first.contributors.last());
+    assert_eq!(across.contributors[1].id, (first.contributors.len() as u32).to_be_bytes());
+    let end = project(query.clone(), merged.recorded_answers[0].as_ref().unwrap(), limit as u64 + 1);
+    assert!(end.contributors.is_empty() && end.next_offset.is_none());
     let merged_tail = project(query, merged.recorded_answers[0].as_ref().unwrap(), limit as u64 - 1);
     assert_eq!(merged_tail.contributors.len(), 2);
     assert_eq!(merged_tail.contributors[1], last.contributors[0]);

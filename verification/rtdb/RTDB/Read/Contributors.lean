@@ -194,4 +194,39 @@ theorem checked_replay (w : Row → Key → Int) (a b c : List Row)
     simpa only [Bool.true_and, List.all_eq_true, decide_eq_true_eq] using fits
   rw [ok, patch_exact w b c e bc]
 
+/-- Once partitioned by the full occurrence order, either enclosing window
+gives the same page. A byte-limited emission resumes at its actual length. -/
+theorem occurrence_window (rows : List Row) (offset width emitted : Nat) :
+    (if offset + width ≤ rows.length - offset
+      then (rows.take (offset + width)).drop offset
+      else (rows.drop offset).take width) = (rows.drop offset).take width ∧
+    (rows.drop offset).drop emitted = rows.drop (offset + emitted) := by
+  constructor
+  · rw [List.take_drop]
+    simp
+  · rw [List.drop_drop]
+
+/-- Every input must be consumed, including rows discarded by partition. -/
+def exhaust : Nat → List Row → Bool
+  | 0, [] => true
+  | n + 1, _ :: rest => exhaust n rest
+  | _, _ => false
+
+theorem exhaust_exact (rows : List Row) (count : Nat) :
+    exhaust count rows = true ↔ count = rows.length := by
+  induction rows generalizing count with
+  | nil => cases count <;> simp [exhaust]
+  | cons _ rest ih => cases count <;> simp [exhaust, ih]
+
+/-- A table-wide posting can be read once for a nonempty place run. -/
+theorem whole_once (first : Key) (rest : List Key) (whole : Prop) (exact : Key → Prop) :
+    (∃ k ∈ first :: rest, whole ∨ exact k) ↔ whole ∨ ∃ k ∈ first :: rest, exact k := by
+  constructor
+  · rintro ⟨k, member, wide | hit⟩
+    · exact Or.inl wide
+    · exact Or.inr ⟨k, member, hit⟩
+  · rintro (wide | ⟨k, member, hit⟩)
+    · exact ⟨first, by simp, Or.inl wide⟩
+    · exact ⟨k, member, Or.inr hit⟩
+
 end RTDB.Read.Contributors

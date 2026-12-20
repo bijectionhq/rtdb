@@ -554,6 +554,12 @@ The held observation names the immutable row versions, and the projection return
 A committed contributor also carries an occurrence identity and effective valid slice for strict reuse.
 Staged contributors carry the same projected metadata with no committed occurrence identity.
 The Store caps a page at 128 occurrences and 1 MiB, and uses the original cut and stable primary order for every offset.
+At offset O of N contributors let W = min(128, N − O) and K = min(O + W, N − O).
+Redemption retains the smaller enclosing prefix or suffix in at most min(N, 2K) charged row slots, partitioning whenever the buffer fills.
+It consumes all N candidates even at the terminal offset, then sorts only W positions and advances by the byte-admitted prefix.
+The valid end and committed occurrence break ties after place length, place bytes, id and valid start.
+Selection takes O(N + W log(W+1)) comparisons per request, in addition to the original replay and source materialization, which can still hold every admitted row.
+Repeated offsets repeat that work.
 A client must consume the entire projection before releasing its Count through an authority or custody gate.
 The projection is reconstructed from retained, scoped, erasure-masked reads, while stored custody keeps only the held observation's dependencies.
 An invalidated custody token or retired cut uses the existing InvalidReadWitness refusal.
