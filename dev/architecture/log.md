@@ -249,3 +249,14 @@ An invalid annex on that same `End` prevents the successor from acquiring its fi
 The successor genesis authenticates the logical cut in the inherited fold.
 Copied adopted frames prefix the shared sectioned log body with the giver's big-endian version.
 The copy encoder returns `rtdb.shard/copied-frame-ambiguous` for a shard operation mixed with other sections or supplied as a Beacon's section.
+
+## Whole packet observations
+
+`DatabaseLog::open_frame_batch` derives the next LSN from the signed predecessor and the number of accepted openings.
+`PlainBatch::new` fixes the count from the ordered commitments, with a limit of 4096.
+A short page can advance the read if its quorum covers the signed end.
+A weaker answer can stop the attempt without revoking an earlier observation.
+`LogEnded::certify_held_tail` checks the segment chain and each position before recording coverage.
+A crash before completion leaves the certification unavailable and no inferred retry authority.
+The passive read retains at most one packet of openings plus a page before path construction.
+At one member per successful page it requires at most one successful read per member, excluding retries and the original batch lookup.

@@ -7,6 +7,12 @@
       }
     },
     {
+      "paths": ["rust/crates/log/src/segment_log/commitment.rs"],
+      "require": {
+        "the signed count and predecessor bound every page before opening": "(?s)fn packet_page.*?page.committed < last.*?page.records.is_empty.*?from[.]0[.][.]=last[.]0.*?fn open_frame_batch.*?let count = batch.commits[(][)].len[(][)].*?while openings.len[(][)] < count.*?seal.previous_last.0 [+] openings.len[(][)] as u64 [+] 1.*?packet_page[(]&page, from, seal.last[)][?].*?openings.push.*?SealedFrames::from_validated"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/ended.rs"],
       "require": {
         "held coverage advances from genesis only by contiguous authenticated batches": "(?s)fn certify_held_tail.*?matches_held_terminal.*?log.check_head.*?last.predecessor_end.*?chain_base.*?while through < self.end.*?retained_frame_batch.*?seal.previous_last != through.*?seal.previous != chain.*?seal.reseals[(]held[)].*?frame.verify.*?chain != held.chain.*?self.certified_from = Some[(]last.base[)]"

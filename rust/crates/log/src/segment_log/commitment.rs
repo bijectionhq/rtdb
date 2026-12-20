@@ -194,6 +194,25 @@ impl FrameBatchError {
     }
 }
 
+/// A short page may advance only a contiguous prefix of the outstanding packet.
+/// A weaker quorum can withhold the packet, but cannot certify a partial opening.
+fn packet_page(
+    page: &logkeeper_contract::Page, from: Lsn, last: Lsn,
+) -> std::result::Result<(), FrameBatchError> {
+    if page.committed < from {
+        return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound));
+    }
+    if page.committed < last {
+        return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::Busy));
+    }
+    if page.records.is_empty()
+        || !page.records.iter().map(|(at, _)| at.0).eq((from.0..=last.0).take(page.records.len()))
+    {
+        return Err(invalid().into());
+    }
+    Ok(())
+}
+
 impl crate::DatabaseLog {
     async fn step_predecessor_for_birth(
         &self, current: &SegmentRef,
@@ -477,25 +496,20 @@ impl crate::DatabaseLog {
 
         let batch = self.segments.plain_batch(segment, at).await.map_err(FrameBatchError::Keeper)?;
         if !batch.seal().holds(at) || end.is_some_and(|end| batch.seal().last > end) { return Err(invalid().into()); }
-        let mut next = Lsn(batch.seal().previous_last.0.checked_add(1).ok_or_else(invalid)?);
-        let mut openings = Vec::new();
-        while next <= batch.seal().last {
-            let page = self.segments.read(segment, next, (batch.seal().last.0 - next.0 + 1) as usize)
+        let seal = batch.seal();
+        let count = batch.commits().len();
+        let mut openings = Vec::with_capacity(count);
+        while openings.len() < count {
+            // PlainBatch::new checked count = last - previous_last, including at u64::MAX.
+            let from = Lsn(seal.previous_last.0 + openings.len() as u64 + 1);
+            let page = self.segments.read(segment, from, count - openings.len())
                 .await.map_err(FrameBatchError::Keeper)?;
-            if page.committed < next {
-                return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound));
-            }
-            if page.records.is_empty() { return Err(invalid().into()); }
-            for (position, record) in page.records {
-                if position != next { return Err(invalid().into()); }
+            packet_page(&page, from, seal.last)?;
+            for (_, record) in page.records {
                 let opening = StoredFrame::decode(&record.bytes)?.opening;
                 if opening.commitment()? != record.plain_commit { return Err(invalid().into()); }
                 openings.push(opening);
-                if next == batch.seal().last { break; }
-                next.0 += 1;
             }
-            let expected = next.0 - batch.seal().previous_last.0;
-            if next == batch.seal().last && openings.len() as u64 == expected { break; }
         }
         let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal()) };
         Ok(SealedFrames::from_validated(witness, openings, &batch, self.verifier.replication())?)
@@ -512,6 +526,25 @@ mod tests {
         coord::{Cut, DatabaseId, TimedCut, Version},
         timestamp::Timestamp,
     };
+
+    #[test]
+    fn packet_page_keeps_short_prefixes_and_refuses_missing_or_surplus_members() {
+        let page = |head, positions: &[u64]| logkeeper_contract::Page {
+            committed: Lsn(head), sealed: false, chain: [0; 32],
+            records: positions.iter().map(|&at| (Lsn(at), Record::plain(Bytes::new(), [0; 32]))).collect(),
+        };
+        let accepts = |head, positions: &[u64]| packet_page(&page(head, positions), Lsn(4), Lsn(6)).is_ok();
+        assert!(accepts(6, &[4]));
+        assert!(accepts(9, &[4, 5, 6]));
+        for positions in [&[][..], &[5], &[4, 6], &[4, 4], &[4, 6, 5], &[4, 5, 6, 7]] {
+            assert!(!accepts(9, positions));
+        }
+        assert!(!accepts(5, &[4, 5]));
+        assert!(matches!(packet_page(&page(3, &[]), Lsn(4), Lsn(6)),
+            Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound))));
+        let end = u64::MAX;
+        assert!(packet_page(&page(end, &[end]), Lsn(end), Lsn(end)).is_ok());
+    }
 
     #[test]
     fn stored_and_opened_frames_fit_their_genesis_and_continuing_overhead_bounds() {

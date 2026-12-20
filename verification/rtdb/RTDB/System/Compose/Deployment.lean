@@ -192,4 +192,115 @@ def logPort {Value : Type} {backend : Backend Value} (run : Run (machine backend
     (db : DatabaseId) (growth : JournalGrows run db) : Log.Port (Database.Slot Value) :=
   portFromSteps (fun time => (backend.journal (run.state time).log db).view) growth
 
+namespace Physical
+
+variable {V : Type} {backend : Backend V}
+
+/-- System means outside the intake protocol. It gives no principal or
+registration judgment. Replay includes stale coordinates as well as retries. -/
+inductive Kind where
+  | hole | control | system | replay | admitted
+  deriving DecidableEq, Repr
+
+def admitsPrefix (prefix : List (Database.Slot V)) (candidate : Core.Intake) : Bool :=
+  Core.Intake.admissible ((Core.Intake.submissions (prefix.map Core.frameEntry)).foldl
+    (fun hw item => Core.Intake.advance hw item.1) Core.Intake.empty) candidate
+
+def admits (history : List (Database.Slot V)) (i : Nat) (candidate : Core.Intake) : Bool :=
+  admitsPrefix (history.take i) candidate
+
+def classify (history : List (Database.Slot V)) (i : Nat) : Database.Slot V → Kind
+  | none => .hole
+  | some frame =>
+    match frame.stored.entry with
+    | .batch batch =>
+      match batch.intake with
+      | none => .system
+      | some x => if admits history i x then .admitted else .replay
+    | .announce _ | .publish _ | .claim _ | .release _ | .hold _ | .lineage _ => .control
+
+/-- Number before any projection. A hole is a slot, unlike an absent index. -/
+def indexed (prior : Nat) (history : List (Database.Slot V)) :=
+  ((history.drop prior).zipIdx prior).map Prod.swap
+
+def delta (run : Run (machine backend)) (db : DatabaseId) (t : Nat) :=
+  indexed ((run.state t).database db).journal.view.head
+    ((run.state (t+1)).database db).journal.view.history
+
+theorem indexed_iff (prior : Nat) (history : List (Database.Slot V)) (i : Nat)
+    (slot : Database.Slot V) :
+    (i, slot) ∈ indexed prior history ↔ prior ≤ i ∧ history[i]? = some slot := by
+  constructor
+  · intro member
+    obtain ⟨⟨value, j⟩, located, eq⟩ := List.mem_map.mp member
+    change (j, value) = (i, slot) at eq
+    cases eq
+    obtain ⟨lo, atPos⟩ := List.mem_zipIdx_iff_le_and_getElem?_sub.mp located
+    rw [List.getElem?_drop, Nat.add_sub_of_le lo] at atPos
+    exact ⟨lo, atPos⟩
+  · rintro ⟨lo, atPos⟩
+    refine List.mem_map.mpr ⟨(slot, i), List.mem_zipIdx_iff_le_and_getElem?_sub.mpr ⟨lo, ?_⟩, rfl⟩
+    rw [List.getElem?_drop, Nat.add_sub_of_le lo, atPos]
+
+/-- At each offset the original slot, including none, is the only possible
+answer. A reordered or truncated report fails even if the last item agrees. -/
+theorem indexed_offset (prior : Nat) (history : List (Database.Slot V)) (k : Nat) :
+    (indexed prior history)[k]? = history[prior + k]?.map (fun slot => (prior + k, slot)) := by
+  have aux (xs : List (Database.Slot V)) (start : Nat) :
+      ((xs.zipIdx start).map Prod.swap)[k]? = xs[k]?.map (fun slot => (start + k, slot)) := by
+    induction k generalizing xs start with
+    | zero => cases xs <;> simp [List.zipIdx_cons]
+    | succ k ih =>
+      cases xs with
+      | nil => simp
+      | cons x xs =>
+        simp only [List.zipIdx_cons, List.map_cons, List.getElem?_cons_succ]
+        rw [ih, show start + 1 + k = start + (k + 1) by omega]
+  rw [indexed, aux, List.getElem?_drop]
+
+/-- Class and identity are fixed at insertion. Even a later trim, crash,
+or concurrent append cannot change the prior intake watermark. -/
+theorem stable {before after : Log.View (Database.Slot V)} (growth : before.Grows after)
+    {i : Nat} {slot : Database.Slot V} (seen : before.history[i]? = some slot) :
+    after.history[i]? = some slot ∧ classify after.history i slot = classify before.history i slot := by
+  obtain ⟨suffix, same⟩ := growth.1
+  have inside := (List.getElem?_eq_some_iff.mp seen).1
+  rw [← same, List.getElem?_append_left inside]
+  refine ⟨seen, ?_⟩
+  have water : admits (before.history ++ suffix) i = admits before.history i := by
+    funext x
+    unfold admits
+    rw [List.take_append_of_le_length (Nat.le_of_lt inside)]
+  cases slot with
+  | none => rfl
+  | some f => cases h : f.stored.entry <;> simp [classify, h, water]
+
+theorem unique_class (prior : Nat) (history : List (Database.Slot V)) (i : Nat)
+    (lo : prior ≤ i) (hi : i < history.length) :
+    ∃ slot kind, (i, slot) ∈ indexed prior history ∧ classify history i slot = kind ∧
+      ∀ other tag, (i, other) ∈ indexed prior history → classify history i other = tag →
+        other = slot ∧ tag = kind := by
+  refine ⟨history[i], classify history i history[i], (indexed_iff ..).mpr
+    ⟨lo, List.getElem?_eq_getElem hi⟩, rfl, ?_⟩
+  intro other tag member classified
+  have eq : history[i] = other := Option.some.inj
+    ((List.getElem?_eq_getElem hi).symm.trans ((indexed_iff ..).mp member).2)
+  subst other
+  exact ⟨rfl, classified.symm⟩
+
+private def submitted (p : Nat) : Database.Slot Nat :=
+  some ⟨p, ⟨Vector.replicate 32 0, none⟩,
+    ⟨.batch ⟨0, [], none, some ⟨.source, ⟨7, 0⟩⟩⟩, Vector.replicate 32 1⟩⟩
+
+/-- The middle hole still consumes an index. A repeated intake at the
+last position has a different disposition from the same frame alone. -/
+example :
+    let h := [submitted 1, none, submitted 3]
+    indexed 1 h = [(1, none), (2, submitted 3)] ∧
+    classify h 1 none = .hole ∧ classify h 2 (submitted 3) = .replay ∧
+    classify [none, none, submitted 3] 2 (submitted 3) = .admitted := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+end Physical
+
 end RTDB.System.Compose

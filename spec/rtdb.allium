@@ -1491,3 +1491,9 @@ guarantee BoundedResources {
 -- For an intact first receipt the retry key selects the row and request digest selects original or conflict.
 -- The original result contains the frame digest, distinct from the request digest.
 -- No receipt is constructed from an unavailable page or a private suffix beyond the installed end.
+
+-- Physical.delta numbers the entire suffix between adjacent journal heads before interpreting entries.
+-- A missing frame occupies its index, a non-batch is control, and a batch outside intake is system work for this projection.
+-- Intake compares the recorded coordinate with the watermark of every preceding slot, including siblings and history hidden by restore.
+-- Stale or repeated intake is replay and fresh intake is admitted.
+-- Neither admission nor committed membership implies caller registration, receipt delivery or current visibility.

@@ -739,6 +739,26 @@ theorem Timeline.packetThrough {i : Nat}
   rw [List.length_drop]
   omega
 
+/-- The packet domain is the signed interval, independently of response
+delivery. Identify the same input in every later installed history. -/
+theorem Timeline.indexedPacket (line : Timeline H d0 key states)
+    (inj : ChainInjective H) (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    {i j : Nat} (le : i ≤ j)
+    (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
+    {p : Nat} (lo : batch.previousLast < p) (hi : p ≤ batch.last) :
+    ∃ item, (item, p) ∈ inputs.zipIdx (batch.previousLast + 1) ∧
+      history (states j) p = sealPayload p item.message ∧
+      ∀ other, (other, p) ∈ inputs.zipIdx (batch.previousLast + 1) → other = item := by
+  obtain ⟨item, member, unique⟩ := (packet.indexed p).mp ⟨lo, hi⟩
+  have first := packet.first
+  have last := packet.last
+  obtain ⟨_, h, bytes, _⟩ := (line.interval le).authenticated_position inj
+    (line.prefixAt i).rooted.syncTrace.reachable collisionFree packet (pos := p) (by omega) (by omega)
+  have atPos := (List.mem_zipIdx_iff_le_and_getElem?_sub.mp member).2
+  rw [first, List.getElem?_eq_getElem h] at atPos
+  exact ⟨item, member, bytes.trans (congrArg (fun input : _root_.Logkeeper.Plain.Input M C =>
+    sealPayload p input.message) (Option.some.inj atPos)), unique⟩
+
 /-- A verified writer observation on this very prefix. Retain the lost
     exclusion here, without fabricating a reader or a sync deadline. -/
 theorem Timeline.observedPosition (line : Timeline H d0 key states)

@@ -1086,3 +1086,8 @@ invariant DeclaredLossCoversSuffix {
 -- The fresh ceiling rises to the merged floor when necessary and never comes from a retained ceiling.
 -- A request may use that ceiling only when it preceded the fresh round and consumes the result after both observations.
 -- A deadline arms by Lease.grant with outward microsecond rounding and refuses overflow.
+
+-- A full packet opening starts immediately above the signed predecessor and consumes exactly the ordered PlainBatch commitments.
+-- Each page must evidence the packet end and return a nonempty prefix of the outstanding positions.
+-- A weaker quorum can withhold the packet, and no partial opening certifies a held tail.
+-- The signed packet remains independent of which application receipts the writer delivered.
