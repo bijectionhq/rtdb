@@ -4,11 +4,14 @@ Spec: [search.allium](../../spec/search.allium) · Lean namespace: `RTDB.Search`
 
 ## Scope and invariants
 
-`rtdb-text` owns analyzers, MATCH queries, BM25 scoring and its window bound, and the typed corpus epoch and rank-stability box.
+`rtdb-text` owns analyzers, MATCH queries, BM25 scoring and length encoding, and the typed corpus epoch and rank-stability box.
 `rtdb-sql-indexes` owns SQL search claims.
 `rtdb-lang` defines the row-local search functions using the shared analyzer, query grammar and stored-length encoding from `rtdb-text`.
 A SQL claim takes the active declaration and signed document and term sections from the admitted capture.
 An exact conjunction or phrase nominates versions through term intersection, and the SQL residual checks the full grammar on resolved rows.
+`Query::posting_requirements` uses the largest count in any one phrase, with a floor of one.
+For `"fox fox dog" "fox dog"`, two occurrences of fox suffice because the phrases can overlap.
+The same counts admit `dog fox fox` for residual evaluation.
 Other bound search expressions nominate candidates from the signed document section for exact SQL evaluation.
 A phrase such as `"fox dog"` nominates both token orders, so a correction to `dog fox` must still shadow the old match.
 The reader intersects on the full source version before deduplicating IIDs.
@@ -16,6 +19,7 @@ The primary scan resolves the complete history of those IIDs and evaluates the s
 A missing reader leaves normal access selection available.
 A claim with a stale declaration refuses, and a damaged run discards the file's entire partial result before repair.
 Cancellation observed on return from capture also refuses an empty read.
+Computing the floors takes at most 64 passes over 64 analyzed operands.
 For P visited term postings and V distinct versions of the first term, the intersection costs O(P log(V + 1)) comparisons and O(V) counters, plus the distinct IID set and pinned sections.
 The document fallback can visit the whole admitted corpus.
 `RTDB.Read.Sections.Posting.phrase_domain` relates the signed point projection to `VisibleWindow.show_` on analyzed token sequences.
@@ -25,6 +29,17 @@ It does not establish physical inventory completeness, full window traversal or 
 Statement admission binds `SEARCH_SCORE(column, probe[, analyzer])` to an active search declaration for its stored column and analyzer.
 The probe is a literal or bound text parameter.
 SQL expression evaluation and ordered claims both use that statement's BM25 scorer.
+`Projection::derive` records raw counts, and `IndexRead::entries_bitemporal` nets the masked signs by source and key across surviving valid slices.
+For a pattern-free scorer, `SearchReader::read` applies `stored_length` and adds the identical term contributions in query order.
+Using raw length 41 instead of encoded length 40 can underestimate the scalar even with rounding padding.
+Pattern scoring falls back to document candidates because expansions can share a concrete token.
+`OrderedCandidates` retains the most competitive key per IID before any cutoff.
+For V scored versions and I candidate IIDs the two maps need O(V + I) entries, charged before insertion.
+A missing or stale projection cannot certify an empty suffix.
+An unresolved better row or an equal score with an unresolved secondary key blocks termination.
+`Posting.text_score_inputs` derives the numeric inputs at a point for the same encoding and scorer.
+`RTDB.Query.phrase_page` preserves the admitted corpus, residual sequence and charged page across nomination, including duplicate slots and refusal.
+These results leave tokenizer correspondence, floating-point implementation and complete physical capture external.
 Document sections also nominate rows whose score is zero or null so that the ordinary SQL sort retains them.
 SQL and typed ranking establish corpus statistics before residual predicates and use only versions admitted by the read scope.
 A current committed SQL read with full row access can use the sum of its label epochs under one 64-partition budget across the selected owners, as typed reads do.

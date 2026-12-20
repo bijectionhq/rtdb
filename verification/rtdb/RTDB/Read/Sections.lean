@@ -515,14 +515,41 @@ theorem native_hit_exact (t : Int) (owns : NativeEdit α → Bool) (mask : List 
       exact ih
     | true => simp [h]
 
-/-- None requests document fallback. An empty analyzed conjunction has
-no matches. Each term seek uses the same source before projecting to IID. -/
+/-- The two repair partitions recover every numeric payload of a
+visible source. The projection can select either length or frequency. -/
+def textMeasure (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask : List Nat)
+    (source : Nat) (newest : List (NativeEdit (List Nat))) (measure : List Nat → Nat) :=
+  let w := fun x : Nat × List Nat =>
+    if x.1 == source && !mask.contains x.1 then Int.ofNat (measure x.2) else 0
+  let signs := outputSigns (editAt t) owns w [] newest.reverse
+  (weight Prod.snd (signs.filter Prod.fst) +
+    weight Prod.snd (signs.filter (fun x => !x.1))).toNat
+
+theorem text_score_inputs (t : Int) (owns : NativeEdit (List Nat) → Bool)
+    (mask terms : List Nat) (newest : List (NativeEdit (List Nat)))
+    (e : NativeEdit (List Nat)) (tokens : List Nat)
+    (winner : RTDB.Read.VisibleWindow.show_ newest t = some e)
+    (put : e.value = some tokens) (ordinary : e.erases = false) (visible : e.at_ ∉ mask)
+    (encode : Nat → Nat) (score : Nat → List Nat → α) :
+    let read := textMeasure t owns mask e.at_ newest
+    score (encode (read List.length)) (terms.map fun term => read (List.count term)) =
+      score (encode tokens.length) (terms.map fun term => tokens.count term) := by
+  have payload (measure : List Nat → Nat) :
+      textMeasure t owns mask e.at_ newest measure = measure tokens := by
+    unfold textMeasure
+    dsimp only
+    rw [repair_partition, output_net, replay_at, winner]
+    simp [assertedAt, ordinary, put, weight, List.contains_iff_mem, visible]
+  simp only [payload]
+
+/-- None requests document fallback. A phrase needs its multiplicity
+in one source. Conjuncts can reuse positions, so seek each phrase independently. -/
 def textHit (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask : List Nat)
     (source : Nat) (required : Option (List Nat)) (newest : List (NativeEdit (List Nat))) : Bool :=
   match required with
   | none => nativeHit t owns mask source (fun _ => true) newest
   | some terms => !terms.isEmpty && terms.all fun term =>
-      nativeHit t owns mask source (fun tokens => tokens.contains term) newest
+      nativeHit t owns mask source (fun tokens => decide (terms.count term ≤ tokens.count term)) newest
 
 theorem text_hit_exact (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask : List Nat)
     (source : Nat) (required : Option (List Nat)) (newest : List (NativeEdit (List Nat)))
@@ -533,7 +560,7 @@ theorem text_hit_exact (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask :
       e.at_ = source ∧ e.at_ ∉ mask ∧
         (match required with
          | none => True
-         | some terms => terms ≠ [] ∧ ∀ term ∈ terms, term ∈ tokens) := by
+         | some terms => terms ≠ [] ∧ ∀ term ∈ terms, terms.count term ≤ tokens.count term) := by
   cases required with
   | none => simp [textHit, native_hit_exact, winner, assertedAt, ordinary, put]
   | some terms =>
@@ -553,7 +580,10 @@ theorem phrase_nominated (t : Int) (owns : NativeEdit (List Nat) → Bool) (mask
     (visible : e.at_ ∉ mask) :
     textHit t owns mask e.at_ (some phrase) newest = true := by
   apply (text_hit_exact _ _ _ _ _ _ _ _ winner put ordinary).mpr
-  exact ⟨rfl, visible, nonempty, fun term member => by simp [member]⟩
+  refine ⟨rfl, visible, nonempty, ?_⟩
+  intro term _
+  simp only [List.count_append]
+  omega
 
 /-- Candidates are computed from the histories, without a list of matching
 versions supplied by the point reader. Duplicate nominations do not duplicate
@@ -654,6 +684,16 @@ theorem flat_vector_refinement (t : Int) (owns : NativeEdit α → Bool) (mask :
   intro d _
   change (numeric d || (!numeric d && isNull d) || (!numeric d && !isNull d)) = true
   cases numeric d <;> cases isNull d <;> rfl
+
+theorem repeated_phrase_controls :
+    let a : NativeEdit (List Nat) := ⟨0, 30, false, 1, some [1, 1, 2]⟩
+    let b : NativeEdit (List Nat) := ⟨10, 20, false, 2, some [2, 1, 1]⟩
+    let del : NativeEdit (List Nat) := ⟨10, 20, false, 3, none⟩
+    let fresh : NativeEdit (List Nat) := ⟨10, 20, false, 4, some [1, 2]⟩
+    let hit := fun source => textHit 15 (fun e => e.at_ == 1) [1] source (some [1, 1, 2])
+    hit 2 [b, a] = true ∧ hit 2 [del, b, a] = false ∧
+    hit 4 [fresh, del, b, a] = false ∧
+    textHit 15 (fun _ => true) [1] 4 (some [1, 2]) [fresh, del, b, a] = true := by decide
 
 theorem native_controls :
     let a : NativeEdit (List Nat) := ⟨0, 30, false, 1, some [1, 2]⟩

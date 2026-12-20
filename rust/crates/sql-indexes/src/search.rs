@@ -7,7 +7,7 @@ use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, SignedEntry}};
-use rtdb_text::{Analyzer, query::Query, spec::SearchSpec};
+use rtdb_text::{Analyzer, query::Query, score::weights::stored_length, spec::SearchSpec};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
@@ -209,11 +209,12 @@ fn document_candidates(
     candidates.finish()
 }
 
+/// SQL projections store raw token counts. The scalar uses the BM25 length grid.
 fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
     let ([frequency, length, _, _], []) = entry.payload.as_chunks::<4>() else {
         return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL search section payload"));
     };
-    Ok((u32::from_be_bytes(*frequency), u32::from_be_bytes(*length)))
+    Ok((u32::from_be_bytes(*frequency), stored_length(u32::from_be_bytes(*length) as usize)))
 }
 
 #[async_trait]
@@ -243,12 +244,16 @@ impl IndexReader for SearchReader {
                     NarrowQuery::NonText => return document_candidates(&read, places, partition, now),
                     NarrowQuery::Text(text) => text,
                 };
-                let query = Query::analyzed(spec.analyzer, text).ok().filter(Query::supports_postings_intersection);
-                let Some(query) = query else { return document_candidates(&read, places, partition, now); };
+                let query = Query::analyzed(spec.analyzer, text).ok();
+                let Some(required) = query.as_ref().and_then(Query::posting_requirements) else {
+                    return document_candidates(&read, places, partition, now);
+                };
+                let width = required.len();
                 let mut hits = BTreeMap::<VersionId, usize>::new();
-                for (offset, term) in query.terms().iter().enumerate() {
+                for (offset, (term, minimum)) in required.enumerate() {
                     for entry in term_entries(&read, places, term, partition.bounds, now) {
                         check_cancellation(partition)?;
+                        if term_counts(entry)?.0 < minimum { continue; }
                         if offset == 0 {
                             if let std::collections::btree_map::Entry::Vacant(slot) = hits.entry(entry.version) {
                                 admission.charge(96)?;
@@ -262,27 +267,26 @@ impl IndexReader for SearchReader {
                 let mut candidates = Candidates::new(partition.memory)?;
                 for (version, count) in hits {
                     check_cancellation(partition)?;
-                    if count == query.terms().len() {
+                    if count == width {
                         candidates.insert(Iid(version.iid))?;
                     }
                 }
                 candidates.finish()
             }
             ClaimShape::Ordered { descending: true, nulls_first, .. } => {
-                let Some(rank) = partition.text_scorer.and_then(|scorer| scorer.for_ranking()) else {
+                let Some(rank) = partition.text_scorer.filter(|scorer| !scorer.query().has_patterns()) else {
                     return document_candidates(&read, places, partition, now);
                 };
                 let direction = Direction::new(true, *nulls_first);
                 let mut scores = BTreeMap::<VersionId, f64>::new();
-                for (offset, term) in rank.scorer().query().terms().iter().enumerate() {
+                for (offset, term) in rank.query().terms().iter().enumerate() {
                     for entry in term_entries(&read, places, term, partition.bounds, now) {
                         check_cancellation(partition)?;
                         let (frequency, length) = term_counts(entry)?;
-                        let bound = rank.term_bound(offset, frequency, length);
                         if !scores.contains_key(&entry.version) {
                             admission.charge(96)?;
                         }
-                        *scores.entry(entry.version).or_default() += bound;
+                        *scores.entry(entry.version).or_default() += rank.term_score(offset, frequency, length);
                     }
                 }
 
@@ -380,7 +384,8 @@ mod tests {
             ])),
             recency: None,
         };
-        let events = [put(1, "fox fox dog"), put(2, "")];
+        let body = format!("fox fox {}", "dog ".repeat(39));
+        let events = [put(1, &body), put(2, "")];
         let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], &rtdb_value::id::PlacementClass::Home).unwrap();
         let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
         let mask = EraseMask::default();
@@ -389,7 +394,15 @@ mod tests {
             system_time: Interval::from_micros(time, time + 1).unwrap(),
             valid_time: Interval::ALL,
         };
-        assert_eq!(term_entries(&read, &[Vec::new()], "fox", at(10), 20).map(|entry| term_counts(entry).unwrap()).collect::<Vec<_>>(), [(2, 3)]);
+        let scorer = rtdb_text::score::Scorer::new(Query::parse("fox").unwrap(), ["fox".to_owned()],
+            &rtdb_text::score::stability::TextStatistics { documents: 1, length: 41, frequencies: vec![1] });
+        let places = [Vec::new()];
+        let mut postings = term_entries(&read, &places, "fox", at(10), 20);
+        let (frequency, length) = term_counts(postings.next().unwrap()).unwrap();
+        assert!(postings.next().is_none());
+        assert_eq!((frequency, length), (2, 40));
+        assert_eq!(scorer.term_score(0, frequency, length).to_bits(), scorer.bm25_text(&body).to_bits());
+        assert!(scorer.term_score(0, frequency, 41) < scorer.bm25_text(&body));
         assert!(term_entries(&read, &[Vec::new()], "fox", at(20), 20).next().is_none());
         assert!(!Query::analyzed(Analyzer::Simple, "NOT fox").unwrap().supports_postings_intersection());
         assert_eq!(document_entries(&read, &[Vec::new()], at(20), 20).map(|entry| (entry.version.system_from, entry.summary.length)).collect::<Vec<_>>(), [(20, 0)]);
@@ -420,10 +433,11 @@ mod tests {
         };
         let middle = Interval::from_micros(10, 20).unwrap();
         let events = [
-            event(1, put("fox dog"), Interval::ALL),
-            event(2, put("dog fox"), middle),
+            event(1, put("fox fox dog"), Interval::ALL),
+            event(2, put("dog fox fox"), middle),
             event(3, StoredOperation::Delete(DeleteUnits::NONE), middle),
             event(4, StoredOperation::Erase, Interval::ALL),
+            event(5, put("fox dog"), Interval::ALL),
         ];
         let class = PlacementClass::Home;
         let history = BTreeMap::from([(events[0].iid, events.iter().rev().cloned().collect())]);
@@ -442,10 +456,10 @@ mod tests {
         let duplicate_prior = BTreeMap::from([(events[0].iid, [vec![conflicting], events.to_vec()].concat())]);
         assert!(derive_target(target, &class, &events[1..], &duplicate_prior).is_err());
 
-        let phrase = Query::analyzed(Analyzer::Simple, "\"fox dog\"").unwrap();
+        let phrase = Query::parse(r#""fox fox dog""#).unwrap();
         assert!(phrase.supports_postings_intersection());
-        assert!(phrase.matches_text("fox dog"));
-        assert!(!phrase.matches_text("dog fox"));
+        assert!(phrase.matches_text("fox fox dog"));
+        assert!(!phrase.matches_text("dog fox fox"));
         let mask = EraseMask::default();
         let erased = EraseMask::new(events[..2].iter().map(version_of));
         let places = [Vec::new()];
@@ -468,6 +482,16 @@ mod tests {
         assert!(nominations(4, 40, 20, &mask).is_empty());
         assert!(nominations(4, 10, 15, &erased).is_empty());
         assert!(nominations(4, 20, 15, &erased).is_empty());
+        assert_eq!(nominations(5, 50, 15, &erased), [version_of(&events[4])]);
+        let read = IndexRead::new(&sections, 5, &erased);
+        let bounds = TemporalBounds {
+            system_time: Interval::from_micros(50, 51).unwrap(),
+            valid_time: middle,
+        };
+        let (term, minimum) = phrase.posting_requirements().unwrap().next().unwrap();
+        let entry = term_entries(&read, &places, term, bounds, 50).next().unwrap();
+        assert!(term_counts(entry).unwrap().0 < minimum);
+        assert!(!phrase.matches_text("fox dog"));
     }
 
     fn body_field() -> Field {

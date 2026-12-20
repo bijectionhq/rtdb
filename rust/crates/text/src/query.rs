@@ -73,6 +73,18 @@ impl Query {
         !self.has_patterns() && self.syntax.expr.as_ref().is_none_or(syntax::Expr::requires_all_terms)
     }
 
+    /// Conjuncts can share occurrences. Only repetitions within a single
+    /// phrase require separate positions in the same source document.
+    pub fn posting_requirements(&self) -> Option<impl ExactSizeIterator<Item = (&str, u32)>> {
+        if !self.supports_postings_intersection() { return None; }
+        Some(self.terms().iter().enumerate().map(move |(index, term)| {
+            let minimum = self.phrases().iter()
+                .map(|phrase| phrase.iter().filter(|&&slot| slot == index).count() as u32)
+                .max().unwrap_or(0).max(1);
+            (term.as_str(), minimum)
+        }))
+    }
+
     pub(crate) fn exact_operand(&self, token: &str) -> Option<usize> {
         self.exact.binary_search_by(|&index| self.syntax.terms[index].as_str().cmp(token))
             .ok().map(|position| self.exact[position])
@@ -166,6 +178,18 @@ mod tests {
         assert!(query.matches(&tokens("The invoice is overdue")));
         assert!(!query.matches(&tokens("The invoice is paid")));
         assert!(!Query::parse("!!").unwrap().matches(&tokens("anything")));
+    }
+
+    #[test]
+    fn overlapping_phrases_share_positions_but_repetitions_do_not() {
+        let query = Query::parse(r#""FOX fox dog" "fox dog" fox fox"#).unwrap();
+        assert_eq!(query.posting_requirements().unwrap().collect::<Vec<_>>(), [("fox", 2), ("dog", 1)]);
+        assert!(query.matches_text("fox fox dog"));
+        assert!(!query.matches_text("fox dog"));
+        assert!(!query.matches_text("dog fox fox"));
+        for text in ["fox OR dog", "NOT fox", "fox*"] {
+            assert!(Query::parse(text).unwrap().posting_requirements().is_none());
+        }
     }
 
     #[test]

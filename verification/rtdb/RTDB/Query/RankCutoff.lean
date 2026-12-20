@@ -1,4 +1,5 @@
 import RTDB.Read.Sections
+import RTDB.Query.SearchVisibility
 import RTDB.Repr.Layout.OrderedRead
 import Std
 
@@ -1305,6 +1306,31 @@ theorem selected_emission {Doc Event : Type} (named members : List Nat)
       split at selected
       · exact selected
       · contradiction
+
+/-- The mask and label select the scoring corpus before the phrase or
+other residuals. The same complete position, cursor and charges therefore
+give the same page (including refusal) as resolution without nomination. -/
+theorem phrase_page (t : Int) (owns : NativeEdit (List Nat) → Bool)
+    (mask : Nat → List Nat) (history : Nat → List (NativeEdit (List Nat)))
+    (phrase domain : List Nat) (label residual : Nat → Bool)
+    (score : List (List Nat) → Nat → α) (order : Order α) (after : Option α)
+    (image cursor : α → Nat) (base side limit bytes : Nat) :
+    let visible := fun iid => ((RTDB.Read.VisibleWindow.show_ (history iid) t).toList.flatMap
+      assertedAt).filter (fun x => label iid && !(mask iid).contains x.1)
+    let corpus := domain.flatMap fun iid => (visible iid).map Prod.snd
+    let keep := fun iid => (label iid && residual iid) &&
+      @decide (phraseMatch t (mask iid) (history iid) phrase) (Classical.propDecidable _)
+    let nominate := fun iid => (phraseCandidates t owns mask history phrase domain).contains iid
+    let page := fun rows : List Nat => checkedRanked order image cursor base side limit bytes
+      (afterPosition order after (rows.map (score corpus)))
+    page ((domain.filter nominate).filter keep) = page (domain.filter keep) := by
+  intro visible corpus keep nominate page
+  apply congrArg page
+  apply (SearchVisibility.filter_exact_iff domain keep nominate).mpr
+  intro iid member accepted
+  simp only [keep, Bool.and_eq_true, decide_eq_true_eq] at accepted
+  exact List.contains_iff_mem.mpr
+    ((phrase_domain t owns mask history phrase domain iid).mpr ⟨member, accepted.2⟩).1
 
 theorem selected_controls :
     let domain := rankedPlaces [3, 1] [1, 2, 4] (· != 4) (· != 3)

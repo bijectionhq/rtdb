@@ -1,6 +1,4 @@
-//! BM25 term weights, stored document lengths and the window bound, over the query's terms in query-term order.
-//! The window bound uses each term's maximum frequency and the minimum stored document length.
-//! See spec/search.allium; this module's window-bound tests are the executable contract.
+//! BM25 term weights and stored document lengths in query-term order.
 
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
@@ -71,21 +69,6 @@ impl Weights {
     pub fn term_score(&self, term: usize, frequency: u32, length: u32) -> f64 {
         if frequency == 0 || self.idfs[term] == 0.0 { 0.0 } else { contribution(self.idfs[term], self.average, frequency, length) }
     }
-
-    /// Whether every weight is in the domain of the window bound.
-    pub fn admits_ranking(&self) -> bool {
-        self.idfs.iter().all(|&idf| idf == 0.0 || (f64::EPSILON / 4096.0..=64.0).contains(&idf))
-    }
-
-    /// Bounds a term independently so adding the bounds in score order preserves the bound at each rounding step.
-    /// For positive weights in the admitted range, the four operations after normalization are normal binary64.
-    /// The selected padding covers rounding of both the row's score and the window's score.
-    /// Sound only when [`Weights::admits_ranking`] holds; the scorer reaches it only through its ranking scorer.
-    pub fn term_bound(&self, term: usize, maximum_frequency: u32, minimum_length: u32) -> f64 {
-        let idf = self.idfs[term];
-        if idf == 0.0 || maximum_frequency == 0 { return 0.0; }
-        contribution(idf, self.average, maximum_frequency, minimum_length) * (1.0 + 16.0 * f64::EPSILON)
-    }
 }
 
 #[cfg(test)]
@@ -106,22 +89,13 @@ mod tests {
     }
 
     #[test]
-    fn a_rounded_frequency_reversal_still_has_a_conservative_window_bound() {
+    fn rounded_scores_can_reverse_frequency_order() {
         let scoring = Weights { average: Some(1_340_810_819.0), idfs: vec![1.0] };
-        assert!(scoring.admits_ranking());
         let (frequency, length) = (402_652_755, 402_653_208);
         let score = scoring.score(&[frequency], length);
         let unpadded = scoring.score(&[frequency + 1], length);
         assert_eq!(score.to_bits(), 0x4001_9999_992e_8a4d);
         assert_eq!(unpadded.to_bits(), 0x4001_9999_992e_8a4c);
-        assert!(score <= scoring.term_bound(0, frequency + 1, length), "rounded score exceeds its window bound");
+        assert!(score > unpadded);
     }
-
-    #[test]
-    fn a_weight_outside_the_proof_domain_cannot_admit_ranked_pruning() {
-        let scoring = Weights { average: None, idfs: vec![-1.0] };
-        assert!(!scoring.admits_ranking());
-        assert!(scoring.score(&[1], 1) < 0.0);
-    }
-
 }

@@ -1,6 +1,6 @@
 //! BM25 scoring over admitted corpus statistics and analyzed document terms.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::collections::BTreeMap;
 
 use crate::query::Query;
 use self::{stability::TextStatistics, weights::Weights};
@@ -98,24 +98,6 @@ impl Scorer {
             self.score(&frequencies, length)
         }
     }
-
-    pub fn for_ranking(self: &Arc<Self>) -> Option<RankScorer> {
-        (self.query().supports_postings_intersection() && self.weights.admits_ranking())
-            .then(|| RankScorer(Arc::clone(self)))
-    }
-}
-
-/// A scorer whose weights are in the domain of the window bound.
-#[derive(Clone)]
-pub struct RankScorer(Arc<Scorer>);
-
-impl RankScorer {
-    pub fn scorer(&self) -> &Arc<Scorer> { &self.0 }
-
-    /// The padded per-term window bound; see [`Weights::term_bound`].
-    pub fn term_bound(&self, term: usize, maximum_frequency: u32, minimum_length: u32) -> f64 {
-        self.0.weights.term_bound(term, maximum_frequency, minimum_length)
-    }
 }
 
 #[cfg(test)]
@@ -160,8 +142,7 @@ mod tests {
 
     #[test]
     fn an_empty_corpus_admits_zero_weight_even_with_a_published_frequency() {
-        let scoring = Arc::new(scorer("term", 0, 0, &[("term", 1)]));
-        assert!(scoring.for_ranking().is_some());
+        let scoring = scorer("term", 0, 0, &[("term", 1)]);
         assert_eq!(scoring.score(&[1], 1), 0.0);
     }
 
@@ -178,12 +159,5 @@ mod tests {
             scorer("fox* OR cat", 100, 1000, &[("fox", 30)]).bm25_text("cat").to_bits(),
             scorer("cat", 100, 1000, &[]).bm25_text("cat").to_bits(),
         );
-    }
-
-    #[test]
-    fn a_ranking_scorer_bounds_with_its_own_weights() {
-        let scoring = Arc::new(scorer("term", 1, 1_340_810_819, &[]));
-        let ranking = scoring.for_ranking().unwrap();
-        assert_eq!(ranking.term_bound(0, 7, 5), scoring.weights.term_bound(0, 7, 5));
     }
 }

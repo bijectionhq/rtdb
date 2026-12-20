@@ -96,6 +96,8 @@ rule SearchCandidatesNarrowExactResolution {
     -- A delete posts no replacement and an erase clears every slice.
     -- Mask both signs by source version before netting at the cut.
     -- Intersect required terms on one version before projecting to distinct IIDs.
+    -- Each term needs at least one occurrence and its largest multiplicity within any one required phrase.
+    -- Separate conjuncts may use the same positions.
     -- Other grammar uses document keys, and no analyzed operands match nothing.
     -- Resolve all versions of nominated IIDs and test the complete scalar, including phrase order.
     -- A stale declaration or failed repair refuses the scan, including when no posting was returned.
@@ -121,6 +123,11 @@ invariant PartitionLimitUsesExactStatistics {
 rule SortWithBoundStatistics {
     -- Projection, residual evaluation and ordered bounds use the same statement-bound scorer.
     -- Row filters and point restrictions apply after the admitted corpus is established.
+    -- For literal terms, fold each net source frequency once in query order with the scalar stored-length grid.
+    -- Pattern expansion requires full document evaluation.
+    -- Keep the best bound per IID over all selected versions, including zero and possible null scores.
+    -- Stop only behind a filled residual page when all remaining bounds lose under the supported order.
+    -- Equal score alone cannot settle a secondary sort or justify skipping another page.
     when: SearchScoreOrdered(evaluated, ordered)
     ensures:
         evaluated.corpus_binding = ordered.corpus_binding
