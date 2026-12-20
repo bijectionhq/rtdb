@@ -26,9 +26,14 @@ pub fn elapsed_bound_us(counted: Duration) -> Option<u64> {
     logkeeper_law::rate_max_elapsed_us(micros_up(counted), HOST_SLOWEST_RATE_PPM)
 }
 
-/// The longest count on this host's clock that stands for at most `true_us` µs of true time.
+/// True microseconds reserved for the last observation through effective
+/// handoff, including endpoint quantization. This is a deployment bound,
+/// independent of X-5, never inferred from the peer's signed rate.
+const HANDOFF_US: u64 = 1_000;
+
+/// The longest count after reserving the final pause in true time.
 pub fn counted_within(true_us: u64) -> Option<Duration> {
-    logkeeper_law::counted_within_us(true_us, HOST_SLOWEST_RATE_PPM).map(Duration::from_micros)
+    logkeeper_law::counted_within_us(true_us.checked_sub(HANDOFF_US)?, HOST_SLOWEST_RATE_PPM).map(Duration::from_micros)
 }
 
 /// The one hop judgement: `witness` carried forward by what `counted` since the hop's anchor can stand for, judged by
@@ -83,13 +88,17 @@ mod tests {
 
     #[test]
     fn release_refuses_either_equality_and_is_limited_by_the_earlier_end() {
-        let wire = RelayWitness { floor_us: 0, ceiling_us: 5, deadline_us: 15 };
+        let wire = RelayWitness { floor_us: 0, ceiling_us: 5, deadline_us: 1_015 };
         assert_eq!(release_allowance(&wire, Duration::ZERO, 5), None);
         assert_eq!(release_allowance(&wire, Duration::ZERO, 6), None);
-        assert_eq!(release_allowance(&wire, Duration::ZERO, 10), counted_within(4));
-        assert_eq!(release_allowance(&wire, Duration::ZERO, 25), counted_within(10));
-        let at_end = RelayWitness { ceiling_us: 15, ..wire };
-        assert_eq!(release_allowance(&at_end, Duration::ZERO, 25), None);
+        assert_eq!(release_allowance(&wire, Duration::ZERO, 1_006), None);
+        assert_eq!(release_allowance(&wire, Duration::ZERO, 1_010), Some(Duration::from_micros(2)));
+        assert_eq!(release_allowance(&wire, Duration::ZERO, 1_025), Some(Duration::from_micros(6)));
+        let tight = RelayWitness { deadline_us: 1_005, ..wire };
+        assert_eq!(hop_allowance(&tight, Duration::ZERO), None);
+        assert_eq!(release_allowance(&tight, Duration::ZERO, i64::MAX), None);
+        let at_end = RelayWitness { ceiling_us: 1_015, ..wire };
+        assert_eq!(release_allowance(&at_end, Duration::ZERO, 1_025), None);
     }
 
     #[test]

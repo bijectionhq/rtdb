@@ -398,6 +398,7 @@
         "rust/crates/value/src/relay.rs"
       ],
       "require": {
+        "the hop reserves a millisecond before rate conversion": "const HANDOFF_US: u64 = 1_000;[\\s\\S]*?logkeeper_law::counted_within_us\\(true_us\\.checked_sub\\(HANDOFF_US\\)\\?, HOST_SLOWEST_RATE_PPM\\)",
         "the relay release counts only a positive joint margin": "counted_within\\(witness\\.release_margin_us\\(elapsed_bound_us\\(counted\\)\\?, fence_us\\)\\?\\)\\.filter\\(\\|allowance\\| !allowance\\.is_zero\\(\\)\\)",
         "a relay hop judges the carried keeper witness and counts only the time left within it at the slowest clock rate": "counted_within\\(witness\\.left_us\\(elapsed_bound_us\\(counted\\)\\?\\)\\?\\)\\.filter\\(\\|allowance\\| !allowance\\.is_zero\\(\\)\\)",
         "a relay hop carries the witness forward by the most true time its count can stand for": "logkeeper_law::rate_max_elapsed_us\\(micros_up\\(counted\\), HOST_SLOWEST_RATE_PPM\\)",
@@ -417,6 +418,7 @@
         "rust/crates/delivery/src/delivery.rs"
       ],
       "require": {
+        "delivery refuses a reading outside the original boot interval": "if !self\\.through_suspend\\.contains\\(&boot\\) \\{\\s*return None;",
         "a relayed cutoff is the carried witness's allowance counted from the hop's anchor": "let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(&monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::hop_allowance\\(witness, counted\\)\\?\\.min\\(GRANT_WINDOW\\);",
         "an origin caps the wire deadline from the keeper floor within its own window": "RelayWitness::capped\\(floor_us, ceiling_us, u64::try_from\\(remaining\\.as_micros\\(\\)\\)\\.ok\\(\\)\\?\\)"
       }

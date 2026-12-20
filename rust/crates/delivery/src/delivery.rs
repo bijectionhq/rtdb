@@ -62,10 +62,11 @@ impl ReleaseHold {
 /// time; the wall clock counts the suspend but may be stepped back; the suspend-counting arm needs no wall clock.
 #[derive(Clone)]
 pub struct DeliveryDeadline {
+    sampled: Tick,
     instant: Tick,
     wall: Option<(WallTime, Arc<dyn WallClock>)>,
-    /// The cutoff on [`Monotonic::through_suspend`], absent when the port has no such clock.
-    through_suspend: Option<Duration>,
+    /// An empty interval closes the grant permanently on sampling failure.
+    through_suspend: std::ops::Range<Duration>,
     monotonic: Arc<dyn Monotonic>,
 }
 
@@ -75,8 +76,9 @@ impl DeliveryDeadline {
     }
 
     /// The cutoff `remaining` from now on the port's suspend-counting clock.
-    fn suspend_cutoff(monotonic: &dyn Monotonic, remaining: Duration) -> Option<Duration> {
-        monotonic.through_suspend().and_then(|now| now.checked_add(remaining))
+    fn suspend_cutoff(monotonic: &dyn Monotonic, remaining: Duration) -> Option<std::ops::Range<Duration>> {
+        let now = monotonic.through_suspend()?;
+        Some(now..now.checked_add(remaining)?)
     }
 
     fn sampled(
@@ -90,9 +92,10 @@ impl DeliveryDeadline {
         // deadline the holder starts expired, even if the probe recovers.
         let through_suspend = Self::suspend_cutoff(monotonic.as_ref(), delta);
         Self {
+            sampled: now,
             instant: if through_suspend.is_some() { until } else { now },
             wall: wall.map(|(w, clock)| (w.saturating_add(delta), clock)),
-            through_suspend,
+            through_suspend: through_suspend.unwrap_or(Duration::ZERO..Duration::ZERO),
             monotonic,
         }
     }
@@ -103,7 +106,7 @@ impl DeliveryDeadline {
         if let Some(until) = until.filter(|end| *end < self.instant) {
             let trim = self.instant.checked_duration_since(until)?;
             self.instant = until;
-            self.through_suspend = Some(self.through_suspend?.checked_sub(trim)?);
+            self.through_suspend.end = self.through_suspend.end.checked_sub(trim)?;
             if let Some((end, _)) = &mut self.wall {
                 let micros = u64::try_from(trim.as_nanos().div_ceil(1_000)).ok()?;
                 *end = end.checked_sub(Duration::from_micros(micros))?;
@@ -122,9 +125,10 @@ impl DeliveryDeadline {
     ) -> Option<Self> {
         let until = instant.checked_add(allowance)?;
         Some(Self {
+            sampled: instant,
             instant: until,
             wall: Some((wall.checked_add(allowance)?, wall_clock)),
-            through_suspend: Some(Self::suspend_cutoff(monotonic.as_ref(), until.saturating_duration_since(monotonic.now()))?),
+            through_suspend: Self::suspend_cutoff(monotonic.as_ref(), until.saturating_duration_since(monotonic.now()))?,
             monotonic,
         })
     }
@@ -139,9 +143,10 @@ impl DeliveryDeadline {
         monotonic: Arc<dyn Monotonic>,
     ) -> Option<Self> {
         Some(Self {
+            sampled: instant,
             instant: instant.checked_add(allowance)?,
             wall: None,
-            through_suspend: Some(through_suspend.checked_add(allowance)?),
+            through_suspend: through_suspend..through_suspend.checked_add(allowance)?,
             monotonic,
         })
     }
@@ -188,7 +193,7 @@ impl DeliveryDeadline {
     pub fn earlier(&self, other: &Self) -> Self {
         if !self.shares_clocks(other) {
             // No common ordering. The zero boot fence is closed even at boot.
-            return Self { through_suspend: Some(Duration::ZERO), ..self.clone() };
+            return Self { through_suspend: Duration::ZERO..Duration::ZERO, ..self.clone() };
         }
         let wall = match (&self.wall, &other.wall) {
             (Some((a, clock)), Some((b, _))) => Some(((*a).min(*b), Arc::clone(clock))),
@@ -196,11 +201,10 @@ impl DeliveryDeadline {
             (None, Some((b, clock))) => Some((*b, Arc::clone(clock))),
             (None, None) => None,
         };
-        let through_suspend = match (self.through_suspend, other.through_suspend) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let through_suspend = self.through_suspend.start.max(other.through_suspend.start)
+            ..self.through_suspend.end.min(other.through_suspend.end);
         Self {
+            sampled: self.sampled.max(other.sampled),
             instant: self.instant.min(other.instant),
             wall,
             through_suspend,
@@ -208,8 +212,8 @@ impl DeliveryDeadline {
         }
     }
 
-    /// Every constraint on this grant must also constrain the proposed
-    /// window. An extra arm on the proposal can only shorten it.
+    /// Compare upper cutoffs only. Egress retains and rechecks the grant
+    /// itself as well as the proposal, including both lower endpoints.
     pub fn covers(&self, other: &Self) -> bool {
         if !self.shares_clocks(other) {
             return false;
@@ -219,20 +223,28 @@ impl DeliveryDeadline {
             (None, _) => true,
             (Some(_), None) => false,
         };
-        let suspend_ok = match (self.through_suspend, other.through_suspend) {
-            (Some(a), Some(b)) => a >= b,
-            (None, _) => true,
-            (Some(_), None) => false,
-        };
-        self.instant >= other.instant && wall_ok && suspend_ok
+        self.instant >= other.instant && wall_ok && self.through_suspend.end >= other.through_suspend.end
     }
 
-    /// Live while every arm is before its cutoff. A suspend-counting cutoff that can no longer be read has passed:
-    /// absent evidence of elapsed time never extends a holder's window.
+    /// Check the exact same intervals for local delivery and wire export.
+    /// Sample boot last so a blocking wall read also spends the window.
+    fn remaining(&self) -> Option<Duration> {
+        let tick = self.monotonic.now();
+        tick.checked_duration_since(self.sampled)?;
+        let mut left = self.instant.checked_duration_since(tick)?;
+        if let Some((deadline, clock)) = &self.wall {
+            left = left.min(deadline.duration_since(clock.now())?);
+        }
+        let boot = self.monotonic.through_suspend()?;
+        if !self.through_suspend.contains(&boot) {
+            return None;
+        }
+        left = left.min(self.through_suspend.end.checked_sub(boot)?);
+        (!left.is_zero()).then_some(left)
+    }
+
     pub fn is_live(&self) -> bool {
-        self.monotonic.now() < self.instant
-            && self.wall.as_ref().is_none_or(|(deadline, clock)| clock.now() < *deadline)
-            && self.through_suspend.is_none_or(|deadline| self.monotonic.through_suspend().is_some_and(|now| now < deadline))
+        self.remaining().is_some()
     }
 
     pub fn instant(&self) -> Tick {
@@ -244,16 +256,7 @@ impl DeliveryDeadline {
     /// deadline the time this cutoff still leaves, on every arm, after that floor. Capping from the floor never
     /// lengthens the window (`Relay.cap_le`). `None` once the cutoff has passed or past the timestamp range.
     pub fn relay_witness(&self, floor_us: i64, ceiling_us: i64) -> Option<RelayWitness> {
-        let mut remaining = self.instant.saturating_duration_since(self.monotonic.now());
-        if let Some(deadline) = self.through_suspend {
-            remaining = remaining.min(deadline.checked_sub(self.monotonic.through_suspend()?)?);
-        }
-        if let Some((deadline, clock)) = &self.wall {
-            remaining = remaining.min(deadline.duration_since(clock.now())?);
-        }
-        if remaining.is_zero() {
-            return None;
-        }
+        let remaining = self.remaining()?;
         RelayWitness::capped(floor_us, ceiling_us, u64::try_from(remaining.as_micros()).ok()?)
     }
 
@@ -869,7 +872,7 @@ mod tests {
             assert!(fewer.covers(&window));
             assert!(!window.covers(&fewer));
             let mut other = window.clone();
-            other.through_suspend = None;
+            other.through_suspend.end = Duration::MAX;
             assert!(!other.covers(&fewer) && !fewer.covers(&other));
             assert!(window.covers(&other.earlier(&fewer)));
             let almost = monotonic.now().saturating_add(GRANT_WINDOW - Duration::from_millis(1));
@@ -932,7 +935,7 @@ mod tests {
         assert!(DeliveryDeadline::relayed(&unbounded, &anchor, Arc::clone(&monotonic)).is_none());
         let fresh = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: 3_000_000 };
         let cutoff = DeliveryDeadline::relayed(&fresh, &anchor, monotonic).unwrap();
-        assert!(cutoff.wall.is_none() && cutoff.through_suspend.is_some(), "a relayed cutoff is monotonic-only");
+        assert!(cutoff.wall.is_none() && !cutoff.through_suspend.is_empty(), "a relayed cutoff is monotonic-only");
     }
 
     /// History 3: a relayed cutoff has no wall arm, so it keeps the suspend-counting arm in its place. A host suspend
@@ -967,6 +970,14 @@ mod tests {
         let foreign = DeliveryDeadline::relayed_window(replacement).unwrap();
         assert!(!cutoff.covers(&foreign));
         assert!(!cutoff.earlier(&foreign).is_live());
+        suspending.suspended_ms.store(5, Ordering::SeqCst);
+        let later = DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic)).unwrap();
+        suspending.suspended_ms.store(4, Ordering::SeqCst);
+        assert!(cutoff.is_live());
+        for regressed in [later.clone(), cutoff.earlier(&later), later.earlier(&cutoff)] {
+            assert!(!regressed.is_live());
+            assert!(regressed.relay_witness(0, 0).is_none());
+        }
         let window = DeliveryDeadline::relayed_window(Arc::clone(&monotonic)).unwrap();
         assert!(cutoff.is_live() && window.is_live());
         assert!(cutoff.wall.is_none() && window.wall.is_none());
@@ -974,7 +985,7 @@ mod tests {
         let grant = view.grant().await.unwrap();
         let handoff = AnswerHandoff::new();
         let result = grant.deliver(Some(cutoff.clone()), &handoff, async {
-            suspending.suspended_ms.store(u64::try_from(GRANT_WINDOW.as_millis()).unwrap(), Ordering::SeqCst);
+            suspending.suspended_ms.store(4 + u64::try_from(GRANT_WINDOW.as_millis()).unwrap(), Ordering::SeqCst);
             Ok(())
         }).await;
         assert!(result.is_err());
