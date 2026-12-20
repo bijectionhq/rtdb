@@ -434,7 +434,7 @@ impl Erasure {
             self.deadlines.remove(&oldest);
             self.closed_through = Some(due.through(oldest));
         }
-        if self.deadlines.len() >= OPEN_ERASURES && let Some((&newest, &previous)) = self.deadlines.get_max() {
+        if self.deadlines.len() >= OPEN_ERASURES && let Some(&(newest, previous)) = self.deadlines.get_max() {
             self.deadlines.insert(newest, Due {
                 deadline: previous.deadline.min(erase_by),
                 observation: Observation::CompactedThrough(position),

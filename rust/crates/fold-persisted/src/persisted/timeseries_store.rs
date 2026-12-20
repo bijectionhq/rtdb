@@ -2585,7 +2585,7 @@ impl PersistedTimeSeriesBlock {
         let zone_map_salt = derive_zone_map_salt(&block_id);
         // A mixed page with unbound rows must never acquire an all-rows-bound certificate.
         let units = if samples.iter().any(|row| row.units.is_empty()) { Vec::new() } else {
-            samples.iter().flat_map(|row| &row.units).map(|unit| UnitDigest::of(unit).0).collect()
+            samples.iter().flat_map(|row| &row.units).map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect()
         };
         Self {
             block_id, created_at, encoded_bytes: bytes.len() as u64, row_count: samples.len(),
