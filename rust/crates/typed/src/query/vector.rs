@@ -188,7 +188,7 @@ impl<R: Clone> VectorRanking<'_, R> {
     /// Whether every candidate at or past `omitted_bound` lies beyond the distance ceiling, so the omitted cells
     /// cannot hold a hit and the ranking is exact under the ceiling whatever its recall target.
     pub fn excludes_omitted(&self, omitted_bound: f64) -> bool {
-        self.within.is_some_and(|within| omitted_bound > within.0)
+        super::beyond_ceiling(F64(omitted_bound), self.within)
     }
 
     /// Certifies the fixed candidate ranking independently of a page cursor.

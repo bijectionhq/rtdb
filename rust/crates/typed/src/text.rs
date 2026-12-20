@@ -148,10 +148,10 @@ impl<'r> RankedText<'r> {
 
     /// Select before comparing. The unordered tail can still contain a better hit.
     pub(crate) fn next_chunk<R: Clone>(&mut self, window: &RankedWindow<'_, R>) -> &[Hit<'r>] {
-        self.take_chunk(128, window.page_boundary())
+        self.take_chunk(128, |hit| window.beyond_page(hit.score, &hit.id, &hit.place))
     }
 
-    fn take_chunk(&mut self, count: usize, boundary: Option<&RankedPosition>) -> &[Hit<'r>] {
+    fn take_chunk(&mut self, count: usize, beyond: impl FnOnce(&Hit<'r>) -> bool) -> &[Hit<'r>] {
         let from = self.consumed;
         let end = from.saturating_add(count).min(self.hits.len());
         if end > self.ordered {
@@ -165,11 +165,7 @@ impl<'r> RankedText<'r> {
             self.ordered += take;
         }
         let chunk = &self.hits[from..end];
-        if let (Some(first), Some(last)) = (chunk.first(), boundary)
-            && first.prefix() > rank_prefix(last.score, &last.id, &last.place)
-        {
-            return &[];
-        }
+        if chunk.first().is_some_and(beyond) { return &[]; }
         self.consumed = end;
         chunk
     }
@@ -721,10 +717,16 @@ mod tests {
         signed(&target, (2, 2), &successor, Sign::Plus, &[(0, i64::MAX)], true, &mut update);
         let history = [Section::new(old), Section::new(update)];
         assert_eq!(rank(&history[..1], Some(&allowed)).hits.len(), 1);
+        let past = text.rank(
+            &[(&ranges, IndexRead::new(&history, 1, &mask).with_admitted_versions(Some(&allowed)))],
+            &staged, std::iter::empty(), "body",
+        ).unwrap();
+        assert_eq!(past.hits.len(), 1);
+        assert_eq!(past.hits[0].id, hit.row.id);
         let empty = rank(&history, Some(&allowed));
         assert!(empty.hits.is_empty());
         assert_eq!(empty.statistics.documents, 0);
-        assert!(empty.rank(None).take_chunk(1, None).is_empty());
+        assert!(empty.rank(None).take_chunk(1, |_| false).is_empty());
 
         let replacement = Staged::new(vec![hit.row.clone()], vec![]).unwrap();
         let replaced = text.rank(
@@ -738,6 +740,12 @@ mod tests {
         assert_ne!(replaced.ranking_digest(false), after.ranking_digest(false));
 
         let masked = Staged::new(vec![], vec![(hit.row.place.clone(), hit.row.id.clone())]).unwrap();
+        let masked_past = text.rank(
+            &[(&ranges, IndexRead::new(&history, 1, &mask).with_admitted_versions(Some(&allowed)))],
+            &masked, masked.additions(2), "body",
+        ).unwrap();
+        assert!(masked_past.hits.is_empty());
+        assert_eq!(masked_past.statistics.documents, 0);
         for (admission, expected) in [(Some(&allowed), vec!["zebra"]), (None, vec!["report", "zebra"])] {
             let source = rtdb_index::ranked_sections::RankedSectionsAtPlace {
                 place: b"one", sections: IndexRead::new(&sections, 2, &mask).with_admitted_versions(admission),
@@ -875,7 +883,7 @@ mod tests {
             // One small chunk orders exactly the reference prefix the stability witness retains.
             let mut ranked = rank();
             assert_eq!(ranked.consumed, start);
-            let first: Vec<_> = ranked.take_chunk(7, None).iter().map(ranked_key).collect();
+            let first: Vec<_> = ranked.take_chunk(7, |_| false).iter().map(ranked_key).collect();
             assert_eq!(first, reference[start..(start + 7).min(reference.len())]);
             let consumed = start + first.len();
             assert!(consumed <= ranked.ordered);
@@ -890,7 +898,7 @@ mod tests {
                 let mut ranked = rank();
                 let mut paged = Vec::new();
                 loop {
-                    let chunk = ranked.take_chunk(size, None);
+                    let chunk = ranked.take_chunk(size, |_| false);
                     if chunk.is_empty() { break; }
                     paged.extend(chunk.iter().map(ranked_key));
                 }
@@ -903,14 +911,14 @@ mod tests {
         let mut reordered = caller();
         reordered.hits.sort_unstable_by(|a, b| rank_order(b, a));
         let best = &reference[0];
-        let mut boundary = position(best);
+        let boundary = position(best);
+        let beyond = |hit: &Hit<'_>| hit.prefix() > rank_prefix(boundary.score, &boundary.id, &boundary.place);
         let mut ranked = reordered.rank(Some(&boundary));
-        assert_eq!(ranked_key(&ranked.take_chunk(1, Some(&boundary))[0]), *best);
-        assert!(ranked.take_chunk(1, Some(&boundary)).is_empty());
+        assert_eq!(ranked_key(&ranked.take_chunk(1, beyond)[0]), *best);
+        assert!(ranked.take_chunk(1, beyond).is_empty());
         assert_eq!(ranked.consumed, 1);
         assert!(ranked.ordered > ranked.consumed);
-        boundary.score = F64(0.0);
-        assert_eq!(ranked_key(&ranked.take_chunk(1, Some(&boundary))[0]), reference[1]);
+        assert_eq!(ranked_key(&ranked.take_chunk(1, |_| false)[0]), reference[1]);
 
         // The digest binds the candidate multiset, not the enumeration order.
         let mut reversed = caller();

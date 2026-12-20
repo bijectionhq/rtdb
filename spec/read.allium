@@ -546,6 +546,8 @@ entity TypedRead {
     -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
     -- Rank the admitted corpus at this cut before omitting any text hydration.
     -- Only a strict loss by the minimum remaining score, ID and place in text order against a retained lookahead or byte cutoff permits stopping.
+    -- Byte eviction leaves every retained full position strictly earlier than the byte cutoff.
+    -- When a count lookahead survives, that position alone bounds both full-position admission and prefix comparison.
     -- Equal prefixes keep unresolved valid starts and origins, and a residual hole does not fill the window.
     -- The stability prefix includes cursor predecessors and whole issued chunks, including holes, excluding speculative sorting.
     -- Recompute the partition for a changed corpus and keep outsider inputs in the stability decision.
@@ -710,6 +712,8 @@ entity TypedRead {
     -- Exact flat ranking exhausts the admitted candidate streams even when the visible page fills early.
     -- A routed page is exact on exhaustion or when the minimum unvisited bound strictly exceeds its closed ceiling.
     -- Otherwise a calibrated stop needs the requested recall fraction of the effective limit rounded up in hits strictly below that bound.
+    -- The first-page certificate fixes the probed cells independently of the cursor.
+    -- Recount strict hits in the resumed window before serving an approximate continuation or refuse it.
     -- An equal distance can still displace the boundary by identity and contributes no certified hit.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
     -- Each vector component records physical execution independently of optional QueryWork, including in fusion and replay.

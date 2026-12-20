@@ -3390,7 +3390,8 @@ async fn text_page<S: RankedPageSource>(
     loop {
         let candidates = ranked.next_chunk(&window);
         if candidates.is_empty() { break; }
-        for batch in window.text_batches(candidates, defined.def.valid_time()) {
+        let (head, tail) = candidates.split_at(window.first_batch_len(candidates.len(), defined.def.valid_time()));
+        for batch in [head, tail] {
             if batch.is_empty() { break; }
             let candidates: Vec<_> = batch.iter()
                 .filter(|hit| {

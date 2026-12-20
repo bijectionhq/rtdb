@@ -326,6 +326,9 @@ A text, vector or fused page contains at most 128 hits and a spatial page at mos
 The passive `RankedText` owns the consumed prefix separately from the positions ordered by geometric selection.
 `ScoredText::rank` compares the cursor with the same descending score, ascending ID and place key as the window.
 `RankedText::next_chunk` selects and sorts before comparing its first candidate with the current count lookahead or byte cutoff.
+`RankedWindow::page_boundary` uses the heap maximum when a count lookahead survives, since byte eviction removes every position at or after its cutoff.
+Otherwise only the byte cutoff can bound the page.
+Full positions must improve this boundary, while `beyond_page` compares only the prefix known before hydration.
 Only a strict loss excludes the unordered remainder, since equal keys may still differ at a hydrated slice or origin.
 A failed point read discards this local traversal before `RankedText::footprint` can certify a page.
 The certificate uses all scoring inputs, including outsiders, and the issued prefix even when residuals return nothing.
@@ -333,6 +336,10 @@ This relies on complete signed sections at the pin, correct selection partitioni
 An untimed text page first fetches at most the page size plus one candidate per ordered chunk, then filters the rest against the resulting window.
 Holes can require a second fetch, and the entire chunk still contributes to the stability prefix.
 Temporal candidates keep a single batch so slices sharing a key share the point read.
+A vector cell bounds distance alone, so a tied ID can still win.
+`VectorRanking::excludes_omitted` applies the same closed ceiling as row admission to the minimum unopened bound.
+Otherwise the calibrated first-page heap determines where probing stops, and the resumed window independently counts strict hits or refuses.
+An empty cell supplies no strict hits and the page boundary alone cannot discharge the remaining calibration budget.
 Typed vector scoring reuses the query norm across rows without changing component order or normalizing the dot product inputs.
 Text, vector and fused pages carry the query's whole-place footprint even when empty, and a spatial page the [ranges that can still change it](spatial.md#typed-spatial-seeks).
 A spatial region page that spends its candidate bound ends early with a continuation after the last position it inspected.

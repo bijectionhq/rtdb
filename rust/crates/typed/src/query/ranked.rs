@@ -472,13 +472,10 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     pub(super) fn page_size(&self) -> usize { self.limit }
 
-    /// Keep the stability chunk intact, but try to fill the page and its
-    /// lookahead before fetching the tail. Temporal slices can share a row
-    /// point across scores, so keep their point reads coalesced.
-    pub(crate) fn text_batches<'a, T>(&self, chunk: &'a [T], temporal: bool) -> [&'a [T]; 2] {
-        let first = if temporal { chunk.len() } else { (self.limit + 1).min(chunk.len()) };
-        let (head, tail) = chunk.split_at(first);
-        [head, tail]
+    /// Try to fill the page and its lookahead before hydrating the tail.
+    /// Keep temporal postings together to share the same point histories.
+    pub(crate) fn first_batch_len(&self, available: usize, temporal: bool) -> usize {
+        if temporal { available } else { (self.limit + 1).min(available) }
     }
 
     pub(crate) fn text_after(&self) -> Option<&RankedPosition> {
@@ -487,7 +484,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     /// Byte eviction removes every retained position at or beyond the cutoff.
     /// A surviving count lookahead is therefore the tighter boundary.
-    pub(crate) fn page_boundary(&self) -> Option<&RankedPosition> {
+    fn page_boundary(&self) -> Option<&RankedPosition> {
         if self.best.len() > self.limit {
             self.best.peek().map(|hit| &hit.position)
         } else {
@@ -679,12 +676,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         }) {
             return false;
         }
-        if let Some(cutoff) = &self.byte_cutoff
-            && !compare(cutoff).is_lt()
-        {
-            return false;
-        }
-        self.best.len() <= self.limit || self.best.peek().is_none_or(|worst| compare(&worst.position).is_lt())
+        self.page_boundary().is_none_or(|last| compare(last).is_lt())
     }
 
     /// Adds a hit that [`Self::reaches`] the page, and returns the one it evicts from a full page.
@@ -698,18 +690,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     /// The rank of the lookahead: a candidate with a strictly worse one can change neither the page nor whether it resumes.
     pub(super) fn lookahead(&self) -> Option<Rank> {
-        let count_lookahead = (self.best.len() > self.limit)
-            .then(|| self.best.peek().expect("a full page has a lookahead").position.rank());
-        let byte_lookahead = self.byte_cutoff.as_ref().map(RankedPosition::rank);
-        match (count_lookahead, byte_lookahead) {
-            (Some(a), Some(b)) => Some(match self.order {
-                RankOrder::Ascending | RankOrder::Spatial => a.min(b),
-                RankOrder::Descending | RankOrder::Fused => a.max(b),
-            }),
-            (Some(a), None) => Some(a),
-            (None, Some(b)) => Some(b),
-            (None, None) => None,
-        }
+        self.page_boundary().map(RankedPosition::rank)
     }
 
     pub(super) fn certifies_recall(&self, omitted_bound: f64, recall: f64) -> bool {
@@ -943,7 +924,8 @@ mod tests {
                 RankOrder::Descending, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, 1, footprint.clone(),
             ).unwrap();
             let mut fetched = 0;
-            for batch in window.text_batches(&rows, scan) {
+            let (head, tail) = rows.split_at(window.first_batch_len(rows.len(), scan));
+            for batch in [head, tail] {
                 let selected: Vec<_> = batch.iter().filter(|row| {
                     scan || window.may_include_text(F64(1.0), &row.id, &row.place, None)
                 }).collect();
@@ -1142,6 +1124,32 @@ mod tests {
             let page = window.finish();
             assert_eq!(page.rows.len(), 128);
             assert_eq!(page.resume.is_some(), count == 129);
+        }
+    }
+
+    #[test]
+    fn count_lookahead_tightens_a_byte_cutoff_but_keeps_equal_prefixes() {
+        let project = Projection::All;
+        let footprint = ReadFootprint::from(&Predicate {
+            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            valid: crate::filter::ValidSelect::All, filter: None,
+        });
+        for order in [RankOrder::Ascending, RankOrder::Descending, RankOrder::Spatial] {
+            let mut window = RankedWindow::new(
+                order, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 1, footprint.clone(),
+            ).unwrap();
+            let mut budget = Workspace::unlimited();
+            let score = F64(1.0);
+            let cutoff = window.position(None, &row("p", "d", 0), score.into(), (Version(0), 0));
+            window.record_byte_cutoff(cutoff, &mut budget);
+            assert!(window.beyond_page(score, b"e", b"p"));
+            for id in ["c", "b", "a"] {
+                window.add(&row("p", id, 0), &(), score, &mut budget).unwrap();
+            }
+            assert!(window.beyond_page(score, b"c", b"p"));
+            assert!(!window.beyond_page(score, b"b", b"p"));
+            assert_eq!(window.page_boundary().unwrap().id, b"b");
+            assert_eq!(window.finish().rows[0].0.0.id, b"a");
         }
     }
 

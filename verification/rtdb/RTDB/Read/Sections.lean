@@ -638,6 +638,29 @@ theorem vector_closed_window (ceiling : Nat) (seen : List Nat)
       · exact Nat.le_trans strict ((List.pairwise_cons.mp ordered).1 cell tail)
   simpa only [Nat.lt_succ_iff] using vector_strict_prefix ceiling.succ seen (cells.map Prod.snd) lower
 
+/-- The first unopened cell may have no admitted rows at all.
+Use its bound before filtering any cell by the continuation, scope or mask.
+Only strict distances count toward recall at this cursor. -/
+theorem vector_unopened (seen : List Nat) (first : Nat × List (Nat × α))
+    (rest : List (Nat × List (Nat × α))) (eligible : Nat × α → Bool) (required : Nat)
+    (ordered : (first :: rest).Pairwise (fun a b => a.1 ≤ b.1))
+    (sound : ∀ cell ∈ first :: rest, ∀ hit ∈ cell.2, cell.1 ≤ hit.1) :
+    let remaining := ((first :: rest).flatMap Prod.snd).filter eligible
+    let count := fun xs : List Nat => (xs.filter (fun d => decide (d < first.1))).length
+    required ≤ count (seen ++ remaining.map Prod.fst) ↔ required ≤ count seen := by
+  dsimp only
+  have lower : ∀ d ∈ (((first :: rest).flatMap Prod.snd).filter eligible).map Prod.fst,
+      first.1 ≤ d := by
+    intro d mem
+    obtain ⟨hit, kept, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨cell, member, row⟩ := List.mem_flatMap.mp (List.mem_filter.mp kept).1
+    apply Nat.le_trans _ (sound cell member hit row)
+    rcases List.mem_cons.mp member with eq | tail
+    · subst cell
+      exact Nat.le_refl _
+    · exact (List.pairwise_cons.mp ordered).1 cell tail
+  rw [vector_strict_prefix first.1 seen _ lower]
+
 theorem vector_tied_omission :
     let seen : List (Nat × Nat) := [(0, 7), (1, 4)]
     let omitted : List (Nat × Nat) := [(1, 3)]
@@ -673,6 +696,25 @@ def scanHit (bound : σ → Option Nat) (keep : σ → α → σ)
   match hit with
   | none => s
   | some (rank, row) => if reachesPrefix (bound s) rank then keep s row else s
+
+/-- Full positions are ordinals of the native total order.
+After byte eviction a surviving count lookahead subsumes the byte test.
+Prefix projections may still tie, so their stop test remains strict. -/
+theorem retained_boundary (positions : List Nat) (cutoff last candidate : Nat)
+    (held : last ∈ positions.filter (fun x => decide (x < cutoff))) :
+    (candidate < cutoff ∧ candidate < last) ↔ candidate < last := by
+  have before : last < cutoff := of_decide_eq_true (List.mem_filter.mp held).2
+  omega
+
+/-- An assertion and a later minus for the same visible version.
+The negative occurrence matters at its cut even if its replacement is
+hidden. A staged edit suppresses the stored key even at the earlier pin. -/
+theorem signed_refill :
+    let signs : List (Nat × Int) := [(1, 1), (2, -1)]
+    let net := fun cut staged => weight Prod.snd (signs.filter fun e =>
+      signedAt ⟨cut, some (0, 1, 1), none⟩ ⟨e.1, 0, 2, 3, 0⟩ 0 0 (!staged))
+    net 1 false = 1 ∧ net 2 false = 0 ∧ net 1 true = 0 ∧
+      weight Prod.snd (signs.take 1) = 1 := by decide
 
 /-- A lower bound can replace exact scoring only for strict losers.
 No law about ordering of ties, monotonicity of the heap, or absence of holes
