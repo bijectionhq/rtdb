@@ -231,6 +231,62 @@ mod tests {
     }
 
     #[test]
+    fn primary_instant_winners_agree_on_memory_and_reopened_blocks() -> Result<()> {
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect}, instant::Reduction, query::{Query, Shape},
+            read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
+        };
+        use rtdb_value::labels::RowAccess;
+        let old = put(10, 1);
+        let mut replacement = old.clone();
+        let Op::Put(row) = &mut replacement.op else { unreachable!() };
+        row.value = vec![7; 20];
+        row.accepted_micros = Some(2);
+        let mut manifest = InstantSeriesManifest::new();
+        let mut memory = IndexedTimeline::default();
+        let mut snapshots = Vec::new();
+        for (version, edits) in [(Version(1), vec![old.clone(), put(20, 2)]), (Version(2), vec![replacement])] {
+            let mut delta = Reduction::default();
+            for edit in &edits { delta.push(&edit.op); }
+            memory.apply(version, &delta);
+            snapshots.push((version, memory.clone()));
+            manifest.apply_delta(&InstantSeriesDelta::Transaction {
+                version, registrations: vec![old.table.table_ref()], edits, closed_units: Default::default(),
+            })?;
+        }
+        let reopened = InstantSeriesManifest::decode_standalone(&manifest.encode_standalone()?)?;
+        let address = (old.place.clone(), old.series_id.clone());
+        let mut query = Query {
+            predicate: Predicate { table: old.table.clone(), places: [old.place.clone()].into(),
+                families: Default::default(), valid: ValidSelect::All, filter: None },
+            shape: Shape::InstantSeries { ids: [old.series_id.clone()].into(), prefix: None, limit: 1, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let mut staged = old.clone();
+        let Op::Put(row) = &mut staged.op else { unreachable!() };
+        row.accepted_micros = None;
+        row.value = vec![9; 20];
+        let delete = Edit { op: Op::Point(10), ..old };
+        let labels = [vec![1]].into();
+        for overlay in [vec![], vec![delete.clone()], vec![delete.clone(), staged.clone()], vec![staged, delete]] {
+            query.staged.instant_series = overlay;
+            for (cut, live) in &snapshots {
+                for valid in [ValidSelect::At(9), ValidSelect::At(10), ValidSelect::Present(20), ValidSelect::All] {
+                    query.predicate.valid = valid;
+                    for access in [RowAccess::All, RowAccess::Labels(&labels)] {
+                        let expected = series::select(&query, |lower| (lower <= &address).then(|| (address.clone(), live)),
+                            Timestamp(3), access, Some("label"), |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
+                        let actual = reopened.select_samples(&query, *cut, Timestamp(3), access, Some("label"),
+                            |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
+                        assert_eq!(actual, expected);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn held_series_history_unifies_blocks_with_events_and_keeps_each_distinct_put() -> Result<()> {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_typed::{judge::held_copy, submit::{Hold, HoldAt}};
