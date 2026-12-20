@@ -102,21 +102,6 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
     }
 }
 
-/// `absentDrop`: a drop with nothing left to retire or sweep.
-pub open spec fn absent_drop<H, S>(facts: DisposalFacts<H, S>) -> bool {
-    &&& facts.ending is Dropped
-    &&& !facts.tombstone_present
-    &&& facts.coverage_known
-    &&& !facts.has_fork_staging_writers
-    &&& !facts.has_root_objects
-    &&& !facts.has_final_retirement
-    &&& !facts.has_root_register
-    &&& !facts.remaining_objects
-    &&& facts.progress_swept
-    &&& facts.ledger_swept
-    &&& !facts.lineage_holds
-}
-
 /// `swept`: tombstoned, covered unless skipped, and every prefix, register, root object, erase record and
 /// lineage hold clear.
 pub open spec fn swept_clear<H, S>(facts: DisposalFacts<H, S>) -> bool {
@@ -124,10 +109,8 @@ pub open spec fn swept_clear<H, S>(facts: DisposalFacts<H, S>) -> bool {
     &&& (facts.coverage_known || skips_coverage(facts.ending))
     &&& !facts.has_root_objects
     &&& !facts.has_root_register
-    &&& !facts.remaining_objects
     &&& !facts.lineage_holds
-    &&& facts.progress_swept
-    &&& facts.ledger_swept
+    &&& facts.inventory_empty
 }
 
 /// `retireStep`: a loss awaits its successor, and every ending that does not skip coverage its certified coverage;
@@ -150,14 +133,18 @@ pub open spec fn retire_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
 pub open spec fn disposal_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     match facts.held {
         Some(deadline) => Disposal::AwaitHeld(deadline),
-        None => if absent_drop(facts) {
-            Disposal::Gone
-        } else if !facts.tombstone_present && !facts.has_final_retirement {
+        None => if !facts.tombstone_present && !facts.has_final_retirement {
             retire_of(facts)
         } else if facts.has_fork_staging_writers {
             Disposal::AwaitForkStaging
         } else if !facts.tombstone_present && facts.lineage_holds {
             Disposal::AwaitLineage
+        } else if !facts.tombstone_present {
+            if facts.coverage_known || skips_coverage(facts.ending) {
+                Disposal::Retire { include_root_objects: false, tombstone_names_parent: true }
+            } else {
+                Disposal::AwaitCoverage
+            }
         } else if swept_clear(facts) {
             Disposal::Gone
         } else {
@@ -451,9 +438,7 @@ pub struct DisposalFacts<H, S> {
     pub tombstone_present: bool,
     pub has_fork_staging_writers: bool,
     pub lineage_holds: bool,
-    pub remaining_objects: bool,
-    pub progress_swept: bool,
-    pub ledger_swept: bool,
+    pub inventory_empty: bool,
 }
 
 /// One ended database's next disposal step.
@@ -472,7 +457,7 @@ pub enum Disposal<H, S> {
     Gone,
 }
 
-/// The disposal gate (laws 3, 5, 6, 7): a hold awaits; an already absent drop is gone; before any sweep one retire
+/// The disposal gate (laws 3, 5, 6, 7): a hold awaits; before any sweep one retire
 /// step serves every ending, after its successor and (unless it skips it) its coverage; then the sweep runs until
 /// every prefix, register, root object, erase record and lineage hold is clear, and only then is it gone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -483,24 +468,18 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
         return Disposal::AwaitHeld(until);
     }
     let skips_coverage = skips_coverage_step(&facts.ending);
-    let is_dropped = matches!(facts.ending, EndingStep::Dropped);
-    if is_dropped
-        && !facts.tombstone_present
-        && facts.coverage_known
-        && !facts.has_fork_staging_writers
-        && !facts.has_root_objects
-        && !facts.has_final_retirement
-        && !facts.has_root_register
-        && !facts.remaining_objects
-        && facts.progress_swept
-        && facts.ledger_swept
-        && !facts.lineage_holds
-    {
-        return Disposal::Gone;
+    if (facts.tombstone_present || facts.has_final_retirement) && facts.has_fork_staging_writers {
+        return Disposal::AwaitForkStaging;
     }
-    let is_loss = matches!(facts.ending, EndingStep::Lost(_));
-    if !facts.tombstone_present && !facts.has_final_retirement {
-        if let EndingStep::Lost(successor) = facts.ending {
+    if !facts.tombstone_present {
+        let is_loss = !facts.has_final_retirement && matches!(facts.ending, EndingStep::Lost(_));
+        // A durable retirement has already checked its successor and taken its roots.
+        // Only the deferred tombstone still needs permission to name the parent.
+        if facts.has_final_retirement {
+            if facts.lineage_holds {
+                return Disposal::AwaitLineage;
+            }
+        } else if let EndingStep::Lost(successor) = facts.ending {
             if !facts.successor_rooted_or_ended {
                 return Disposal::AwaitSuccessor(successor);
             }
@@ -513,20 +492,11 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
             tombstone_names_parent: !(is_loss && facts.lineage_holds),
         };
     }
-    if facts.has_fork_staging_writers {
-        return Disposal::AwaitForkStaging;
-    }
-    if !facts.tombstone_present && facts.lineage_holds {
-        return Disposal::AwaitLineage;
-    }
-    let swept = facts.tombstone_present
-        && (facts.coverage_known || skips_coverage)
+    let swept = (facts.coverage_known || skips_coverage)
         && !facts.has_root_objects
         && !facts.has_root_register
-        && !facts.remaining_objects
         && !facts.lineage_holds
-        && facts.progress_swept
-        && facts.ledger_swept;
+        && facts.inventory_empty;
     if !swept {
         return Disposal::Sweep;
     }
@@ -549,9 +519,7 @@ mod tests {
             tombstone_present: false,
             has_fork_staging_writers: false,
             lineage_holds: false,
-            remaining_objects: true,
-            progress_swept: false,
-            ledger_swept: false,
+            inventory_empty: false,
         }
     }
 
@@ -667,8 +635,7 @@ mod tests {
         let tombstoned = DisposalFacts { tombstone_present: true, has_final_retirement: true, ..facts(EndingStep::Dropped) };
         assert_eq!(disposal_step(tombstoned), Disposal::Sweep);
         let clear = DisposalFacts {
-            has_root_objects: false, has_root_register: false, remaining_objects: false, progress_swept: true,
-            ledger_swept: true, ..tombstoned
+            has_root_objects: false, has_root_register: false, inventory_empty: true, ..tombstoned
         };
         assert_eq!(disposal_step(clear), Disposal::Gone);
         assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..clear }), Disposal::Sweep);
@@ -678,10 +645,22 @@ mod tests {
             Disposal::AwaitLineage,
         );
         let absent = DisposalFacts {
-            has_root_objects: false, has_root_register: false, remaining_objects: false, progress_swept: true,
-            ledger_swept: true, ..facts(EndingStep::Dropped)
+            has_root_objects: false, has_root_register: false, inventory_empty: true, ..facts(EndingStep::Dropped)
         };
-        assert_eq!(disposal_step(absent), Disposal::Gone, "an already absent drop");
+        assert_eq!(
+            disposal_step(absent),
+            Disposal::Retire { include_root_objects: false, tombstone_names_parent: true },
+        );
+        let deferred = DisposalFacts {
+            ending: EndingStep::Lost(3), has_final_retirement: true, successor_rooted_or_ended: false, ..absent
+        };
+        assert_eq!(
+            disposal_step(deferred),
+            Disposal::Retire { include_root_objects: false, tombstone_names_parent: true },
+        );
+        assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..deferred }), Disposal::AwaitCoverage);
+        assert_eq!(disposal_step(DisposalFacts { tombstone_present: true, ..absent }), Disposal::Gone);
+        assert_eq!(disposal_step(DisposalFacts { inventory_empty: false, ..clear }), Disposal::Sweep);
         assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..absent }), Disposal::AwaitCoverage);
     }
 }

@@ -32,19 +32,18 @@ bind those bodies, and `shells/reclaim-kernel-step.json` binds each function bel
   guards are inputs here; their own contracts are the Verus half of the task.
 - `reclaim/src/disposal.rs`: `retention_hold_active` is `retentionHoldActive`, `ending_skips_coverage` is
   `endingSkipsCoverage`, and `disposal_verdict` is `verdict` (`shells/disposal-tombstone.json`, "disposal_verdict
-  enforces drop retention holds strictly on keeper-witnessed lower bounds", "an absent drop returns before creating a
-  record", "predicates are resolved for every EndKind and only Unborn and UnsealedFork skip coverage",
+  enforces drop retention holds strictly on keeper-witnessed lower bounds", "every EndKind awaits its coverage before Retire and only Unborn and UnsealedFork skip it",
   "disposal_verdict yields Gone only with complete swept evidence and no active holds", "disposal_verdict never reads a
   local clock"). `LineageEvidence::has_lineage_holds()` is the field `lineageHolds`; `disposal::CondemnedSeries::from_gone` is
-  called only in `verdict`'s two `gone` arms: the rules "CondemnedSeries has a private field and only a
+  called only in `verdict`'s swept arm: the rules "CondemnedSeries has a private field and only a
   module-private from_gone constructor" and "CondemnedSeries has no second construction site in disposal" leave every
   other reclaim module, a sibling of `disposal`, unable to name `from_gone` or the private field.
 - `reclaim/src/due.rs`: `due_items` is `dueItems` (`shells/disposal-tombstone.json`, "RH hold never defers erasure and
   attaches hold deadlines only to Dropped endings"); its per-issuer earliest erase list, which reads only
   `owed_erases`, is the input `erases`.
-- `erasure/src/passes/collector.rs`: the `Retire` arm writes the final retirement record and then the tombstone
-  (`shells/disposal-tombstone.json`, "the disposal writes the retirement record before its tombstone"), which is
-  `Run.written`: a pass sees a tombstone only if one was there before or the previous pass retired.
+- `Collector::drive_disposal` and `Reclamation::admit_loss` record retirement before writing a tombstone.
+  `collect_after_head` may finish the tombstone after a crash.
+  `Run.written` tracks entry into either recorded state, not adjacency of the two writes.
 
 Databases are naturals, times integers, positions and generations naturals.
 -/
@@ -130,10 +129,6 @@ def Ending.lost (database : Db) (endPosition : Nat) (successor : Option Db) : Op
 def Ending.unsealedFork (database : Db) (endPosition inheritedCut : Nat) : Option Ending :=
   if endPosition = inheritedCut then some ⟨database, endPosition, .unsealedFork inheritedCut⟩ else none
 
-def isDropped : EndingKind → Bool
-  | .dropped _ => true
-  | _ => false
-
 def isLost : EndingKind → Bool
   | .lost _ => true
   | _ => false
@@ -173,7 +168,6 @@ def decideRemoval {Missing : Type} (coverage : Coverage) (unsettled : Bool) (rea
 
 /-- `AwaitReason`, the variants `disposal_verdict` returns. -/
 inductive AwaitReason where
-  | predicateResolutionPending
   | uncertifiedCoverage
   | successorUnrooted (successor : Db)
   | retentionHeld (deadline : Time)
@@ -202,7 +196,6 @@ structure Evidence where
   witness : Witness
   lineageDestroyed : Bool
   successorRootedOrEnded : Bool
-  predicatesResolved : Bool
   coverage : Coverage
   hasRootObjects : Bool
   hasRootRegister : Bool
@@ -211,9 +204,7 @@ structure Evidence where
   hasForkStagingWriters : Bool
   parent : Option Db
   lineageHolds : Bool
-  remainingObjects : Bool
-  progressSwept : Bool
-  ledgerSwept : Bool
+  inventoryEmpty : Bool
   deriving DecidableEq
 
 /-- `retention_hold_active`: the drop's hold, released by a tombstone, a destroyed lineage, or the keeper witness
@@ -233,51 +224,52 @@ def endingSkipsCoverage (ending : Ending) : Bool :=
   | .dropped _ => false
   | .lost _ => false
 
-/-- The absent-drop guard of `disposal_verdict`. -/
-def absentDrop (e : Evidence) : Bool :=
-  isDropped e.ending.kind && !e.tombstone && e.predicatesResolved && coverageKnown e.coverage
-    && !e.hasForkStagingWriters && !e.hasRootObjects && !e.hasFinalRetirement && !e.hasRootRegister
-    && !e.remainingObjects && e.progressSwept && e.ledgerSwept && !e.lineageHolds
+/-- The storage driver has completed all three listings, including unsettled admissions.
+The executor retains their classes for deletion. Only this observation crosses into the verdict. -/
+def inventoryEmpty {α : Type} (objects progress ledger : List α) : Bool :=
+  objects.isEmpty && progress.isEmpty && ledger.isEmpty
+
+def admitted (e : Evidence) : Bool := e.tombstone || e.hasFinalRetirement
 
 /-- The `swept` conjunction of `disposal_verdict`. -/
 def swept (e : Evidence) : Bool :=
-  e.tombstone && e.predicatesResolved && (coverageKnown e.coverage || endingSkipsCoverage e.ending)
-    && !e.hasRootObjects && !e.hasRootRegister && !e.remainingObjects && !e.lineageHolds
-    && e.progressSwept && e.ledgerSwept
+  e.tombstone && (coverageKnown e.coverage || endingSkipsCoverage e.ending)
+    && !e.hasRootObjects && !e.hasRootRegister && !e.lineageHolds && e.inventoryEmpty
 
 /-- `if let EndingKind::Lost { successor } = kind && !successor_rooted_or_ended`. -/
 def successorWait (e : Evidence) : Option Db :=
   match e.ending.kind with
-  | .lost s => if e.successorRootedOrEnded then none else some s
+  | .lost s => if e.hasFinalRetirement || e.successorRootedOrEnded then none else some s
   | _ => none
 
-/-- The `Retire` arm of `disposal_verdict`, taken while neither a tombstone nor a final retirement exists. -/
+/-- A recorded loss already took its roots and cleared its successor gate. -/
+def initialLoss (e : Evidence) : Bool := !e.hasFinalRetirement && isLost e.ending.kind
+
 def retireStep (e : Evidence) : Verdict :=
   match successorWait e with
   | some s => .await (.successorUnrooted s)
   | none =>
-    if !e.predicatesResolved then .await .predicateResolutionPending
-    else if !endingSkipsCoverage e.ending && !coverageKnown e.coverage then .await .uncertifiedCoverage
+    if !endingSkipsCoverage e.ending && !coverageKnown e.coverage then .await .uncertifiedCoverage
     else
       .retire
         { database := e.ending.database
-          includeRootObjects := isLost e.ending.kind
-          parentForTombstone := if isLost e.ending.kind && e.lineageHolds then none else some e.parent }
+          includeRootObjects := initialLoss e
+          parentForTombstone := if initialLoss e && e.lineageHolds then none else some e.parent }
 
 /-- `disposal_verdict` over a hold judgement; production's is `retentionHoldActive` on the keeper witness. -/
 def verdictWith (hold : Evidence → Option Time) (e : Evidence) : Verdict :=
   match hold e with
   | some deadline => .await (.retentionHeld deadline)
   | none =>
-    if absentDrop e then .gone e.ending.database
-    else if !e.tombstone && !e.hasFinalRetirement then retireStep e
-    else if e.hasForkStagingWriters then .await .forkStagingActive
-    else if !e.tombstone && e.lineageHolds then .await .lineageHoldsRemain
+    if admitted e && e.hasForkStagingWriters then .await .forkStagingActive
+    else if !e.tombstone then
+      if e.hasFinalRetirement && e.lineageHolds then .await .lineageHoldsRemain
+      else retireStep e
     else if swept e then .gone e.ending.database
     else .sweep
 
 def witnessedHold (e : Evidence) : Option Time :=
-  retentionHoldActive e.ending e.tombstone e.lineageDestroyed e.witness
+  retentionHoldActive e.ending (admitted e) e.lineageDestroyed e.witness
 
 /-- `disposal_verdict`. -/
 def verdict (e : Evidence) : Verdict := verdictWith witnessedHold e
@@ -601,102 +593,102 @@ theorem retireStep_ne_gone (e : Evidence) (d : Db) : retireStep e ≠ .gone d :=
   · cases h
   · split at h
     · cases h
-    · split at h
-      · cases h
-      · cases h
+    · cases h
 
 theorem gone_cases {e : Evidence} {d : Db} (h : verdict e = .gone d) :
     d = e.ending.database ∧ witnessedHold e = none ∧
-      (absentDrop e = true ∨ (e.hasForkStagingWriters = false ∧ swept e = true)) := by
+      e.hasForkStagingWriters = false ∧ swept e = true := by
   simp only [verdict, verdictWith] at h
   split at h
   · cases h
   · split at h
     · cases h
-      simp_all
     · split at h
-      · exact absurd h (retireStep_ne_gone e d)
       · split at h
         · cases h
-        · split at h
-          · cases h
-          · split at h
-            · cases h
-              simp_all
-            · cases h
+        · exact absurd h (retireStep_ne_gone e d)
+      · split at h
+        · cases h
+          simp_all [admitted]
+        · cases h
 
-theorem swept_tombstone {e : Evidence} (h : swept e = true) : e.tombstone = true := by
-  cases ht : e.tombstone with
-  | true => rfl
-  | false => simp [swept, ht] at h
-
-/-- `Gone` (and with it the only `CondemnedSeries`) needs no active hold, resolved predicates, certified or skipped
-coverage, no fork staging writer, no root object, register, remaining object or lineage hold, and swept progress and
-ledger. -/
+/-- The sole series grant requires a tombstone even for a drop with no objects. -/
 theorem gone_only_with_complete_evidence {e : Evidence} {d : Db} (h : verdict e = .gone d) :
-    d = e.ending.database ∧ witnessedHold e = none ∧ e.predicatesResolved = true ∧
+    d = e.ending.database ∧ witnessedHold e = none ∧ e.tombstone = true ∧
       (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) ∧
       e.hasForkStagingWriters = false ∧ e.hasRootObjects = false ∧ e.hasRootRegister = false ∧
-      e.remainingObjects = false ∧ e.lineageHolds = false ∧ e.progressSwept = true ∧ e.ledgerSwept = true := by
-  obtain ⟨hd, hold, arms⟩ := gone_cases h
-  refine ⟨hd, hold, ?_⟩
-  cases arms with
-  | inl hab =>
-    cases hk : coverageKnown e.coverage <;> simp_all [absentDrop]
-  | inr hs =>
-    obtain ⟨hst, hsw⟩ := hs
-    cases hk : coverageKnown e.coverage <;> cases hsk : endingSkipsCoverage e.ending <;> simp_all [swept]
+      e.lineageHolds = false ∧ e.inventoryEmpty = true := by
+  obtain ⟨hd, hold, hst, hsw⟩ := gone_cases h
+  simp only [swept, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsw
+  obtain ⟨⟨⟨⟨⟨ht, hc⟩, ho⟩, hr⟩, hl⟩, hi⟩ := hsw
+  exact ⟨hd, hold, ht, hc, hst, ho, hr, hl, hi⟩
+
+/-- At fixed admission and other observations, no verdict distinguishes two nonempty inventories.
+The sweeper reads names afresh, so this substitution grants no authority to reuse a deletion list. -/
+theorem same_inventory_observation {α : Type} (e : Evidence) (o p l o' p' l' : List α)
+    (same : (o = [] ∧ p = [] ∧ l = []) ↔ (o' = [] ∧ p' = [] ∧ l' = [])) :
+    verdict { e with inventoryEmpty := inventoryEmpty o p l } =
+      verdict { e with inventoryEmpty := inventoryEmpty o' p' l' } := by
+  have clear (a b c : List α) : inventoryEmpty a b c = true ↔ a = [] ∧ b = [] ∧ c = [] := by
+    cases a <;> cases b <;> cases c <;> simp [inventoryEmpty]
+  have equal : inventoryEmpty o p l = inventoryEmpty o' p' l' := by
+    apply Bool.eq_iff_iff.mpr
+    rw [clear, clear, same]
+  rw [equal]
+
+theorem grant_inventory {α : Type} {e : Evidence} {d : Db} (objects progress ledger : List α)
+    (grant : verdict { e with inventoryEmpty := inventoryEmpty objects progress ledger } = .gone d) :
+    objects = [] ∧ progress = [] ∧ ledger = [] := by
+  obtain ⟨_, _, _, _, _, _, _, _, clear⟩ := gone_only_with_complete_evidence grant
+  cases objects <;> cases progress <;> cases ledger <;> simp [inventoryEmpty] at clear ⊢
 
 theorem retire_cases {e : Evidence} {p : Plan} (h : verdict e = .retire p) :
-    witnessedHold e = none ∧ e.tombstone = false ∧ e.hasFinalRetirement = false ∧ retireStep e = .retire p := by
+    witnessedHold e = none ∧ e.tombstone = false ∧
+      (e.hasFinalRetirement = true → e.hasForkStagingWriters = false ∧ e.lineageHolds = false) ∧
+      retireStep e = .retire p := by
   simp only [verdict, verdictWith] at h
   split at h
   · cases h
   · split at h
     · cases h
     · split at h
-      · simp_all
       · split at h
         · cases h
-        · split at h
-          · cases h
-          · split at h
-            · cases h
-            · cases h
+        · cases hf : e.hasFinalRetirement <;> simp_all [admitted]
+      · split at h <;> cases h
 
 theorem successorWait_none {e : Evidence} (h : successorWait e = none) :
-    ∀ s, e.ending.kind = .lost s → e.successorRootedOrEnded = true := by
-  intro s hs
+    ∀ s, e.ending.kind = .lost s → e.hasFinalRetirement = false → e.successorRootedOrEnded = true := by
+  intro s hs hf
   cases hr : e.successorRootedOrEnded with
   | true => rfl
-  | false => simp [successorWait, hs, hr] at h
+  | false => simp [successorWait, hs, hf, hr] at h
 
 theorem retireStep_retire {e : Evidence} {p : Plan} (h : retireStep e = .retire p) :
-    e.predicatesResolved = true ∧ (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) ∧
-      (∀ s, e.ending.kind = .lost s → e.successorRootedOrEnded = true) ∧
+    (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) ∧
+      (∀ s, e.ending.kind = .lost s → e.hasFinalRetirement = false → e.successorRootedOrEnded = true) ∧
       p = { database := e.ending.database
-            includeRootObjects := isLost e.ending.kind
-            parentForTombstone := if isLost e.ending.kind && e.lineageHolds then none else some e.parent } := by
+            includeRootObjects := initialLoss e
+            parentForTombstone := if initialLoss e && e.lineageHolds then none else some e.parent } := by
   unfold retireStep at h
   split at h
   · cases h
   · rename_i hw
     split at h
     · cases h
-    · split at h
-      · cases h
-      · cases h
-        refine ⟨?_, ?_, successorWait_none hw, rfl⟩
-        · simp_all
-        · cases hk : coverageKnown e.coverage <;> cases hs : endingSkipsCoverage e.ending <;> simp_all
+    · cases h
+      refine ⟨?_, successorWait_none hw, rfl⟩
+      cases hk : coverageKnown e.coverage <;> cases hs : endingSkipsCoverage e.ending <;> simp_all
 
-/-- Obligation 5: every ending resolves its predicates before `Retire`, and only `Unborn` and an `UnsealedFork` ended at
-its inherited cut retire on uncertified coverage. -/
-theorem retire_resolves_predicates_and_certifies_coverage {e : Evidence} {p : Plan} (h : verdict e = .retire p) :
-    e.predicatesResolved = true ∧ (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) :=
-  let ⟨_, _, _, hr⟩ := retire_cases h
-  let ⟨hp, hc, _, _⟩ := retireStep_retire hr
-  ⟨hp, hc⟩
+/-- A failed observation returns before a verdict. Successful retirement needs coverage or a checked exemption. -/
+theorem retire_requires_observation {Error : Type} {read : Except Error Evidence} {p : Plan}
+    (h : read.map verdict = .ok (.retire p)) :
+    ∃ e, read = .ok e ∧ (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) := by
+  cases read with
+  | error err => simp [Except.map] at h
+  | ok e =>
+    have hr : verdict e = .retire p := by simpa [Except.map] using h
+    exact ⟨e, rfl, (retireStep_retire (retire_cases hr).2.2.2).1⟩
 
 theorem ending_skips_coverage_iff (ending : Ending) :
     endingSkipsCoverage ending = true ↔
@@ -720,39 +712,50 @@ theorem an_unsealed_fork_ends_at_its_inherited_cut {database : Db} {endPosition 
 
 /-! ## Disposer runs
 
-A run is the sequence of disposer passes over one database, each on fresh evidence. A pass sees a tombstone only if
-one was there before or the previous pass retired (`erasure/src/passes/collector.rs`: `Retire` writes the final
-retirement record and then the tombstone). -/
+Track the first durable admission, even if a crash delays the tombstone across many observations.
+Runs include the originating retirement decision for this database.
+Newly visible records come from an earlier authorized write, possibly delayed across other attempts.
+The converse is deliberately absent. A plan need never land.
+A restart that starts with an existing record needs its earlier history for the time claim. -/
 
 structure Run (passes : Nat → Evidence) : Prop where
-  start : (passes 0).tombstone = false
-  written : ∀ i, (passes (i + 1)).tombstone = true →
-    (passes i).tombstone = true ∨ ∃ p, verdict (passes i) = .retire p
+  database : ∀ i, (passes i).ending.database = (passes 0).ending.database
+  start : admitted (passes 0) = false
+  written : ∀ i, admitted (passes (i + 1)) = true →
+    admitted (passes i) = true ∨ ∃ j p, j ≤ i ∧ verdict (passes j) = .retire p
 
-theorem a_tombstone_was_written_by_a_retire {passes : Nat → Evidence} (hrun : Run passes) :
-    ∀ k, (passes k).tombstone = true →
-      ∃ j, j < k ∧ (passes j).tombstone = false ∧ ∃ p, verdict (passes j) = .retire p := by
+theorem admission_origin {passes : Nat → Evidence} (hrun : Run passes) :
+    ∀ k, admitted (passes k) = true →
+      ∃ j, j < k ∧ admitted (passes j) = false ∧ ∃ p, verdict (passes j) = .retire p := by
   intro k
-  induction k with
-  | zero =>
-    intro h
-    rw [hrun.start] at h
-    cases h
-  | succ k ih =>
-    intro h
-    cases hrun.written k h with
-    | inl hk =>
-      obtain ⟨j, hj, rest⟩ := ih hk
-      exact ⟨j, by omega, rest⟩
-    | inr hr =>
-      cases ht : (passes k).tombstone with
-      | true =>
-        obtain ⟨j, hj, rest⟩ := ih ht
-        exact ⟨j, by omega, rest⟩
-      | false => exact ⟨k, by omega, ht, hr⟩
+  induction k using Nat.strongRecOn with
+  | ind k ih =>
+    cases k with
+    | zero => simp [hrun.start]
+    | succ k =>
+      intro h
+      rcases hrun.written k h with prior | ⟨i, p, bound, hr⟩
+      · obtain ⟨j, hj, rest⟩ := ih k (Nat.lt_succ_self k) prior
+        exact ⟨j, Nat.lt_succ_of_lt hj, rest⟩
+      · have earlier : i < k + 1 := Nat.lt_succ_of_le bound
+        cases prior : admitted (passes i) with
+        | false => exact ⟨i, earlier, prior, p, hr⟩
+        | true =>
+          obtain ⟨j, hj, rest⟩ := ih i earlier prior
+          exact ⟨j, Nat.lt_trans hj earlier, rest⟩
+
+theorem grant_origin {passes : Nat → Evidence} (hrun : Run passes) {k : Nat} {d : Db}
+    (grant : verdict (passes k) = .gone d) :
+    ∃ j, j < k ∧ admitted (passes j) = false ∧ ∃ p, verdict (passes j) = .retire p ∧ p.database = d := by
+  obtain ⟨hd, _, ht, _⟩ := gone_only_with_complete_evidence grant
+  obtain ⟨j, hj, fresh, p, hr⟩ := admission_origin hrun k (by simp [admitted, ht])
+  obtain ⟨_, _, hp⟩ := retireStep_retire (retire_cases hr).2.2.2
+  refine ⟨j, hj, fresh, p, hr, ?_⟩
+  rw [hp, hd]
+  exact (hrun.database j).trans (hrun.database k).symm
 
 theorem a_released_hold_was_destroyed_or_lapsed {e : Evidence} {deadline : Time}
-    (hk : e.ending.kind = .dropped (some deadline)) (ht : e.tombstone = false) (h : witnessedHold e = none) :
+    (hk : e.ending.kind = .dropped (some deadline)) (ht : admitted e = false) (h : witnessedHold e = none) :
     e.lineageDestroyed = true ∨ e.witness.passed deadline = true := by
   cases hd : e.lineageDestroyed with
   | true => exact Or.inl rfl
@@ -763,21 +766,16 @@ theorem a_released_hold_was_destroyed_or_lapsed {e : Evidence} {deadline : Time}
       exfalso
       simp [witnessedHold, retentionHoldActive, hk, ht, hd, hl] at h
 
-/-- Obligations 3 and 6 over a run: a held drop's keys are destroyed (`Gone`) only after some pass, at or before it,
-saw its whole lineage destroyed or a keeper witness whose lower bound reached the deadline. A tombstone written later
-releases the hold, so the lapse is found at the pass that retired. -/
+/-- Obligations 3 and 6 over a run: a held drop's keys are destroyed (`Gone`) only after some pass, strictly before it,
+saw its whole lineage destroyed or a keeper witness whose lower bound reached the deadline.
+Only the first retirement needs that witness. -/
 theorem keys_are_destroyed_only_after_the_hold_lapses_on_witnessed_time {passes : Nat → Evidence} {deadline : Time}
-    (hrun : Run passes) (held : ∀ i, (passes i).ending.kind = .dropped (some deadline)) :
+    (hrun : Run passes) (held : ∀ i, admitted (passes i) = false → (passes i).ending.kind = .dropped (some deadline)) :
     ∀ k d, verdict (passes k) = .gone d →
-      ∃ j, j ≤ k ∧ ((passes j).lineageDestroyed = true ∨ (passes j).witness.passed deadline = true) := by
+      ∃ j, j < k ∧ admitted (passes j) = false ∧ ((passes j).lineageDestroyed = true ∨ (passes j).witness.passed deadline = true) := by
   intro k d h
-  obtain ⟨_, hold, _⟩ := gone_cases h
-  cases ht : (passes k).tombstone with
-  | false => exact ⟨k, Nat.le_refl k, a_released_hold_was_destroyed_or_lapsed (held k) ht hold⟩
-  | true =>
-    obtain ⟨j, hj, htj, p, hr⟩ := a_tombstone_was_written_by_a_retire hrun k ht
-    exact ⟨j, by omega,
-      a_released_hold_was_destroyed_or_lapsed (held j) htj (retire_cases hr).1⟩
+  obtain ⟨j, hj, fresh, p, hr, _⟩ := grant_origin hrun h
+  exact ⟨j, hj, fresh, a_released_hold_was_destroyed_or_lapsed (held j fresh) fresh (retire_cases hr).1⟩
 
 /-! ## Obligation 8: a loss without a successor constructs no ending, and the loss-path disposal order -/
 
@@ -795,36 +793,30 @@ theorem a_lost_ending_names_its_successor {database : Db} {endPosition : Nat} {s
 
 /-- A loss retires only once its successor has a root or has ended, and its retirement takes its root objects. -/
 theorem a_loss_retires_after_its_successor_roots {e : Evidence} {p : Plan} {s : Db}
-    (hk : e.ending.kind = .lost s) (h : verdict e = .retire p) :
+    (hk : e.ending.kind = .lost s) (fresh : admitted e = false) (h : verdict e = .retire p) :
     e.successorRootedOrEnded = true ∧ p.includeRootObjects = true ∧
       (e.lineageHolds = true → p.parentForTombstone = none) := by
   obtain ⟨_, _, _, hr⟩ := retire_cases h
-  obtain ⟨_, _, hw, hp⟩ := retireStep_retire hr
-  refine ⟨hw s hk, ?_, ?_⟩
+  obtain ⟨_, hw, hp⟩ := retireStep_retire hr
+  have hf : e.hasFinalRetirement = false := by
+    cases hf : e.hasFinalRetirement <;> simp_all [admitted]
+  refine ⟨hw s hk hf, ?_, ?_⟩
   · rw [hp]
-    simp [isLost, hk]
+    simp [initialLoss, hf, isLost, hk]
   · intro hl
     rw [hp]
-    simp [isLost, hk, hl]
-
-theorem a_lost_ending_is_gone_only_when_swept {e : Evidence} {d : Db} {s : Db}
-    (hk : e.ending.kind = .lost s) (h : verdict e = .gone d) : e.tombstone = true := by
-  obtain ⟨_, _, arms⟩ := gone_cases h
-  cases arms with
-  | inl hab => simp [absentDrop, isDropped, hk] at hab
-  | inr hs => exact swept_tombstone hs.2
+    simp [initialLoss, hf, isLost, hk, hl]
 
 /-- The loss-path disposal order over a run: a lost database is `Gone` only after an earlier pass retired it, with
 its successor rooted or ended, taking its root objects. -/
 theorem a_loss_is_gone_only_after_its_successor_roots_and_it_retires {passes : Nat → Evidence} {s : Db}
-    (hrun : Run passes) (hlost : ∀ i, (passes i).ending.kind = .lost s) :
+    (hrun : Run passes) (hlost : ∀ i, admitted (passes i) = false → (passes i).ending.kind = .lost s) :
     ∀ k d, verdict (passes k) = .gone d →
       ∃ j p, j < k ∧ verdict (passes j) = .retire p ∧ (passes j).successorRootedOrEnded = true ∧
         p.includeRootObjects = true := by
   intro k d h
-  have ht := a_lost_ending_is_gone_only_when_swept (hlost k) h
-  obtain ⟨j, hj, _, p, hr⟩ := a_tombstone_was_written_by_a_retire hrun k ht
-  obtain ⟨hw, hi, _⟩ := a_loss_retires_after_its_successor_roots (hlost j) hr
+  obtain ⟨j, hj, fresh, p, hr, _⟩ := grant_origin hrun h
+  obtain ⟨hw, hi, _⟩ := a_loss_retires_after_its_successor_roots (hlost j fresh) fresh hr
   exact ⟨j, p, hj, hr, hw, hi⟩
 
 /-! ## Controls
@@ -833,13 +825,12 @@ Each control is one rule with its guard ablated; the theorem exhibits the law it
 
 namespace Controls
 
-/-- A held, absent drop: every sweep is done, its hold runs to 100, and no keeper has witnessed time. -/
-def heldAbsentDrop (witness : Witness) : Evidence :=
+/-- A pending drop with empty listings and a hold through 100. -/
+def heldDrop (witness : Witness) : Evidence :=
   { ending := ⟨1, 5, .dropped (some 100)⟩
     witness := witness
     lineageDestroyed := false
     successorRootedOrEnded := true
-    predicatesResolved := true
     coverage := .known
     hasRootObjects := false
     hasRootRegister := false
@@ -848,37 +839,44 @@ def heldAbsentDrop (witness : Witness) : Evidence :=
     hasForkStagingWriters := false
     parent := none
     lineageHolds := false
-    remainingObjects := false
-    progressSwept := true
-    ledgerSwept := true }
+    inventoryEmpty := true }
+
+theorem interrupted_retirement :
+    let pending := heldDrop ⟨some 100, none⟩
+    let retired := { pending with witness := ⟨none, none⟩, hasFinalRetirement := true }
+    verdict pending = .retire ⟨1, false, some none⟩ ∧
+      verdict retired = .retire ⟨1, false, some none⟩ ∧
+      verdict { retired with coverage := .unknown } = .await .uncertifiedCoverage ∧
+      verdict { retired with hasFinalRetirement := false, tombstone := true, inventoryEmpty := false } = .sweep ∧
+      verdict { retired with hasFinalRetirement := false, tombstone := true } = .gone 1 := by
+  decide
 
 /-- Mutation (obligation 3): the hold is judged on the local clock `now`. -/
 def localHold (now : Time) (e : Evidence) : Option Time :=
   match e.ending.kind with
   | .dropped (some deadline) =>
-    if e.tombstone || e.lineageDestroyed || decide (deadline ≤ now) then none else some deadline
+    if admitted e || e.lineageDestroyed || decide (deadline ≤ now) then none else some deadline
   | _ => none
 
-/-- Gone with a lapsed hold judged on local time: a local clock at 150 destroys the keys of a drop held to 100 that no
-keeper witness has lapsed, while the production verdict holds it. -/
-theorem gone_with_a_hold_lapsed_on_local_time :
-    verdictWith (localHold 150) (heldAbsentDrop ⟨none, none⟩) = .gone 1 ∧
-      (heldAbsentDrop ⟨none, none⟩).witness.passed 100 = false ∧ (heldAbsentDrop ⟨none, none⟩).lineageDestroyed = false ∧
-      verdict (heldAbsentDrop ⟨none, none⟩) = .await (.retentionHeld 100) := by
+/-- A local clock would authorize premature retirement. -/
+theorem retire_with_a_hold_lapsed_on_local_time :
+    verdictWith (localHold 150) (heldDrop ⟨none, none⟩) = .retire ⟨1, false, some none⟩ ∧
+      (heldDrop ⟨none, none⟩).witness.passed 100 = false ∧ (heldDrop ⟨none, none⟩).lineageDestroyed = false ∧
+      verdict (heldDrop ⟨none, none⟩) = .await (.retentionHeld 100) := by
   decide
 
 /-- Mutation (obligation 6): the hold lapses on the witness's upper bound. -/
 def upperHold (e : Evidence) : Option Time :=
   match e.ending.kind with
   | .dropped (some deadline) =>
-    if e.tombstone || e.lineageDestroyed ||
+    if admitted e || e.lineageDestroyed ||
         (match e.witness.ceiling with | some hi => decide (deadline ≤ hi) | none => false) then none
     else some deadline
   | _ => none
 
-theorem gone_with_a_hold_lapsed_on_the_upper_bound :
-    verdictWith upperHold (heldAbsentDrop ⟨some 99, some 150⟩) = .gone 1 ∧
-      verdict (heldAbsentDrop ⟨some 99, some 150⟩) = .await (.retentionHeld 100) := by
+theorem retire_with_a_hold_lapsed_on_the_upper_bound :
+    verdictWith upperHold (heldDrop ⟨some 99, some 150⟩) = .retire ⟨1, false, some none⟩ ∧
+      verdict (heldDrop ⟨some 99, some 150⟩) = .await (.retentionHeld 100) := by
   decide
 
 /-- Mutation (obligation 6): cert-compact ignores the RH hold pin. -/
@@ -929,15 +927,14 @@ def retireSkippingOnDrop (e : Evidence) : Verdict :=
   match successorWait e with
   | some s => .await (.successorUnrooted s)
   | none =>
-    if !e.predicatesResolved then .await .predicateResolutionPending
-    else if !skipsCoverageOnDrop e.ending && !coverageKnown e.coverage then .await .uncertifiedCoverage
+    if !skipsCoverageOnDrop e.ending && !coverageKnown e.coverage then .await .uncertifiedCoverage
     else .retire { database := e.ending.database, includeRootObjects := false, parentForTombstone := some e.parent }
 
 /-- An undisposed drop on uncertified coverage, its hold released. -/
 def uncertifiedDrop : Evidence :=
-  { heldAbsentDrop ⟨none, none⟩ with
+  { heldDrop ⟨none, none⟩ with
     ending := ⟨1, 5, .dropped none⟩, coverage := .unknown, hasRootObjects := true, hasRootRegister := true,
-    remainingObjects := true, progressSwept := false, ledgerSwept := false }
+    inventoryEmpty := false }
 
 theorem a_drop_skipping_coverage_retires_uncertified :
     retireSkippingOnDrop uncertifiedDrop = .retire ⟨1, false, some none⟩ ∧
@@ -950,9 +947,8 @@ def lostNamingItself (database : Db) (endPosition : Nat) (successor : Option Db)
 
 /-- An undisposed loss whose ending names the database itself: having ended, it counts as its own ended successor. -/
 def selfSuccessorLoss : Evidence :=
-  { heldAbsentDrop ⟨none, none⟩ with
-    ending := ⟨1, 5, .lost 1⟩, hasRootObjects := true, hasRootRegister := true, remainingObjects := true,
-    progressSwept := false, ledgerSwept := false }
+  { heldDrop ⟨none, none⟩ with
+    ending := ⟨1, 5, .lost 1⟩, hasRootObjects := true, hasRootRegister := true, inventoryEmpty := false }
 
 theorem a_loss_without_a_successor_retires_its_roots :
     lostNamingItself 1 5 none = some ⟨1, 5, .lost 1⟩ ∧ Ending.lost 1 5 none = none ∧
@@ -1281,6 +1277,31 @@ theorem omitted_transfer_paid (state : Nat → Gate × Option Nat)
   simp only [paidAt, target, Option.isNone_some, Bool.false_or, Bool.and_eq_true] at paid
   obtain ⟨⟨⟨⟨closed, tombstone⟩, erased⟩, missing⟩, recorded⟩ := paid
   exact ⟨transfer_survives_close state steps sent later closed, tombstone, erased, missing, recorded⟩
+
+/-- A grant itself excludes an outstanding registered name.
+The provider still owes visibility of this particular row at the inventory cut.
+The sweep unions keys into a set, which preserves emptiness even across duplicate names. -/
+theorem grant_transfer_paid (state : Nat → Gate × Option Nat)
+    (steps : ∀ t, CustodyChange (state t) (state (t + 1)))
+    {t finish bucket name : Nat} {mounted : Option Nat}
+    (sent : registerTransfer bucket (state t) = some (state (t + 1)))
+    (later : t + 1 ≤ finish) (objects progress ledger : List Nat) (rows : List (Nat × Bool))
+    (remote localErase absent installed : Bool)
+    (listed : (name, paidAt (state finish) mounted remote localErase absent installed) ∈ rows)
+    {e : Evidence} {d : Db}
+    (grant : verdict { e with inventoryEmpty := inventoryEmpty (sweepNames objects rows) progress ledger } = .gone d) :
+    mounted = some bucket ∧ remote = true ∧ localErase = true ∧ absent = true ∧ installed = true := by
+  have empty := (grant_inventory (e := e) (sweepNames objects rows) progress ledger grant).1
+  exact omitted_transfer_paid state steps sent later objects rows remote localErase absent installed listed
+    (by simp [empty])
+
+/-- An empty primary directory hides the unpaid admission if the register read is omitted. -/
+theorem missing_register_changes_grant :
+    let e := { Controls.heldDrop ⟨none, none⟩ with tombstone := true }
+    let unpaid := paidAt (.closed, some 2) (some 2) true true true false
+    verdict { e with inventoryEmpty := inventoryEmpty (sweepNames [] [(7, unpaid)]) [] [] } = .sweep ∧
+      verdict { e with inventoryEmpty := inventoryEmpty (sweepNames [] []) [] [] } = .gone 1 := by
+  decide
 
 theorem interrupted_sweep_control :
     sweepNames [] [(7, paidAt (.closed, some 2) (some 2) true true true false),

@@ -17,7 +17,7 @@ pub use cold_erasure::{
     decide_cold_object_removal, plan_compartment_retirement, reach_with_cold,
 };
 pub use disposal::{
-    AwaitReason, CondemnedSeries, DisposalAdmission, DisposalEvidence, DisposalInventory, DisposalObservation,
+    AwaitReason, CondemnedSeries, DisposalAdmission, DisposalEvidence, DisposalObservation,
     DisposalRead, DisposalVerdict, FinalRetirementPlan, RecordedEnding, disposal_verdict, retention_hold_active,
 };
 pub use due::{DueEvidence, DueItem, due_items};

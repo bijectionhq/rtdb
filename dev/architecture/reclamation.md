@@ -252,6 +252,15 @@ The regional layout itself is the storage record's ([storage.md](storage.md), "R
 ## Whole-log disposal
 
 The final retirement and the disposal tombstone record the checked terminal position before collection.
+Empty prefixes before either record still require retirement.
+A loss first checks its successor and includes its roots, even if a live edge delays naming the parent.
+After a crash with only the retirement durable, the same kernel waits for staging writers, lineage and stored coverage before returning a parent plan without taking the roots again.
+Only the tombstoned branch can issue a series grant.
+The driver checks all admissions for agreement before projecting the ending, then passes root presence and joint inventory emptiness across the reclaim boundary.
+A failed inventory read aborts the decision.
+The observer needs no tombstone key or list of names, but `sweep_disposed` rereads the names and keeps progress while a patch still has a reader.
+The driver still enumerates unsettled admissions even when a primary prefix is empty.
+The projection saves retained decision state, with no bound on listing time or retries.
 Once no retained object or lineage reference needs the database, the terminal segment and its discoverable fenced predecessors enter the durable segment retirement catalog.
 A complete tile starts at an admitted local genesis, reaches the exact terminal position, and carries the maximum regional settlement lease deadline.
 Only settled extents can form the tile.

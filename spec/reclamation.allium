@@ -69,9 +69,9 @@ value DisposalSweepCheck {
     has_fork_staging_writers: Boolean
     has_lineage_holds: Boolean
     roots_cleared: Boolean
-    owned_objects_and_claims_cleared: Boolean
-    progress_swept: Boolean
-    ledger_swept: Boolean
+    -- All owned object and claim, progress and ledger prefixes are empty, including unsettled admissions.
+    -- A failed listing supplies no check.
+    inventory_empty: Boolean
 }
 
 entity ReclamationState {
@@ -503,6 +503,10 @@ rule TwoPhaseLeafBirthRelease {
 
 rule DestroyDisposedGenerationSeries {
     -- Physical erasure destroys the condemned generation series only after observing the database's disposal tombstone.
+    -- Empty inventory without admission never bypasses retirement.
+    -- A recorded retirement without a tombstone waits for staging writers and lineage holds to clear.
+    -- The retry requires stored coverage or the checked exemption and names the parent without retiring roots again.
+    -- The sweeper reads the individual names afresh before deletion.
     -- The sweep must clear its stored roots, upload claims, owned objects, progress records, and erase ledger.
     -- The collector also checks stored generation coverage, fork staging writers, and lineage holds before destruction.
     -- Before admission the held Drop requires the published winning Drop record and checked End.
@@ -555,9 +559,7 @@ rule DestroyDisposedGenerationSeries {
         and not check.has_fork_staging_writers
         and not check.has_lineage_holds
         and check.roots_cleared
-        and check.owned_objects_and_claims_cleared
-        and check.progress_swept
-        and check.ledger_swept
+        and check.inventory_empty
 
     ensures:
         state.generation_series_destroyed = true

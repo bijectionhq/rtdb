@@ -4,7 +4,7 @@ use super::{Reclamation, coverage::StoredGenerations, lineage};
 use rtdb_blob::key::ObjectKey;
 use rtdb_log::{ended::{EndKind, LogEnded}, lost_end::LostEnd};
 use rtdb_reclaim::{
-    CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalInventory, DisposalObservation, DisposalRead,
+    CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
     DisposalVerdict, LineageEvidence, RecordedEnding, Witness, disposal_verdict,
 };
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
@@ -86,11 +86,7 @@ impl DisposalRead for Reader<'_, '_> {
                 return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST,
                     "The stored disposal admission records disagree"));
             }
-            DisposalAdmission::Tombstoned {
-                ending: recorded(tombstone.ending()),
-                key: tombstone.key().clone(),
-                has_final_retirement: retirement.is_some(),
-            }
+            DisposalAdmission::Tombstoned(recorded(tombstone.ending()))
         } else if let Some(retirement) = retirement {
             DisposalAdmission::Retired(recorded(retirement.ending))
         } else {
@@ -115,7 +111,7 @@ impl DisposalRead for Reader<'_, '_> {
             (DisposalAdmission::Pending(_), Ending::Recorded) => return Err(Anomaly::from_code(
                 crate::errors::NOT_DISPOSED, "The database has no recorded ending",
             )),
-            (DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned { .. }, _) => generations.stored(),
+            (DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_), _) => generations.stored(),
         };
         let successor_rooted_or_ended = match self.ending {
             Ending::Loss { lost, successor_ended } => {
@@ -137,14 +133,14 @@ impl DisposalRead for Reader<'_, '_> {
             }
             _ => (false, None),
         };
-        let inventory = inventory(store, storage.domain_name(), database).await?;
+        let inventory_empty = inventory(store, storage.domain_name(), database).await?.is_empty();
         Ok(DisposalObservation {
             admission,
             witness,
             lineage_destroyed,
             successor_rooted_or_ended,
             coverage,
-            newest_root: generations.newest_root(),
+            has_root_objects: generations.newest_root().is_some(),
             has_root_register: records.read_root_register(database).await?.is_some(),
             has_fork_staging_writers,
             lineage: LineageEvidence {
@@ -153,8 +149,21 @@ impl DisposalRead for Reader<'_, '_> {
                 has_open_edges: !manifest.edges.is_empty(),
                 has_pending_child_edit: manifest.has_pending_child_edit(),
             },
-            inventory,
+            inventory_empty,
         })
+    }
+}
+
+/// Only the sweep needs the names and their classes. A verdict cannot reuse them for deletion.
+pub(super) struct DisposalInventory {
+    pub(super) objects_and_claims: Vec<ObjectKey>,
+    pub(super) progress: Vec<ObjectKey>,
+    pub(super) ledger: Vec<ObjectKey>,
+}
+
+impl DisposalInventory {
+    fn is_empty(&self) -> bool {
+        self.objects_and_claims.is_empty() && self.progress.is_empty() && self.ledger.is_empty()
     }
 }
 
@@ -195,14 +204,29 @@ mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{EndCause, Head, Lsn, RootBasis};
 
+    #[test]
+    fn each_residual_class_independently_blocks_a_grant() {
+        let key = ObjectKey::new("debt/one").unwrap();
+        let mut names = DisposalInventory { objects_and_claims: vec![key], progress: vec![], ledger: vec![] };
+        assert!(!names.is_empty());
+        names.progress.append(&mut names.objects_and_claims);
+        assert!(!names.is_empty());
+        names.ledger.append(&mut names.progress);
+        assert!(!names.is_empty());
+        names.ledger.clear();
+        assert!(names.is_empty());
+    }
+
     #[tokio::test]
     async fn absent_root_still_owes_its_registered_name() {
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(9);
         let root = ObjectKey::new(format!("db/{db}/roots/1")).unwrap();
         let sibling = ObjectKey::new(format!("db/{db}/roots/2")).unwrap();
+        assert!(inventory(&store, "domain", db).await.unwrap().is_empty());
         store.admit_object(&root).await.unwrap();
         store.admit_object(&sibling).await.unwrap();
+        assert!(!inventory(&store, "domain", db).await.unwrap().is_empty());
         let prefix = format!("db/{db}");
         assert!(store.list(Some(&ObjectKey::new(&prefix).unwrap())).await.unwrap().is_empty());
         assert_eq!(list(&store, [prefix]).await.unwrap(), [root, sibling]);

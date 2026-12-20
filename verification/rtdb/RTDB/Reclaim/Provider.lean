@@ -627,7 +627,7 @@ theorem gone_after_turn (e : Kernel.Evidence) (otherWriters : Bool) (slot : Hand
 /-- Hold all unrelated disposal observations fixed. A paid head with a
 sibling, or an interrupted final payment, still blocks destruction. -/
 theorem disposal_restart :
-    let e := { Kernel.Controls.heldAbsentDrop ⟨none, none⟩ with tombstone := true }
+    let e := { Kernel.Controls.heldDrop ⟨none, none⟩ with tombstone := true }
     let h : Handle := ⟨1,2,3,1,4,5,6,7,8,9⟩
     let sibling := { h with operation := 10, generation := 11 }
     let payment := owned h .appliedReplyLost
@@ -974,7 +974,7 @@ def book : Attempts := fun domain child id =>
 
 -- Database 1 denotes CHILD. The previously checked successor 77 is
 -- historical here. A recorded loss uses no successor test in the swept arm.
-def e : Kernel.Evidence := { Kernel.Controls.heldAbsentDrop ⟨none, none⟩ with
+def e : Kernel.Evidence := { Kernel.Controls.heldDrop ⟨none, none⟩ with
   ending := ⟨1, 9, .lost 77⟩, tombstone := true, successorRootedOrEnded := false, parent := some 42 }
 def first : Page := ⟨3, 1, [(2, 8)], some 77⟩
 def second : Page := ⟨3, 1, [(4, 11)], none⟩
@@ -984,12 +984,12 @@ def finalPage : Page := ⟨3, 1, [(4, 20)], none⟩
 def short : List Page := [{ first with next := none }]
 
 -- Loss 1 → 77 still counts as a live child. The initial plan can
--- retire roots but cannot install a tombstone. On a subsequent Retired
--- observation, Rust translates Sweep into the deferred tombstone plan.
+-- retire roots but cannot install a tombstone. A subsequent Retired
+-- observation can resume the tombstone without taking the roots again.
 def loss : Kernel.Evidence :=
   { e with
     tombstone := false, lineageHolds := true, successorRootedOrEnded := true,
-    hasForkStagingWriters := true, progressSwept := false, ledgerSwept := false }
+    hasForkStagingWriters := true, inventoryEmpty := false }
 
 def retired (pages : List Page) : Kernel.Evidence :=
   { loss with
@@ -1002,7 +1002,7 @@ theorem retirement_with_live_successor :
     Kernel.verdict (retired [first, second]) = .await .forkStagingActive ∧
     Kernel.verdict (retired [restart]) = .await .lineageHoldsRemain ∧
     terminal book 3 [restart] (retired [restart]) = none ∧
-    Kernel.verdict { (retired [restart]) with lineageHolds := false } = .sweep := by
+    Kernel.verdict { (retired [restart]) with lineageHolds := false } = .retire ⟨1, false, some (some 42)⟩ := by
   decide
 
 -- A terminal driver discards all navigation at process loss. The evidence
@@ -1014,7 +1014,7 @@ def postScan (pages : List Page) (inventory : Nat → Kernel.Evidence)
   else none
 
 def inventoryAt (t : Nat) : Kernel.Evidence :=
-  { e with tombstone := decide (16 ≤ t), remainingObjects := decide (2 ≤ t ∧ t < 19) }
+  { e with tombstone := decide (16 ≤ t), inventoryEmpty := !decide (2 ≤ t ∧ t < 19) }
 
 theorem fresh_inventory :
     postScan [first] inventoryAt 8 18 = none ∧
@@ -1030,7 +1030,7 @@ theorem changed_page :
     terminal book 3 [first, { second with child := 2 }] e = none ∧
     terminal book 3 [first, { second with next := some 77 }, restart] e = none ∧
     terminal book 3 [first, second] e = some (.await .forkStagingActive) ∧
-    terminal book 3 [restart] { e with remainingObjects := true } = some .sweep ∧
+    terminal book 3 [restart] { e with inventoryEmpty := false } = some .sweep ∧
     terminal book 3 [restart] e = some (.gone 1) := by
   decide
 

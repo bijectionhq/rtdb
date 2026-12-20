@@ -43,7 +43,7 @@ pub fn one_witness_alone_withholds_nothing() {
     assert(!retirement_only && !ending_only);
 }
 
-// Obligation 3: Gone needs no active hold and complete swept evidence, and a held drop is Gone only after a keeper
+// Obligation 3: Gone needs no active hold and complete swept evidence, and a held drop retires only after a keeper
 // witness's lower bound reached its deadline.
 
 pub fn gone_only_with_complete_evidence(facts: DisposalFacts<i64, u64>) {
@@ -51,20 +51,22 @@ pub fn gone_only_with_complete_evidence(facts: DisposalFacts<i64, u64>) {
     if matches!(step, Disposal::Gone) {
         assert((facts.held is None)
             && (facts.coverage_known || skips_coverage(facts.ending)) && !facts.has_fork_staging_writers
-            && !facts.has_root_objects && !facts.has_root_register && !facts.remaining_objects
-            && !facts.lineage_holds && facts.progress_swept && facts.ledger_swept);
+            && !facts.has_root_objects && !facts.has_root_register && facts.tombstone_present
+            && !facts.lineage_holds && facts.inventory_empty);
     }
 }
 
-pub fn gone_after_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline(
+pub fn retiring_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline(
     facts: DisposalFacts<i64, u64>, until: i64, witness_lower: Option<i64>,
 )
     requires
+        facts.ending is Dropped,
+        !facts.has_final_retirement,
         facts.held == hold_until(Some(until), facts.tombstone_present, false, witness_lower),
         !facts.tombstone_present,
 {
     let step = disposal_step(facts);
-    if matches!(step, Disposal::Gone) {
+    if matches!(step, Disposal::Retire { .. }) {
         assert(match witness_lower {
             Some(lower) => until <= lower,
             None => false,
@@ -136,8 +138,7 @@ pub fn unknown_coverage_never_retires_or_goes(facts: DisposalFacts<i64, u64>)
     assert(!(step is Gone) && !(step is Retire));
 }
 
-// Obligation 5: predicates are resolved for every ending, and only Unborn and an UnsealedFork ended at its inherited
-// cut skip coverage.
+// Obligation 5: only Unborn and an UnsealedFork ended at its inherited cut skip coverage.
 
 pub fn only_unborn_and_an_unsealed_fork_at_its_cut_skip_coverage(ending: EndingStep<u64>) {
     let skips = skips_coverage_step(&ending);
@@ -162,7 +163,7 @@ pub fn an_unsealed_fork_skips_coverage_only_at_its_inherited_cut(end_position: u
     assert(skips == (end_position == inherited_cut));
 }
 
-pub fn retire_and_gone_resolve_predicates_and_cover_every_ending(facts: DisposalFacts<i64, u64>) {
+pub fn retire_and_gone_cover_every_ending(facts: DisposalFacts<i64, u64>) {
     let step = disposal_step(facts);
     if matches!(step, Disposal::Retire { .. } | Disposal::Gone) {
         assert(facts.coverage_known || skips_coverage(facts.ending));
@@ -321,29 +322,26 @@ pub fn a_loss_awaits_an_unrooted_successor(facts: DisposalFacts<i64, u64>, succe
     assert(step == Disposal::<i64, u64>::AwaitSuccessor(successor));
 }
 
-pub fn a_loss_retires_only_after_its_successor_roots_with_its_root_objects(facts: DisposalFacts<i64, u64>)
+pub fn loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears(facts: DisposalFacts<i64, u64>)
     requires
         facts.ending is Lost,
 {
     let step = disposal_step(facts);
     if matches!(step, Disposal::Retire { .. }) {
-        assert(facts.successor_rooted_or_ended && step == Disposal::<i64, u64>::Retire {
-            include_root_objects: true,
-            tombstone_names_parent: !facts.lineage_holds,
-        });
+        assert(!facts.tombstone_present);
+        if facts.has_final_retirement {
+            assert(!facts.has_fork_staging_writers && !facts.lineage_holds && step == Disposal::<i64, u64>::Retire {
+                include_root_objects: false,
+                tombstone_names_parent: true,
+            });
+        } else {
+            assert(facts.successor_rooted_or_ended && step == Disposal::<i64, u64>::Retire {
+                include_root_objects: true,
+                tombstone_names_parent: !facts.lineage_holds,
+            });
+        }
     }
 }
-
-pub fn a_lost_database_is_gone_only_once_tombstoned(facts: DisposalFacts<i64, u64>)
-    requires
-        facts.ending is Lost,
-{
-    let step = disposal_step(facts);
-    if matches!(step, Disposal::Gone) {
-        assert(facts.tombstone_present);
-    }
-}
-
 
 // Obligation 8, the loss's coverage (c3278f99d7): a declared loss with checked evidence must be certified only through its
 // durable point, never past its volatile end, so (durable, end] is dead by that evidence; a drop or an evidence-less loss

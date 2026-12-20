@@ -2,7 +2,6 @@
 
 use std::future::Future;
 
-use rtdb_blob::key::ObjectKey;
 use rtdb_value::{coord::SpaceId, error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -72,16 +71,7 @@ pub enum RecordedEnding {
 pub enum DisposalAdmission {
     Pending(CheckedEnding),
     Retired(RecordedEnding),
-    Tombstoned { ending: RecordedEnding, key: ObjectKey, has_final_retirement: bool },
-}
-
-/// Inventory of database-owned prefixes, including upload claims and retirement records.
-/// Each list must come from the same database and be complete for the corresponding prefixes.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DisposalInventory {
-    pub objects_and_claims: Vec<ObjectKey>,
-    pub progress: Vec<ObjectKey>,
-    pub ledger: Vec<ObjectKey>,
+    Tombstoned(RecordedEnding),
 }
 
 /// Projection supplied by the storage-owning disposal driver.
@@ -92,11 +82,12 @@ pub struct DisposalObservation {
     pub lineage_destroyed: bool,
     pub successor_rooted_or_ended: bool,
     pub coverage: Coverage,
-    pub newest_root: Option<u64>,
+    pub has_root_objects: bool,
     pub has_root_register: bool,
     pub has_fork_staging_writers: bool,
     pub lineage: LineageEvidence,
-    pub inventory: DisposalInventory,
+    /// True only after complete object, claim, progress and ledger listings all returned empty.
+    pub inventory_empty: bool,
 }
 
 /// Trusted read port of the disposal driver.
@@ -136,7 +127,7 @@ fn ending_step(admission: &DisposalAdmission) -> kernel_step::EndingStep<Option<
                 end_position: ending.end_position(), inherited_cut,
             },
         },
-        DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned { ending, .. } => match ending {
+        DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned(ending) => match ending {
             RecordedEnding::Terminal { .. } => kernel_step::EndingStep::Dropped,
             RecordedEnding::UnsealedFork { end } => kernel_step::EndingStep::UnsealedFork {
                 end_position: *end, inherited_cut: *end,
@@ -172,31 +163,25 @@ pub fn retention_hold_active(
 pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     let db = evidence.database;
     let observed = &evidence.observation;
-    let tombstone_present = matches!(observed.admission, DisposalAdmission::Tombstoned { .. });
+    let tombstone_present = matches!(observed.admission, DisposalAdmission::Tombstoned(_));
     let held = match observed.admission {
         DisposalAdmission::Pending(ending) => {
             retention_hold_active(&ending, tombstone_present, observed.lineage_destroyed, observed.witness)
         }
-        DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned { .. } => None,
+        DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_) => None,
     };
     let facts = kernel_step::DisposalFacts {
         ending: ending_step(&observed.admission),
         held,
         successor_rooted_or_ended: observed.successor_rooted_or_ended,
         coverage_known: observed.coverage == Coverage::Known,
-        has_root_objects: observed.newest_root.is_some(),
+        has_root_objects: observed.has_root_objects,
         has_root_register: observed.has_root_register,
-        has_final_retirement: match observed.admission {
-            DisposalAdmission::Pending(_) => false,
-            DisposalAdmission::Retired(_) => true,
-            DisposalAdmission::Tombstoned { has_final_retirement, .. } => has_final_retirement,
-        },
+        has_final_retirement: matches!(observed.admission, DisposalAdmission::Retired(_)),
         tombstone_present,
         has_fork_staging_writers: observed.has_fork_staging_writers,
         lineage_holds: observed.lineage.has_lineage_holds(),
-        remaining_objects: !observed.inventory.objects_and_claims.is_empty(),
-        progress_swept: tombstone_present && observed.inventory.progress.is_empty(),
-        ledger_swept: tombstone_present && observed.inventory.ledger.is_empty(),
+        inventory_empty: observed.inventory_empty,
     };
     match kernel_step::disposal_step(facts) {
         kernel_step::Disposal::AwaitHeld(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
@@ -214,21 +199,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
                 parent_for_tombstone: tombstone_names_parent.then_some(observed.lineage.parent),
             })
         }
-        kernel_step::Disposal::Sweep => match observed.admission {
-            DisposalAdmission::Retired(_) => {
-                if !facts.coverage_known && !kernel_step::skips_coverage_step(&facts.ending) {
-                    DisposalVerdict::Await(AwaitReason::UncertifiedCoverage)
-                } else {
-                    DisposalVerdict::Retire(FinalRetirementPlan {
-                        database: db,
-                        include_root_objects: false,
-                        parent_for_tombstone: Some(observed.lineage.parent),
-                    })
-                }
-            }
-            DisposalAdmission::Pending(_) | DisposalAdmission::Tombstoned { .. } => DisposalVerdict::Sweep,
-        },
-        // Key destruction happens only on Gone, the sole constructor of the condemned series.
+        kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,
         kernel_step::Disposal::Gone => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),
     }
 }
@@ -266,11 +237,11 @@ mod tests {
             lineage_destroyed: false,
             successor_rooted_or_ended: false,
             coverage: Coverage::Unknown,
-            newest_root: None,
+            has_root_objects: false,
             has_root_register: false,
             has_fork_staging_writers: false,
             lineage: LineageEvidence { parent: Some(PARENT), ..LineageEvidence::default() },
-            inventory: DisposalInventory { objects_and_claims: vec![], progress: vec![], ledger: vec![] },
+            inventory_empty: true,
         })
     }
 
@@ -284,11 +255,7 @@ mod tests {
         let ending = RecordedEnding::UnsealedFork { end: 7 };
         fork_store.0.admission = DisposalAdmission::Retired(ending);
         assert!(matches!(verdict(&fork_store), DisposalVerdict::Retire(_)));
-        fork_store.0.admission = DisposalAdmission::Tombstoned {
-            ending,
-            key: ObjectKey::new("collection/tombstone/observed").unwrap(),
-            has_final_retirement: false,
-        };
+        fork_store.0.admission = DisposalAdmission::Tombstoned(ending);
         assert!(matches!(verdict(&fork_store), DisposalVerdict::Gone(_)));
         assert_eq!(verdict(&store(CheckedEnding::dropped(DB, 7, None))),
             DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
@@ -308,6 +275,14 @@ mod tests {
         }));
         store.0.admission = DisposalAdmission::Retired(RecordedEnding::DeclaredLoss);
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::LineageHoldsRemain));
+        store.0.lineage.has_open_edges = false;
+        store.0.successor_rooted_or_ended = false;
+        store.0.coverage = Coverage::Unknown;
+        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
+        store.0.coverage = Coverage::Known;
+        assert_eq!(verdict(&store), DisposalVerdict::Retire(FinalRetirementPlan {
+            database: DB, include_root_objects: false, parent_for_tombstone: Some(Some(PARENT)),
+        }));
     }
 
     #[test]
@@ -330,22 +305,13 @@ mod tests {
         assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
         store.0.admission = DisposalAdmission::Retired(RecordedEnding::Terminal { end: 5 });
         assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
-        store.0.admission = DisposalAdmission::Tombstoned {
-            ending: RecordedEnding::Terminal { end: 5 },
-            key: ObjectKey::new("collection/tombstone/observed").unwrap(),
-            has_final_retirement: false,
-        };
-        store.0.inventory = DisposalInventory {
-            objects_and_claims: vec![ObjectKey::new("collection/claims/observed").unwrap()],
-            progress: vec![ObjectKey::new("progress/observed").unwrap()],
-            ledger: vec![ObjectKey::new("ledger/observed").unwrap()],
-        };
+        store.0.admission = DisposalAdmission::Tombstoned(RecordedEnding::Terminal { end: 5 });
+        store.0.inventory_empty = false;
         assert_eq!(verdict(&store), DisposalVerdict::Sweep);
-        store.0.inventory.objects_and_claims.clear();
+        store.0.inventory_empty = true;
+        store.0.has_root_objects = true;
         assert_eq!(verdict(&store), DisposalVerdict::Sweep);
-        store.0.inventory.progress.clear();
-        assert_eq!(verdict(&store), DisposalVerdict::Sweep);
-        store.0.inventory.ledger.clear();
+        store.0.has_root_objects = false;
         store.0.has_fork_staging_writers = true;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::ForkStagingActive));
         store.0.has_fork_staging_writers = false;

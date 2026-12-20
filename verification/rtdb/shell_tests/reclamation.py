@@ -855,6 +855,11 @@ class ReclamationShellTests(ShellCase):
              "let has_fork_staging_writers = self.reclamation.fork_uploads_in_flight(other).await?;"),
         )
         for law, original, replacement in (
+            ("admission and sweep evidence are read from storage",
+             "self.objects_and_claims.is_empty() && self.progress.is_empty() && self.ledger.is_empty()",
+             "self.objects_and_claims.is_empty() && self.ledger.is_empty()"),
+            ("admission and sweep evidence are read from storage",
+             "keys.extend(store.unsettled_admissions(&directory).await?);", ""),
             ("every production removal decides through decide_object_removal over the projected coverage",
              "Ok(decision) => return Ok(decision),\n                Err(missing) => self.supply(missing, key).await?,",
              "Ok(decision) => return Ok(decision),\n                Err(_) => return Ok(RemovalDecision::Delete),"),
@@ -896,8 +901,8 @@ class ReclamationShellTests(ShellCase):
              "ColdImage::of_cold_head(&observed.head.value).is_some()",
              "ColdImage::of_end_head(&observed.head.value).or(ColdImage::of_cold_head(&observed.head.value)).is_some()"),
             ("disposal projects coverage through the checked end before its tombstone and over what is stored after",
-             "(DisposalAdmission::Pending(ending), _) => generations.through_end(ending.end_position()),",
-             "(DisposalAdmission::Pending(_), _) => generations.stored(),"),
+             "None => generations.through_end(ending.end_position()),",
+             "None => generations.stored(),"),
             ("the disposal verdict judges the drop retention hold from the checked ending",
              "EndKind::Dropped => Ok(CheckedEnding::dropped(db, end, ended.retain_until())),",
              "EndKind::Dropped => Ok(CheckedEnding::dropped(db, end, None)),"),
@@ -934,10 +939,10 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
         literal = "no production erasure code constructs Known coverage from a literal"
         for original, replacement in (
-            ("            coverage,\n            newest_root: generations.newest_root(),",
-             "            coverage: Coverage::Known,\n            newest_root: generations.newest_root(),"),
-            ("            coverage,\n            newest_root: generations.newest_root(),",
-             "            coverage: rtdb_reclaim::Coverage::Known,\n            newest_root: generations.newest_root(),"),
+            ("            coverage,\n            has_root_objects: generations.newest_root().is_some(),",
+             "            coverage: Coverage::Known,\n            has_root_objects: generations.newest_root().is_some(),"),
+            ("            coverage,\n            has_root_objects: generations.newest_root().is_some(),",
+             "            coverage: rtdb_reclaim::Coverage::Known,\n            has_root_objects: generations.newest_root().is_some(),"),
             ("root_set: RootSet::default(), coverage: Coverage::Unknown,",
              "root_set: RootSet::default(), coverage: Coverage::Known,"),
         ):
@@ -1096,14 +1101,11 @@ class ReclamationShellTests(ShellCase):
 
         gone_law = "disposal_verdict yields Gone only with complete swept evidence and no active holds"
         swept = (
-            "let swept = facts.tombstone_present\n"
-            "        && (facts.coverage_known || skips_coverage)\n"
+            "let swept = (facts.coverage_known || skips_coverage)\n"
             "        && !facts.has_root_objects\n"
             "        && !facts.has_root_register\n"
-            "        && !facts.remaining_objects\n"
             "        && !facts.lineage_holds\n"
-            "        && facts.progress_swept\n"
-            "        && facts.ledger_swept;\n"
+            "        && facts.inventory_empty;\n"
             "    if !swept {\n"
             "        return Disposal::Sweep;\n"
             "    }"
@@ -1113,21 +1115,25 @@ class ReclamationShellTests(ShellCase):
             gone_law,
             swept,
             (
-                swept.replace("        && (facts.coverage_known || skips_coverage)\n", ""),
+                swept.replace("(facts.coverage_known || skips_coverage)", "true"),
                 swept.replace("        && !facts.has_root_objects\n", ""),
                 swept.replace("        && !facts.has_root_register\n", ""),
-                swept.replace("        && !facts.remaining_objects\n", ""),
                 swept.replace("        && !facts.lineage_holds\n", ""),
-                swept.replace("        && facts.progress_swept\n", ""),
-                swept.replace("        && facts.ledger_swept;\n", ";\n"),
+                swept.replace("        && facts.inventory_empty;\n", ";\n"),
                 swept.replace("if !swept {\n        return Disposal::Sweep;\n    }", ""),
             ),
         )
         self.check_rejected_replacements(
             "disposal-tombstone",
             gone_law,
-            "if facts.has_fork_staging_writers {\n        return Disposal::AwaitForkStaging;\n    }",
+            "if (facts.tombstone_present || facts.has_final_retirement) && facts.has_fork_staging_writers {\n        return Disposal::AwaitForkStaging;\n    }",
             ("",),
+        )
+
+        self.check_rejected_replacements(
+            "disposal-tombstone", "an empty pending drop still enters retirement",
+            "if !facts.tombstone_present {",
+            ("if !facts.tombstone_present && !facts.inventory_empty {",),
         )
 
         series_law = "CondemnedSeries has a private field and only a module-private from_gone constructor"
@@ -1373,7 +1379,7 @@ class ReclamationShellTests(ShellCase):
             ("one retire step serves every ending and names the parent unless a loss keeps lineage holds",
              "tombstone_names_parent: !(is_loss && facts.lineage_holds),", "tombstone_names_parent: true,"),
             ("one retire step serves every ending and names the parent unless a loss keeps lineage holds",
-             "    if !facts.tombstone_present && facts.lineage_holds {\n        return Disposal::AwaitLineage;\n    }\n", ""),
+             "            if facts.lineage_holds {\n                return Disposal::AwaitLineage;\n            }\n", ""),
             ("CertifiedGenerations::project delegates to kernel_step::project_step over the range count",
              "if crate::kernel_step::project_step(after, through, self.certified_prefix, covered) {", "if true {"),
             ("CertifiedGenerations::project delegates to kernel_step::project_step over the range count",

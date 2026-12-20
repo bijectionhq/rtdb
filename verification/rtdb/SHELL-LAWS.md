@@ -6313,7 +6313,8 @@ Twenty-seven laws in nine shells pin bodies of functions that a Verus area prove
 Those shells are `adapter-window`, `lifecycle-receipts`, `lost-roots`, `merge-readmission`, `reverse-birth`, `terminal-disposal`, `reclaim-kernel-step`, `membership` and `disposal-tombstone`.
 Their areas are `adapter_submit_judge`, `receipt_step`, `membership_step`, `reclaim_kernel_step` and `catalog_publish`, and each has a mutation control or a `laws.rs` proof for the defect its law states.
 None of them is retired.
-The Verus jobs for `adapter_submit_judge`, `receipt_step`, `membership_step` and `reclaim_kernel_step` fail at their baseline on `main` (no function verifies), and `reclaim_kernel_step/laws.rs` still names the removed `DisposalFacts.predicates_resolved` (`PROOF-TASKS.md`, "Pass D kernel step: the disposal gate no longer awaits predicates").
+The Verus jobs for `adapter_submit_judge`, `receipt_step`, `membership_step` and `reclaim_kernel_step` failed at that baseline.
+The reclamation law now names coverage and the tombstone gate, with execution still deferred.
 The `catalog_publish` Verus job passes, but its Verus-to-Lean link job fails, so a mutant that weakens `erase_covers_input` together with `erase_witness_covers_input` reaches no live gate except the `merge-readmission` law.
 Each of these laws is retired once its area and link job pass again in CI.
 No shell law duplicates a `tools/crate-graph` rule: the only shell that reads a Cargo manifest, `aws-sdk-https`, checks feature flags that the crate graph does not.
