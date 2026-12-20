@@ -541,11 +541,10 @@ mod tests {
             let read = |manifest: &InstantSeriesManifest, purpose| manifest.select_samples(
                 &query, at, Timestamp(8), RowAccess::All, None, |_| false, &mut Workspace::unlimited(), purpose);
             let issued = read(&reference, Purpose::Record)?;
-            for purpose in [Purpose::Record, Purpose::Replay] {
-                let found = read(actual, purpose)?;
-                assert_eq!(found.digest, issued.digest);
-                assert_eq!(found.erasure, issued.erasure);
-            }
+            assert_eq!(read(actual, Purpose::Record)?, issued);
+            let replay = read(actual, Purpose::Replay)?;
+            assert_eq!(replay.digest, issued.digest);
+            assert_eq!(replay.erasure, issued.erasure);
         }
         let live = actual.live_samples(&key, Version(8), |_| false)?;
         assert_eq!(live.keys().copied().collect::<Vec<_>>(), [10, 15, 30]);
@@ -630,7 +629,7 @@ mod tests {
                 assert_eq!(selection.erasure, issued.erasure);
             }
         }
-        assert_eq!(again.digest, issued.digest);
+        assert_eq!(again, issued);
         Ok(())
     }
 

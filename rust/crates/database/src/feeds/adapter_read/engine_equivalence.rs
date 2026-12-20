@@ -497,6 +497,40 @@ fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
             let rows = decode_wire_batch_to_rows(&page.rows.answers[0].def, &page.rows.columnar_answers[&0].batch).unwrap();
             assert_eq!(rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), expected);
         }
+        use rtdb_fold_persisted::history::InstantSeriesManifest;
+        use rtdb_typed::{read::series::Purpose, workspace::Workspace};
+        use rtdb_value::labels::RowAccess;
+        let basis = cuts[2];
+        let source = head.fold().meta.instant_series();
+        let mut packed = source.clone();
+        packed.compact_through(basis).unwrap();
+        let reopened = InstantSeriesManifest::decode_standalone(&packed.encode_standalone().unwrap()).unwrap();
+        let mut after = None;
+        for start in [10, 20, 40] {
+            let query = Query {
+                predicate: Predicate { table: table(), places: [PLACE.to_vec()].into(), families: Default::default(),
+                    valid: ValidSelect::All, filter: None },
+                shape: Shape::InstantSeries { ids: [vec![7]].into(), prefix: None, limit: 1, after },
+                staged: Default::default(), section_after: None,
+            };
+            let page = pair.hosted.adapter_read_columnar(vec![query.clone()], Some(basis.0), AdapterReadEvidence::None,
+                &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+            let delivered = &page.rows.columnar_answers[&0];
+            let rows = decode_wire_batch_to_rows(&page.rows.answers[0].def, &delivered.batch).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].0.valid.from, start);
+            let read = |manifest: &InstantSeriesManifest, purpose| manifest.select_samples(
+                &query, basis, page.rows.cut.system_time, RowAccess::All, None, |_| false,
+                &mut Workspace::unlimited(), purpose).unwrap();
+            let issued = read(source, Purpose::Record);
+            assert_eq!(read(&reopened, Purpose::Record), issued);
+            assert_eq!(read(&reopened, Purpose::Page), read(source, Purpose::Page));
+            let replay = read(&reopened, Purpose::Replay);
+            assert_eq!(replay.digest, issued.digest);
+            assert_eq!(replay.erasure, issued.erasure);
+            after = delivered.resume.clone();
+            assert_eq!(after.is_some(), start != 40);
+        }
         let merged = series.merge_settled(cuts[2]).unwrap();
         assert_eq!(merged.blocks().len(), 1);
         assert!(merged.blocks()[0].retractions.base().contains(2));

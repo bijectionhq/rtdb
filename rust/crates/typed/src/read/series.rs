@@ -87,6 +87,7 @@ pub fn selects(query: &Query, place: &[u8], id: &[u8]) -> bool {
     query.predicate.admits_place(place) && prefix.as_ref().map_or_else(|| ids.contains(id), |p| id.starts_with(p))
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Selection {
     rows: Vec<AdapterRow>,
     pub digest: Option<[u8; 32]>,
